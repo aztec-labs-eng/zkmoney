@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState, type RefObject } from "react"
 import { Icon } from "@obsidion/web-ds"
 import { useOxideTuple } from "./useOxideTuple"
 import {
@@ -7,6 +7,37 @@ import {
   type WithdrawalReceiveAssetOption,
 } from "./withdrawAssets"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
+
+/** Closes an open picker on an outside press, or on Escape with focus back on its trigger. */
+export function usePickerDismiss(
+  open: boolean,
+  setOpen: (open: boolean) => void,
+  anchorRef: RefObject<HTMLElement | null>,
+  triggerRef: RefObject<HTMLElement | null>,
+) {
+  useEffect(() => {
+    if (!open) return
+    // A sheet that scrolls clips the list. jsdom has no scrollIntoView.
+    anchorRef.current?.lastElementChild?.scrollIntoView?.({ block: "nearest" })
+    const onDown = (event: MouseEvent) => {
+      if (!anchorRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      event.preventDefault()
+      event.stopPropagation()
+      setOpen(false)
+      triggerRef.current?.focus()
+    }
+    // Capture: a sheet around the picker stops presses and closes on Escape.
+    document.addEventListener("mousedown", onDown, true)
+    document.addEventListener("keydown", onKey, true)
+    return () => {
+      document.removeEventListener("mousedown", onDown, true)
+      document.removeEventListener("keydown", onKey, true)
+    }
+  }, [open, setOpen, anchorRef, triggerRef])
+}
 
 /** A labeled listbox over the given output choices; closes on an outside press or Escape. */
 export function AssetPicker<A extends WithdrawalReceiveAsset>({
@@ -29,28 +60,7 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
   const anchorRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
 
-  useEffect(() => {
-    if (!open) return
-    // A sheet that scrolls clips the list. jsdom has no scrollIntoView.
-    anchorRef.current?.lastElementChild?.scrollIntoView?.({ block: "nearest" })
-    const onDown = (event: MouseEvent) => {
-      if (!anchorRef.current?.contains(event.target as Node)) setOpen(false)
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
-      event.preventDefault()
-      event.stopPropagation()
-      setOpen(false)
-      triggerRef.current?.focus()
-    }
-    // Capture: a sheet around the picker stops presses and closes on Escape.
-    document.addEventListener("mousedown", onDown, true)
-    document.addEventListener("keydown", onKey, true)
-    return () => {
-      document.removeEventListener("mousedown", onDown, true)
-      document.removeEventListener("keydown", onKey, true)
-    }
-  }, [open])
+  usePickerDismiss(open, setOpen, anchorRef, triggerRef)
 
   return (
     <div className="ww-deposit__fact" ref={anchorRef}>
@@ -104,12 +114,22 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
   )
 }
 
-/** The web withdrawal's picker: what the manifest can deliver, DAI-only until it answers. */
-export function WithdrawalAssetPicker(props: {
+/**
+ * The web withdrawal's picker: what the manifest can deliver, DAI-only until it answers. `only`
+ * narrows that to what the destination accepts.
+ */
+export function WithdrawalAssetPicker({
+  only,
+  ...props
+}: {
   value: WithdrawalReceiveAsset
   onChange: (asset: WithdrawalReceiveAsset) => void
   label?: string
   inline?: boolean
+  only?: readonly WithdrawalReceiveAsset[]
 }) {
-  return <AssetPicker {...props} options={withdrawalReceiveAssets(useOxideTuple() ?? {})} />
+  const options = withdrawalReceiveAssets(useOxideTuple() ?? {})
+  return (
+    <AssetPicker {...props} options={only ? options.filter((o) => only.includes(o.id)) : options} />
+  )
 }

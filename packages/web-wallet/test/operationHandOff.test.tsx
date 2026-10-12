@@ -44,12 +44,14 @@ describe("OperationHandOff", () => {
     await begin("op-a")
     await render()
     expect(container.textContent).toContain("Preparing transaction")
-    expect(container.textContent).toContain("Don't close this screen")
+    expect(container.textContent).toContain("Keep this tab open")
     await act(async () => provingProgress.emitSigningStart())
     expect(container.textContent).toContain("Confirm with passkey")
     expect(onLeave).not.toHaveBeenCalled()
     await act(async () => provingProgress.emitSigningEnd())
     expect(onLeave).toHaveBeenCalledOnce()
+    // Its record now reports a failure before proving, since the screen is gone.
+    expect(store().get("op-a")?.handedOffAt).toBeDefined()
     await act(async () => store().markSent("op-a", hash))
     await act(async () => store().settle("op-a", hash))
     expect(onLeave).toHaveBeenCalledOnce()
@@ -86,7 +88,7 @@ describe("OperationHandOff", () => {
     expect(container.textContent).toContain("Proving privately")
     await act(async () => provingProgress.emitStageStart("proving", "op-held"))
     expect(onLeave).not.toHaveBeenCalled()
-    expect(container.textContent).toContain("Don't close this screen")
+    expect(container.textContent).toContain("Keep this tab open")
     await act(async () => store().markSent("op-held", hash))
     expect(onLeave).toHaveBeenCalledOnce()
   })
@@ -133,8 +135,8 @@ it("leaves no screen its own hand-off state", () => {
       e.isDirectory()
         ? files(join(dir, e.name))
         : /\.tsx?$/.test(e.name)
-          ? [join(dir, e.name)]
-          : [],
+        ? [join(dir, e.name)]
+        : [],
     )
   const handOffState =
     /useBackgroundHandOff|handOff\.(reset|leave|handedOff|proving)|provingProgress\.on\("signing-end"/

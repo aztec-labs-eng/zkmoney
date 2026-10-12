@@ -89,6 +89,15 @@ describe("POST /error-reports", () => {
     expect(JSON.parse(stored as string)).toEqual(env)
   })
 
+  it.each([
+    ["one no UUID version names", "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"],
+    ["Chrome's", "adce0002-35bc-c60a-648b-0b25f1f05503"],
+  ])("stores an unnamed provider's AAGUID, %s", async (_case, aaguid) => {
+    const withId = { ...env, provider: "other", aaguid }
+    expect((await post({ title: "t", message: "m", env: withId })).status).toBe(204)
+    expect(JSON.parse(insertedParams()[9] as string)).toEqual(withId)
+  })
+
   it("stores an env without majors", async () => {
     const { os_major: _os, browser_major: _browser, ...families } = env
     expect((await post({ title: "t", message: "m", env: families })).status).toBe(204)
@@ -101,7 +110,12 @@ describe("POST /error-reports", () => {
     ["a fractional major", { ...env, os_major: 15.5 }],
     ["a major above the range", { ...env, browser_major: 1_000 }],
     ["a string major", { ...env, os_major: "15" }],
-    ["an extra key", { ...env, aaguid: "adce0002-35bc-c60a-648b-0b25f1f05503" }],
+    ["an extra key", { ...env, credential_id: "c1" }],
+    ["the ceremony event's made_on, which the env never carries", { ...env, made_on: "mac_qr" }],
+    ["an uppercase AAGUID", { ...env, aaguid: "ADCE0002-35BC-C60A-648B-0B25F1F05503" }],
+    ["an AAGUID that is not UUID-shaped", { ...env, aaguid: "adce000235bcc60a648b0b25f1f05503" }],
+    ["a numeric AAGUID", { ...env, aaguid: 1 }],
+    ["an empty AAGUID", { ...env, aaguid: "" }],
     ["a missing family", { device_class: "phone", os: "ios", browser: "safari" }],
     ["a non-object", "laptop"],
     ["null", null],

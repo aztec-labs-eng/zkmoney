@@ -1,14 +1,15 @@
 /**
  * Rebuild the withdrawal records a store lost from the account's own `Withdraw` events. Every
  * burn the account made delivered one to it, its `meta` names the L1 address the burn pays, and a
- * swap's also carries the escrow args, so a fresh device gets its history back — and with it a
- * stuck or unswappable escrow's exits — from chain alone. A burn whose meta names no address is
+ * swap's or a Sky move's also carries the escrow args, so a fresh device gets its history back —
+ * and with it a stuck escrow's exits — from chain alone. A burn whose meta names no address is
  * skipped. Records the store already holds (by burn tx hash) are left as they are; the rest
  * are created at `l2_mined` for the tracker to walk forward like any mined burn. Pure over
  * injected collaborators.
  */
 
 import { formatUnits, type Hash } from "viem"
+import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { ScannedWithdrawEvent, WithdrawEventSource } from "@obsidion/sdk"
 import { globalEventEmitter } from "../GlobalEventEmitter"
@@ -25,6 +26,19 @@ export interface WithdrawalRescanDeps {
   fromBlock?: number
   /** Stands in for a burn whose block time cannot be read. Defaults to Date.now. */
   now?: () => number
+  /** Told what the scan found, for the console of a device whose history is being rebuilt. */
+  report?: (summary: WithdrawalRescanSummary) => void
+}
+
+export interface WithdrawalRescanSummary {
+  tokenSymbol: string
+  /** `Withdraw` events the account's PXE holds for the token. */
+  events: number
+  /** Events no stored record covers. */
+  unknown: number
+  created: WithdrawalRecord[]
+  /** Created records that fund a Savings move. */
+  savingsMoves: number
 }
 
 /** The records created, oldest burn first. */
@@ -46,13 +60,22 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
   const created: WithdrawalRecord[] = []
   try {
     for (const event of missing) {
-      const startTime =
-        (await deps.source.blockTimestampMs(event.blockNumber)) ?? (deps.now ?? Date.now)()
-      created.push(await deps.store.create(rebuiltRecord(event, startTime, deps)))
+      const blockTime = await deps.source.blockTimestampMs(event.blockNumber)
+      const startTime = blockTime ?? (deps.now ?? Date.now)()
+      created.push(
+        await deps.store.create(rebuiltRecord(event, startTime, deps, blockTime === undefined)),
+      )
     }
   } finally {
     end?.()
   }
+  deps.report?.({
+    tokenSymbol: deps.tokenSymbol,
+    events: events.length,
+    unknown: missing.length,
+    created,
+    savingsMoves: created.filter((record) => record.skyMove).length,
+  })
   return created
 }
 
@@ -60,6 +83,7 @@ function rebuiltRecord(
   event: ScannedWithdrawEvent & { l1Recipient: Hash },
   startTime: number,
   deps: WithdrawalRescanDeps,
+  startTimeEstimated: boolean,
 ): WithdrawalRecord {
   const { swap } = event
   return {
@@ -75,14 +99,30 @@ function rebuiltRecord(
     startTime,
     deployment: deps.deployment,
     rebuilt: true,
+    ...(startTimeEstimated ? { startTimeEstimated: true } : {}),
     ...(swap
       ? {
           swapOutput: swap.output,
           swapEscrow: event.l1Recipient,
           swapEscrowFactory: swap.factory,
+          swapEscrowLayout: swap.layout,
           swapNonce: swap.nonce,
           swapRecoveryCommitment: swap.recoveryCommitment,
           swapRelayerTip: swap.relayerTip.toString(),
+          ...(swap.daiForGas > 0n ? { swapDaiForGas: swap.daiForGas.toString() } : {}),
+          ...(swap.minEthForGas > 0n ? { swapMinEthForGas: swap.minEthForGas.toString() } : {}),
+        }
+      : {}),
+    ...(event.sky
+      ? {
+          skyMove: {
+            direction: event.sky.route === SkyRoute.Stake ? "in" : "out",
+            factory: event.sky.factory,
+            recipientCommitment: event.sky.recipientCommitment,
+            recoveryCommitment: event.sky.recoveryCommitment,
+            relayerTip: event.sky.relayerTip.toString(),
+            nonce: event.sky.nonce,
+          },
         }
       : {}),
     ...(event.group ? { groupId: event.group.id, groupLeg: event.group.leg } : {}),

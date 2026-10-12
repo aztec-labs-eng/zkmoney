@@ -19,7 +19,7 @@ const ACCOUNT = `0x${"ac".repeat(20)}` as Address
 const CUT = 250_000_000_000_000_000n
 const SWAP_TUPLE = {
   l2Token: `0x${"11".repeat(32)}`,
-  swapEscrowFactory: `0x${"fa".repeat(20)}`,
+  swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
   accountFactory: `0x${"af".repeat(20)}`,
   portal: `0x${"70".repeat(20)}`,
   token: `0x${"da".repeat(20)}`,
@@ -108,6 +108,12 @@ vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
   publishedBurn: () => publishedBurn(),
 }))
 
+const recordBurnDuration = vi.hoisted(() => vi.fn(async (_ms: number) => {}))
+vi.mock("../src/features/withdraw/burnTiming", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/withdraw/burnTiming")>()),
+  recordBurnDuration,
+}))
+
 const { claimLinkToL1 } = await import("../src/features/paylink/sponsoredPaylink")
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
 const { getOperationStore } = await import("../src/features/operations/operations")
@@ -141,6 +147,7 @@ describe("claimLinkToL1", () => {
     mockTuple.mockReturnValue({ ...PORTAL_ONLY })
     escrowAmount = parseUnits("120", 18)
     claimToL1.mockClear()
+    recordBurnDuration.mockClear()
     firePaylinkEvent.mockClear()
     publishedBurn.mockResolvedValue(undefined)
   })
@@ -185,6 +192,7 @@ describe("claimLinkToL1", () => {
     // Both halves of the fee are on the record, and the display amount is net of them.
     expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
     expect(record.fpcFundingCut).toBe(CUT.toString())
+    expect(record.proverTip).toBeUndefined()
     expect(record.amount).toBe(formatUnits(escrowAmount - WITHDRAW_RELAYER_TIP - CUT, 18))
     const { recipient, opts } = burnArgs()
     expect(recipient).toBe(RECIPIENT.toLowerCase())
@@ -193,6 +201,73 @@ describe("claimLinkToL1", () => {
       proverTip: 0n,
       withdrawal: { tuple: PORTAL_ONLY, portal: PORTAL_STATE },
     })
+  })
+
+  it("burns the chosen prover tip, records it, and nets it off the amount", async () => {
+    const tip = parseUnits("0.5", 18)
+    const record = await claimLinkToL1(
+      deps(),
+      "frag-tip",
+      RECIPIENT,
+      screener,
+      vi.fn(),
+      undefined,
+      "DAI",
+      undefined,
+      undefined,
+      undefined,
+      tip,
+    )
+    expect(burnArgs().opts.proverTip).toBe(tip)
+    expect(record.proverTip).toBe(tip.toString())
+    expect(record.amount).toBe(formatUnits(escrowAmount - WITHDRAW_RELAYER_TIP - CUT - tip, 18))
+    expect(recordBurnDuration).toHaveBeenCalledTimes(1)
+    expect(recordBurnDuration.mock.calls[0]![0]).toBeGreaterThanOrEqual(0)
+  })
+
+  it("refuses a link the fee and the tip would consume, before any record exists", async () => {
+    const tip = parseUnits("0.5", 18)
+    escrowAmount = WITHDRAW_RELAYER_TIP + CUT + tip
+    await expect(
+      claimLinkToL1(
+        deps(),
+        "frag-tip-floor",
+        RECIPIENT,
+        screener,
+        vi.fn(),
+        undefined,
+        "DAI",
+        undefined,
+        undefined,
+        undefined,
+        tip,
+      ),
+    ).rejects.toThrow(/too little/)
+    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect(claimToL1).not.toHaveBeenCalled()
+  })
+
+  // The burn spends the whole escrow, so a link over the limit has no smaller amount to send.
+  it("claims a link of exactly $2,500 and refuses one atomic unit more before screening or recording", async () => {
+    escrowAmount = parseUnits("2500", 18)
+    await claimLinkToL1(deps(), "frag-at-limit", RECIPIENT, screener, vi.fn())
+    expect(claimToL1).toHaveBeenCalledTimes(1)
+    await getWithdrawalStore().clearAll()
+
+    escrowAmount = parseUnits("2500", 18) + 1n
+    const screen = vi.fn(async () => ({ compliant: true }))
+    const run = claimLinkToL1(deps(), "frag-over-limit", RECIPIENT, { screen } as never, vi.fn())
+    await expect(run).rejects.toThrow(
+      "This link holds more than the $2,500 withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
+    )
+    expect(screen).not.toHaveBeenCalled()
+    expect(claimToL1).toHaveBeenCalledTimes(1)
+    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect(
+      getOperationStore()
+        .list()
+        .filter((op) => op.state === "local"),
+    ).toHaveLength(0)
   })
 
   it("leaves a burn that reached the node to the chain, record and operation both", async () => {
@@ -212,6 +287,8 @@ describe("claimLinkToL1", () => {
       state: "sent",
       txHash: L2_TX,
     })
+    // Only a burn this flow saw mine has a confirm-to-mined time.
+    expect(recordBurnDuration).not.toHaveBeenCalled()
   })
 
   it("fails the record, and the operation, when the burn fails after proving began", async () => {
@@ -230,6 +307,46 @@ describe("claimLinkToL1", () => {
       state: "failed",
       error: "proving died",
     })
+  })
+
+  it("puts back to pending an earlier withdrawal the node still holds, and keeps no refused burn", async () => {
+    const EARLIER = `0x${"0e".repeat(32)}` as Hex
+    await getWithdrawalStore().create({
+      localId: "earlier",
+      l2TxHash: EARLIER,
+      recipient: RECIPIENT,
+      recipientProvenance: "saved-recipient",
+      amount: "1",
+      tokenSymbol: "DAI",
+      phase: "failed",
+      error: "The withdrawal transaction was dropped or reverted. You can try again.",
+      startTime: 1,
+      endTime: 2,
+    })
+    claimToL1.mockImplementationOnce(async (...args: unknown[]) => {
+      const { operationId } = args[4] as { operationId: string }
+      provingProgress.emitStageStart(ProvingStage.Mining, operationId, L2_TX)
+      throw new Error(
+        `Nullifier conflict with existing tx ${EARLIER}. Minimum required fee: 1, got: 0`,
+      )
+    })
+    await expect(
+      claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
+    ).rejects.toThrow("An earlier withdrawal of these funds is still pending.")
+    expect(getWithdrawalStore().list()).toHaveLength(1)
+    const earlier = getWithdrawalStore().get("earlier")
+    expect(earlier).toMatchObject({ phase: "submitting", l2TxHash: EARLIER })
+    expect(earlier?.error).toBeUndefined()
+  })
+
+  it("says the funds are held when the node's pending transaction is no withdrawal", async () => {
+    claimToL1.mockImplementationOnce(async () => {
+      throw new Error(`Nullifier conflict with existing tx 0x${"0f".repeat(32)}`)
+    })
+    await expect(
+      claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
+    ).rejects.toThrow("These funds are held by a transaction that is still pending.")
+    expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 
   it("stores nothing owed when the burn published less than the fee", async () => {
@@ -305,7 +422,7 @@ describe("claimLinkToL1", () => {
         },
         recovery: { account: ACCOUNT, salt: { toString: () => "0x5a" } },
       },
-      factory: SWAP_TUPLE.swapEscrowFactory,
+      factory: SWAP_TUPLE.swapEscrowFactoryV2,
     } as never
     // No factory in the tuple: planning here would throw, so the leg must be taken as given.
     const record = await claimLinkToL1(
@@ -352,6 +469,29 @@ describe("claimLinkToL1", () => {
     expect(claimToL1).not.toHaveBeenCalled()
   })
 
+  it("plans the escrow net of the prover tip the burn carries", async () => {
+    mockTuple.mockReturnValue(SWAP_TUPLE)
+    const tip = parseUnits("0.5", 18)
+    // Enough for the swap without the tip; the tip leaves the escrow nothing.
+    escrowAmount = WITHDRAW_RELAYER_TIP + CUT + RELAYER_TIP + tip
+    await expect(
+      claimLinkToL1(
+        deps(),
+        "frag-swap-tip",
+        RECIPIENT,
+        screener,
+        vi.fn(),
+        undefined,
+        "USDC",
+        SWAP_COMMIT,
+        undefined,
+        undefined,
+        tip,
+      ),
+    ).rejects.toThrow(/nothing left to swap/)
+    expect(claimToL1).not.toHaveBeenCalled()
+  })
+
   it("fails before any record exists when the manifest names no factory", async () => {
     mockTuple.mockReturnValue({ ...PORTAL_ONLY, l2Broadcaster: SWAP_TUPLE.l2Broadcaster })
     await expect(
@@ -365,7 +505,7 @@ describe("claimLinkToL1", () => {
         "ETH",
         SWAP_COMMIT,
       ),
-    ).rejects.toThrow(/swapEscrowFactory/)
+    ).rejects.toThrow(/swapEscrowFactoryV2/)
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 })

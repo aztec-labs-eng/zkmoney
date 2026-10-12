@@ -298,6 +298,69 @@ describe("verifiedIdentity", () => {
   })
 })
 
+describe("assertCustomL1RpcSimulates", () => {
+  const CUSTOM_RPC = "https://my-node.example/rpc"
+  const rpcAnswers = (body: unknown) => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(body)))
+    vi.stubGlobal("fetch", fetchImpl)
+    return fetchImpl
+  }
+  const customRpc = (network = "mainnet") => {
+    h.config.network = network
+    h.config.l1RpcUrl = CUSTOM_RPC
+    h.config.endpoints = { node: DEFAULT, l1Rpc: SETTINGS, enclave: DEFAULT }
+  }
+  async function probe(): Promise<{ thrown?: unknown; error?: BootError }> {
+    const { assertCustomL1RpcSimulates, describeBootError } = await import("../src/ui/PxeBoot")
+    try {
+      await assertCustomL1RpcSimulates(h.config as never)
+      return {}
+    } catch (thrown) {
+      return { thrown, error: describeBootError(thrown) }
+    }
+  }
+  const UNSUPPORTED = { jsonrpc: "2.0", id: 1, error: { code: -32601, message: "not available" } }
+
+  it("a custom RPC without eth_simulateV1 refuses the boot, naming the RPC", async () => {
+    customRpc()
+    rpcAnswers(UNSUPPORTED)
+    const { error } = await probe()
+    expect(error?.kind).toBe("l1-rpc-no-simulate")
+    expect(error?.title).toContain(CUSTOM_RPC)
+    expect(error?.message).toContain("eth_simulateV1")
+  })
+
+  it("a custom RPC that simulates boots", async () => {
+    customRpc()
+    const fetchImpl = rpcAnswers({ jsonrpc: "2.0", id: 1, result: [{ calls: [] }] })
+    expect(await probe()).toEqual({})
+    expect(fetchImpl).toHaveBeenCalledWith(CUSTOM_RPC, expect.anything())
+  })
+
+  it("a custom RPC that cannot be probed refuses the boot", async () => {
+    customRpc()
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    )
+    const { thrown } = await probe()
+    expect(thrown).toBeInstanceOf(Error)
+    expect((thrown as Error).message).toContain("eth_simulateV1 probe failed: Failed to fetch")
+  })
+
+  it.each([
+    ["the default RPC", () => (h.config.network = "mainnet")],
+    ["a custom RPC on a network without swaps", () => customRpc("testnet")],
+  ])("%s is not probed", async (_label, setup) => {
+    setup()
+    const fetchImpl = rpcAnswers(UNSUPPORTED)
+    expect(await probe()).toEqual({})
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+})
+
 describe("reportBootFailure", () => {
   const report = async (e: unknown) => {
     const { reportBootFailure } = await import("../src/ui/PxeBoot")
@@ -327,6 +390,7 @@ describe("reportBootFailure", () => {
     expect(bootFailedCode()).toBe("other")
     expect(h.showReportableError).toHaveBeenCalledWith(boom, "pxe:boot", {
       title: "zk.money failed to start",
+      retry: { label: "Reload page", run: expect.any(Function) },
     })
   })
 })
@@ -440,6 +504,17 @@ describe("BootErrorScreen", () => {
     await showFailure(await failWith("unreachable"))
     await act(async () => retryButton()!.click())
     expect(h.retry).toHaveBeenCalledTimes(1)
+  })
+
+  it("a custom RPC that cannot price swaps offers the defaults and the editor", async () => {
+    h.config.endpoints = { node: DEFAULT, l1Rpc: SETTINGS, enclave: DEFAULT }
+    const { L1RpcSimulationUnsupportedError } = await import("@obsidion/core/oxide")
+    const { panel } = await showFailure(
+      new L1RpcSimulationUnsupportedError("my-node.example", "not available"),
+    )
+    expect(panel.dataset.kind).toBe("l1-rpc-no-simulate")
+    expect(byTestId("boot-use-default-endpoints")).not.toBeNull()
+    expect(byTestId("boot-change-endpoints")).not.toBeNull()
   })
 
   it("under the desktop bridge a dead default node opens the endpoint editor from the error", async () => {

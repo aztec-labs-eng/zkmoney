@@ -44,7 +44,6 @@ import {
   type BootstrapKeyProvider,
   NameClaimStore,
   type PendingRegistrationRecord,
-  type NameClaimResponse,
   type NameTakenReason,
   type OxideL1Reader,
   type OxideRegistrationSessionDeps,
@@ -53,13 +52,13 @@ import {
   type ResolvedMsk,
   type OxideRegistrationStage,
   type OxideSignDeps,
-  type RegistrationBroadcaster,
   goldenTicketCoverage,
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
-import type { RegistrationSchedule } from "@obsidion/core/types"
+import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
 import {
+  claimTerms,
   readRegistrationSchedule,
   resolveBeneficiary,
   saveRegistrationTerms,
@@ -74,7 +73,7 @@ import {
 } from "./webRegistration"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
-import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
+import { rememberRegistrationPayload } from "../broadcasts/broadcasts"
 import {
   ContractService,
   type ObsidionWallet,
@@ -444,8 +443,8 @@ async function ceremonyPath(
   own?: PasskeyRequestScope,
 ) {
   if (cancel?.aborted) throw new GateCancelledError()
-  // A hand-off's prompt is asked from the intro, off no button of its own, so the gate holds a
-  // sheet even on a phone: the tap it waits for is the activation the assertion needs.
+  // A hand-off's prompt runs off no button of its own, so the gate holds a sheet even on a phone:
+  // the tap it waits for is the activation the assertion needs.
   const { signal } = await gate(request.handoff ? { anchor: true } : undefined)
   if (cancel?.aborted) throw new GateCancelledError()
   const attempt = attemptFrom(signal)
@@ -897,15 +896,11 @@ async function narrowToHint<R extends BeginRecoveryResult>(
 export type ClaimTagOutcome =
   | { kind: "custody"; confirmed: boolean; oxideAccount: string }
   /** `claim` is the fresh NameClaim (+ optional fee waiver) the deposit screen renders — in memory
-   *  only, same as the session result it comes from; a resumed record has no claim to show.
-   *  `broadcastDone` resolves when the deferred broadcast lands (true) or fails (false), and only
-   *  once `startBroadcast` has run it: the screen picks when the proof costs the page. */
+   *  only, same as the session result it comes from; a resumed record has no claim to show. */
   | {
       kind: "pending"
       oxideAccount: string
       claim: NameClaimResponse
-      broadcastDone?: Promise<boolean>
-      startBroadcast?: () => Promise<boolean>
       /** The network paused paylink tickets before this signup's was redeemed; `claim.terms` say
        *  whether one redeemed earlier still priced it. */
       ticketUnavailable?: true
@@ -935,38 +930,6 @@ export function accountServiceFor(
   })
 }
 
-/**
- * The broadcast leg when no wallet is in hand — the machine still returns `awaiting_deposit` (the
- * deposit address is valid; funds wait at the counterfactual address) and a later tick re-broadcasts
- * once the wallet is unlocked. The real rail is {@link createWebRegistrationBroadcaster} (D3a).
- */
-const registrationBroadcastSeam: RegistrationBroadcaster = async (payload) => {
-  console.warn(
-    "[oxideOnboarding] no wallet wired for the registration broadcast — SIPA",
-    payload.sipaAddress,
-    "will be re-broadcast by a later tick once the wallet is available",
-  )
-}
-
-/** The registration broadcaster for this session: the real ClaimFPC-sponsored rail when the wallet
- *  is unlocked, else the deposit-address-only fallback a later tick re-broadcasts. */
-function broadcasterFor(
-  handle: string,
-  keys: OnboardingKeys,
-  config: WebWalletConfig,
-  wallet?: ObsidionWallet,
-): RegistrationBroadcaster {
-  return wallet
-    ? createWebRegistrationBroadcaster({
-        wallet,
-        account: keys.account,
-        contractService: ContractService.getInstance(),
-        config,
-        handle,
-      })
-    : registrationBroadcastSeam
-}
-
 /** The current account's passkey credential id, or a loud failure — registration installs the r1 key
  *  through the sweep and cannot without it. */
 async function requireCredentialId(): Promise<string> {
@@ -982,7 +945,6 @@ async function registrationSessionDeps(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
-  wallet?: ObsidionWallet,
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<OxideRegistrationSessionDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
@@ -1006,14 +968,10 @@ async function registrationSessionDeps(
       tuple,
       network: config.network,
     }),
-    broadcast: broadcasterFor(handle, keys, config, wallet),
     seedSipaDeposit: makeRegistrationDepositSeeder({
       feeToken: env.feeToken,
       l1ChainId: env.l1ChainId,
     }),
-    // The address is revealed at the checkpoint; the broadcast (client proving + a block) continues
-    // behind the pending step and reports through the outcome's broadcastDone.
-    deferBroadcast: true,
     pendingStore: getPendingStore(),
     onStage,
   }
@@ -1021,7 +979,8 @@ async function registrationSessionDeps(
 
 /**
  * The link's note covers the ticket burn on the advertised ticket schedule at the portal's live
- * cut. An unread cut or an unadvertised schedule prices nothing, and nothing is spent on a guess.
+ * cut, with no prover tip: registration does not need one, so gas never fails a link here. An
+ * unread cut or an unadvertised schedule prices nothing, and nothing is spent on a guess.
  */
 export async function linkCoversTicketBurn(
   amount: bigint,
@@ -1029,7 +988,8 @@ export async function linkCoversTicketBurn(
 ): Promise<boolean> {
   if (!advertised) return false
   const cut = await currentFpcFundingCut()
-  return goldenTicketCoverage(amount, advertised, { withdrawalCut: cut, depositCut: cut }).covers
+  return goldenTicketCoverage(amount, advertised, { withdrawalCut: cut, depositCut: cut }, 0n)
+    .covers
 }
 
 /** How a ticket-funded signup's redemption went before its claim was signed. */
@@ -1083,21 +1043,20 @@ export function checkpointRegistrationTerms(
   claim: NameClaimResponse,
   opts: { earnedExpected: boolean; ticket: TicketSignupStash | null },
 ): RegistrationTerms {
-  const link =
-    opts.ticket && wireTermsFundTicket(claim.terms) ? linkIdentity(opts.ticket.fragment) : undefined
+  const ticket = opts.ticket && wireTermsFundTicket(claim.terms) ? opts.ticket : null
   return {
     account,
     tag,
-    deadline: Number(claim.deadline),
-    ...(claim.terms
+    ...claimTerms(claim),
+    ...(opts.earnedExpected ? { earnedExpected: true } : {}),
+    ...(ticket
       ? {
-          fee: claim.terms.fee,
-          minDeposit: claim.terms.minDeposit,
-          feeWaived: claim.terms.reduced === true,
+          paylinkFunded: true,
+          paylinkId: linkIdentity(ticket.fragment),
+          ...(ticket.proverTip !== undefined ? { proverTip: ticket.proverTip } : {}),
+          ...(ticket.speed !== undefined ? { speed: ticket.speed } : {}),
         }
       : {}),
-    ...(opts.earnedExpected ? { earnedExpected: true } : {}),
-    ...(link ? { paylinkFunded: true, paylinkId: link } : {}),
   }
 }
 
@@ -1131,7 +1090,7 @@ export async function claimTag(
     }
     entry = refundedEntry(refundedRecord, refund, fpcCut)
   }
-  const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
+  const deps = await registrationSessionDeps(handle, keys, config, onStage)
   // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
   // be rebuilt from an address that holds nothing, and a session that dies after the checkpoint
   // must not lose it.
@@ -1243,12 +1202,12 @@ export async function claimTag(
           terms: result.claim.terms,
         })
       }
+      // The sheet that shows the address owes its broadcast; the first attempt reuses this payload.
+      if (result.broadcastOwed) rememberRegistrationPayload(result.sipaAddress, result.payload)
       return {
         kind: "pending",
         oxideAccount: result.oxideAccount,
         claim: result.claim,
-        broadcastDone: result.broadcastDone,
-        startBroadcast: result.startBroadcast,
         ...(ticketUnavailable ? { ticketUnavailable: true as const } : {}),
       }
     }
@@ -1256,17 +1215,14 @@ export async function claimTag(
 }
 
 /**
- * Sign half of the pending step's forced resume tick — the collaborators the machine's re-broadcast
- * branch needs (re-derive the SIPA, re-request the claim, re-publish). The bootstrap key gates
- * `/domain/sign` directly, so this arms on any deployment with an unlocked wallet. With the wallet in
- * hand the re-broadcast rides the real ClaimFPC-sponsored rail; without it the deposit address stays
- * valid and a still-later tick retries.
+ * What rebuilding a registration's broadcast needs: re-derive the SIPA, re-request the claim,
+ * re-sign the consent. The bootstrap key gates `/domain/sign` directly, so this arms on any
+ * deployment with an unlocked wallet.
  */
 export async function buildRetrySignDeps(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
-  wallet?: ObsidionWallet,
 ): Promise<OxideSignDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
@@ -1282,7 +1238,6 @@ export async function buildRetrySignDeps(
       tuple,
       network: config.network,
     }),
-    broadcast: broadcasterFor(handle, keys, config, wallet),
     seedSipaDeposit: makeRegistrationDepositSeeder({
       feeToken: env.feeToken,
       l1ChainId: env.l1ChainId,
@@ -1328,7 +1283,7 @@ export async function buildOxideAccountBinding(
 export async function buildClaimSubscribeWitness(
   handle: string,
   keys: Pick<OnboardingKeys, "account" | "secretKey">,
-  claim: NameClaimResponse,
+  claim: Pick<NameClaimResponse, "signature" | "nonce" | "deadline">,
   config: WebWalletConfig,
   nameHash?: Hex,
 ): Promise<NameClaimWitness> {

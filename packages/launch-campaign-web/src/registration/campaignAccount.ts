@@ -19,6 +19,8 @@
 
 import { rememberCampaignSession } from "./campaignSession"
 import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
+import { INVITE_CODE_HEADER } from "../../lib/invite/constants"
+import { inviteArrivalCode } from "../lib/inviteArrival"
 import {
   AmbiguousPasskeyError,
   BrowserPasskeyCeremony,
@@ -29,6 +31,7 @@ import {
   candidatesFrom,
   currentDevicePosture,
   currentMisreportsCrossDevice,
+  currentTrustsAttachmentLabel,
   deriveMskHexFromPrf,
   recordPasskeyEnvironment,
   runPasskeyAssertion,
@@ -41,6 +44,7 @@ import {
   type PasskeyRequestScope,
   type PrfSlot,
 } from "@obsidion/passkey-web"
+import type { NameClaimResponse } from "@obsidion/core/types"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { PASSKEY_ENVIRONMENT_KEY } from "../lib/passkeyEnvironmentKey"
@@ -57,7 +61,6 @@ import {
   isTransientConflict,
   recoverReservation,
   reserveName as reserveNameOnAccountService,
-  type NameClaimResponse,
 } from "./accountServiceClient"
 
 /** Public material of the passkey this origin last used; a hand-off hint, never a create/assert
@@ -116,6 +119,7 @@ let ceremony: PasskeyCeremony = passkeyTelemetry.wrap(
 )
 let posture: () => DevicePosture = currentDevicePosture
 let misreportsCrossDevice: () => boolean = currentMisreportsCrossDevice
+let trustsAttachmentLabel: () => boolean = currentTrustsAttachmentLabel
 /**
  * Chromium's virtual authenticator, admitted on top of the measured providers by an e2e or staging
  * preview build so a headless drive can create passkeys. A prod build refuses the flag: it widens
@@ -138,7 +142,7 @@ export function currentCampaignIdentity(): CampaignIdentity | undefined {
 }
 
 /** Test-only seams: a fake ceremony instead of `navigator.credentials`, wrapped by the tracker like
- * the real one, a fixed posture and a fixed answer on the browser's labeling instead of the user
+ * the real one, a fixed posture and fixed answers on the browser's labeling instead of the user
  * agent's, and provider ids admitted on top of the measured set. */
 export function __setCeremonyForTests(fake: PasskeyCeremony): void {
   ceremony = passkeyTelemetry.wrap(fake)
@@ -151,6 +155,10 @@ export function __setPostureForTests(fixed: DevicePosture | undefined): void {
 
 export function __setMisreportsCrossDeviceForTests(fixed: boolean | undefined): void {
   misreportsCrossDevice = fixed === undefined ? currentMisreportsCrossDevice : () => fixed
+}
+
+export function __setTrustsAttachmentLabelForTests(fixed: boolean | undefined): void {
+  trustsAttachmentLabel = fixed === undefined ? currentTrustsAttachmentLabel : () => fixed
 }
 
 export function __setExtraProvidersForTests(list?: readonly string[]): void {
@@ -183,16 +191,19 @@ async function createIdentity(
   device: DevicePosture,
   asking: PasskeyCeremony,
   laptopHints?: readonly WebAuthnHint[],
+  signal?: AbortSignal,
 ): Promise<CampaignIdentity> {
   const creation = await runPasskeyCreation(asking, {
     posture: device,
     laptopHints,
+    ...(signal ? { signal } : {}),
     rpId: rpId(),
     rpName: PASSKEY_RP_NAME,
     // The passkey's display name, as the wallet names its own: the tag it will register.
     userName: handle,
     extraProviders: extraProviders ?? virtualAuthenticatorsAdmitted(),
     misreportsCrossDevice: misreportsCrossDevice(),
+    attachmentLabelTrusted: trustsAttachmentLabel(),
     challengeForChained: freshChallenge,
     observe: ({ phase, result }) => {
       if (phase !== "created") return
@@ -226,9 +237,11 @@ async function createIdentity(
 async function assertIdentity(
   device: DevicePosture,
   asking: PasskeyCeremony,
+  signal?: AbortSignal,
 ): Promise<CampaignIdentity> {
   const assertion = await runPasskeyAssertion(asking, {
     posture: device,
+    ...(signal ? { signal } : {}),
     localAllowed: device === "laptop",
     misreportsCrossDevice: misreportsCrossDevice(),
     rpId: rpId(),
@@ -273,14 +286,17 @@ export async function selectCampaignIdentity(
   laptopHints?: readonly WebAuthnHint[],
   /** The attempt this runs as, so its requests are reported as that attempt's. */
   own?: PasskeyRequestScope,
+  /** Ended when the caller's screen is gone: the browser's sheet closes and nothing is published. */
+  signal?: AbortSignal,
 ): Promise<CampaignIdentity> {
   cached = undefined
   const device = posture()
   const asking = own ? own(ceremony) : ceremony
   const identity =
     entry === "create"
-      ? await createIdentity(handle, device, asking, laptopHints)
-      : await assertIdentity(device, asking)
+      ? await createIdentity(handle, device, asking, laptopHints, signal)
+      : await assertIdentity(device, asking, signal)
+  signal?.throwIfAborted()
   storePasskeyHint(identity.passkey)
   cached = identity
   return identity
@@ -314,9 +330,13 @@ async function signIn(identity: CampaignIdentity): Promise<void> {
   })
   const signature = await identity.bootstrap.signMessage({ message })
 
+  const arrival = inviteArrivalCode()
   const verifyRes = await fetch("/api/auth/siwe/verify", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...(arrival ? { [INVITE_CODE_HEADER]: arrival } : {}),
+    },
     body: JSON.stringify({
       message,
       signature,

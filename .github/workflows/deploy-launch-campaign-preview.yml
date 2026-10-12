@@ -92,9 +92,8 @@ jobs:
             if (full.head.repo.full_name !== context.repo.owner + '/' + context.repo.repo) {
               return skip('PR #' + pr.number + ' is from a fork');
             }
-            if (full.base.repo.full_name !== context.repo.owner + '/' + context.repo.repo ||
-                (full.base.ref !== 'next' && !full.base.ref.startsWith('feature/'))) {
-              return skip('PR #' + pr.number + ' targets disallowed base ' + full.base.label);
+            if (full.base.repo.full_name !== context.repo.owner + '/' + context.repo.repo) {
+              return skip('PR #' + pr.number + ' targets another repository');
             }
             const labels = (full.labels || []).map((label) => label.name);
             const prod = labels.includes('preview-prod');
@@ -288,7 +287,7 @@ jobs:
                 process.env.SITE_URL + '\n\nBuilt from ' + process.env.HEAD_SHA.slice(0, 7) +
                 '. PR code in front of the PRODUCTION campaign API; anything you register or claim is real. Hosted on ' +
                 'staging under the preview passkey namespace, paired with `' + process.env.VITE_WALLET_URL + '`; prod ' +
-                'passkeys do not work here. Basic auth is permanent. Containment: delete `campaign/previews/' +
+                'passkeys do not work here. These previews are public. Containment: delete `campaign/previews/' +
                 process.env.HANDLE + '/` from `obsidion-staging-web-wallet-prod-previews`, then remove the `preview-prod`/' +
                 '`preview-keep` labels — label removal alone leaves it serving.'
               : marker + '\n🚀 **' + process.env.DISPLAY_NAME + ' preview:** ' +

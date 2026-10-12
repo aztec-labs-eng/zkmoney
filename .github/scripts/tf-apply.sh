@@ -7,7 +7,7 @@
 # functions ignore_changes on the zip attrs, but a create or a forced replacement still ships
 # whatever is on disk. Never call this after campaign-lambda-placeholders.sh.
 #
-# Usage: [PLAN_ONLY=true] tf-apply.sh <zkmoney-app|launch-campaign> <staging|prod>
+# Usage: [PLAN_ONLY=true] tf-apply.sh <zkmoney-app|launch-campaign> <dev|staging|prod>
 
 set -euo pipefail
 
@@ -22,13 +22,18 @@ case "${ROOT}" in
   launch-campaign) KEY="iac/envs/${ENV}/launch-campaign/terraform.tfstate" ;;
   *) echo "unknown root: ${ROOT} (zkmoney-app|launch-campaign)" >&2; exit 1 ;;
 esac
+case "${ENV}" in
+  dev) BUCKET="zkmoney-tfstate-dev" ;;
+  staging|prod) BUCKET="obsidion-tfstate-${ENV}" ;;
+  *) echo "unknown environment: ${ENV} (dev|staging|prod)" >&2; exit 1 ;;
+esac
 
 cd "iac/${ROOT}"
 
 # Every root's backend is partial; the bucket is per-account and the key per root.
 terraform init \
   -input=false \
-  -backend-config="bucket=obsidion-tfstate-${ENV}" \
+  -backend-config="bucket=${BUCKET}" \
   -backend-config="key=${KEY}"
 terraform plan -input=false -lock-timeout=120s -var "environment=${ENV}" -out=tfplan
 

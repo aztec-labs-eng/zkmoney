@@ -45,13 +45,15 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `current` | [`paylink/paylink-contracts.md`](paylink/paylink-contracts.md) | Noir escrow contracts, shared note and lifecycle primitives, per-flavor claims, refunds, replay protection, and per-link bindings. |
 | `current` | [`paylink/zkjwt-proof-caching.md`](paylink/zkjwt-proof-caching.md) | Email-paylink zkJWT proof caching, address binding, registry revalidation, freshness, reuse, and invalidation. |
 | `current` | [`paylink/golden-ticket.md`](paylink/golden-ticket.md) | Paylink golden ticket: the link pays for the recipient's registration, the Noir proof and account-service entitlement behind the ticket schedule, the two-cut burn, and the signup, activation and recovery flows. |
-| `current` | [`messaging/xmtp.md`](messaging/xmtp.md) | XMTP identity and client lifecycle, signed Registry binding, transfer notifications, payment requests, and ConnectBack delivery and verification. |
+| `current` | [`messaging/xmtp.md`](messaging/xmtp.md) | XMTP identity and client lifecycle, signed Registry binding, transfer notifications, payment requests and the inbox for requests from non-contacts, and ConnectBack delivery and verification. |
 
 ## Operations and verification
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `ops` | [`deploy-runbook.md`](deploy-runbook.md) | Mainnet operator procedure for deploying the L2 Obsidion contracts, funding, validating, and handing off registry state (the L1 `OxideAccountFactory` is oxide's, read from their manifest — not a deploy step). |
+| `ops` | [`deploy-dev-tier.md`](deploy-dev-tier.md) | Full dev wallet tier, feature-branch deployment, account setup, and the separate dev campaign host. |
+| `ops` | [`deploy-dev-campaign.md`](deploy-dev-campaign.md) | Dev campaign RDS and AWS hostname migration, branch deployment, and cutover checks. |
 | `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime configuration, cutover blockers, and what only the staged-mainnet smoke can validate. |
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
 | `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, health assertion, onboarding, DAI funding, swap-on-withdraw as the worked example, teardown, and the failure modes that surface as silence. |
@@ -62,7 +64,8 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `ops` | [`cloud-console-maintenance.md`](cloud-console-maintenance.md) | Manual error-report purge and legacy classification: read visibility versus physical deletion and backups, preview and execute commands, Fargate one-off runs, evidence gates, retries and owners. |
 | `ops` | [`cloud-console-cutover.md`](cloud-console-cutover.md) | Per-environment removal of the error-report PostHog export after console readiness: release gates, deployment and worker shutdown check, zero-export checks, rollback, PostHog report object retirement and the historical event decision. |
 | `ops` | [`limits-validation.md`](limits-validation.md) | Validation of the wallet limits: per-operation limit, shared deposit capacity, pending-deposit reasons and recovery, sponsorship allowance and limits help, with evidence kinds, commands, results, known failures and external gates. |
-| `current` | [`web-wallet/custom-endpoints.md`](web-wallet/custom-endpoints.md) | User-set node, L1 RPC and enclave URLs: what a node can and cannot do to the wallet, the L1 boot check and its refusals, per-node stores and scan cursors, and the desktop launcher's role. |
+| `current` | [`web-wallet/custom-endpoints.md`](web-wallet/custom-endpoints.md) | Node, L1 RPC and enclave URLs: their three sources (editor, build, config profile) and why each exists, what a node can and cannot do to the wallet, the L1 boot check and its refusals, where every L1 RPC is checked for `eth_simulateV1`, per-node stores and scan cursors, and the desktop launcher's role. |
+| `current` | [`web-wallet/preview-config-editor.md`](web-wallet/preview-config-editor.md) | Preview-only Settings editor, complete profile field map, adjacent build and browser inputs, draft behavior, recovery, and local setup. |
 
 ## Conventions
 

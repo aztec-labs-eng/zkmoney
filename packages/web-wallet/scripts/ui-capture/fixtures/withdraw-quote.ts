@@ -4,7 +4,7 @@ import { DEMO_FPC_FUNDING_CUT } from "../../../src/dev/fakeL1Rpc"
 import { fixtureState, pause } from "./control"
 export * from "../../../src/features/withdraw/withdrawQuote"
 const RELAYER_TIP = 3n * 10n ** 18n
-const simulate: actual.SimulateSwap = async ({ output, amountAtomic }) => {
+const simulate: actual.SimulateSwap = async ({ output, amountAtomic, proverTip = 0n }) => {
   const state = new URLSearchParams(location.search).get("quoteFixture") ?? "ready"
   if (!["ready", "loading", "unavailable", "amount-unavailable"].includes(state))
     throw new Error(`Unknown quote fixture: ${state}`)
@@ -17,7 +17,8 @@ const simulate: actual.SimulateSwap = async ({ output, amountAtomic }) => {
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     swapRelayerTip: RELAYER_TIP,
     fpcFundingCut: DEMO_FPC_FUNDING_CUT,
-    floorAtomic: WITHDRAW_RELAYER_TIP + DEMO_FPC_FUNDING_CUT + RELAYER_TIP,
+    proverTip,
+    floorAtomic: WITHDRAW_RELAYER_TIP + DEMO_FPC_FUNDING_CUT + proverTip + RELAYER_TIP,
   }
   if (amountAtomic === undefined || amountAtomic <= fee.floorAtomic) return { fee }
   const swapInput = amountAtomic - fee.floorAtomic

@@ -12,7 +12,7 @@
  *
  *   finalizing_l1 → swapping → done            (escrow emptied by the swap)
  *                 → swapping → recoverable       (funded, and `deployAndExecute` reverts: the route cannot deliver)
- *                            → recovered         (the user's recoverERC20 emptied it: the `SwapEscrowRecovered` log)
+ *                            → recovered         (the user's recoverERC20 emptied it: the escrow's recovery log)
  *
  * The hook (`useWithdrawFlow`) writes the pre-mine `submitting` row, submits the
  * burn, then `markMined` + `watch(record)` to arm this service. From there each
@@ -105,6 +105,31 @@ export function trackWithdrawalSubmission(
   }
 }
 
+/**
+ * The withdrawal whose burn a node still holds, named by its refusal of a later burn of the same
+ * notes. Its record can read `failed`: a node answered its receipt as dropped while another kept
+ * it. Such a record goes back to `submitting` for the tracker. Null when no withdrawal sent it.
+ */
+export async function revivePendingWithdrawal(
+  store: WithdrawalStorage,
+  txHash: string,
+): Promise<WithdrawalRecord | null> {
+  await store.load()
+  const record = store.getByL2TxHash(txHash)
+  if (!record || record.phase !== "failed") return record
+  return store.patch(record.localId, {
+    phase: "submitting",
+    error: undefined,
+    endTime: undefined,
+    droppedBurn: undefined,
+    burnDroppedAt: undefined,
+    // The tracker derives these again from the burn's receipt, which moves it on to mined.
+    withdrawalId: undefined,
+    blockNumber: undefined,
+    reorgEpoch: record.reorgEpoch,
+  })
+}
+
 const DEFAULT_POLL_INTERVAL_MS = 20_000
 
 /**
@@ -161,10 +186,10 @@ export function isWithdrawalDelayed(
 }
 
 /**
- * Whether `record` may be finalized by the user themselves. The portal's direct `withdraw`
- * entrypoint is permissionless for zero-tip burns, so anyone can push a released-but-unclaimed
- * withdrawal through — but only once the L2 side is done (`finalizing_l1`) and only once the wait
- * has been delayed for a while, since a relayer that lands first will make the call revert.
+ * Whether `record` may be finalized by the user themselves. The portal's `withdraw` is
+ * permissionless whatever the prover tip, so anyone can release a proven burn from its published
+ * log — but only once the L2 side is done (`finalizing_l1`) and only once the wait has been delayed
+ * for a while, since a relayer that lands first will make the call revert.
  */
 export function canSelfFinalizeWithdrawal(
   record: WithdrawalRecord,
@@ -620,7 +645,7 @@ export class WithdrawalTrackingService {
 
     // Funded. Without rebuildable args nothing can be simulated: the record waits on a relayer.
     if (!target) return
-    const fillable = await reader.deploySimulates(target.factory, target.args)
+    const fillable = await reader.deploySimulates(target.factory, target)
     if (!fillable && record.phase === "swapping") {
       await this.advancePhase(record, "recoverable")
     } else if (fillable && record.phase === "recoverable") {

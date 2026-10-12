@@ -47,6 +47,7 @@ import {
   type WalletIdentity,
 } from "../identity/walletIdentity"
 import { syncRegistrationRail } from "./registrationRailSync"
+import { oweRegistrationBroadcast } from "../broadcasts/broadcasts"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 
 export function getPendingStore(): PendingRegistrationStore {
@@ -189,7 +190,7 @@ export interface WebDetectionDeps extends OxideResumeDeps {
 
 export async function buildWebDetectionDeps(
   config: WebWalletConfig,
-  extras: Pick<OxideResumeDeps, "getSignDeps" | "broadcastSeen"> = {},
+  extras: Pick<OxideResumeDeps, "getSignDeps"> = {},
 ): Promise<WebDetectionDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
@@ -223,9 +224,10 @@ export async function buildWebDetectionDeps(
     }),
     pendingStore: getPendingStore(),
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
-    // The boot tick passes no extras and stays unlock-free (registry + deposit reads only); the
-    // wallet-bound loop and the pending step's forced retry supply the sign deps and the note read
-    // the re-broadcast branch needs.
+    // Owing is a ledger write; the ledger proves it once the wallet is up.
+    oweBroadcast: (record, owed) => oweRegistrationBroadcast(record, owed),
+    // The boot tick passes no extras and stays unlock-free; the wallet-bound loop and the pending
+    // step's forced retry supply the sign deps a spent-rail renewal needs.
     ...extras,
   }
 }
@@ -572,6 +574,14 @@ export function useRegistrationEscalated(): boolean {
 export function useRegistrationPublishStalled(record: PendingRegistrationRecord | null): boolean {
   const escalated = useRegistrationEscalated()
   return record !== null && !record.broadcast && escalated
+}
+
+/**
+ * Whether a surface may show the record's address. Until its broadcast lands nothing sweeps a deposit
+ * there. A record whose predecessor spent the rail is never broadcast; only a manual sweep registers it.
+ */
+export function registrationAddressPublished(record: PendingRegistrationRecord): boolean {
+  return record.broadcast || record.replaced?.broadcastSpent === true
 }
 
 // ── Logout gate ────────────────────────────────────────────────────────────────

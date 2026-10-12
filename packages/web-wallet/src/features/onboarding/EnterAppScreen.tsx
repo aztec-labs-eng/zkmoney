@@ -19,9 +19,15 @@ import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import {
   NoWalletForPasskeyError,
   currentDevicePosture,
+  currentUserAgentInfo,
+  currentUserAgentInfoSync,
+  extensionAnswersPasskeys,
+  inAppBrowserRefusal,
   isPasskeyPolicyError,
   type PasskeyAttemptHandle,
   type PasskeyClassification,
+  systemProviderPossible,
+  type UserAgentInfo,
 } from "@obsidion/passkey-web"
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
@@ -30,7 +36,9 @@ import { useHoldEndpoints } from "../../ui/endpointsHold"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, type AdmissionCheck } from "../identity/admission"
 import { campaignSignedOutUrl } from "../identity/campaignReturn"
-import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { type CeremonyGate, isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { InAppBrowserNotice } from "../identity/InAppBrowserNotice"
+import { walletInAppUpFront } from "../identity/inAppUpFront"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
   ADMISSION_UNAVAILABLE,
@@ -87,6 +95,7 @@ import {
 } from "./oxideOnboarding"
 import { openActivationPrompt } from "./activationPrompt"
 import { boundNameGrantOwner, reservedNameHashes } from "./recoveryProbes"
+import { probeNameAvailability } from "./nameAvailability"
 import { saveRegistrationTerms } from "./registrationTerms"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
@@ -156,6 +165,14 @@ const NO_RETRY = new Set<string>([
   INCONCLUSIVE,
   NO_PASSKEY_RECORDED,
 ])
+
+/**
+ * A sign-in refused for want of key material, on a system where 1Password can be the passkey
+ * provider, while an extension answers the page's sign-ins gets the extension advice. The check
+ * cannot say the extension answered this request, so the line is advice beside the refusal.
+ */
+const extensionAdviceFor = (e: { name: string }, browser: UserAgentInfo): boolean =>
+  e.name === "NoPrfError" && systemProviderPossible(browser) && extensionAnswersPasskeys("get")
 
 /** The card each tag-diagnosis verdict shows. The chain marks no root, so it never asserts divergence. */
 function missDiagnosisCard(diagnosis: MissDiagnosis, tag: string): Refusal | undefined {
@@ -295,9 +312,19 @@ export function EnterAppScreen() {
   const [endpointsOpen, setEndpointsOpen] = useState(false)
   const { busy, run } = useAsyncAction()
   // The screen's own buttons are the tap before the first prompt; only the second prompt holds.
-  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate(currentDevicePosture, {
+  const {
+    gate,
+    state: gateState,
+    cancel: cancelGate,
+  } = useCeremonyGate(currentDevicePosture, {
     holdsSignIn: false,
   })
+  // A sign-in reaches the gate only on its way to a prompt; a key this browser holds skips both.
+  const [prompted, setPrompted] = useState(false)
+  const promptGate: CeremonyGate = (options) => {
+    setPrompted(true)
+    return gate(options)
+  }
   // A recovered-but-unnamed claim + its rebuilt account, threaded to the confirm step.
   const claimRef = useRef<EnteredClaim | undefined>(undefined)
   const accountRef = useRef<ObsidionAccount | undefined>(undefined)
@@ -327,6 +354,7 @@ export function EnterAppScreen() {
     attemptRef.current?.superseded()
     attemptRef.current = attempt
     opRef.current?.abort()
+    setPrompted(false)
     const op = new AbortController()
     opRef.current = op
     return op
@@ -354,10 +382,21 @@ export function EnterAppScreen() {
     [cancelGate],
   )
 
+  // The OS version the extension advice turns on comes from Client Hints; the user-agent string's
+  // claims stand until they answer.
+  const browser = useRef(currentUserAgentInfoSync())
+  useEffect(() => {
+    void currentUserAgentInfo().then((info) => (browser.current = info))
+  }, [])
+
   // A refusal is not an error to report, but it is a failed entry for the funnel.
   const refuse = (e: Error, action: Entry["action"] = "enter") => {
     fireEvent("action_failed", { action, code: failureCode(e) })
-    setRefusal({ name: e.name, message: e.message })
+    setRefusal({
+      name: e.name,
+      message: e.message,
+      extensionAdvice: extensionAdviceFor(e, browser.current),
+    })
   }
   const failByTag = (outcome: keyof typeof BY_TAG_FAILURE_CODES) =>
     fireEvent("action_failed", { action: "enter:by-tag", code: BY_TAG_FAILURE_CODES[outcome] })
@@ -477,9 +516,7 @@ export function EnterAppScreen() {
         ticket: null,
       }),
     )
-    // The address is valid before its broadcast lands: the proof runs behind the wallet, and a
-    // detection tick re-broadcasts one that never mined.
-    void outcome.startBroadcast?.()
+    // The activation sheet this opens shows the address and owes its broadcast.
     if (!live()) return
     setObsidionAccount(result.account)
     await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)
@@ -631,7 +668,7 @@ export function EnterAppScreen() {
     void lookupPasskeyByTag(tag, { resolveTag: resolveTagViaRegistry }).then(
       (read) => {
         if (gen !== resolveGen.current) return
-        setResolving(false)
+        if (read.kind !== "notFound") setResolving(false)
         if (read.kind === "resolved") {
           setNotice(undefined)
           setFound({
@@ -644,7 +681,18 @@ export function EnterAppScreen() {
         }
         setFound(undefined)
         failByTag(read.kind)
-        setNotice({ kind: read.kind, tag })
+        if (read.kind !== "notFound") {
+          setNotice({ kind: read.kind, tag })
+          return
+        }
+        // No account on the network yet: a reserved name is one whose signup still waits for its
+        // deposit, and its way in is the passkey it was reserved with.
+        void probeNameAvailability(tag).then(({ status }) => {
+          if (gen !== resolveGen.current) return
+          setResolving(false)
+          const reserved = status === "reserved" || status === "blocked-reserved"
+          setNotice({ kind: reserved ? "reserved" : "notFound", tag })
+        })
       },
       () => {
         if (gen !== resolveGen.current) return
@@ -831,7 +879,7 @@ export function EnterAppScreen() {
             enterWithPasskey(obsidionWallet!, config, handle || undefined, {
               contractService: contractService!,
               ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
-              gate,
+              gate: promptGate,
               strictTag: strict,
               signal: op.signal,
               cacheOnly: true,
@@ -884,7 +932,7 @@ export function EnterAppScreen() {
             enterWithPasskey(obsidionWallet!, config, tag || undefined, {
               contractService: contractService!,
               ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
-              gate,
+              gate: promptGate,
               chooser: chooserRef.current,
               strictTag: strict,
               signal: op.signal,
@@ -899,12 +947,17 @@ export function EnterAppScreen() {
         if (reloadIfSwitched({ tag, action: "enter" })) return
         // Ended by the user's cancel or by unmount: whoever ended it navigated, or must not.
         if (op.signal.aborted || isGateCancelled(e)) return
+        const unusable = inAppBrowserRefusal(e)
         if (isPasskeyNotOffered(e)) {
           fireEvent("action_failed", { action: "enter", code: "passkey_prompt_closed" })
-          setRefusal({
-            name: PASSKEY_NOT_OFFERED,
-            message: "The prompt closed without a passkey for zk.money.",
-          })
+          setRefusal(
+            unusable
+              ? { ...unusable, cause: e }
+              : {
+                  name: PASSKEY_NOT_OFFERED,
+                  message: "The prompt closed without a passkey for zk.money.",
+                },
+          )
           return
         }
         // A record we hold no longer reproduces from this passkey: the wallet's own card, its copy
@@ -923,6 +976,11 @@ export function EnterAppScreen() {
           lastAction.current = { kind: "probe" }
           setRefusal({ name: "error", message: NETWORK_MESSAGE, probeCommitted: true })
           throw e
+        }
+        if (unusable) {
+          fireEvent("action_failed", { action: "enter", code: failureCode(e) })
+          setRefusal({ ...unusable, cause: e })
+          return
         }
         // Reported, but the user stays: /claim would mint a second account for someone who has one.
         setRefusal({ name: "error", message: NETWORK_MESSAGE })
@@ -950,7 +1008,7 @@ export function EnterAppScreen() {
               enterWithPasskey(obsidionWallet!, config, target.tag, {
                 contractService: contractService!,
                 ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
-                gate,
+                gate: promptGate,
                 hints: target.candidate,
                 signal: op.signal,
                 restoreCache: false,
@@ -961,12 +1019,17 @@ export function EnterAppScreen() {
         } catch (e) {
           if (reloadIfSwitched({ tag: target.tag, action: "enter:by-tag" })) return
           if (op.signal.aborted || isGateCancelled(e)) return
+          const unusable = inAppBrowserRefusal(e)
           if (isPasskeyNotOffered(e)) {
             failByTag("promptClosed")
-            setRefusal({
-              name: PASSKEY_NOT_ON_DEVICE,
-              message: `This device was asked for @${target.tag}'s passkey by name and didn't offer it.`,
-            })
+            setRefusal(
+              unusable
+                ? { ...unusable, cause: e }
+                : {
+                    name: PASSKEY_NOT_ON_DEVICE,
+                    message: `This device was asked for @${target.tag}'s passkey by name and didn't offer it.`,
+                  },
+            )
             return
           }
           if (e instanceof PasskeyMismatchError) {
@@ -982,6 +1045,11 @@ export function EnterAppScreen() {
             lastAction.current = { kind: "probe" }
             setRefusal({ name: "error", message: NETWORK_MESSAGE, probeCommitted: true })
             throw e
+          }
+          if (unusable) {
+            fireEvent("action_failed", { action: "enter:by-tag", code: failureCode(e) })
+            setRefusal({ ...unusable, cause: e })
+            return
           }
           setRefusal({ name: "error", message: NETWORK_MESSAGE })
           throw e
@@ -1178,6 +1246,7 @@ export function EnterAppScreen() {
             busy={busy}
             causes={causes}
             verdict={refusal.verdict}
+            reportContext="enter"
             primary={
               wrongKey
                 ? { title: "Show passkeys", onClick: showPasskeys, testId: "enter-show-passkeys" }
@@ -1225,6 +1294,22 @@ export function EnterAppScreen() {
       </InvitationChrome>
     )
   }
+  // An app's built-in browser is told before the first prompt, in place of the screen. The
+  // remembered-account rows are not the test: a nameless account, or one the screen hides, is
+  // still a passkey that worked here.
+  if (start && !confirming && walletInAppUpFront(config.rpId)) {
+    return (
+      <InvitationChrome>
+        <div className="ww-passkey-sheet">
+          <InAppBrowserNotice
+            reportContext="enter"
+            testId="enter-in-app-notice"
+            exits={pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
+          />
+        </div>
+      </InvitationChrome>
+    )
+  }
   if (start && !confirming) {
     return (
       <InvitationChrome>
@@ -1247,7 +1332,7 @@ export function EnterAppScreen() {
               prepared,
               onPrepareAgain: prepare,
               notice,
-              chooserFirst: chooser,
+              chooserFirst: chooser || notice?.kind === "reserved",
               busy,
               onEndpoints: () => setEndpointsOpen(true),
             }}
@@ -1276,7 +1361,7 @@ export function EnterAppScreen() {
               </p>
             )}
             <OnboardingSpinnerBody
-              label="Signing in with passkey…"
+              label={prompted ? "Signing in with passkey…" : "Signing in…"}
               cancelLabel="Cancel sign-in"
               onCancel={cancelSignIn}
             />

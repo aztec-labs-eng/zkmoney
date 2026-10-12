@@ -8,7 +8,6 @@ import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
 import type { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { LocalConfigStore } from "@obsidion/front-core"
-import { UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "./App"
@@ -29,10 +28,10 @@ import {
   reloadPage,
 } from "./platform/storage/walletStorage"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
-import { WebLocksUnavailableError } from "./platform/storage/webLock"
 import { BootErrorScreen } from "./ui/BootErrorScreen"
 import {
   BootSplash,
+  assertCustomL1RpcSimulates,
   describeBootError,
   reportBootFailure,
   verifiedIdentity,
@@ -90,6 +89,7 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
   const config = getConfig()
   const node = sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey))
   let identity: Promise<ChainIdentity> | undefined
+  let l1RpcSimulates: Promise<void> | undefined
   return {
     locks: (navigator as Navigator & { locks?: LockManager }).locks,
     // The wallet database first: the PXE store is only worth opening for a wallet this tab holds.
@@ -102,6 +102,7 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
         // database is named after the profile's rollup, which the check holds to L1's.
         identity ??= verifiedIdentity(config, node)
         const verified = await identity
+        await (l1RpcSimulates ??= assertCustomL1RpcSimulates(config))
         const store = await openPxeStore(verified, config.nodeEndpointDigest)
         return {
           node,
@@ -226,25 +227,12 @@ function ActiveTabWallet({ boot }: { boot: WebBootConfig }) {
         </TabNotice>
       )
     case "failed":
-      return state.error instanceof WebLocksUnavailableError ? (
-        <UnsupportedBrowser />
-      ) : (
-        <BootFailure error={state.error} />
-      )
+      return <BootFailure error={state.error} />
     default: {
       const unhandled: never = state
       throw new Error(`ActiveTabWallet: unhandled state ${(unhandled as { kind: string }).kind}`)
     }
   }
-}
-
-export function UnsupportedBrowser() {
-  return (
-    <div role="alert" style={{ padding: 24 }}>
-      <h1>Browser not supported</h1>
-      <p>{UNSUPPORTED_BROWSER_MESSAGE}</p>
-    </div>
-  )
 }
 
 function TabNotice({ title, children }: { title: string; children: ReactNode }) {

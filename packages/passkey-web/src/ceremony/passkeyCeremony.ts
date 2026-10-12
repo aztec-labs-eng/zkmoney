@@ -5,9 +5,10 @@
  * fake and Playwright exercises the real one.
  */
 
-import { RelatedOriginPasskeyError } from "../policy/passkeyErrors.js"
+import { RelatedOriginPasskeyError, markPasskeyWritten } from "../policy/passkeyErrors.js"
 import { encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../policy/relyingParty.js"
+import { iosBelowFloor, parseUserAgent } from "../policy/userAgentInfo.js"
 import { authDataFromAttestation, p256FromAuthData, p256FromSpki } from "./attestation.js"
 import {
   parseAaguid,
@@ -42,6 +43,10 @@ export type PasskeyCreateRequest = {
   prfFirstSalt: Uint8Array
   /** PRF `eval.second` salt, evaluated in the same ceremony. */
   prfSecondSalt?: Uint8Array
+  /** How long the browser may wait for an answer; absent takes the ceremony's default. */
+  timeoutMs?: number
+  /** Ends the ceremony: the browser's sheet closes, and no queued or retried request follows. */
+  signal?: AbortSignal
 }
 
 export type PasskeyCreateResult = {
@@ -187,11 +192,12 @@ export function onPasskeyRequest(listener: (active: boolean) => void): () => voi
 
 /**
  * An extension (1Password, Bitwarden, …) answers WebAuthn inside the page when it has swapped
- * `navigator.credentials.get` for its own script. Browser and OS prompts leave it native.
+ * `navigator.credentials.get`, or `.create` for a creation, for its own script. Browser and OS
+ * prompts leave both native.
  */
-export function extensionAnswersPasskeys(): boolean {
+export function extensionAnswersPasskeys(call: "get" | "create" = "get"): boolean {
   try {
-    return !Function.prototype.toString.call(navigator.credentials.get).includes("[native code]")
+    return !Function.prototype.toString.call(navigator.credentials[call]).includes("[native code]")
   } catch {
     return false
   }
@@ -218,6 +224,7 @@ const EVICTED_MESSAGE = "evicted a wedged passkey request"
 const NO_CREATED_CREDENTIAL_MESSAGE = "Passkey creation returned no credential"
 const NO_ASSERTED_CREDENTIAL_MESSAGE = "Passkey assertion returned no credential"
 const BITWARDEN_RP_REFUSAL_MESSAGE = "'rp.id' cannot be used with the current origin"
+const BITWARDEN_NOT_ALLOWED_MESSAGE = "The operation either timed out or was not allowed."
 const NOT_ES256_PREFIX = "Passkey was created with algorithm "
 const NOT_ES256_SUFFIX = ", not ES256; the account contract requires P-256"
 
@@ -271,16 +278,18 @@ export type CeremonyTiming = {
   /** Backoff for re-issuing while the browser still reports a pending request. */
   pendingRetryDelaysMs: readonly number[]
   /**
-   * How long a creation may wait for an authenticator to answer. Without it the browser waits
-   * without end when nothing it may offer exists — a phone asked for its own passkey where only a
-   * roaming key is present never sees a sheet, and never sees a refusal either.
+   * How long a creation may wait for an authenticator to answer when its request names no timeout.
+   * Without it the browser waits without end when nothing it may offer exists — a phone asked for
+   * its own passkey where only a roaming key is present never sees a sheet, and never sees a
+   * refusal either.
    */
   createTimeoutMs: number
 }
 
 export const DEFAULT_CEREMONY_TIMING: CeremonyTiming = {
   // A real ceremony is a human at a Touch ID sensor or a security key — minutes are plausible, so
-  // eviction is deliberately slow. It only ever fires on a request that is already broken.
+  // eviction is deliberately slow. A caller ends a ceremony it abandons through that ceremony's
+  // signal, so a holder a later one has waited this long behind is already broken.
   handoffWaitMs: 90_000,
   teardownWaitMs: 1_500,
   focusWaitMs: 10_000,
@@ -562,19 +571,43 @@ function notify(hook: PasskeyRequestHook | undefined, signal: () => PasskeyReque
   }
 }
 
+/** How long the browser held each rejected request, keyed by the error the ceremony threw for it. */
+const heldFor = new WeakMap<object, number>()
+
+/**
+ * How long the browser held the request `error` came from, issue to rejection; undefined for an
+ * error no request threw. Waits before the issue, for the tab or for focus, are not counted.
+ */
+export function requestHeldMs(error: unknown): number | undefined {
+  return typeof error === "object" && error !== null ? heldFor.get(error) : undefined
+}
+
 async function withRpError<T>(rpId: string, request: () => Promise<T>): Promise<T> {
+  const issuedAt = Date.now()
   try {
     return await request()
   } catch (error) {
-    if (
-      isRpRefusal(error) &&
-      typeof location !== "undefined" &&
-      !isRpDomainSuffix(location.hostname, rpId)
-    ) {
-      throw new RelatedOriginPasskeyError(error)
-    }
-    throw error
+    const thrown = rpErrorFor(rpId, error)
+    if (typeof thrown === "object" && thrown !== null) heldFor.set(thrown, Date.now() - issuedAt)
+    throw thrown
   }
+}
+
+function rpErrorFor(rpId: string, error: unknown): unknown {
+  if (
+    isRpRefusal(error) &&
+    typeof location !== "undefined" &&
+    !isRpDomainSuffix(location.hostname, rpId)
+  ) {
+    return new RelatedOriginPasskeyError(error, {
+      iosBelowFloor: iosBelowFloor(parseUserAgent({ userAgent: navigator.userAgent })),
+    })
+  }
+  const { name, message } = describeError(error)
+  if (name === "Error" && message === BITWARDEN_NOT_ALLOWED_MESSAGE) {
+    return new DOMException(message, "NotAllowedError")
+  }
+  return error
 }
 
 export class BrowserPasskeyCeremony implements PasskeyCeremony {
@@ -609,52 +642,61 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       },
       ...(request.hints ? { hints: request.hints } : {}),
       attestation: "none",
-      timeout: this.timing.createTimeoutMs,
+      timeout: request.timeoutMs ?? this.timing.createTimeoutMs,
       extensions: prfInputs(request.prfFirstSalt, request.prfSecondSalt),
     }
-    const credential = (await withTabSlot((signal) => {
-      notify(this.onRequest, () => ({ phase: "issued", kind: "create", request }))
-      return withRpError(request.rpId, () => navigator.credentials.create({ signal, publicKey }))
-    }, this.timing)) as PublicKeyCredential | null
+    const credential = (await withTabSlot(
+      (signal) => {
+        notify(this.onRequest, () => ({ phase: "issued", kind: "create", request }))
+        return withRpError(request.rpId, () => navigator.credentials.create({ signal, publicKey }))
+      },
+      this.timing,
+      request.signal,
+    )) as PublicKeyCredential | null
     if (!credential) throw new Error(NO_CREATED_CREDENTIAL_MESSAGE)
-    notify(this.onRequest, () => ({
-      phase: "answered",
-      kind: "create",
-      request,
-      evidence: creationEvidence(credential),
-    }))
+    // The authenticator has saved the passkey: anything thrown from here leaves it behind.
+    try {
+      notify(this.onRequest, () => ({
+        phase: "answered",
+        kind: "create",
+        request,
+        evidence: creationEvidence(credential),
+      }))
 
-    const response = credential.response as AuthenticatorAttestationResponse
-    // The attestation object is the one source the spec guarantees; the accessor methods are
-    // the browser's own parse of it, and a browser that cannot parse a given shape answers them
-    // with defaults instead of errors. Each accessor is tried first and the raw bytes stand in.
-    const attestation = new Uint8Array(response.attestationObject)
-    const authData =
-      typeof response.getAuthenticatorData === "function"
-        ? new Uint8Array(response.getAuthenticatorData())
-        : authDataFromAttestation(attestation)
-    const spki = readSpki(response)
-    const pubkey =
-      (spki && p256FromSpki(spki)) ?? (authData && p256FromAuthData(authData)) ?? undefined
-    if (!pubkey) {
-      // Only ES256 was offered, so a key that is not P-256 means the authenticator ignored the
-      // request. The refusal names what the browser reported and who answered, so a report of
-      // it says which of those it was.
-      const alg = readAlgorithm(response)
-      const provider = readAaguid(authData) ?? "unknown provider"
-      throw new Error(`${NOT_ES256_PREFIX}${String(alg)} by ${provider}${NOT_ES256_SUFFIX}`)
-    }
+      const response = credential.response as AuthenticatorAttestationResponse
+      // The attestation object is the one source the spec guarantees; the accessor methods are
+      // the browser's own parse of it, and a browser that cannot parse a given shape answers them
+      // with defaults instead of errors. Each accessor is tried first and the raw bytes stand in.
+      const attestation = new Uint8Array(response.attestationObject)
+      const authData =
+        typeof response.getAuthenticatorData === "function"
+          ? new Uint8Array(response.getAuthenticatorData())
+          : authDataFromAttestation(attestation)
+      const spki = readSpki(response)
+      const pubkey =
+        (spki && p256FromSpki(spki)) ?? (authData && p256FromAuthData(authData)) ?? undefined
+      if (!pubkey) {
+        // Only ES256 was offered, so a key that is not P-256 means the authenticator ignored the
+        // request. The refusal names what the browser reported and who answered, so a report of
+        // it says which of those it was.
+        const alg = readAlgorithm(response)
+        const provider = readAaguid(authData) ?? "unknown provider"
+        throw new Error(`${NOT_ES256_PREFIX}${String(alg)} by ${provider}${NOT_ES256_SUFFIX}`)
+      }
 
-    const extensions = credential.getClientExtensionResults() as { prf?: { results?: unknown } }
-    return {
-      credentialId: credential.id,
-      pubkey,
-      prfFirst: decodePrfSlot(extensions.prf?.results, "first"),
-      prfSecond: decodePrfSlot(extensions.prf?.results, "second"),
-      authenticatorAttachment: toAttachment(credential.authenticatorAttachment),
-      backupEligible: readBackupEligible(authData),
-      aaguid: readAaguid(authData),
-      transports: readTransports(response),
+      const extensions = credential.getClientExtensionResults() as { prf?: { results?: unknown } }
+      return {
+        credentialId: credential.id,
+        pubkey,
+        prfFirst: decodePrfSlot(extensions.prf?.results, "first"),
+        prfSecond: decodePrfSlot(extensions.prf?.results, "second"),
+        authenticatorAttachment: toAttachment(credential.authenticatorAttachment),
+        backupEligible: readBackupEligible(authData),
+        aaguid: readAaguid(authData),
+        transports: readTransports(response),
+      }
+    } catch (err) {
+      throw markPasskeyWritten(err)
     }
   }
 

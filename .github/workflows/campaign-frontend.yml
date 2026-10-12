@@ -1,7 +1,6 @@
 name: Helper — Launch Campaign Frontend
 
-# The campaign's front-end build and publish, as one reusable job. Callers:
-# deploy-launch-campaign.yml (CD, on a push to next) and deploy-new-campaign.yml (dispatch).
+# The campaign's front-end build and publish, as one reusable job. Caller: deploy-new-campaign.yml.
 #
 # The job exports build variables from the target's GitHub environment and selects the passkey
 # policy from the deployment target. It verifies the bundle and production related origins before
@@ -14,7 +13,7 @@ on:
   workflow_call:
     inputs:
       target:
-        description: "staging | prod"
+        description: "dev | staging | prod"
         required: true
         type: string
       dry_run:
@@ -30,13 +29,13 @@ permissions:
 env:
   PKG_DIR: packages/launch-campaign-web
   PKG_NAME: "@obsidion/launch-campaign-web"
-  AWS_REGION: us-east-1
+  AWS_REGION: ${{ inputs.target == 'dev' && 'eu-west-2' || 'us-east-1' }}
 
 jobs:
   publish:
     name: Frontend — ${{ inputs.target }}
     environment:
-      name: launch-campaign-${{ inputs.target == 'prod' && 'production' || 'staging' }}
+      name: launch-campaign-${{ inputs.target == 'prod' && 'production' || inputs.target }}
       url: ${{ steps.publish.outputs.site_url }}
     runs-on: ubuntu-latest
     # The layer's own mutex. Callers also share a whole-run group, which is what stops two runs
@@ -84,8 +83,8 @@ jobs:
 
       - name: Build
         env:
-          VITE_PASSKEY_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
-          VITE_METRICS_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+          VITE_PASSKEY_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
+          VITE_METRICS_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
         run: |
           pnpm --filter "$PKG_NAME" build
           node scripts/passkeys/assert-target.mjs packages/launch-campaign-web/dist "$VITE_PASSKEY_ENVIRONMENT" --live
@@ -95,9 +94,19 @@ jobs:
           baked() { grep -rqF -- "$1" "$PKG_DIR/dist" || { echo "::error::$2 ($1) missing from the bundle"; exit 1; }; }
           [ -n "${VITE_SITE_ORIGIN:-}" ] || { echo "::error::VITE_SITE_ORIGIN is not set on this environment"; exit 1; }
           [ -n "${VITE_WALLET_URL:-}" ] || { echo "::error::VITE_WALLET_URL is not set on this environment"; exit 1; }
+          # Without it the queue page never sees a registered tag and never hands it to the wallet.
+          [ -n "${VITE_CONFIG_PROFILE_URL:-}" ] || { echo "::error::VITE_CONFIG_PROFILE_URL is not set on this environment"; exit 1; }
+          # Must equal the API's VITE_ENS_DOMAIN (iac/launch-campaign/api.tf); the client default is staging's.
+          [ -n "${VITE_ENS_DOMAIN:-}" ] || { echo "::error::VITE_ENS_DOMAIN is not set on this environment"; exit 1; }
+          if [ "$TARGET_ENV" = dev ]; then
+            [ "$VITE_SITE_ORIGIN" = https://launch.dev.zk.money ] || { echo "::error::dev campaign must use launch.dev.zk.money"; exit 1; }
+            [ "$VITE_WALLET_URL" = https://wallet.dev.zk.money ] || { echo "::error::dev campaign must use wallet.dev.zk.money"; exit 1; }
+            [ "$VITE_ENS_DOMAIN" = oxidepoc.eth ] || { echo "::error::dev campaign must hash names under oxidepoc.eth"; exit 1; }
+          fi
           baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
           baked "$VITE_WALLET_URL" VITE_WALLET_URL
-          [ -z "${VITE_ENS_DOMAIN:-}" ] || baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
+          baked "$VITE_CONFIG_PROFILE_URL" VITE_CONFIG_PROFILE_URL
+          baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
           pnpm --filter "$PKG_NAME" assert:eligibility-artifact
 
       - name: Assume the deploy role

@@ -1,10 +1,10 @@
 variable "environment" {
-  description = "Which tier this run shapes: staging or prod. No default — every invocation says which."
+  description = "Which tier this run shapes: dev, staging, or prod. No default — every invocation says which."
   type        = string
 
   validation {
-    condition     = contains(["staging", "prod"], var.environment)
-    error_message = "environment must be \"staging\" or \"prod\"."
+    condition     = contains(["dev", "staging", "prod"], var.environment)
+    error_message = "environment must be \"dev\", \"staging\", or \"prod\"."
   }
 }
 
@@ -13,7 +13,7 @@ variable "environment" {
 data "aws_caller_identity" "current" {
   lifecycle {
     postcondition {
-      condition     = self.account_id == (var.environment == "prod" ? "478111025638" : "482881544723")
+      condition     = self.account_id == (var.environment == "prod" ? "478111025638" : var.environment == "dev" ? "537528034684" : "482881544723")
       error_message = "Credentials are for account ${self.account_id}, which is not the ${var.environment} account. Wrong -var environment for these credentials (or vice versa)."
     }
   }
@@ -35,15 +35,17 @@ data "aws_sns_topic" "prod_us_east_1_alerts" {
 # lookups require exactly one match, so a missing campaign stack or a later move to HA NAT fails the
 # plan instead of silently putting the wrong address into the WAF trust boundary.
 data "aws_vpc" "launch_campaign" {
+  count    = var.environment == "dev" ? 0 : 1
   provider = aws.us_east_1
 
   tags = { Name = "launch-campaign-${var.environment}" }
 }
 
 data "aws_nat_gateway" "launch_campaign" {
+  count    = var.environment == "dev" ? 0 : 1
   provider = aws.us_east_1
 
-  vpc_id = data.aws_vpc.launch_campaign.id
+  vpc_id = data.aws_vpc.launch_campaign[0].id
   state  = "available"
 }
 
@@ -66,9 +68,9 @@ module "app_tier" {
   env        = var.environment
   aws_region = var.aws_region
   azs        = ["${var.aws_region}a", "${var.aws_region}b"]
-  # Suffix == zone in both tiers; prod is the apex, staging a delegated subzone.
-  service_domain_zone   = var.environment == "prod" ? "zk.money" : "staging.zk.money"
-  service_domain_suffix = var.environment == "prod" ? "zk.money" : "staging.zk.money"
+  # Prod is the apex; dev and staging use delegated subzones.
+  service_domain_zone   = var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
+  service_domain_suffix = var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
   publish_dns           = var.publish_dns
 
   # Prod: HA NAT (one per AZ, ~$32/mo more than single) + synchronous RDS standby; staging is
@@ -83,20 +85,20 @@ module "app_tier" {
   # 180 for prod's long account-service onboarding/proving, keep >= CloudFront
   # origin_read_timeout; null = core-backend default (60).
   alb_idle_timeout_seconds = var.environment == "prod" ? 180 : null
-  # Both tiers own a mutable buildx cache repository — images stay content-addressed by source
+  # Each tier owns a mutable buildx cache repository — images stay content-addressed by source
   # sha, so the cache trades nothing for the ~40min a cold prod build costs per deploy.
   create_buildcache_repo = true
 
   # Staging trusts the CloudFront prefix list alone; prod additionally locks the ALB to its own
   # distributions.
-  origin_verify_enabled = var.environment == "prod" ? true : false
+  origin_verify_enabled = var.environment != "staging"
   # The live tiers carry different strings; WAFv2 updates in place on description change.
-  waf_description                 = var.environment == "prod" ? "CloudFront WAF - covers prod account-service and zkmoney-api" : "CloudFront WAF - covers staging account-service and zkmoney-api"
-  backend_waf_count_mode          = coalesce(var.backend_waf_count_mode, var.environment != "prod")
+  waf_description                 = "CloudFront WAF - covers ${var.environment} account-service and zkmoney-api"
+  backend_waf_count_mode          = var.backend_waf_count_mode
   backend_waf_log_retention_days  = var.environment == "prod" ? 30 : 7
   backend_waf_rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
   backend_forwarded_viewer_proxy_ips = [
-    data.aws_nat_gateway.launch_campaign.public_ip,
+    for gateway in data.aws_nat_gateway.launch_campaign : gateway.public_ip
   ]
   # The fixed tier egress is allowed by identity before geo evaluation, so prod can enforce the
   # viewer policy without blocking the wallet's /svc proxy (#1632).
@@ -107,14 +109,14 @@ module "app_tier" {
   # The secrets modules compute IAM path/ARN patterns only.
 
   l2_network = var.environment == "prod" ? "mainnet" : "testnet"
-  # Sepolia on staging. Unset, config.ts defaults to 31337 (which would also bypass auth).
+  # Sepolia on testnet tiers. Unset, config.ts defaults to 31337 (which would also bypass auth).
   account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
-  address_registry_bucket_name = var.environment == "prod" ? "obsidion-prod-address-registry" : "obsidion-address-registry-staging"
+  address_registry_bucket_name = var.environment == "staging" ? "obsidion-address-registry-staging" : "obsidion-${var.environment}-address-registry"
 
-  # The cron boots from the tier's config profile; both tiers publish that store.
+  # The cron boots from the tier's config profile.
   enable_oidc_jwk_cron = true
   enable_zkmoney_api   = true
-  # The profile store is the boot source for profile-backed workloads in both tiers.
+  # The profile store is the boot source for profile-backed workloads.
   enable_config_service = true
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
   # docs/deploy-runbook.md Part 3.
@@ -123,19 +125,20 @@ module "app_tier" {
   # itself open the site while its KVS key remains; the launch operator removes that key only after
   # the updated function is live. An accidental deletion while true therefore fails closed.
   web_wallet_basic_auth_required = {
-    dev     = true
-    staging = true
+    dev     = false
+    staging = false
     prod    = false
   }[var.environment]
   # Preview hosts serve unreviewed PR bundles — never on prod; prod-BACKED previews are hosted on staging.
-  enable_web_wallet_previews                  = var.environment != "prod"
-  web_wallet_prod_preview_zone                = var.environment == "prod" ? null : "preview.zk.money"
-  web_wallet_prod_preview_campaign_api_domain = var.environment == "prod" ? null : "api.launch.zk.money"
-  web_wallet_waf_count_mode                   = coalesce(var.web_wallet_waf_count_mode, var.environment != "prod")
+  enable_web_wallet_previews                  = var.environment == "staging"
+  enable_tag_redirect_distribution            = var.environment == "prod"
+  web_wallet_prod_preview_zone                = var.environment == "staging" ? "preview.zk.money" : null
+  web_wallet_prod_preview_campaign_api_domain = var.environment == "staging" ? "api.launch.zk.money" : null
+  web_wallet_waf_count_mode                   = var.web_wallet_waf_count_mode
   web_wallet_waf_rate_limit_per_5min          = var.web_wallet_waf_rate_limit_per_5min
   web_wallet_geo_enforce                      = var.environment == "prod"
 
-  # Both tiers feed account-service from the profile document: the image boots from
+  # Each tier feeds account-service from its profile document: the image boots from
   # CONFIG_PROFILE_URL and has no other address source.
   enable_account_service_profile = true
 
@@ -145,7 +148,7 @@ module "app_tier" {
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image
   # Prod is sized for launch load: at 200% rollout overlap six account-service tasks can use 180
-  # connections and eight zkmoney-api tasks 160. Staging runs one task of each.
+  # connections and eight zkmoney-api tasks 160. Dev and staging run one task of each.
   account_service_cpu = var.environment == "prod" ? 1024 : 512
   account_service_autoscale = (
     var.environment == "prod" ? { min = 2, max = 6, target_cpu = 50 } : { min = 1, max = 1, target_cpu = 60 }
@@ -160,9 +163,10 @@ module "app_tier" {
   # 120 for prod's long onboarding/proving requests (= this account's current "Response timeout
   # per origin" quota; AWS max 180 by increase); null = cloudfront-origin default (30).
   account_service_origin_read_timeout = var.environment == "prod" ? 120 : null
-  # Both tiers hold the domainOwner in KMS (AWS-managed). Cutting a tier over from raw is a
-  # ceremony, not just this apply — see the staging runbook's "domainOwner KMS cutover".
-  domain_owner_key_mode = "kms"
+  # Staging and prod hold the domainOwner in KMS (AWS-managed). Dev signs with a raw key: the dev
+  # Registry's existing domainOwner. Cutting a tier over from raw is a ceremony, not just this apply
+  # — see the staging runbook's "domainOwner KMS cutover".
+  domain_owner_key_mode = var.environment == "dev" ? "raw" : "kms"
 
   zkmoney_api_image_tag = var.zkmoney_api_image_tag
   zkmoney_api_cpu       = var.environment == "prod" ? 512 : 256
@@ -170,7 +174,7 @@ module "app_tier" {
   zkmoney_api_autoscale = (
     var.environment == "prod" ? { min = 2, max = 8, target_cpu = 50 } : { min = 1, max = 1, target_cpu = 60 }
   )
-  # Both tiers have registered task definitions; CI roll jobs own the image.
+  # The tiers have registered task definitions; CI roll jobs own the image.
   zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, true)
 
   web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
@@ -188,7 +192,7 @@ module "app_tier" {
   # <target>-<generation>, which the deploy stamps into the document. A rollup migration bumps both
   # here — which is the deliberate redeploy.
   config_profile_generation  = "v5"
-  config_expected_profile_id = var.environment == "prod" ? "prod-v5" : "staging-v5"
+  config_expected_profile_id = "${var.environment}-v5"
 
   # Checked-in reader settings (README.md, "cloud-console reader"). The identifiers are proposed, not read from a
   # deployed reader. A tier set to null gets no reader from them.
@@ -197,6 +201,7 @@ module "app_tier" {
     var.cloud_console_reader != null ? var.cloud_console_reader :
     local.cloud_console_task_role_arn == null ? null :
     {
+      dev = null
       staging = {
         console_task_role_arn     = local.cloud_console_task_role_arn
         parameter_name            = "/cloud-console-reader/staging/zkmoney-api"

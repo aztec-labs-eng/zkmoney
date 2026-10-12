@@ -10,6 +10,7 @@ import {
   SingleSaltProviderError,
   UnsupportedProviderError,
   deriveMskHexFromPrf,
+  passkeyWritten,
   type PasskeyCeremony,
   type PasskeyRequestHook,
   type PasskeyRequestScope,
@@ -28,6 +29,7 @@ import {
   __setCeremonyForTests,
   __setMisreportsCrossDeviceForTests,
   __setPostureForTests,
+  __setTrustsAttachmentLabelForTests,
   __setExtraProvidersForTests,
   completeReservation,
   currentCampaignIdentity,
@@ -40,6 +42,8 @@ import {
   DOMAIN_RESERVATION_PREIMAGE,
   DOMAIN_SIGN_PREIMAGE,
 } from "../src/registration/accountServiceClient"
+import { INVITE_CODE_HEADER } from "../lib/invite/constants"
+import { rememberInviteArrival, resetInviteArrivalForTests } from "../src/lib/inviteArrival"
 
 const OXIDE_ACCOUNT = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921"
 const CLAIM = { signature: `0x${"ab".repeat(65)}`, nonce: "1", deadline: "1790000000" }
@@ -66,6 +70,8 @@ type Seen = {
   updateCalls: number
   recoverBody?: Record<string, unknown>
   recoverHeaders?: Headers
+  signInBody?: Record<string, unknown>
+  signInHeaders?: Headers
   verifiedAddresses: string[]
   /** Metric pings, as posted. */
   pings: { init: RequestInit; raw: string }[]
@@ -88,6 +94,8 @@ function stubApi(options: ApiOptions = {}): Seen {
         case "/api/auth/siwe/nonce":
           return json({ nonce: "n" })
         case "/api/auth/siwe/verify":
+          seen.signInBody = JSON.parse(String(init?.body))
+          seen.signInHeaders = new Headers(init?.headers)
           return json({})
         case "/api/admission/verify": {
           const body = JSON.parse(String(init?.body)) as { address: string }
@@ -167,6 +175,7 @@ afterEach(() => {
   __setCeremonyForTests(new FakePasskeyCeremony())
   __setPostureForTests(undefined)
   __setMisreportsCrossDeviceForTests(undefined)
+  __setTrustsAttachmentLabelForTests(undefined)
   __setExtraProvidersForTests(undefined)
   delete (globalThis as { localStorage?: unknown }).localStorage
 })
@@ -194,6 +203,69 @@ describe("creation binds the route's slot and carries every candidate", () => {
     const identity = await selectCampaignIdentity("create", "alice")
     expect(identity.slot).toBe("first")
   })
+
+  it("gives a laptop five minutes to answer, and a phone the default", async () => {
+    stubApi()
+    const laptop = laptopFake()
+    __setCeremonyForTests(laptop)
+    __setPostureForTests("laptop")
+    await selectCampaignIdentity("create", "alice")
+    expect(laptop.creates[0]!.timeoutMs).toBe(300_000)
+    const phone = phoneFake()
+    __setCeremonyForTests(phone)
+    __setPostureForTests("phone")
+    await selectCampaignIdentity("create", "alice")
+    expect(phone.creates[0]!.timeoutMs).toBeUndefined()
+  })
+})
+
+describe("a selection its caller ended", () => {
+  it("publishes no identity, and the hand-off still reads the passkey stored before it", async () => {
+    stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    const earlier = await selectCampaignIdentity("create", "alice")
+    const stored = passkeyHandoffHint()
+    expect(stored?.credentialId).toBe(earlier.passkey.credentialId)
+
+    // The fake answers whatever its signal says, as a browser that ignores an abort does.
+    const late = phoneFake()
+    __setCeremonyForTests(late)
+    const gone = new AbortController()
+    gone.abort()
+    await expect(
+      selectCampaignIdentity("create", "bob", undefined, undefined, gone.signal),
+    ).rejects.toMatchObject({ name: "AbortError" })
+    expect(late.creates[0]!.signal).toBe(gone.signal)
+    // Cleared when the entry began, as on every entry, and not replaced.
+    expect(currentCampaignIdentity()).toBeUndefined()
+    expect(passkeyHandoffHint()).toEqual(stored)
+  })
+
+  it("a sign-in ended while its account was being looked up publishes nothing, and removes nothing", async () => {
+    stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    const created = await selectCampaignIdentity("create", "alice")
+    const stored = passkeyHandoffHint()
+    const removals = vi.fn(async () => {})
+    vi.stubGlobal("PublicKeyCredential", { signalUnknownCredential: removals })
+
+    // The passkey answers, then the caller ends the sign-in during the lookup that follows.
+    stubApi({ known: [created.address.toLowerCase()] })
+    const answer = globalThis.fetch
+    const gone = new AbortController()
+    vi.stubGlobal("fetch", (...args: Parameters<typeof fetch>) => {
+      if (String(args[0]).includes("/api/admission/verify")) gone.abort()
+      return answer(...args)
+    })
+    await expect(
+      selectCampaignIdentity("passkey", "alice", undefined, undefined, gone.signal),
+    ).rejects.toMatchObject({ name: "AbortError" })
+    expect(currentCampaignIdentity()).toBeUndefined()
+    expect(passkeyHandoffHint()).toEqual(stored)
+    expect(removals).not.toHaveBeenCalled()
+  })
 })
 
 describe("creation route and gate refusals leave no identity", () => {
@@ -212,6 +284,38 @@ describe("creation route and gate refusals leave no identity", () => {
     expect(currentCampaignIdentity()).toBeUndefined()
     expect(localStorage.getItem("lcw.passkey-hint")).toBeNull()
   })
+
+  it("names what answered a laptop locally only when the browser's label is trusted", async () => {
+    stubApi()
+    __setPostureForTests("laptop")
+    __setCeremonyForTests(phoneFake({ aaguid: GPM_AAGUID }))
+    __setTrustsAttachmentLabelForTests(true)
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: "Google Password Manager",
+    })
+    __setCeremonyForTests(phoneFake({ aaguid: GPM_AAGUID }))
+    __setTrustsAttachmentLabelForTests(false)
+    // Unnamed, a sign-up is told where to create the passkey.
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: undefined,
+      message: new PhoneRequiredError({ ceremony: "create" }).message,
+    })
+  })
+
+  it("with no fixed answer, the live browser decides whether a refusal names the provider", async () => {
+    stubApi()
+    __setPostureForTests("laptop")
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+    })
+    __setCeremonyForTests(phoneFake({ aaguid: GPM_AAGUID }))
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toMatchObject({
+      providerName: "Google Password Manager",
+    })
+  })
 })
 
 describe("only measured providers may create a campaign account", () => {
@@ -227,6 +331,9 @@ describe("only measured providers may create a campaign account", () => {
     await expect(selectCampaignIdentity("create", "alice")).rejects.toThrow(/Bitwarden/)
     expect(currentCampaignIdentity()).toBeUndefined()
     expect(localStorage.getItem("lcw.passkey-hint")).toBeNull()
+    // The refusal reaches the screen as the driver threw it: marked as written.
+    const refused = await selectCampaignIdentity("create", "alice").catch((e: unknown) => e)
+    expect(passkeyWritten(refused)).toBe(true)
   })
 
   it("admits a measured manager and an all-zero id", async () => {
@@ -293,6 +400,37 @@ describe("reserveName binds the claim to the wallet's subject", () => {
       retryAfterSec: undefined,
     })
     expect(seen.reserveBody).toBeUndefined()
+  })
+})
+
+describe("sign-in carries the invite the page arrived with", () => {
+  afterEach(() => resetInviteArrivalForTests())
+
+  async function signInSeen(): Promise<Seen> {
+    const seen = stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    await selectCampaignIdentity("create", "alice")
+    await reserveName("alice", "oxidestaging.eth")
+    return seen
+  }
+
+  it("sends the arrival code as a header, leaving the body as it was", async () => {
+    rememberInviteArrival("bcd2345")
+    const seen = await signInSeen()
+    expect(seen.signInHeaders?.get(INVITE_CODE_HEADER)).toBe("bcd2345")
+    expect(Object.keys(seen.signInBody ?? {}).sort()).toEqual([
+      "chainId",
+      "message",
+      "signature",
+      "walletAddress",
+    ])
+  })
+
+  it("sends no header without an arrival code", async () => {
+    const seen = await signInSeen()
+    expect(seen.signInHeaders).toBeDefined()
+    expect(seen.signInHeaders?.get(INVITE_CODE_HEADER)).toBeNull()
   })
 })
 

@@ -47,6 +47,10 @@ When adding or moving tests:
 
 Changes under `.github/**` run the repository invariants only and never widen package or suite selection; CODEOWNERS review protects that tree. Edit `scripts/ci-plan.mjs` only for a repository-global input, a structural file outside a package mapped to its real package owner, an independently managed external system such as Terraform/Electron, or the stable mapping from a graph-owned CI capability to its workflow. Unknown inputs must continue to fail open. Any planner semantic change must update `docs/conventions/package-graph.md`, run representative local plans, and include the observed plans in the PR description; a plan JSON contract change must also increment its schema version.
 
+## Workflow rule: public wallet export
+
+The public root `package.json` is generated from the private root manifest by `public-export/build.mjs`. `public-export/manifest.json` selects the public scripts and approved wallet and Oxide package closures. When changing a selected package, root build script, Oxide pin, or public deliverable root, run a fresh export, check public-only paths against public `main`, and review the generated diff. Keep genuinely public-owned files in the overlay. Confirm any required edits to the overlay, manifest, or workflow with the user. Do not make autonomous decisions about edits to the overlay or its build mechanism.
+
 ## Style
 
 **US spelling everywhere** — product copy, documentation, comments and identifiers alike. Write
@@ -120,7 +124,7 @@ Always use `pnpm` (not `npm`) for all package operations in this project.
 
 ```shell
 cd packages/backend/config-service && pnpm start    # Config profiles + sandbox oxide manifest (localhost:8083)
-cd packages/tooling/sandbox-env/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Executes broadcast L1 operations (`l1-operations` mode) — SIPA deposit sweeps AND L2->L1 withdrawal releases through the portal and the plain withdrawal executor — under --allow-unprofitable (relayer EOA absorbs the gas; the relayer reads the pinned entry's deposit/withdrawal subsidy contracts itself — all unfunded). Reads OXIDE_ENV_REGISTRY_URL and OXIDE_PORTAL from .env.sandbox (no defaults; fails loudly without them); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
+cd packages/tooling/sandbox-env/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Executes broadcast L1 operations (`l1-operations` mode) — SIPA deposit sweeps AND L2->L1 withdrawal releases through the portal and the plain withdrawal executor — under --allow-unprofitable (relayer EOA absorbs the gas; the relayer reads the pinned entry's deposit/withdrawal subsidy contracts itself — all unfunded). Reads OXIDE_ENV_REGISTRY_URL and OXIDE_PORTAL from .env.sandbox (no defaults; fails loudly without them); `pnpm start:dry` never signs and keeps its own state DB, since it records each skipped send as executed. NOT a pnpm workspace member — see its run.sh.
 ```
 
 ### Sandbox

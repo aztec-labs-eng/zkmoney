@@ -21,7 +21,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "${REPO_ROOT}"
 
-TARGET="${1:?target required (staging|prod)}"
+TARGET="${1:?target required (dev|staging|prod)}"
 PREVIEW="${2:-}"
 PROD_BACKED=false
 case "${3:-}" in
@@ -39,8 +39,8 @@ if [ -n "${PREVIEW}" ]; then
     echo "preview handle '${PREVIEW}' must match wallet-pr-<n>" >&2
     exit 1
   }
-  [ "${TARGET}" != prod ] || {
-    echo "previews are staging-hosted only — refusing a prod preview publish" >&2
+  [ "${TARGET}" = staging ] || {
+    echo "previews are staging-hosted only" >&2
     exit 1
   }
 elif [ "${PROD_BACKED}" = true ]; then
@@ -144,6 +144,10 @@ for page in "${ROUTE_PAGES[@]}" index.html; do
   aws s3 cp "${DIST}/${page}" "s3://${BUCKET}/${KEY_PREFIX}${page}" \
     --content-type "text/html; charset=utf-8" --cache-control "${RUNTIME_CACHE_CONTROL}"
 done
+# A release ends any under-load swap (web-wallet-maintenance.sh); its parked pages are now stale.
+if [ -z "${PREVIEW}" ]; then
+  for page in "${ROUTE_PAGES[@]}" index.html; do aws s3 rm "s3://${BUCKET}/${page%.html}.live.html" >/dev/null; done
+fi
 
 echo "== invalidate"
 if [ -n "${PREVIEW}" ]; then

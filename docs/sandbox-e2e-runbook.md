@@ -144,13 +144,11 @@ Sandbox rates, applied to the **swap input** — not the amount you typed:
 | ETH | swap input × 0.99 × 1/3000 (the mock 3pool, then the mock router at the $3,000 feed stub) |
 | DAI | 1:1, direct withdrawal, no escrow |
 
-The typed amount is not what gets swapped. The wallet burns the typed amount; on release the portal takes its FPC cut (zero on the sandbox), the plain withdrawal executor pays the 0.1 DAI withdrawal relayer tip out of the rest and sends the remainder to the escrow, and the escrow then holds back its own swap relayer tip — so `swap input = amount − withdrawal relayer tip − FPC cut − swap relayer tip`. The withdrawal relayer tip is a flat wallet constant (`WITHDRAW_RELAYER_TIP` in `packages/core/src/constants/index.ts`); the swap relayer tip is **simulated per withdrawal**: the wallet runs the exact `OperationExecutor.execute` the relayer will send (escrow funded by a state override), prices its gas the way the relayer does (`eth_estimateGas` +384, then (base fee + priority fee ×1.2, priority fee at least 0.1 gwei) ×1.125, through the escrow's ETH/USD feed) and commits to 1.1× that floor (`SWAP_ON_WITHDRAW_TIP_MARGIN_BPS`). The form's fee row shows the resulting floor and the swap tip inside it ("Includes $X for L1 gas: about 300k gas at 1 gwei."), re-simulated every 30 s while a swap route is selected. The escrow's feed on the sandbox answers $3,000, so at anvil gas prices the tip comes to a few DAI; the estimate is already net of every fee, which is why it looks light on small amounts and proportionally less on larger ones. The floor (withdrawal relayer tip + FPC cut + swap relayer tip) is also the route's minimum: below it there is nothing left to swap and the form refuses the amount, and above it the form warns once the swap tip exceeds 20% of the amount.
-
-The burn names a counterfactual `SwapEscrow` as its payload's recipient, and the same L2 tx broadcasts the release paired with the escrow's swap operation; deploying that escrow is what runs the swap and pays out on L1. The record's `swapRelayerTip` is the committed tip and `swapEstimatedOut` the simulated output; the e2e (`e2e/bridge/withdraw-swap.spec.ts`) holds L1 to both — the escrow's DAI transfer to the tip recipient must equal the tip, and the recipient's output gain the estimate.
+The withdrawal names a counterfactual `SwapEscrow` as its payload's recipient, and the same L2 tx broadcasts the release paired with the escrow's swap operation; deploying that escrow is what runs the swap and pays out on L1. The record's `swapRelayerTip` is the committed tip and `swapEstimatedOut` the simulated output; the e2e (`e2e/bridge/withdraw-swap.spec.ts`) holds L1 to both — the escrow's DAI transfer to the tip recipient must equal the tip, and the recipient's output gain the estimate.
 
 ### Finishing the swap by hand (fallback)
 
-Expect the relayer to complete the swap on its own within a couple of L1-operation polls (30s each) of the release, taking the committed tip. Confirm that first — `SwapEscrowExecuted` on the factory, per **Verify the L1 payout** below — and only reach for the script if it has not fired.
+Expect the relayer to complete the swap on its own within a couple of L1-operation polls (30s each) of the release, taking the committed tip. Confirm that first — `EscrowExecuted` on the factory, per **Verify the L1 payout** below — and only reach for the script if it has not fired.
 
 The relayer can only do that because the sandbox deploy etches a mock ETH/USD feed at the mainnet Chainlink proxy address answering $1 (`etchRelayerPriceFeed` in `deploySandboxOxide.ts`). `l1-operations` enforce a USD gas floor with **no** `--allow-unprofitable` bypass, and the relayer's ChainlinkPriceOracle prices any devnet chain with that mainnet address: without code there every swap operation defers with `evaluation_error`. The wallet prices the tip off the escrow's own feed ($3,000 on the sandbox), so its tip clears the relayer's $1 floor by a wide margin here; on mainnet both read the same Chainlink proxy. A tip below the relayer's floor is deferred as `unprofitable` and re-quoted every poll — it delays the swap, it never fails it, and a self-run (below) still pays out. On a stack deployed before the etch existed, the escape hatch below is how a stuck escrow gets finished.
 
@@ -162,10 +160,10 @@ Read the escrow arguments the wallet committed to — in the DevTools console of
 
 ```shell
 cd packages/tooling/sandbox-env
-pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce>
+pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce> [swapDaiForGas] [swapMinEthForGas]
 ```
 
-The arguments are the record's fields under their own names, so they transcribe straight across — `swapOutput` is `USDC`, `USDT` or `ETH`. Run it through `pnpm exec`: `tsx` is a `@obsidion/sandbox-env` dependency, not a global binary.
+The arguments are the record's fields under their own names, so they transcribe straight across — `swapOutput` is `USDC`, `USDT` or `ETH`; pass `swapDaiForGas` and `swapMinEthForGas` when the record has them. The script runs the `swapEscrowFactoryV2` factory, so it cannot finish a record without `swapEscrowLayout: "v2"`. Run it through `pnpm exec`: `tsx` is a `@obsidion/sandbox-env` dependency, not a global binary.
 
 It prints `SWAP_OUTPUT_DELTA: <raw units>` — the recipient's output-token gain — and `RELAYER_TIP_PAID: <raw units>`, the DAI the escrow paid the sending account, which is the record's `swapRelayerTip` exactly. Point `recipient` at an address you are not also signing from: the script sends from Anvil account #0, so on the ETH route naming that same account makes the delta read low by the gas it just spent.
 
@@ -179,10 +177,10 @@ The authoritative check is the execution itself, and it holds for any recipient:
 
 ```shell
 RPC=http://127.0.0.1:8545
-FACTORY=$(jq -r '.deployments[-1].swapEscrowFactory' packages/backend/config-service/generated/oxide/sandbox.json)
+FACTORY=$(jq -r '.deployments[-1].swapEscrowFactoryV2' packages/backend/config-service/generated/oxide/sandbox.json)
 
 # Did the swap run at all, and against which escrow?
-cast logs --from-block 0 --address "$FACTORY" 'SwapEscrowExecuted(address,address)' --rpc-url $RPC
+cast logs --from-block 0 --address "$FACTORY" 'EscrowExecuted(address,address)' --rpc-url $RPC
 
 # What the escrow actually paid out — the internal transfer, not an inferred balance delta.
 cast run <EXECUTION_TX> --rpc-url $RPC | grep -E 'fallback\{value|transfer\('

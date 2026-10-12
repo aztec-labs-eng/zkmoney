@@ -17,7 +17,8 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
-  recoverSponsoredLink: (...args: unknown[]) => asOperation(h.recoverSponsoredLink, "paylink-reclaim")(...args),
+  recoverSponsoredLink: (...args: unknown[]) =>
+    asOperation(h.recoverSponsoredLink, "paylink-reclaim")(...args),
 }))
 vi.mock("../src/errors/errorModal", () => ({
   showErrorModal: h.showErrorModal,
@@ -154,7 +155,7 @@ describe("LinkRecoverModal", () => {
       )
     })
     await act(async () => button("Reclaim funds")!.click())
-    expect(container.textContent).toContain("Don't close this screen")
+    expect(container.textContent).toContain("Keep this tab open")
     await endSigningAndHandOff()
     expect(onClose).toHaveBeenCalledOnce()
 

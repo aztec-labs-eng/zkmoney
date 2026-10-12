@@ -9,6 +9,7 @@ import { BASIC_AUTH_CHALLENGE, gateBasicAuth, isPublicPath } from "./basicAuth.j
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
 import { resolveBuildCommit } from "./buildCommit.js"
 import { desktopSettingsGuard } from "./desktopSettingsGuard.js"
+import { l1RpcCapability } from "./l1RpcCapability.js"
 import { socialPreview } from "./socialPreview.js"
 import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
 import { assertCampaignEnv } from "./src/config/campaignOrigin"
@@ -34,6 +35,12 @@ function backendProxies(fileEnv: Record<string, string>) {
       target: target("ACCOUNT_SERVICE_TARGET", "http://localhost:8060"),
       changeOrigin: true,
       rewrite: (path: string) => path.replace(/^\/svc\/account/, ""),
+    },
+    // Listed before /svc/enclave, which it would otherwise match as a prefix.
+    "/svc/enclave-sky": {
+      target: target("SKY_ENCLAVE_TARGET", "http://localhost:5072"),
+      changeOrigin: true,
+      rewrite: (path: string) => path.replace(/^\/svc\/enclave-sky/, "") || "/",
     },
     "/svc/enclave": {
       target: target("ENCLAVE_TARGET", "http://localhost:5071"),
@@ -204,6 +211,7 @@ export default defineConfig(({ mode }) => {
       // Bakes the config profile into the bundle and emits build-target.json.
       bakedConfigProfile(),
       desktopSettingsGuard(),
+      l1RpcCapability(),
       socialPreview(env),
     ],
     // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM

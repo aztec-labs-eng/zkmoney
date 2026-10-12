@@ -112,6 +112,7 @@ export const PASSKEY_RP_NAME = "zk.money"
 
 export const WEB_PASSKEY_RP_IDS = {
   "production": "auth.zk.money",
+  "dev": "dev.zk.money",
   "staging": "staging.zk.money",
   "preview": "staging.zk.money",
   "prod-preview": "preview.zk.money",
@@ -252,6 +253,13 @@ export const BN254_FR_MODULUS =
  * label silently derives a different account for the same passkey.
  */
 export const OXIDE_L1_BOOTSTRAP_KEY_LABEL = "oxide:l1-bootstrap"
+
+/**
+ * Label the self-SIPA key is derived from the master secret under. The salts of the wallet's own
+ * SIPAs hash from that key, so a different label derives different deposit addresses for the same
+ * passkey.
+ */
+export const OXIDE_SELF_SIPA_KEY_LABEL = "oxide:self-sipa"
 
 /** Header carrying the bootstrap key's request-auth signature for the claim server's `/domain/sign`. */
 export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
@@ -454,6 +462,9 @@ export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
  */
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
 export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_250_000
+/** The fee-per-gas the deployed ClaimFPC sponsors at, in both dimensions. Above it every sponsored tx
+ * fails the FPC's fee cap. */
+export const CLAIM_FPC_MAX_FEE_PER_GAS = 10n ** 13n
 
 // Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, DAI on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
@@ -498,10 +509,10 @@ export const PUBLIC_TX_LIMIT_USD = 2_500
 export const WITHDRAW_RELAYER_TIP = 100_000_000_000_000_000n
 
 /**
- * What a golden-ticket registration withdrawal offers the prover for faster proving. Hardcoded ~$1
- * until live pricing exists. The portal deducts it before the relayer tip; SIPA receives the rest.
+ * The gas price a withdrawal's prover tip is quoted at, as a share of the price read now, in basis
+ * points: 1.5x. The prover decides minutes after the burn, and gas can rise in between.
  */
-export const GOLDEN_TICKET_PROVER_TIP = 10n ** 18n
+export const PROVER_TIP_GAS_PRICE_BUFFER_BPS = 15_000n
 
 /** "GOLD": separator for the golden ticket nullifier, so it never matches a note's own nullifier. */
 export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44
@@ -537,13 +548,11 @@ export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
 export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
 
 /**
- * The swap-on-withdraw relayer tip as a share of the relayer's own floor, in basis points: 1.1x what
- * its `minPayout` demands for the deploy-and-swap, simulated per withdrawal (sdk
- * `SwapOnWithdrawSimulator`). The burn is proven and mined before the relayer prices the swap, so the
- * tip must still clear the floor if gas moves in between; a tip that does not clear it is deferred,
- * not lost.
+ * A relayer tip committed before its L1 operation is broadcast, as a share of the relayer's `minPayout` for
+ * the operation now, in basis points. The relayer prices the operation later,
+ * when gas may be higher; a tip that does not clear its floor then is deferred, not lost.
  */
-export const SWAP_ON_WITHDRAW_TIP_MARGIN_BPS = 11_000n
+export const L1_OPERATION_TIP_MARGIN_BPS = 11_000n
 
 // ── Local config ─────────────────────────────────────────────────────
 
@@ -555,12 +564,15 @@ export interface LocalConfig {
   analyticsConsent: boolean
   /** Whether the consent prompt has been answered — a decline is a persisted `false` consent. */
   analyticsAsked: boolean
+  /** Off: payment requests from people outside the contact book are dropped on receive and hidden. */
+  allowNonContactRequests: boolean
 }
 
 export const LOCAL_CONFIG_DEFAULTS: LocalConfig = {
   devMode: false,
   analyticsConsent: false,
   analyticsAsked: false,
+  allowNonContactRequests: true,
 }
 
 /** Every setting persists under its own storage key: `obsidion_config:<key>`. */

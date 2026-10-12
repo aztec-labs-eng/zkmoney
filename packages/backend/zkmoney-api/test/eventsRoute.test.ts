@@ -314,6 +314,302 @@ describe("POST /events", () => {
         },
       ])
 
+      // The in-app browser card: shown and tapped forward every value of their closed props; a
+      // value outside a set is dropped and the event still forwards.
+      capture.mockClear()
+      await post2({
+        event: "campaign_in_app_shown",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { when: "up_front", in_app: "ios_x" },
+      })
+      await post2({
+        event: "campaign_in_app_exit",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { when: "after_override", in_app: "android_other", control: "copy_link" },
+      })
+      await post2({
+        event: "campaign_in_app_exit",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { when: "later", in_app: "ios_other", control: "https://evil.example/x" },
+      })
+      await post2({
+        event: "campaign_in_app_exit",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { when: "up_front", in_app: "android_x", control: "try_anyway" },
+      })
+      await post2({
+        event: "campaign_in_app_exit",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { when: "after_miss", in_app: "android_other", control: "open_link" },
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "campaign_in_app_shown",
+          distinctId: "anonymous",
+          properties: {
+            when: "up_front",
+            in_app: "ios_x",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_in_app_exit",
+          distinctId: "anonymous",
+          properties: {
+            when: "after_override",
+            in_app: "android_other",
+            control: "copy_link",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_in_app_exit",
+          distinctId: "anonymous",
+          properties: { in_app: "ios_other", platform: "campaign-web", app_version: "1" },
+        },
+        {
+          event: "campaign_in_app_exit",
+          distinctId: "anonymous",
+          properties: {
+            when: "up_front",
+            in_app: "android_x",
+            control: "try_anyway",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_in_app_exit",
+          distinctId: "anonymous",
+          properties: {
+            when: "after_miss",
+            in_app: "android_other",
+            control: "open_link",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+      ])
+
+      // A landing view or a reservation reached from the card's link, or a reservation an old page
+      // marked try_anyway, forwards `via` and `in_app`; an unknown `via` is dropped.
+      capture.mockClear()
+      await post2({
+        event: "campaign_landing_view",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { source: "invite", page: "invite", via: "in_app_card", in_app: "ios_x" },
+      })
+      await post2({
+        event: "campaign_reserved",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { fee_waived: true, attempt: "1", via: "in_app_card", in_app: "ios_other" },
+      })
+      await post2({
+        event: "campaign_reserved",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { fee_waived: false, attempt: "2+", via: "try_anyway", in_app: "android_other" },
+      })
+      await post2({
+        event: "campaign_reserved",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { fee_waived: true, attempt: "1", via: "escape", in_app: "android_x" },
+      })
+      // A marked arrival whose link named no app it knows.
+      await post2({
+        event: "campaign_landing_view",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { source: "direct", page: "landing", via: "in_app_card" },
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "campaign_landing_view",
+          distinctId: "anonymous",
+          properties: {
+            source: "invite",
+            page: "invite",
+            via: "in_app_card",
+            in_app: "ios_x",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_reserved",
+          distinctId: "anonymous",
+          properties: {
+            fee_waived: true,
+            attempt: "1",
+            via: "in_app_card",
+            in_app: "ios_other",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_reserved",
+          distinctId: "anonymous",
+          properties: {
+            fee_waived: false,
+            attempt: "2+",
+            via: "try_anyway",
+            in_app: "android_other",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_reserved",
+          distinctId: "anonymous",
+          properties: {
+            fee_waived: true,
+            attempt: "1",
+            in_app: "android_x",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_landing_view",
+          distinctId: "anonymous",
+          properties: {
+            source: "direct",
+            page: "landing",
+            via: "in_app_card",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+      ])
+
+      // The laptop help card: shown, tapped and answered forward their closed props; a value
+      // outside a set is dropped and the event still forwards.
+      capture.mockClear()
+      const help = { platform: "campaign-web", app_version: "1" }
+      await post2({
+        event: "campaign_phone_help_shown",
+        ...help,
+        props: { sheet_open: "10s_plus", sheet_route: "phone_qr", os: "windows" },
+      })
+      await post2({
+        event: "campaign_phone_help_exit",
+        ...help,
+        props: {
+          sheet_open: "under_10s",
+          sheet_route: "security_key",
+          os: "macos",
+          control: "phone_link",
+        },
+      })
+      await post2({
+        event: "campaign_phone_help_exit",
+        ...help,
+        props: {
+          sheet_open: "10s_plus",
+          sheet_route: "phone_qr",
+          os: "linux",
+          control: "try_again",
+        },
+      })
+      await post2({
+        event: "campaign_phone_help_answer",
+        ...help,
+        props: {
+          sheet_open: "under_10s",
+          sheet_route: "phone_qr",
+          os: "windows",
+          close_answer: "windows_hello",
+        },
+      })
+      await post2({
+        event: "campaign_phone_help_answer",
+        ...help,
+        props: {
+          sheet_open: "5s",
+          sheet_route: "phone_qr",
+          os: "windows 11",
+          close_answer: "my phone died",
+          control: "back",
+        },
+      })
+      // A phone's page load reached from the card's link, and its reservation.
+      await post2({
+        event: "campaign_landing_view",
+        ...help,
+        props: { source: "invite", page: "invite", via: "phone_link" },
+      })
+      await post2({
+        event: "campaign_reserved",
+        ...help,
+        props: { fee_waived: true, attempt: "1", via: "phone_link" },
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "campaign_phone_help_shown",
+          distinctId: "anonymous",
+          properties: { sheet_open: "10s_plus", sheet_route: "phone_qr", os: "windows", ...help },
+        },
+        {
+          event: "campaign_phone_help_exit",
+          distinctId: "anonymous",
+          properties: {
+            sheet_open: "under_10s",
+            sheet_route: "security_key",
+            os: "macos",
+            control: "phone_link",
+            ...help,
+          },
+        },
+        {
+          event: "campaign_phone_help_exit",
+          distinctId: "anonymous",
+          properties: {
+            sheet_open: "10s_plus",
+            sheet_route: "phone_qr",
+            os: "linux",
+            control: "try_again",
+            ...help,
+          },
+        },
+        {
+          event: "campaign_phone_help_answer",
+          distinctId: "anonymous",
+          properties: {
+            sheet_open: "under_10s",
+            sheet_route: "phone_qr",
+            os: "windows",
+            close_answer: "windows_hello",
+            ...help,
+          },
+        },
+        {
+          event: "campaign_phone_help_answer",
+          distinctId: "anonymous",
+          properties: { sheet_route: "phone_qr", ...help },
+        },
+        {
+          event: "campaign_landing_view",
+          distinctId: "anonymous",
+          properties: { source: "invite", page: "invite", via: "phone_link", ...help },
+        },
+        {
+          event: "campaign_reserved",
+          distinctId: "anonymous",
+          properties: { fee_waived: true, attempt: "1", via: "phone_link", ...help },
+        },
+      ])
+
       // The reservation attempt and the wallet hand-off forward their closed props; a value
       // outside a prop's set, or a key no campaign event sends, stays in Postgres.
       capture.mockClear()
@@ -633,6 +929,8 @@ describe("POST /events", () => {
         prompts: "1",
         attempt: "3+",
         elapsed: "10_60s",
+        phone_reach: "no_hybrid",
+        made_on: "windows_qr",
         device_class: "laptop",
         os: "macos",
         os_major: 15,
@@ -672,6 +970,7 @@ describe("POST /events", () => {
         prompts: "1",
         attempt: "1",
         elapsed: "1_10s",
+        phone_reach: "ok",
         device_class: "phone",
         os: "ios",
         os_major: 18,
@@ -948,6 +1247,8 @@ describe("POST /events", () => {
             credentialId,
             provider: "lastpass",
             route: { same_device: true },
+            phone_reach: "below_floor",
+            made_on: "mars",
             constructor: "create",
             os_major: major,
             browser_major: major,
@@ -962,7 +1263,14 @@ describe("POST /events", () => {
         Array(4).fill({ ...kept, platform: "web", app_version: "dev" }),
       )
       const batch = JSON.stringify(await sentBatch())
-      for (const dropped of [aaguid, credentialId, "lastpass", "tag_taken", "duration_ms"]) {
+      for (const dropped of [
+        aaguid,
+        credentialId,
+        "lastpass",
+        "tag_taken",
+        "duration_ms",
+        "mars",
+      ]) {
         expect(batch).not.toContain(dropped)
       }
     })

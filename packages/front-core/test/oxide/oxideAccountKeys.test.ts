@@ -6,8 +6,11 @@ import { Fr } from "@aztec/aztec.js/fields"
 
 import {
   deriveBootstrapKey,
+  deriveSelfSipaKey,
   deriveStealthKey,
+  deriveSkyEscrowSalts,
   deriveSwapEscrowRecoverySalt,
+  selfSipaResolverKeys,
   type FieldLike,
 } from "../../src/oxide/oxideAccountKeys"
 
@@ -68,6 +71,26 @@ describe("oxideAccountKeys — deriveStealthKey", () => {
   })
 })
 
+describe("oxideAccountKeys — deriveSelfSipaKey", () => {
+  it("is the domain-separated field element under the self-sipa label", () => {
+    const key = deriveSelfSipaKey(SECRET)
+    expect(key).toBeInstanceOf(Fr)
+    expect(key.toBigInt()).toBe(oxideScalar(SECRET.toString(), "oxide:self-sipa", Fr.MODULUS))
+  })
+
+  it("is deterministic, secret-separated, and not the registry stealth scalar", () => {
+    expect(deriveSelfSipaKey(SECRET).equals(deriveSelfSipaKey(SECRET))).toBe(true)
+    expect(deriveSelfSipaKey(SECRET).equals(deriveSelfSipaKey(SECRET_2))).toBe(false)
+    expect(deriveSelfSipaKey(SECRET).toBigInt()).not.toBe(deriveStealthKey(SECRET).scalar)
+  })
+
+  it("selfSipaResolverKeys pairs the stealth scalar with the self key", () => {
+    const keys = selfSipaResolverKeys(SECRET)
+    expect(keys.stealthScalar).toBe(deriveStealthKey(SECRET).scalar)
+    expect(keys.selfSipaKey.equals(deriveSelfSipaKey(SECRET))).toBe(true)
+  })
+})
+
 describe("oxideAccountKeys — deriveSwapEscrowRecoverySalt", () => {
   const NONCE = `0x${"ab".repeat(32)}` as const
   const NONCE_2 = `0x${"cd".repeat(32)}` as const
@@ -97,5 +120,22 @@ describe("oxideAccountKeys — deriveSwapEscrowRecoverySalt", () => {
     for (const bad of ["0x1234", `0x${"ab".repeat(33)}`, "ab".repeat(32)]) {
       expect(() => deriveSwapEscrowRecoverySalt(SECRET, bad as `0x${string}`)).toThrow(/32-byte/)
     }
+  })
+})
+
+describe("oxideAccountKeys — deriveSkyEscrowSalts", () => {
+  const NONCE = `0x${"ab".repeat(32)}` as const
+
+  it("derives a recipient and a recovery salt, each separated from the other and from the swap's", () => {
+    const { recipient, recovery } = deriveSkyEscrowSalts(SECRET, NONCE)
+    expect(recipient.toBigInt()).toBe(
+      oxideScalar(SECRET.toString(), `oxide:sky-escrow-recipient-salt:${NONCE}`, Fr.MODULUS),
+    )
+    expect(recovery.toBigInt()).toBe(
+      oxideScalar(SECRET.toString(), `oxide:sky-escrow-recovery-salt:${NONCE}`, Fr.MODULUS),
+    )
+    expect(recipient.equals(recovery)).toBe(false)
+    expect(recovery.equals(deriveSwapEscrowRecoverySalt(SECRET, NONCE))).toBe(false)
+    expect(() => deriveSkyEscrowSalts(SECRET, "0x1234")).toThrow(/32-byte/)
   })
 })

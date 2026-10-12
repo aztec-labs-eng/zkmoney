@@ -66,8 +66,8 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     await receive.click()
     await visitor.getByLabel("Your tag").fill(handle)
     await visitor.getByRole("button", { name: "Claim tag" }).click()
-    // The ticket path: the welcome and the passkey, never the deposit terms.
-    await expect(visitor.getByText(`Welcome ${handle}!`)).toBeVisible({ timeout: 60_000 })
+    // The ticket path: the passkey sheet, never the deposit terms.
+    await expect(visitor.getByTestId("phone-steps")).toBeVisible({ timeout: 60_000 })
     await expect(visitor.getByRole("heading", { name: "Get instant access" })).toHaveCount(0)
     // The payment's split sits with the passkey, so what the account costs is no surprise later.
     const youReceive = visitor.getByTestId("paylink-signup-you-receive")
@@ -77,8 +77,8 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     expect(kept).toBeGreaterThan(15)
     expect(kept).toBeLessThan(20)
     await expect(visitor.getByTestId("paylink-signup-tag-price")).toHaveText("Waived")
-    // One sheet: the passkey's points, the split and its one button, which opens the browser's
-    // prompt with no second sheet between.
+    // One sheet: what comes next, the split and the phone button, which opens the browser's prompt
+    // with no second sheet between.
     await expect(visitor.getByRole("button", { name: "Create account with passkey" })).toHaveCount(
       0,
     )
@@ -91,7 +91,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     })
     expect(await visitor.getByRole("button", { name: "Claim", exact: true }).count()).toBe(0)
     await visitor.getByRole("button", { name: "No thanks" }).click()
-    await expect(visitor.getByText("Balance", { exact: true })).toBeVisible({
+    await expect(visitor.getByText(/^(Balance|Main account)$/i)).toBeVisible({
       timeout: FLOW_TIMEOUT,
     })
 

@@ -32,18 +32,23 @@ function writeGrant(grant: { token: string; handle?: string } | undefined): void
   }
 }
 
+/** The tag a claim route names, if the path is one. */
+function claimRouteHandle(pathname: string): string | undefined {
+  const route = /^\/claim\/([^/]+)\/?$/.exec(pathname)
+  if (!route) return undefined
+  try {
+    return normalizeTag(decodeURIComponent(route[1])) ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function stashInboundNameGrant(): void {
   const url = new URL(window.location.href)
   if (!url.searchParams.has("grant")) return
 
   const token = url.searchParams.get("grant") || undefined
-  const route = /^\/claim\/([^/]+)\/?$/.exec(url.pathname)
-  let handle: string | undefined
-  try {
-    handle = route ? normalizeTag(decodeURIComponent(route[1])) ?? undefined : undefined
-  } catch {
-    handle = undefined
-  }
+  const handle = claimRouteHandle(url.pathname)
   if (token && handle) writeGrant({ token, handle })
   else if (!token) writeGrant(undefined)
 
@@ -58,6 +63,18 @@ export function nameGrantToken(handle?: string): string | undefined {
     return undefined
   }
   return grant && (!handle || grant.handle === handle) ? grant.token : undefined
+}
+
+/**
+ * The grant the page at `url` runs on: its claim route's, or a bound-grant sign-in's. A grant that
+ * another link left in this tab belongs to another flow.
+ */
+export function pageNameGrantToken(url: URL): string | undefined {
+  const bound = /^\/enter\/?$/.test(url.pathname) && url.searchParams.get("bound") === "1"
+  const handle = bound
+    ? normalizeTag(url.searchParams.get("handle") ?? "") ?? undefined
+    : claimRouteHandle(url.pathname)
+  return handle ? nameGrantToken(handle) : undefined
 }
 
 export function scopeNameGrant(handle: string, token: string): void {

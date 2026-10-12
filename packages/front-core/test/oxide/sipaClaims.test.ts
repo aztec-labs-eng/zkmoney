@@ -3,6 +3,8 @@ import { encodeEventTopics, erc20Abi, pad, toHex, type Address } from "viem"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
+const ZERO = "0x0000000000000000000000000000000000000000"
+
 const mocks = vi.hoisted(() => ({
   fetchSipaEvents: vi.fn(),
   readSweepEvents: vi.fn(),
@@ -22,12 +24,54 @@ const mocks = vi.hoisted(() => ({
   canonicalGenerationStack: vi.fn(() => "v5"),
 }))
 
+type ScanWindow = { sipa: string; fromBlock?: bigint }
+/** A batched sdk reader answered by its per-SIPA mock, so the per-SIPA assertions hold either way. */
+const perSipa =
+  (read: (window: ScanWindow, toBlock: bigint) => Promise<unknown>) =>
+  async (windows: ScanWindow[], toBlock: bigint) =>
+    new Map(
+      await Promise.all(
+        windows.map(async (w) => [w.sipa.toLowerCase(), await read(w, toBlock)] as const),
+      ),
+    )
+
 // The composition's collaborators are all unit-tested in their own modules
 // (sdk reads, front-core crypto); here they are mocked so the test pins the
 // ORCHESTRATION: sequencing, store patches, dedup, and failure isolation.
 vi.mock("@obsidion/sdk", () => ({
   fetchSipaEvents: mocks.fetchSipaEvents,
   readSweepEvents: mocks.readSweepEvents,
+  readSweepEventsMany: vi.fn((client: unknown, windows: ScanWindow[], toBlock: bigint) =>
+    perSipa((w, to) => mocks.readSweepEvents(client, w.sipa, w.fromBlock, to))(windows, toBlock),
+  ),
+  readRecoveredEventsMany: vi.fn((client: unknown, windows: ScanWindow[], toBlock: bigint) =>
+    perSipa((w, to) => mocks.readRecoveredEvents(client, w.sipa, w.fromBlock, to))(
+      windows,
+      toBlock,
+    ),
+  ),
+  readFundingTransfersMany: vi.fn(
+    (client: unknown, token: string, windows: ScanWindow[], toBlock: bigint) =>
+      perSipa((w, to) => mocks.readFundingTransfers(client, token, w.sipa, w.fromBlock, to))(
+        windows,
+        toBlock,
+      ),
+  ),
+  // Token balances are left to the mocked funding read; ETH comes off the client's getBalance.
+  readSipaBalancesMany: vi.fn(
+    async (client: { getBalance: (p: { address: string }) => Promise<bigint> }, sipas: string[]) =>
+      new Map(
+        await Promise.all(
+          sipas.map(
+            async (sipa) =>
+              [
+                sipa.toLowerCase(),
+                new Map([[ZERO, await client.getBalance({ address: sipa })]]),
+              ] as const,
+          ),
+        ),
+      ),
+  ),
   readRecoveredEvents: mocks.readRecoveredEvents,
   readBlockTimeMs: mocks.readBlockTimeMs,
   readDepositMessageKey: mocks.readDepositMessageKey,
@@ -55,6 +99,7 @@ vi.mock("@aztec/foundation/eth-address", () => ({
   EthAddress: { fromString: (value: string) => ({ toString: () => value.toLowerCase() }) },
 }))
 
+import * as sdk from "@obsidion/sdk"
 import { syncSipaDeposits, type SipaDepositSyncDeps } from "../../src/oxide/sipaClaims"
 import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 
@@ -171,6 +216,7 @@ function sipaEvent(
 }
 
 beforeEach(() => {
+  vi.clearAllMocks()
   for (const mock of Object.values(mocks)) mock.mockReset()
   mocks.computeStealthRecipientHash.mockImplementation((secret: { toString(): string }) =>
     fr(`0xhash${secret.toString().slice(4, 8)}`),
@@ -461,6 +507,62 @@ describe("syncSipaDeposits", () => {
       })
     },
   )
+
+  it("hands each funding read its batched balance and leaves a token the batch missed to its own read", async () => {
+    const { deps } = makeDeps()
+    const usdc = {
+      address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address,
+      symbol: "USDC",
+      decimals: 6,
+    }
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 0n,
+      scaledBalance: 0n,
+      fee: 100n,
+      sweepable: false,
+    })
+    vi.mocked(sdk.readSipaBalancesMany).mockResolvedValueOnce(
+      new Map([[SIPA_A, new Map([[deps.token.address, 700n]])]]),
+    )
+
+    await syncSipaDeposits({
+      ...deps,
+      token: { ...deps.token, decimals: 18 },
+      fundingTokens: [deps.token, usdc],
+    })
+
+    expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ token: deps.token.address, balance: 700n }),
+    )
+    expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ token: usdc.address, balance: undefined }),
+    )
+  })
+
+  it("isolates a record whose stored secret does not parse", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_B, {
+      phase: "broadcast",
+      messageSecret: "not-a-field",
+      recipientL2Address: RECIPIENT_HEX,
+      startTime: 1,
+      amount: "0",
+    })
+    const { deps, tokenService } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
+    ])
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ claimed: 1, failed: 1 })
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
+  })
 
   it("targets the largest normalized balance for recovery when no token is sweepable", async () => {
     const { deps, store } = makeDeps()
@@ -1481,6 +1583,14 @@ describe("syncSipaDeposits self-initiated records", () => {
 
     expect(result).toMatchObject({ claimed: 1, failed: 0 })
     expect(mocks.readSweepEvents.mock.calls.map((c) => c[1])).toEqual([SIPA_B, SIPA_C])
+    // One batched scan for both; only the SIPA with no sweep reads its balances.
+    expect(vi.mocked(sdk.readSweepEventsMany)).toHaveBeenCalledOnce()
+    expect(vi.mocked(sdk.readSweepEventsMany).mock.calls[0][1].map((w) => w.sipa)).toEqual([
+      SIPA_B,
+      SIPA_C,
+    ])
+    expect(vi.mocked(sdk.readSipaBalancesMany)).toHaveBeenCalledOnce()
+    expect(vi.mocked(sdk.readSipaBalancesMany).mock.calls[0][1]).toEqual([SIPA_B])
     expect(tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
     expect(store.records.get(SIPA_C)).toMatchObject({ phase: "claimed" })
   })
@@ -2315,5 +2425,112 @@ describe("syncSipaDeposits balance refresh", () => {
     } finally {
       begin.mockRestore()
     }
+  })
+})
+
+describe("syncSipaDeposits history start", () => {
+  const START = HEAD - 400_000n
+  const OLD_SWEEP = HEAD - 300_000n
+  /** A sweep reader with the real reader's finite default look-back. */
+  const lookBackSweeps =
+    (sweeps: { block: bigint; index: bigint }[]) =>
+    async (_client: unknown, _sipa: string, from: bigint | undefined, to: bigint) =>
+      sweeps
+        .filter((s) => s.block >= (from ?? to - 50_000n) && s.block <= to)
+        .map((s) => ({ index: s.index, amount: 990_000n, blockNumber: s.block, txHash: TX_HASH }))
+  const empty = {
+    balance: 0n,
+    scaledBalance: 0n,
+    fee: 100n,
+    fpcFundingCut: 40n,
+    sweepable: false,
+  }
+  const stuckReplay = () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "broadcast",
+      amount: "0",
+      replayed: true,
+      startTime: Date.now(),
+      messageSecret: SECRET_A.toString(),
+      lastScannedBlock: (HEAD - 10n).toString(),
+      lastScanAt: 0,
+    })
+    return store
+  }
+
+  it("finds a deposit swept before the default look-back on a fresh device", async () => {
+    const { deps, store, tokenService } = makeDeps()
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockImplementation(lookBackSweeps([{ block: OLD_SWEEP, index: 7n }]))
+
+    await syncSipaDeposits({ ...deps, historyStartBlock: async () => START })
+
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(1)
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "claimed",
+      amount: "0.99",
+      historyScanned: true,
+    })
+  })
+
+  it("misses that deposit without a history start", async () => {
+    const { deps, store } = makeDeps()
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockImplementation(lookBackSweeps([{ block: OLD_SWEEP, index: 7n }]))
+    mocks.readSipaFundingStatus.mockResolvedValue(empty)
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "broadcast", amount: "0" })
+    expect(store.records.get(SIPA_A)?.historyScanned).toBeUndefined()
+  })
+
+  it("catches up a replayed deposit a past look-back left unfunded", async () => {
+    const store = stuckReplay()
+    const { deps, tokenService } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockImplementation(lookBackSweeps([{ block: OLD_SWEEP, index: 7n }]))
+
+    await syncSipaDeposits({ ...deps, historyStartBlock: async () => START })
+
+    expect(mocks.readSweepEvents.mock.calls[0]![2]).toBe(START)
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(1)
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "claimed", amount: "0.99" })
+  })
+
+  it("scans an unfunded replayed address from the start once, then resumes from its cursor", async () => {
+    const store = stuckReplay()
+    const { deps } = makeDeps(store)
+    const historyStartBlock = vi.fn(async () => START)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue(empty)
+
+    await syncSipaDeposits({ ...deps, historyStartBlock })
+    expect(store.records.get(SIPA_A)).toMatchObject({ historyScanned: true })
+    store.records.get(SIPA_A)!.lastScanAt = 0
+    await syncSipaDeposits({ ...deps, historyStartBlock })
+
+    expect(mocks.readSweepEvents.mock.calls.map((c) => c[2])).toEqual([START, HEAD - 128n])
+    expect(historyStartBlock).toHaveBeenCalledTimes(1)
+  })
+
+  it("falls back to the default look-back when the history start cannot be read", async () => {
+    const store = stuckReplay()
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue(empty)
+
+    await syncSipaDeposits({
+      ...deps,
+      historyStartBlock: async () => {
+        throw new Error("rpc down")
+      },
+    })
+
+    expect(mocks.readSweepEvents.mock.calls[0]![2]).toBe(HEAD - 10n - 128n)
+    expect(store.records.get(SIPA_A)?.historyScanned).toBeUndefined()
   })
 })

@@ -22,6 +22,14 @@ import {
   voucherAvailable,
 } from "./sponsoredPaylink"
 import { usePaylinkDeps } from "./usePaylinkDeps"
+import { useGoldenTicketOffer } from "./goldenTicketOffer"
+import {
+  linkBaseUnits,
+  linkTicketEligibility,
+  TICKET_GRANT_COPY,
+  ticketThresholdHint,
+  ticketThresholdLabel,
+} from "./ticketThreshold"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
@@ -30,6 +38,7 @@ import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../..
 import { emailLockedLinksEnabled } from "../../config/features"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
+import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 
 type Phase = "amount" | "options" | "confirm" | "working"
@@ -112,6 +121,16 @@ export function NewLinkScreen() {
     }
   }, [phase, deps])
   const voucherKnown = voucher !== undefined
+  // The visitor page reads the same offer and amount: a link at the threshold, carrying a voucher,
+  // pays a new user's tag.
+  const { offer } = useGoldenTicketOffer()
+  const decimals = walletAsset?.decimals
+  const ticketMinimum =
+    offer && decimals !== undefined ? ticketThresholdLabel(offer.threshold, decimals) : undefined
+  const amountUnits =
+    validAmount && decimals !== undefined ? linkBaseUnits(amount, decimals) : undefined
+  // The voucher is read on the review sheet: only there can the link itself be promised.
+  const grantsTicket = linkTicketEligibility(offer, amountUnits, voucher === true) === "eligible"
 
   // Input complete (amount + options), review sheet next — email_locked is decided by here.
   const toConfirm = () => {
@@ -256,6 +275,11 @@ export function NewLinkScreen() {
                   onSubmit={() => canNext && setPhase("options")}
                 />
                 {feeRows}
+                {ticketMinimum !== undefined && (
+                  <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
+                    {ticketThresholdHint(ticketMinimum)}
+                  </span>
+                )}
                 <PrimaryGradientButton
                   title="Next"
                   isDisabled={!canNext}
@@ -347,9 +371,15 @@ export function NewLinkScreen() {
                     }
                   />
                 </div>
+                {grantsTicket && (
+                  <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
+                    {TICKET_GRANT_COPY}
+                  </span>
+                )}
                 {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
                 {overspent && <span className="ww-pay__error">Balance not enough</span>}
                 <SponsoredActionNotice reason={unsponsored} />
+                <LocalPasskeyHint />
                 <PrimaryGradientButton
                   testId="paylink-create"
                   title={

@@ -2,7 +2,12 @@ import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
+import { SchnorrInitializerlessAccountContractArtifact } from "@aztec/accounts/schnorr"
+import {
+  contractArtifactToBuffer,
+  loadContractArtifact,
+  type ContractArtifact,
+} from "@aztec/stdlib/abi"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import {
@@ -25,6 +30,16 @@ export interface CompiledArtifactSource {
   path: string
   body: string
   value: unknown
+  encoding?: "aztec-contract-artifact"
+}
+
+export function adminAccountArtifactSource(): CompiledArtifactSource {
+  return {
+    path: "@aztec/accounts/schnorr",
+    body: contractArtifactToBuffer(SchnorrInitializerlessAccountContractArtifact).toString("utf8"),
+    value: SchnorrInitializerlessAccountContractArtifact,
+    encoding: "aztec-contract-artifact",
+  }
 }
 
 /** The promoted base whose closure this release carries forward; absent only for a generation with no history. */
@@ -109,7 +124,13 @@ function carriedClasses(profile: ConfigProfile, previous: ArtifactHistory): Arti
   return Object.fromEntries(
     Object.entries(manifest.classes).map(([classId, { name, artifact }]) => [
       classId,
-      { name, artifact: { sha256: artifact.sha256 } },
+      {
+        name,
+        artifact: {
+          sha256: artifact.sha256,
+          ...(artifact.encoding && { encoding: artifact.encoding }),
+        },
+      },
     ]),
   )
 }
@@ -149,7 +170,10 @@ export async function prepareArtifactRelease(
     }
 
     const sha256 = digest(source.body)
-    classes[classId] = { name, artifact: { sha256 } }
+    classes[classId] = {
+      name,
+      artifact: { sha256, ...(source.encoding && { encoding: source.encoding }) },
+    }
     blobs.push({ body: source.body, sha256, sourcePath: source.path })
   }
 
@@ -258,7 +282,7 @@ async function main() {
   const prepared = await prepareArtifactRelease({
     profile: parseConfigProfile(JSON.parse(readFileSync(args.profilePath, "utf8"))),
     previous,
-    compiledArtifacts: artifactSources(args.artifactRoot),
+    compiledArtifacts: [...artifactSources(args.artifactRoot), adminAccountArtifactSource()],
   })
 
   const releaseDir = join(dirname(args.profilePath), "artifact-release")

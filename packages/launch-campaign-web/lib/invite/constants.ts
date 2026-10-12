@@ -51,6 +51,15 @@ export const INVITE_COOKIE_NAME = "lcw_invite"
 
 export const INVITE_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
 
+/** The invite code in a cookie string (a `Cookie` header or `document.cookie`), not yet checked. */
+export function inviteCodeFromCookies(cookies: string | null): string | null {
+  return cookies?.match(new RegExp(`(?:^|;\\s*)${INVITE_COOKIE_NAME}=([^;]+)`))?.[1] ?? null
+}
+
+/** Request header carrying the invite code the page arrived with; sign-up prefers it over the
+ * cookie, which may be an older, `HttpOnly` one this browser's script cannot replace. */
+export const INVITE_CODE_HEADER = "x-lcw-invite"
+
 // ---------------------------------------------------------------------------
 // OpenGraph card image (one per user, shared by both of their invite links).
 // ---------------------------------------------------------------------------

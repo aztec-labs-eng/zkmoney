@@ -134,8 +134,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
     // `SIPA` event alone.
     await waitForDepositPool(page)
     await navigateTo(page, "Deposit")
-    const addrButton = await waitForDepositAddress(page)
-    const sipa = (await addrButton.getAttribute("title"))!
+    const sipa = await waitForDepositAddress(page)
     await navigateTo(page, "Home")
 
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
@@ -167,9 +166,9 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
       )
       .toMatch(/l2_mined|awaiting_proven|finalizing_l1|done/)
     const manifestA = await manifestV4(page)
-    expect(manifestA.deployments).toHaveLength(1)
-    const token = manifestA.deployments[0].token as string
-    const portalA = manifestA.deployments[0].portal as string
+    expect(daiDeployments(manifestA)).toHaveLength(1)
+    const token = daiDeployments(manifestA)[0].token as string
+    const portalA = daiDeployments(manifestA)[0].portal as string
 
     // Steady state: history is empty — no modal.
     await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
@@ -204,7 +203,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
     )
     const manifestC = await rollPortal(page, "b-to-c")
     const portalC = manifestC.deployments.at(-1).portal as string
-    expect(manifestC.deployments.map((d: { portal: string }) => d.portal.toLowerCase())).toEqual([
+    expect(daiDeployments(manifestC).map((d) => d.portal.toLowerCase())).toEqual([
       portalA.toLowerCase(),
       portalB.toLowerCase(),
       portalC.toLowerCase(),
@@ -372,6 +371,13 @@ function startRelayer(name: string, manifestUrl: string, portal: string): ChildP
 
 async function manifestV4(page: import("@playwright/test").Page) {
   return (await page.request.get(MANIFEST_URL)).json()
+}
+
+/** The DAI deployments, oldest first: the sandbox lists Sky savings beside them. */
+function daiDeployments(manifest: {
+  deployments: { label: string; portal: string; token: string }[]
+}) {
+  return manifest.deployments.filter((d) => d.label !== "sky")
 }
 
 /** Home balance formatting: two decimals, truncated. */

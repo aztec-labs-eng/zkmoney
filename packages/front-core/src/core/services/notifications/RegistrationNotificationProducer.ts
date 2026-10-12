@@ -23,6 +23,11 @@
 import type { Address } from "viem"
 import type { PendingRegistrationRecord } from "../registration/PendingRegistrationStore"
 import { PendingRegistrationStore } from "../registration/PendingRegistrationStore"
+import {
+  depositOwed,
+  registrationStage,
+  type RegistrationStage,
+} from "../registration/registrationStage"
 import { SIPADepositStore } from "../deposits/SIPADepositStore"
 import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
 import type { WithdrawalStorage } from "../bridge/WithdrawalStorage"
@@ -30,7 +35,6 @@ import { SIPA_PROCESSING_COPY, sipaReasonShown } from "../deposits/sipaProcessin
 import type { SipaProcessingState } from "../deposits/sipaProcessing"
 import { STUCK_SWEEP_MS } from "../deposits/sipaStuck"
 import type { SipaProcessingSource } from "../bridge/BridgeActivityFeed"
-import { sipaDepositInflightLabel } from "./BridgeNotificationProducer"
 import type {
   AppNotificationStore,
   BridgeNotificationTarget,
@@ -41,59 +45,10 @@ import { logger } from "src/utils/logger"
 
 const PRODUCER_ID = "registration"
 
-export type RegistrationStage =
-  | "funding"
-  | "received"
-  | "sweeping"
-  | "claiming"
-  | "crediting"
-  | "registered"
-  | "failed"
+/** While the deposit is owed the activation hero asks for it and the bell stays quiet. */
+type LiveStage = Exclude<RegistrationStage, "reserved" | "registered" | "failed">
 
-/** The part of a withdrawal record the stage reads: where the burn goes and whether it is still going. */
-export type FundingBurn = { recipient: string; phase: string }
-
-/**
- * The furthest stage the record, its SIPA rail deposit and any burn to its address show, or null
- * while the deposit is still owed (stage 1 — the hero asks for it, the bell stays quiet). The sweep
- * tx is what registers the name, so a swept record reads as claiming until the L1→L2 credit
- * settles.
- */
-export function registrationStage(
-  record: PendingRegistrationRecord,
-  deposit?: SIPADepositRecord | null,
-  burns: readonly FundingBurn[] = [],
-): RegistrationStage | null {
-  const phase = deposit?.phase
-  if (record.phase === "confirmed") return "registered"
-  if (record.phase === "failed_taken" || record.phase === "failed_terminal") return "failed"
-  if (phase === "pendingClaim" || phase === "claimed") return "crediting"
-  if (record.sweptAt !== undefined || record.sweepTxHash !== undefined) return "claiming"
-  if (phase === "sweeping") return "sweeping"
-  // The rail can carry the funds before the record's own detection tick stamps `fundedAt`, so read
-  // it here too. The inflight label is set only while funds are actually at the address — not once
-  // they are swept away, refunded (`recovered`), or the attempt failed — so a refunded deposit no
-  // longer reads as received.
-  if (
-    record.fundedAt !== undefined ||
-    (deposit != null && sipaDepositInflightLabel(deposit) !== undefined)
-  )
-    return "received"
-  // A ticket signup's claim burns the link's payment to the deposit address. Until those funds are
-  // seen there, the burn on its way is the registration's progress; a failed or reclaimed burn
-  // funds nothing.
-  const sipa = record.sipaAddress.toLowerCase()
-  const funding = burns.some(
-    (b) => b.recipient.toLowerCase() === sipa && b.phase !== "failed" && b.phase !== "recovered",
-  )
-  if (funding) return "funding"
-  return null
-}
-
-function inflightCopy(
-  stage: Exclude<RegistrationStage, "registered" | "failed">,
-  tag: string,
-): { title: string; description: string } {
+function inflightCopy(stage: LiveStage, tag: string): { title: string; description: string } {
   switch (stage) {
     case "funding":
       return { title: "Claiming your tag", description: `Securing @${tag}` }
@@ -127,7 +82,7 @@ const registeredTarget = (record: PendingRegistrationRecord): BridgeNotification
 
 function liveInput(
   record: PendingRegistrationRecord,
-  stage: Exclude<RegistrationStage, "registered" | "failed">,
+  stage: LiveStage,
   reason?: SipaProcessingState,
 ): CreateAppNotificationInput {
   const { title, description } = reason
@@ -254,11 +209,11 @@ export class RegistrationNotificationProducer implements NotificationProducer {
     if (!record) return
     const deposit = this.opts.sipaStore.get(record.sipaAddress as Address)
     const burns = this.opts.withdrawalStore?.list() ?? []
-    const stage = registrationStage(record, deposit, burns)
+    const stage = registrationStage(record, { deposit, burns })
     const reason =
       stage === "received" || stage === "sweeping" ? this.reasonFor(deposit) : undefined
     try {
-      if (stage === null) {
+      if (depositOwed(stage)) {
         // Nothing left to report: a funding burn that was cancelled or failed, or a refunded
         // deposit, takes its live row with it.
         await this.opts.notificationStore.dismiss(liveId(record))

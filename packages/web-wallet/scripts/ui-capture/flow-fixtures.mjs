@@ -17,11 +17,13 @@ export function flowFixturePlugin(walletDir) {
     ["features/deposit/sipaProcessingObserver.ts", "deposit-processing.ts"],
     ["features/allowance/readAllowance.ts", "allowance.ts"],
     ["features/withdraw/withdrawQuote.tsx", "withdraw-quote.ts"],
+    ["features/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
     ["features/requests/accountlessRequest.ts", "request-landing.ts"],
     ["lib/feedback.ts", "feedback.ts"],
     ["features/onboarding/webRegistration.ts", "registration.ts"],
     ["features/onboarding/useDepositWatch.ts", "registration-deposit.ts"],
     ["features/onboarding/oxideOnboarding.ts", "registration-account.ts"],
+    ["features/onboarding/nameAvailability.ts", "name-availability.ts"],
   ].map(([source, fixture]) => [path.join(walletDir, "src", source), path.join(fixtures, fixture)]))
   const contextConsumers = new Set([
     "features/allowance/useSponsoredAllowance.ts",

@@ -13,18 +13,20 @@
  * response is unreadable by design, so this module is fire-and-forget by construction.
  */
 import type { RegistrationKind } from "@obsidion/core/types"
+import type { PasskeyOs } from "@obsidion/passkey-web"
 
 /** The campaign side of the shared-PostHog funnel. Adding a name here requires the same name in
  * zkmoney-api's FORWARDED_EVENTS (and its props in FORWARDED_PROPS) in the same change, or the
  * PostHog copy silently drops it. */
 export type CampaignEvent =
-  | "campaign_landing_view" // landing screen rendered — props: source, page
+  | "campaign_landing_view" // landing screen rendered — props: source, page, EscapeMark
   | "campaign_reminder_clicked" // reminder email's claim link opened — props: source
   | "campaign_name_checked" // first availability verdict of the visit — props: status
   // One reservation attempt (src/lib/reserveAttempts.ts) — props: attempt; the outcomes add theirs.
   | "campaign_reserve_attempted" // Continue or a Try again that re-runs the entry or the reserve
   | "campaign_reserve_started" // the attempt passed the device checks; the passkey ceremony begins
-  | "campaign_reserved" // the claim server reserved the tag — props: fee_waived (the quote then)
+  // The claim server reserved the tag — props: fee_waived (the quote then), EscapeMark.
+  | "campaign_reserved"
   | "campaign_reserve_failed" // the attempt ended without a reservation — props: code
   | "campaign_queue_viewed" // Tag Reserved rendered, once per visit
   | "campaign_granted_seen" // operator-granted screen rendered, once per visit
@@ -39,8 +41,41 @@ export type CampaignEvent =
   // One passkey step's result — props: passkey-web's closed vocabulary, which zkmoney-api stores
   // and forwards through its passkey projection instead of FORWARDED_PROPS.
   | "passkey_ceremony"
+  // The "open this in your browser" card in an app's built-in browser — props: InAppCardProps.
+  | "campaign_in_app_shown" // once per page load per `when`
+  | "campaign_in_app_exit" // one of the card's controls tapped — props: InAppCardProps + control
+  // The help card after a laptop's passkey sheet closed with nothing saved — props: PhoneHelpProps.
+  | "campaign_phone_help_shown" // every card shown
+  | "campaign_phone_help_exit" // one of the card's controls tapped — props: + control
+  | "campaign_phone_help_answer" // the answer to "What happened?" — props: + close_answer
 
 export type CampaignProps = Record<string, string | number | boolean | undefined>
+
+/** When the in-app card showed: before any request, or after a failure in a browser the rule
+ * missed (Android only). */
+export type InAppCardWhen = "up_front" | "after_miss"
+/** The platform and app whose built-in browser showed the card. */
+export type InAppBrowser = "ios_x" | "ios_other" | "android_x" | "android_other"
+export type InAppCardControl = "open_link" | "copy_link"
+export type InAppCardProps = { when: InAppCardWhen; in_app: InAppBrowser }
+
+/**
+ * How a page load relates to a card's link: reached from the in-app card's link outside an app's
+ * browser (`in_app_card`, with the app it came from when the link named one), or a phone reached
+ * from the laptop help card's link (`phone_link`).
+ */
+export type EscapeMark = { via: "in_app_card"; in_app?: InAppBrowser } | { via: "phone_link" }
+
+/** How long the closed passkey request was open, and the route chosen in the app before it. */
+export type PhoneHelpSheetOpen = "under_10s" | "10s_plus"
+export type PhoneHelpRoute = "phone_qr" | "security_key"
+export type PhoneHelpControl = "try_again" | "phone_link" | "security_key" | "copy_link"
+export type CloseAnswer = "no_phone" | "no_bluetooth" | "windows_hello" | "phone_failed" | "other"
+export type PhoneHelpProps = {
+  sheet_open: PhoneHelpSheetOpen
+  sheet_route: PhoneHelpRoute
+  os: PasskeyOs
+}
 
 /** Closed failure vocabulary for campaign_reserve_failed. Never free text. */
 export type ReserveFailureCode =
@@ -143,12 +178,16 @@ export function ping(event: CampaignEvent, props?: CampaignProps): void {
   })
 }
 
-const firedThisVisit = new Set<CampaignEvent>()
+const firedThisVisit = new Set<string>()
 
-/** Once per page load — the funnel steps a re-render or screen bounce must not double-count. */
-export function pingOncePerVisit(event: CampaignEvent, props?: CampaignProps): void {
-  if (firedThisVisit.has(event)) return
-  firedThisVisit.add(event)
+/**
+ * Once per page load — the funnel steps a re-render or screen bounce must not double-count. `key`
+ * splits the once-ness where one event stands for several moments of a visit.
+ */
+export function pingOncePerVisit(event: CampaignEvent, props?: CampaignProps, key?: string): void {
+  const dedupe = key === undefined ? event : `${event}:${key}`
+  if (firedThisVisit.has(dedupe)) return
+  firedThisVisit.add(dedupe)
   ping(event, props)
 }
 

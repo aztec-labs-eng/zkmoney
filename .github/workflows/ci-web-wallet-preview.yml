@@ -31,7 +31,6 @@ on:
     branches: [next]
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
-    branches: [next, "feature/**"]
 
 permissions:
   contents: read
@@ -177,7 +176,7 @@ jobs:
 
       # The step env IS the baked config (ambient VITE_* beats .env). The passkey environment the guard
       # selected fixes the RP (@obsidion/core): a suffix of every preview host, so one passkey works on
-      # every preview and any origin under it can assert it — hosts never leave basic auth.
+      # every preview and any origin under it can assert it. Prod-backed PR bundles use real accounts.
       - name: Build web wallet
         env:
           VITE_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
@@ -185,6 +184,7 @@ jobs:
           VITE_NODE_API_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
+          VITE_CONFIG_EDITOR: "true"
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
           # Staging requires real credentials; test mode is only valid against a local service.
           VITE_ACCOUNT_SERVICE_TEST_MODE: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE }}

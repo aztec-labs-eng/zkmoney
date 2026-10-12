@@ -7,8 +7,8 @@
  *
  * The R1 key is NOT derived here — it is the device's real persisted passkey public
  * key (a derived software R1 would fail OxideAccount validation when the passkey
- * later signs). Only the secp256k1 bootstrap and stealth keys and the swap-escrow recovery salt
- * are derived.
+ * later signs). Derived here: the secp256k1 bootstrap and stealth keys, the self-SIPA key the
+ * wallet's own deposit addresses hash from, and the escrow salts.
  */
 
 import {
@@ -23,7 +23,8 @@ import {
 import { privateKeyToAccount } from "viem/accounts"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { Fr } from "@aztec/aztec.js/fields"
-import { OXIDE_L1_BOOTSTRAP_KEY_LABEL } from "@obsidion/core/constants"
+import { OXIDE_L1_BOOTSTRAP_KEY_LABEL, OXIDE_SELF_SIPA_KEY_LABEL } from "@obsidion/core/constants"
+import type { SipaSelfResolverKeys } from "@obsidion/sdk"
 
 /** Aztec `Fr` (or any field element); only `.toString()` (0x-hex) is used, matching oxide. */
 export interface FieldLike {
@@ -82,6 +83,19 @@ export function deriveStealthKey(masterSecret: FieldLike): { scalar: bigint; pub
   }
 }
 
+/** The key the wallet's own SIPA salts hash from. Held by the wallet alone; the registry never sees it. */
+export function deriveSelfSipaKey(masterSecret: FieldLike): Fr {
+  return new Fr(deriveScalar(masterSecret, OXIDE_SELF_SIPA_KEY_LABEL, Fr.MODULUS))
+}
+
+/** Both keys a `SipaSelfResolver` takes, from the master secret. */
+export function selfSipaResolverKeys(masterSecret: FieldLike): SipaSelfResolverKeys {
+  return {
+    stealthScalar: deriveStealthKey(masterSecret).scalar,
+    selfSipaKey: deriveSelfSipaKey(masterSecret),
+  }
+}
+
 /**
  * The salt hiding the recovery account in a swap escrow's `recoveryCommitment`. Derived from the
  * master secret and the escrow nonce, so a wallet restored from its secret recovers the escrow the
@@ -98,4 +112,28 @@ export function deriveSwapEscrowRecoverySalt(masterSecret: FieldLike, swapNonce:
       Fr.MODULUS,
     ),
   )
+}
+
+/**
+ * The two salts a Sky savings escrow commits to. The recipient salt is the secret of the deposit the
+ * escrow makes into the destination portal, which this account claims; the recovery salt hides the
+ * recovery account. Both come from the master secret and the escrow nonce, so a wallet restored from
+ * its secret can still claim or recover its moves.
+ */
+export function deriveSkyEscrowSalts(
+  masterSecret: FieldLike,
+  nonce: Hex,
+): { recipient: Fr; recovery: Fr } {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
+    throw new Error("deriveSkyEscrowSalts: nonce must be 0x-prefixed 32-byte hex")
+  }
+  const salt = (purpose: string) =>
+    new Fr(
+      deriveScalar(
+        masterSecret,
+        `oxide:sky-escrow-${purpose}-salt:${nonce.toLowerCase()}`,
+        Fr.MODULUS,
+      ),
+    )
+  return { recipient: salt("recipient"), recovery: salt("recovery") }
 }

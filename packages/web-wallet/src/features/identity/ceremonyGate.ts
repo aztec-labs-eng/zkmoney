@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { SignInRoute } from "@obsidion/core/types"
 import {
   type DevicePosture,
+  type PasskeyHint,
   type PhoneReach,
   PhoneUnreachableError,
   currentDevicePosture,
@@ -55,23 +56,27 @@ export type GateOptions = {
   /** The attempt whose second passkey prompt this gate precedes. */
   again?: AbortSignal
   /**
-   * Hold the sheet on a phone too, for a ceremony driven off no button of its own (the hand-off,
-   * asked from the intro). The tap the sheet waits for is the user activation the passkey prompt
+   * Hold the sheet on a phone too, for a ceremony driven off no button of its own (the hand-off).
+   * The tap the sheet waits for is the user activation the passkey prompt
    * needs; without it the phone browser refuses the assertion.
    */
   anchor?: boolean
   /**
-   * The screen's own button was the creation sheet, naming the routes and taking the tap: the gate
-   * still probes (a below-floor laptop is refused) but holds no sheet of its own, and picks the
-   * route the way that sheet's one button does.
+   * The route the screen's own creation sheet picked with its tap: the gate still probes (a
+   * below-floor laptop is refused) but holds no sheet of its own. A security key is kept; a phone
+   * pick opens on the route the probed reach allows.
    */
-  unheld?: boolean
+  unheld?: SignInRoute
 }
 
-/** The route a creation's one button opens on: none where a phone is reachable, else the key. */
-function routeFor(reach: PhoneReach): SignInRoute | undefined {
-  return stepsCopyFor(reach).routes.some((r) => r.hint === "hybrid") ? undefined : "security-key"
+/** The route a creation opens on without a pick: the phone where one is reachable, else the key. */
+function routeFor(reach: PhoneReach): SignInRoute {
+  return stepsCopyFor(reach).routes.some((r) => r.hint === "hybrid") ? "phone" : "security-key"
 }
+
+/** The route a creation sheet's control opens on, from the hints it passes. */
+export const routeForHints = (hints: readonly PasskeyHint[]): SignInRoute =>
+  hints.includes("hybrid") ? "phone" : "security-key"
 
 export type CeremonyGate = (options?: GateOptions) => Promise<GateResult>
 
@@ -148,8 +153,8 @@ export function useCeremonyGate(
       prompt: GatePrompt
       purpose: CeremonyPurpose
       probeFirst: boolean
-      /** Resolve straight after the probe, on the route the reach allows: no sheet, no tap. */
-      unheld?: boolean
+      /** The screen's own sheet already took the tap: resolve straight after the probe, no sheet. */
+      unheld?: SignInRoute
     }): Promise<{ route?: SignInRoute; reach: PhoneReach }> => {
       // The waiter is registered before any async work, so a cancel during a probe that never settles
       // still ends the call at once.
@@ -170,7 +175,8 @@ export function useCeremonyGate(
           pending.current = undefined
           setState(IDLE)
           if (!mounted.current) throw new GateCancelledError()
-          return { route: routeFor(reach), reach }
+          const route = params.unheld === "security-key" ? params.unheld : routeFor(reach)
+          return { route, reach }
         }
       }
       const route = await new Promise<SignInRoute | undefined>((resolve, reject) => {
@@ -209,10 +215,9 @@ export function useCeremonyGate(
       attempt.current = controller
       // A sign-in that owns its own screen's tap (EnterAppScreen, `holdsSignIn: false`) asks nothing
       // here; a phone otherwise resolves at once, its own passkey the only route the policy accepts.
-      // The exception is an anchored ceremony: a hand-off's assertion runs off the intro, not a
-      // button of its own, so it asks the gate to hold its "Sign in" sheet on the phone too — the
-      // sheet's tap is the fresh user activation the passkey prompt needs, without which the phone
-      // browser refuses it.
+      // The exception is an anchored ceremony: a hand-off's assertion runs off no button of its own,
+      // so it asks the gate to hold its "Sign in" sheet on the phone too — the sheet's tap is the
+      // fresh user activation the passkey prompt needs, without which the phone browser refuses it.
       const signIn = purpose === "sign-in"
       if (signIn && !holdsSignIn) return { signal: controller.signal, reach: "unknown" }
       if (posture() !== "laptop" && !(signIn && options?.anchor)) {
@@ -222,7 +227,7 @@ export function useCeremonyGate(
         prompt: signIn ? "sign-in" : "phone-steps",
         purpose,
         probeFirst: !signIn,
-        unheld: !signIn && options?.unheld === true,
+        unheld: signIn ? undefined : options?.unheld,
       })
       return { signal: controller.signal, route, reach }
     },

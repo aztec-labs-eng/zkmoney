@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test"
 import {
   createPublicClient,
   erc20Abi,
+  getAbiItem,
   http,
   parseAbi,
   parseAbiItem,
@@ -50,7 +51,7 @@ const RECIPIENT = (process.env.E2E_L1_RECIPIENT ??
 
 const SWAP_ESCROW_FACTORY_ABI = parseAbi([
   "function IMPLEMENTATION() view returns (address)",
-  "event SwapEscrowExecuted(address indexed escrow, address tipRecipient)",
+  "event EscrowExecuted(address indexed escrow, address tipRecipient)",
 ])
 const SWAP_ESCROW_ABI = parseAbi(["function USDC() view returns (address)"])
 const TRANSFER = parseAbiItem(
@@ -77,8 +78,8 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   // sandbox mock USDC is read off the escrow implementation, the way the wallet reads it.
   const l1 = createPublicClient({ transport: http(L1_RPC) })
   const deployment = await pinnedDeployment()
-  const factory = deployment.swapEscrowFactory as Address | undefined
-  expect(factory, "the pinned sandbox deployment must publish a swapEscrowFactory").toBeTruthy()
+  const factory = deployment.swapEscrowFactoryV2 as Address | undefined
+  expect(factory, "the pinned sandbox deployment must publish a swapEscrowFactoryV2").toBeTruthy()
   const implementation = await l1.readContract({
     address: factory!,
     abi: SWAP_ESCROW_FACTORY_ABI,
@@ -207,11 +208,11 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   // the simulated output: the simulation ran the executed route on the same pools.
   const [executed] = await l1.getLogs({
     address: factory!,
-    event: SWAP_ESCROW_FACTORY_ABI[1],
+    event: getAbiItem({ abi: SWAP_ESCROW_FACTORY_ABI, name: "EscrowExecuted" }),
     args: { escrow: swap!.swapEscrow as Address },
     fromBlock: 0n,
   })
-  expect(executed, "SwapEscrowExecuted must have fired for the record's escrow").toBeTruthy()
+  expect(executed, "EscrowExecuted must have fired for the record's escrow").toBeTruthy()
   expect(executed!.transactionHash.toLowerCase()).toBe(swap!.swapExecuteTxHash!.toLowerCase())
   const receipt = await l1.getTransactionReceipt({ hash: executed!.transactionHash as Hex })
   const tipTransfer = parseEventLogs({ abi: [TRANSFER], logs: receipt.logs }).find(

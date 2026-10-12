@@ -9,7 +9,7 @@
  */
 
 import type { WithdrawalGroupLeg, WithdrawalPhase } from "@obsidion/core/types"
-import type { QueueStatus, SwapOnWithdrawOutput } from "@obsidion/sdk"
+import type { QueueStatus, SwapEscrowLayout, SwapEscrowOutput } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 
 /**
@@ -101,8 +101,9 @@ export interface WithdrawalRecord {
    */
   recipient: Address
 
-  /** Swap-on-withdraw output asset. Absent on direct withdrawals, where all `swap*` fields are unset. */
-  swapOutput?: SwapOnWithdrawOutput
+  /** Swap-on-withdraw output asset: DAI on an escrow that only swaps some DAI for gas. Absent on direct
+   *  withdrawals, where all `swap*` fields are unset. */
+  swapOutput?: SwapEscrowOutput
 
   /** The counterfactual SwapEscrow the burn pays into — the on-chain release recipient. */
   swapEscrow?: Address
@@ -128,7 +129,37 @@ export interface WithdrawalRecord {
   /** DAI tip the escrow pays the relayer that runs the swap (bigint serialized as string). */
   swapRelayerTip?: string
 
-  /** L1 tx of the `SwapEscrowExecuted` that paid the recipient (set at `done` on a swap). */
+  /**
+   * The `Args` layout of `swapEscrowFactory`. Absent on records written before the wallet used the
+   * `swapEscrowFactoryV2` factory: those escrows are `legacy`.
+   */
+  swapEscrowLayout?: SwapEscrowLayout
+
+  /** DAI the escrow swaps to ETH for gas (bigint as string). Absent when it swaps none. */
+  swapDaiForGas?: string
+
+  /** The least ETH the gas swap must pay (bigint as string). Absent when it is 0. */
+  swapMinEthForGas?: string
+
+  /**
+   * The Sky savings move a rebuilt burn funds: what its escrow, `recipient`, commits to, read off
+   * the burn's `Withdraw` event. `savingsMoveOfWithdrawal` turns it back into the move.
+   */
+  skyMove?: {
+    direction: "in" | "out"
+    factory: Address
+    recipientCommitment: Hex
+    recoveryCommitment: Hex
+    /** DAI tip the escrow pays whoever runs it (bigint serialized as string). */
+    relayerTip: string
+    nonce: Hex
+    /** The L1 block the escrow's deposit is searched from: the head when the burn was built. */
+    depositScanFrom?: string
+    /** The quote's DAI value of what the move burns; a move out's shares are named by it. Absent on a rebuilt burn. */
+    value?: string
+  }
+
+  /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */
   swapExecuteTxHash?: Hex
 
   /** L1 tx of the `recoverERC20` that moved the escrow's DAI to `recoveryTarget`. */
@@ -151,6 +182,9 @@ export interface WithdrawalRecord {
 
   /** Decimal exponent for `swapEstimatedOut`. */
   swapOutputDecimals?: number
+
+  /** Submit-time quote for the ETH the gas swap pays, wei (bigint as string). Absent without a gas swap. */
+  swapEstimatedGasOut?: string
 
   /** Optional user-provided label; becomes the linked-wallet display name when set. */
   recipientAlias?: string
@@ -186,6 +220,8 @@ export interface WithdrawalRecord {
    * burn's block time.
    */
   rebuilt?: boolean
+  /** `startTime` is the rebuild's clock, not the burn's block time; no deposit search may start from it. */
+  startTimeEstimated?: boolean
 
   /** Whether this recipient is a previously-deposited-from wallet or a user-pasted one. */
   recipientProvenance: WithdrawalProvenance
@@ -255,6 +291,9 @@ export interface WithdrawalRecord {
    * failure. Unset pre-mine.
    */
   phaseEnteredAt?: number
+
+  /** ms epoch when the burn was first seen mined: when its shares left the balance. A rebuilt burn's `startTime` is its block's time. */
+  minedAt?: number
 
   /**
    * Provider slug for the destination linked wallet (e.g. "rainbow",

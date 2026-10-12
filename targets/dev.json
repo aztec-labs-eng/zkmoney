@@ -1,0 +1,13 @@
+{
+  "target": "dev",
+  "awsAccountId": "537528034684",
+  "awsRegion": "eu-west-2",
+  "network": "testnet",
+  "ssmPrefix": "/obsidion/dev",
+  "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
+  "shared": {
+    "l1ChainId": 11155111,
+    "xmtpEnv": "dev",
+    "rollupVersion": "1821665230"
+  }
+}

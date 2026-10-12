@@ -30,12 +30,12 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
-import { secp256k1 } from "@noble/curves/secp256k1"
 import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
 import {
   buildSipaDeployAndSweepOperation,
   encodeDeploySIPA,
   encodeSweep,
+  SipaIntent,
 } from "@oxide/l1-contracts"
 import { BroadcasterContract, getHardcodedArtifact } from "@obsidion/contracts"
 import {
@@ -50,7 +50,6 @@ import {
   readDepositMessageKey,
   readSweepEvents,
   type SelfResolvedSipa,
-  type SipaK1Point,
 } from "../../src/index.js"
 import {
   KIND_BY_ADDRESS,
@@ -150,6 +149,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
         buildSipaDeployAndSweepOperation({
           sipa: sipa.sipaAddress,
           sipaFactory,
+          intent: SipaIntent.Deposit,
           deployArgs: sipa.sipaArgs,
           sweepArgs: {
             token: sandbox.oxideStack.l1Deployment.testToken,
@@ -243,10 +243,10 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
 
     // Self-resolve twice: each address is single-use, so the `subscribe`-carried broadcast and the
     // `sponsor`-carried one need one apiece.
-    const resolverPoint = secp256k1.ProjectivePoint.BASE.multiply(Fr.random().toBigInt()).toAffine()
-    const resolverPub: SipaK1Point = { x: resolverPoint.x, y: resolverPoint.y }
-    const userStealthPrivateKey = Fr.random().toBigInt()
-    resolver = new SipaSelfResolver(userStealthPrivateKey, resolverPub)
+    resolver = new SipaSelfResolver({
+      stealthScalar: Fr.random().toBigInt(),
+      selfSipaKey: Fr.random(),
+    })
     day = epochDay(await getChainTimestamp(node))
     resolved = await resolveSipa(NONCE)
     secondResolved = await resolveSipa(NONCE + 1)

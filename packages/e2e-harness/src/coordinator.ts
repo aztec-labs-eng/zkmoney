@@ -54,6 +54,10 @@ export class SuiteActivity {
   }
 }
 
+/** The node refuses a block whose slot ended while it built; the refused block never lands. */
+const EXPIRED_SLOT = /Checkpoint or block for slot \d+ is expired/
+const SLOT_REFUSALS = 2
+
 export class ChainCoordinator {
   private queue = new SerialQueue()
   private active = new Map<string, { phase: string; closing: boolean }>()
@@ -107,6 +111,7 @@ export class ChainCoordinator {
     return this.queue.run(async () => {
       const deadline = Date.now() + 120_000
       let block = await this.chain.block()
+      let refusals = 0
       if (after > block) throw new Error("Progress request is ahead of the chain")
       while (block < after + count) {
         this.assertActive(id)
@@ -117,7 +122,11 @@ export class ChainCoordinator {
         block = await this.chain.block()
         if (block >= after + count) break
         this.lastMine = Date.now()
-        await this.chain.mine()
+        try {
+          await this.chain.mine()
+        } catch (error) {
+          if (!EXPIRED_SLOT.test(String(error)) || ++refusals > SLOT_REFUSALS) throw error
+        }
         block = await this.chain.block()
       }
       return { block }

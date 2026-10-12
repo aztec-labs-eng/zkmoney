@@ -123,8 +123,18 @@ output "edge_alert_topic_arn" {
 }
 
 output "web_wallet_prod_preview_auth_kvs_arn" {
-  description = "KeyValueStore of the prod-backed preview host: write its preview-basic-auth key here (a credential distinct from the tier's). Null on prod."
+  description = "KeyValueStore of the prod-backed preview host: optional preview-basic-auth key and required campaign origin-secret. Null on prod."
   value       = module.app_tier.web_wallet_prod_preview_auth_kvs_arn
+}
+
+output "tag_redirect_distribution_id" {
+  description = "Wildcard tag-redirect CloudFront distribution ID — null outside prod."
+  value       = module.app_tier.tag_redirect_distribution_id
+}
+
+output "tag_redirect_distribution_domain" {
+  description = "Wildcard tag-redirect CloudFront domain — null outside prod."
+  value       = module.app_tier.tag_redirect_distribution_domain
 }
 
 output "cloud_console_reader" {

@@ -51,9 +51,16 @@ import {
   readDepositFee,
   readDepositMessageKey,
   readFpcFundingCut,
+  readFundingTransfersMany,
   readRecoveredEvents,
+  readRecoveredEventsMany,
+  readSipaBalancesMany,
   readSweepEvents,
+  readSweepEventsMany,
   type SipaEvent,
+  type SipaFundingTransfer,
+  type SipaRecoveredEvent,
+  type SipaSweepEvent,
   type TokenService,
 } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
@@ -61,8 +68,11 @@ import { logger } from "src/utils/logger"
 import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
+import { isAlreadyClaimedError } from "./depositClaimErrors"
+export { isAlreadyClaimedError }
 import { depositSipaImplementation, registrationSipaImplementation } from "./sipaImplementations"
 import {
+  firstFunding,
   NATIVE_ETH,
   readFirstFunding,
   readSipaFunding,
@@ -76,6 +86,7 @@ import {
 } from "../core/services/deposits/sipa/stealth"
 import {
   isSettledSipaPhase,
+  isUnfundedSipaDeposit,
   type SIPADepositRecord,
   type SIPADepositStore,
 } from "../core/services/deposits/SIPADepositStore"
@@ -194,6 +205,12 @@ export interface SipaDepositSyncDeps {
    * stamped with a credit the chain will never pay.
    */
   registrationScheduleFor?: (sipa: Address) => RegistrationScheduleAnswer
+  /**
+   * The first L1 block a deposit to this account can sit in. A SIPA scans from here once: when it
+   * has never been scanned, and when a replayed deposit is still unfunded after the default
+   * look-back. Without it those scans take the look-back, which misses an older deposit.
+   */
+  historyStartBlock?: () => Promise<bigint>
 }
 
 export interface SipaDepositSyncResult {
@@ -220,23 +237,6 @@ export interface SipaDepositSyncResult {
   reconciled: number
   /** Events or sweeps that failed this run (isolated; retried next sync). */
   failed: number
-}
-
-/**
- * The contract's duplicate signals: `store_deposit` asserts
- * "deposit already stored" (capsule holds this inbox index) and "deposit
- * already spent" (nullifier exists — a prior session stored AND spent it).
- * "deposit already claimed" is the v4-era wording of the nullifier check.
- * All mean the deposit needs no further claim work — retrying forever would
- * wedge every later sweep on the SIPA.
- */
-function isAlreadyClaimedError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err)
-  return (
-    message.includes("deposit already stored") ||
-    message.includes("deposit already spent") ||
-    message.includes("deposit already claimed")
-  )
 }
 
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
@@ -335,6 +335,12 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     return cutRead
   }
   const fundingTokens = deps.fundingTokens?.length ? deps.fundingTokens : [deps.token]
+  let startRead: Promise<bigint | undefined> | undefined
+  const historyStart = () =>
+    (startRead ??= (deps.historyStartBlock?.() ?? Promise.resolve(undefined)).catch((err) => {
+      logger.warn("[sipaClaims] history start read failed, using the default look-back:", err)
+      return undefined
+    }))
   const refreshes: Promise<void>[] = []
   const run: SyncRunContext = {
     head,
@@ -343,6 +349,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     registrationImplementation,
     fpcFundingCut,
     fundingTokens,
+    historyStart,
     claimed: () => {
       const refresh = deps.refreshBalance?.()
       if (refresh) {
@@ -385,6 +392,22 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   const stepProgress = () => deps.onProgress?.(Math.min(++done, total), total)
   deps.onProgress?.(0, total)
 
+  // Every due SIPA is found first, so its L1 reads batch with the rest; then each scan runs alone.
+  const due: DueScan[] = []
+  const plan = async (label: string, prepare: () => Promise<DueScan | undefined>) => {
+    try {
+      const scan = await prepare()
+      if (scan) {
+        due.push(scan)
+        return
+      }
+    } catch (err) {
+      result.failed += 1
+      logger.warn(`[sipaClaims] ${label} sync failed (will retry next sync):`, err)
+    }
+    stepProgress()
+  }
+
   try {
     for (const event of events) {
       const secretHex = event.sharedSecretSalt.toString()
@@ -392,14 +415,9 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       seen.add(secretHex)
       const pins = localBySalt.get(secretHex.toLowerCase()) ?? [undefined]
       for (const pin of pins) {
-        try {
-          await syncOneEvent(deps, event, depositImplementation, result, run, pin)
-        } catch (err) {
-          result.failed += 1
-          logger.warn("[sipaClaims] event sync failed (will retry next sync):", err)
-        } finally {
-          stepProgress()
-        }
+        await plan("event", () =>
+          syncOneEvent(deps, event, depositImplementation, result, run, pin),
+        )
       }
     }
 
@@ -410,16 +428,24 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       if (!r.messageSecret || isSettledSipaPhase(r.phase)) continue
       if (r.recipientL2Address?.toLowerCase() !== recipientKey) continue
       if (seen.has(r.messageSecret.toLowerCase())) continue
-      try {
+      const secret = r.messageSecret
+      await plan("record", () => {
         const pseudo: SipaEvent = {
-          sharedSecretSalt: Fr.fromString(r.messageSecret),
+          sharedSecretSalt: Fr.fromString(secret),
           resweepable: false,
           intentHash: NO_EVENT_INTENT,
         }
-        await syncOneEvent(deps, pseudo, depositImplementation, result, run, r.sipaAddress)
+        return syncOneEvent(deps, pseudo, depositImplementation, result, run, r.sipaAddress)
+      })
+    }
+
+    const reads = await readDueScans(deps, run, due)
+    for (const scan of due) {
+      try {
+        await scanOne(scan, reads)
       } catch (err) {
         result.failed += 1
-        logger.warn("[sipaClaims] record sync failed (will retry next sync):", err)
+        logger.warn(`[sipaClaims] ${scan.sipaAddress} sync failed (will retry next sync):`, err)
       } finally {
         stepProgress()
       }
@@ -443,16 +469,13 @@ async function attributeFunding(
   sipaAddress: Address,
   fallback: Omit<SIPADepositRecord, "sipaAddress" | "phase">,
   fromBlock: bigint | undefined,
-  toBlock: bigint,
-  fundingTokens: SipaFundingToken[],
+  run: SyncRunContext,
+  reads: ScanReads,
 ): Promise<bigint | undefined> {
-  const found = await readFirstFunding(
-    deps.publicClient,
-    sipaAddress,
-    fundingTokens,
-    fromBlock,
-    toBlock,
-  )
+  const batched = reads.fundings?.map((byToken) => byToken.get(sipaAddress.toLowerCase()))
+  const found = batched?.every((transfers) => transfers !== undefined)
+    ? firstFunding(batched as SipaFundingTransfer[][], run.fundingTokens)
+    : await readFirstFunding(deps.publicClient, sipaAddress, run.fundingTokens, fromBlock, run.head)
   if (!found) return undefined
   const { transfer: first, token: fundedWith } = found
 
@@ -505,6 +528,68 @@ function eventIntent(
     : { intent: "registration", intentHash: carried }
 }
 
+/** A SIPA due a scan this run: what discovery found, carried into its scan. */
+type DueScan = NonNullable<Awaited<ReturnType<typeof syncOneEvent>>>
+
+/**
+ * Reads batched across every due SIPA, keyed by lowercased SIPA. A batch that failed is undefined
+ * and a SIPA it does not cover reads alone, so one bad batch costs requests, not deposits.
+ */
+interface ScanReads {
+  sweeps?: Map<string, SipaSweepEvent[]>
+  /** One map per `run.fundingTokens` entry, in order. */
+  fundings?: Map<string, SipaFundingTransfer[]>[]
+  recovered?: Map<string, SipaRecoveredEvent[]>
+  /** Token balances plus ETH under the zero address. */
+  balances?: Map<string, Map<string, bigint>>
+}
+
+/**
+ * One chunked `getLogs` per event kind over every due SIPA, and one Multicall3 `eth_call` for their
+ * balances. Balances and recoveries are read only for SIPAs with no sweep in their window: the only
+ * ones whose scan reaches them.
+ */
+async function readDueScans(
+  deps: SipaDepositSyncDeps,
+  run: SyncRunContext,
+  due: readonly DueScan[],
+): Promise<ScanReads> {
+  const soft = async <T>(read: () => Promise<T>): Promise<T | undefined> => {
+    try {
+      return await read()
+    } catch (err) {
+      logger.warn("[sipaClaims] batched read failed, reading per SIPA:", err)
+      return undefined
+    }
+  }
+  const windows = due.map((d) => ({ sipa: d.sipaAddress, fromBlock: d.fromBlock }))
+  const unattributed = due
+    .filter((d) => !d.record?.fundingFromAddress)
+    .map((d) => ({ sipa: d.sipaAddress, fromBlock: d.fromBlock }))
+  const [sweeps, fundings] = await Promise.all([
+    soft(() => readSweepEventsMany(deps.publicClient, windows, run.head)),
+    soft(() =>
+      Promise.all(
+        run.fundingTokens.map((token) =>
+          readFundingTransfersMany(deps.publicClient, token.address, unattributed, run.head),
+        ),
+      ),
+    ),
+  ])
+  const idle = sweeps ? windows.filter((w) => !sweeps.get(w.sipa.toLowerCase())?.length) : []
+  const [recovered, balances] = await Promise.all([
+    soft(() => readRecoveredEventsMany(deps.publicClient, idle, run.head)),
+    soft(() =>
+      readSipaBalancesMany(
+        deps.publicClient,
+        idle.map((w) => w.sipa),
+        run.fundingTokens.map((token) => token.address),
+      ),
+    ),
+  ])
+  return { sweeps, fundings, recovered, balances }
+}
+
 /** Values shared by every event in one run: the scan's upper bound, its clock, its fee floors. */
 interface SyncRunContext {
   head: bigint
@@ -515,6 +600,8 @@ interface SyncRunContext {
   fpcFundingCut: () => Promise<bigint>
   /** Non-empty; `[deps.token]` when the caller passed no wider list. */
   fundingTokens: SipaFundingToken[]
+  /** `deps.historyStartBlock`, read at most once per run; undefined when unavailable. */
+  historyStart: () => Promise<bigint | undefined>
   /** Called once per claim; starts a chain-view refresh the pass waits for at the end. */
   claimed: () => void
 }
@@ -527,7 +614,7 @@ async function syncOneEvent(
   result: SipaDepositSyncResult,
   run: SyncRunContext,
   local?: Address,
-): Promise<void> {
+) {
   const { tuple } = deps
   const sharedSecretSalt = sipaEvent.sharedSecretSalt
   const recipientCommitment = await computeStealthRecipientHash(sharedSecretSalt, deps.recipient)
@@ -633,31 +720,59 @@ async function syncOneEvent(
     return
   }
 
-  // Resume where the last scan stopped; the full look-back runs only for a SIPA never scanned.
-  // The reader chunks the range itself, so a cursor far behind the head still reaches it in one tick.
+  // Resume where the last scan stopped. A SIPA never scanned, or a replayed one still unfunded,
+  // reads from the account's history start once. The reader chunks the range itself, so a cursor
+  // far behind the head still reaches it in one tick.
   const scannedThrough = record?.lastScannedBlock ? BigInt(record.lastScannedBlock) : undefined
+  const fromStart =
+    scannedThrough === undefined ||
+    (!!record?.replayed && isUnfundedSipaDeposit(record) && !record.historyScanned)
+  const start = fromStart ? await run.historyStart() : undefined
   const fromBlock =
-    scannedThrough === undefined
+    start ??
+    (scannedThrough === undefined
       ? undefined
-      : bigMax(scannedThrough - SCAN_REORG_OVERLAP_BLOCKS, 0n)
+      : bigMax(scannedThrough - SCAN_REORG_OVERLAP_BLOCKS, 0n))
+  return {
+    deps,
+    result,
+    run,
+    sharedSecretSalt,
+    sipaAddress,
+    fallback,
+    record,
+    phase,
+    intent,
+    implementation,
+    discovered,
+    fromBlock,
+    historyScanned: start !== undefined,
+  }
+}
+
+/** The rest of a due SIPA's sync, once the batched reads land. */
+async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
+  const { deps, result, run, sharedSecretSalt, sipaAddress, fallback, record, phase } = due
+  const { intent, implementation, discovered, fromBlock } = due
+  const { tuple } = deps
+  const sipaKey = sipaAddress.toLowerCase()
 
   // Funding attribution: the token-level sender of the first Transfer into the
   // SIPA — the data the retired gateway's Transfer scan used to report. Runs
   // alongside the sweep scan on its window and stops reading once stamped, so it
-  // costs one extra getLogs per unattributed SIPA and nothing at steady state.
+  // costs nothing at steady state.
   // Isolated: attribution is auxiliary and must not fail the claim path.
   const funding = record?.fundingFromAddress
     ? undefined
-    : attributeFunding(deps, sipaAddress, fallback, fromBlock, run.head, run.fundingTokens).catch(
-        (err) => {
-          logger.warn("[sipaClaims] funding attribution failed (will retry next sync):", err)
-          return undefined
-        },
-      )
+    : attributeFunding(deps, sipaAddress, fallback, fromBlock, run, reads).catch((err) => {
+        logger.warn("[sipaClaims] funding attribution failed (will retry next sync):", err)
+        return undefined
+      })
 
   const [fundingBlock, windowSweeps] = await Promise.all([
     funding,
-    readSweepEvents(deps.publicClient as never, sipaAddress as never, fromBlock, run.head),
+    reads.sweeps?.get(sipaKey) ??
+      readSweepEvents(deps.publicClient as never, sipaAddress as never, fromBlock, run.head),
   ])
 
   // A sweep an earlier tick left unresolved sits below this window — the cursor moved past it — so
@@ -776,6 +891,7 @@ async function syncOneEvent(
       fpcFundingCut: cut,
       accepted,
       decided: !undecided,
+      balances: reads.balances?.get(sipaKey),
     })
     // Capture the gross funding + fee here — the third-party flow has no hook
     // to stamp them, and this is the only point both are in hand before a
@@ -794,6 +910,7 @@ async function syncOneEvent(
       lastScannedBlock: run.head.toString(),
       unresolvedSweepBlocks: [] as string[],
       lastScanAt: run.now,
+      ...(due.historyScanned ? { historyScanned: true } : {}),
     }
     if (unsweepable && funding.balance > 0n) {
       // recoverERC20 is the only exit and it owes nothing to the fee reads, so this outranks an
@@ -824,7 +941,10 @@ async function syncOneEvent(
       const stored = deps.store.get(sipaAddress) ?? record
       const swept =
         !!stored?.sweepTxHash || !!stored?.inboxIndex || !!stored?.claimedInboxIndexes?.length
-      const eth = swept ? 0n : await deps.publicClient.getBalance({ address: sipaAddress })
+      const eth = swept
+        ? 0n
+        : reads.balances?.get(sipaKey)?.get(NATIVE_ETH.address) ??
+          (await deps.publicClient.getBalance({ address: sipaAddress }))
       if (eth > 0n) {
         await deps.store.upsert(
           sipaAddress,
@@ -846,12 +966,13 @@ async function syncOneEvent(
         return
       }
       const recovery = (
-        await readRecoveredEvents(
+        reads.recovered?.get(sipaKey) ??
+        (await readRecoveredEvents(
           deps.publicClient as never,
           sipaAddress as never,
           fromBlock,
           run.head,
-        )
+        ))
       ).at(-1)
       if (recovery) {
         await deps.store.upsert(
@@ -1012,6 +1133,7 @@ async function syncOneEvent(
     lastScannedBlock: run.head.toString(),
     unresolvedSweepBlocks: unresolved,
     lastScanAt: run.now,
+    ...(due.historyScanned ? { historyScanned: true } : {}),
   })
 }
 

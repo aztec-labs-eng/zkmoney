@@ -9,6 +9,7 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { readSponsoredAllowance } from "./readAllowance"
+import { readAllowanceUsage } from "./readAllowanceUsage"
 
 const store = new SponsoredAllowanceStore()
 
@@ -41,14 +42,11 @@ export function useSponsoredAllowance(active = true): {
       store.setScope(undefined)
       return
     }
+    const deps = { wallet: obsidionWallet, account: obsidionAccount, contractService }
     store.setScope({
       key,
-      read: () =>
-        readSponsoredAllowance({
-          wallet: obsidionWallet,
-          account: obsidionAccount,
-          contractService,
-        }),
+      read: () => readSponsoredAllowance(deps),
+      readUsage: (read) => readAllowanceUsage(deps, read),
     })
   }, [active, key, obsidionWallet, obsidionAccount, contractService])
 

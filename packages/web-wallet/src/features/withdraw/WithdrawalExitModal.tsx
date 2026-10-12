@@ -9,6 +9,8 @@ import { Modal } from "../../ui/Modal"
  */
 import { useState } from "react"
 import type { Hex } from "viem"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { TeeSigner } from "@obsidion/sdk"
 import {
   truncateMiddle,
   useAssetContext,
@@ -31,6 +33,13 @@ import { HashRow, l1TxUrl } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
+import {
+  useWalletPrompt,
+  useWalletPromptStall,
+  WalletPromptNote,
+  WalletPromptOpenError,
+  type WalletPromptToken,
+} from "../deposit/walletPrompt"
 import { ExitWalletRow } from "./ExitWalletRow"
 import { selfFinalize } from "./selfFinalize"
 
@@ -58,9 +67,12 @@ const SWAP_EXPLAINER =
 
 export function WithdrawalExitModal({
   record,
+  deployment,
   onClose,
 }: {
   record: WithdrawalRecord
+  /** The deployment and co-signer the burn was made on; Main's when absent. */
+  deployment?: () => Promise<{ tuple: OxideEnvTuple; signer: TeeSigner }>
   onClose: () => void
 }) {
   const config = getConfig()
@@ -80,21 +92,44 @@ export function WithdrawalExitModal({
   const [stage, setStage] = useState<L1ExitStage>()
   const [submitUrl, setSubmitUrl] = useState<string>()
   const [txHash, setTxHash] = useState<Hex>()
+  const [refused, setRefused] = useState<string>()
+  const prompt = useWalletPrompt()
+  const stalled = useWalletPromptStall(phase === "working" && stage === "signing")
+  // Back to the form; the transaction the wallet still holds is handled when it answers.
+  const cancelPrompt = () => {
+    prompt.cancel()
+    setStage(undefined)
+    setPhase("form")
+  }
 
   const submit = async () => {
+    if (prompt.openElsewhere) {
+      setRefused(prompt.openElsewhere)
+      return
+    }
+    setRefused(undefined)
     setPhase("working")
     setStage(undefined)
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
+    let request: WalletPromptToken | undefined
+    // Confirming means the wallet answered; the slot frees before the receipt lands.
+    const onStage = (next: L1ExitStage) => {
+      setStage(next)
+      if (next === "confirming") prompt.settle(request)
+    }
     try {
+      request = prompt.begin()
       // Null when the session is locked or still connecting; `selfFinalize` refuses it, except in
       // the dev demo, whose stubbed builder needs no wallet at all.
-      const wallet =
-        obsidionWallet && teeSigner ? { node: obsidionWallet.node, signer: teeSigner } : null
+      const own = deployment ? await deployment() : undefined
+      const signer = own?.signer ?? teeSigner
+      const wallet = obsidionWallet && signer ? { node: obsidionWallet.node, signer } : null
       const hash = await selfFinalize(record, wallet, {
+        tuple: own?.tuple,
         from: l1.account ?? undefined,
         onHelperOpened: setSubmitUrl,
-        onStage: setStage,
+        onStage,
       })
       setTxHash(hash)
       setPhase("done")
@@ -102,9 +137,15 @@ export function WithdrawalExitModal({
       fireEvent("withdrawal_self_finalized", { duration_ms: elapsed() })
     } catch (e) {
       setPhase("form")
-      if (isWalletRejection(e)) return
+      if (e instanceof WalletPromptOpenError) {
+        setRefused(e.message)
+        return
+      }
+      if (prompt.cancelled(request) || isWalletRejection(e)) return
       fireEvent("action_failed", { action: "withdrawal:self-finalize", code: failureCode(e) })
       showReportableError(e, "withdrawal:finalize", { title: "Finalization failed" })
+    } finally {
+      prompt.settle(request)
     }
   }
 
@@ -149,6 +190,11 @@ export function WithdrawalExitModal({
             <ConfirmationSheetDetailRow label="Network" value={l1ChainFor(config.l1ChainId).name} />
           </div>
           {!bridgeMode && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}
+          {refused && (
+            <p role="alert" className="ww-sheet__note" data-testid="withdrawal-exit-refused">
+              {refused}
+            </p>
+          )}
           <PrimaryGradientButton
             title="Finalize this withdrawal"
             isDisabled={!ready}
@@ -163,6 +209,7 @@ export function WithdrawalExitModal({
             <Spinner size={20} />
             <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Preparing…"}</span>
           </div>
+          {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
           {stage === "awaiting-browser" && submitUrl && (
             <p
               style={{

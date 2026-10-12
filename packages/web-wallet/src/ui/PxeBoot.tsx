@@ -10,6 +10,7 @@ import {
   type NodeIdentityInfo,
 } from "@obsidion/front-core"
 import { readPortalChainIdentity } from "@obsidion/sdk"
+import { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "@obsidion/core/oxide"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
@@ -19,7 +20,8 @@ import type { Hex } from "viem"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
-import { showReportableError } from "../errors/errorModal"
+import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
+import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
 import { isActiveTab } from "../platform/storage/activeTab"
 import { reloadPage } from "../platform/storage/walletStorage"
@@ -30,6 +32,7 @@ export type BootErrorKind =
   | "mismatch"
   | "profile-skew"
   | "l1-unavailable"
+  | "l1-rpc-no-simulate"
   | "unreachable"
   | "corrupt"
   | "other"
@@ -154,6 +157,12 @@ export async function verifiedIdentity(
   return assertProfileAgrees(config, identityFromNode(info.value))
 }
 
+/** Default RPCs are checked at build and publish; custom RPCs must pass at boot. */
+export async function assertCustomL1RpcSimulates(config: WebWalletConfig): Promise<void> {
+  if (config.endpoints.l1Rpc.isDefault || !networkHasSwapStack(config.network)) return
+  await assertL1RpcSimulates(config.l1RpcUrl)
+}
+
 /**
  * The store takes one PXE, so the PXE is created exactly once per page load even under
  * StrictMode's double-mounted effects: the in-flight promise is shared.
@@ -230,6 +239,15 @@ export function describeBootError(e: unknown): BootError {
       message: `It answered chain id ${e.got}; this network is chain ${e.expected}.`,
     }
   }
+  if (e instanceof L1RpcSimulationUnsupportedError) {
+    return {
+      kind: "l1-rpc-no-simulate",
+      title: `The Ethereum RPC at ${shownL1Rpc(getConfig())} can't price withdrawals`,
+      message:
+        "It does not support eth_simulateV1, which the wallet needs to price a withdrawal to USDC, USDT or ETH. " +
+        "Use an RPC that supports it, or go back to the default.",
+    }
+  }
   if (e instanceof L1IdentityUnavailableError) {
     const config = getConfig()
     return {
@@ -253,6 +271,8 @@ export function describeBootError(e: unknown): BootError {
         "The wallet cannot read its database here, and retrying does not repair it. To use zk.money on this browser again, clear its wallet data.",
     }
   }
+  const outOfMemory = outOfMemoryCopy(e)
+  if (outOfMemory) return { kind: "other", title: outOfMemory.title, message: outOfMemory.message }
   return {
     kind: "other",
     title: "zk.money failed to start",
@@ -278,7 +298,11 @@ export function reportBootFailure(
   // The inline copy names no cause; devtools keeps the transport error.
   if (e instanceof NodeUnreachableError) console.error(e.message, e.cause)
   // The identity refusals render in place with their exits.
-  if (kind === "other") showReportableError(e, "pxe:boot", { title })
+  if (kind === "other")
+    showReportableError(e, "pxe:boot", {
+      title,
+      retry: { label: "Reload page", run: () => void reloadPage() },
+    })
 }
 
 /** The store the active tab opened for the PXE, or none in demo mode, which boots no PXE. */

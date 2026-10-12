@@ -15,6 +15,7 @@ import {
   type SIPADepositRecord,
 } from "@obsidion/front-core"
 import type { Address, Hex } from "viem"
+import { clearWalletPrompt, useWalletPrompt } from "../src/features/deposit/walletPrompt"
 import type { PasskeyRequestScope } from "@obsidion/passkey-web"
 import {
   type HeldRequest,
@@ -343,6 +344,7 @@ describe("DepositExitModal — network capacity", () => {
   it("says the ETH cost beside Sweep now and keeps the sweep's explanation one tap away", async () => {
     await render({ reason: "stuck", canSweep: true })
     expect(container.textContent).toContain("You can sweep it yourself.")
+    expect(container.textContent).toContain("publicly links your Ethereum wallet to this deposit")
     expect(container.querySelector('[data-testid="sweep-held"]')).toBeNull()
     const gas = container.querySelector('[data-testid="sweep-gas"]')!
     expect(gas.textContent).toContain("You pay its Ethereum network fee in ETH")
@@ -864,5 +866,104 @@ describe("DepositExitModal — opened from Recover", () => {
     )
     expect(details?.textContent).toContain("Waiting won't change this.")
     warn.mockRestore()
+  })
+})
+
+/** The page-wide wallet slot, read as the sheets read it. */
+function SlotProbe() {
+  return <span data-testid="wallet-slot" data-open={String(useWalletPrompt().open)} />
+}
+
+describe("DepositExitModal waiting on the wallet", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  const button = (title: string) =>
+    Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)
+  const note = () => container.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')
+  const stall = () => act(async () => vi.advanceTimersByTime(30_000))
+  const cancel = () => act(async () => note()!.querySelector("button")!.click())
+  const slotOpen = () =>
+    container.querySelector<HTMLElement>('[data-testid="wallet-slot"]')!.dataset.open
+  /** A sweep the wallet holds at its prompt until the test answers for it. */
+  const atPrompt = () => {
+    const held = {} as {
+      resolve: (hash: Hex) => void
+      reject: (e: unknown) => void
+      stage: (stage: string) => void
+    }
+    h.selfSweep.mockImplementationOnce(
+      (_record: unknown, opts: { onStage: (stage: string) => void }) => {
+        held.stage = opts.onStage
+        opts.onStage("signing")
+        return new Promise<Hex>((resolve, reject) => Object.assign(held, { resolve, reject }))
+      },
+    )
+    return held
+  }
+
+  beforeEach(async () => {
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <ScreeningProvider screener={passThroughScreener}>
+          <DepositExitModal record={stuck} reason="stuck" canSweep onClose={vi.fn()} />
+          <SlotProbe />
+        </ScreeningProvider>,
+      )
+    })
+    await act(() => new Promise((r) => setTimeout(r, 1)))
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+  })
+
+  afterEach(async () => {
+    vi.useRealTimers()
+    await act(async () => root.unmount())
+    container.remove()
+    vi.clearAllMocks()
+    clearWalletPrompt()
+  })
+
+  it("offers a way back after 30 seconds at the prompt, and a late rejection reports nothing", async () => {
+    const held = atPrompt()
+    await act(async () => button("Sweep now")!.click())
+    expect(container.textContent).toContain("Approve the sweep in your wallet")
+    await act(async () => vi.advanceTimersByTime(29_999))
+    expect(note()).toBeNull()
+    await act(async () => vi.advanceTimersByTime(1))
+    expect(note()!.textContent).toContain("Still waiting for your wallet.")
+    await cancel()
+    expect(note()).toBeNull()
+    expect(button("Sweep now")!.disabled).toBe(false)
+    await act(async () => held.reject(new Error("wallet closed")))
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
+    expect(button("Sweep now")!.disabled).toBe(false)
+  })
+
+  it("refuses a second sweep while the wallet holds the first, then lands its late hash", async () => {
+    const held = atPrompt()
+    await act(async () => button("Sweep now")!.click())
+    await stall()
+    await cancel()
+    await act(async () => button("Sweep now")!.click())
+    expect(h.selfSweep).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('[data-testid="deposit-sweep-refused"]')?.textContent).toBe(
+      "Your wallet still has the previous request open. Approve or reject it there first.",
+    )
+    await act(async () => held.resolve(SWEEP_HASH))
+    expect(container.textContent).toContain("Deposit on its way")
+    expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
+  })
+
+  it("frees the slot once the sweep is confirming, before the receipt lands", async () => {
+    const held = atPrompt()
+    await act(async () => button("Sweep now")!.click())
+    expect(slotOpen()).toBe("true")
+    await act(async () => held.stage("confirming"))
+    expect(slotOpen()).toBe("false")
+    expect(button("Sweep now")).toBeUndefined()
   })
 })

@@ -3,7 +3,7 @@
 # it as a PR comment — then exit with the plan's own status. The comment has to be posted even
 # when the plan errored, which is why this does not `set -e`.
 #
-# Usage: GH_TOKEN=… GITHUB_REPOSITORY=owner/repo tf-plan.sh <zkmoney-app|launch-campaign> <staging|prod> <pr-number>
+# Usage: GH_TOKEN=… GITHUB_REPOSITORY=owner/repo tf-plan.sh <zkmoney-app|launch-campaign> <dev|staging|prod> <pr-number>
 
 set -uo pipefail
 
@@ -20,6 +20,11 @@ case "${ROOT}" in
   zkmoney-app) KEY="iac/envs/${ENV}/app/terraform.tfstate" ;;
   launch-campaign) KEY="iac/envs/${ENV}/launch-campaign/terraform.tfstate" ;;
   *) echo "unknown root: ${ROOT} (zkmoney-app|launch-campaign)" >&2; exit 1 ;;
+esac
+case "${ENV}" in
+  dev) BUCKET="zkmoney-tfstate-dev" ;;
+  staging|prod) BUCKET="obsidion-tfstate-${ENV}" ;;
+  *) echo "unknown environment: ${ENV} (dev|staging|prod)" >&2; exit 1 ;;
 esac
 
 # The campaign root hashes the Lambda ZIPs at plan time. Those functions ignore_changes on the zip
@@ -41,7 +46,7 @@ cd "iac/${ROOT}" || exit 1
 # Every root's backend is partial; the bucket is per-account and the key per root.
 terraform init \
   -input=false \
-  -backend-config="bucket=obsidion-tfstate-${ENV}" \
+  -backend-config="bucket=${BUCKET}" \
   -backend-config="key=${KEY}" &&
   terraform validate || exit 1
 

@@ -1,12 +1,9 @@
 /**
- * The tip a swap withdrawal commits to is whatever this simulation says the relayer's floor is, times the
- * margin. What is pinned: the relayer's exact arithmetic (its fee ceiling, minimum priority fee, rounding and
- * feed rules; drifting from them under-tips every swap), the storage-slot discovery that funds the
- * counterfactual escrow, and that the simulated transaction is the one the relayer sends.
+ * The tip a swap withdrawal commits to is the relayer's `minPayout` for the deploy-and-swap, times the margin.
+ * oxide-client's `quoteL1Operation` owns the relayer's rule; what is pinned here is that the simulated operation
+ * is the one the relayer sends, the storage-slot discovery that funds the counterfactual escrow, and the payout
+ * measurement.
  */
-import { readFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
 import { describe, expect, it, vi } from "vitest"
 import {
   decodeFunctionData,
@@ -19,151 +16,35 @@ import {
   type PublicClient,
   type StateOverride,
 } from "viem"
-import { defaultL1TxUtilsConfig } from "@aztec/ethereum/l1-tx-utils/config"
 import {
-  OperationExecutorAbi,
   SwapEscrowFactoryAbi,
   SwapRoute,
   predictSwapEscrowAddressLocally,
 } from "@oxide/l1-contracts"
-import { SWAP_ON_WITHDRAW_TIP_MARGIN_BPS } from "@obsidion/core/constants"
+import { weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
+import {
+  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
+  SIMULATED_SENDER_BALANCE,
+  estimateL1OperationFeeValues,
+} from "@oxide/oxide-client/l1_operation_quote.js"
+import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import { MULTICALL3_ADDRESS } from "../../src/services/sipaClaim.js"
 import {
-  ETH_USD_FEED_DECIMALS,
-  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
-  MAX_ETH_USD_AGE_SECONDS,
-  RELAYER_FEE_CEILING_BUMP,
-  RELAYER_MIN_PRIORITY_FEE_GWEI,
   SwapOnWithdrawSimulator,
   SwapTipExceedsInputError,
   findBalanceOfSlot,
   mappingSlot,
-  relayerTipFromGas,
 } from "../../src/oxide/swapOnWithdrawSimulator.js"
 
-const here = dirname(fileURLToPath(import.meta.url))
-const vendored = (path: string) =>
-  readFileSync(resolve(here, "../../../../vendor/oxide/yarn-project", path), "utf8")
+const BASE_FEE = parseGwei("10")
+const PRIORITY_FEE = parseGwei("1")
+const FEES = await estimateL1OperationFeeValues({
+  getBlock: async () => ({ baseFeePerGas: BASE_FEE }),
+  estimateMaxPriorityFeePerGas: async () => PRIORITY_FEE,
+} as unknown as PublicClient)
 
-const FEED_SCALE = 10n ** ETH_USD_FEED_DECIMALS
 const NOW = 1_800_000_000n
-const fresh = (answer: bigint) => ({ answer, updatedAt: NOW })
 const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b
-
-describe("relayerTipFromGas", () => {
-  /** The relayer's max fee for a market fee: `L1TxUtils`' quote under its 12.5% ceiling, floored. */
-  const ceiling = (marketFee: bigint) => (marketFee * RELAYER_FEE_CEILING_BUMP) / 1_000n
-
-  it("prices the relayer's floor: raw estimate plus calldata gas, market fee under its ceiling, then the margin", () => {
-    const tip = relayerTipFromGas({
-      gasEstimate: 100_000n,
-      baseFee: parseGwei("10"),
-      priorityFee: parseGwei("1"),
-      ethUsd: fresh(3000n * FEED_SCALE),
-      blockTimestamp: NOW,
-    })
-    // The relayer sends its raw estimate plus the non-zero minPayout calldata gas: no L1TxUtils buffer.
-    expect(tip.gasLimit).toBe(100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS)
-    // No base-fee growth (it prices with stallTimeMs 0); priority fee bumped 20%; the whole fee under the ceiling.
-    expect(tip.maxFeePerGas).toBe(ceiling(parseGwei("10") + parseGwei("1.2")))
-    expect(tip.maxFeePerGas).toBe(parseGwei("12.6"))
-    expect(tip.ethUsd).toBe(3000n * FEED_SCALE)
-    expect(tip.breakEven).toBe(tip.gasLimit * tip.maxFeePerGas * 3000n)
-    expect(tip.relayerTip).toBe((tip.breakEven * SWAP_ON_WITHDRAW_TIP_MARGIN_BPS) / 10_000n)
-    // The inputs come back raw, for the fee note.
-    expect(tip).toMatchObject({
-      gasEstimate: 100_000n,
-      baseFee: parseGwei("10"),
-      priorityFee: parseGwei("1"),
-    })
-  })
-
-  it("floors the priority fee at the relayer's minimum before bumping it", () => {
-    const tip = relayerTipFromGas({
-      gasEstimate: 100_000n,
-      baseFee: parseGwei("10"),
-      priorityFee: parseGwei("0.01"),
-      ethUsd: fresh(3000n * FEED_SCALE),
-      blockTimestamp: NOW,
-    })
-    expect(tip.maxFeePerGas).toBe(ceiling(parseGwei("10") + parseGwei("0.12")))
-    expect(tip.priorityFee).toBe(parseGwei("0.01"))
-  })
-
-  it("rounds the conversions up, so the tip never lands below the relayer's own figure", () => {
-    const tip = relayerTipFromGas({
-      gasEstimate: 1n,
-      baseFee: 1n,
-      priorityFee: parseGwei("0.1"),
-      ethUsd: fresh(1n),
-      blockTimestamp: NOW,
-    })
-    expect(tip.gasLimit).toBe(1n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS)
-    // The ceiling floors, the way the relayer floors it.
-    expect(tip.maxFeePerGas).toBe(ceiling(1n + parseGwei("0.12")))
-    expect(tip.maxFeePerGas).toBe(135_000_001n)
-    const wei = tip.gasLimit * tip.maxFeePerGas
-    expect(tip.breakEven).toBe(ceilDiv(wei * 1n, FEED_SCALE))
-    expect(tip.breakEven * FEED_SCALE).toBeGreaterThan(wei)
-    expect(tip.relayerTip).toBe(ceilDiv(tip.breakEven * SWAP_ON_WITHDRAW_TIP_MARGIN_BPS, 10_000n))
-  })
-
-  it("caps the market fee where L1TxUtils caps it, then applies the relayer's ceiling", () => {
-    const tip = relayerTipFromGas({
-      gasEstimate: 100_000n,
-      baseFee: parseGwei("3000"),
-      priorityFee: parseGwei("100"),
-      ethUsd: fresh(FEED_SCALE),
-      blockTimestamp: NOW,
-    })
-    expect(tip.maxFeePerGas).toBe(ceiling(parseGwei(String(defaultL1TxUtilsConfig.maxGwei))))
-  })
-
-  it("refuses a stale or non-positive feed, like the relayer's oracle", () => {
-    const inputs = { gasEstimate: 100_000n, baseFee: 1n, priorityFee: 1n, blockTimestamp: NOW }
-    expect(() =>
-      relayerTipFromGas({
-        ...inputs,
-        ethUsd: { answer: FEED_SCALE, updatedAt: NOW - MAX_ETH_USD_AGE_SECONDS - 1n },
-      }),
-    ).toThrow(/stale/)
-    expect(() =>
-      relayerTipFromGas({
-        ...inputs,
-        ethUsd: { answer: FEED_SCALE, updatedAt: NOW - MAX_ETH_USD_AGE_SECONDS },
-      }),
-    ).not.toThrow()
-    expect(() => relayerTipFromGas({ ...inputs, ethUsd: fresh(0n) })).toThrow(/answered 0/)
-    expect(() => relayerTipFromGas({ ...inputs, ethUsd: fresh(-1n) })).toThrow(/answered -1/)
-  })
-
-  // The floor is the relayer's, so its constants are pinned to the vendored relayer sources.
-  it("mirrors the vendored relayer's pricing constants", () => {
-    expect(vendored("oxide-relayer/src/l1_utils.ts")).toMatch(
-      new RegExp(`EXECUTOR_MIN_PAYOUT_CALLDATA_GAS = ${EXECUTOR_MIN_PAYOUT_CALLDATA_GAS}n`),
-    )
-    const oracle = vendored("oxide-relayer/src/price_oracle/chainlink_price_oracle.ts")
-    expect(oracle).toMatch(/MAX_PRICE_AGE_SECONDS = 60n \* 60n/)
-    expect(MAX_ETH_USD_AGE_SECONDS).toBe(60n * 60n)
-    expect(oracle).toMatch(new RegExp(`FEED_DECIMALS = ${ETH_USD_FEED_DECIMALS}n`))
-    const submitter = vendored("oxide-relayer/src/l1_operations/submitter.ts")
-    expect(RELAYER_FEE_CEILING_BUMP).toBe(1_125n)
-    expect(submitter).toMatch(/FEE_CEILING_BUMP = 1_125n;/)
-    expect(submitter).toMatch(/\(price\.maxFeePerGas \* FEE_CEILING_BUMP\) \/ 1_000n/)
-    // No base-fee growth blocks: the relayer prices its floor with no stall window.
-    expect(submitter).toMatch(/getGasPrice\(\{ stallTimeMs: 0 \}\)/)
-    expect(submitter).toMatch(/gasLimit = estimatedGas \+ EXECUTOR_MIN_PAYOUT_CALLDATA_GAS/)
-    expect(submitter).toMatch(/weiToUSD\(gasLimit \* gasPrice\.maxFeePerGas\)/)
-    const config = vendored("oxide-relayer/src/l1_tx_utils_config.ts")
-    expect(config).toMatch(/gasLimitBufferPercentage: 0,/)
-    expect(config).toMatch(
-      new RegExp(`DEFAULT_L1_MIN_PRIORITY_FEE_GWEI = ${RELAYER_MIN_PRIORITY_FEE_GWEI};`),
-    )
-    expect(config).toMatch(/minimumPriorityFeePerGas: DEFAULT_L1_MIN_PRIORITY_FEE_GWEI,/)
-    // The priority-fee bump and the fee cap are not overridden, so the aztec defaults are what it sends with.
-    expect(config).not.toMatch(/priorityFeeBumpPercentage|maxGwei/)
-  })
-})
 
 /** A token whose `balanceOf` mapping lives at `slot`, answering only through the state override. */
 function tokenWithBalanceSlot(slot: bigint | undefined) {
@@ -218,7 +99,7 @@ describe("findBalanceOfSlot", () => {
 
 describe("SwapOnWithdrawSimulator", () => {
   const FACTORY = "0x00000000000000000000000000000000000fac70" as Address
-  const EXECUTOR = "0x0000000000000000000000000000000000e0e0e0" as Address
+  const OPERATION_EXECUTOR = "0x0000000000000000000000000000000000e0e0e0" as Address
   const DAI = "0x6b175474e89094c44da98b954eedeac495271d0f" as Address
   const IMPL = "0x0000000000000000000000000000000000001111" as Address
   const FEED = "0x000000000000000000000000000000000000feed" as Address
@@ -226,15 +107,28 @@ describe("SwapOnWithdrawSimulator", () => {
   const USDT = "0x000000000000000000000000000000000000c0c1" as Address
   const RECIPIENT = "0x0000000000000000000000000000000000000b0b" as Address
   const DAI_BALANCE_SLOT = 2n
-  const BASE_FEE = parseGwei("10")
-  const PRIORITY_FEE = parseGwei("1")
-  const GAS_ESTIMATE = 250_000n
-  const ETH_USD = 3000n * FEED_SCALE
+  const GAS_USED = 250_000n
+  const ETH_USD = 3000n * 10n ** 8n
 
   const uint = (value: bigint) => encodeAbiParameters([{ type: "uint256" }], [value])
 
-  function fakeClient(opts: { payout?: bigint; feedUpdatedAt?: bigint } = {}) {
+  function fakeClient(
+    opts: {
+      payout?: bigint
+      /** ETH the gas swap pays; set, the payout reads the route and the ETH balance. */
+      gasPayout?: bigint
+      feedUpdatedAt?: bigint
+      callFailure?: Error
+    } = {},
+  ) {
     const payout = opts.payout ?? 99_000_000n
+    const balances = (offset: bigint) =>
+      opts.gasPayout === undefined
+        ? [{ success: true, returnData: uint(1_000n + offset * payout) }]
+        : [
+            { success: true, returnData: uint(1_000n + offset * payout) },
+            { success: true, returnData: uint(5_000n + offset * opts.gasPayout) },
+          ]
     const readContract = vi.fn(
       async ({
         address,
@@ -272,18 +166,24 @@ describe("SwapOnWithdrawSimulator", () => {
     )
     const client = {
       readContract,
-      getBlock: vi.fn(async () => ({ baseFeePerGas: BASE_FEE, timestamp: NOW })),
+      getBlock: vi.fn(async () => ({ number: 7n, baseFeePerGas: BASE_FEE, timestamp: NOW })),
       estimateMaxPriorityFeePerGas: vi.fn(async () => PRIORITY_FEE),
-      estimateGas: vi.fn(async () => GAS_ESTIMATE),
+      simulateBlocks: vi.fn(async () => {
+        return [
+          {
+            calls: [
+              opts.callFailure
+                ? { status: "failure", error: opts.callFailure, gasUsed: GAS_USED, data: "0x" }
+                : { status: "success", result: 0n, gasUsed: GAS_USED, data: "0x", logs: [] },
+            ],
+          },
+        ]
+      }),
       call: vi.fn(async () => ({
         data: encodeFunctionResult({
           abi: multicall3Abi,
           functionName: "aggregate3",
-          result: [
-            { success: true, returnData: uint(1_000n) },
-            { success: true, returnData: "0x" },
-            { success: true, returnData: uint(1_000n + payout) },
-          ],
+          result: [...balances(0n), { success: true, returnData: "0x" }, ...balances(1n)],
         }),
       })),
     }
@@ -299,8 +199,8 @@ describe("SwapOnWithdrawSimulator", () => {
 
   const simulator = (client: ReturnType<typeof fakeClient>) =>
     new SwapOnWithdrawSimulator(client as unknown as PublicClient, {
-      swapEscrowFactory: FACTORY,
-      operationExecutor: EXECUTOR,
+      swapEscrowFactoryV2: FACTORY,
+      operationExecutor: OPERATION_EXECUTOR,
       token: DAI,
     })
 
@@ -312,27 +212,46 @@ describe("SwapOnWithdrawSimulator", () => {
   const AMOUNT = 100n * 10n ** 18n
   const FUNDING = AMOUNT - deductions.withdrawalRelayerTip - deductions.fpcFundingCut
 
-  const expectedTip = () =>
-    relayerTipFromGas({
-      gasEstimate: GAS_ESTIMATE,
-      baseFee: BASE_FEE,
-      priorityFee: PRIORITY_FEE,
-      ethUsd: fresh(ETH_USD),
-      blockTimestamp: NOW,
-    })
+  const minPayout = weiToUSD(
+    (GAS_USED + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * FEES.maxFeePerGas,
+    ETH_USD,
+  )
+  const expectedTip = {
+    relayerTip: ceilDiv(minPayout * L1_OPERATION_TIP_MARGIN_BPS, 10_000n),
+    minPayout,
+    gasUsed: GAS_USED,
+    maxFeePerGas: FEES.maxFeePerGas,
+    usdPerEth: ETH_USD,
+    baseFee: BASE_FEE,
+    priorityFee: FEES.maxPriorityFeePerGas,
+  }
 
-  /** The escrow args inside an `OperationExecutor.execute` calldata. */
-  const executedEscrowArgs = (data: Hex) => {
-    const execute = decodeFunctionData({ abi: OperationExecutorAbi, data })
-    expect(execute.functionName).toBe("execute")
-    const [target, deployCalldata, payoutToken, minPayout] = execute.args
-    // Decoded addresses come back checksummed.
-    expect(target.toLowerCase()).toBe(FACTORY)
-    expect(payoutToken.toLowerCase()).toBe(DAI)
-    expect(minPayout).toBe(0n)
+  /** The single call of the single block `eth_simulateV1` ran, and the escrow args it deploys. */
+  const simulatedCall = (client: ReturnType<typeof fakeClient>) => {
+    const { blocks } = client.simulateBlocks.mock.calls[0]![0] as unknown as {
+      blocks: {
+        stateOverrides: StateOverride
+        calls: { from: Address; to: Address; functionName: string; args: readonly unknown[] }[]
+      }[]
+    }
+    expect(blocks).toHaveLength(1)
+    expect(blocks[0]!.calls).toHaveLength(1)
+    const call = blocks[0]!.calls[0]!
+    expect(call.functionName).toBe("execute")
+    const [target, deployCalldata, payoutToken, minPayoutArg] = call.args as [
+      Address,
+      Hex,
+      Address,
+      bigint,
+    ]
+    expect(target).toBe(FACTORY)
+    expect(payoutToken).toBe(DAI)
     const deploy = decodeFunctionData({ abi: SwapEscrowFactoryAbi, data: deployCalldata })
     expect(deploy.functionName).toBe("deployAndExecute")
-    return deploy.args[0]
+    const escrowArgs = deploy.args[0]
+    // Like the relayer's gas run, the simulation demands the committed tip as its payout.
+    expect(minPayoutArg).toBe(escrowArgs.relayerTip)
+    return { ...call, escrowArgs, stateOverride: blocks[0]!.stateOverrides }
   }
 
   it("prices the relayer's exact execute call and pays out the executed swap", async () => {
@@ -344,28 +263,23 @@ describe("SwapOnWithdrawSimulator", () => {
       recipient: RECIPIENT,
     })
 
-    const tip = expectedTip()
-    expect(simulation).toEqual({ ...tip, amountOut: 99_000_000n, decimals: 6 })
+    expect(simulation).toEqual({ ...expectedTip, amountOut: 99_000_000n, decimals: 6, gasOut: 0n })
 
-    // The gas estimate is the relayer's transaction: from the recipient, to the executor, paying DAI.
-    const estimate = client.estimateGas.mock.calls[0]![0] as {
-      account: Address
-      to: Address
-      data: Hex
-      stateOverride: StateOverride
-    }
-    expect(estimate.account).toBe(RECIPIENT)
-    expect(estimate.to).toBe(EXECUTOR)
-    const seedArgs = executedEscrowArgs(estimate.data)
-    expect(seedArgs.route).toBe(SwapRoute.USDC)
-    expect(seedArgs.recipient.toLowerCase()).toBe(RECIPIENT)
+    // The simulation is the relayer's transaction: to the operation executor, paying DAI.
+    const simulated = simulatedCall(client)
+    expect(simulated.from).not.toBe(RECIPIENT)
+    expect(simulated.to).toBe(OPERATION_EXECUTOR)
+    const simulatedArgs = simulated.escrowArgs
+    expect(simulatedArgs.route).toBe(SwapRoute.USDC)
+    expect(simulatedArgs.recipient.toLowerCase()).toBe(RECIPIENT)
     // The factory refuses a zero commitment; the execute path never opens it.
-    expect(seedArgs.recoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/)
-    expect(BigInt(seedArgs.recoveryCommitment)).not.toBe(0n)
-    expect(seedArgs.relayerTip).toBe(0n)
+    expect(simulatedArgs.recoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(BigInt(simulatedArgs.recoveryCommitment)).not.toBe(0n)
+    expect(simulatedArgs.relayerTip).toBe(1n)
     // The counterfactual escrow holds exactly what the portal will release to it.
-    const escrow = predictSwapEscrowAddressLocally(FACTORY, seedArgs)
-    expect(estimate.stateOverride).toEqual([
+    const escrow = predictSwapEscrowAddressLocally(FACTORY, simulatedArgs)
+    expect(simulated.stateOverride).toEqual([
+      { address: simulated.from, balance: SIMULATED_SENDER_BALANCE },
       {
         address: DAI,
         stateDiff: [
@@ -392,10 +306,23 @@ describe("SwapOnWithdrawSimulator", () => {
     expect(before!.allowFailure).toBe(false)
     const finalArgs = decodeFunctionData({ abi: SwapEscrowFactoryAbi, data: deploy!.callData })
       .args[0]
-    expect(finalArgs.relayerTip).toBe(tip.relayerTip)
+    expect(finalArgs.relayerTip).toBe(expectedTip.relayerTip)
     expect(deploy!.target.toLowerCase()).toBe(FACTORY)
     expect(payout.stateOverride[0]!.stateDiff![0]!.slot).toBe(
       mappingSlot(predictSwapEscrowAddressLocally(FACTORY, finalArgs), DAI_BALANCE_SLOT),
+    )
+  })
+
+  it("prices with the escrow's ETH/USD feed", async () => {
+    const client = fakeClient()
+    await simulator(client).simulate({
+      output: "USDC",
+      amount: AMOUNT,
+      deductions,
+      recipient: RECIPIENT,
+    })
+    expect(client.readContract).toHaveBeenCalledWith(
+      expect.objectContaining({ address: FEED, functionName: "latestRoundData" }),
     )
   })
 
@@ -414,37 +341,73 @@ describe("SwapOnWithdrawSimulator", () => {
     expect(balanceCall!.callData.startsWith("0x4d2301cc")).toBe(true) // getEthBalance(address)
   })
 
-  it("estimates with the previous tip committed, so the estimate converges on the real send", async () => {
-    const client = fakeClient()
-    const previousTip = 3n * 10n ** 18n
-    await simulator(client).simulate({
-      output: "USDT",
+  it("swaps the gas share on the DAI route and measures it on the recipient's ETH balance", async () => {
+    const daiForGas = 5n * 10n ** 18n
+    const client = fakeClient({ payout: 90n * 10n ** 18n, gasPayout: 1_600_000_000_000_000n })
+    const simulation = await simulator(client).simulate({
+      output: "DAI",
       amount: AMOUNT,
       deductions,
       recipient: RECIPIENT,
-      previousTip,
+      daiForGas,
     })
-    const estimate = client.estimateGas.mock.calls[0]![0] as { data: Hex }
-    expect(executedEscrowArgs(estimate.data).relayerTip).toBe(previousTip)
+    expect(simulation).toMatchObject({
+      amountOut: 90n * 10n ** 18n,
+      decimals: 18,
+      gasOut: 1_600_000_000_000_000n,
+    })
+    // The tip is priced on the exact escrow the burn commits to: the gas swap included.
+    expect(simulatedCall(client).escrowArgs).toMatchObject({ route: SwapRoute.DAI, daiForGas })
+    const [routeBefore, ethBefore, deploy, routeAfter, ethAfter] = multicallCalls(
+      (client.call.mock.calls[0]![0] as { data: Hex }).data,
+    )
+    expect(routeBefore!.target.toLowerCase()).toBe(DAI)
+    expect(ethBefore!.callData.startsWith("0x4d2301cc")).toBe(true) // getEthBalance(address)
+    expect([routeAfter, ethAfter]).toEqual([routeBefore, ethBefore])
+    expect(
+      decodeFunctionData({ abi: SwapEscrowFactoryAbi, data: deploy!.callData }).args[0],
+    ).toMatchObject({ daiForGas, minEthForGas: 0n })
   })
 
-  it("ignores a previous tip the amount cannot cover — the factory would estimate a no-op", async () => {
-    const client = fakeClient()
-    await simulator(client).simulate({
-      output: "USDT",
-      amount: AMOUNT,
-      deductions,
-      recipient: RECIPIENT,
-      previousTip: FUNDING,
-    })
-    const estimate = client.estimateGas.mock.calls[0]![0] as { data: Hex }
-    expect(executedEscrowArgs(estimate.data).relayerTip).toBe(0n)
+  it("refuses a gas share the escrow funding cannot cover, before and after the tip", async () => {
+    const daiForGas = 5n * 10n ** 18n
+    const fees = deductions.withdrawalRelayerTip + deductions.fpcFundingCut
+    await expect(
+      simulator(fakeClient()).simulate({
+        output: "USDC",
+        amount: fees + daiForGas,
+        deductions,
+        recipient: RECIPIENT,
+        daiForGas,
+      }),
+    ).rejects.toThrow(/does not cover the withdrawal fees and the gas swap/)
+    await expect(
+      simulator(fakeClient()).simulate({
+        output: "USDC",
+        amount: fees + daiForGas + expectedTip.relayerTip,
+        deductions,
+        recipient: RECIPIENT,
+        daiForGas,
+      }),
+    ).rejects.toBeInstanceOf(SwapTipExceedsInputError)
+  })
+
+  it("throws when the simulated execute fails", async () => {
+    const client = fakeClient({ callFailure: new Error("SwapEscrow: swap reverted") })
+    await expect(
+      simulator(client).simulate({
+        output: "USDC",
+        amount: AMOUNT,
+        deductions,
+        recipient: RECIPIENT,
+      }),
+    ).rejects.toThrow(/swap reverted/)
   })
 
   it("reports the tip when the amount leaves nothing to swap after paying it", async () => {
     const client = fakeClient()
-    const tip = expectedTip()
-    const amount = deductions.withdrawalRelayerTip + deductions.fpcFundingCut + tip.relayerTip
+    const amount =
+      deductions.withdrawalRelayerTip + deductions.fpcFundingCut + expectedTip.relayerTip
     const attempt = simulator(client).simulate({
       output: "USDC",
       amount,
@@ -452,7 +415,10 @@ describe("SwapOnWithdrawSimulator", () => {
       recipient: RECIPIENT,
     })
     await expect(attempt).rejects.toBeInstanceOf(SwapTipExceedsInputError)
-    await expect(attempt).rejects.toMatchObject({ tip, escrowFunding: tip.relayerTip })
+    await expect(attempt).rejects.toMatchObject({
+      tip: expectedTip,
+      escrowFunding: expectedTip.relayerTip,
+    })
     expect(client.call).not.toHaveBeenCalled()
   })
 
@@ -466,11 +432,11 @@ describe("SwapOnWithdrawSimulator", () => {
         recipient: RECIPIENT,
       }),
     ).rejects.toThrow(/does not cover/)
-    expect(client.estimateGas).not.toHaveBeenCalled()
+    expect(client.simulateBlocks).not.toHaveBeenCalled()
   })
 
   it("refuses to price off a stale feed", async () => {
-    const client = fakeClient({ feedUpdatedAt: NOW - MAX_ETH_USD_AGE_SECONDS - 1n })
+    const client = fakeClient({ feedUpdatedAt: NOW - 60n * 60n - 1n })
     await expect(
       simulator(client).simulate({
         output: "USDC",

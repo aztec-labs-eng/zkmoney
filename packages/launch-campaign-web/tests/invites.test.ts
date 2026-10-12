@@ -5,13 +5,19 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { generatePrivateKey } from "viem/accounts"
 import {
   INVITE_CODE_ALPHABET,
+  INVITE_CODE_HEADER,
   INVITE_CODE_RE,
   INVITE_COOKIE_NAME,
   INVITE_LINK_SOURCE_TYPE,
   ogImageKey,
 } from "../lib/invite/constants"
 import middleware, { inviteDomainRewrite } from "../middleware"
-import { attributeSignUp, ensureOgImageWithin, generateInviteCode } from "../src/api/invites"
+import {
+  attributeSignUp,
+  ensureOgImageWithin,
+  findInviteByHandle,
+  generateInviteCode,
+} from "../src/api/invites"
 import { createOgImageService, type OgImageService } from "../src/api/og-image"
 import { recordReservation } from "../src/api/reservations"
 import {
@@ -439,6 +445,53 @@ describe("sign-up attribution", () => {
     expect(counts).toEqual({ users: 2, referrals: 1, rewards: 0, tallied: 0 })
   })
 
+  describe("the invite the page arrived with", () => {
+    const visits = (backend: TestBackend) =>
+      (
+        backend.db.database.prepare('SELECT count(*) AS n FROM "invite_link_visit"').get() as {
+          n: number
+        }
+      ).n
+    const attributed = (backend: TestBackend) =>
+      usersByCreation(backend)
+        .map((u) => u.referred_by_invite_code)
+        .filter(Boolean)
+
+    /** Two inviters' links, and a new visitor signing up with the given cookie and header. */
+    async function signUpWith(cookie: "older" | null, header: "newer" | string | null) {
+      const backend = await createTestBackend()
+      const [older] = await myLinks(backend, await signIn(backend))
+      const [newer] = await myLinks(backend, await signIn(backend))
+      const before = visits(backend)
+      await signInWithSiwe(backend, testSigner(generatePrivateKey()), {
+        extraCookies: cookie ? `${INVITE_COOKIE_NAME}=${older.code}` : undefined,
+        extraHeaders:
+          header === null
+            ? undefined
+            : { [INVITE_CODE_HEADER]: header === "newer" ? newer.code : header },
+      })
+      return { backend, older, newer, newVisits: visits(backend) - before }
+    }
+
+    it("wins over an older cookie, and records no invite visit", async () => {
+      const { backend, newer, newVisits } = await signUpWith("older", "newer")
+      expect(attributed(backend)).toEqual([newer.code])
+      expect(newVisits).toBe(0)
+    })
+
+    it("credits on its own, without a cookie", async () => {
+      const { backend, newer } = await signUpWith(null, "newer")
+      expect(attributed(backend)).toEqual([newer.code])
+    })
+
+    it("leaves the cookie in charge when absent, malformed or naming no link", async () => {
+      for (const header of [null, "hello", "zzzzzzz"]) {
+        const { backend, older } = await signUpWith("older", header)
+        expect(attributed(backend)).toEqual([older.code])
+      }
+    })
+  })
+
   it("a sign-up without the cookie is not attributed", async () => {
     const backend = await createTestBackend()
     await signIn(backend)
@@ -491,6 +544,69 @@ describe("sign-up attribution", () => {
     expect(invited.handle).toBeNull()
     expect(inviter.invite_count_general).toBe(0)
     expect(referrals(backend)[0].reserved_at).toBeNull()
+  })
+})
+
+describe("reservation ownership", () => {
+  it("moves an unclaimed handle between users and refuses an expired replay", async () => {
+    const backend = await createTestBackend()
+    const first = testSigner(generatePrivateKey())
+    const second = testSigner(generatePrivateKey())
+    await signInWithSiwe(backend, first)
+    await signInWithSiwe(backend, second)
+    const userIdFor = (address: string) =>
+      (
+        backend.db.database
+          .prepare('select user_id from "walletAddress" where lower(address) = ?')
+          .get(address.toLowerCase()) as { user_id: string }
+      ).user_id
+    const firstId = userIdFor(first.address)
+    const secondId = userIdFor(second.address)
+
+    await bindReservation(backend, first.address, "reused")
+    await bindReservation(backend, second.address, "reused")
+
+    expect(usersByCreation(backend).find((user) => user.id === firstId)?.handle).toBeNull()
+    expect(usersByCreation(backend).find((user) => user.id === secondId)?.handle).toBe("reused")
+    expect((await findInviteByHandle(backend.db, "REUSED"))?.userId).toBe(secondId)
+    expect(
+      (
+        backend.db.database
+          .prepare('select count(*) as n from "invite_link" where user_id = ?')
+          .get(firstId) as { n: number }
+      ).n,
+    ).toBe(2)
+    expect(() =>
+      backend.db.database
+        .prepare('update "user" set "handle" = ? where "id" = ?')
+        .run("REUSED", firstId),
+    ).toThrow()
+
+    await expect(
+      recordReservation(backend.db, {
+        keyId: first.address,
+        handle: "reused",
+        holdDeadline: String(Math.floor(Date.now() / 1000) - 1),
+      }),
+    ).rejects.toThrow("Reservation hold has expired")
+    expect((await findInviteByHandle(backend.db, "reused"))?.userId).toBe(secondId)
+  })
+
+  it("keeps a reported claim attached to its user", async () => {
+    const backend = await createTestBackend()
+    const first = testSigner(generatePrivateKey())
+    const second = testSigner(generatePrivateKey())
+    await signInWithSiwe(backend, first)
+    await signInWithSiwe(backend, second)
+    await bindReservation(backend, first.address, "claimed")
+    const firstId = (await findInviteByHandle(backend.db, "claimed"))?.userId
+    backend.db.database
+      .prepare('update "user" set "tag_claimed_at" = ? where "handle" = ?')
+      .run(new Date().toISOString(), "claimed")
+
+    await expect(bindReservation(backend, second.address, "claimed")).rejects.toThrow()
+    expect((await findInviteByHandle(backend.db, "claimed"))?.userId).toBe(firstId)
+    expect(usersByCreation(backend).filter((user) => user.handle === "claimed")).toHaveLength(1)
   })
 })
 

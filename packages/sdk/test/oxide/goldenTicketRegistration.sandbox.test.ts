@@ -43,7 +43,6 @@ import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
   GOLDEN_TICKET_BRIDGE_REMAINDER,
-  GOLDEN_TICKET_PROVER_TIP,
   goldenTicketQuote,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
@@ -98,6 +97,8 @@ import type { AccountServiceConfig } from "../../../backend/account-service/src/
 const PAYLINK_AMOUNT = 10n * 10n ** 18n
 /** The portal's cut on each leg, so the round trip pays it twice as a real deployment does. */
 const FPC_FUNDING_CUT = 10n ** 17n
+/** A tip the review committed to, so the burn and the SIPA target are checked with one. */
+const PROVER_TIP = 10n ** 18n
 const CREATOR_BOOTSTRAP_PK =
   "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318" as Hex
 const CIRCUIT_PATH = resolve(
@@ -476,12 +477,7 @@ describe.skipIf(!dockerAvailable())(
         // 4. Derive the registration SIPA from the reduced terms, exactly as the wallet does.
         const stealthScalar =
           BigInt(`0x${Buffer.from(Fr.random().toBuffer()).toString("hex")}`) % secp256k1.CURVE.n
-        const resolverScalar = BigInt(`0x${"5a".repeat(31)}01`)
-        const resolverPoint = secp256k1.ProjectivePoint.BASE.multiply(resolverScalar).toAffine()
-        const resolver = new SipaSelfResolver(stealthScalar, {
-          x: resolverPoint.x,
-          y: resolverPoint.y,
-        })
+        const resolver = new SipaSelfResolver({ stealthScalar, selfSipaKey: Fr.random() })
         const day = epochDay((await publicClient.getBlock()).timestamp)
         const resolution = await resolver.resolve(l2Address, day, 7)
         const beneficiary = privateKeyToAccount(CREATOR_BOOTSTRAP_PK).address
@@ -557,7 +553,7 @@ describe.skipIf(!dockerAvailable())(
             withdrawalCut: fundingCut,
             depositCut: fundingCut,
             relayerTip: WITHDRAW_RELAYER_TIP,
-            proverTip: GOLDEN_TICKET_PROVER_TIP,
+            proverTip: PROVER_TIP,
             bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
           },
         )
@@ -572,7 +568,7 @@ describe.skipIf(!dockerAvailable())(
             withdraw: {
               l1Recipient: EthAddress.fromString(sipaAddress),
               amount: quote.burn,
-              proverTip: GOLDEN_TICKET_PROVER_TIP,
+              proverTip: PROVER_TIP,
               withdrawal: sandbox.withdrawal,
             },
           },

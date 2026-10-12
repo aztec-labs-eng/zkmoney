@@ -28,9 +28,10 @@ variable "publish_dns" {
 # ─── WAF rollout ─────────────────────────────────────────────────────────────
 
 variable "backend_waf_count_mode" {
-  description = "Count the shared backend ACL's managed and rate rules instead of blocking. Null blocks in prod and counts elsewhere; set explicitly for an emergency rollout override. Geo enforcement is controlled separately by the environment policy."
+  description = "Count the shared backend ACL's managed and rate rules instead of blocking. Set true for an emergency rollout override. Geo enforcement is the only per-environment WAF difference and is controlled separately."
   type        = bool
-  default     = null
+  default     = false
+  nullable    = false
 }
 
 variable "backend_waf_rate_limit_per_5min" {
@@ -41,9 +42,10 @@ variable "backend_waf_rate_limit_per_5min" {
 }
 
 variable "web_wallet_waf_count_mode" {
-  description = "Count the wallet ACL's managed and rate rules instead of blocking. Null blocks in prod and counts elsewhere; set explicitly for an emergency rollout override. Geo enforcement is controlled separately by the environment policy."
+  description = "Count the wallet ACL's managed and rate rules instead of blocking. Set true for an emergency rollout override. Geo enforcement is the only per-environment WAF difference and is controlled separately."
   type        = bool
-  default     = null
+  default     = false
+  nullable    = false
 }
 
 variable "web_wallet_waf_rate_limit_per_5min" {

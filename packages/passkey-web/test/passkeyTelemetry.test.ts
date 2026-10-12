@@ -22,6 +22,7 @@ import {
   passkeyEnvironmentPropsFor,
   passkeyReportEnvFor,
   passkeyRouteFor,
+  phoneReachFor,
   promptsBucketFor,
 } from "../src/policy/passkeyTelemetry.js"
 import {
@@ -512,6 +513,35 @@ describe("report env", () => {
       }).provider,
     ).toBe("unknown")
   })
+
+  const UNNAMED = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
+  const envWith = (provider: string, aaguid?: string) =>
+    passkeyReportEnvFor({
+      posture: "phone",
+      userAgent: parseUserAgent({ userAgent: UA.safariIphone }),
+      provider: provider as "other",
+      ...(aaguid === undefined ? {} : { aaguid }),
+    })
+
+  it("carries the AAGUID of an other provider, lowercased", () => {
+    expect(envWith("other", UNNAMED)).toMatchObject({ provider: "other", aaguid: UNNAMED })
+    expect(envWith("other", UNNAMED.toUpperCase()).aaguid).toBe(UNNAMED)
+  })
+
+  it.each([
+    ["a named provider", "icloud_keychain", APPLE_ICLOUD_AAGUID],
+    ["a provider that did not report itself", "not_reported", ZERO_AAGUID],
+    ["the stored placeholder", "unknown", "unknown"],
+    ["an other provider with no AAGUID", "other", undefined],
+    ["an other provider whose AAGUID is named", "other", APPLE_ICLOUD_AAGUID],
+    ["an other provider whose AAGUID is not UUID-shaped", "other", "0f0f0f0f"],
+    ["an unnamed AAGUID under a named provider", "icloud_keychain", UNNAMED],
+    ["an unnamed AAGUID under an unknown provider", "unknown", UNNAMED],
+    ["an unnamed AAGUID under a provider that did not report itself", "not_reported", UNNAMED],
+    ["an unnamed AAGUID under an unlisted provider", "lastpass", UNNAMED],
+  ])("carries no AAGUID for %s", (_case, provider, aaguid) => {
+    expect(envWith(provider, aaguid)).not.toHaveProperty("aaguid")
+  })
 })
 
 describe("every mapped value is in the vocabulary", () => {
@@ -576,6 +606,11 @@ describe("every mapped value is in the vocabulary", () => {
       listed("attempt", attemptBucketFor(n))
       listed("elapsed", elapsedBucketFor(n))
     }
+    for (const reach of ["ok", "no-hybrid", "unknown"] as const) {
+      listed("phone_reach", phoneReachFor(reach))
+    }
+    expect(phoneReachFor("below-floor")).toBeUndefined()
+    expect(phoneReachFor("__proto__" as never)).toBeUndefined()
   })
 
   it("classification", () => {

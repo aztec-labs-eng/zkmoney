@@ -1,6 +1,8 @@
 import { useState } from "react"
+import { useSearchParams } from "react-router-dom"
 import { formatDateLabel } from "@obsidion/front-core"
 import { GradientText } from "@obsidion/web-ds"
+import { RequestsUnavailableNotice } from "../../features/requests/RequestsUnavailableNotice"
 import { ActivityListSkeleton } from "../Skeletons"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
@@ -24,9 +26,16 @@ function groupByDay(entries: ActivityEntry[]): [string, ActivityEntry[]][] {
   return [...groups]
 }
 
-/** Activity panel: the unified feed with direction/pending filter chips, grouped by day. */
+/**
+ * Activity panel: the unified feed with direction/pending filter chips, grouped by day. With
+ * `?account=savings` it is the Savings account's feed, as Savings' Home shows it.
+ */
 export function ActivityScreen() {
-  const { entries, hydrated, detailModals } = useActivityEntries()
+  const activity = useActivityEntries()
+  const savings = useSearchParams()[0].get("account") === "savings"
+  const { requestsUnavailable, detailModals } = activity
+  const entries = savings ? activity.savingsEntries : activity.entries
+  const hydrated = savings ? activity.savingsHydrated : activity.hydrated
   const [filter, setFilter] = useState<Filter>("All")
   const visible = entries.filter((e) => matches(e, filter))
 
@@ -34,7 +43,7 @@ export function ActivityScreen() {
     <div className="ww-panel">
       <div className="ww-panel__head">
         <GradientText size={24} weight={700}>
-          Activity
+          {savings ? "Savings activity" : "Activity"}
         </GradientText>
       </div>
       <div className="ww-panel__scroll">
@@ -54,6 +63,7 @@ export function ActivityScreen() {
             )
           })}
         </div>
+        {!savings && hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
         {!hydrated && <ActivityListSkeleton rows={5} />}
         {hydrated && visible.length > 0 && (
           <div className="ww-activity__list">

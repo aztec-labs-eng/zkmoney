@@ -1,7 +1,7 @@
 name: Helper — Launch Campaign Backend
 
-# The campaign's Lambda code deploy and its post-deploy migration, as one reusable job. Callers:
-# deploy-launch-campaign.yml (CD, on a push to next) and deploy-new-campaign.yml (dispatch).
+# The campaign's Lambda code deploy and its post-deploy migration, as one reusable job. Caller:
+# deploy-new-campaign.yml.
 #
 # Runs under the tier's shared admin role, read from the target environment's AWS_DEPLOY_ROLE_ARN
 # variable. The campaign's own narrow role is the PR-preview path's (AWS_PREVIEW_ROLE_ARN), not
@@ -14,7 +14,7 @@ on:
   workflow_call:
     inputs:
       target:
-        description: "staging | prod"
+        description: "dev | staging | prod"
         required: true
         type: string
       dry_run:
@@ -30,12 +30,12 @@ permissions:
 env:
   PKG_DIR: packages/launch-campaign-web
   PKG_NAME: "@obsidion/launch-campaign-web"
-  AWS_REGION: us-east-1
+  AWS_REGION: ${{ inputs.target == 'dev' && 'eu-west-2' || 'us-east-1' }}
 
 jobs:
   deploy:
     name: Backend — ${{ inputs.target }}
-    environment: launch-campaign-${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: launch-campaign-${{ inputs.target == 'prod' && 'production' || inputs.target }}
     runs-on: ubuntu-latest
     # The layer's own mutex. Callers also share a whole-run group, which is what stops two runs
     # interleaving across layers; this one keeps the layer safe for any caller that forgets. Never cancel-in-progress — a killed run
@@ -83,11 +83,14 @@ jobs:
             --zip-file "fileb://$PKG_DIR/dist-lambda/api-lambda.zip" >/dev/null
           aws lambda update-function-code --function-name "launch-campaign-push-worker-$TARGET_ENV" \
             --zip-file "fileb://$PKG_DIR/dist-lambda/push-lambda.zip" >/dev/null
-          aws lambda update-function-code --function-name "launch-campaign-facts-$TARGET_ENV" \
-            --zip-file "fileb://$PKG_DIR/dist-lambda/facts-lambda.zip" >/dev/null
           aws lambda wait function-updated --function-name "launch-campaign-api-$TARGET_ENV"
           aws lambda wait function-updated --function-name "launch-campaign-push-worker-$TARGET_ENV"
-          aws lambda wait function-updated --function-name "launch-campaign-facts-$TARGET_ENV"
+          # facts.tf provisions the facts worker on staging and prod only.
+          if [ "$TARGET_ENV" != dev ]; then
+            aws lambda update-function-code --function-name "launch-campaign-facts-$TARGET_ENV" \
+              --zip-file "fileb://$PKG_DIR/dist-lambda/facts-lambda.zip" >/dev/null
+            aws lambda wait function-updated --function-name "launch-campaign-facts-$TARGET_ENV"
+          fi
 
       - name: Run database migrations
         if: ${{ !inputs.dry_run }}

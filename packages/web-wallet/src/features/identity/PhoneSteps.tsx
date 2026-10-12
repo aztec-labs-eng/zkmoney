@@ -1,16 +1,114 @@
 import {
   APPROVE_AGAIN_COPY,
+  PHONE_HELP_COPY,
   PHONE_STEPS_COPY,
   SIGN_IN_SHEET_COPY,
   type PasskeyHint,
   type PhoneReach,
   type StepsHero,
+  currentUserAgentInfoSync,
+  extensionAnswersPasskeys,
   stepsCopyFor,
 } from "@obsidion/passkey-web"
-import type { ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { TERMS_URL } from "../../lib/links"
-import type { GateState } from "./ceremonyGate"
+import qrPreview from "../../assets/onboarding/passkey-qr-preview.png"
+import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
+import { routeForHints, type GateState } from "./ceremonyGate"
+
+/** A label under the reason for the phone; its tooltip opens above the card while hovered or focused. */
+function TipRow({
+  mark,
+  label,
+  gold,
+  testId,
+  children,
+}: {
+  mark: ReactNode
+  label: string
+  /** A warning row: gold, as the warn box is. */
+  gold?: boolean
+  testId?: string
+  children: ReactNode
+}) {
+  const id = useId()
+  return (
+    <div className="ww-phone-steps__tiprow" data-testid={testId}>
+      <button
+        type="button"
+        className={
+          gold
+            ? "zkm-btn-reset ww-phone-steps__tiprow-label ww-phone-steps__tiprow-label--gold"
+            : "zkm-btn-reset ww-phone-steps__tiprow-label"
+        }
+        aria-describedby={id}
+      >
+        {mark}
+        {label}
+      </button>
+      <div className="ww-phone-steps__tip" role="tooltip" id={id}>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** The managers and keys that work. */
+function SupportedPasskeys() {
+  const { label, title, providers, refused } = PHONE_STEPS_COPY.supported
+  return (
+    <TipRow mark={<Icon name="info-circle" size={14} />} label={label}>
+      <strong>{title}</strong>
+      <ul>
+        {providers.map((name) => (
+          <li key={name}>{name}</li>
+        ))}
+      </ul>
+      <p>{refused}</p>
+    </TipRow>
+  )
+}
+
+/** Why the passkey is the only way in, for a synced passkey and for a key. */
+function PasskeyLoss() {
+  const { label, title, body } = PHONE_STEPS_COPY.loss
+  return (
+    <TipRow gold mark={<Icon name="alert-triangle" size={14} />} label={label}>
+      <strong>{title}</strong>
+      {body.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </TipRow>
+  )
+}
+
+/** What to pick when this computer offers to save the passkey: an extension's pop-up, Windows Hello. */
+function ThisComputer({ extension, windows }: { extension: boolean; windows: boolean }) {
+  const { label, title, extension: lines, refused } = PHONE_STEPS_COPY.thisComputer
+  return (
+    <TipRow
+      gold
+      testId="phone-steps-this-computer"
+      mark={<Icon name="alert-triangle" size={14} />}
+      label={label}
+    >
+      <strong>{title}</strong>
+      {extension && lines.map((line) => <p key={line}>{line}</p>)}
+      {windows && <p>{PHONE_HELP_COPY.windows}</p>}
+      <p>{refused}</p>
+    </TipRow>
+  )
+}
+
+/** One sentence the user acts on in the browser's prompt, shown only where it applies. */
+function StepsNote({ testId, children }: { testId: string; children: string }) {
+  return (
+    <p className="ww-phone-steps__note" data-testid={testId}>
+      <Icon name="info-circle" size={14} />
+      {children}
+    </p>
+  )
+}
 
 /** The device the steps ask for, drawn so the sheet reads at a glance for people who skip the words. */
 function DeviceGlyph({ glyph }: { glyph: StepsHero["glyph"] }) {
@@ -67,20 +165,40 @@ function WarningMark() {
   )
 }
 
+/** The gold box on a sign-up step: what losing the passkey, or the key, means. */
+export function PasskeyWarn({
+  alert,
+  testId,
+  children,
+}: {
+  /** Announced to assistive technology when it appears. */
+  alert?: boolean
+  testId?: string
+  children: ReactNode
+}) {
+  return (
+    <div className="ww-passkey-warn" role={alert ? "alert" : undefined} data-testid={testId}>
+      <Icon name="alert-triangle" size={16} color="var(--accent-gold)" />
+      <div className="ww-passkey-warn__body">{children}</div>
+    </div>
+  )
+}
+
 /**
- * The creation sheet, mirroring the campaign's sign-up sheet so a passkey is offered the same way on
- * both fronts: what the passkey gives in two lines, and one button that opens the browser's sheet on
- * every route the probe found, a phone over QR or a security key. `reach` is required so a new call
- * site cannot silently show a browser the phone route it just said it lacks. Only a phone's passkey
- * is backed up: a security key keeps the only copy of what it holds, so the sheet never promises a
- * backup while it offers a key.
+ * The creation sheet, the campaign's sign-up sheet in the wallet's frame so a passkey is offered the
+ * same way on both fronts. The phone variant: the button drawn over a blurred picture of the
+ * browser's QR step, so the picture is not taken for the code to scan, and under the card a link
+ * that swaps the sheet to its key variant. The key variant: what a key means for the wallet, the
+ * button that opens the browser's sheet on the key, and a way back. Only the two buttons open the
+ * browser's sheet. Where the browser reports no phone route the key variant is all there is, with
+ * no way back. `reach` is required so a new call site cannot silently show a browser the phone route
+ * it just said it lacks.
  */
 export function PhoneSteps({
   onChoose,
   onCancel,
   cancelLabel = PHONE_STEPS_COPY.cancelLabel,
   reach,
-  handle,
   details,
   disabled,
 }: {
@@ -88,51 +206,127 @@ export function PhoneSteps({
   onCancel?: () => void
   cancelLabel?: string
   reach: PhoneReach
-  /** The tag being signed up, for the welcome; absent on a creation that names none. */
-  handle?: string
-  /** What the signup commits to, between the points and the button: a payment's split. */
+  /** What the signup commits to, above both routes: a payment's split. */
   details?: ReactNode
-  /** The button waits: what it would commit to is not priced yet, or cannot be afforded. */
+  /** Both routes wait: what they would commit to is not priced yet, or cannot be afforded. */
   disabled?: boolean
 }) {
-  const hints = stepsCopyFor(reach).routes.map((route) => route.hint)
-  const phone = hints.includes("hybrid")
+  const [keyPicked, setKeyPicked] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const swapped = useRef(false)
+  // A swap removes the control that had focus; the variant's primary button takes it.
+  useEffect(() => {
+    if (!swapped.current) return
+    swapped.current = false
+    root.current?.querySelector<HTMLElement>(".ww-phone-steps__primary")?.focus()
+  }, [keyPicked])
+  const pick = (key: boolean) => {
+    swapped.current = true
+    setKeyPicked(key)
+  }
+  const reachCopy = stepsCopyFor(reach)
+  const keyOnly = reachCopy === PHONE_STEPS_COPY.noPhone
+  const copy = keyPicked ? PHONE_STEPS_COPY.noPhone : reachCopy
+  const [route, alt] = copy.routes
+  const phone = route.hint === "hybrid"
+  const extension = extensionAnswersPasskeys("create")
+  const windows = currentUserAgentInfoSync().osFamily === "windows"
   return (
-    <div className="ww-invite-spinner ww-phone-steps" data-testid="phone-steps">
+    <div
+      ref={root}
+      className="ww-invite-spinner ww-phone-steps ww-phone-steps--create"
+      data-testid="phone-steps"
+    >
       <span className="ww-phone-steps__badge">
         <Icon name="key" size={28} color="#fff" />
       </span>
-      <p className="ww-phone-steps__hero-title">
-        {handle ? `Welcome ${handle}!` : "Set up your passkey"}
-      </p>
-      <ul className="ww-phone-steps__points">
-        <li className="ww-phone-steps__point">
-          <Icon name="key" size={20} color="var(--text-primary)" />
-          <span>
-            {phone
-              ? "Secured with a passkey on your phone or security key. No password, no seed phrase."
-              : "Secured with a passkey on your security key. No password, no seed phrase."}
-          </span>
-        </li>
-        <li className="ww-phone-steps__point">
-          <Icon name="install" size={20} color="var(--text-primary)" />
-          <span>
-            {phone
-              ? "A phone backs it up automatically. A security key keeps the only copy, so keep it safe."
-              : "Kept on your security key. Nothing to write down or remember."}
-          </span>
-        </li>
-      </ul>
-      {details}
-      <PrimaryGradientButton
-        title={handle ? "Sign up with passkey" : "Continue with passkey"}
-        testId="phone-steps-continue"
-        isDisabled={disabled}
-        onClick={() => onChoose(hints)}
-      />
-      <p className="ww-phone-steps__hint">
-        {phone ? "Use your phone or security key" : "Use your security key"}
-      </p>
+      <div className="ww-phone-steps__heading">
+        <p className="ww-phone-steps__hero-title">{copy.title}</p>
+        <p className="ww-phone-steps__sub">{copy.subtitle}</p>
+      </div>
+      {phone ? (
+        <>
+          {details}
+          <div className="ww-phone-steps__preview">
+            <div className="ww-phone-steps__shot">
+              <span className="ww-phone-steps__crop">
+                <img src={qrPreview} alt="" width={304} height={333} />
+              </span>
+              <button
+                type="button"
+                className="zkm-btn-reset ww-phone-steps__show ww-phone-steps__primary"
+                data-testid="phone-steps-continue"
+                disabled={disabled}
+                onClick={() => onChoose([route.hint])}
+              >
+                <span className="ww-phone-steps__pill">{route.label}</span>
+              </button>
+            </div>
+            {/* The Windows line shows twice: under the button here, and in the card's tooltip below. */}
+            {windows && (
+              <StepsNote testId="phone-steps-windows-under-button">
+                {PHONE_HELP_COPY.windows}
+              </StepsNote>
+            )}
+            <div className="ww-phone-steps__why">
+              <p className="ww-phone-steps__why-title">
+                <Icon name="shield-check" size={16} color="var(--accent-green)" />
+                {PHONE_STEPS_COPY.why.title}
+              </p>
+              <p className="ww-phone-steps__why-body">
+                {PHONE_STEPS_COPY.why.body}{" "}
+                <a href={PASSKEYS_DOCS_URL} target="_blank" rel="noreferrer">
+                  {PHONE_STEPS_COPY.why.link}
+                </a>
+                .
+              </p>
+              <SupportedPasskeys />
+              <PasskeyLoss />
+              {(extension || windows) && <ThisComputer extension={extension} windows={windows} />}
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <PasskeyWarn alert>
+            <p>{PHONE_STEPS_COPY.noPhone.note}</p>
+            <p>{PHONE_STEPS_COPY.noPhone.models}</p>
+          </PasskeyWarn>
+          {extension && (
+            <StepsNote testId="phone-steps-extension">{PHONE_STEPS_COPY.extension}</StepsNote>
+          )}
+          {details}
+          <PrimaryGradientButton
+            title={route.label}
+            testId="phone-steps-continue"
+            className="ww-phone-steps__primary"
+            isDisabled={disabled}
+            onClick={() => onChoose([route.hint])}
+          />
+        </>
+      )}
+      {alt && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-phone-steps__alt"
+          data-testid="phone-steps-security-key"
+          disabled={disabled}
+          onClick={() => pick(true)}
+        >
+          {alt.label}
+        </button>
+      )}
+      {keyPicked && !keyOnly && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-phone-steps__alt"
+          data-testid="phone-steps-back"
+          disabled={disabled}
+          onClick={() => pick(false)}
+        >
+          {PHONE_STEPS_COPY.noPhone.back}
+        </button>
+      )}
       <p className="ww-phone-steps__legal">
         This is experimental software. Use at your own risk. By signing up you agree to the{" "}
         <a href={TERMS_URL} target="_blank" rel="noreferrer">
@@ -247,14 +441,11 @@ export function GateStep({
   state,
   onCancel,
   cancelLabel,
-  handle,
   details,
 }: {
   state: Extract<GateState, { kind: "awaiting-action" }>
   onCancel?: () => void
   cancelLabel?: string
-  /** The tag a creation signs up, for its welcome. */
-  handle?: string
   /** A creation's payment split, shown on its sheet. */
   details?: ReactNode
 }) {
@@ -276,16 +467,14 @@ export function GateStep({
       />
     )
   }
-  // A creation's one button opens the browser's sheet on every route it can reach: no steering when
-  // a phone route exists (the sheet then offers the phone over QR and a security key alike, as the
-  // campaign's does), the key alone where that is all this computer reaches.
+  // The phone route also names a security key, which keeps a password manager's extension from
+  // answering here.
   return (
     <PhoneSteps
-      onChoose={(hints) => state.proceed(hints.includes("hybrid") ? undefined : "security-key")}
+      onChoose={(hints) => state.proceed(routeForHints(hints))}
       onCancel={onCancel}
       cancelLabel={cancelLabel}
       reach={state.reach}
-      handle={handle}
       details={details}
     />
   )

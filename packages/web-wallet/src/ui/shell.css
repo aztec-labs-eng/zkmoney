@@ -422,11 +422,68 @@
   font-size: 16px;
   font-weight: 500;
 }
+/* The APY pill and the earned figure on one row under the Savings balance. */
+.ww-home__balance-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .ww-home__balance-value {
   color: var(--text-primary);
   font-size: 50px;
   font-weight: 600;
   line-height: normal;
+}
+/* The small digits that tick under the Savings figure between reads; count scales with the balance. */
+.ww-home__balance-value small,
+.ww-home__balance .ww-home__earned small,
+.ww-account-switcher__menu strong small,
+.ww-account-switcher__total b small {
+  margin-left: 2px;
+  font-size: 0.42em;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+/* Earnings to date under the Savings balance (Harry's growth figure, #2198). */
+.ww-home__balance .ww-home__earned {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.ww-home__balance .ww-home__earned b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.ww-home__balance .ww-home__earned b[data-positive] {
+  color: var(--accent-green);
+}
+.ww-home__balance .ww-home__earned small {
+  font-size: 0.85em;
+}
+/* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
+   is real but may still rise as replayed deposits land. */
+.ww-home__balance-value--syncing {
+  width: fit-content;
+  color: transparent;
+  background-image:
+    linear-gradient(90deg, transparent 0%, var(--text-primary) 50%, transparent 100%),
+    linear-gradient(rgba(253, 253, 253, 0.55), rgba(253, 253, 253, 0.55));
+  background-size:
+    55% 100%,
+    100% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: zkm-shimmer-sweep 1.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-home__balance-value--syncing {
+    animation: none;
+  }
 }
 .ww-home__cta {
   width: 100%;
@@ -521,6 +578,11 @@
   background: rgba(255, 255, 255, 0.1);
   font-size: 6.31px;
   color: #fff;
+}
+/* The Savings empty state: the Earn coin, whole pixels only (no blur, no tilt). */
+.ww-home__cta .ww-savings-art__coin img {
+  width: 120px;
+  height: 120px;
 }
 .ww-home-txns {
   width: 100%;
@@ -672,6 +734,17 @@
   left: 229px;
   width: 169px;
   transform: rotate(-21.3deg);
+}
+.ww-quick__slide--savings {
+  background: linear-gradient(90deg, #7c3aed 0%, #2563eb 100%);
+}
+.ww-quick__slide--savings img {
+  top: 12px;
+  left: 226px;
+  width: 130px;
+}
+.ww-shell .ww-quick__slide--savings .ww-banner__body {
+  color: rgba(255, 255, 255, 0.8);
 }
 .ww-quick__stepper {
   display: flex;
@@ -1478,6 +1551,11 @@
   .ww-home__phone-actions .zkm-quick-action {
     min-width: 0;
   }
+  /* "Add to Savings" and "Move to Main Account" run to two lines in a four-up row. */
+  .ww-home__phone-actions .zkm-quick-action__caption {
+    text-align: center;
+    line-height: 1.2;
+  }
   .ww-home__phone-actions .zkm-quick-action__tile {
     width: 100%;
     height: 70.5px;
@@ -1896,10 +1974,103 @@
   border-radius: 24px;
   box-shadow: 0 0 40px 33px rgba(0, 0, 0, 0.15);
 }
+.ww-modal-overlay.ww-modal-overlay--page {
+  align-items: center;
+  justify-content: center;
+}
+.ww-modal.ww-modal--page {
+  display: flex;
+  flex-direction: column;
+  width: min(1080px, calc(100vw - 24px));
+  height: 80dvh;
+  max-height: 80dvh;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 44px;
+  border-radius: var(--radius-32);
+  animation: ww-modal-in 0.22s ease;
+}
+.ww-modal.ww-modal--page-fit {
+  height: auto;
+}
+.ww-modal--page-fit .ww-page-modal__content,
+.ww-modal--page-fit .ww-page-modal__surface,
+.ww-modal--page-fit .ww-page-modal__scroll {
+  flex: 0 1 auto;
+}
+.ww-modal--page .ww-modal__head {
+  flex: none;
+  margin-bottom: 12px;
+}
+.ww-page-modal__content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.ww-page-modal__surface {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  margin-bottom: 10px;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  padding: 20px 2px 20px 20px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.ww-page-modal__scroll {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 8px;
+  background: transparent;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+.ww-page-modal__scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.ww-page-modal__scroll::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.28);
+}
+.ww-page-modal__scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.ww-page-modal__panel {
+  min-width: 0;
+}
+.ww-page-modal__surface--fixed .ww-page-modal__scroll {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ww-page-modal__surface--fixed .ww-page-modal__panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.ww-page-modal__footer {
+  flex: none;
+}
 @media (max-width: 640px) {
   .ww-modal--create {
     --modal-pad-y: 32px;
     --modal-pad-x: 24px;
+  }
+  .ww-modal.ww-modal--page {
+    padding: 20px;
+    padding-bottom: calc(20px + var(--ww-safe-area-bottom));
   }
   /* Reserve a separate close row so registration text cannot scroll beneath the button. */
   .ww-modal.ww-reg-sheet > .ww-modal__close {
@@ -2236,84 +2407,14 @@
   text-align: center;
 }
 
-/* ── Onboarding carousel ───────────────────────────────────────────────────── */
+/* ── Hand-off setup spinner ────────────────────────────────────────────────── */
 
-.ww-carousel {
+.ww-entering {
   display: flex;
   flex-direction: column;
   align-items: center;
   width: min(467px, 100%);
   text-align: center;
-}
-.ww-carousel__art {
-  width: 268px;
-  height: 262px;
-  margin-bottom: 12px;
-  object-fit: contain;
-}
-.ww-carousel__copy {
-  display: grid;
-  width: 100%;
-}
-.ww-carousel__slide {
-  grid-area: 1 / 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.ww-carousel__slide--hidden {
-  visibility: hidden;
-}
-.ww-carousel__title {
-  margin: 0 0 12px;
-  font-family: var(--font-display);
-  /* Slide 1 carries "You're <tag>.zk.money": step down at phone widths so a 12-char tag isn't
-     full-bleed, and break inside an extreme tag rather than overflowing. */
-  font-size: clamp(22px, 6.7vw, 32px);
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: 0.3px;
-  overflow-wrap: anywhere;
-  max-width: 100%;
-  background: var(--gradient-title);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.ww-carousel__body {
-  margin: 0 0 24px;
-  padding: 4px 12px;
-  color: #c2bfbf;
-  font-size: 18px;
-  line-height: normal;
-}
-.ww-carousel__dots {
-  display: flex;
-  gap: 16px;
-  width: 168px;
-  margin-bottom: 24px;
-}
-/* The bar stays 8px; the padding grows the tap target around it without moving the row. */
-.zkm-btn-reset.ww-carousel__dot {
-  position: relative;
-  flex: 1;
-  height: 8px;
-  box-sizing: content-box;
-  padding-block: 8px;
-  margin-block: -8px;
-  cursor: pointer;
-}
-.ww-carousel__dot::after {
-  content: "";
-  position: absolute;
-  inset: 8px 0;
-  border-radius: 999px;
-  background: rgba(253, 253, 253, 0.25);
-}
-/* Position, not elapsed time: the slide you are on and the ones behind it are filled. */
-.ww-carousel__dot--active::after,
-.ww-carousel__dot--complete::after {
-  background: #fdfdfd;
 }
 
 @media (max-width: 640px) {
@@ -2764,6 +2865,225 @@
   color: var(--text-secondary);
 }
 
+/* Requests from non-contacts: the Contacts entry and the inbox page. */
+.ww-shell .ww-noncontacts-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: left;
+}
+/* Above the empty state, which has no scroll container to inset it. */
+.ww-shell .ww-noncontacts-entry.ww-contacts__requests-entry {
+  width: auto;
+  margin: 24px 40px 0;
+}
+.ww-noncontacts-entry__avatars {
+  display: flex;
+  flex: none;
+}
+.ww-noncontacts-entry__avatars > * {
+  flex: none;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.1);
+}
+.ww-noncontacts-entry__avatars > * + * {
+  margin-left: -12px;
+}
+.ww-noncontacts-entry__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.3;
+}
+.ww-noncontacts-entry__title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-noncontacts-entry__summary {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ww-noncontacts-entry__count {
+  flex: none;
+  padding: 2px 10px;
+  border-radius: 9999px;
+  background: var(--gradient-brand);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.ww-noncontacts-entry > svg {
+  flex: none;
+}
+.ww-noncontacts__head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 24px 40px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.ww-noncontacts__head > :first-child {
+  flex: none;
+}
+.ww-noncontacts__title {
+  flex: 1;
+  min-width: 0;
+}
+/* Wraps before "non-contacts", never at its hyphen. */
+.ww-noncontacts__title > span {
+  white-space: nowrap;
+}
+.ww-shell .ww-noncontacts__decline-all {
+  flex: none;
+  padding: 8px 24px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.ww-noncontacts__decline-all:disabled {
+  opacity: 0.5;
+}
+.ww-noncontacts__explainer,
+.ww-shell .ww-noncontacts__settings {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.ww-noncontacts__explainer {
+  align-items: flex-start;
+}
+.ww-noncontacts__explainer > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.ww-shell .ww-noncontacts__settings {
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-weight: 500;
+  text-align: left;
+}
+.ww-noncontacts__settings > svg {
+  flex: none;
+}
+.ww-requests-unavailable {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px rgba(245, 213, 71, 0.35);
+  font-size: 13px;
+  line-height: 1.45;
+  color: #f5d547;
+}
+.ww-requests-unavailable > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.ww-noncontacts__empty {
+  margin: 0;
+  padding: 24px 0;
+  font-size: 14px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+/* The 560 panel has no room for the actions beside the amount, so they go on a second line. */
+.ww-noncontacts__row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "avatar who amount"
+    ". actions actions";
+  column-gap: 14px;
+  row-gap: 12px;
+  align-items: center;
+}
+.ww-noncontacts__row > :first-child {
+  grid-area: avatar;
+}
+.ww-noncontacts__who {
+  grid-area: who;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  line-height: 1.3;
+}
+.ww-noncontacts__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.ww-noncontacts__tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-noncontacts__pill {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ww-noncontacts__meta {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ww-noncontacts__amount {
+  grid-area: amount;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.ww-noncontacts__actions {
+  grid-area: actions;
+  justify-self: end;
+  display: flex;
+  gap: 12px;
+}
+.ww-shell .ww-noncontacts__action {
+  padding: 8px 24px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.ww-shell .ww-noncontacts__action--primary {
+  background: var(--gradient-brand);
+}
+
 /* Contact chat panel: header / scrolling bubbles / action footer. */
 .ww-chat__head {
   display: flex;
@@ -3015,6 +3335,10 @@
   padding: 24px;
   border-radius: 12px;
 }
+/* A list that reads top-down, however short. */
+.ww-deposit__stealth--top {
+  justify-content: flex-start;
+}
 .ww-deposit__fields {
   width: 100%;
   display: flex;
@@ -3038,30 +3362,6 @@
   padding: 0 16px;
   border-radius: 12px;
   font-weight: 500;
-}
-/* Beats `.zkm-btn-reset { font/background/padding }` the same way `.ww-invite-pill` does. */
-.zkm-btn-reset.ww-deposit__generate {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  gap: 4px;
-  height: 25px;
-  min-width: 73px;
-  padding: 6px 12px;
-  overflow: hidden;
-  border-radius: 9999px;
-  background: linear-gradient(90deg, #9c04ff 0%, #0693ff 100%);
-  color: #fff;
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-}
-.zkm-btn-reset.ww-deposit__generate:disabled {
-  cursor: default;
 }
 .ww-deposit__addr {
   display: inline-flex;
@@ -3111,6 +3411,11 @@
 .ww-deposit__picker-row[aria-selected="true"] {
   background: rgba(255, 255, 255, 0.05);
 }
+.ww-deposit__picker-row:disabled {
+  background: none;
+  cursor: default;
+  opacity: 0.5;
+}
 .ww-deposit__picker-row span {
   display: flex;
   flex-direction: column;
@@ -3151,6 +3456,18 @@
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.05);
   color: var(--text-primary);
+  font-weight: 600;
+}
+/* No leading icon: the chevron's own inset already pads the right. */
+.zkm-btn-reset.ww-deposit__pill--label {
+  padding: 4px 6px 4px 10px;
+}
+.ww-deposit__pill.ww-deposit__pill--pending {
+  display: inline-flex;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
   font-weight: 600;
 }
 .ww-deposit__actions {
@@ -3394,6 +3711,502 @@
   outline: 2px solid var(--text-secondary);
   outline-offset: 2px;
 }
+
+/* Deposit screen: the coin list, the network row and the information points. */
+.ww-deposit__label {
+  align-self: flex-start;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-deposit__coins {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.zkm-btn-reset.ww-deposit__coin {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  text-align: left;
+}
+.ww-deposit__coin:hover,
+.ww-deposit__coin:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+}
+.ww-deposit__coin:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ww-deposit__coin-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-deposit__coin-name small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.ww-deposit__network {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.ww-deposit__network > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ww-deposit__network b {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-deposit__info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.zkm-btn-reset.ww-deposit__info-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-deposit__info .ww-deposit-warning__points {
+  gap: 16px;
+  padding: 16px;
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.ww-deposit__info .ww-deposit-warning__point-icon {
+  width: 32px;
+  height: 32px;
+  box-shadow: none;
+}
+.ww-deposit__info .ww-deposit-warning__point-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.ww-deposit__info .ww-deposit-warning__point b {
+  font-size: 14px;
+}
+
+/* Deposit address sheet: coin header, address card, actions and the limits drawer. */
+.ww-deposit-warning.ww-deposit-sheet {
+  gap: 24px;
+  border-radius: 24px;
+}
+.ww-deposit-sheet .ww-deposit-warning__icon {
+  margin-bottom: 0;
+}
+.ww-deposit-sheet__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.ww-deposit-sheet__head p {
+  max-width: 320px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.ww-deposit-sheet__head p.ww-deposit-sheet__sub--sm {
+  font-size: 12px;
+}
+.ww-deposit-sheet__coin {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.ww-deposit-sheet__coin > img {
+  border-radius: 50%;
+}
+.ww-deposit-sheet__coin-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #627eea;
+  box-shadow: 0 0 0 2px var(--surface-sheet);
+}
+.ww-deposit-sheet__card {
+  /* The pill, the code and the address share one width. */
+  --deposit-tile: 180px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 220px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: #2c2c2c;
+}
+.ww-deposit-sheet__qr-wrap {
+  position: relative;
+}
+/* A white tile: cameras read dark-on-light codes that inverted ones defeat. */
+.ww-deposit-sheet__qr {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--deposit-tile);
+  height: var(--deposit-tile);
+  box-sizing: border-box;
+  padding: 10px;
+  border-radius: 12px;
+  background: #fff;
+}
+/* The tile breathes while the address is created or watched; the one spinner rings the coin. */
+.ww-deposit-sheet__qr--pulse {
+  animation: ww-qr-pulse 1.8s ease-in-out infinite;
+}
+@keyframes ww-qr-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.ww-deposit-sheet__qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ww-deposit-sheet__chip {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #2c2c2c;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+.ww-deposit-sheet__card--live {
+  width: 372px;
+}
+.ww-deposit-sheet__live {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: center;
+}
+.ww-deposit-sheet__live .ww-deposit-sheet__status-text {
+  align-items: center;
+}
+.ww-deposit-sheet__live b {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ww-deposit-sheet__coin-spin {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+}
+/* The bell's ring and its colors: a thin arc around the coin while something is in flight. */
+.ww-deposit-sheet__coin-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  pointer-events: none;
+  animation: ww-bell-ring-spin 1.2s linear infinite;
+}
+.ww-deposit-sheet__coin-ring.is-tab-bound {
+  border-top-color: var(--accent-gold);
+  border-right-color: var(--accent-gold);
+}
+.ww-deposit-sheet__coin-ring.is-safe {
+  border-top-color: var(--accent-green);
+  border-right-color: var(--accent-green);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-deposit-sheet__coin-ring {
+    animation: none;
+  }
+}
+.ww-deposit-sheet__chip-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent-green);
+}
+.ww-deposit-sheet__pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: var(--deposit-tile);
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #373737;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.ww-deposit-sheet__pill b {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+/* The address copies on press; the ends brighten on hover to say so. */
+.zkm-btn-reset.ww-deposit-sheet__addr {
+  width: var(--deposit-tile);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.zkm-btn-reset.ww-deposit-sheet__addr:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+.ww-deposit-sheet__addr b {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.ww-deposit-sheet__addr em {
+  font-style: normal;
+  color: var(--text-primary);
+}
+.ww-deposit-sheet__hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.ww-deposit-sheet__cta {
+  width: 100%;
+}
+.zkm-btn-reset.ww-deposit-sheet__ghost {
+  flex: none;
+  padding: 12px 58px;
+  font-size: 16px;
+}
+.zkm-btn-reset.ww-deposit-sheet__ghost--wide {
+  width: 220px;
+  padding: 12px 16px;
+}
+.ww-deposit-sheet__status {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #2c2c2c;
+  text-align: left;
+}
+.ww-deposit-sheet__status--spotted {
+  align-items: center;
+  border-color: rgba(86, 231, 157, 0.5);
+  background: rgba(86, 231, 157, 0.1);
+}
+.ww-deposit-sheet__status--held {
+  border-color: rgba(254, 112, 139, 0.5);
+  background: rgba(254, 112, 139, 0.1);
+}
+.ww-deposit-sheet__status--held .ww-deposit-sheet__dot {
+  background: var(--accent-pink);
+}
+.ww-deposit-sheet__dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: var(--accent-green);
+  box-shadow: 0 0 0 3px rgba(86, 231, 157, 0.25);
+}
+.ww-deposit-sheet__status--spotted .ww-deposit-sheet__dot {
+  margin-top: 0;
+}
+.ww-deposit-sheet__status-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.ww-deposit-sheet__status-text b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-deposit-sheet__status--spotted .ww-deposit-sheet__status-text {
+  font-size: 12px;
+}
+.zkm-btn-reset.ww-deposit-sheet__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ww-deposit-sheet__check:disabled {
+  cursor: default;
+}
+.ww-deposit-sheet__note {
+  max-width: 260px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.ww-deposit-sheet__limits {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: #2c2c2c;
+  text-align: left;
+}
+.zkm-btn-reset.ww-deposit-sheet__limits-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 16px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-deposit-sheet__limits-head b {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-deposit-sheet__limits-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ww-deposit-sheet__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+  font-size: 12px;
+}
+.ww-deposit-sheet__row > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+}
+.ww-deposit-sheet__row > b {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: right;
+}
+.ww-deposit-sheet__fine {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+.ww-deposit-disclaimer .ww-deposit-warning__again {
+  color: #fff;
+}
+@media (max-width: 640px) {
+  .ww-deposit-warning.ww-deposit-sheet {
+    padding: 32px 24px;
+  }
+  /* The address fits one line: the card spans the sheet and the hex scales with the screen. */
+  .ww-deposit-sheet__card {
+    width: 100%;
+    padding: 16px 12px;
+  }
+  .ww-deposit-sheet__pill,
+  .ww-deposit-sheet__addr {
+    width: 100%;
+  }
+  .ww-deposit-sheet__addr {
+    font-size: clamp(9px, 2.8vw, 11px);
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+}
+/* Phone: the card is the sheets' fact card; the address is one row, shortened in the middle. */
+.ww-sheet__fact .ww-deposit-sheet__addr--row {
+  width: auto;
+  font-size: 13px;
+  text-align: right;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.ww-deposit-sheet__rows .ww-send-to__note {
+  margin-top: 0;
+}
 /* ── Accountless payment request (/request with no account) ───────────────── */
 
 /* Pay-method rows, on the deposit connect row. Both selectors carry .ww-deposit__connect so the
@@ -3485,28 +4298,51 @@
   text-align: left;
 }
 
-.ww-deposit-disclaimer .ww-invite-modal-badge {
-  color: #fff;
-  font-family: var(--font-display);
-  font-size: 32px;
-  font-weight: 700;
-}
-.ww-deposit-disclaimer__body {
+.ww-deposit-disclaimer__body,
+.ww-paylink-info__lead {
   max-width: 306px;
   margin: 0;
   font-size: 14px;
   line-height: 1.3;
   color: var(--text-secondary);
 }
-.ww-deposit-disclaimer .ww-deposit-warning__again {
+.ww-paylink-info .ww-deposit-warning__again {
   align-self: center;
   color: #fff;
 }
-.ww-deposit-disclaimer .ww-deposit__btn {
+.ww-paylink-info .ww-deposit__btn {
   align-self: center;
   flex: 0 0 auto;
   padding: 12px 58px;
   font-size: 16px;
+}
+.ww-paylink-info__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ww-paylink-info .zkm-step-row__bullet {
+  width: 24px;
+  height: 24px;
+  background: var(--gradient-brand);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.ww-paylink-info .zkm-step-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.ww-paylink-info .zkm-step-row__text b {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: normal;
+  color: #fff;
 }
 .ww-sheet {
   display: flex;
@@ -3586,6 +4422,12 @@
   font-size: 13px;
   line-height: 1.5;
   color: var(--text-secondary);
+}
+/* A check or failure line under the facts: aligned with them, wrapping anywhere a long error needs. */
+.ww-sheet__note--check {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .ww-fund {
@@ -3942,6 +4784,34 @@
   font-size: 13px;
   font-weight: 600;
 }
+summary.ww-withdraw__warning-head {
+  cursor: pointer;
+  list-style: none;
+}
+/* An untoned warning keeps its title in the body colour; only the icon carries the amber. */
+.ww-withdraw__warning:not([data-tone]) .ww-withdraw__warning-head {
+  color: var(--text-secondary);
+}
+.ww-withdraw__warning:not([data-tone]) .ww-withdraw__warning-head > svg:first-child {
+  color: rgb(var(--tone-rgb));
+}
+summary.ww-withdraw__warning-head::-webkit-details-marker {
+  display: none;
+}
+.ww-withdraw__warning-chevron {
+  margin-left: auto;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+details[open] .ww-withdraw__warning-chevron {
+  transform: rotate(180deg);
+}
+.ww-withdraw__warning-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
 .ww-withdraw__estimate {
   display: flex;
   flex-direction: column;
@@ -4143,17 +5013,19 @@
   margin-right: 7px;
 }
 
-/* The second route: quieter than the phone, so the common answer stays the obvious one. */
+/* The second route: a link under the card, so the common answer stays the obvious one. */
 .zkm-btn-reset.ww-phone-steps__alt {
-  width: 100%;
-  padding: 13px 20px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  background: transparent;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: normal;
+  text-align: center;
+  text-decoration: underline;
   color: var(--text-primary);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.3;
+  cursor: pointer;
+}
+.zkm-btn-reset.ww-phone-steps__alt:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 .ww-phone-steps__hero-title {
   margin: 0;
@@ -4173,8 +5045,15 @@
   text-align: center;
 }
 
-/* The creation sheet mirrors the campaign's sign-up sheet: a key badge, what the passkey gives as
-   two points on one card, one button, the routes it opens on under it, and the terms line. */
+/* The creation sheet mirrors the campaign's sign-up sheet: a key badge, the title and its promise,
+   the blurred QR preview that is the button and the reason for the phone on one card, the key
+   link, the terms. */
+.ww-phone-steps--create {
+  gap: 20px;
+}
+.ww-phone-steps--create .ww-phone-steps__hero-title {
+  font-size: 20px;
+}
 .ww-phone-steps__badge {
   display: flex;
   align-items: center;
@@ -4184,39 +5063,257 @@
   border-radius: 50%;
   background: linear-gradient(135deg, #7c3aed 0%, #3b82f6 100%);
 }
-.ww-phone-steps__points {
+.ww-phone-steps__heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.ww-phone-steps__sub {
+  margin: 0;
+  font-size: 14px;
+  line-height: normal;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--text-secondary);
+}
+.ww-phone-steps__preview {
   box-sizing: border-box;
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  margin: 0;
-  padding: 18px 20px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.06);
-  list-style: none;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #303030;
   text-align: left;
 }
-.ww-phone-steps__point {
+/* The browser's QR dialog, cropped to the code: a rounded window on the white strip. The strip
+   hides the code's lower part, so it cannot be scanned from the screen. */
+.ww-phone-steps__shot {
+  position: relative;
+  height: 140px;
+  overflow: hidden;
+  /* Rounded once, over the strip and the layer on it, so no white shows at the corners. */
+  clip-path: inset(0 round 8px);
+  background: #fff;
+}
+.ww-phone-steps__crop {
+  position: absolute;
+  left: 50%;
+  top: 8.5px;
+  width: 180px;
+  height: 176px;
+  overflow: hidden;
+  transform: translateX(-50%);
+  border-radius: 17px;
+}
+.ww-phone-steps__crop img {
+  position: absolute;
+  left: -62px;
+  top: -95px;
+  width: 304px;
+  height: 333px;
+  max-width: none;
+}
+/* The phone route. The whole strip is the button, dimmed and blurred so the picture under it is not
+   taken for the code to scan. */
+.zkm-btn-reset.ww-phone-steps__show {
+  position: absolute;
+  inset: 0;
   display: flex;
-  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+  /* The frame's background blur of 6; a design-tool blur is twice the CSS radius. */
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+/* Drawn inside the strip, which clips anything outside it. */
+.zkm-btn-reset.ww-phone-steps__show:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
+.zkm-btn-reset.ww-phone-steps__show:disabled {
+  cursor: default;
+}
+.ww-phone-steps__pill {
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #9c04ff 0%, #0693ff 100%);
+  box-shadow: 0 0 8px 8px rgba(0, 0, 0, 0.25);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: #fff;
+}
+.ww-phone-steps__show:not(:disabled):hover .ww-phone-steps__pill {
+  filter: brightness(1.12);
+}
+.ww-phone-steps__show:disabled .ww-phone-steps__pill {
+  opacity: 0.4;
+}
+.ww-phone-steps__why {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 16px;
+  border: 1px solid rgba(86, 231, 157, 0.25);
+  border-radius: 12px;
+  background: rgba(86, 231, 157, 0.05);
+}
+.ww-phone-steps__why-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   font-size: 14px;
-  line-height: 1.4;
-  color: var(--text-primary);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--accent-green);
 }
-.ww-phone-steps__point > svg {
+.ww-phone-steps__why-title > svg {
   flex: none;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
+}
+.ww-phone-steps__why-body {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.3;
   color: var(--text-primary);
 }
-.ww-phone-steps__hint {
-  margin: -6px 0 0;
+.ww-phone-steps__why-body a {
+  color: inherit;
+  text-decoration: underline;
+}
+/* The rows under the reason: which passkeys work, and what losing one means. Hover or keyboard focus
+   opens a row's tooltip above the card, over the blurred preview; a laptop's sheet, so touch is not
+   catered for. */
+.ww-phone-steps__tiprow {
+  align-self: flex-start;
+}
+.ww-phone-steps__why-body + .ww-phone-steps__tiprow {
+  margin-top: 6px;
+}
+.zkm-btn-reset.ww-phone-steps__tiprow-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-secondary);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.ww-phone-steps__tiprow-label > svg {
+  flex: none;
+}
+.ww-phone-steps__tiprow-label:hover,
+.ww-phone-steps__tiprow-label:focus-visible {
+  color: var(--text-primary);
+}
+.zkm-btn-reset.ww-phone-steps__tiprow-label--gold,
+.ww-phone-steps__tiprow-label--gold:hover,
+.ww-phone-steps__tiprow-label--gold:focus-visible {
+  color: var(--accent-gold);
+}
+.ww-phone-steps__tiprow-label:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.ww-phone-steps__tip {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 1;
+  width: 300px;
+  /* Never wider than the card, which a narrow sheet would otherwise clip it against. */
+  max-width: 100%;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  background: #0d0d0d;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   font-size: 12px;
   line-height: 1.4;
-  text-align: center;
+  color: var(--text-primary);
+  /* Hides with a delay, so the pointer can cross the card from the label to the popup; over the
+     popup the row still counts as hovered. */
+  visibility: hidden;
+  transition: visibility 0s linear 350ms;
+}
+.ww-phone-steps__tip strong {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+  color: #fff;
+}
+.ww-phone-steps__tip ul {
+  margin: 0 0 6px;
+  padding-left: 16px;
+}
+.ww-phone-steps__tip p {
+  margin: 0;
   color: var(--text-secondary);
+}
+.ww-phone-steps__tip p + p {
+  margin-top: 6px;
+}
+@media (hover: hover) {
+  .ww-phone-steps__tiprow:hover .ww-phone-steps__tip {
+    visibility: visible;
+    transition-delay: 0s;
+  }
+}
+.ww-phone-steps__tiprow-label:focus-visible + .ww-phone-steps__tip {
+  visibility: visible;
+  transition-delay: 0s;
+}
+/* A sentence to act on in the browser's prompt: plain text, so it reads without hover or focus. */
+.ww-phone-steps__note {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.ww-phone-steps__note > svg {
+  flex: none;
+  margin-top: 1px;
+}
+/* The gold box on a sign-up step: what losing the passkey, or the key, means. */
+.ww-passkey-warn {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid rgba(238, 208, 78, 0.35);
+  border-radius: 12px;
+  background: rgba(238, 208, 78, 0.07);
+  text-align: left;
+}
+.ww-passkey-warn > svg {
+  flex: none;
+  margin-top: 1px;
+}
+.ww-passkey-warn__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ww-passkey-warn__body p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-primary);
 }
 .ww-phone-steps__legal {
   margin: 4px 0 0;
@@ -4251,6 +5348,60 @@
   line-height: 1.25;
   margin: 0;
   text-align: center;
+}
+
+/* The reason and the leftover line under a refusal title: a step under the shared caption. */
+.ww-passkey-refusal__message {
+  font-size: 14px;
+}
+
+/* The way out of an app's built-in browser (OpenInBrowser.tsx), grouped apart from the retry. */
+.ww-escape {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  min-width: 0;
+}
+.ww-escape__open {
+  text-decoration: none;
+}
+.ww-escape__hint,
+.ww-escape__status {
+  max-width: 100%;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: center;
+}
+.ww-escape__status:empty {
+  display: none;
+}
+.ww-escape__url {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-16);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-user-select: all;
+  user-select: all;
+}
+.ww-escape .zkm-btn-reset.ww-invite-pill {
+  min-height: 44px;
+}
+.ww-escape__report {
+  font-size: 13px;
+  font-weight: 500;
 }
 
 /* The likely reasons a prompt offered nothing, grouped so they read as one set of possibilities. */
@@ -4387,6 +5538,31 @@
   font-weight: 400;
   line-height: 14px;
   color: var(--text-secondary);
+}
+.ww-send-paylink {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.zkm-btn-reset.ww-send-howto {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px dashed rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.ww-send-howto__cta {
+  padding: 2px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
 }
 .ww-send-or {
   display: flex;
@@ -4537,6 +5713,26 @@
   line-height: 1.4;
   color: #f5d547;
 }
+/* Advice for the passkey prompt, on a working beat and above a review step's button. */
+.ww-pay__hint {
+  display: block;
+  max-width: 320px;
+  margin-inline: auto;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  text-align: center;
+}
+.zkm-btn-reset.ww-pay__hint-dismiss {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.zkm-btn-reset.ww-pay__hint-dismiss:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
 
 /* Transaction detail modal. */
 .ww-txd {
@@ -4607,6 +5803,15 @@
 }
 .ww-txd__actions > :only-child {
   grid-column: 1 / -1;
+}
+.ww-txd__footnote {
+  max-width: 240px;
+  margin: 0 auto;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--text-secondary);
 }
 .ww-txd__all {
   align-self: center;
@@ -4695,6 +5900,28 @@
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 400;
+}
+.ww-settings__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ww-settings__described .zkm-settings-row__description {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.ww-shell .ww-settings__pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 500;
 }
 
 /* Notifications: bell unread dot + dropdown panel anchored under the bell. */
@@ -4929,6 +6156,278 @@
   color: var(--text-primary);
 }
 
+/* Preview config profile. */
+.ww-config-profile__body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.ww-config-profile__body--editing {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.ww-config-profile__editor-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ww-config-profile__body--editing .ww-config-profile__editor-section {
+  flex: 1;
+  min-height: 0;
+}
+.ww-config-profile__note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ww-config-profile__badge {
+  align-self: flex-start;
+  border-radius: 999px;
+  background: rgba(166, 91, 255, 0.2);
+  color: var(--text-primary);
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.ww-config-profile__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 14px;
+}
+.ww-config-profile__identity {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: none;
+  margin-bottom: 20px;
+  padding: 0 20px;
+}
+.ww-config-profile__identity-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ww-config-profile__identity-field span {
+  overflow-wrap: anywhere;
+}
+.ww-config-profile__summary > .ww-config-profile__row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.ww-config-profile__json-panel textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--surface-sheet);
+  color: var(--text-primary);
+  font: inherit;
+}
+.ww-config-profile__row {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 10px;
+}
+.ww-config-profile__row span:first-child {
+  color: var(--text-secondary);
+}
+.ww-config-profile__row span:last-child {
+  overflow-wrap: anywhere;
+}
+.ww-config-profile__view {
+  align-self: flex-end;
+  margin-top: 4px;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ww-config-profile__json-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+.ww-config-profile__body--editing .ww-config-profile__json-panel {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.ww-config-profile__url-row {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.ww-config-profile__url-row input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface-sheet);
+  color: var(--text-primary);
+  font: 500 14px/1.4 var(--font-body);
+}
+.ww-config-profile__url-row input:focus-visible,
+.ww-config-profile__url-row button:focus-visible {
+  outline: 2px solid var(--purple-400);
+  outline-offset: 2px;
+}
+.ww-config-profile__url-row input[aria-invalid="true"] {
+  border-color: var(--accent-pink);
+}
+.ww-config-profile__url-row button {
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font: 600 14px/1.4 var(--font-body);
+  cursor: pointer;
+}
+.ww-config-profile__url-row button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ww-config-profile__json-panel textarea {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/18px monospace;
+}
+.ww-config-profile__json-panel textarea:focus {
+  outline: none;
+}
+.ww-config-profile__error {
+  margin: 0;
+  color: var(--accent-pink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.ww-config-profile__issue-notice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: none;
+  color: var(--accent-pink);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ww-config-profile__issue-notice button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ww-modal-overlay:has(> .ww-config-profile__errors-modal) {
+  align-items: center;
+}
+.ww-modal.ww-config-profile__errors-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(440px, calc(100vw - 32px));
+  max-height: 80dvh;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-32);
+  padding: 24px;
+  animation: ww-modal-in 0.22s ease;
+}
+.ww-config-profile__errors-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+}
+.ww-config-profile__errors-surface {
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  padding: 16px 2px 16px 16px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.ww-config-profile__errors-scroll {
+  min-height: 0;
+  max-height: min(400px, calc(80dvh - 148px));
+  overflow-y: auto;
+  padding-right: 8px;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+.ww-config-profile__errors-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.ww-config-profile__errors-scroll::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.28);
+}
+.ww-config-profile__issue-list {
+  color: var(--text-secondary);
+  font: 400 14px/1.4 var(--font-body);
+}
+.ww-config-profile__issue {
+  margin: 0;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.ww-config-profile__issue + .ww-config-profile__issue {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ww-config-profile__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 8px;
+}
+.ww-config-profile__actions > * {
+  flex: 1;
+  max-width: 240px;
+}
+@media (max-width: 640px) {
+  .ww-config-profile__issue-notice {
+    gap: 5px;
+    font-size: 11px;
+  }
+  .ww-config-profile__url-row {
+    flex-direction: column;
+  }
+  .ww-config-profile__url-row input {
+    font-size: 16px;
+  }
+  .ww-config-profile__actions {
+    flex-direction: column;
+  }
+  .ww-config-profile__actions > * {
+    flex: none;
+    max-width: none;
+  }
+}
 /* Feedback / bug report sheets. */
 .ww-feedback {
   display: flex;
@@ -5630,4 +7129,423 @@
   font-size: 13px;
   line-height: 1.5;
   color: var(--accent-pink);
+}
+
+/* The Savings slide in the Home rail. */
+.ww-shell /* The account pill on Home and its menu. */
+.ww-account-switcher {
+  position: relative;
+}
+.ww-shell .ww-account-switcher__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-hairline);
+  background: rgba(111, 162, 255, 0.16);
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 500;
+}
+.ww-shell .ww-account-switcher__trigger[aria-expanded="true"] {
+  background: linear-gradient(110deg, #a600ff, #009cff);
+}
+.ww-account-switcher__menu {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  z-index: 20;
+  width: min(374px, calc(100vw - 64px));
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: var(--radius-12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #141419;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  color: var(--text-primary);
+  font-size: 13px;
+  text-align: left;
+}
+.ww-account-switcher__menu > small {
+  display: block;
+  padding-bottom: 10px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-hairline);
+}
+.ww-shell .ww-account-switcher__menu > button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px;
+  margin-top: 8px;
+  border-radius: 9px;
+  color: inherit;
+  text-align: left;
+}
+.ww-shell .ww-account-switcher__menu > button[aria-selected="true"],
+.ww-shell .ww-account-switcher__menu > button:hover {
+  background: var(--surface-card);
+}
+.ww-account-switcher__menu button > span:nth-child(2) {
+  display: grid;
+  gap: 2px;
+}
+.ww-account-switcher__menu small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.ww-account-switcher__menu strong {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.ww-account-switcher__check {
+  width: 14px;
+  color: var(--accent-green);
+}
+.ww-account-switcher__avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: linear-gradient(130deg, #a600ff, #009cff);
+  color: #fff;
+  font-weight: 600;
+}
+.ww-account-switcher__total {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding: 10px 8px 0;
+  border-top: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+}
+.ww-account-switcher__total b {
+  color: var(--text-primary);
+}
+
+/* Small labels: the rate, the token, a state. */
+.ww-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.ww-pill--green {
+  background: rgba(86, 231, 157, 0.12);
+  color: var(--accent-green);
+}
+.ww-pill--green::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Home on the Savings account: the card over its own cards, in the card's place beside the rail. */
+.ww-savings__main {
+  flex: 1 1 434px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+@media (max-width: 1180px) {
+  .ww-savings__main {
+    flex: 1;
+    width: 100%;
+  }
+}
+.ww-savings__card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px;
+  box-sizing: border-box;
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+.ww-savings__card h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+/* The calculator as a card of its own under the token card: a row, pressable as one. */
+.ww-shell .ww-savings__calc {
+  width: 100%;
+  padding: 20px 24px;
+  background: var(--surface-faint);
+  text-align: left;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.ww-savings__glyph--calc {
+  background: var(--surface-strong);
+  color: var(--text-primary);
+}
+/* "From Main Account" wraps rather than clipping to "From Main A…" beside a wide status pill. */
+.ww-shell .ww-savings-move-row .zkm-activity-row__name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ww-savings__glyph {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(238, 208, 78, 0.14);
+  color: var(--accent-gold);
+  font-size: 18px;
+  font-weight: 600;
+}
+.ww-savings__token {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.ww-savings__token > span:nth-child(2) {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+.ww-savings__token b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-savings__token small {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* The calculator sheet. */
+.ww-calc {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+}
+.ww-calc__fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
+}
+.ww-calc__field {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-calc__box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 13px;
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+}
+.ww-calc__box input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  outline: none;
+}
+.ww-calc__box small {
+  flex: none;
+  font-size: 12px;
+}
+.ww-calc__horizon {
+  display: flex;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--surface-card);
+}
+.ww-shell .ww-calc__horizon button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.ww-shell .ww-calc__horizon button[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.ww-calc__result {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-calc__result b {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-calc__legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.ww-calc__legend i,
+.ww-calc i[data-kind] {
+  display: inline-block;
+  border-radius: var(--radius-4);
+  background: var(--surface-strong);
+}
+.ww-calc__legend i {
+  width: 10px;
+  height: 10px;
+}
+.ww-calc i[data-kind="earned"] {
+  background: var(--accent-green);
+}
+.ww-calc__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 190px;
+}
+.ww-calc__bar {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 48px;
+  font-size: 12px;
+  text-align: center;
+}
+.ww-calc__bar > span,
+.ww-calc__bar > small {
+  flex: none;
+  padding: 2px 0;
+  color: var(--text-secondary);
+}
+.ww-calc__bar > i {
+  display: block;
+  min-height: 2px;
+  border-radius: 0;
+}
+.ww-calc__bar > i[data-kind="earned"] {
+  border-radius: var(--radius-4) var(--radius-4) 0 0;
+}
+.ww-calc__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-calc__table th {
+  font-weight: 500;
+  text-align: right;
+}
+.ww-calc__table th:first-child,
+.ww-calc__table td:first-child {
+  text-align: left;
+}
+.ww-calc__table td {
+  padding: 8px 0;
+  border-top: 1px solid var(--border-hairline);
+  text-align: right;
+  color: var(--text-primary);
+}
+.ww-calc__table em {
+  font-style: normal;
+  color: var(--accent-green);
+}
+
+/* The calculator sheet. Phones keep the wallet's sheet shape; only the content alignment
+   is its own. */
+.ww-modal.ww-savings-sheet {
+  align-items: stretch;
+  text-align: left;
+}
+@media (min-width: 641px) {
+  .ww-modal.ww-savings-sheet {
+    width: min(640px, calc(100vw - 32px));
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+    gap: 20px;
+    padding: 32px;
+  }
+}
+
+/* The Move sheet's direction strip. */
+.ww-move__route {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+}
+.ww-move__route > span {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  font-size: 15px;
+  color: var(--text-primary);
+}
+.ww-move__route small {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-shell .ww-move__swap {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+@media (max-width: 640px) {
+  .ww-calc__fields {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* The calculator's rate field hands the live APY back: a small underlined text button in the box. */
+.ww-shell .zkm-btn-reset.ww-calc__reset {
+  flex: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ww-shell .zkm-btn-reset.ww-calc__reset:hover,
+.ww-shell .zkm-btn-reset.ww-calc__reset:focus-visible {
+  color: var(--accent-green);
+  outline: none;
 }

@@ -32,8 +32,16 @@ describe("Modal", () => {
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function (this: HTMLDialogElement) { this.open = true })
-    vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function (this: HTMLDialogElement) { this.open = false })
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function (
+      this: HTMLDialogElement,
+    ) {
+      this.open = true
+    })
+    vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function (
+      this: HTMLDialogElement,
+    ) {
+      this.open = false
+    })
     opener = document.createElement("button")
     document.body.appendChild(opener)
     opener.focus()
@@ -76,17 +84,28 @@ describe("Modal", () => {
   })
 
   it("honors explicit field focus on initial show and native busy reopen", async () => {
-    await render(<Modal title="Amount"><input aria-label="Amount" data-autofocus /></Modal>)
+    await render(
+      <Modal title="Amount">
+        <input aria-label="Amount" data-autofocus />
+      </Modal>,
+    )
     const input = container.querySelector("input")!
     expect(document.activeElement).toBe(input)
     const frame = dialog() as HTMLDialogElement
-    await act(async () => { frame.open = false; frame.dispatchEvent(new Event("close")) })
+    await act(async () => {
+      frame.open = false
+      frame.dispatchEvent(new Event("close"))
+    })
     expect(frame.open).toBe(true)
     expect(document.activeElement).toBe(input)
   })
 
   it("keeps a deliberately blurred field unfocused on an ordinary rerender", async () => {
-    const form = () => <Modal title="Amount"><input data-autofocus /></Modal>
+    const form = () => (
+      <Modal title="Amount">
+        <input data-autofocus />
+      </Modal>
+    )
     await render(form())
     const input = container.querySelector("input")!
     expect(document.activeElement).toBe(input)
@@ -99,13 +118,22 @@ describe("Modal", () => {
   it("reopens after native dismissal changes the step without removing the frame", async () => {
     function Steps() {
       const [step, setStep] = React.useState("confirm")
-      return <Modal title={step} onClose={() => setStep("amount")}>
-        {step === "confirm" ? <button>Confirm</button> : <input aria-label="Amount" data-autofocus />}
-      </Modal>
+      return (
+        <Modal title={step} onClose={() => setStep("amount")}>
+          {step === "confirm" ? (
+            <button>Confirm</button>
+          ) : (
+            <input aria-label="Amount" data-autofocus />
+          )}
+        </Modal>
+      )
     }
     await render(<Steps />)
     const frame = dialog() as HTMLDialogElement
-    await act(async () => { frame.open = false; frame.dispatchEvent(new Event("close")) })
+    await act(async () => {
+      frame.open = false
+      frame.dispatchEvent(new Event("close"))
+    })
     expect(frame).toBe(dialog())
     expect(frame.open).toBe(true)
     expect(frame.getAttribute("aria-label")).toBe("amount")
@@ -168,41 +196,76 @@ describe("Modal", () => {
   })
   it("reopens a busy frame after a native close and reconciles a dismissible one", async () => {
     const onClose = vi.fn()
-    await render(<Modal title="Busy"><button>Wait</button></Modal>)
+    await render(
+      <Modal title="Busy">
+        <button>Wait</button>
+      </Modal>,
+    )
     const busy = dialog() as HTMLDialogElement
-    await act(async () => { busy.open = false; busy.dispatchEvent(new Event("close")) })
+    await act(async () => {
+      busy.open = false
+      busy.dispatchEvent(new Event("close"))
+    })
     expect(busy.open).toBe(true)
-    await render(<Modal title="Ready" onClose={onClose}><button>Done</button></Modal>)
-    await act(async () => { busy.open = false; busy.dispatchEvent(new Event("close")) })
+    await render(
+      <Modal title="Ready" onClose={onClose}>
+        <button>Done</button>
+      </Modal>,
+    )
+    await act(async () => {
+      busy.open = false
+      busy.dispatchEvent(new Event("close"))
+    })
     expect(onClose).toHaveBeenCalledOnce()
   })
 
   it("ignores delayed cleanup close events across StrictMode replay and replacement", async () => {
     const onClose = vi.fn()
-    vi.mocked(HTMLDialogElement.prototype.close).mockImplementation(function (this: HTMLDialogElement) {
+    vi.mocked(HTMLDialogElement.prototype.close).mockImplementation(function (
+      this: HTMLDialogElement,
+    ) {
       if (!this.open) return
       this.open = false
       queueMicrotask(() => this.dispatchEvent(new Event("close")))
     })
-    await render(<React.StrictMode><Modal title="First" onClose={onClose}><button>First action</button></Modal></React.StrictMode>)
+    await render(
+      <React.StrictMode>
+        <Modal title="First" onClose={onClose}>
+          <button>First action</button>
+        </Modal>
+      </React.StrictMode>,
+    )
     const old = dialog() as HTMLDialogElement
     expect(old.open).toBe(true)
     expect(onClose).not.toHaveBeenCalled()
-    await render(<Modal key="replacement" title="Second" onClose={onClose}><button>Second action</button></Modal>)
+    await render(
+      <Modal key="replacement" title="Second" onClose={onClose}>
+        <button>Second action</button>
+      </Modal>,
+    )
     await act(async () => old.dispatchEvent(new Event("close")))
     expect((dialog() as HTMLDialogElement).open).toBe(true)
     expect(onClose).not.toHaveBeenCalled()
     const current = dialog() as HTMLDialogElement
-    await act(async () => { current.open = false; current.dispatchEvent(new Event("close")) })
+    await act(async () => {
+      current.open = false
+      current.dispatchEvent(new Event("close"))
+    })
     expect(onClose).toHaveBeenCalledOnce()
   })
 
   it("preserves an existing destination even when native close restores the old opener", async () => {
-    await render(<Modal title="Old"><button>Old action</button></Modal>)
+    await render(
+      <Modal title="Old">
+        <button>Old action</button>
+      </Modal>,
+    )
     const destination = document.createElement("input")
     document.body.append(destination)
     destination.focus()
-    vi.mocked(HTMLDialogElement.prototype.close).mockImplementation(function (this: HTMLDialogElement) {
+    vi.mocked(HTMLDialogElement.prototype.close).mockImplementation(function (
+      this: HTMLDialogElement,
+    ) {
       this.open = false
       opener.focus()
     })
@@ -213,14 +276,21 @@ describe("Modal", () => {
 
   it("suspends without dismissing or losing state, and restores the focused control", async () => {
     const onClose = vi.fn()
-    vi.mocked(HTMLDialogElement.prototype.close).mockImplementation(function (this: HTMLDialogElement) {
+    vi.mocked(HTMLDialogElement.prototype.close).mockImplementation(function (
+      this: HTMLDialogElement,
+    ) {
       if (!this.open) return
       this.open = false
       queueMicrotask(() => this.dispatchEvent(new Event("close")))
     })
-    const form = (suspended: boolean) => <ModalSuspension suspended={suspended}>
-      <Modal title="Deposit" onClose={onClose}><input defaultValue="25" /><button>Connect</button></Modal>
-    </ModalSuspension>
+    const form = (suspended: boolean) => (
+      <ModalSuspension suspended={suspended}>
+        <Modal title="Deposit" onClose={onClose}>
+          <input defaultValue="25" />
+          <button>Connect</button>
+        </Modal>
+      </ModalSuspension>
+    )
     await render(form(false))
     const frame = dialog() as HTMLDialogElement
     const input = container.querySelector("input")!
@@ -240,9 +310,15 @@ describe("Modal", () => {
   })
 
   it("keeps newly mounted sheets closed during suspension and never restores removed sheets", async () => {
-    const form = (suspended: boolean, title?: string) => <ModalSuspension suspended={suspended}>
-      {title && <Modal key={title} title={title}><button>{title}</button></Modal>}
-    </ModalSuspension>
+    const form = (suspended: boolean, title?: string) => (
+      <ModalSuspension suspended={suspended}>
+        {title && (
+          <Modal key={title} title={title}>
+            <button>{title}</button>
+          </Modal>
+        )}
+      </ModalSuspension>
+    )
     await render(form(true, "First"))
     const first = dialog() as HTMLDialogElement
     expect(first.open).toBe(false)
@@ -259,7 +335,6 @@ describe("Modal", () => {
     expect(container.querySelector("dialog")).toBeNull()
   })
 
-
   describe("during a passkey request", () => {
     const assert = () =>
       new BrowserPasskeyCeremony(CEREMONY_TIMING)
@@ -268,7 +343,11 @@ describe("Modal", () => {
     let show: ReturnType<typeof vi.spyOn>
 
     beforeEach(() => {
-      show = vi.spyOn(HTMLDialogElement.prototype, "show").mockImplementation(function (this: HTMLDialogElement) { this.open = true })
+      show = vi
+        .spyOn(HTMLDialogElement.prototype, "show")
+        .mockImplementation(function (this: HTMLDialogElement) {
+          this.open = true
+        })
       vi.spyOn(document, "hasFocus").mockReturnValue(true)
     })
 
@@ -282,9 +361,16 @@ describe("Modal", () => {
         ariaModalDuringRequest = dialog().getAttribute("aria-modal")
         return new Promise<null>((resolve) => (settle = resolve))
       })
-      Object.defineProperty(navigator, "credentials", { value: { get, create: vi.fn() }, configurable: true })
+      Object.defineProperty(navigator, "credentials", {
+        value: { get, create: vi.fn() },
+        configurable: true,
+      })
       const onClose = vi.fn()
-      await render(<Modal title="Pay" onClose={onClose}><button>Pay</button></Modal>)
+      await render(
+        <Modal title="Pay" onClose={onClose}>
+          <button>Pay</button>
+        </Modal>,
+      )
       const showModal = vi.mocked(HTMLDialogElement.prototype.showModal)
       expect(showModal).toHaveBeenCalledTimes(1)
 
@@ -312,13 +398,81 @@ describe("Modal", () => {
 
     it("leaves sheets modal when the browser answers the request itself", async () => {
       const get = Promise.resolve.bind(Promise, null)
-      Object.defineProperty(navigator, "credentials", { value: { get, create: vi.fn() }, configurable: true })
-      await render(<Modal title="Pay" onClose={() => {}}><button>Pay</button></Modal>)
+      Object.defineProperty(navigator, "credentials", {
+        value: { get, create: vi.fn() },
+        configurable: true,
+      })
+      await render(
+        <Modal title="Pay" onClose={() => {}}>
+          <button>Pay</button>
+        </Modal>,
+      )
       await act(async () => {
         await assert()
       })
       expect(show).not.toHaveBeenCalled()
       expect(HTMLDialogElement.prototype.showModal).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe("under an on-screen keyboard that overlays the page", () => {
+    class FakeViewport extends EventTarget {
+      height = 800
+      offsetTop = 0
+    }
+    let viewport: FakeViewport
+    beforeEach(() => {
+      viewport = new FakeViewport()
+      Object.defineProperty(window, "visualViewport", { value: viewport, configurable: true })
+      Object.defineProperty(window, "innerHeight", { value: 800, configurable: true })
+    })
+    afterEach(() => {
+      Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true })
+      vi.useRealTimers()
+    })
+
+    it("carries the keyboard's inset and the visible height on the sheet's root", async () => {
+      await render(
+        <Modal title="Amount">
+          <input aria-label="Amount" />
+        </Modal>,
+      )
+      expect(dialog().style.getPropertyValue("--ww-keyboard-inset")).toBe("0px")
+      viewport.height = 520
+      act(() => viewport.dispatchEvent(new Event("resize")))
+      expect(dialog().style.getPropertyValue("--ww-keyboard-inset")).toBe("280px")
+      expect(dialog().style.getPropertyValue("--ww-visible-height")).toBe("520px")
+    })
+
+    it("focuses the field at once, so iOS opens the keyboard, and scrolls it into view once the sheet has landed", async () => {
+      let finish!: () => void
+      const finished = new Promise<void>((resolve) => (finish = resolve))
+      const proto = HTMLElement.prototype as unknown as { getAnimations?: () => unknown[] }
+      proto.getAnimations = () => [{ finished }]
+      const scrolled = vi.fn()
+      const focus = vi.spyOn(HTMLElement.prototype, "focus")
+      Object.assign(HTMLElement.prototype, { scrollIntoView: scrolled })
+      try {
+        await render(
+          <Modal title="Amount">
+            <input aria-label="Amount" data-autofocus />
+          </Modal>,
+        )
+        const input = container.querySelector("input")!
+        expect(document.activeElement).toBe(input)
+        expect(focus.mock.contexts.indexOf(input)).toBeGreaterThanOrEqual(0)
+        expect(focus.mock.calls[focus.mock.contexts.indexOf(input)][0]).toEqual({ preventScroll: true })
+        expect(scrolled).not.toHaveBeenCalled()
+        finish()
+        await act(async () => {
+          await finished
+        })
+        expect(scrolled).toHaveBeenCalledWith({ block: "nearest" })
+      } finally {
+        focus.mockRestore()
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+        delete proto.getAnimations
+      }
     })
   })
 })

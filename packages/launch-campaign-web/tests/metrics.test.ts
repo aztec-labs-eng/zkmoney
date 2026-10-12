@@ -94,6 +94,24 @@ describe("pingOncePerVisit", () => {
       "campaign_granted_seen",
     ])
   })
+
+  it("dedupes per key where one event stands for several moments, and the reset clears both", () => {
+    const calls = stubFetch()
+    pingOncePerVisit("campaign_in_app_shown", { when: "up_front" }, "up_front")
+    pingOncePerVisit("campaign_in_app_shown", { when: "up_front" }, "up_front")
+    pingOncePerVisit("campaign_in_app_shown", { when: "after_miss" }, "after_miss")
+    pingOncePerVisit("campaign_queue_viewed")
+    resetPingDedupe()
+    pingOncePerVisit("campaign_in_app_shown", { when: "up_front" }, "up_front")
+    pingOncePerVisit("campaign_queue_viewed")
+    expect(calls.map((c) => JSON.parse(String(c.init.body)).props.when)).toEqual([
+      "up_front",
+      "after_miss",
+      undefined,
+      "up_front",
+      undefined,
+    ])
+  })
 })
 
 describe("sendCampaignErrorReport", () => {
@@ -190,6 +208,25 @@ describe("sendCampaignErrorReport", () => {
       })
       await passkeyTelemetry.wrap(fake).create(CREATE)
       expect(JSON.parse(send()).env.provider).toBe("google_password_manager")
+    })
+
+    const UNNAMED = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
+
+    it("names an other provider this page created by its AAGUID", async () => {
+      const { passkeyTelemetry, send } = await load(APPLE_ICLOUD_AAGUID)
+      const fake = new FakePasskeyCeremony({
+        aaguid: UNNAMED,
+        onRequest: passkeyTelemetry.requestHook,
+      })
+      await passkeyTelemetry.wrap(fake).create(CREATE)
+      expect(JSON.parse(send()).env).toMatchObject({ provider: "other", aaguid: UNNAMED })
+    })
+
+    it("sends no AAGUID for an other provider recorded on an earlier visit", async () => {
+      const { send } = await load(UNNAMED)
+      const env = JSON.parse(send()).env
+      expect(env.provider).toBe("other")
+      expect(env).not.toHaveProperty("aaguid")
     })
 
     it("names no provider when the earlier visit recorded none", async () => {

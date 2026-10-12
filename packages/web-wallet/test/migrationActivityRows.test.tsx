@@ -51,11 +51,13 @@ const registrationEntry = vi.hoisted(() => ({
 }))
 vi.mock("../src/features/onboarding/useRegistrationDepositEntry", () => ({
   registrationTagForSipa: () => registrationTag.value,
+  registrationTagForDeposit: () => registrationTag.value,
   useRegistrationDepositEntry: () => registrationEntry.value,
 }))
 vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel: () => {} }))
 
 const { useActivityEntries } = await import("../src/ui/screens/useActivityEntries")
+const { STUCK_SUBLINE } = await import("../src/ui/screens/activityView")
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 
@@ -150,13 +152,15 @@ describe("migration activity rows", () => {
     await withdrawals.create(burn("l2_mined"))
     await arrival()
     const shown = await rows()
-    // The arrival sits directly above its exit, with the same stamp, and reads as what it brings.
+    // The arrival sits directly above its exit and reads as what it brings. Nothing has reached the
+    // address yet, so it offers no exit and never reads as stuck, however long the burn takes.
     expect(shown).toEqual([
       "Migration | Arriving on new network | +$84.55 | Pending",
       expect.stringMatching(/^Migration \| Leaving old network/),
     ])
     const [arrivalStamp, exitStamp] = stamps()
-    expect(arrivalStamp).toBe(exitStamp)
+    expect(exitStamp).toBe(STUCK_SUBLINE)
+    expect(arrivalStamp).not.toBe(STUCK_SUBLINE)
   })
 
   it("shows no figure for a pending arrival whose fee is unknown", async () => {

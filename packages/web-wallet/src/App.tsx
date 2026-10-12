@@ -47,6 +47,7 @@ import {
 } from "./features/onboarding/webRegistration"
 import { campaignClaimSigner, walletResumeExtras } from "./features/onboarding/registrationResume"
 import { startCampaignClaimNoticeLoop } from "./features/identity/campaignClaimNotice"
+import { watchWalletPresence } from "./features/identity/walletPresence"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
@@ -56,6 +57,8 @@ import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
+import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
+import { NON_CONTACT_REQUESTS_PATH } from "./features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
@@ -65,6 +68,7 @@ import { ContactPayScreen, type ContactPayOutlet } from "./features/contacts/Con
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
+import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
 import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
@@ -101,12 +105,14 @@ const ProfilePanel =
   import.meta.env.VITE_PROFILER === "true"
     ? lazy(() => import("./profiling/ProfilePanel").then((m) => ({ default: m.ProfilePanel })))
     : null
+import { WebSavingsProvider } from "./features/savings/SavingsProvider"
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
 import { OperationsMount } from "./features/operations/OperationsMount"
+import { BroadcastsMount } from "./features/broadcasts/BroadcastsMount"
 
 /** What the active tab hands the app once it may run the wallet. */
 export interface ActiveTabBoot {
@@ -190,6 +196,7 @@ function RegistrationDetectionMount() {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
   useEffect(() => watchRegistrationRail(), [])
+  useEffect(() => watchWalletPresence(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(
@@ -337,7 +344,9 @@ function WalletGate() {
       {!isDemoMode() && <TransferScannerMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
-      <Outlet />
+      <WebSavingsProvider>
+        <Outlet />
+      </WebSavingsProvider>
       {/* Funds-gated: pops "Migration detected" when a retired deployment still holds value.
           Last so it stacks above any route-level sheet (same z-index, later in DOM). */}
       <MigrationDetectionMount />
@@ -449,6 +458,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                 )}
                 <PxeBootProvider node={services.node} pxeBoot={activeTab.pxeBoot}>
                   <OperationsMount node={services.node} activeSince={activeTab.activeSince} />
+                  <BroadcastsMount />
                   <BrowserRouter>
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                     <ScanNavigationProvider>
@@ -517,10 +527,15 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                       <Route element={<WalletGate />}>
                                         <Route index element={<HomeScreen />} />
                                         <Route path="activity" element={<ActivityScreen />} />
+                                        <Route path="savings" element={<HomeScreen />} />
                                         <Route path="settings" element={<SettingsScreen />} />
                                         <Route path="receive" element={<ReceiveScreen />} />
                                         <Route path="contacts" element={<ContactsScreen />} />
                                         <Route path="connect" element={<ConnectReceiveScreen />} />
+                                        <Route
+                                          path={NON_CONTACT_REQUESTS_PATH}
+                                          element={<NonContactRequestsScreen />}
+                                        />
                                         <Route path="contacts/:idOrTag" element={<ContactRoute />}>
                                           <Route
                                             path="send"
@@ -542,6 +557,10 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                                 <Route
                                                   path="existing"
                                                   element={<WithdrawScreen />}
+                                                />
+                                                <Route
+                                                  path="etherfi"
+                                                  element={<WithdrawEtherfiScreen />}
                                                 />
                                               </Route>
                                               <Route

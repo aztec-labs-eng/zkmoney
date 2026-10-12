@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { hexToBytes } from "../src/ceremony/bytes.js"
 import {
   BrowserPasskeyCeremony,
@@ -17,10 +17,16 @@ import {
   isWedgedTabError,
   onPasskeyRequest,
   passkeysSupported,
+  requestHeldMs,
 } from "../src/ceremony/passkeyCeremony.js"
 import { decodeUserHandle, encodeUserHandle } from "../src/ceremony/userHandle.js"
-import { RelatedOriginPasskeyError } from "../src/policy/passkeyErrors.js"
+import {
+  RelatedOriginPasskeyError,
+  isPasskeyCancelled,
+  passkeyWritten,
+} from "../src/policy/passkeyErrors.js"
 import { providerSlugFor } from "../src/policy/passkeyProviders.js"
+import { IOS_FLOOR_COPY } from "../src/policy/refusalCopy.js"
 import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony.js"
 
 /** A hook that records every signal, and the signals it heard. */
@@ -76,21 +82,43 @@ describe("passkeysSupported", () => {
 })
 
 describe("extensionAnswersPasskeys", () => {
-  const install = (get: unknown) =>
-    Object.defineProperty(navigator, "credentials", { value: { get }, configurable: true })
+  const native = () => Promise.resolve.bind(Promise)
+  const script = () => async () => null
+  const install = (value: unknown) =>
+    Object.defineProperty(navigator, "credentials", { value, configurable: true })
 
-  it("reads a native get as the browser's own prompt", () => {
-    install(Promise.resolve.bind(Promise))
+  it("reads a native get and create as the browser's own prompt", () => {
+    install({ get: native(), create: native() })
     expect(extensionAnswersPasskeys()).toBe(false)
+    expect(extensionAnswersPasskeys("create")).toBe(false)
   })
 
-  it("reads a script get as an extension's", () => {
-    install(async () => null)
+  it("reads a script get as an extension's, for a sign-in only", () => {
+    install({ get: script(), create: native() })
     expect(extensionAnswersPasskeys()).toBe(true)
+    expect(extensionAnswersPasskeys("create")).toBe(false)
+  })
+
+  it("reads a script create as an extension's, for a creation only", () => {
+    install({ get: native(), create: script() })
+    expect(extensionAnswersPasskeys("create")).toBe(true)
+    expect(extensionAnswersPasskeys()).toBe(false)
   })
 
   it("reads no WebAuthn as no extension", () => {
     install(undefined)
+    expect(extensionAnswersPasskeys()).toBe(false)
+    install({})
+    expect(extensionAnswersPasskeys()).toBe(false)
+    expect(extensionAnswersPasskeys("create")).toBe(false)
+  })
+
+  it("reads a lookup that throws as no extension", () => {
+    install({
+      get get(): never {
+        throw new Error("blocked")
+      },
+    })
     expect(extensionAnswersPasskeys()).toBe(false)
   })
 })
@@ -607,6 +635,28 @@ describe("BrowserPasskeyCeremony create", () => {
     expect(sent.pubKeyCredParams).toEqual([{ type: "public-key", alg: -7 }])
   })
 
+  it("waits as long as the request says, and the default when it names no timeout", async () => {
+    await stubCreate()
+    expect(create.mock.calls.at(-1)![0].publicKey.timeout).toBe(timing.createTimeoutMs)
+    await stubCreate({}, { timeoutMs: 300_000 })
+    expect(create.mock.calls.at(-1)![0].publicKey.timeout).toBe(300_000)
+  })
+
+  it("the caller's signal closes an issued creation sheet", async () => {
+    const controller = new AbortController()
+    create.mockImplementation(wedged())
+    const creating = new BrowserPasskeyCeremony(timing).create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+      signal: controller.signal,
+    })
+    await new Promise((r) => setTimeout(r, 5))
+    controller.abort(new DOMException("the user cancelled", "AbortError"))
+    await expect(creating).rejects.toThrow(/the user cancelled/)
+  })
+
   it("takes the key from the SPKI, and the browser's algorithm report does not get a veto", async () => {
     // A browser that cannot parse an attestation answers getPublicKeyAlgorithm() with a default
     // such as 0. The bytes decide, not the report.
@@ -638,14 +688,17 @@ describe("BrowserPasskeyCeremony create", () => {
       authData.set(bad, 56)
       return authData
     })()
-    await expect(
-      stubCreate({
-        attestationObject: attestationOf(notP256).buffer,
-        getPublicKeyAlgorithm: () => -257,
-        getPublicKey: () => null,
-        getAuthenticatorData: () => notP256.buffer,
-      }),
-    ).rejects.toThrow(/algorithm -257 by fbfc3007-154e-4ecc-8c0b-6e020557d7bd, not ES256/)
+    const error = await stubCreate({
+      attestationObject: attestationOf(notP256).buffer,
+      getPublicKeyAlgorithm: () => -257,
+      getPublicKey: () => null,
+      getAuthenticatorData: () => notP256.buffer,
+    }).catch((e: unknown) => e)
+    expect((error as Error).message).toMatch(
+      /algorithm -257 by fbfc3007-154e-4ecc-8c0b-6e020557d7bd, not ES256/,
+    )
+    // The authenticator saved the key before the wallet could refuse it.
+    expect(passkeyWritten(error)).toBe(true)
   })
 
   it("names an unreported algorithm and an unknown provider when nothing can be read", async () => {
@@ -776,6 +829,7 @@ describe("BrowserPasskeyCeremony create", () => {
         { onRequest: hook },
       )
       await expect(failing).rejects.toBe(accessorError)
+      expect(passkeyWritten(accessorError)).toBe(true)
       expect(phases()).toEqual(["issued", "answered"])
       expect(answeredEvidence(heard)).toMatchObject({
         backupEligible: true,
@@ -795,6 +849,7 @@ describe("BrowserPasskeyCeremony create", () => {
         { onRequest: hook },
       )
       await expect(failing).rejects.toBe(extensionError)
+      expect(passkeyWritten(extensionError)).toBe(true)
       expect(phases()).toEqual(["issued", "answered"])
       expect(providerSlugFor(answeredEvidence(heard).aaguid)).toBe("icloud_keychain")
     })
@@ -852,6 +907,7 @@ describe("BrowserPasskeyCeremony create", () => {
         .catch((e: unknown) => e)
       expect(phases()).toEqual(["issued"])
       expect(isNoCredentialError(error)).toBe(true)
+      expect(passkeyWritten(error)).toBe(false)
     })
   })
 })
@@ -913,6 +969,48 @@ describe("FakePasskeyCeremony request hook", () => {
   })
 })
 
+describe("requestHeldMs", () => {
+  beforeEach(() => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(false)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("times a rejection from the request's issue, not from the wait for focus before it", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
+    const dismissed = new DOMException("not allowed", "NotAllowedError")
+    const create = vi.fn(async () => {
+      vi.setSystemTime(Date.now() + 40)
+      throw dismissed
+    })
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: { create, get: vi.fn() },
+    })
+    const result = new BrowserPasskeyCeremony({ ...timing, focusWaitMs: 5_000 })
+      .create({
+        rpId: "localhost",
+        rpName: "zk.money",
+        userName: "alice",
+        prfFirstSalt: new Uint8Array(32),
+      })
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      )
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await result).toBe(dismissed)
+    expect(requestHeldMs(dismissed)).toBe(40)
+  })
+
+  it("knows nothing of an error no request threw", () => {
+    expect(requestHeldMs(new DOMException("not allowed", "NotAllowedError"))).toBeUndefined()
+    expect(requestHeldMs("NotAllowedError")).toBeUndefined()
+    expect(requestHeldMs(undefined)).toBeUndefined()
+  })
+})
+
 describe("related-origin failures", () => {
   it.each(["create", "assert"] as const)("explains %s rejection without changing RP", async (operation) => {
     const browserError = new DOMException("RP not authorized", "SecurityError")
@@ -946,7 +1044,7 @@ describe("related-origin failures", () => {
   })
 })
 
-describe("extension related-origin refusal", () => {
+describe("extension refusals", () => {
   const bitwardenRefusal = () => new Error("'rp.id' cannot be used with the current origin")
 
   async function rejection(operation: "create" | "assert", rpId: string, browserError: Error) {
@@ -996,4 +1094,108 @@ describe("extension related-origin refusal", () => {
       expect(await rejection(operation, "auth.zk.money", browserError)).toBe(browserError)
     },
   )
+
+  describe("on an iOS below the floor", () => {
+    const iphone = (version: string) =>
+      `Mozilla/5.0 (iPhone; CPU iPhone OS ${version} like Mac OS X) AppleWebKit/605.1.15 ` +
+      "(KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1"
+    const extensionCopy = new RelatedOriginPasskeyError().message
+    const nativeUserAgent = Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent")!
+    const claim = (userAgent: string) =>
+      Object.defineProperty(navigator, "userAgent", { value: userAgent, configurable: true })
+
+    afterEach(() => {
+      Object.defineProperty(navigator, "userAgent", nativeUserAgent)
+    })
+
+    it.each(["create", "assert"] as const)(
+      "says %s needs a newer iOS and keeps the browser's error",
+      async (operation) => {
+        claim(iphone("16_7"))
+        const browserError = new DOMException("RP not authorized", "SecurityError")
+        const error = (await rejection(operation, "auth.zk.money", browserError)) as Error
+        expect(error).toBeInstanceOf(RelatedOriginPasskeyError)
+        expect(error.message).toBe(IOS_FLOOR_COPY)
+        expect(error.cause).toBe(browserError)
+      },
+    )
+
+    it.each([
+      ["iOS 18.3.1", iphone("18_3_1"), IOS_FLOOR_COPY],
+      ["iOS 18.4", iphone("18_4"), extensionCopy],
+      ["an iPhone with no version", "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15", extensionCopy],
+      [
+        "an iPad on iOS 16",
+        "Mozilla/5.0 (iPad; CPU OS 16_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+          "Version/16.6 Mobile/15E148 Safari/604.1",
+        IOS_FLOOR_COPY,
+      ],
+      [
+        "an iPad asking for the desktop site",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+          "Version/16.6 Safari/605.1.15",
+        extensionCopy,
+      ],
+      [
+        "an in-app browser on iOS 16",
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 16_7 like Mac OS X) AppleWebKit/605.1.15 " +
+          "(KHTML, like Gecko) Mobile/15E148 Instagram 300.0.0.0.0",
+        IOS_FLOOR_COPY,
+      ],
+    ])("picks the wording for %s", async (_, userAgent, copy) => {
+      claim(userAgent)
+      const browserError = new DOMException("RP not authorized", "SecurityError")
+      const error = (await rejection("assert", "auth.zk.money", browserError)) as Error
+      expect(error.message).toBe(copy)
+    })
+
+    it("gives Bitwarden's refusal on a related origin the iOS wording", async () => {
+      claim(iphone("16_7"))
+      const error = (await rejection("assert", "auth.zk.money", bitwardenRefusal())) as Error
+      expect(error).toBeInstanceOf(RelatedOriginPasskeyError)
+      expect(error.message).toBe(IOS_FLOOR_COPY)
+    })
+
+    it.each([
+      ["a SecurityError", () => new DOMException("RP not authorized", "SecurityError")],
+      ["Bitwarden's refusal", bitwardenRefusal],
+    ])("keeps %s on the same RP", async (_, browserError) => {
+      claim(iphone("16_7"))
+      const thrown = browserError()
+      expect(await rejection("assert", "localhost", thrown)).toBe(thrown)
+    })
+  })
+
+  const notAllowedMessage = "The operation either timed out or was not allowed."
+
+  it.each([
+    ["create", "localhost"],
+    ["assert", "localhost"],
+    ["create", "auth.zk.money"],
+    ["assert", "auth.zk.money"],
+  ] as const)(
+    "reports Bitwarden's %s rejection on %s as a closed prompt",
+    async (operation, rpId) => {
+      const error = await rejection(operation, rpId, new Error(notAllowedMessage))
+      expect((error as Error).name).toBe("NotAllowedError")
+      expect((error as Error).message).toBe(notAllowedMessage)
+      expect(isPasskeyCancelled(error)).toBe(true)
+    },
+  )
+
+  it.each([
+    ["a browser NotAllowedError", () => new DOMException(notAllowedMessage, "NotAllowedError")],
+    ["a TypeError with the same message", () => new TypeError(notAllowedMessage)],
+    ["a plain Error with a longer message", () => new Error(`${notAllowedMessage} Try again.`)],
+  ])("keeps %s", async (_, browserError) => {
+    const thrown = browserError()
+    expect(await rejection("assert", "localhost", thrown)).toBe(thrown)
+  })
+
+  it("a first prompt's own rejection is passed through unmarked: nothing was saved", async () => {
+    const thrown = new DOMException("Dismissed", "NotAllowedError")
+    const error = await rejection("create", "localhost", thrown)
+    expect(error).toBe(thrown)
+    expect(passkeyWritten(error)).toBe(false)
+  })
 })

@@ -32,20 +32,18 @@ const isWindowRevert = vi.fn((_e: unknown) => false)
 vi.mock("@obsidion/front-core", async () => {
   // The ticket quote is core's real arithmetic under front-core's tips; the wallet runtime around
   // it is stubbed, since this suite's sdk mock carries none of it.
-  const {
-    GOLDEN_TICKET_BRIDGE_REMAINDER,
-    GOLDEN_TICKET_PROVER_TIP,
-    goldenTicketQuote,
-    WITHDRAW_RELAYER_TIP,
-  } = await import("@obsidion/core/constants")
+  const { GOLDEN_TICKET_BRIDGE_REMAINDER, goldenTicketQuote, WITHDRAW_RELAYER_TIP } = await import(
+    "@obsidion/core/constants"
+  )
   const goldenTicketBurn = (
     schedule: { fee: bigint; min: bigint },
     cuts: { withdrawalCut: bigint; depositCut: bigint },
+    proverTip: bigint,
   ) =>
     goldenTicketQuote(schedule, {
       ...cuts,
       relayerTip: WITHDRAW_RELAYER_TIP,
-      proverTip: GOLDEN_TICKET_PROVER_TIP,
+      proverTip,
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
     })
   return {
@@ -54,8 +52,9 @@ vi.mock("@obsidion/front-core", async () => {
       noteAmount: bigint,
       schedule: { fee: bigint; min: bigint },
       cuts: { withdrawalCut: bigint; depositCut: bigint },
+      proverTip: bigint,
     ) => {
-      const quote = goldenTicketBurn(schedule, cuts)
+      const quote = goldenTicketBurn(schedule, cuts, proverTip)
       const immediate = noteAmount - quote.burn
       return {
         ...quote,
@@ -89,7 +88,11 @@ const viewLink = vi.fn()
 const claimSponsoredLink = vi.fn(
   async (_deps: unknown, _fragment: string, _setStage: Stage, _proof?: unknown) => "0xclaimtx",
 )
+const claimLinkToL1 = vi.fn(async (..._a: unknown[]) => ({}))
+const planLinkClaimSwap = vi.fn(async (..._a: unknown[]) => undefined)
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
+  claimLinkToL1: (...a: unknown[]) => claimLinkToL1(...a),
+  planLinkClaimSwap: (...a: unknown[]) => planLinkClaimSwap(...a),
   decodeLink: (f: string) => decodeLink(f),
   viewLink: (...a: unknown[]) => viewLink(...a),
   claimSponsoredLink: asOperation(
@@ -101,7 +104,18 @@ const obtainEmailClaimProof = vi.fn(
   async (_account: unknown, _params: unknown, _s: Stage) => "proof",
 )
 // The withdraw-to-Ethereum modal pulls in the notifications panel and web storage; out of scope here.
-vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({ ClaimToL1Modal: () => null }))
+type L1ModalProps = {
+  node?: unknown
+  onConfirm: (choice: Record<string, unknown>, onStage: () => void) => Promise<unknown>
+  planSwap: (...a: unknown[]) => Promise<unknown>
+}
+const l1Modal: { props?: L1ModalProps } = {}
+vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({
+  ClaimToL1Modal: (props: L1ModalProps) => {
+    l1Modal.props = props
+    return null
+  },
+}))
 
 vi.mock("../src/features/paylink/emailClaim", () => ({
   obtainEmailClaimProof: (...a: Parameters<typeof obtainEmailClaimProof>) =>
@@ -147,15 +161,61 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
       ? "This payment is already claimed"
       : undefined,
 }))
+const publishStalled = { value: false }
+vi.mock("../src/features/onboarding/webRegistration", () => ({
+  useRegistrationPublishStalled: () => publishStalled.value,
+}))
+const oweBroadcast = vi.hoisted(() => vi.fn())
+vi.mock("../src/features/broadcasts/useOweRegistrationBroadcast", () => ({
+  useOweRegistrationBroadcast: oweBroadcast,
+}))
+vi.mock("../src/features/broadcasts/BroadcastStatusRow", () => ({
+  BroadcastStatusRow: ({ address }: { address: string }) => (
+    <span data-testid="broadcast-status">{address}</span>
+  ),
+}))
 const withdrawals: { list: unknown[] } = { list: [] }
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
   getWithdrawalStore: () => ({ list: () => withdrawals.list, onListChanged: () => () => {} }),
 }))
 const navigate = vi.fn()
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
+const commitTip = vi.fn((_account: string, _tag: string, _tip: bigint) => {})
 vi.mock("../src/features/onboarding/registrationTerms", () => ({
   useDepositSkim: () => 5n,
   useSweepDeductions: () => ({ skim: 0n, fpcCut: 10n }),
+  commitRegistrationProverTip: (account: string, tag: string, tip: bigint) =>
+    commitTip(account, tag, tip),
+  useRegistrationTerms: () => null,
+  committedProverTip: () => 0n,
+}))
+/** The tip the review decides; its quote and decision have a suite of their own. */
+const reviewTip: { value: bigint | undefined } = { value: 10n ** 18n }
+vi.mock("../src/features/withdraw/speedChoice", () => ({ SpeedRow: () => null }))
+vi.mock("../src/features/paylink/registrationProverTip", () => ({
+  useRegistrationSpeed: ({
+    active,
+    onCommit,
+  }: {
+    active: boolean
+    onCommit: (tip: bigint, speed: string) => void
+  }) => {
+    const tip = active ? reviewTip.value : undefined
+    React.useEffect(() => {
+      if (tip !== undefined) onCommit(tip, "faster")
+    }, [tip])
+    return {
+      choice: {
+        loading: false,
+        speed: "faster",
+        setSpeed: () => {},
+        settled: false,
+        pricedTip: 0n,
+      },
+      outcome: { proverTip: 0n },
+      proverTip: tip,
+    }
+  },
 }))
 vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
   ClaimReviewStep: ({
@@ -169,7 +229,7 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     onClaim,
     onClose,
   }: {
-    quote: { paylink?: bigint; youReceive?: bigint; slice: bigint }
+    quote?: { paylink?: bigint; youReceive?: bigint; provingFee: bigint }
     memo?: string
     error?: string
     notices?: React.ReactNode
@@ -180,7 +240,11 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     onClose: () => void
   }) => (
     <div data-testid="claim-review">
-      <span>{`paylink ${quote.paylink} receive ${quote.youReceive} slice ${quote.slice}`}</span>
+      <span>
+        {quote
+          ? `paylink ${quote.paylink} receive ${quote.youReceive} proving ${quote.provingFee}`
+          : "pricing"}
+      </span>
       {memo && <span>{memo}</span>}
       {status && <span>{status}</span>}
       {error && <span role="alert">{error}</span>}
@@ -277,6 +341,7 @@ describe("useClaimLinkFlow", () => {
     document.body.appendChild(container)
     root = createRoot(container)
     decodeLink.mockReturnValue(directLink)
+    publishStalled.value = false
     delete aztec.obsidionWallet
     delete contracts.contractService
     claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
@@ -305,6 +370,25 @@ describe("useClaimLinkFlow", () => {
       root.render(<Harness fragment={fragment} onDone={onDone} />)
     })
   }
+
+  it("hands the claim-to-L1 review this wallet's node, and its prover tip to the burn", async () => {
+    const node = {}
+    aztec.obsidionWallet = { node }
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    l1Modal.props = undefined
+    await render()
+    await act(async () => button("Claim to an Ethereum wallet instead")!.click())
+    expect(l1Modal.props!.node).toBe(node)
+    await l1Modal.props!.planSwap("0xr", "USDC", { relayerTip: 1n }, 100n, 7n)
+    expect(planLinkClaimSwap.mock.calls[0]!.at(-1)).toBe(7n)
+    await act(async () => {
+      await l1Modal.props!.onConfirm(
+        { recipient: "0xr", screener: {}, receiveAsset: "DAI", proverTip: 7n },
+        () => {},
+      )
+    })
+    expect(claimLinkToL1.mock.calls[0]![10]).toBe(7n)
+  })
 
   it("renders the direct flavor with Decline / Accept and the funding tx", async () => {
     await render()
@@ -428,7 +512,7 @@ describe("useClaimLinkFlow", () => {
     // mirrors each stage.
     expect(container.textContent).toContain("Preparing transaction…")
     expect(container.textContent).not.toContain("Proving")
-    expect(container.textContent).toContain("Don't close this screen")
+    expect(container.textContent).toContain("Keep this tab open")
     expect(container.textContent).not.toContain("Claim your payment")
     expect(onDone).not.toHaveBeenCalled()
 
@@ -680,7 +764,7 @@ describe("useClaimLinkFlow", () => {
         memo: "Pizza dinner",
         schedule: { fee: (ONE / 2n).toString(), minDeposit: "0" },
       },
-      record: { phase: "awaiting_deposit", tag: "taga" },
+      record: { phase: "awaiting_deposit", account: "0xacct", tag: "taga" },
       activation: { state: "ready", schedule: { fee: ONE / 2n, min: 0n } },
     }
     /** The account is open, the chain clock read, and the escrow note read: the window is known. */
@@ -727,6 +811,8 @@ describe("useClaimLinkFlow", () => {
       // The link stays stashed: its review reports the claim and the registration from here.
       expect(clearClaimStash).not.toHaveBeenCalled()
       expect(takeClaimPromptRequest()).toBeNull()
+      // No review, no fresh quote: the burn carries the tip the signup committed.
+      expect(commitTip).not.toHaveBeenCalled()
     })
 
     it("opens the review on request whatever the claim's state, working while a claim runs", async () => {
@@ -735,10 +821,12 @@ describe("useClaimLinkFlow", () => {
       await render(null)
       await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
       await settle()
-      // Home's own try went out and handed off; the asked-for review reports it at work.
+      // Home's own try went out and handed off; the asked-for review reports it at work, priced at
+      // the tip that claim burns rather than a fresh quote.
       expect(claimSponsoredLink).toHaveBeenCalledOnce()
       expect(review()).not.toBeNull()
       expect(container.textContent).toContain("Claiming")
+      expect(container.textContent).toContain("proving 0")
       expect(button("Claim")).toBeUndefined()
     })
 
@@ -824,6 +912,9 @@ describe("useClaimLinkFlow", () => {
       // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
       // relayer + 1 prover)
       expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n - 20n}`)
+      expect(container.textContent).toContain(`proving ${10n ** 18n}`)
+      // The tip on screen is the one the claim burns.
+      expect(commitTip).toHaveBeenCalledWith("0xacct", "taga", 10n ** 18n)
       expect(container.textContent).not.toContain("Accept to receive funds")
       await act(async () => button("Claim")!.click())
       expect(claimSponsoredLink).toHaveBeenCalledTimes(2)
@@ -834,6 +925,28 @@ describe("useClaimLinkFlow", () => {
         undefined,
         { fundRegistration: true },
       )
+    })
+
+    it("prices the review at the tip it commits, and holds the price while that tip is quoted", async () => {
+      held("renew")
+      const asked = () =>
+        act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
+      try {
+        reviewTip.value = 0n
+        await asked()
+        await settle()
+        // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
+        // relayer)
+        expect(container.textContent).toContain(`receive ${19_390_000_000_000_000_000n - 20n}`)
+        expect(container.textContent).toContain("proving 0")
+        expect(commitTip).toHaveBeenCalledWith("0xacct", "taga", 0n)
+        reviewTip.value = undefined
+        await render(null)
+        await asked()
+        expect(container.textContent).toContain("pricing")
+      } finally {
+        reviewTip.value = 10n ** 18n
+      }
     })
 
     it("claims once the address is published, on the registrations' own change", async () => {
@@ -883,6 +996,42 @@ describe("useClaimLinkFlow", () => {
       expect(onDone).toHaveBeenCalledOnce()
       expect(clearClaimStash).not.toHaveBeenCalled()
       expect(claimSponsoredLink).not.toHaveBeenCalled()
+    })
+
+    it("owes the broadcast of a ticket's address that is not published, so Home can claim into it", async () => {
+      held("unpublished")
+      await render()
+      expect(oweBroadcast).toHaveBeenLastCalledWith(ready.record, true)
+      held("ready")
+      await render()
+      expect(oweBroadcast).toHaveBeenLastCalledWith(ready.record, false)
+    })
+
+    it("a review asked for while the address publishes shows where the broadcast stands, not the hold", async () => {
+      held("unpublished")
+      continuation.value = {
+        ...ready,
+        activation: { state: "unpublished", stash: ready.stash },
+        record: { ...ready.record, sipaAddress: "0xsipa" },
+      }
+      await render(null)
+      await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
+      await settle()
+      expect(container.querySelector('[data-testid="broadcast-status"]')?.textContent).toBe(
+        "0xsipa",
+      )
+      expect(container.textContent).not.toContain("Your deposit address is not published yet")
+      expect(button("Check registration")).toBeUndefined()
+      expect(button("Claim")?.disabled).toBe(true)
+
+      // A stalled publish no longer retries itself: the hold sends the user to the registration.
+      publishStalled.value = true
+      await render(null)
+      await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
+      await settle()
+      expect(container.querySelector('[data-testid="broadcast-status"]')).toBeNull()
+      expect(container.textContent).toContain("Your deposit address is not published yet")
+      expect(button("Check registration")).toBeDefined()
     })
 
     it("a blocked, lapsed, unpublished or already-burning signup claims nothing and shows nothing: the hero says why", async () => {
@@ -982,9 +1131,33 @@ describe("ClaimProvingModal", () => {
     )
     expect(container.textContent).toContain("Signing in with Google")
     expect(container.textContent).toContain("Cancel")
-    expect(container.textContent).not.toContain("Don't close this screen")
+    expect(container.textContent).not.toContain("Keep this tab open")
     await act(async () => root.render(<ClaimProvingModal beat="proving-jwt" onLeave={vi.fn()} />))
-    expect(container.textContent).toContain("Don't close this screen")
+    expect(container.textContent).toContain("Keep this tab open")
     act(() => root.unmount())
+  })
+
+  it("shows the local-passkey line up to the prompt, for a passkey that answered remotely", async () => {
+    const { ClaimProvingModal } = await import("../src/features/paylink/ClaimLinkModal")
+    const { walletStorage } = await import("../src/platform/storage/walletStorage")
+    const { setActiveCredentialId } = await import("../src/platform/storage/activeStorage")
+    localStorage.removeItem("webwallet.local-passkey-hint-shown")
+    const entry = { credentialId: "cred", rpId: "localhost", createdAt: 1, answered: "remote" }
+    await walletStorage.batch(() => {
+      walletStorage.setItem(
+        "obsidion.obsidion_web_passkey_identity_map",
+        JSON.stringify({ version: 1, entries: { cred: entry } }),
+      )
+      setActiveCredentialId("cred")
+    })
+    const container = document.createElement("div")
+    const root = createRoot(container)
+    await act(async () => root.render(<ClaimProvingModal onLeave={vi.fn()} />))
+    expect(container.textContent).toContain("If your passkey has synced to this computer")
+    await act(async () => provingProgress.emitSigningStart())
+    expect(container.textContent).toContain("If your passkey has synced to this computer")
+    expect(localStorage.getItem("webwallet.local-passkey-hint-shown")).toBe("1")
+    act(() => root.unmount())
+    localStorage.removeItem("webwallet.local-passkey-hint-shown")
   })
 })

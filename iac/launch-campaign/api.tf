@@ -148,7 +148,7 @@ resource "aws_lambda_function" "api" {
         OG_IMAGE_S3_REGION       = local.region
         # Must equal the bundle's VITE_ENS_DOMAIN: the API hashes `<handle>.<this>` for the
         # availability proxy. secrets:push drops every VITE_ key, so it can only arrive here.
-        VITE_ENS_DOMAIN = var.environment == "prod" ? "zk.money" : "oxidestaging.eth"
+        VITE_ENS_DOMAIN = { dev = "oxidepoc.eth", staging = "oxidestaging.eth", prod = "zk.money" }[var.environment]
       },
       local.rds_proxy_enabled ? {
         DATABASE_APPLICATION_NAME = "launch-campaign-api-${var.environment}"
@@ -164,8 +164,7 @@ resource "aws_lambda_function" "api" {
     )
   }
 
-  # Staging/prod: joined to the campaign VPC so the private RDS is reachable (rds.tf); egress
-  # runs through the NAT gateway. Dev has no VPC.
+  # Joined to the campaign VPC so the private RDS is reachable (rds.tf); egress runs through NAT.
   dynamic "vpc_config" {
     for_each = local.rds_enabled ? [1] : []
     content {

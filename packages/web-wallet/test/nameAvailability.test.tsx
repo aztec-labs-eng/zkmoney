@@ -75,6 +75,24 @@ describe("probeNameAvailability", () => {
     expect((await probeNameAvailability("satoshi")).status).toBe("unknown")
   })
 
+  it("answers unknown within one timeout, however many reads the client retries", async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_, reject) =>
+          init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+        ),
+    )
+    try {
+      const probe = probeNameAvailability("satoshi")
+      await vi.advanceTimersByTimeAsync(2000)
+      expect((await probe).status).toBe("unknown")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("preserves both reservation and blocklist state", async () => {
     vi.stubGlobal("fetch", answering({ status: "reserved", blocked: true }))
     expect((await probeNameAvailability("admin")).status).toBe("blocked-reserved")

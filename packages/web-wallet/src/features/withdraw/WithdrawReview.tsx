@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { formatUnits, type Address } from "viem"
 import { tokenAmount } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
@@ -18,15 +19,18 @@ export function WithdrawReview({
   gas,
   fee,
   total,
+  speed,
 }: {
   recipient: Address
   walletName?: string
   asset: WithdrawalReceiveAsset
   send: string
-  /** The fresh flow's gas leg, a withdrawal of its own. */
+  /** The fresh flow's gas share, which lands as ETH. */
   gas?: string
   fee: string
   total: string
+  /** The speed choice, where the sheet offers one. */
+  speed?: ReactNode
 }) {
   const token = withdrawalReceiveAsset(asset)
   return (
@@ -53,6 +57,7 @@ export function WithdrawReview({
             <b>{gas}</b>
           </DepositFact>
         )}
+        {speed}
         <DepositFact label="Withdrawal fee">
           <b>{fee}</b>
         </DepositFact>
@@ -65,7 +70,7 @@ export function WithdrawReview({
         <span>Network</span>
         <b style={{ fontSize: 14 }}>
           <img src={ethIcon} alt="" width={16} height={16} />
-          Ethereum · {gas ? "2 withdrawals" : "1 withdrawal"}
+          Ethereum · 1 withdrawal
         </b>
       </div>
       <p className="ww-sheet__note">

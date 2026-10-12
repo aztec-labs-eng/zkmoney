@@ -1,4 +1,5 @@
 import { formatUnits } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   AMOUNT_MAX_DECIMALS,
   decimalPlaces,
@@ -13,7 +14,7 @@ export function shortAddr(value: string): string {
   return value.length <= 10 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`
 }
 
-export { normalizeAmountInput as decimalInput } from "@obsidion/front-core"
+export { normalizeAmountInput as decimalInput, tokenAmount } from "@obsidion/front-core"
 
 /** Field message for typed amount text the wallet will not accept; nothing while the field is empty. */
 export function amountError(text: string): string | undefined {
@@ -50,6 +51,24 @@ export function usdFigure(display: string): string {
   return `$${n.toFixed(2)}`.replace(/\.00$/, "")
 }
 
+/** `$1,234.56` from base units. */
+export function usdAtomic(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
+  return usdBalance(formatUnits(atomic, decimals))
+}
+
+/**
+ * `$1,234.56` from base units with the cents truncated, as the ticking Savings balance shows them;
+ * every Savings dollar figure uses it so none disagrees with the balance by a cent.
+ */
+export function usdAtomicFloor(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
+  const cents = (atomic < 0n ? -atomic : atomic) / 10n ** BigInt(decimals - 2)
+  const sign = atomic < 0n && cents > 0n ? "-" : ""
+  return `${sign}$${(cents / 100n).toLocaleString("en-US")}.${String(cents % 100n).padStart(
+    2,
+    "0",
+  )}`
+}
+
 /** `$1,234.56` — a balance string with thousands separators. */
 export function usdBalance(balance: string): string {
   const n = Number(balance)
@@ -67,15 +86,14 @@ export function rowTimestamp(ms: number): string {
   return `${formatDateLabel(ms)}, ${formatTimeLabel(ms)}`
 }
 
-/**
- * `0.03163` / `1,234.5` — a token display amount trimmed to at most `maxDecimals` places, with
- * trailing zeros dropped. Full precision is unreadable in a quote line; an amount too small to
- * show at all renders as a `<` bound rather than rounding away to zero.
- */
-export function tokenAmount(display: string, maxDecimals = 5): string {
-  const n = Number(display)
-  if (!Number.isFinite(n)) return display
-  const smallest = 10 ** -maxDecimals
-  if (n > 0 && n < smallest) return `<${smallest.toFixed(maxDecimals)}`
-  return n.toLocaleString("en-US", { maximumFractionDigits: maxDecimals })
+/** `Just now` / `5m ago` / `2h ago` / `Yesterday` / `3d ago`; older rows read as a date. */
+export function relativeTimeLabel(ms: number, now = Date.now()): string {
+  const minutes = Math.floor((now - ms) / 60_000)
+  if (minutes < 1) return "Just now"
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h ago`
+  const days = Math.floor(hours / 24)
+  if (days === 1) return "Yesterday"
+  return days < 7 ? `${days}d ago` : formatDateLabel(ms)
 }

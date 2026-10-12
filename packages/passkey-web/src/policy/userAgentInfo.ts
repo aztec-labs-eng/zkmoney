@@ -137,6 +137,13 @@ export async function currentUserAgentInfo(): Promise<UserAgentInfo> {
   })
 }
 
+/** The live browser's claims from its user-agent string alone, for callers that cannot wait. */
+export function currentUserAgentInfoSync(): UserAgentInfo {
+  return parseUserAgent({
+    userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent ?? "",
+  })
+}
+
 /** Compares dotted version strings numerically, missing components counting as zero. */
 export function versionBelow(reported: string, floor: string): boolean {
   if (reported === UNKNOWN) return false
@@ -154,9 +161,27 @@ export function versionBelow(reported: string, floor: string): boolean {
 /** iOS before this release had a cross-device passkey bug the phone flow trips on. */
 export const IOS_PASSKEY_FLOOR = "18.4"
 
-/** Whether the browser claims an iOS below the floor; a frozen or missing version claims nothing. */
+/** Whether the browser claims an iOS below the floor; a missing version claims nothing. */
 export function iosBelowFloor(
   info: Pick<UserAgentInfo, "osFamily" | "osVersionReported">,
 ): boolean {
   return info.osFamily === "ios" && versionBelow(info.osVersionReported, IOS_PASSKEY_FLOOR)
+}
+
+/**
+ * The first versions on which a password manager can be the system's passkey provider. Windows is
+ * compared on its Client Hints platform version, where Windows 11 reports 13 or later.
+ */
+const SYSTEM_PROVIDER_FLOOR: Partial<Record<OsFamily, string>> = { macos: "14", windows: "13" }
+
+/**
+ * Whether the system can offer a password manager as its passkey provider. Only a Client Hints
+ * version rules it out: the user-agent string's is frozen, so it leaves the question open.
+ */
+export function systemProviderPossible(
+  info: Pick<UserAgentInfo, "osFamily" | "osVersionReported" | "osVersionFromHints">,
+): boolean {
+  const floor = SYSTEM_PROVIDER_FLOOR[info.osFamily]
+  if (!floor) return false
+  return !(info.osVersionFromHints && versionBelow(info.osVersionReported, floor))
 }

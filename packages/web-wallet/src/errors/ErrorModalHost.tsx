@@ -7,7 +7,10 @@ import { isExtensionError } from "./extensionError"
 import { isWalletConnectChainSwitchError } from "./walletConnectError"
 
 const WALLETCONNECT_PROPOSAL_EXPIRED = "Proposal expired"
-const MUTED_CROSS_ORIGIN_ERROR = "Script error."
+const BROWSER_NOTICES = new Set([
+  "Script error.",
+  "ResizeObserver loop completed with undelivered notifications.",
+])
 
 /** Uncaught errors and promise rejections — nothing caught them, so no screen Toast owns them. */
 function surfaceUncaught(raw: unknown): void {
@@ -46,7 +49,7 @@ export function ErrorModalHost() {
   useEffect(() => {
     const onError = (e: ErrorEvent) => {
       if (isExtensionError(e.filename, e.error)) return
-      if (e.error == null && e.message === MUTED_CROSS_ORIGIN_ERROR) return
+      if (e.error == null && BROWSER_NOTICES.has(e.message)) return
       surfaceUncaught(e.error ?? e.message)
     }
     const onRejection = (e: PromiseRejectionEvent) => {
@@ -113,6 +116,16 @@ export function ErrorModalHost() {
         >
           {payload.message}
         </span>
+        {payload.link && (
+          <a
+            href={payload.link.href}
+            target="_blank"
+            rel="noreferrer"
+            style={{ color: "var(--text-primary)", fontFamily: "var(--font-body)", fontSize: 15 }}
+          >
+            {payload.link.label}
+          </a>
+        )}
         {payload.detail && (
           <span
             style={{

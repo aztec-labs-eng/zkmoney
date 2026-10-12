@@ -1,7 +1,8 @@
 /**
  * The closed vocabulary of the `passkey_ceremony` event and the error-report `env` object. Every
- * value either front sends, and every value the API stores, is one of these. Imports nothing, so
- * the API can read this file by path and fail when its projection drifts from it.
+ * value either front sends, and every value the API stores, is one of these, except the `env`
+ * object's `aaguid`. Imports nothing, so the API can read this file by path and fail when its
+ * projection drifts from it.
  */
 
 export const PASSKEY_CEREMONY_EVENT = "passkey_ceremony"
@@ -105,6 +106,36 @@ export type PasskeyAttempt = (typeof PASSKEY_ATTEMPTS)[number]
 export const PASSKEY_ELAPSED = ["under_1s", "1_10s", "10_60s", "over_60s"] as const
 export type PasskeyElapsed = (typeof PASSKEY_ELAPSED)[number]
 
+/**
+ * What a laptop's phone-route check answered, on a creation it let start. A browser below the
+ * floor is refused, and its row says so in `reason`.
+ */
+export const PASSKEY_PHONE_REACHES = ["ok", "no_hybrid", "unknown"] as const
+export type PasskeyPhoneReach = (typeof PASSKEY_PHONE_REACHES)[number]
+
+/**
+ * Where the passkey an assertion answered with was made, as its user handle claims: the device
+ * class and the route the creating page asked for. `unknown` is a handle that carries no
+ * recognisable provenance.
+ */
+export const PASSKEY_MADE_ON = [
+  "unknown",
+  "ios_app",
+  "ios_browser",
+  "android_browser",
+  "phone_other",
+  "mac_local",
+  "mac_qr",
+  "mac_key",
+  "windows_local",
+  "windows_qr",
+  "windows_key",
+  "laptop_other_local",
+  "laptop_other_qr",
+  "laptop_other_key",
+] as const
+export type PasskeyMadeOn = (typeof PASSKEY_MADE_ON)[number]
+
 export const PASSKEY_DEVICE_CLASSES = ["phone", "laptop"] as const
 export type PasskeyDeviceClass = (typeof PASSKEY_DEVICE_CLASSES)[number]
 
@@ -160,6 +191,8 @@ export const PASSKEY_CEREMONY_ENUM_PROPS = {
   prompts: PASSKEY_PROMPTS,
   attempt: PASSKEY_ATTEMPTS,
   elapsed: PASSKEY_ELAPSED,
+  phone_reach: PASSKEY_PHONE_REACHES,
+  made_on: PASSKEY_MADE_ON,
   device_class: PASSKEY_DEVICE_CLASSES,
   os: PASSKEY_OS_FAMILIES,
   browser: PASSKEY_BROWSER_FAMILIES,
@@ -177,6 +210,7 @@ export const PASSKEY_REPORT_ENV_KEYS = [
   "browser",
   "browser_major",
   "provider",
+  "aaguid",
 ] as const
 
 /**

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
-import { swapEscrowERC20RecoveryDigest } from "@oxide/l1-contracts/swap_on_withdraw.js"
+import { escrowERC20RecoveryDigest } from "@oxide/l1-contracts/escrow.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 
 const mocks = vi.hoisted(() => ({
@@ -96,7 +96,10 @@ describe("runSwapEscrowExecute", () => {
   it("submits factory.deployAndExecute for the record's args and settles the record done", async () => {
     const { deps, store, channel } = makeDeps()
     await expect(runSwapEscrowExecute(deps)).resolves.toBe(HASH)
-    expect(mocks.buildSwapEscrowExecuteCall).toHaveBeenCalledWith(FACTORY, ARGS)
+    expect(mocks.buildSwapEscrowExecuteCall).toHaveBeenCalledWith(
+      FACTORY,
+      expect.objectContaining({ layout: "legacy", args: ARGS }),
+    )
     expect(channel.sendTransaction).toHaveBeenCalledWith(FACTORY, "0xdeadbeef")
     expect(store.patch).toHaveBeenCalledWith(L2TX, {
       phase: "done",
@@ -135,14 +138,14 @@ describe("runSwapEscrowRecovery", () => {
 
     expect(signAccount).toHaveBeenCalledWith(
       RECOVERY.account,
-      swapEscrowERC20RecoveryDigest(ESCROW, 11155111n, TARGET, DAI, RECOVERY_NONCE, DEADLINE),
+      escrowERC20RecoveryDigest(ESCROW, 11155111n, TARGET, DAI, RECOVERY_NONCE, DEADLINE),
     )
     expect(reader.isDeployed).toHaveBeenCalledWith(ESCROW)
     expect(mocks.buildSwapEscrowRecoverCall).toHaveBeenCalledWith({
       deployed: false,
       factory: FACTORY,
       escrow: ESCROW,
-      args: ARGS,
+      commitment: expect.objectContaining({ layout: "legacy", args: ARGS }),
       recovery: RECOVERY,
       signature: SIGNATURE,
       target: TARGET,

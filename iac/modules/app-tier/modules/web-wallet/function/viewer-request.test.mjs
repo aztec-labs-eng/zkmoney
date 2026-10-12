@@ -105,52 +105,15 @@ test("gate on: pages and other service paths challenge without the credential", 
   }
 })
 
-test("explicit public mode: an absent credential passes on the canonical host only", async () => {
+test("explicit public mode: an absent credential passes on the canonical host and previews", async () => {
   const handler = load({}, CANONICAL, false)
   assert.equal((await handler(request(CANONICAL, "/"))).uri, "/index.html")
   assert.equal((await handler(request("d123.cloudfront.net", "/"))).uri, "/index.html")
-  // Previews have no disarm path: with neither key present they fail closed, /svc/* included.
-  for (const uri of ["/", "/settings", "/svc/usage"]) {
-    const out = await handler(request("wallet-pr-12.staging.zk.money", uri))
-    assert.equal(out.statusCode, 503, uri)
-  }
-})
-
-test("preview key: previews gate on preview-basic-auth whatever the canonical state", async () => {
-  const PREVIEW_CREDENTIAL = "Basic cHJldmlldzpwYXNz"
-  // Public launch done — canonical key deleted, previews still challenge on their own key.
-  const launched = load({ "preview-basic-auth": PREVIEW_CREDENTIAL }, CANONICAL, false)
-  assert.equal((await launched(request(CANONICAL, "/"))).uri, "/index.html")
-  const challenged = await launched(request("wallet-pr-12.staging.zk.money", "/"))
-  assert.equal(challenged.statusCode, 401)
   assert.equal(
-    (await launched(request("wallet-pr-12.staging.zk.money", "/", PREVIEW_CREDENTIAL))).uri,
+    (await handler(request("wallet-pr-12.staging.zk.money", "/settings"))).uri,
     "/previews/wallet-pr-12/index.html",
   )
-  // Both keys present: the preview key wins outright, the canonical credential is refused there.
-  const both = load({ "basic-auth": CREDENTIAL, "preview-basic-auth": PREVIEW_CREDENTIAL })
-  assert.equal((await both(request("wallet-pr-12.staging.zk.money", "/", CREDENTIAL))).statusCode, 401)
-  assert.equal(
-    (await both(request("wallet-pr-12.staging.zk.money", "/", PREVIEW_CREDENTIAL))).uri,
-    "/previews/wallet-pr-12/index.html",
-  )
-  assert.equal((await both(request(CANONICAL, "/", PREVIEW_CREDENTIAL))).statusCode, 401)
-  assert.equal((await both(request(CANONICAL, "/", CREDENTIAL))).uri, "/index.html")
-  // Only the canonical key seeded (today's staging): previews keep accepting it, so nothing
-  // breaks before the preview key exists.
-  const legacy = load({ "basic-auth": CREDENTIAL })
-  assert.equal(
-    (await legacy(request("wallet-pr-12.staging.zk.money", "/", CREDENTIAL))).uri,
-    "/previews/wallet-pr-12/index.html",
-  )
-  // An unreadable preview key fails closed rather than falling back.
-  const unreadable = load(
-    { "basic-auth": CREDENTIAL, "preview-basic-auth": PREVIEW_CREDENTIAL },
-    CANONICAL,
-    true,
-    new Error("KVS unavailable"),
-  )
-  assert.equal((await unreadable(request("wallet-pr-12.staging.zk.money", "/", CREDENTIAL))).statusCode, 503)
+  assert.equal((await handler(request("wallet-pr-12.staging.zk.money", "/svc/usage"))).uri, "/svc/usage")
 })
 
 test("explicit public mode: an existing credential keeps the curtain armed", async () => {
@@ -170,14 +133,13 @@ test("explicit public mode: an unreadable credential still fails closed", async 
 })
 
 test("host routing and the SPA rewrite are unchanged", async () => {
-  // Public canonical host; the preview key is the only one seeded, so preview requests carry it.
-  const handler = load({ "preview-basic-auth": CREDENTIAL }, CANONICAL, false)
+  const handler = load({}, CANONICAL, false)
   assert.equal((await handler(request(CANONICAL, "/settings"))).uri, "/index.html")
   assert.equal((await handler(request(CANONICAL, "/assets/app.js"))).uri, "/assets/app.js")
   assert.equal((await handler(request(CANONICAL, "/assets/nope"))).uri, "/assets/nope")
   assert.equal((await handler(request(CANONICAL, "/svc/usage"))).uri, "/svc/usage")
   assert.equal(
-    (await handler(request("wallet-pr-7.staging.zk.money", "/activity", CREDENTIAL))).uri,
+    (await handler(request("wallet-pr-7.staging.zk.money", "/activity"))).uri,
     "/previews/wallet-pr-7/index.html",
   )
   assert.equal((await handler(request("d123.cloudfront.net", "/"))).uri, "/index.html")
@@ -186,12 +148,12 @@ test("host routing and the SPA rewrite are unchanged", async () => {
 })
 
 test("the bucket root is served on the exact wallet alias only", async () => {
-  const handler = load({ "preview-basic-auth": CREDENTIAL }, CANONICAL, false)
+  const handler = load({}, CANONICAL, false)
   assert.equal((await handler(request(CANONICAL, "/"))).uri, "/index.html")
   // A left-most label of "wallet" is not the alias: such a host must not mirror the root under the RP.
   for (const host of ["wallet.wallet.staging.zk.money", "wallet.zk.money", "wallet.preview.zk.money"]) {
-    assert.equal((await handler(request(host, "/", CREDENTIAL))).statusCode, 404, host)
-    assert.equal((await handler(request(host, "/svc/usage/events", CREDENTIAL))).statusCode, 404, host)
+    assert.equal((await handler(request(host, "/"))).statusCode, 404, host)
+    assert.equal((await handler(request(host, "/svc/usage/events"))).statusCode, 404, host)
   }
 })
 
@@ -273,8 +235,7 @@ test("link previews: GET and HEAD of /og.png, /favicon.png, /link and /request p
       assert.equal((await handler(request(host, path))).statusCode, 401, `${host}${path}`)
     }
   }
-  // The credential still opens everything, and a preview key gates a preview's public paths no more
-  // than the canonical key does.
+  // The credential still opens everything.
   assert.equal((await handler(request(CANONICAL, "/claim", CREDENTIAL))).uri, "/index.html")
   // The link pages are what the credential opens too; nothing under them is a link page.
   for (const [host, prefix] of [[CANONICAL, ""], [PREVIEW, "/previews/wallet-pr-12"]]) {
@@ -285,10 +246,6 @@ test("link previews: GET and HEAD of /og.png, /favicon.png, /link and /request p
     }
     assert.equal((await handler(request(host, "/link.html", CREDENTIAL))).uri, `${prefix}/link.html`)
   }
-  const previewKeyed = load({ "preview-basic-auth": "Basic cHJldmlldzpwYXNz" }, CANONICAL, false)
-  assert.equal((await previewKeyed(request(PREVIEW, "/link"))).uri, "/previews/wallet-pr-12/link.html")
-  assert.equal((await previewKeyed(request(PREVIEW, "/og.png"))).uri, "/previews/wallet-pr-12/og.png")
-  assert.equal((await previewKeyed(request(PREVIEW, "/claim"))).statusCode, 401)
 })
 
 test("metrics: only the two exact POST paths on the wallet alias bypass basic auth", async () => {
@@ -380,10 +337,6 @@ test("remembered login: the cookie neither arms nor disarms the curtain", async 
   const open = load({}, CANONICAL, false)
   assert.equal((await open(request(CANONICAL, "/"))).uri, "/index.html")
   assert.equal((await open(request(CANONICAL, "/", null, "GET", cookies))).uri, "/index.html")
-  // Previews answer to their own key: a cookie minted from the canonical credential is refused.
-  const both = load({ "basic-auth": CREDENTIAL, "preview-basic-auth": "Basic cHJldmlldzpwYXNz" })
-  const preview = request("wallet-pr-12.staging.zk.money", "/", null, "GET", cookies)
-  assert.equal((await both(preview)).statusCode, 401)
 })
 
 test("remembered login: nothing is issued without basic credentials, on errors, or twice", () => {

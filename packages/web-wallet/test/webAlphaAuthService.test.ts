@@ -7,6 +7,7 @@ import { walletStorage } from "../src/platform/storage/walletStorage"
 import {
   type DevicePosture,
   NoPrfError,
+  PhoneRequiredError,
   type PasskeyAssertRequest,
   type PasskeyCeremony,
   type PasskeyRequestScope,
@@ -34,11 +35,13 @@ import { testWalletDbs } from "./support/fakeWalletDb"
 type ServiceOptions = FakeCeremonyOptions & {
   posture?: DevicePosture
   misreportsCrossDevice?: boolean
+  trustsAttachmentLabel?: boolean
 }
 
 function makeService({
   posture = "laptop",
   misreportsCrossDevice = false,
+  trustsAttachmentLabel = false,
   ...fake
 }: ServiceOptions = {}) {
   const ceremony = new FakePasskeyCeremony(fake)
@@ -49,6 +52,7 @@ function makeService({
     ceremony,
     posture: () => posture,
     misreportsCrossDevice: () => misreportsCrossDevice,
+    trustsAttachmentLabel: () => trustsAttachmentLabel,
   })
   return { service, ceremony, storage }
 }
@@ -61,6 +65,8 @@ const phone = (opts: FakeCeremonyOptions = {}) =>
   makeService({ posture: "phone", route: "local", ...opts })
 
 const msk = (bytes: Uint8Array) => deriveMskFromPrfOutput(bytes).toString()
+
+const WINDOWS_HELLO_AAGUID = "08987058-cadc-4b81-b6e1-30de50dcbe96"
 
 /** Address derivation that recognises exactly one master key under exactly one signing key. */
 const deriveFor =
@@ -542,6 +548,203 @@ describe("WebAlphaAuthService learns transports from sign-in", () => {
   })
 })
 
+describe("WebAlphaAuthService learns where a synced passkey answered", () => {
+  const answered = async (storage: MemoryStorage, credentialId: string) =>
+    (await storedEntry(storage, credentialId))?.answered
+
+  /** A service holding a record for a passkey a phone made over QR. */
+  async function recorded(opts: ServiceOptions = {}) {
+    const made = makeService({
+      posture: "laptop",
+      route: "cross-device",
+      trustsAttachmentLabel: true,
+      ...opts,
+    })
+    const created = await made.service.createPasskey("@alice")
+    await record(made.service, created, "0xacct")
+    return { ...made, created }
+  }
+
+  it("each signature records where it answered from: QR records remote, this computer records local", async () => {
+    const { ceremony, storage, created } = await recorded()
+    expect(await answered(storage, created.credentialId)).toBeUndefined()
+
+    await signWith(created.authProvider)
+    await flush()
+    expect(await answered(storage, created.credentialId)).toBe("remote")
+
+    ceremony.opts.route = "local"
+    await signWith(created.authProvider)
+    await flush()
+    expect(await answered(storage, created.credentialId)).toBe("local")
+
+    ceremony.opts.route = "cross-device"
+    await signWith(created.authProvider)
+    await flush()
+    expect(await answered(storage, created.credentialId)).toBe("remote")
+  })
+
+  it("a hardware key records nothing", async () => {
+    const { storage, created } = await recorded(KEY)
+    await signWith(created.authProvider)
+    await flush()
+    expect(await answered(storage, created.credentialId)).toBeUndefined()
+  })
+
+  it("a local answer is recorded only where the browser's label is believed", async () => {
+    for (const opts of [{ trustsAttachmentLabel: false }, { misreportsCrossDevice: true }]) {
+      const { ceremony, storage, created } = await recorded(opts)
+      ceremony.opts.route = "local"
+      await signWith(created.authProvider)
+      await flush()
+      expect(await answered(storage, created.credentialId)).toBeUndefined()
+    }
+  })
+
+  it("a phone records nothing", async () => {
+    const { storage, created } = await recorded({ posture: "phone", route: "local" })
+    await signWith(created.authProvider)
+    await flush()
+    expect(await answered(storage, created.credentialId)).toBeUndefined()
+  })
+
+  it("an unlock over QR records remote", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, storage, created } = await recorded()
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      service.clear()
+      await service.unlock(deriveFor(created, "0xacct"), {})
+      await flush()
+      expect(await answered(storage, created.credentialId)).toBe("remote")
+    } finally {
+      restore()
+    }
+  })
+
+  it("a cancelled sign-in records nothing, then or when the record is next written", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { withWebLock } = await import("../src/platform/storage/webLock")
+      const { service, storage, created } = await recorded()
+      let release!: () => void
+      const held = new Promise<void>((resolve) => (release = resolve))
+      const holding = withWebLock("webwallet.passkey-identity-map", () => held)
+      const ctrl = new AbortController()
+      await service.recoverPasskey({ credentialId: created.credentialId, signal: ctrl.signal })
+      ctrl.abort()
+      release()
+      await holding
+      await flush()
+      expect(await answered(storage, created.credentialId)).toBeUndefined()
+
+      await record(service, created, "0xacct")
+      expect(await answered(storage, created.credentialId)).toBeUndefined()
+    } finally {
+      restore()
+    }
+  })
+
+  it("an answer seen by an attempt cancelled afterwards never reaches a later record", async () => {
+    const { ceremony, created } = await recorded()
+    const storage = new MemoryStorage()
+    const fresh = new WebAlphaAuthService({
+      storage,
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+      trustsAttachmentLabel: () => true,
+      misreportsCrossDevice: () => false,
+    })
+    ceremony.opts.route = "local"
+    const ctrl = new AbortController()
+    await fresh.recoverPasskey({ credentialId: created.credentialId, signal: ctrl.signal })
+    await flush()
+    ctrl.abort()
+
+    ceremony.opts.route = "cross-device"
+    await fresh.recoverPasskey({ credentialId: created.credentialId })
+    await flush()
+    await fresh.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+    expect(await answered(storage, created.credentialId)).toBe("remote")
+  })
+
+  it("the key-settling second assertion teaches too", async () => {
+    const { ceremony, created } = await recorded()
+    const storage = new MemoryStorage()
+    const fresh = new WebAlphaAuthService({
+      storage,
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+      trustsAttachmentLabel: () => true,
+      misreportsCrossDevice: () => false,
+    })
+    const begun = await fresh.beginRecovery({ credentialId: created.credentialId })
+    if (!isUnsettled(begun)) throw new Error("expected an unsettled recovery")
+    ceremony.opts.route = "local"
+    await begun.settle()
+    await flush()
+    await fresh.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+    expect(await answered(storage, created.credentialId)).toBe("local")
+  })
+
+  it("a sign-in on a browser with no record yet reaches the record once it is written", async () => {
+    const { ceremony, created } = await recorded()
+    const storage = new MemoryStorage()
+    const fresh = new WebAlphaAuthService({
+      storage,
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+      trustsAttachmentLabel: () => true,
+      misreportsCrossDevice: () => false,
+    })
+    ceremony.opts.route = "local"
+    await fresh.recoverPasskey({ credentialId: created.credentialId })
+    await flush()
+    expect(await storedEntry(storage, created.credentialId)).toBeUndefined()
+    await fresh.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+    expect(await answered(storage, created.credentialId)).toBe("local")
+  })
+
+  it("a write the store refuses never fails the signature", async () => {
+    const { ceremony, created } = await recorded()
+    const storage = new GatedStorage()
+    const fresh = freshOver(ceremony, storage)
+    await fresh.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+    storage.gate = () => Promise.reject(new Error("QuotaExceededError"))
+    await signWith(
+      fresh.providerFor({ credentialId: created.credentialId, pubkeyHex: created.pubkey }),
+    )
+    await flush()
+    expect(await answered(storage, created.credentialId)).toBeUndefined()
+  })
+})
+
 describe("WebAlphaAuthService.createPasskey", () => {
   it("laptop: asks a phone for the passkey and binds the account to slot first", async () => {
     const { service, ceremony } = laptop()
@@ -552,8 +755,8 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(result.pubkey).toHaveLength(128)
     const request = ceremony.creates[0]!
     expect(request.authenticatorAttachment).toBe("cross-platform")
-    // No hint: the browser's own sheet offers the phone and the security key alike.
-    expect(request.hints).toBeUndefined()
+    // No route picked: opens on the phone, and names a key so a manager's extension stands aside.
+    expect(request.hints).toEqual(["hybrid", "security-key"])
     expect(request.prfFirstSalt).toBeDefined()
     expect(request.prfSecondSalt).toBeDefined()
   })
@@ -562,6 +765,23 @@ describe("WebAlphaAuthService.createPasskey", () => {
     const { service, ceremony } = laptop()
     await service.createPasskey("@alice", undefined, { route: "security-key" })
     expect(ceremony.creates[0]!.hints).toEqual(["security-key"])
+  })
+
+  it("laptop: waits five minutes, under the signal its caller can end", async () => {
+    const { service, ceremony } = laptop()
+    const controller = new AbortController()
+    await service.createPasskey("@alice", undefined, { signal: controller.signal })
+    expect(ceremony.creates[0]!.timeoutMs).toBe(300_000)
+    expect(ceremony.creates[0]!.signal).toBe(controller.signal)
+  })
+
+  it("laptop: the phone route also names a security key, so a manager's extension stands aside", async () => {
+    const { service, ceremony } = laptop({ prfAtCreate: false, createAuthData: false })
+    await service.createPasskey("@alice", undefined, { route: "phone" })
+    expect(ceremony.creates[0]!.authenticatorAttachment).toBe("cross-platform")
+    expect(ceremony.creates[0]!.hints).toEqual(["hybrid", "security-key"])
+    // The follow-up that reads the key material is steered the same way.
+    expect(ceremony.assertRequests[0]!.hints).toEqual(["hybrid", "security-key"])
   })
 
   it("phone: a picked route changes nothing — a phone's own two classes are fixed", async () => {
@@ -585,10 +805,53 @@ describe("WebAlphaAuthService.createPasskey", () => {
 
   it("laptop: a passkey answered locally is refused before any further prompt", async () => {
     const { service, ceremony } = makeService({ posture: "laptop", route: "local" })
+    // A sign-up has no passkey yet: the refusal says where to create one.
     await expect(service.createPasskey("@alice")).rejects.toMatchObject({
       name: "PhoneRequiredError",
+      providerName: undefined,
+      message: new PhoneRequiredError({ ceremony: "create" }).message,
     })
     expect(ceremony.assertRequests).toHaveLength(0)
+  })
+
+  it("laptop: a refused local answer names Windows Hello only when the browser's label is trusted", async () => {
+    const windowsHello = {
+      posture: "laptop",
+      route: "local",
+      aaguid: WINDOWS_HELLO_AAGUID,
+    } as const
+    await expect(
+      makeService({ ...windowsHello, trustsAttachmentLabel: true }).service.createPasskey("@alice"),
+    ).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: "Windows Hello",
+      message: new PhoneRequiredError({ providerName: "Windows Hello" }).message,
+    })
+    await expect(makeService(windowsHello).service.createPasskey("@alice")).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: undefined,
+    })
+  })
+
+  it("laptop: with no injected answer, the live browser decides whether a refusal names Windows Hello", async () => {
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+    })
+    try {
+      const service = new WebAlphaAuthService({
+        storage: new MemoryStorage(),
+        rpId: "localhost",
+        ceremony: new FakePasskeyCeremony({ route: "local", aaguid: WINDOWS_HELLO_AAGUID }),
+        posture: () => "laptop",
+        misreportsCrossDevice: () => false,
+      })
+      await expect(service.createPasskey("@alice")).rejects.toMatchObject({
+        providerName: "Windows Hello",
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("phone: a passkey answered by another device is refused", async () => {

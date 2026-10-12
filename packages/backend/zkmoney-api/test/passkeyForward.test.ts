@@ -550,6 +550,46 @@ describe("forwardPasskeyEvents", () => {
     expect(JSON.stringify(posts())).not.toContain(sha)
   })
 
+  it("carries the laptop phone check from both fronts, and only its listed values", async () => {
+    table = [
+      row({ payload: { ...props, os: "windows", phone_reach: "no_hybrid" } }),
+      row({
+        platform: "web-signup",
+        app_version: "dev",
+        payload: { ...props, os: "macos", phone_reach: "ok" },
+      }),
+      row({ payload: { ...props, os: "linux", phone_reach: "below_floor" } }),
+    ]
+    await run()
+
+    const byOs = Object.fromEntries(
+      posts()[0].map((event) => [event.properties.os as string, event]),
+    )
+    expect(byOs.windows.properties.phone_reach).toBe("no_hybrid")
+    expect(byOs.macos.properties.phone_reach).toBe("ok")
+    expect(byOs.linux.properties).not.toHaveProperty("phone_reach")
+  })
+
+  it("carries where the passkey was made from both fronts, and only its listed values", async () => {
+    table = [
+      row({ payload: { ...props, os: "macos", made_on: "ios_browser" } }),
+      row({
+        platform: "web-signup",
+        app_version: "dev",
+        payload: { ...props, os: "windows", made_on: "unknown" },
+      }),
+      row({ payload: { ...props, os: "linux", made_on: "mars" } }),
+    ]
+    await run()
+
+    const byOs = Object.fromEntries(
+      posts()[0].map((event) => [event.properties.os as string, event]),
+    )
+    expect(byOs.macos.properties.made_on).toBe("ios_browser")
+    expect(byOs.windows.properties.made_on).toBe("unknown")
+    expect(byOs.linux.properties).not.toHaveProperty("made_on")
+  })
+
   it("generates the uuid key once and never sends it", async () => {
     table = [row()]
     await run()

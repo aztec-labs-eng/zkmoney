@@ -23,6 +23,7 @@ export type OperationFlow =
   | "request-link"
   | "migration"
   | "migration-arrival"
+  | "savings"
 
 /** The user stopped the flow before anything was sent: a closed passkey prompt, or a cancel. */
 export function isFlowCancelled(err: unknown): boolean {
@@ -92,8 +93,12 @@ export function runOperation<T>(
         await store.fail(operationId, message).catch(console.warn)
       } else if (record?.state === "local") {
         // Nothing was lost before the proof began (a closed passkey prompt, a failed read): the
-        // flow's screen reports it, and the record goes.
-        if (isFlowCancelled(err) || record.provingStartedAt === undefined) {
+        // flow's screen reports it, and the record goes. Once the screen has handed off, the
+        // record is the only report left.
+        if (
+          isFlowCancelled(err) ||
+          (record.provingStartedAt === undefined && record.handedOffAt === undefined)
+        ) {
           await store.remove(operationId).catch(console.warn)
         } else {
           await store.fail(operationId, message).catch(console.warn)
@@ -125,7 +130,8 @@ function watchOperations(): void {
   const store = getOperationStore()
   const refresh = () => {
     const scope = getActiveStorageId()
-    const scoped = store.list().filter((r) => r.scope === scope)
+    // Background operations are the wallet's own bookkeeping: no notification lists them.
+    const scoped = store.list().filter((r) => r.scope === scope && !r.background)
     const next = scoped.filter((r) => r.state === "local" || r.state === "sent")
     const ended = scoped.filter((r) => r.endedAt !== undefined && r.dismissedAt === undefined)
     if (JSON.stringify(ended) !== JSON.stringify(endedShown.get())) endedShown.set(ended)
@@ -171,10 +177,11 @@ export function useEndedOperations(): { ended: OperationRecord[]; loaded: boolea
 /**
  * A `local` operation this page is running: closing, reloading or logging out would lose it. A
  * `local` record no flow owns belongs to a page that no longer runs the wallet, and fails at boot.
+ * A background operation resumes after a reload, so leaving loses nothing.
  */
 export function tabBoundOperation(records: OperationRecord[]): OperationRecord | undefined {
   const store = getOperationStore()
-  return records.find((r) => r.state === "local" && store.isLive(r.operationId))
+  return records.find((r) => r.state === "local" && !r.background && store.isLive(r.operationId))
 }
 
 /** Whatever its scope: the page that runs it is this one. */
@@ -230,7 +237,9 @@ export function useTabLine(operationId: string | undefined): TabLine | undefined
  */
 export function currentOperation(records: OperationRecord[]): OperationRecord | undefined {
   const store = getOperationStore()
-  return records.find((r) => store.isLive(r.operationId) && (!r.parent || !store.isLive(r.parent)))
+  return records.find(
+    (r) => !r.background && store.isLive(r.operationId) && (!r.parent || !store.isLive(r.parent)),
+  )
 }
 
 export function useCurrentOperation(): OperationRecord | undefined {

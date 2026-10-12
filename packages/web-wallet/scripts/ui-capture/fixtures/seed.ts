@@ -14,16 +14,24 @@ import { BalanceStorage } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../../src/dev/demoFixtures"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
+import { loadWalletIdentity, saveWalletIdentity } from "../../../src/features/identity/walletIdentity"
 export * from "../../../src/dev/seedDemo"
 export const seedDemo: typeof actual = async (scenario) => {
   const seeded = await actual(scenario)
   if (!seeded || !isDemoMode() || !fixtureState()) return seeded
   const config = getConfig()
   if (scenario === "onboarding") installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
-  primeOxideTuple(getConfig(), { ...DEMO_OXIDE_TUPLE, l2Token: TOKEN, swapEscrowFactory: SIPA })
+  primeOxideTuple(getConfig(), { ...DEMO_OXIDE_TUPLE, l2Token: TOKEN, swapEscrowFactoryV2: SIPA })
   const query = new URLSearchParams(location.search)
   const registration = query.get("registrationFixture")
   if (registration) await seedRegistration(registration)
+  // `?identityFixture=pending`: the seeded tag is still registering, as after a signup.
+  const identity = query.get("identityFixture")
+  if (identity) {
+    if (identity !== "pending") throw new Error(`Unknown identity fixture: ${identity}`)
+    const current = loadWalletIdentity()
+    if (current) await saveWalletIdentity({ ...current, pending: true })
+  }
   const processing = query.get("processingFixture")
   if (processing) await seedProcessing(processing)
   // `?balanceFixture=<tokens>` replaces the seeded wallet balance.

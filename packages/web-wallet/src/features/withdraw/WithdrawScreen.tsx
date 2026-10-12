@@ -14,6 +14,7 @@ import { shortAddr } from "../../ui/format"
 import { useBack } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
+import { Warning } from "../../ui/Warning"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { WithdrawToWalletModal } from "./WithdrawToWalletModal"
@@ -25,6 +26,12 @@ import {
 } from "./freshAddressCheck"
 import { VerdictCard, type VerdictKind } from "./WithdrawFreshScreen"
 import { useWithdrawals } from "./useWithdrawals"
+import {
+  ETHERFI_ASSETS_COPY,
+  ETHERFI_DEFAULT_ASSET,
+  ETHERFI_RECEIVE_ASSETS,
+  isEtherfiContact,
+} from "./etherfi"
 import walletIcon from "../../assets/deposit/wallet-line.svg"
 
 export interface SavedL1Wallet {
@@ -91,7 +98,13 @@ export function WithdrawScreen() {
   // A pressed row, waiting on the checks before it leaves the step.
   const [going, setGoing] = useState(false)
   // Fixed as the row leaves, so nothing that changes under a later step can move the destination.
-  const [chosen, setChosen] = useState<{ recipient: Address; name?: string; kind: VerdictKind }>()
+  const [chosen, setChosen] = useState<{
+    recipient: Address
+    name?: string
+    kind: VerdictKind
+    /** A saved ether.fi Cash address only takes what ether.fi credits. */
+    etherfi: boolean
+  }>()
 
   const saved = useSavedL1Wallets(Infinity)
   const { records } = useWithdrawals()
@@ -117,7 +130,7 @@ export function WithdrawScreen() {
   // Past the pick step the read follows the fixed destination, not the live one.
   const checked = step === "pick" ? target : chosen?.recipient ?? null
   const onchain = useFreshAddressVerdict(checked, VERDICT_WAIT_MS).kind
-  // The wallet's own records answer at once. The contract copy is about the fresh flow's ETH leg.
+  // The wallet's own records answer at once. The contract copy is about the fresh flow's ETH for gas.
   const kind = (target && tie(target)) || (onchain === "contract" ? "history" : onchain)
   const screened = useScreenedAddress(target, "withdraw", { debounceMs: 300 })
 
@@ -133,7 +146,12 @@ export function WithdrawScreen() {
   useEffect(() => {
     if (!going || !target || !screened.cleared || kind === "idle" || kind === "checking") return
     setGoing(false)
-    setChosen({ recipient: target, name: name || undefined, kind })
+    setChosen({
+      recipient: target,
+      name: name || undefined,
+      kind,
+      etherfi: !!match && isEtherfiContact(match.entry),
+    })
     setStep(kind === "fresh" ? "amount" : "privacy")
   }, [going, target, screened.cleared, kind, name])
 
@@ -165,6 +183,9 @@ export function WithdrawScreen() {
       <WithdrawToWalletModal
         recipient={chosen.recipient}
         walletName={chosen.name}
+        receiveAsset={chosen.etherfi ? ETHERFI_DEFAULT_ASSET : undefined}
+        receiveAssets={chosen.etherfi ? ETHERFI_RECEIVE_ASSETS : undefined}
+        assetNote={chosen.etherfi ? `ether.fi Cash credits ${ETHERFI_ASSETS_COPY}.` : undefined}
         recipientIsContract={onchain === "contract"}
         onClose={() => setStep("pick")}
         onDone={() => navigate("/")}
@@ -392,7 +413,7 @@ export function WithdrawScreen() {
                   <span>
                     {connected
                       ? `${l1.walletName ?? "Wallet"} · ${shortAddr(connected)}`
-                      : "Use WalletConnect, Rainbow, or MetaMask"}
+                      : "Use Rainbow, MetaMask, Rabby, or WalletConnect"}
                   </span>
                 </span>
                 <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
@@ -433,15 +454,9 @@ export function WithdrawScreen() {
                 </span>
               </div>
               <VerdictCard kind={chosen.kind} address={chosen.recipient} />
-              <div className="ww-withdraw__warning" data-tone="error" role="note">
-                <b className="ww-withdraw__warning-head">
-                  <Icon name="alert-triangle" size={18} />
-                  Address traceability
-                </b>
-                <p>
-                  Any action taken by this address can be tracked for as long as it remains in use.
-                </p>
-              </div>
+              <Warning title="Address traceability" tone="error" role="note">
+                Any action taken by this address can be tracked for as long as it remains in use.
+              </Warning>
             </div>
             <div className="ww-fund__fields">
               {freshOffered && (
