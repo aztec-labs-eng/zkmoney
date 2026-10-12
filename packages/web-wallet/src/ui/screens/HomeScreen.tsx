@@ -23,10 +23,8 @@ import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegist
 import { useRegistrationDepositOwed } from "../../features/onboarding/openRegistration"
 import { openActivationPrompt } from "../../features/onboarding/activationPrompt"
 import { ShareTagModal } from "../../features/contacts/ShareTagModal"
-import {
-  RegisterNameCard,
-  SecureNameNoticeCard,
-} from "../../features/onboarding/SecureNameNoticeCard"
+import { RegisterNameCard } from "../../features/onboarding/SecureNameNoticeCard"
+import { ActivationHome } from "../../features/onboarding/ActivationHome"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { peekClaimStash } from "../../features/paylink/claimStash"
@@ -254,7 +252,7 @@ export function HomeScreen() {
       <HighL2FeeNotice />
       <HighGasNotice />
       <LostRegistrationNoticeCard />
-      <SecureNameNoticeCard onActivate={openActivationPrompt} />
+      <ActivationHome />
       <RegisterNameCard />
       <div className="ww-home">
         <section className="ww-home__wallet">
