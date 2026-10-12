@@ -71,8 +71,10 @@ vi.mock("../src/features/onboarding/openRegistration", () => ({
   useRegistrationDepositOwed: () => false,
 }))
 vi.mock("../src/features/onboarding/SecureNameNoticeCard", () => ({
-  SecureNameNoticeCard: () => <div>Secure name</div>,
   RegisterNameCard: () => <div>Register name</div>,
+}))
+vi.mock("../src/features/onboarding/ActivationHome", () => ({
+  ActivationHome: () => <div>Activation home</div>,
 }))
 vi.mock("../src/features/contacts/ShareTagModal", () => ({ ShareTagModal: () => null }))
 vi.mock("../src/config/env", () => ({
@@ -224,7 +226,7 @@ describe("phone Home rail alternatives", () => {
         expect(state.navigate).toHaveBeenLastCalledWith(`/${action.toLowerCase()}`)
       }
       expect(host.textContent).toContain("Recover registration")
-      expect(host.textContent).toContain("Secure name")
+      expect(host.textContent).toContain("Activation home")
       expect(host.textContent).toContain("Register name")
       expect(host.textContent!.indexOf("Incoming request")).toBeLessThan(
         host.textContent!.indexOf("Deposit funds"),

@@ -1,8 +1,4 @@
-import { useState } from "react"
-import { takeHandoffFragment } from "../bridge/fragment"
-
 export function UnsupportedBrowser({ missing }: { missing: string[] }) {
-  useState(takeHandoffFragment)
   return (
     <div role="alert" style={{ padding: 24 }}>
       <h1>Browser not supported</h1>
