@@ -13,6 +13,8 @@ import docsPrivacyPolicyMd from "../content/privacy-policy.md?raw"
 import docsReceiveAndSendMd from "../content/receive-and-send.md?raw"
 import docsRunAnEnclaveMd from "../content/run-an-enclave.md?raw"
 import docsRunARelayerMd from "../content/run-a-relayer.md?raw"
+import docsSavingsMd from "../content/savings.md?raw"
+import docsSettingsMd from "../content/settings.md?raw"
 import docsTermsMd from "../content/terms.md?raw"
 import docsTrustMd from "../content/trust.md?raw"
 import docsExitMd from "../content/exit.md?raw"
@@ -85,6 +87,16 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       title: "Withdraw — zk.money",
       markdown: docsWithdrawMd,
       nav: { group: "Using zk.money", label: "Withdraw" },
+    },
+    "/docs/savings": {
+      title: "Savings — zk.money",
+      markdown: docsSavingsMd,
+      nav: { group: "Using zk.money", label: "Savings" },
+    },
+    "/docs/settings": {
+      title: "Settings — zk.money",
+      markdown: docsSettingsMd,
+      nav: { group: "Using zk.money", label: "Settings" },
     },
     "/docs/limits": {
       title: "Limits — zk.money",

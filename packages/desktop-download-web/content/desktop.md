@@ -30,8 +30,10 @@ brings back your accounts, balances and payment history.
 - **Only install official releases.** The app carries a full copy of the wallet, so a tampered copy
   could act as the real wallet and take your funds. Never download it from a third-party website,
   and check the file you got against its published fingerprint before you open it.
-- **One window at a time.** The wallet locks its local database while it runs. Do not open extra
-  tabs on the wallet, and do not open the app twice.
+- **One tab runs the wallet at a time.** A second tab or window on the wallet says zk.money is open
+  in another tab and offers **Use this tab**. Taking over interrupts whatever the other tab was
+  doing, although transactions already submitted still complete. Close the other tab instead when
+  you can.
 - **The first launch starts fresh.** The app keeps its wallet data separate from your normal
   browser, so there is nothing there the first time you open it. Signing in with your passkey
   restores your accounts.
