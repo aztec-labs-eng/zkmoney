@@ -231,6 +231,8 @@ Brings up a second rollup on the sandbox's anvil and moves the sandbox onto it, 
 
 On a local run, steps 2–4 took under three minutes, most of it the roll. Sign-in took one passkey prompt, the migration settled 70 seconds after **Move funds**, and the funds reached B about two minutes later. A later `sandbox:up` regenerates a one-version profile. `sandbox:down` stops both networks.
 
+`pnpm --filter @obsidion/web-wallet test:e2e:qa:two-rollup` runs all of §6c in a browser, the operator steps included, after a fresh `pnpm sandbox:down --wipe && pnpm sandbox:up --no-ticker`.
+
 ## 7. Tear down
 
 ```shell
