@@ -379,6 +379,18 @@ describe("EnterAppScreen refusals", () => {
     expect(leftForSignInStart()).toBe(false)
   })
 
+  it("a passkey no anchor names on an incomplete catalog gets a retry, not no wallet", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "unknown",
+      catalogIncomplete: true,
+    })
+    await render()
+    expect(refused()?.dataset.reason).toBe("error")
+    expect(container.textContent).not.toContain("No wallet was found")
+    expect(leftForSignInStart()).toBe(false)
+  })
+
   describe("a laptop refused for want of key material", () => {
     const MAC_CHROME_UA =
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"

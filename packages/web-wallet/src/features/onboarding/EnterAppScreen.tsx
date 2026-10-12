@@ -808,6 +808,12 @@ export function EnterAppScreen() {
       // A cancel during the diagnosis ends here: neither card is the cancelled attempt's to show.
       const diagnosed = await diagnosedMiss(result, entry, live)
       if (diagnosed || !live()) return
+      // An incomplete catalog proves no account absent: a retry, never "no wallet".
+      if (result.catalogIncomplete) {
+        fireEvent("action_failed", { action: entry.action, code: "unknown" })
+        setRefusal({ name: "error", message: NETWORK_MESSAGE })
+        return
+      }
       refuse(new NoWalletForPasskeyError(), entry.action)
     } else if (result.reason === "confirm") {
       claimRef.current = result.claim
