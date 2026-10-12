@@ -260,13 +260,17 @@ export function renamePasskey(rpId: string, userHandle: Uint8Array, name: string
         }
       }
     ).PublicKeyCredential
-    if (typeof api?.signalCurrentUserDetails !== "function") return
+    if (typeof api?.signalCurrentUserDetails !== "function") {
+      console.warn("[passkey] rename skipped: this browser has no signalCurrentUserDetails")
+      return
+    }
     const userId = bytesToBase64Url(userHandle)
-    void Promise.resolve(
-      api.signalCurrentUserDetails({ rpId, userId, name, displayName: name }),
-    ).catch(() => {})
-  } catch {
+    void Promise.resolve(api.signalCurrentUserDetails({ rpId, userId, name, displayName: name }))
+      .then(() => console.info("[passkey] rename signalled", { rpId, name }))
+      .catch((err: unknown) => console.warn("[passkey] rename refused", err))
+  } catch (err) {
     // The label is cosmetic; nothing here may fail the caller.
+    console.warn("[passkey] rename failed", err)
   }
 }
 

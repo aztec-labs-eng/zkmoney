@@ -33,10 +33,15 @@ export async function chooseOwnName(
   const keys = await collectOnboardingKeys(account)
   await claimTag(tag, keys, getConfig(), wallet, undefined, earned, undefined, open.record)
   await saveWalletIdentity({ ...identity, handle: tag, pending: true })
+  console.info("[passkey] renaming the passkey to", tag)
   const credentialId = getActiveCredentialId()
-  if (!credentialId) return
+  if (!credentialId) {
+    console.warn("[passkey] rename skipped: no active credential")
+    return
+  }
   const { rpId } = getConfig()
   const userHandle = userHandleFor(rpId, credentialId)
   if (userHandle) renamePasskey(rpId, base64UrlToBytes(userHandle), tag)
+  else console.warn("[passkey] rename skipped: no user handle stored for this passkey")
   await rememberUsertag(rpId, credentialId, tag).catch(() => {})
 }
