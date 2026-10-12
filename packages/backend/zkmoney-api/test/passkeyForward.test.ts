@@ -590,6 +590,43 @@ describe("forwardPasskeyEvents", () => {
     expect(byOs.linux.properties).not.toHaveProperty("made_on")
   })
 
+  it("carries the browser's error name and the phone's authenticator answer, listed values only", async () => {
+    table = [
+      row({
+        payload: {
+          ...props,
+          os: "android",
+          error_name: "NotReadableError",
+          platform_authenticator: "no",
+        },
+      }),
+      row({
+        platform: "web-signup",
+        app_version: "dev",
+        payload: { ...props, os: "ios", error_name: "other", platform_authenticator: "unknown" },
+      }),
+      row({
+        payload: {
+          ...props,
+          os: "linux",
+          error_name: "An unknown error occurred while talking to the credential manager.",
+          platform_authenticator: true,
+        },
+      }),
+    ]
+    await run()
+
+    const byOs = Object.fromEntries(
+      posts()[0].map((event) => [event.properties.os as string, event]),
+    )
+    expect(byOs.android.properties.error_name).toBe("NotReadableError")
+    expect(byOs.android.properties.platform_authenticator).toBe("no")
+    expect(byOs.ios.properties.error_name).toBe("other")
+    expect(byOs.ios.properties.platform_authenticator).toBe("unknown")
+    expect(byOs.linux.properties).not.toHaveProperty("error_name")
+    expect(byOs.linux.properties).not.toHaveProperty("platform_authenticator")
+  })
+
   it("generates the uuid key once and never sends it", async () => {
     table = [row()]
     await run()
