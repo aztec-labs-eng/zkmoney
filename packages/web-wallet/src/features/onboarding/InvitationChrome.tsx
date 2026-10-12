@@ -12,12 +12,9 @@ import inviteGradient from "../../assets/onboarding/invite-gradient.svg"
  * the signup flow render over it.
  */
 export function InvitationChrome({
-  topBar = true,
   actions,
   children,
 }: {
-  /** The hand-off's setup spinner hides the bar (its frame carries only the gradient). */
-  topBar?: boolean
   /** Controls at the bar's end, after the pill. */
   actions?: ReactNode
   children: ReactNode
@@ -25,19 +22,17 @@ export function InvitationChrome({
   return (
     <div className="ww-invite">
       <img className="ww-invite__gradient" src={inviteGradient} alt="" aria-hidden />
-      {topBar && (
-        <header className="ww-invite__topbar">
-          <BrandLockup />
-          <span className="ww-invite__topbar-end">
-            <EndpointsPill />
-            <span className="ww-invite__pill" data-testid="early-access-pill">
-              EARLY ACCESS
-              <span className="ww-invite__pill-open">OPEN</span>
-            </span>
-            {actions}
+      <header className="ww-invite__topbar">
+        <BrandLockup />
+        <span className="ww-invite__topbar-end">
+          <EndpointsPill />
+          <span className="ww-invite__pill" data-testid="early-access-pill">
+            EARLY ACCESS
+            <span className="ww-invite__pill-open">OPEN</span>
           </span>
-        </header>
-      )}
+          {actions}
+        </span>
+      </header>
       <div className="ww-invite__center">{children}</div>
     </div>
   )

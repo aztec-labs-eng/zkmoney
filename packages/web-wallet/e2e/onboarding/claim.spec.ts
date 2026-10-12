@@ -42,7 +42,7 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   // The identity is gone, so the wallet route bounces to /claim — a redirect the guard only reaches
   // once the PXE is up, which is why the wipe above has to leave a clean store behind it.
   await page.goto("/")
-  await expect(page.getByTestId("unlock-access")).toBeVisible({
+  await expect(page.getByTestId("create-wallet")).toBeVisible({
     timeout: 180_000,
   })
   await expect(page).toHaveURL(/\/claim$/)

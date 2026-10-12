@@ -2,7 +2,6 @@
 import { Network } from "@obsidion/sdk"
 import { DEFAULT_FPC_REFUEL_THRESHOLD, MAINNET_CLAIM_FPC_FLOAT } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { assertCampaignEnv, campaignOriginFrom } from "../src/config/campaignOrigin"
 import { getConfig, loadConfig } from "../src/config/env"
 
 afterEach(() => {
@@ -96,58 +95,14 @@ describe("loadConfig", () => {
   })
 
   describe("the campaign and its admission gate", () => {
-    it("no campaign: gate off", () => {
-      const config = loadConfig(testnetEnv)
-      expect(config.campaignUrl).toBe("")
-      expect(config.admissionGate).toBe(false)
-    })
-
-    it("a campaign URL arms nothing by itself", () => {
+    it("names no campaign and arms no gate, whatever the env bakes", () => {
       const config = loadConfig({
         ...testnetEnv,
-        VITE_CAMPAIGN_URL: "https://launch.staging.zk.money/some/path/",
+        VITE_CAMPAIGN_URL: "http://launch.staging.zk.money",
+        VITE_ADMISSION_GATE: "true",
       })
-      expect(config.campaignUrl).toBe("https://launch.staging.zk.money/some/path/")
+      expect(config.campaignUrl).toBe("")
       expect(config.admissionGate).toBe(false)
-    })
-
-    it("the flag arms nothing: entry asks no waitlist even with a campaign", () => {
-      expect(
-        loadConfig({
-          ...testnetEnv,
-          VITE_CAMPAIGN_URL: "https://launch.staging.zk.money",
-          VITE_ADMISSION_GATE: "true",
-        }).admissionGate,
-      ).toBe(false)
-      expect(
-        loadConfig({ VITE_CAMPAIGN_URL: "http://localhost:3000", VITE_ADMISSION_GATE: "true" })
-          .admissionGate,
-      ).toBe(false)
-    })
-
-    it("a plain-http campaign refuses to load", () => {
-      expect(() =>
-        loadConfig({ ...testnetEnv, VITE_CAMPAIGN_URL: "http://launch.staging.zk.money" }),
-      ).toThrow(/https/)
-    })
-
-    it("only an https campaign, or a local one, is an origin the bridge may trust", () => {
-      expect(campaignOriginFrom(undefined)).toBe("")
-      expect(campaignOriginFrom("https://launch.staging.zk.money/path/")).toBe(
-        "https://launch.staging.zk.money",
-      )
-      expect(campaignOriginFrom("http://localhost:3000/")).toBe("http://localhost:3000")
-      for (const bad of [
-        "http://launch.staging.zk.money",
-        "http://127.0.0.1:3000",
-        "data:text/html,hi",
-        "file:///tmp/x.html",
-        "about:blank",
-      ]) {
-        expect(() => campaignOriginFrom(bad), bad).toThrow(/https/)
-      }
-      expect(() => campaignOriginFrom("launch.staging.zk.money")).toThrow(/not a URL/)
-      expect(() => assertCampaignEnv({ VITE_CAMPAIGN_URL: "http://evil.example" })).toThrow(/https/)
     })
   })
 
