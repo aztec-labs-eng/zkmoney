@@ -321,5 +321,28 @@ describe("resolveOxideIdentity", () => {
         expect(identity?.generations.map((g) => g.fpcAddress)).toEqual([CURRENT.fpcAddress])
       }
     })
+
+    it("prefers an already-migrated current-rollup account over a retired rollup's own still-named one", async () => {
+      // NameRegistry entries persist per-account across a cutover, so a user who has already
+      // completed migration still has their OLD account named too. The retired rollup must not
+      // turn that into an ambiguous sign-in.
+      const RETIRED_UNDER_OLD_FACTORY = generation({
+        fpcAddress: `0x${"ff".repeat(32)}`,
+        accountFactory: OLD.accountFactory,
+        namePortal: OLD.namePortal,
+        rollupVersion: RETIRED_ROLLUP,
+      })
+      const chain: Chain = {
+        names: { [NEW_ACCOUNT.toLowerCase()]: NAME_HASH, [OLD_ACCOUNT.toLowerCase()]: NAME_HASH },
+        records: {
+          [NEW_ACCOUNT.toLowerCase()]: { l2Address: L2 },
+          [OLD_ACCOUNT.toLowerCase()]: { l2Address: L2, rollupVersion: BigInt(RETIRED_ROLLUP) },
+        },
+      }
+      const outcome = await admitting(chain, [CURRENT, RETIRED_UNDER_OLD_FACTORY])
+      expect(outcome.kind).toBe("verified")
+      const identity = outcome.kind === "verified" ? outcome.identity : undefined
+      expect(identity?.account).toBe(NEW_ACCOUNT)
+    })
   })
 })

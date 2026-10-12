@@ -86,12 +86,12 @@ function readOncePerAddress<T>(read: (address: Address) => Promise<T>) {
   }
 }
 
-export async function resolveOxideIdentity(
+async function resolveAdmittedIdentity(
   deps: OxideIdentityDeps,
   bootstrap: Address,
   l2Address: string,
+  admissibleRollupVersions: ReadonlySet<string>,
 ): Promise<OxideIdentityOutcome> {
-  const admissibleRollupVersions = deps.admissibleRollupVersions ?? new Set([deps.rollupVersion])
   const metadataRegistry = readOnce(() => deps.reader.readAccountMetadataRegistry(deps.registry))
   const registryBehind = readOncePerAddress((portal: Address) =>
     deps.reader.readNamePortalRegistry(portal),
@@ -134,7 +134,11 @@ export async function resolveOxideIdentity(
     if (!record || !sameAddress(record.l2Address, l2Address)) continue
     if (!admissibleRollupVersions.has(record.rollupVersion.toString())) continue
     const onCurrentRollup = generation.rollupVersion === deps.rollupVersion
-    verifiedByAccount.set(key, { account, nameHash, generations: onCurrentRollup ? [generation] : [] })
+    verifiedByAccount.set(key, {
+      account,
+      nameHash,
+      generations: onCurrentRollup ? [generation] : [],
+    })
   }
 
   if (admitted === 0) return { kind: "no-generation" }
@@ -143,6 +147,31 @@ export async function resolveOxideIdentity(
   const identity = [...verifiedByAccount.values()][0]
   if (identity) return { kind: "verified", identity }
   return accounts.length > 0 ? { kind: "unverified", accounts } : { kind: "none" }
+}
+
+/**
+ * Resolves this passkey's account on the current rollup first, widening to the deployment's
+ * retired-rollup siblings only when the current rollup alone finds no verified account. A
+ * NameRegistry entry persists per-account across a cutover, so a passkey that has already
+ * completed migration still has its old, retired-rollup account named too — admitting retired
+ * rollups unconditionally would turn that leftover name into an ambiguous sign-in for every
+ * already-migrated user, not just the one this widening exists for.
+ */
+export async function resolveOxideIdentity(
+  deps: OxideIdentityDeps,
+  bootstrap: Address,
+  l2Address: string,
+): Promise<OxideIdentityOutcome> {
+  const onCurrentRollup = await resolveAdmittedIdentity(
+    deps,
+    bootstrap,
+    l2Address,
+    new Set([deps.rollupVersion]),
+  )
+  if (onCurrentRollup.kind === "verified") return onCurrentRollup
+  const admissibleRollupVersions = deps.admissibleRollupVersions ?? new Set([deps.rollupVersion])
+  if (admissibleRollupVersions.size <= 1) return onCurrentRollup
+  return resolveAdmittedIdentity(deps, bootstrap, l2Address, admissibleRollupVersions)
 }
 
 export function requireVerifiedIdentity(
