@@ -43,6 +43,7 @@ import { IdentityHasher, INSECURE_TEST_PEPPER } from "./src/stores/identityHash.
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
 import { domainConfigFrom } from "./src/services/domain/config.js"
+import { createEligibilityLeavesRouter } from "./src/eligibility/leaves.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
 import { createPastUserRouter } from "./src/eligibility/router.js"
 import { PgEligibilityClaimStore } from "./src/eligibility/PgEligibilityClaimStore.js"
@@ -74,6 +75,7 @@ const ACCOUNT_ROUTES = new Set([
   "/domain/reservation",
   "/domain/entitlements",
   "/domain/golden-ticket",
+  "/domain/eligibility/leaves",
   "/domain/invite",
   "/domain/invite/attribute",
   "/domain/invite/status",
@@ -238,6 +240,8 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       termsConsumed,
       nameRegistered,
     )
+    const pastUsers = new URL("./data/eligibility/zkmoney-addresses.txt", import.meta.url)
+    app.use("/domain", createEligibilityLeavesRouter(pastUsers))
     app.use(
       "/domain",
       createDomainRouter(
