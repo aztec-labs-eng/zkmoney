@@ -14,7 +14,7 @@ import {
 import { WithdrawalSubsidyAbi, encodeEscrowRecoverERC20 } from "@oxide/l1-contracts"
 import { readUsdPerEth, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import {
-  UINT256_EXTRA_CALLDATA_GAS,
+  GAS_COST_ARGS_CALLDATA_GAS,
   WEI_PER_ETH,
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
@@ -194,7 +194,7 @@ export async function quoteSkyReleaseTip(
     : 0n
   const gasUsed = SKY_RELEASE_GAS[route]
   const minPayout = gasCostAtQuotePrice(
-    gasUsed + 2n * UINT256_EXTRA_CALLDATA_GAS,
+    gasUsed + GAS_COST_ARGS_CALLDATA_GAS,
     block,
     feeValues,
     weiToUSD(WEI_PER_ETH, usdPerEth),

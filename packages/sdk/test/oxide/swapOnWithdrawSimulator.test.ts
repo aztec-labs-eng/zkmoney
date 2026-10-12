@@ -23,8 +23,8 @@ import {
 } from "@oxide/l1-contracts"
 import { weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import {
+  GAS_COST_ARGS_CALLDATA_GAS,
   SIMULATED_SENDER_BALANCE,
-  UINT256_EXTRA_CALLDATA_GAS,
   WEI_PER_ETH,
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
@@ -222,7 +222,7 @@ describe("SwapOnWithdrawSimulator", () => {
   const FUNDING = AMOUNT - deductions.withdrawalRelayerTip - deductions.fpcFundingCut
 
   const minPayout = gasCostAtQuotePrice(
-    GAS_USED + 2n * UINT256_EXTRA_CALLDATA_GAS,
+    GAS_USED + GAS_COST_ARGS_CALLDATA_GAS,
     { number: 7n, baseFeePerGas: BASE_FEE },
     FEES,
     weiToUSD(WEI_PER_ETH, ETH_USD),
