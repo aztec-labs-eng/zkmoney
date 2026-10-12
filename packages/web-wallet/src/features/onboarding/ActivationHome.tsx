@@ -3,6 +3,7 @@ import { depositOwed } from "@obsidion/front-core"
 import { Card, GradientHeroCard, Icon, NumberedStepRow } from "@obsidion/web-ds"
 import { activationSteps, type ActivationStep } from "./activationSteps"
 import { useOpenRegistration } from "./openRegistration"
+import { registrationRouteFor } from "./registrationFunnel"
 import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
 
 function StepsProgress({ steps }: { steps: ActivationStep[] }) {
@@ -28,6 +29,7 @@ function StepsProgress({ steps }: { steps: ActivationStep[] }) {
 
 function stepClass(step: ActivationStep, next: ActivationStep | undefined): string {
   if (step.done) return "ww-activation__step ww-activation__step--done"
+  if (step.busy) return "ww-activation__step ww-activation__step--busy"
   return step === next ? "ww-activation__step ww-activation__step--next" : "ww-activation__step"
 }
 
@@ -36,7 +38,12 @@ export function ActivationHome() {
   const navigate = useNavigate()
   const open = useOpenRegistration()
   if (!open || open.stage === "failed") return null
-  const steps = activationSteps({ deposited: !depositOwed(open.stage), ownTag: false })
+  const route = registrationRouteFor(open.record.tag)
+  const steps = activationSteps({
+    tag: open.record.tag,
+    deposited: !depositOwed(open.stage),
+    ownTag: route !== undefined && route !== "random" && route !== "ticket",
+  })
   const remaining = steps.filter((step) => !step.done)
 
   return (

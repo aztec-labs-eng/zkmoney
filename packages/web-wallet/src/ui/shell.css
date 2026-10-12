@@ -1048,6 +1048,15 @@
   transform: translateY(-50%);
   z-index: 1;
 }
+/* The deposit panel is narrower than Home: a smaller coin lane. */
+.ww-shell .ww-banner--activate.ww-deposit__claiming {
+  padding-right: 200px;
+}
+.ww-shell .ww-deposit__claiming img {
+  right: 40px;
+  top: -24px;
+  width: 170px;
+}
 /* The art is decoration: below 640 the copy gets the width, up to the pinned chevron's lane. */
 @media (max-width: 640px) {
   .ww-shell .ww-banner--activate {
@@ -1293,7 +1302,15 @@
     inset 0 0 0 2px var(--purple-400),
     0 0 0 4px rgba(173, 51, 255, 0.18);
 }
-.ww-activation__step--next .zkm-step-row__text {
+.ww-activation__step--busy .zkm-step-row__bullet {
+  box-sizing: border-box;
+  border: 2px solid rgba(173, 51, 255, 0.25);
+  border-top-color: var(--purple-400);
+  box-shadow: none;
+  animation: zkm-spin 0.9s linear infinite;
+}
+.ww-activation__step--next .zkm-step-row__text,
+.ww-activation__step--busy .zkm-step-row__text {
   color: var(--text-primary);
   font-weight: 600;
 }

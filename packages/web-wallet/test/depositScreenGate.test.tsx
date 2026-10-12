@@ -60,7 +60,7 @@ vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => aztec,
-  useAccountContext: () => ({ obsidionAccount: {} }),
+  useAccountContext: () => ({ obsidionAccount: { getAddress: () => "0xaztec" } }),
   useContractServiceContext: () => contracts,
 }))
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
@@ -348,16 +348,10 @@ describe("DepositScreen — claiming gate", () => {
     await seedPendingClaim()
     await render()
 
-    // The claim hold covers the connected-wallet rail too: the button opens no picker and resolves
-    // no address while the name is still landing.
+    // The claim hold covers the connected-wallet rail too: nothing opens a picker or resolves an
+    // address while the name is still landing.
     expect(container.textContent).toContain("still being claimed")
-    const connect = container.querySelector<HTMLButtonElement>(
-      "[data-testid='deposit-connect-link']",
-    )
-    expect(connect).not.toBeNull()
-    expect(connect!.disabled).toBe(true)
-
-    await act(async () => connect!.click())
+    expect(container.querySelector("[data-testid='deposit-connect-link']")).toBeNull()
     expect(l1.connect).not.toHaveBeenCalled()
     expect(depositAddress).not.toHaveBeenCalled()
   })
@@ -393,12 +387,11 @@ describe("DepositScreen — claiming gate", () => {
     await seedPendingClaim({ l1ChainId: 1 })
     await render()
 
-    expect(container.textContent).toContain("Your registration for @alice needs a check")
+    expect(container.textContent).toContain("Registration needs a checkCheck on @alice")
     expect(coinRow()).toBeNull()
-    const check = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Check registration",
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("[data-testid='deposit-claiming']")!.click(),
     )
-    await act(async () => check!.click())
     expect(navigate).toHaveBeenCalledWith("/claim/alice")
     expect(depositAddress).not.toHaveBeenCalled()
   })

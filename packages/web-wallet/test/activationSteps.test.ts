@@ -3,18 +3,28 @@ import { activationSteps } from "../src/features/onboarding/activationSteps"
 
 describe("activationSteps", () => {
   it("lists the drawn tag as done and the deposit and own tag as remaining", () => {
-    expect(activationSteps({ deposited: false, ownTag: false })).toEqual([
+    expect(activationSteps({ tag: "niall", deposited: false, ownTag: false })).toEqual([
       { id: "tag", label: "Tag chosen", done: true },
       { id: "deposit", label: "Deposit funds", done: false },
       { id: "own-tag", label: "Choose your own tag", done: false },
     ])
   })
 
-  it("marks each remaining step done on its own input", () => {
-    const done = (deposited: boolean, ownTag: boolean) =>
-      activationSteps({ deposited, ownTag }).map((step) => step.done)
-    expect(done(true, false)).toEqual([true, true, false])
-    expect(done(false, true)).toEqual([true, false, true])
-    expect(done(true, true)).toEqual([true, true, true])
+  it("marks the own tag done once the user picked it", () => {
+    const done = activationSteps({ tag: "niall", deposited: false, ownTag: true }).map(
+      (s) => s.done,
+    )
+    expect(done).toEqual([true, false, true])
+  })
+
+  it("turns the last step into the running claim once funds are in", () => {
+    for (const ownTag of [false, true]) {
+      expect(activationSteps({ tag: "niall", deposited: true, ownTag })[2]).toEqual({
+        id: "claim",
+        label: "Claiming @niall",
+        done: false,
+        busy: true,
+      })
+    }
   })
 })

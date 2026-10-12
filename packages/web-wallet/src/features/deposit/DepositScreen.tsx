@@ -14,7 +14,8 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { quotedDepositFee } from "@obsidion/core/constants"
-import { GradientText, Icon } from "@obsidion/web-ds"
+import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
+import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { useUserFlowActive } from "../provingGate"
 import { showReportableError } from "../../errors/errorModal"
@@ -724,6 +725,7 @@ export function DepositScreen() {
           String(Math.max(0, Number(formatUnits(funded, token.decimals)) - Number(fee))),
         )
       : undefined
+  const tagLabel = handle ? `@${handle}` : "your @tag"
   const connectLink = (
     <p className="ww-deposit__note">
       <button
@@ -766,24 +768,39 @@ export function DepositScreen() {
 
         {claiming && !registrationAddress ? (
           <>
-            <div className="ww-deposit__note" style={{ width: "auto" }}>
-              {owed
-                ? `Your registration for @${handle} needs a check before you can deposit.`
-                : `Your @tag is still being claimed. Deposit addresses become available once it settles. ${
-                    escalated
-                      ? "This is taking longer than usual."
-                      : "This usually takes about a minute."
-                  }`}{" "}
-              {/* Web has no background re-sign; the claim page owns the status check. */}
-              <button
-                type="button"
-                className="zkm-btn-reset ww-deposit__link"
-                onClick={() => navigate(handle ? `/claim/${handle}` : "/claim")}
-              >
-                {owed ? "Check registration" : "Check on your claim"}
-              </button>
-            </div>
-            {connectLink}
+            {/* Web has no background re-sign; the claim page owns the status check. */}
+            <button
+              type="button"
+              className="zkm-btn-reset ww-banner ww-banner--activate ww-deposit__claiming"
+              data-testid="deposit-claiming"
+              onClick={() => navigate(handle ? `/claim/${handle}` : "/claim")}
+            >
+              <span className="ww-banner__text">
+                <span className="ww-banner__title">
+                  {owed ? "Registration needs a check" : `Claiming ${tagLabel}`}
+                </span>
+                <span className="ww-banner__body">
+                  {owed
+                    ? `Check on ${tagLabel} before you deposit.`
+                    : `Your tag is still being claimed. ${
+                        escalated
+                          ? "This is taking longer than usual. Check on it."
+                          : "This usually takes about a minute."
+                      }`}
+                </span>
+              </span>
+              <img src={paylinkCoins} alt="" />
+              <span className="ww-banner__chevron">
+                {owed || escalated ? (
+                  <Icon name="chevron-right" size={12} color="#fff" />
+                ) : (
+                  <Spinner size={12} color="#fff" />
+                )}
+              </span>
+            </button>
+            <p className="ww-deposit__note">
+              Deposit addresses will be available here once {tagLabel} is successfully registered.
+            </p>
           </>
         ) : hold.status !== "none" ? (
           <div

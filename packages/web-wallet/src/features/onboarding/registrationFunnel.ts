@@ -46,6 +46,19 @@ export function rememberRegistrationRoute(tag: string, route: RegistrationRoute)
   }
 }
 
+/** How `tag` was got, if this browser remembered it. */
+export function registrationRouteFor(tag: string): RegistrationRoute | undefined {
+  try {
+    const saved = JSON.parse(walletStorage.getItem(ROUTE_KEY) ?? "null") as {
+      tag?: string
+      route?: RegistrationRoute
+    } | null
+    return saved?.tag === tag ? saved.route : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** The route remembered for the current registration, if `sipaAddress` is its address. */
 function shownRoute(sipaAddress: string): string | undefined {
   try {
