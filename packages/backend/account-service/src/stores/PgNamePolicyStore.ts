@@ -364,6 +364,17 @@ export class PgNamePolicyStore {
     }
   }
 
+  /** Whether `keyId` spent a drawn grant on this name, so a sign that resumes without the token
+   *  keeps the drawn price. */
+  async drawnGrantSpentBy(nameHash: Hex, keyId: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM name_grants
+        WHERE name_hash = $1 AND kind = 'drawn' AND revoked_at IS NULL AND used_by = $2`,
+      [hexToBuf(nameHash), keyId],
+    )
+    return result.rows.length > 0
+  }
+
   /** Deletes a batch of drawn grants that expired unspent, freeing their names for another draw. */
   async deleteExpiredDrawnGrants(limit = CLEANUP_BATCH): Promise<number> {
     const result = await this.pool.query(
