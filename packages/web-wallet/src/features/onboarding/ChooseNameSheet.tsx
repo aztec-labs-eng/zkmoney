@@ -78,7 +78,9 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
       await chooseOwnName(name, obsidionAccount, obsidionWallet, earned)
       fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
       rememberRegistrationRoute(name, REGISTRATION_ROUTES[route])
-      deposit()
+      // Home leads with the deposit once the name is confirmed; the deposit screen stays put.
+      onClose()
+      if (pathname !== "/deposit") navigate("/")
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setBusy(false)

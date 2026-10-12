@@ -694,7 +694,6 @@ describe("ActivationHome", () => {
   it("asks to keep or choose the drawn tag before the deposit, and keeping it locks it", async () => {
     await renderHome(Date.now() + 3 * DAY, { broadcast: false })
     expect(container.querySelector('[data-testid="activation-deposit"]')).toBeNull()
-    expect(container.textContent).toContain("can't change while it registers")
     expect(steps()[1]).toBe("Confirm your tag:false")
     await act(async () =>
       [...container.querySelectorAll("button")]

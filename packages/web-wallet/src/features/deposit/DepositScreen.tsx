@@ -169,6 +169,13 @@ export function DepositScreen() {
   const registration = owedRegistration?.needsCheck === false ? owedRegistration.record : null
   const [choosingName, setChoosingName] = useState(false)
   const tagConfirmed = useRegistrationTagConfirmed(registration)
+  // The registration's funds landed: Home carries its progress, so this screen does not turn into
+  // a plain deposit (and its privacy disclaimer) under the user.
+  const wasOwed = useRef(owed)
+  useEffect(() => {
+    if (owed) wasOwed.current = true
+    else if (wasOwed.current) navigate("/", { replace: true })
+  }, [owed, navigate])
   const { obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()

@@ -103,7 +103,7 @@ describe("ChooseNameSheet", () => {
     container.remove()
   })
 
-  it("pays for an available name and goes to Deposit", async () => {
+  it("pays for an available name and returns Home", async () => {
     await open("/settings")
     expect(text()).toContain("@river is available")
     expect(text()).toContain("Invite a friendFree")
@@ -112,7 +112,7 @@ describe("ChooseNameSheet", () => {
     await act(async () => pay().click())
     expect(h.choose).toHaveBeenCalledWith("river", account, wallet, false)
     expect(onClose).toHaveBeenCalledOnce()
-    expect(h.navigate).toHaveBeenCalledWith("/deposit")
+    expect(h.navigate).toHaveBeenCalledWith("/")
     expect(h.fire.mock.calls).toEqual([
       ["name_sheet_opened", { screen: "settings" }],
       ["onboarding_handle_checked", { status: "available" }],

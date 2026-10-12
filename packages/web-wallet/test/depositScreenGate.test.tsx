@@ -391,6 +391,18 @@ describe("DepositScreen — claiming gate", () => {
     expect(depositAddress).not.toHaveBeenCalled()
   })
 
+  it("goes Home when the registration's funds land, instead of turning into a plain deposit", async () => {
+    const store = await seedPendingClaim({ l1ChainId: getConfig().l1ChainId, broadcast: false })
+    await render()
+    expect(tagRow()).not.toBeNull()
+    expect(navigate).not.toHaveBeenCalledWith("/", { replace: true })
+
+    await act(async () => {
+      await store.upsert(ACCOUNT, { fundedAt: Date.now() })
+    })
+    expect(navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
   it("sends an owed registration the deposit screen cannot take to its pending step", async () => {
     await seedPendingClaim({ l1ChainId: 1 })
     await render()
