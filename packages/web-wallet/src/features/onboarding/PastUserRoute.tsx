@@ -2,11 +2,14 @@ import { useEffect, useReducer, useRef } from "react"
 import type { Hex } from "viem"
 import { useAccountContext } from "@obsidion/front-core"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
+import { shortAddr } from "../../ui/format"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
 import { claimPastUser, PastUserAlreadyUsedError } from "./pastUserClaim"
 import {
   pastUserReducer,
   pastUserRows,
+  recallPastUser,
+  rememberPastUser,
   type PastUserRow,
   type PastUserState,
 } from "./pastUserCheck"
@@ -22,8 +25,8 @@ function errorCopy(err: unknown): string {
 function StepIcon({ status }: Pick<PastUserRow, "status">) {
   if (status === "active") return <GradientSpinner size={16} />
   if (status === "failed") return <Icon name="x-circle" size={16} color="var(--accent-pink)" />
-  const color = status === "done" ? "var(--accent-green)" : "var(--text-secondary)"
-  return <Icon name="check-circle" size={16} color={color} />
+  if (status === "waiting") return <span className="ww-choose-name__pending" />
+  return <Icon name="check-circle" size={16} color="var(--accent-green)" />
 }
 
 /** "Used zk.money before": the old wallet signs, this browser proves, account-service records it. */
@@ -38,7 +41,8 @@ export function PastUserRoute({
 }) {
   const { obsidionAccount } = useAccountContext()
   const wallet = useL1Wallet()
-  const [state, dispatch] = useReducer(pastUserReducer, { step: "connect" })
+  const owner = obsidionAccount?.getAddress().toString()
+  const [state, dispatch] = useReducer(pastUserReducer, owner, recallPastUser)
   const awaitingWallet = useRef(false)
 
   const check = async (account: Hex) => {
@@ -55,7 +59,6 @@ export function PastUserRoute({
   }
 
   const start = () => {
-    onSelect()
     if (state.step !== "connect" && !state.error) return
     if (wallet.account) return void check(wallet.account)
     awaitingWallet.current = true
@@ -69,30 +72,56 @@ export function PastUserRoute({
   }, [wallet.account]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => onChange(state), [state, onChange])
+  useEffect(() => {
+    if (owner) rememberPastUser(owner, state)
+  }, [owner, state])
 
+  const idle = state.step === "connect" && !wallet.connecting
+
+  // A div, so the connect button can sit inside the card.
   return (
-    <button
-      type="button"
+    <div
       role="radio"
       aria-checked={selected}
+      tabIndex={0}
       className="zkm-btn-reset ww-choose-name__route"
-      onClick={start}
+      onClick={onSelect}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return
+        e.preventDefault()
+        onSelect()
+      }}
     >
       <span className="ww-choose-name__dot" />
       <span>Used zk.money before</span>
       <b>Free</b>
       {selected && (
         <span className="ww-choose-name__steps">
-          {pastUserRows(state).map((row) => (
+          {pastUserRows(state).map((row, i) => (
             <span key={row.label}>
-              <StepIcon status={row.status} />
+              <StepIcon status={idle && i === 0 ? "waiting" : row.status} />
               {row.label}
               {row.detail && <small>{row.detail}</small>}
+              {(state.error ? row.status === "failed" : state.step === "connect" && i === 0) && (
+                <button
+                  type="button"
+                  className="zkm-btn-reset zkm-pressable ww-deposit__pill ww-choose-name__connect"
+                  disabled={wallet.connecting}
+                  onClick={start}
+                >
+                  {state.error
+                    ? "Try again"
+                    : wallet.account
+                    ? `Use ${shortAddr(wallet.account)}`
+                    : "Connect"}
+                  <Icon name="chevron-right" size={14} color="var(--text-secondary)" />
+                </button>
+              )}
             </span>
           ))}
           {state.error && <span role="alert">{state.error}</span>}
         </span>
       )}
-    </button>
+    </div>
   )
 }

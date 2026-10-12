@@ -56,3 +56,21 @@ export function pastUserRows({ step, account, error }: PastUserState): PastUserR
     },
   ]
 }
+
+const storageKey = (owner: string) => `zkm.pastUserCheck.${owner}`
+
+/** Keeps a finished check, passed or failed, for the tab; one still running is not kept. */
+export function rememberPastUser(owner: string, state: PastUserState) {
+  if (state.step !== "confirmed" && !state.error) return
+  try {
+    sessionStorage.setItem(storageKey(owner), JSON.stringify(state))
+  } catch {}
+}
+
+export function recallPastUser(owner: string | undefined): PastUserState {
+  try {
+    const saved = owner && sessionStorage.getItem(storageKey(owner))
+    if (saved) return JSON.parse(saved) as PastUserState
+  } catch {}
+  return { step: "connect" }
+}

@@ -4027,51 +4027,81 @@
 .ww-deposit__tag .ww-deposit__link {
   margin-left: auto;
 }
+.ww-choose-name__name {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+.ww-choose-name__name > p {
+  margin: 0;
+  padding-left: 4px;
+}
 .ww-choose-name__field {
   width: 100%;
 }
 .ww-choose-name__ok,
 .ww-choose-name__label {
-  align-self: flex-start;
   margin: 0;
   font-size: 13px;
   font-weight: 600;
 }
 .ww-choose-name__ok {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--accent-green);
 }
 .ww-choose-name__label {
   color: var(--text-secondary);
 }
-.ww-choose-name__route {
+.ww-choose-name__routes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+.ww-choose-name__routes .ww-choose-name__label {
+  margin-bottom: 4px;
+}
+/* Beats `.zkm-btn-reset { padding }`. */
+.zkm-btn-reset.ww-choose-name__route {
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
+  min-height: 52px;
   box-sizing: border-box;
   padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px #a000ff;
-  font-size: 14px;
+  border-radius: var(--radius-12);
+  background: rgba(160, 0, 255, 0.08);
+  box-shadow: inset 0 0 0 1px var(--purple-500);
+  font-size: 15px;
   font-weight: 600;
+  text-align: left;
   color: var(--text-primary);
+  transition: background 0.15s, box-shadow 0.15s;
 }
-.ww-choose-name__route b {
+.ww-choose-name__route > b {
   margin-left: auto;
+  font-size: 14px;
 }
 .ww-choose-name__dot {
-  width: 14px;
-  height: 14px;
+  flex: none;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 4px #a000ff;
+  box-shadow: inset 0 0 0 5px var(--purple-500);
+  transition: box-shadow 0.15s;
 }
 .ww-choose-name__steps {
   display: flex;
   flex-direction: column;
   flex-basis: 100%;
   gap: 10px;
-  padding-left: 26px;
+  padding-left: 30px;
   font-size: 13px;
   font-weight: 500;
 }
@@ -4079,6 +4109,28 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.ww-choose-name__steps > span > :first-child {
+  flex: none;
+}
+.zkm-btn-reset.ww-choose-name__connect {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+  padding: 6px 8px 6px 12px;
+  font-size: 13px;
+}
+.ww-choose-name__connect:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ww-choose-name__pending {
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--text-secondary);
+  opacity: 0.6;
 }
 .ww-choose-name__steps small {
   color: var(--text-secondary);
@@ -4398,7 +4450,8 @@
   background: var(--accent-green);
   box-shadow: 0 0 0 3px rgba(86, 231, 157, 0.25);
 }
-.ww-deposit-sheet__status--spotted .ww-deposit-sheet__dot {
+.ww-deposit-sheet__status--spotted .ww-deposit-sheet__dot,
+.ww-deposit-sheet__live .ww-deposit-sheet__dot {
   margin-top: 0;
 }
 .ww-deposit-sheet__status-text {

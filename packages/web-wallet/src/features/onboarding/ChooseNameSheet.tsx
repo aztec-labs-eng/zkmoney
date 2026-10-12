@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import { normalizeTag, useAccountContext, useAztecContext } from "@obsidion/front-core"
-import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { Modal } from "../../ui/Modal"
 import { InviteFriendActions, InviteFriendRow } from "../invite/InviteFriendRow"
 import { useInvite } from "../invite/useInvite"
@@ -98,55 +98,62 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
       <GradientText size={24} weight={700}>
         Choose your name
       </GradientText>
-      <span className="ww-invite-field__input ww-choose-name__field">
-        <span>@</span>
-        <input
-          aria-label="Your name"
-          placeholder="name"
-          value={typed}
-          autoFocus
-          disabled={busy}
-          onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
-        />
-      </span>
-      {available ? (
-        <>
-          <p className="ww-choose-name__ok">@{name} is available</p>
-          <p className="ww-reg-sheet__note">
-            Your passkey may still be labeled @{tag} where your browser cannot rename it.
+      <div className="ww-choose-name__name">
+        <span className="ww-invite-field__input ww-choose-name__field">
+          <span>@</span>
+          <input
+            aria-label="Your name"
+            placeholder="name"
+            value={typed}
+            autoFocus
+            disabled={busy}
+            onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
+          />
+        </span>
+        {available ? (
+          <p className="ww-choose-name__ok">
+            <Icon name="check-circle" size={14} color="var(--accent-green)" />@{name} is available
           </p>
-        </>
-      ) : (
-        <TagAvailabilityNotes
-          typed={typed}
-          valid={name !== null}
-          availability={status}
-          checking={checking}
-          resuming={false}
-        />
-      )}
-      <p className="ww-choose-name__label">How to get it</p>
-      <InviteFriendRow
-        invite={invite}
-        selected={route === "invite"}
-        onSelect={() => setRoute("invite")}
-      />
-      <PastUserRoute
-        selected={route === "past-user"}
-        onSelect={() => setRoute("past-user")}
-        onChange={setPastUser}
-      />
-      <button
-        type="button"
-        role="radio"
-        aria-checked={route === "pay"}
-        className="zkm-btn-reset ww-choose-name__route"
-        onClick={() => setRoute("pay")}
+        ) : (
+          <TagAvailabilityNotes
+            typed={typed}
+            valid={name !== null}
+            availability={status}
+            checking={checking}
+            resuming={false}
+          />
+        )}
+      </div>
+      <div
+        className="ww-choose-name__routes"
+        role="radiogroup"
+        aria-labelledby="ww-choose-name-label"
       >
-        <span className="ww-choose-name__dot" />
-        <span>Pay</span>
-        <b>{PAY_PRICE}</b>
-      </button>
+        <p id="ww-choose-name-label" className="ww-choose-name__label">
+          How to get it
+        </p>
+        <InviteFriendRow
+          invite={invite}
+          selected={route === "invite"}
+          onSelect={() => setRoute("invite")}
+        />
+        <PastUserRoute
+          selected={route === "past-user"}
+          onSelect={() => setRoute("past-user")}
+          onChange={setPastUser}
+        />
+        <button
+          type="button"
+          role="radio"
+          aria-checked={route === "pay"}
+          className="zkm-btn-reset ww-choose-name__route"
+          onClick={() => setRoute("pay")}
+        >
+          <span className="ww-choose-name__dot" />
+          <span>Pay</span>
+          <b>{PAY_PRICE}</b>
+        </button>
+      </div>
       {error && (
         <p className="ww-invite__error" role="alert">
           {error}

@@ -18,7 +18,7 @@ vi.mock("../src/lib/analytics", () => ({ fireOnboardingEvent: h.fire }))
 vi.mock("../src/features/onboarding/registrationFunnel", () => ({
   rememberRegistrationRoute: h.remember,
 }))
-const [account, wallet] = [{}, {}]
+const [account, wallet] = [{ getAddress: () => "0xaztec" }, {}]
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => h.navigate,
@@ -91,6 +91,7 @@ describe("ChooseNameSheet", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    sessionStorage.clear()
     h.status = "available"
     h.invite = { credited: false }
     container = document.createElement("div")
@@ -105,9 +106,6 @@ describe("ChooseNameSheet", () => {
   it("pays for an available name and goes to Deposit", async () => {
     await open("/settings")
     expect(text()).toContain("@river is available")
-    expect(text()).toContain(
-      "may still be labeled @brave-otter-42 where your browser cannot rename it",
-    )
     expect(text()).toContain("Invite a friendFree")
     expect(text()).toContain("Used zk.money beforeFree")
     expect(text()).toContain("Pay$5")
@@ -164,6 +162,14 @@ describe("ChooseNameSheet", () => {
     expect(text()).toContain("Free when a friend makes their first deposit")
     await act(async () => button("Copy invite link").click())
     expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/k7q2m9x")
+    writeText.mockClear()
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((b) => b.textContent?.startsWith("Your invite link"))!
+        .click(),
+    )
+    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/k7q2m9x")
+    expect(text()).toContain("Copied")
     await act(async () => button("Deposit now as @brave-otter-42").click())
     expect(onClose).toHaveBeenCalledOnce()
     expect(h.navigate).toHaveBeenCalledWith("/deposit")
@@ -180,12 +186,19 @@ describe("ChooseNameSheet", () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  const pickPastUser = () =>
-    act(async () =>
-      [...document.querySelectorAll<HTMLButtonElement>("[role='radio']")]
+  const pickPastUser = async () => {
+    await act(async () =>
+      [...document.querySelectorAll<HTMLElement>("[role='radio']")]
         .find((r) => r.textContent?.startsWith("Used zk.money before"))!
         .click(),
     )
+    expect(h.sign).not.toHaveBeenCalled()
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((b) => b.textContent?.startsWith("Use 0x3f00"))!
+        .click(),
+    )
+  }
 
   it("confirms a past user in three steps, then claims the name for free", async () => {
     await open()
@@ -199,11 +212,36 @@ describe("ChooseNameSheet", () => {
     expect(h.remember).toHaveBeenCalledWith("river", "past_user")
   })
 
+  it("remembers a finished check after the sheet is closed", async () => {
+    await open()
+    await pickPastUser()
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    h.sign.mockClear()
+    await open()
+    await act(async () =>
+      [...document.querySelectorAll<HTMLElement>("[role='radio']")]
+        .find((r) => r.textContent?.startsWith("Used zk.money before"))!
+        .click(),
+    )
+    expect(h.sign).not.toHaveBeenCalled()
+    expect(text()).toContain("Wallet connected0x3f00…a91cMessage signedPast user confirmed")
+    expect(button("Claim @river for free").disabled).toBe(false)
+  })
+
+  it("offers Try again beside the step that failed", async () => {
+    h.sign.mockRejectedValueOnce(new Error("rejected"))
+    await open()
+    await pickPastUser()
+    expect(button("Try again").parentElement!.textContent).toMatch(/^Sign the message/)
+  })
+
   it("keeps the free claim closed when the old address was already used", async () => {
     h.claimPastUser.mockRejectedValueOnce(new h.AlreadyUsed())
     await open()
     await pickPastUser()
     expect(text()).toContain("This address was already used")
+    expect(button("Try again").parentElement!.textContent).toMatch(/^Checking privately/)
     expect(button("Claim @river for free").disabled).toBe(true)
   })
 })

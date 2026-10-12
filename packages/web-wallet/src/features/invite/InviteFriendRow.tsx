@@ -1,4 +1,4 @@
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useCopy } from "../../ui/hooks"
 import { inviteLink, type Invite } from "./useInvite"
 import "./invite.css"
@@ -8,24 +8,42 @@ export function InviteFriendRow(props: {
   selected: boolean
   onSelect: () => void
 }) {
+  const { copied, copy } = useCopy()
   const { code, credited } = props.invite
+  // A div, so the copy button can sit inside the card.
   return (
-    <button
-      type="button"
+    <div
       role="radio"
       aria-checked={props.selected}
+      tabIndex={0}
       className="zkm-btn-reset ww-choose-name__route"
       onClick={props.onSelect}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return
+        e.preventDefault()
+        props.onSelect()
+      }}
     >
       <span className="ww-choose-name__dot" />
       <span>Invite a friend</span>
       <b>Free</b>
       {props.selected && (
         <span className="ww-invite-row">
-          <span className="ww-invite-row__link">
-            Your invite link
-            <code>{code ? inviteLink(code) : "Creating your link…"}</code>
-          </span>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-invite-row__link"
+            disabled={!code}
+            onClick={() => code && void copy(`https://${inviteLink(code)}`)}
+          >
+            <span>
+              Your invite link
+              <code>{code ? inviteLink(code) : "Creating your link…"}</code>
+            </span>
+            <span className="ww-invite-row__copy">
+              <Icon name={copied ? "check" : "copy"} size={16} />
+              {copied ? "Copied" : "Copy"}
+            </span>
+          </button>
           <span className="ww-invite-row__note">
             {credited
               ? "A friend you invited made their first deposit"
@@ -33,7 +51,7 @@ export function InviteFriendRow(props: {
           </span>
         </span>
       )}
-    </button>
+    </div>
   )
 }
 
