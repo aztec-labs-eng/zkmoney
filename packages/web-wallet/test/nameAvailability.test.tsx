@@ -495,6 +495,7 @@ describe("InvitationStep availability", () => {
     expect(container.textContent).toContain("Network fee")
     expect(container.textContent).toContain("Keep this phone")
     expect(cta().textContent).toBe("Claim @alice and 25.00 DAI")
+    expect(container.querySelector('[data-testid="ticket-art"]')).not.toBeNull()
     expect(cta().disabled).toBe(false)
     await act(async () => root.render(step(true)))
     expect(cta().disabled).toBe(true)

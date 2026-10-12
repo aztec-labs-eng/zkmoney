@@ -7320,6 +7320,28 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-ticket-rows .zkm-confirm-detail-row + .zkm-confirm-detail-row {
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
+.ww-ticket-step__art {
+  display: none;
+}
+@media (min-width: 960px) {
+  .ww-modal--create.ww-ticket-step {
+    width: min(960px, calc(100vw - 64px));
+  }
+  .ww-signup-step form.ww-ticket-step__layout {
+    display: grid;
+    grid-template-columns: minmax(0, 372px) minmax(0, 1fr);
+    gap: 48px;
+  }
+  .ww-ticket-step__art {
+    display: block;
+    min-height: 480px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 24px;
+    background:
+      radial-gradient(circle at 50% 40%, rgba(238, 208, 78, 0.14), transparent 65%),
+      rgba(255, 255, 255, 0.03);
+  }
+}
 .ww-claim-review {
   display: flex;
   flex-direction: column;
