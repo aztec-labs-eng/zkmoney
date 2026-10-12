@@ -5,6 +5,7 @@ import type { PrivateKeyAccount } from "viem/accounts"
 import {
   AccountServiceClient,
   deriveBootstrapKey,
+  OxideIdentityUnavailableError,
   registryCandidateProbe,
   type AnchorTier,
   type BootstrapKeyProvider,
@@ -124,6 +125,16 @@ export function enterTiers(
       probes: [boundGrantCandidateProbe(grant.nameHash, grant.token)],
     })
   return tiers
+}
+
+/**
+ * For a hand-off no anchor resolved: a catalog missing a source can't rule an account out, so the
+ * user retries instead of being told the passkey has no wallet.
+ */
+export function refuseIncompleteCatalog(generations: OxideIdentityDeps): void {
+  if (generations.catalogIncomplete) {
+    throw new OxideIdentityUnavailableError("the retired-rollup deployments failed to load")
+  }
 }
 
 /** The resolver's non-answers as the errors the screens show. */

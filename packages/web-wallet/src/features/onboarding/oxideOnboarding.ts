@@ -105,7 +105,13 @@ import {
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { takeHandoffMaterial } from "../../platform/storage/handoffMaterial"
-import { anchorTiers, bootstrapKeyProvider, enterTiers, requireResolved } from "./recoveryProbes"
+import {
+  anchorTiers,
+  bootstrapKeyProvider,
+  enterTiers,
+  refuseIncompleteCatalog,
+  requireResolved,
+} from "./recoveryProbes"
 import { generationFactories, loadOxideGenerations } from "./oxideGenerations"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
@@ -149,6 +155,8 @@ export type EnterResult =
       storedAddressMismatch?: boolean
       /** Present only when a record was mismatched: a certain wrong key here, or the weaker miss. */
       verdict?: MismatchVerdict
+      /** The retired-rollup list failed to load, so no account was ruled out. */
+      catalogIncomplete?: boolean
     }
 
 /** The recovered on-chain claim, pending a plaintext tag to name it. */
@@ -823,6 +831,7 @@ export async function resolveHandoff(
     }
     result = await decide(recovered)
   }
+  if (result.kind === "unknown") refuseIncompleteCatalog(generations)
   const resolved = requireResolved(result)
   // A stored address and the campaign's own record both name a key, not an account. The account
   // this key owns is read the same way the ordinary sign-in reads it, so a name this device cannot
@@ -1404,6 +1413,7 @@ export async function enterWithPasskey(
       pubkey: recovered.pubkey,
       addresses: deriver.addresses,
       observed,
+      ...(generations.catalogIncomplete ? { catalogIncomplete: true } : {}),
     }
     if (!options.hints) return { entered: false, reason: "unknown", ...evidence }
     return { entered: false, reason: "unknown", ...evidence, storedAddressMismatch, verdict }
