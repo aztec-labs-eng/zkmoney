@@ -123,7 +123,7 @@ import {
   type OnboardingKeys,
   type PasskeyHints,
 } from "./oxideOnboarding"
-import { clearNameGrant, scopeNameGrant, stashDrawnGrant } from "./nameGrant"
+import { clearNameGrant, scopeNameGrant, setDrawnOfferTag, stashDrawnGrant } from "./nameGrant"
 import { drawTag, routeGrantIsCurrent } from "./nameAvailability"
 import {
   abandonPendingRegistration,
@@ -136,7 +136,9 @@ import {
   runDetectionTick,
 } from "./webRegistration"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
-import { useRegistrationStage } from "./openRegistration"
+import { ActivationDraft } from "./ActivationHome"
+import { ChooseNameSheet } from "./ChooseNameSheet"
+import { confirmRegistrationTag, useRegistrationStage } from "./openRegistration"
 import { InvitationChrome } from "./InvitationChrome"
 import { CreateWalletStep } from "./steps/CreateWalletStep"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
@@ -273,6 +275,8 @@ const REUSE_PASSKEY: PasskeyAttemptContext = { ceremony: "sign_in", flow: "onboa
  */
 export interface OnboardingScreenProps {
   embedded?: boolean
+  /** Hosted by Home before any account: the drawn tag waits there, and the passkey follows it. */
+  draftTag?: string
   /** Hosted by the visitor page as the link's own signup: the stashed ticket intent is this
    *  wizard's to spend. Any other mount treats the marker as belonging to someone else. */
   ticketSignup?: boolean
@@ -288,6 +292,7 @@ export interface OnboardingScreenProps {
 
 export function OnboardingScreen({
   embedded = false,
+  draftTag,
   ticketSignup = false,
   inviteHeader,
   onExit,
@@ -381,7 +386,12 @@ export function OnboardingScreen({
       !loadWalletIdentity(),
   )
   // This signup's tag was drawn: the claim must come back at the free price.
-  const [drawn, setDrawn] = useState(false)
+  const [drawn, setDrawn] = useState(Boolean(draftTag))
+  // The drawn tag waiting on keep-or-choose: the passkey is named after the tag the visitor settles on.
+  const [drawnOffer, setDrawnOffer] = useState<string | undefined>(draftTag)
+  // How the visitor got a tag of their own instead of the drawn one: paid, or a past user's grant.
+  const [ownRoute, setOwnRoute] = useState<"paid" | "past_user">()
+  const [pickingName, setPickingName] = useState(false)
   const [drawnReady, setDrawnReady] = useState(false)
   const [step, setStepState] = useState<Step>(
     () =>
@@ -396,7 +406,9 @@ export function OnboardingScreen({
   }
   // The field's text, so "" rather than null when nothing usable was handed in.
   const [handle, setHandle] = useState(
-    normalizeTag(mock?.handle ?? routeHandle ?? openRecord?.tag ?? ticketAttempt?.tag ?? "") ?? "",
+    normalizeTag(
+      draftTag ?? mock?.handle ?? routeHandle ?? openRecord?.tag ?? ticketAttempt?.tag ?? "",
+    ) ?? "",
   )
   const [inviteBusy, setInviteBusy] = useState(false)
   // Embedded, the pill is in the host page's frame, out of reach of a prop.
@@ -708,15 +720,9 @@ export function OnboardingScreen({
       if (gen !== inviteGen.current) return
       fireOnboardingEvent("onboarding_tag_drawn")
       stashDrawnGrant(tag, grantToken)
-      setHandle(tag)
-      setDrawn(true)
-      depositIntentRef.current = false
-      // An in-app browser holds at the terms sheet, which explains why no passkey can start.
-      if (inAppHold) setStep("terms")
-      else {
-        setStep("create")
-        setDrawnReady(true)
-      }
+      // Home holds the keep-or-choose, and the passkey runs from there.
+      setDrawnOfferTag(tag)
+      navigate("/", { replace: true })
     } catch (err) {
       if (gen !== inviteGen.current) return
       const code = failureCode(err)
@@ -727,6 +733,35 @@ export function OnboardingScreen({
       if (gen === inviteGen.current) setInviteBusy(false)
     }
   }
+  /** Keeps the drawn tag: the passkey and the claim run under it. */
+  const keepDrawnTag = () => {
+    setDrawnOffer(undefined)
+    // An in-app browser holds at the terms sheet, which explains why no passkey can start.
+    if (inAppHold) setStep("terms")
+    else {
+      setStep("create")
+      setDrawnReady(true)
+    }
+  }
+
+  /**
+   * Swaps the drawn tag for one the visitor picked: at the paid price, or free on the grant a past
+   * user's proof earned for it, which the claim spends like a drawn tag's.
+   */
+  const pickOwnTag = (name: string, grantToken?: string) => {
+    setPickingName(false)
+    setDrawnOffer(undefined)
+    if (grantToken) stashDrawnGrant(name, grantToken)
+    setDrawn(Boolean(grantToken))
+    setOwnRoute(grantToken ? "past_user" : "paid")
+    setHandle(name)
+    if (inAppHold) setStep("terms")
+    else {
+      setStep("create")
+      setDrawnReady(true)
+    }
+  }
+
   // Runs from the render that holds the drawn tag, so the claim reads it.
   useEffect(() => {
     if (!drawnReady) return
@@ -793,14 +828,19 @@ export function OnboardingScreen({
       keysRef.current = keys
       addressRef.current = keys.account.getAddress().toString()
       if (gen !== opGen.current) return
-      if (handle && (fromPaylink || drawn)) {
-        rememberRegistrationRoute(handle, fromPaylink ? "ticket" : "random")
+      if (handle && (fromPaylink || drawn || ownRoute)) {
+        rememberRegistrationRoute(handle, fromPaylink ? "ticket" : ownRoute ?? "random")
       }
       if (resumeTicketWithKeys(keys, previousStorageId)) return
       if (reloadIfSessionSwitched(previousStorageId, addressRef.current)) return abandonOp()
       fireOnboardingEvent("onboarding_account_created", { duration_ms: elapsed(), mode })
       setCreateBusyPhase("claim")
       await applyClaimOutcome(await claimWithAnalytics(keys))
+      // Kept at signup: the tag is settled, so its address may be broadcast.
+      const claimed = drawn ? currentRegistration() : null
+      if (claimed) confirmRegistrationTag(claimed)
+      // The account is entered: Home stops hosting the signup and opens on it.
+      if (draftTag && loadOnboardedIdentity()) setDrawnOfferTag(undefined)
     } catch (err) {
       if (gen !== opGen.current || isGateCancelled(err)) return
       // Its own scope ended it, as when the screen left: whatever it threw, nothing failed.
@@ -1171,7 +1211,12 @@ export function OnboardingScreen({
       }),
     )
     setFreshClaim(outcome.claim)
-    if (ticket || (outcome.claim.terms?.reduced === true && !depositIntentRef.current)) {
+    // Hosted by Home, which asks for the deposit itself.
+    if (
+      draftTag ||
+      ticket ||
+      (outcome.claim.terms?.reduced === true && !depositIntentRef.current)
+    ) {
       await completeSignup(handle)
       return
     }
@@ -1274,6 +1319,12 @@ export function OnboardingScreen({
   /** The user's own close of a sheet: back to the invitation, the running attempt cancelled. */
   const closeToInvite = () => {
     markAttempts("userCancelled")
+    steerToInvite()
+  }
+
+  /** The X while the passkey runs: stops it as Cancel does, and leaves the sheet too. */
+  const closeBusySheet = () => {
+    cancelModalOp()
     steerToInvite()
   }
 
@@ -2398,9 +2449,11 @@ export function OnboardingScreen({
     autoContinueRef.current = false
     if (passkeysSupported()) continueSignup()
   }, [step])
+  // Cancel closes the sheet; a link's signup keeps its own way back.
+  const cancelPasskey = cancelModalOp
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
-      <GateStep state={gateState} onCancel={cancelModalOp} details={ticketSplit} />
+      <GateStep state={gateState} onCancel={cancelPasskey} details={ticketSplit} />
     ) : termsBusy || inAppWait ? (
       <OnboardingSpinnerBody
         label={
@@ -2509,7 +2562,7 @@ export function OnboardingScreen({
           <RegistrationSheet
             tag={handle}
             title={termsFree ? "Activate account" : "Get instant access"}
-            onClose={termsDismissible ? closeToInvite : undefined}
+            onClose={termsDismissible ? closeToInvite : termsBusy ? closeBusySheet : undefined}
             // One thing at a time, as on the pending step: the terms stand aside while the passkey
             // runs, and come back under the deposit address the claim returns.
             payment={
@@ -2804,7 +2857,20 @@ export function OnboardingScreen({
           <LostRegistrationNoticeCard />
         </>
       )}
-      {freshStart ? (
+      {pickingName && (
+        <ChooseNameSheet
+          tag={drawnOffer ?? handle}
+          onClose={() => setPickingName(false)}
+          onPick={pickOwnTag}
+        />
+      )}
+      {draftTag ? (
+        <ActivationDraft
+          tag={handle || draftTag}
+          onKeep={keepDrawnTag}
+          onChooseOwn={() => setPickingName(true)}
+        />
+      ) : freshStart ? (
         <CreateWalletStep
           busy={inviteBusy}
           notice={step === "invite" ? inviteNotice : undefined}

@@ -91,3 +91,30 @@ export function clearNameGrant(handle?: string, token?: string): void {
   if (token && nameGrantToken(handle) !== token) return
   writeGrant(undefined)
 }
+
+const DRAWN_OFFER_KEY = "obsidion.drawn-offer"
+const drawnOfferListeners = new Set<() => void>()
+
+/** The tag drawn for this tab's signup, waiting at Home for the visitor to keep or swap it. */
+export function drawnOfferTag(): string | undefined {
+  try {
+    return window.sessionStorage.getItem(DRAWN_OFFER_KEY) ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function setDrawnOfferTag(tag: string | undefined): void {
+  try {
+    if (tag) window.sessionStorage.setItem(DRAWN_OFFER_KEY, tag)
+    else window.sessionStorage.removeItem(DRAWN_OFFER_KEY)
+  } catch {
+    // The offer then lasts this page only.
+  }
+  drawnOfferListeners.forEach((listener) => listener())
+}
+
+export function subscribeDrawnOffer(listener: () => void): () => void {
+  drawnOfferListeners.add(listener)
+  return () => drawnOfferListeners.delete(listener)
+}

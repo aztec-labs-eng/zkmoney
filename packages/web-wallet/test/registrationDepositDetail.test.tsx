@@ -296,7 +296,9 @@ describe("RegistrationDepositDetailModal", () => {
 
   it("offers a re-broadcast of the unpublished address it shows once its broadcast is held", async () => {
     resetBroadcastsForTests()
-    render(<RegistrationDepositDetailModal record={record({ broadcast: false })} {...base} />)
+    const unpublished = record({ broadcast: false })
+    confirmRegistrationTag(unpublished)
+    render(<RegistrationDepositDetailModal record={unpublished} {...base} />)
     await vi.waitFor(() => expect(getBroadcastLedger().get(SIPA)).not.toBeNull())
     await act(async () => getBroadcastLedger().markFailed(SIPA, "offline"))
     expect(container.querySelector('[data-testid="broadcast-retry"]')?.textContent).toBe(

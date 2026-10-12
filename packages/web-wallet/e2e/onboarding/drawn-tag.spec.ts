@@ -24,6 +24,8 @@ test("a fresh visitor enters on a drawn tag after one passkey prompt", async ({
   })
   await expect(page.getByTestId("have-wallet")).toHaveText("I already have a wallet")
   await page.getByTestId("create-wallet").click()
+  // The passkey is named after the tag the visitor settles on, so it waits for the choice.
+  await page.getByTestId("keep-drawn-tag").click()
   await continuePastPhoneSteps(page)
   await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: FLOW_TIMEOUT })
 

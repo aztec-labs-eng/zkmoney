@@ -18,9 +18,11 @@ async function loadInvite(): Promise<Invite> {
   return { code, credited: status.credited > 0 }
 }
 
-export function useInvite(): Invite {
+/** `enabled`: off where no account exists yet, so nothing is read. */
+export function useInvite(enabled = true): Invite {
   const [invite, setInvite] = useState<Invite>({ credited: false })
   useEffect(() => {
+    if (!enabled) return
     let alive = true
     loadInvite().then(
       (next) => alive && setInvite(next),
@@ -29,6 +31,6 @@ export function useInvite(): Invite {
     return () => {
       alive = false
     }
-  }, [])
+  }, [enabled])
   return invite
 }

@@ -35,8 +35,20 @@ const REGISTRATION_ROUTES: Record<"invite" | "past-user" | "pay", RegistrationRo
   "pay": "paid",
 }
 
-/** Picks a name of the user's own before the first deposit, in place of the drawn `tag`. */
-export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => void }) {
+/**
+ * Picks a name of the user's own before the first deposit, in place of the drawn `tag`. With
+ * `onPick` it only picks: signup, before any account exists, hands the name to the passkey.
+ */
+export function ChooseNameSheet({
+  tag,
+  onClose,
+  onPick,
+}: {
+  tag: string
+  onClose: () => void
+  /** `grantToken`: a past-user proof's grant for `name`, so its claim is free. */
+  onPick?: (name: string, grantToken?: string) => void
+}) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { obsidionAccount } = useAccountContext()
@@ -46,7 +58,9 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
   const [error, setError] = useState<string>()
   const [route, setRoute] = useState<"invite" | "past-user" | "pay">("pay")
   const [pastUser, setPastUser] = useState<PastUserState>({ step: "connect" })
-  const invite = useInvite()
+  // The grant a past-user proof earned before any account exists, and the tag it holds.
+  const [earned, setEarned] = useState<{ name: string; token: string }>()
+  const invite = useInvite(!onPick)
   const name = normalizeTag(typed)
   const fresh = name !== null && name !== tag
   const { status, checking } = useNameAvailability(typed, fresh)
@@ -134,15 +148,24 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
         <p id="ww-choose-name-label" className="ww-choose-name__label">
           How to get it
         </p>
-        <InviteFriendRow
-          invite={invite}
-          selected={route === "invite"}
-          onSelect={() => setRoute("invite")}
-        />
+        {/* An invite is bound to an account, which signup has yet to make. */}
+        {!onPick && (
+          <InviteFriendRow
+            invite={invite}
+            selected={route === "invite"}
+            onSelect={() => setRoute("invite")}
+          />
+        )}
         <PastUserRoute
           selected={route === "past-user"}
           onSelect={() => setRoute("past-user")}
           onChange={setPastUser}
+          {...(onPick
+            ? {
+                grantName: available ? name : null,
+                onGrant: (granted: string, token: string) => setEarned({ name: granted, token }),
+              }
+            : {})}
         />
         <button
           type="button"
@@ -174,15 +197,27 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
         <>
           <PrimaryGradientButton
             title={
-              route === "pay"
+              onPick && route === "pay"
+                ? `Continue as @${available ? name : "…"}`
+                : route === "pay"
                 ? `Add ${PAY_PRICE} to my deposit`
                 : pastUser.step === "check" && !pastUser.error
                 ? "Checking…"
                 : `Claim ${name ? `@${name} ` : ""}for free`
             }
-            isDisabled={!available || (route === "past-user" && pastUser.step !== "confirmed")}
+            isDisabled={
+              !available ||
+              (route === "past-user" &&
+                (pastUser.step !== "confirmed" || (onPick !== undefined && earned?.name !== name)))
+            }
             isLoading={busy}
-            onClick={() => void claim(route === "past-user")}
+            onClick={() => {
+              if (!onPick) return void claim(route === "past-user")
+              if (!available || !name) return
+              if (route === "past-user") {
+                if (earned?.name === name) onPick(name, earned.token)
+              } else onPick(name)
+            }}
           />
           <button
             type="button"

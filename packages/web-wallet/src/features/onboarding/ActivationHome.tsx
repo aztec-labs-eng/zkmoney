@@ -42,6 +42,90 @@ function stepClass(step: ActivationStep, next: ActivationStep | undefined): stri
   return step === next ? "ww-activation__step ww-activation__step--next" : "ww-activation__step"
 }
 
+function ActivationHeader({ tag, steps }: { tag: string; steps: ActivationStep[] }) {
+  return (
+    <header className="ww-activation__head">
+      <h2 className="ww-activation__welcome">
+        Welcome, <span className="ww-activation__tag">{tag}</span>
+      </h2>
+      <div className="ww-activation__status">
+        <Icon name="check-circle" size={16} color="var(--accent-green)" />
+        <span>You&apos;re almost there</span>
+        <StepsProgress steps={steps} />
+      </div>
+    </header>
+  )
+}
+
+function ConfirmTagCard(props: { tag: string; onKeep: () => void; onChooseOwn: () => void }) {
+  return (
+    <div className="ww-activation__deposit" data-testid="activation-confirm-tag">
+      <GradientHeroCard
+        avatar={<span className="ww-activation__eyebrow">Your tag</span>}
+        title={`Keep @${props.tag}?`}
+        subtitle={<>Keep this tag or choose your own.</>}
+        footer={
+          <span className="ww-activation__choices">
+            <button
+              type="button"
+              className="zkm-btn-reset ww-activation__choice"
+              onClick={props.onKeep}
+            >
+              Keep @{props.tag}
+            </button>
+            <button
+              type="button"
+              className="zkm-btn-reset ww-activation__choice ww-activation__choice--ghost"
+              onClick={props.onChooseOwn}
+            >
+              Choose your own
+            </button>
+          </span>
+        }
+      />
+    </div>
+  )
+}
+
+function StepsCard({ steps }: { steps: ActivationStep[] }) {
+  const remaining = steps.filter((step) => !step.done)
+  return (
+    <Card className="ww-activation__steps" padding={20} radius={20}>
+      <div className="ww-activation__steps-head">
+        <span className="ww-activation__steps-title">Remaining steps</span>
+        <span className="ww-activation__left">{remaining.length} left</span>
+      </div>
+      {steps.map((step) => (
+        <NumberedStepRow
+          key={step.id}
+          icon={step.done ? "check" : undefined}
+          className={stepClass(step, remaining[0])}
+        >
+          {step.label}
+        </NumberedStepRow>
+      ))}
+    </Card>
+  )
+}
+
+/** Home before any account: the drawn tag waits on keep-or-choose, and the passkey follows it. */
+export function ActivationDraft(props: {
+  tag: string
+  onKeep: () => void
+  onChooseOwn: () => void
+}) {
+  const steps = activationSteps({ tag: props.tag, confirmed: false, deposited: false })
+  return (
+    <section className="ww-activation" data-testid="activation-draft">
+      <ActivationHeader tag={props.tag} steps={steps} />
+      <div className="ww-activation__grid">
+        <ConfirmTagCard {...props} />
+        <StepsCard steps={steps} />
+      </div>
+    </section>
+  )
+}
+
 /** Home's lead while the tag is pending: what is done, the deposit it needs, and what remains. */
 export function ActivationHome() {
   const navigate = useNavigate()
@@ -57,20 +141,10 @@ export function ActivationHome() {
     confirmed,
     deposited: !depositOwed(open.stage),
   })
-  const remaining = steps.filter((step) => !step.done)
 
   return (
     <section className="ww-activation" data-testid="activation-home">
-      <header className="ww-activation__head">
-        <h2 className="ww-activation__welcome">
-          Welcome, <span className="ww-activation__tag">{open.record.tag}</span>
-        </h2>
-        <div className="ww-activation__status">
-          <Icon name="check-circle" size={16} color="var(--accent-green)" />
-          <span>You&apos;re almost there</span>
-          <StepsProgress steps={steps} />
-        </div>
-      </header>
+      <ActivationHeader tag={record.tag} steps={steps} />
       <div className="ww-activation__grid">
         <SecureNameNoticeCard
           ask={(note) =>
@@ -107,49 +181,15 @@ export function ActivationHome() {
                 />
               </div>
             ) : (
-              <div className="ww-activation__deposit" data-testid="activation-confirm-tag">
-                <GradientHeroCard
-                  avatar={<span className="ww-activation__eyebrow">Your tag</span>}
-                  title={`Keep @${record.tag}?`}
-                  subtitle={<>Keep this tag or choose your own.</>}
-                  footer={
-                    <span className="ww-activation__choices">
-                      <button
-                        type="button"
-                        className="zkm-btn-reset ww-activation__choice"
-                        onClick={() => confirmRegistrationTag(record)}
-                      >
-                        Keep @{record.tag}
-                      </button>
-                      <button
-                        type="button"
-                        className="zkm-btn-reset ww-activation__choice ww-activation__choice--ghost"
-                        onClick={() => setChoosing(true)}
-                      >
-                        Choose your own
-                      </button>
-                    </span>
-                  }
-                />
-              </div>
+              <ConfirmTagCard
+                tag={record.tag}
+                onKeep={() => confirmRegistrationTag(record)}
+                onChooseOwn={() => setChoosing(true)}
+              />
             )
           }
         />
-        <Card className="ww-activation__steps" padding={20} radius={20}>
-          <div className="ww-activation__steps-head">
-            <span className="ww-activation__steps-title">Remaining steps</span>
-            <span className="ww-activation__left">{remaining.length} left</span>
-          </div>
-          {steps.map((step) => (
-            <NumberedStepRow
-              key={step.id}
-              icon={step.done ? "check" : undefined}
-              className={stepClass(step, remaining[0])}
-            >
-              {step.label}
-            </NumberedStepRow>
-          ))}
-        </Card>
+        <StepsCard steps={steps} />
       </div>
       {choosing && <ChooseNameSheet tag={record.tag} onClose={() => setChoosing(false)} />}
     </section>

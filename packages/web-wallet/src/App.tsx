@@ -1,7 +1,7 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { ContractService, Network } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import { lazy, Suspense, useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react"
 import {
   AccountProvider,
   AssetProvider,
@@ -53,6 +53,7 @@ import {
   useRegistrationDepositOwed,
 } from "./features/onboarding/openRegistration"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
+import { drawnOfferTag, subscribeDrawnOffer } from "./features/onboarding/nameGrant"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
@@ -285,19 +286,26 @@ function SipaDepositsMount() {
 /**
  * Wallet routes require an entered identity (a name is NOT required — nameless accounts are
  * prompted to register from Home). It is a storage read, so this sits above BootHold: a visitor
- * without one is routed without waiting on the PXE.
+ * without one is routed without waiting on the PXE. A tag drawn for this tab's signup lets the
+ * visitor in to Home, which hosts the signup until the passkey exists.
  */
 function WalletEntryGate() {
-  if (!loadOnboardedIdentity()) return <Navigate to="/claim" replace />
+  const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
+  if (!loadOnboardedIdentity() && !draft) return <Navigate to="/claim" replace />
   return <Outlet />
 }
 
-/**
- * Wallet routes also require an unlocked MSK: a refresh reopens from the cached key, and UnlockGate
- * holds the surface behind a passkey re-assert when there is none.
- */
+/** Home before any passkey: the drawn tag waits for keep-or-choose, and the signup runs from it. */
+function DraftHome({ tag }: { tag: string }) {
+  const location = useLocation()
+  if (location.pathname !== "/") return <Navigate to="/" replace />
+  return <OnboardingScreen embedded draftTag={tag} />
+}
+
 function WalletGate() {
   const location = useLocation()
+  const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
+  if (!loadOnboardedIdentity() && draft) return <DraftHome tag={draft} />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect.
   if (location.pathname !== "/connect" && hasConnectStash()) {

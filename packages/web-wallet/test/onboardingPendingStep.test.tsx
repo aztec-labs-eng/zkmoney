@@ -3691,28 +3691,82 @@ describe("the wallet owns signup", () => {
     })
   })
 
-  it("a bare visit draws a tag and enters on it with one passkey and no terms sheet", async () => {
-    h.claimTag.mockImplementation(async (tag: string) => {
-      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
-      return { kind: "pending", claim: { ...CLAIM, terms: TERMS }, oxideAccount: ACCOUNT }
-    })
+  const DraftHome = (props: Parameters<typeof OnboardingScreen>[0]) => (
+    <OnboardingScreen {...props} embedded draftTag="brisk-otter" />
+  )
+
+  it("a bare visit draws a tag and hands it to Home without making a passkey", async () => {
     await withStubbedAssign(async (assign) => {
       await render("/claim")
       await click("Create wallet")
       await settleReads()
       expect(assign).not.toHaveBeenCalled()
       expect(h.drawTag).toHaveBeenCalledTimes(1)
-      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.createAccount).not.toHaveBeenCalled()
       expect(sessionStorage.getItem("obsidion.name-grant")).toBe("draw-token")
+      expect(sessionStorage.getItem("obsidion.drawn-offer")).toBe("brisk-otter")
+      expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    })
+  })
+
+  it("keeps the drawn tag from Home, then makes the passkey and claims it at the free price", async () => {
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: { ...CLAIM, terms: TERMS }, oxideAccount: ACCOUNT }
+    })
+    await withStubbedAssign(async () => {
+      await render("/claim", DraftHome)
+      expect(container.textContent).toContain("Welcome, brisk-otter")
+      expect(container.textContent).toContain("Keep @brisk-otter?")
+      expect(h.createAccount).not.toHaveBeenCalled()
+      await click("Keep @brisk-otter")
+      await settleReads()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
       expect(h.claimTag.mock.calls[0][0]).toBe("brisk-otter")
       // The drawn tag must come back at the free price.
       expect(h.claimTag.mock.calls[0][5]).toBe(true)
-      expect(button("I'll do this later")).toBeUndefined()
-      expect(container.textContent).toContain("all-set")
       expect(loadWalletIdentity()).toMatchObject({ handle: "brisk-otter", pending: true })
       expect(JSON.parse(walletStorage.getItem("webwallet.registration.route")!)).toEqual({
         tag: "brisk-otter",
         route: "random",
+      })
+    })
+  })
+
+  it("picks its own tag from Home in the name sheet, and names the passkey after it", async () => {
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: { ...CLAIM, terms: TERMS }, oxideAccount: ACCOUNT }
+    })
+    await withStubbedAssign(async () => {
+      await render("/claim", DraftHome)
+      await click("Choose your own")
+      await settleReads()
+      expect(document.querySelector("dialog[aria-label='Choose your name']")).not.toBeNull()
+      expect(document.body.textContent).not.toContain("Invite a friend")
+      expect(h.createAccount).not.toHaveBeenCalled()
+
+      await act(async () => {
+        const input = document.querySelector<HTMLInputElement>("input[aria-label='Your name']")!
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+        setValue.call(input, "river")
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+      await act(async () =>
+        [...document.querySelectorAll("button")]
+          .find((b) => b.textContent === "Continue as @river")!
+          .click(),
+      )
+      await settleReads()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.claimTag.mock.calls[0][0]).toBe("river")
+      // Not the drawn tag: the paid price.
+      expect(h.claimTag.mock.calls[0][5]).toBe(false)
+      // Home asks for the deposit, so the identity is saved here rather than at a deposit step.
+      expect(loadWalletIdentity()).toMatchObject({ handle: "river", pending: true })
+      expect(JSON.parse(walletStorage.getItem("webwallet.registration.route")!)).toEqual({
+        tag: "river",
+        route: "paid",
       })
     })
   })
