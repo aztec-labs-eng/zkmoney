@@ -75,12 +75,9 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
-  // Campaign crossing + admission gate + registration deposit (ULT-777).
+  // Admission gate + registration terms and lapse (ULT-777).
   "admission_checked",
   "registration_terms_accepted",
-  "registration_deposit_shown",
-  "registration_deposit_funded",
-  "registration_deposit_swept",
   "registration_lapsed",
   // Find my passkey by tag: the L1 read found the tag's credential.
   "passkey_by_tag_lookup_resolved",
@@ -126,8 +123,11 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_phone_help_shown",
   "campaign_phone_help_exit",
   "campaign_phone_help_answer",
-  // The wallet's identifier-free hand-off diagnostics: stored and forwarded only through their own
-  // projection and the hourly job, never FORWARDED_PROPS.
+  // The onboarding stream and the hand-off diagnostics: stored and forwarded only through
+  // ONBOARDING_EVENT_PROPS and the hourly job, never FORWARDED_PROPS.
+  "registration_deposit_shown",
+  "registration_deposit_funded",
+  "registration_deposit_swept",
   "handoff_received",
   "handoff_adopted",
 ])
