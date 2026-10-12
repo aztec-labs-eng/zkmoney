@@ -8,6 +8,8 @@ import { getConfig } from "../../config/env"
 import { ChooseNameSheet } from "./ChooseNameSheet"
 import { useRegistrationAsk } from "./RegistrationAskLine"
 import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
+import { registrationOffer } from "./registrationAsk"
+import { useRegistrationTerms } from "./registrationTerms"
 import {
   confirmRegistrationTag,
   useOpenRegistration,
@@ -132,6 +134,7 @@ export function ActivationHome() {
   const open = useOpenRegistration()
   const confirmed = useRegistrationTagConfirmed(open?.record ?? null)
   const ask = useRegistrationAsk()
+  const terms = useRegistrationTerms(open?.record.account, open?.record.tag)
   const [choosing, setChoosing] = useState(false)
   if (!open || open.stage === "failed") return null
   const { record } = open
@@ -140,6 +143,7 @@ export function ActivationHome() {
     tag: record.tag,
     confirmed,
     deposited: !depositOwed(open.stage),
+    ticket: registrationOffer(terms).funding === "paylink",
   })
 
   return (

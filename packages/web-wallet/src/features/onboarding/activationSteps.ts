@@ -1,4 +1,4 @@
-export type ActivationStepId = "tag" | "confirm" | "deposit" | "claim"
+export type ActivationStepId = "tag" | "confirm" | "deposit" | "claim" | "register"
 
 export interface ActivationStep {
   id: ActivationStepId
@@ -16,11 +16,19 @@ export function activationSteps({
   tag,
   confirmed,
   deposited,
+  ticket = false,
 }: {
   tag: string
   confirmed: boolean
   deposited: boolean
+  /** Funded by a golden ticket: the link's claim pays, so there is no tag to confirm or deposit to make. */
+  ticket?: boolean
 }): ActivationStep[] {
+  if (ticket)
+    return [
+      { id: "tag", label: "Tag confirmed", done: true },
+      { id: "register", label: `Registering @${tag}`, done: false, busy: true },
+    ]
   return [
     { id: "tag", label: "Tag allocated", done: true },
     { id: "confirm", label: "Confirm your tag", done: confirmed },

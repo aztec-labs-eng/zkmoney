@@ -7588,8 +7588,9 @@ details[open] .ww-withdraw__warning-chevron {
   width: 100%;
   box-sizing: border-box;
   padding: 16px;
+  border: 1px solid rgba(238, 208, 78, 0.35);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
+  background: linear-gradient(135deg, rgba(238, 208, 78, 0.16), rgba(238, 208, 78, 0.04));
   text-align: left;
 }
 .ww-ticket-payment__label {
@@ -7617,10 +7618,11 @@ details[open] .ww-withdraw__warning-chevron {
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
 }
-.ww-ticket-rows .zkm-confirm-detail-row {
+.ww-ticket-rows .ww-deposit-terms > * {
+  height: auto;
   padding: 12px 16px;
 }
-.ww-ticket-rows .zkm-confirm-detail-row + .zkm-confirm-detail-row {
+.ww-ticket-rows .ww-deposit-terms > * + * {
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 .ww-ticket-step__art {
@@ -7635,15 +7637,156 @@ details[open] .ww-withdraw__warning-chevron {
     grid-template-columns: minmax(0, 372px) minmax(0, 1fr);
     gap: 48px;
   }
+  /* The ticket on the right carries the payment. */
+  .ww-ticket-head .ww-ticket-payment,
+  .ww-ticket-head__badge {
+    display: none;
+  }
   .ww-ticket-step__art {
-    display: block;
+    display: grid;
+    place-items: center;
     min-height: 480px;
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 24px;
     background:
-      radial-gradient(circle at 50% 40%, rgba(238, 208, 78, 0.14), transparent 65%),
+      radial-gradient(circle at 50% 45%, rgba(238, 208, 78, 0.18), transparent 60%),
       rgba(255, 255, 255, 0.03);
+    perspective: 900px;
   }
+}
+/* Notches at the tear line come from the mask, so the ticket shows whatever is behind it. */
+.ww-golden-ticket {
+  --cut: 292px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 288px;
+  height: 420px;
+  overflow: hidden;
+  border-radius: 20px;
+  color: #2b1d00;
+  background:
+    radial-gradient(120% 60% at 20% 0%, rgba(255, 255, 255, 0.55), transparent 60%),
+    linear-gradient(155deg, #fbe58a 0%, #e9be4c 38%, #c9922a 62%, #f2d572 100%);
+  box-shadow:
+    0 30px 60px -20px rgba(238, 208, 78, 0.35),
+    0 12px 24px rgba(0, 0, 0, 0.45);
+  transform: rotateY(-8deg) rotateZ(2deg);
+  mask:
+    radial-gradient(circle 14px at 0 var(--cut), transparent 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle 14px at 100% var(--cut), transparent 98%, #000) right / 51% 100% no-repeat;
+  animation: ww-ticket-in 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.ww-golden-ticket::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.55) 50%, transparent 65%);
+  transform: translateX(-100%);
+  animation: ww-ticket-shine 1400ms 500ms ease-out both;
+  pointer-events: none;
+}
+@keyframes ww-ticket-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px) rotateX(12deg) rotateY(-18deg) rotateZ(-2deg);
+  }
+}
+@keyframes ww-ticket-shine {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-golden-ticket,
+  .ww-golden-ticket::after {
+    animation: none;
+  }
+}
+.ww-golden-ticket__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 22px 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+}
+.ww-golden-ticket__admit {
+  padding: 3px 8px;
+  border: 1px solid rgba(43, 29, 0, 0.45);
+  border-radius: 999px;
+  font-size: 9px;
+}
+.ww-golden-ticket__body {
+  display: flex;
+  flex: 0 0 calc(var(--cut) - 40px);
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 22px;
+}
+.ww-golden-ticket__label {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+.ww-golden-ticket__amount {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-size: 56px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -1.5px;
+}
+.ww-golden-ticket__amount small {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0;
+  opacity: 0.65;
+}
+.ww-golden-ticket__stub {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 22px;
+  border-top: 2px dashed rgba(43, 29, 0, 0.35);
+}
+.ww-golden-ticket__tag {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ww-golden-ticket__tag small {
+  font-size: 14px;
+  font-weight: 600;
+  opacity: 0.6;
+}
+.ww-golden-ticket__tag--empty {
+  opacity: 0.4;
+}
+.ww-golden-ticket__stamp {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  padding: 2px 10px;
+  border: 2px solid #1d7a4a;
+  border-radius: 6px;
+  color: #1d7a4a;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  transform: rotate(-8deg);
 }
 .ww-claim-review {
   display: flex;

@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react"
 import { floorToCents } from "../../../ui/format"
 
 /** `25.00`: a ticket amount floored to cents, so it never shows more than the link pays. */
@@ -62,6 +63,40 @@ export function GoldenTicketHead({
           tokenSymbol={tokenSymbol}
         />
       )}
+    </div>
+  )
+}
+
+/** The ticket itself, beside the form on a wide screen: what the link pays and the tag it names. */
+export function GoldenTicketArt({
+  amount,
+  tokenDecimals,
+  tokenSymbol,
+  tag,
+}: ComponentProps<typeof GoldenTicketHead> & { tag: string }) {
+  return (
+    <div className="ww-ticket-step__art" data-testid="ticket-art" aria-hidden>
+      <div className="ww-golden-ticket">
+        <div className="ww-golden-ticket__top">
+          <span className="ww-golden-ticket__kicker">Golden ticket</span>
+          <span className="ww-golden-ticket__admit">Admit one</span>
+        </div>
+        <div className="ww-golden-ticket__body">
+          <span className="ww-golden-ticket__label">@sender sent you</span>
+          <span className="ww-golden-ticket__amount">
+            {amount === undefined ? "…" : ticketAmountFigure(amount, tokenDecimals)}
+            <small>{tokenSymbol}</small>
+          </span>
+        </div>
+        <div className="ww-golden-ticket__stub">
+          <span className="ww-golden-ticket__label">Your name</span>
+          <span className={`ww-golden-ticket__tag${tag ? "" : " ww-golden-ticket__tag--empty"}`}>
+            @{tag || "yourname"}
+            <small>.zk.money</small>
+          </span>
+          <span className="ww-golden-ticket__stamp">Free</span>
+        </div>
+      </div>
     </div>
   )
 }

@@ -16,4 +16,13 @@ describe("activationSteps", () => {
     expect(steps.map((s) => s.done)).toEqual([true, true, true, false])
     expect(steps[3].busy).toBe(true)
   })
+
+  it("a golden ticket has only the confirmed tag and its registration", () => {
+    expect(
+      activationSteps({ tag: "niall", confirmed: false, deposited: false, ticket: true }),
+    ).toEqual([
+      { id: "tag", label: "Tag confirmed", done: true },
+      { id: "register", label: "Registering @niall", done: false, busy: true },
+    ])
+  })
 })
