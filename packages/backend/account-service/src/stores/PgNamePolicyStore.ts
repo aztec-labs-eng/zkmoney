@@ -55,8 +55,11 @@ export type TermsGrant = {
   ticket?: true
   drawn?: true
 }
-/** Who minted a name grant: an operator through the CLI, or the service itself for a drawn name. */
-export type GrantKind = "operator" | "drawn"
+/**
+ * Who minted a name grant: an operator through the CLI, or the service itself for a drawn name or
+ * for a past zk.money user's proof. An earned grant is priced and held as a drawn one.
+ */
+export type GrantKind = "operator" | "drawn" | "earned"
 /** A redeemed golden ticket the caller may spend on this name. */
 export type TicketBinding = {
   nullifier: Hex
@@ -113,7 +116,7 @@ type BoundRow = {
 const TERMS_COLUMNS =
   "nonce, fee, min_deposit, reduced, drawn, ticket_nullifier, retired_at, consumed_at, last_deadline"
 /** A drawn grant that still holds its name: other keys cannot reserve it until it expires. */
-const LIVE_DRAW = "kind = 'drawn' AND revoked_at IS NULL AND expires_at > now()"
+const LIVE_DRAW = "kind IN ('drawn', 'earned') AND revoked_at IS NULL AND expires_at > now()"
 /** Serializes every reduced-schedule decision, so the cap is counted under one lock. */
 const REDUCED_CAP_LOCK = "SELECT pg_advisory_xact_lock(hashtext('terms_grants.reduced'))"
 
@@ -328,15 +331,16 @@ export class PgNamePolicyStore {
     nameHash: Hex,
     expiresAt: Date,
     nowSeconds: number,
+    kind: "drawn" | "earned" = "drawn",
   ): Promise<boolean> {
     return this.underNameLock(nameHash, async (client) => {
       const result = await client.query(
         `INSERT INTO name_grants (token_hash, name_hash, kind, expires_at)
-         SELECT $1, $2, 'drawn', $3
+         SELECT $1, $2, $5, $3
           WHERE NOT EXISTS (
             SELECT 1 FROM name_reservations WHERE name_hash = $2 AND deadline >= $4)
          ON CONFLICT DO NOTHING`,
-        [tokenHash, hexToBuf(nameHash), expiresAt, nowSeconds],
+        [tokenHash, hexToBuf(nameHash), expiresAt, nowSeconds, kind],
       )
       return (result.rowCount ?? 0) > 0
     })
@@ -369,7 +373,7 @@ export class PgNamePolicyStore {
   async drawnGrantSpentBy(nameHash: Hex, keyId: string): Promise<boolean> {
     const result = await this.pool.query(
       `SELECT 1 FROM name_grants
-        WHERE name_hash = $1 AND kind = 'drawn' AND revoked_at IS NULL AND used_by = $2`,
+        WHERE name_hash = $1 AND kind IN ('drawn', 'earned') AND revoked_at IS NULL AND used_by = $2`,
       [hexToBuf(nameHash), keyId],
     )
     return result.rows.length > 0
@@ -381,7 +385,8 @@ export class PgNamePolicyStore {
       `DELETE FROM name_grants g
         USING (
            SELECT token_hash FROM name_grants
-            WHERE kind = 'drawn' AND used_at IS NULL AND revoked_at IS NULL AND expires_at < now()
+            WHERE kind IN ('drawn', 'earned') AND used_at IS NULL AND revoked_at IS NULL
+              AND expires_at < now()
             LIMIT $1
             FOR UPDATE SKIP LOCKED
          ) victim

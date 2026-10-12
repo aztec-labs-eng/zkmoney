@@ -2,7 +2,7 @@
  * POST /domain/eligibility/claim over a real bootstrap-key gate, the real bb.js verifier and a proof the sdk
  * eligibility test produced (ELIGIBILITY_FIXTURE_OUT), bound to the 0x42…42 key.
  */
-import { createHash } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import express, { type Express } from "express"
@@ -13,6 +13,7 @@ import type { Hex } from "viem"
 import { createPool } from "../src/db/pool.js"
 import { PgEligibilityClaimStore } from "../src/eligibility/PgEligibilityClaimStore.js"
 import { PAST_USER_PREIMAGE, createPastUserRouter } from "../src/eligibility/router.js"
+import { HttpError } from "../src/httpError.js"
 import { PgNamePolicyStore } from "../src/stores/PgNamePolicyStore.js"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
@@ -64,12 +65,13 @@ async function claim(base: string, signer: typeof bootstrap, publicInputs = fixt
   return { status: res.status, json: (await res.json()) as Record<string, unknown> }
 }
 
+afterAll(async () => {
+  await pool.end()
+})
+
 describe("POST /domain/eligibility/claim", () => {
   beforeEach(async () => {
     await pool.query("TRUNCATE eligibility_claims, entitlements")
-  })
-  afterAll(async () => {
-    await pool.end()
   })
 
   it("verifies the proof, burns the nullifier, and grants the zkmoney entitlement", async () => {
@@ -102,5 +104,87 @@ describe("POST /domain/eligibility/claim", () => {
       expect((await claim(base, bootstrap)).json.error).toBe("past_user_root_mismatch")
     })
     expect(await policy.entitlementFor(stranger.address)).toBeUndefined()
+  }, 60_000)
+})
+
+const NAME = `0x${"ab".repeat(32)}` as Hex
+const sha = (token: string) => createHash("sha256").update(token, "utf8").digest()
+
+/** The grant the service mints, minus the registry read: an earned grant on the policy store. */
+async function mintGrant(nameHash: Hex) {
+  const grantToken = randomBytes(24).toString("base64url")
+  const expiresAt = new Date(Date.now() + 3_600_000)
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  const open = await policy.checkAvailability(nameHash, nowSeconds)
+  if (
+    open.status !== "available" ||
+    !(await policy.mintDrawnGrant(sha(grantToken), nameHash, expiresAt, nowSeconds, "earned"))
+  ) {
+    throw new HttpError(409, "this name is not available")
+  }
+  return { grantToken, expiresAt: Math.floor(expiresAt.getTime() / 1000) }
+}
+
+function buildGrantApp(): Express {
+  const app = express()
+  app.use(express.json({ limit: "200kb" }))
+  app.use(
+    "/domain",
+    createPastUserRouter(
+      { testMode: false, verifiers: [new BootstrapKeyCredential()] },
+      disabledLimiters().pastUser,
+      {
+        root,
+        store,
+        mintGrant,
+        assertGrantable: async (nameHash) => {
+          const open = await policy.checkAvailability(nameHash, Math.floor(Date.now() / 1000))
+          if (open.status !== "available") throw new HttpError(409, "this name is not available")
+        },
+      },
+    ),
+  )
+  return app
+}
+
+/** No signature and no key: the proof is the whole credential, its `owner` unused. */
+async function grant(base: string, nameHash: Hex) {
+  const res = await fetch(`${base}/domain/eligibility/grant`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ proof: fixture.proof, publicInputs: fixture.publicInputs, nameHash }),
+  })
+  return { status: res.status, json: (await res.json()) as Record<string, unknown> }
+}
+
+describe("POST /domain/eligibility/grant", () => {
+  const clear = () =>
+    pool.query("TRUNCATE eligibility_claims, entitlements, name_grants, name_reservations")
+  beforeEach(clear)
+  // Other files share the database and expect no grants of ours.
+  afterAll(clear)
+
+  it("spends the proof once for an earned grant on the chosen tag, entitling no one", async () => {
+    await withServer(buildGrantApp(), async (base) => {
+      const first = await grant(base, NAME)
+      expect(first.status).toBe(200)
+      expect(await policy.entitlementFor(bootstrap.address)).toBeUndefined()
+      expect(
+        await policy.claimNameGrant(sha(String(first.json.grantToken)), NAME, "bootstrap-key:x"),
+      ).toBe("earned")
+      // No key names the claimant, so the same proof cannot mint a second grant.
+      expect(await grant(base, `0x${"cd".repeat(32)}` as Hex)).toEqual({
+        status: 409,
+        json: { error: "past_user_claimed" },
+      })
+    })
+  }, 60_000)
+
+  it("refuses a tag that is not free before spending the proof, which then earns another", async () => {
+    await mintGrant(NAME)
+    await withServer(buildGrantApp(), async (base) => {
+      expect((await grant(base, NAME)).status).toBe(409)
+      expect((await grant(base, `0x${"cd".repeat(32)}` as Hex)).status).toBe(200)
+    })
   }, 60_000)
 })

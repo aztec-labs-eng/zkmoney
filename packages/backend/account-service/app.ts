@@ -16,7 +16,7 @@ import cors from "cors"
 import dotenv from "dotenv"
 import { randomUUID } from "node:crypto"
 import { pathToFileURL } from "url"
-import type { Address } from "viem"
+import type { Address, Hex } from "viem"
 import { ELIGIBILITY_ROOT } from "@obsidion/core/constants"
 
 import {
@@ -43,7 +43,12 @@ import { IdentityHasher, INSECURE_TEST_PEPPER } from "./src/stores/identityHash.
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
 import { domainConfigFrom } from "./src/services/domain/config.js"
-import { createEligibilityLeavesRouter } from "./src/eligibility/leaves.js"
+import {
+  createEligibilityLeavesRouter,
+  pastUserLeaves,
+  pastUserList,
+  pastUserRoot,
+} from "./src/eligibility/leaves.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
 import { createPastUserRouter } from "./src/eligibility/router.js"
 import { PgEligibilityClaimStore } from "./src/eligibility/PgEligibilityClaimStore.js"
@@ -211,6 +216,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     : null
 
   let domainService: DomainService | null = null
+  let eligibilityRoot: Hex = ELIGIBILITY_ROOT
   if (config.enabledServices.includes("domain")) {
     const signer = await OperatorSigner.fromKeyMaterial({
       label: "domainOwner",
@@ -241,7 +247,21 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       nameRegistered,
     )
     const pastUsers = new URL("./data/eligibility/zkmoney-addresses.txt", import.meta.url)
-    app.use("/domain", createEligibilityLeavesRouter(pastUsers))
+    // Dev only: extra wallets to test the past-user flow with. Never set on a deployed stack; it
+    // replaces the pinned root with the root of the extended list.
+    const extraPastUsers = (process.env.ELIGIBILITY_EXTRA_ADDRESSES ?? "")
+      .split(",")
+      .map((a) => a.trim())
+      .filter(Boolean)
+    if (extraPastUsers.length > 0) {
+      eligibilityRoot = await pastUserRoot(
+        await pastUserLeaves(await pastUserList(pastUsers, extraPastUsers)),
+      )
+      console.warn(
+        `[eligibility] ${extraPastUsers.length} extra past-user address(es); root ${eligibilityRoot}`,
+      )
+    }
+    app.use("/domain", createEligibilityLeavesRouter(pastUsers, extraPastUsers))
     app.use(
       "/domain",
       createDomainRouter(
@@ -266,8 +286,10 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     app.use(
       "/domain",
       createPastUserRouter(gateDeps, limiters.pastUser, {
-        root: ELIGIBILITY_ROOT,
+        root: eligibilityRoot,
         store: new PgEligibilityClaimStore(pool),
+        mintGrant: (nameHash) => service.mintEarnedGrant(nameHash),
+        assertGrantable: (nameHash) => service.assertGrantable(nameHash),
       }),
     )
   }

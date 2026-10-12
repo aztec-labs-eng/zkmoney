@@ -268,6 +268,65 @@ export class DomainService {
     })
   }
 
+  /** Refuses (409) a name no earned grant can hold: reserved, held by a grant, or registered. */
+  async assertGrantable(nameHash: Hex): Promise<void> {
+    const nameRegistered = this.nameRegistered
+    const registryUnavailable = new HttpError(503, "name registry unavailable", {
+      retryAfterSec: RETRY_AFTER_CLOCK_SEC,
+    })
+    if (!nameRegistered) throw registryUnavailable
+    const taken = new HttpError(409, "this name is not available", {
+      details: { reason: "name_reserved" },
+    })
+    let open: AvailabilityResult
+    try {
+      open = await this.policy.checkAvailability(
+        nameHash,
+        await this.nowSeconds(PROBE_CLOCK_FRESH_MS),
+      )
+    } catch {
+      throw new HttpError(503, "name policy store unavailable")
+    }
+    if (open.status !== "available") throw taken
+    let registered: boolean
+    try {
+      registered = await nameRegistered(nameHash)
+    } catch {
+      throw registryUnavailable
+    }
+    if (registered) throw taken
+  }
+
+  /**
+   * Mints the grant a past zk.money user's proof earns for the tag they chose, before any passkey
+   * exists. The grant holds the name and prices it as a drawn one; 409 when the name is not free.
+   */
+  async mintEarnedGrant(nameHash: Hex): Promise<{ grantToken: string; expiresAt: number }> {
+    await this.assertGrantable(nameHash)
+    const nowSeconds = await this.nowSeconds(PROBE_CLOCK_FRESH_MS)
+    const expiresAt = new Date(Date.now() + DRAWN_GRANT_TTL_SECONDS * 1000)
+    const grantToken = randomBytes(24).toString("base64url")
+    const tokenHash = createHash("sha256").update(grantToken, "utf8").digest()
+    let minted: boolean
+    try {
+      minted = await this.policy.mintDrawnGrant(
+        tokenHash,
+        nameHash,
+        expiresAt,
+        nowSeconds,
+        "earned",
+      )
+    } catch {
+      throw new HttpError(503, "name policy store unavailable")
+    }
+    if (!minted) {
+      throw new HttpError(409, "this name is not available", {
+        details: { reason: "name_reserved" },
+      })
+    }
+    return { grantToken, expiresAt: Math.floor(expiresAt.getTime() / 1000) }
+  }
+
   async signName(input: SignNameInput): Promise<NameClaimResponse> {
     const nowSeconds = await this.nowSeconds()
 
@@ -292,7 +351,8 @@ export class DomainService {
         throw new HttpError(503, "name policy store unavailable")
       }
       allowBlocked = kind === "operator"
-      drawn = kind === "drawn"
+      // A past user's earned grant proved its eligibility already; it prices as a drawn name.
+      drawn = kind === "drawn" || kind === "earned"
     } else {
       try {
         drawn = await this.policy.drawnGrantSpentBy(input.nameHash, input.keyId)

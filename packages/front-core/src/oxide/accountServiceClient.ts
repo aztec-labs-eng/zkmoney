@@ -640,6 +640,18 @@ export class AccountServiceClient {
     return this.postRead("/domain/draw", { ensDomain })
   }
 
+  /**
+   * POST /domain/eligibility/grant — open; spends a past-user proof once for a grant on `nameHash`,
+   * before any passkey exists. The proof is the credential, its `owner` unused.
+   */
+  async pastUserGrant(req: {
+    proof: Hex
+    publicInputs: readonly [Hex, Hex, Hex, Hex]
+    nameHash: Hex
+  }): Promise<{ grantToken: string; expiresAt: number }> {
+    return this.postRead("/domain/eligibility/grant", req)
+  }
+
   /** Existing status-only view for callers that do not need the simultaneous blocklist state. */
   async availableName(nameHash: Hex): Promise<AvailabilityStatus> {
     return (await this.availableNameDetails(nameHash)).status

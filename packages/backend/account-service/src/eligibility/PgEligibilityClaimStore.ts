@@ -14,12 +14,16 @@ const bytes32 = (v: bigint | string) => Buffer.from(BigInt(v).toString(16).padSt
 export class PgEligibilityClaimStore {
   constructor(private readonly pool: Pool) {}
 
-  /** "created" on the first claim; "repeat" when the same subject claims the same nullifier again. */
+  /**
+   * "created" on the first claim; "repeat" when the same subject claims the same nullifier again.
+   * `entitle: false` burns the nullifier only, for a proof spent on a name grant with no subject.
+   */
   async claim(
-    input: EligibilityClaim & { subject: string; merkleRoot: string },
+    input: EligibilityClaim & { subject: string | null; merkleRoot: string },
+    { entitle = true }: { entitle?: boolean } = {},
   ): Promise<"created" | "repeat"> {
     const nullifier = bytes32(input.nullifier)
-    const subject = input.subject.toLowerCase()
+    const subject = input.subject?.toLowerCase() ?? null
     const client = await this.pool.connect()
     try {
       await client.query("BEGIN")
@@ -33,14 +37,19 @@ export class PgEligibilityClaimStore {
           `SELECT subject FROM eligibility_claims WHERE category = $1 AND nullifier = $2`,
           [input.category, nullifier],
         )
-        if (existing.rows[0]?.subject !== subject) throw new HttpError(409, "past_user_claimed")
+        // A claim with no subject is never this caller's to repeat.
+        if (subject === null || existing.rows[0]?.subject !== subject) {
+          throw new HttpError(409, "past_user_claimed")
+        }
         await client.query("COMMIT")
         return "repeat"
       }
-      await client.query(
-        `INSERT INTO entitlements (subject, camp) VALUES ($1, $2) ON CONFLICT (subject) DO NOTHING`,
-        [subject, PAST_USER_CAMP],
-      )
+      if (entitle) {
+        await client.query(
+          `INSERT INTO entitlements (subject, camp) VALUES ($1, $2) ON CONFLICT (subject) DO NOTHING`,
+          [subject, PAST_USER_CAMP],
+        )
+      }
       await client.query("COMMIT")
       return "created"
     } catch (err) {
