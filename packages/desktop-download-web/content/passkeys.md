@@ -38,9 +38,9 @@ to the phone, only after the browser asks for it. A key that is already plugged 
 **On a computer, at sign-up**, the passkey is made on your phone (scan the QR code), on a security
 key, or in a password manager on the computer itself where zk.money knows that manager reads the
 passkey right: Google Password Manager in Chrome (on Windows, a Mac or Linux, signed in to your Google
-account), or Apple Passwords in Chrome, Edge or Brave on a Mac with macOS 26.4.1 or
-later. The sign-up sheet offers this computer only where that holds; other browsers and older Macs
-use the phone or a key.
+account), or Apple Passwords in Chrome, Edge or Brave on a Mac on macOS 15.7.5 or a later macOS
+15, or on macOS 26.4.1 or later. The sign-up sheet offers this computer only where that holds; other
+browsers and other Macs use the phone or a key.
 
 **On a computer, at sign-in**, the browser offers whatever it can reach:
 
@@ -71,9 +71,11 @@ computer in Google Password Manager.
 ### <span id="save-somewhere-else"></span>"Save the passkey somewhere else"
 
 You chose to save the passkey on this computer, but the manager that took it can't hold a wallet's
-passkey here: Apple Passwords on a Mac below macOS 26.4.1 (those Macs can read
-the wrong secret key from a synced passkey, an Apple bug described under
-[Your Mac's passkey does not open your wallet](#mac-wrong-key)), or a manager the browser didn't name. Sign up again and
+passkey here: Apple Passwords on a Mac outside the versions zk.money has measured to read the
+right secret key (macOS 15.7.5 or a later macOS 15, or macOS 26.4.1 or later): on macOS 14 or
+earlier Apple Passwords gives no secret key at all, and on earlier macOS 15 and macOS 26 releases it
+can read the wrong one from a synced passkey, an Apple bug described under
+[Your Mac's passkey does not open your wallet](#mac-wrong-key); or a manager the browser didn't name. Sign up again and
 pick one of the managers the card names, or choose **Use my phone instead**. The passkey that was
 saved stays in that manager; see [A passkey is left over](#leftover-passkey).
 
@@ -170,10 +172,13 @@ and use the 1Password app on your phone.
 
 ### <span id="mac-wrong-key"></span>Your Mac's passkey does not open your wallet
 
-On macOS 26.0 to 26.3, or any macOS 15, a Mac's copy of a passkey made on an iPhone can give the
-wrong secret key. This is an Apple bug, fixed from macOS 26.4. zk.money refuses the wrong
-secret key, so nothing is lost, and may say "This computer is returning the wrong key". Choose **Show passkeys**
-and use your iPhone (scan the QR code) or a security key, or update macOS.
+On macOS 15 before 15.7.5, and on macOS 26.0 to 26.3, a Mac's copy of a passkey made on an iPhone
+can give the wrong secret key. This is an Apple bug. Macs updated to 15.7.5 or a later macOS 15, or
+to 26.4.1 or later, read it right in our tests; 26.4.0 was not tested, so zk.money does not create a
+wallet passkey in that Mac's Apple Passwords; the macOS 15 result rests on a small number of Macs.
+zk.money refuses the wrong secret key, so nothing is lost, and may say "This computer is
+returning the wrong key". Choose **Show passkeys** and use your iPhone (scan the QR code) or a
+security key, or update macOS.
 
 ### <span id="no-wallet-found"></span>"No wallet for this passkey"
 
