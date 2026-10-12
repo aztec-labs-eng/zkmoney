@@ -45,6 +45,7 @@ Both keys live in the front-end KeyValueStore in `us-east-1`. Set up the helper 
 
 ```sh
 ENV=staging
+export AWS_PROFILE=zkmoney-$ENV
 KVS_ARN=$(iac/scripts/tf.sh $ENV launch-campaign output -raw frontend_auth_kvs_arn)
 etag() { aws cloudfront-keyvaluestore describe-key-value-store --region us-east-1 \
   --kvs-arn "$KVS_ARN" --query ETag --output text; }

@@ -86,10 +86,10 @@ RDS has no public address. Forward a local port through the bastion with SSM, th
    DB=$(aws ssm get-parameter --region $AWS_REGION --with-decryption \
      --name /obsidion/$ENV/$SERVICE/DATABASE_URL --query Parameter.Value --output text)
    export DATABASE_URL=$(echo "$DB" | sed -E 's#@[^/]+/#@localhost:15432/#')
-   psql "$DATABASE_URL"
+   psql "${DATABASE_URL/sslmode=no-verify/sslmode=require}"
    ```
 
-Keep the `?sslmode=no-verify` query in the URL: through a tunnel the host is `localhost`, which the RDS certificate does not match.
+The stored URL ends in `?sslmode=no-verify`, which the services' Node client understands but `psql` does not, so the `psql` line swaps it for `sslmode=require`. Keep `DATABASE_URL` as is for the migration commands below. Either way the certificate is not checked against the host: through a tunnel the host is `localhost`, which the RDS certificate does not match.
 
 `TargetNotConnected` right after an apply means the bastion is still registering with SSM. Wait a minute.
 
@@ -222,9 +222,10 @@ CI applies `iac/zkmoney-app` on merge to `next` (staging) and in every `Deploy z
 
 ```sh
 iac/scripts/tf.sh $ENV zkmoney-app init
-iac/scripts/tf.sh $ENV zkmoney-app plan -out=/tmp/$ENV.tfplan
-iac/scripts/tf.sh $ENV zkmoney-app apply /tmp/$ENV.tfplan
+iac/scripts/tf.sh $ENV zkmoney-app apply        # shows the plan and asks before changing anything
 ```
+
+`tf.sh` always adds `-var environment=...`, which Terraform refuses when applying a saved plan file. Use the interactive `apply` above; type `yes` only after reading the plan.
 
 ## Respond to an incident
 

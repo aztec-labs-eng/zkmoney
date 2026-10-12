@@ -146,7 +146,7 @@ sequenceDiagram
   B->>B: Build the bundle with no AWS credentials
   B-->>G: workflow_run with the built artifact
   G->>G: Check labels, fork, staleness
-  G->>S3: Publish to previews/label-pr-n with a narrow role
+  G->>S3: Publish to previews/label-pr-n
   G->>C: Post the preview URL
 ```
 
@@ -179,6 +179,7 @@ Rules that keep this safe:
 - A pull request can assume only the two read-only plan roles.
 - The admin roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
 - Preview builds run without credentials. The publish job runs the `next` copy of the workflow.
+- Campaign previews and prod-backed previews publish with narrow roles. Staging wallet previews publish with the staging admin role (`AWS_DEPLOY_ROLE_STAGING`), so their safety rests on the build and publish split alone.
 
 ## Manual workflows
 

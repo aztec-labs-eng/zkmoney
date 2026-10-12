@@ -100,7 +100,7 @@ To lift it, delete the parameter and re-roll again. FREEZE stops registration fo
 
 Only for a raw-key tier moving to KMS, or a key compromise. It changes the signing address.
 
-1. Apply `iac/zkmoney-app` with `domain_owner_key_mode = "kms"`. This creates the key and passes its ARN to the task.
+1. In a reviewed PR, change the tier's branch of the `domain_owner_key_mode` ternary in `iac/zkmoney-app/environment.tf` to `"kms"` (it is not a `-var`; only dev is `"raw"` today). Applying it creates the key and passes its ARN to the task.
 2. In the same window, delete the raw key parameter. The service refuses to boot with both a raw key and a KMS ARN:
 
    ```sh
