@@ -187,21 +187,45 @@ const settle = () =>
   })
 
 describe("MoveFundsSheet", () => {
-  it("quotes a move in off the typed DAI and confirms the burn of that amount", async () => {
+  it("puts a move in's fee on top: Savings lands the typed DAI, Main burns that plus the fee", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     expect(host.textContent).toContain("Add to Savings")
     expect(host.textContent).toContain("Available: $50.00")
     expect(button("Review").disabled).toBe(true)
     type("10")
     await settle()
+    // The typed amount is priced for its fee, then the burn is that much more.
     expect(state.quote).toHaveBeenCalledWith("in", 10n * ONE)
+    expect(state.quote).toHaveBeenCalledWith("in", 12n * ONE)
     expect(host.textContent).toContain("L1 fee$2.00")
-    expect(host.textContent).toContain("Savings receives≈ $8.00")
+    expect(host.textContent).toContain("Main Account pays$12.00")
+    expect(host.textContent).not.toContain("receives")
     act(() => button("Review").click())
     expect(host.textContent).toContain("Confirm move")
+    expect(host.textContent).toContain("Amount$10.00")
+    expect(host.textContent).toContain("Main Account pays$12.00")
     accept()
     await act(async () => button("Confirm move").click())
-    expect(state.move).toHaveBeenCalledWith("in", 10n * ONE, expect.any(Function))
+    expect(state.move).toHaveBeenCalledWith("in", 12n * ONE, expect.any(Function))
+  })
+
+  it("stops a move in whose fee on top would overspend, and says so with the total", async () => {
+    state.balance = 11n * ONE
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(host.textContent).toContain("Balance not enough for the amount plus the fee ($12.00)")
+    expect(button("Review").disabled).toBe(true)
+  })
+
+  it("takes the fee off a MAX move in, since nothing is left to put it on top", async () => {
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => button("MAX").click())
+    await settle()
+    expect(state.quote).toHaveBeenCalledWith("in", 50n * ONE)
+    expect(state.quote).not.toHaveBeenCalledWith("in", 52n * ONE)
+    expect(host.textContent).toContain("Savings receives≈ $48.00")
+    expect(host.textContent).not.toContain("pays")
   })
 
   it("moves out in shares worth the typed dollars, and every share for MAX", async () => {
@@ -366,15 +390,15 @@ describe("MoveFundsSheet, fees there and back", () => {
   const PAYBACK =
     /At 5\.5% APY it takes about (\d+ \w+) to earn back the \$4\.00 in fees to move to savings and back\./
   it("warns when a move in takes over a year to earn back its fees there and back", async () => {
-    // Fees of $2 each way: $10 in lands $8, which earns $4 back in about eight years at 5.5%.
+    // Fees of $2 each way on top: $10 in lands $10, which earns $4 back in about six years at 5.5%.
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     type("10")
     await settle()
-    const back = (8n * ONE * ONE) / (105n * 10n ** 16n)
+    const back = (10n * ONE * ONE) / (105n * 10n ** 16n)
     expect(state.quote).toHaveBeenCalledWith("out", back)
     const warning = host.querySelector(".ww-withdraw__warning")
     expect(warning?.textContent).toContain(
-      "At 5.5% APY it takes about 8 years to earn back the $4.00 in fees to move to savings and back.",
+      "At 5.5% APY it takes about 6 years to earn back the $4.00 in fees to move to savings and back.",
     )
     expect(host.textContent).toContain("Current APY 5.5%.")
     expect(host.textContent).not.toContain("variable")
@@ -386,7 +410,7 @@ describe("MoveFundsSheet, fees there and back", () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     type("5000")
     await settle()
-    expect(host.textContent).toContain("Savings receives≈ $4,998.00")
+    expect(host.textContent).toContain("Main Account pays$5,002.00")
     expect(host.querySelector(".ww-withdraw__warning")).toBeNull()
     const notes = [...host.querySelectorAll(".ww-sheet__note")].map((n) => n.textContent)
     const line = notes.find((text) => PAYBACK.test(text ?? ""))
@@ -483,6 +507,17 @@ describe("MoveFundsSheet, confirm step", () => {
     accept()
     expect(button("Confirm move").disabled).toBe(false)
     act(() => termsBox()!.click())
+    expect(button("Confirm move").disabled).toBe(true)
+  })
+
+  it("forgets the acceptance when the sheet is closed and opened again", async () => {
+    await review()
+    accept()
+    expect(button("Confirm move").disabled).toBe(false)
+    act(() => root.unmount())
+    root = createRoot(host)
+    await review()
+    expect(termsBox()!.checked).toBe(false)
     expect(button("Confirm move").disabled).toBe(true)
   })
 
