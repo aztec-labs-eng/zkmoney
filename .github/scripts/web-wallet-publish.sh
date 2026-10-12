@@ -7,7 +7,7 @@
 # and index.html last of all, so a live page never references a missing asset. The
 # viewer-request function serves /link and /request from link.html and request.html, so a bundle
 # without them is refused. A missing asset must 404, never SPA-fallback: index.html served
-# where sqlite3.wasm was expected hangs the PXE boot (docs/deploy-runbook.md Part 3).
+# where sqlite3.wasm was expected hangs the PXE boot (iac/docs/web-wallet-hosting.md).
 #
 # With a preview handle the bundle lands under previews/<handle>/ instead of the bucket root and
 # the distribution serves it at https://<handle>.<zone> (viewer-request host routing). Previews

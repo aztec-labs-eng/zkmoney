@@ -1,142 +1,138 @@
 # iac/zkmoney-app
 
-**One root, three tiers.** This root is a thin instantiation of `iac/modules/app-tier` —
-every resource definition lives in that module. Which tier a run shapes is a single runtime
-flag, `-var environment=dev|staging|prod`; every per-tier value (account, zone, sizing, which
-services are enabled, secret posture, key mode) is an inline `environment` ternary on the
-module call in `environment.tf`. Staging is a faithful replica of prod on testnet: the
-meaningful differences are those ternary branches, and nothing else.
+The app-tier root. One root serves dev, staging and prod: it calls [`modules/app-tier`](../modules/app-tier) once, and every per-tier value is an inline ternary on `var.environment` in [`environment.tf`](environment.tf).
 
-State stays split: one S3 backend per tier, injected at init (partial backend config — the
-keys keep their pre-consolidation `iac/envs/<env>/app` paths on purpose). A wrong pairing of
-flag vs credentials/backend dies before planning: `environment.tf` postconditions the caller
-account against the flagged environment's account id.
+## Run it
 
-Operator knobs (image tags, `track_deployed_image` flips, `publish_dns`, Lambda zip paths)
-stay variables in `variables.tf`. The two whose *default* differs per tier
-(`account_service_enabled_services`, `oidc_jwk_cron_track_deployed_image`) default to `null`
-and coalesce against a per-tier ternary.
+```sh
+iac/scripts/tf.sh <dev|staging|prod> zkmoney-app init     # once per tier
+iac/scripts/tf.sh <env> zkmoney-app plan
+iac/scripts/tf.sh <env> zkmoney-app apply
+iac/scripts/tf.sh <env> zkmoney-app output -raw bastion_instance_id
+```
 
-## Invocation
-
-Local plans keep the tiers' `.terraform` dirs apart with `TF_DATA_DIR` (gitignored):
+`tf.sh` injects the backend (`iac/envs/<env>/app/terraform.tfstate` in the tier's bucket), keeps each tier's `.terraform` data in `.terraform-<env>`, and adds `-var environment=<env>`. Without the wrapper:
 
 ```sh
 cd iac/zkmoney-app
-
-# dev
-TF_DATA_DIR=.terraform-dev terraform init \
-  -backend-config=bucket=zkmoney-tfstate-dev \
-  -backend-config=key=iac/envs/dev/app/terraform.tfstate
-TF_DATA_DIR=.terraform-dev terraform plan -var environment=dev
-
-# staging
 TF_DATA_DIR=.terraform-staging terraform init \
   -backend-config=bucket=obsidion-tfstate-staging \
   -backend-config=key=iac/envs/staging/app/terraform.tfstate
 TF_DATA_DIR=.terraform-staging terraform plan -var environment=staging
-
-# prod (prod-account credentials)
-TF_DATA_DIR=.terraform-prod terraform init \
-  -backend-config=bucket=obsidion-tfstate-prod \
-  -backend-config=key=iac/envs/prod/app/terraform.tfstate
-TF_DATA_DIR=.terraform-prod terraform plan -var environment=prod
 ```
 
-`iac/scripts/tf.sh <env> zkmoney-app <cmd>` wraps exactly this (data dir, backend, `-var environment`).
+Buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, prod `obsidion-tfstate-prod`.
 
-CI does the same via `scripts/deployctl infra plan|deploy --target dev|staging|prod`, which shells out
-to `.github/scripts/tf-plan.sh` / `tf-apply.sh`. Reading outputs for the runbooks:
+A wrong `-var environment` for your credentials fails at once: a postcondition in `environment.tf` compares the caller's account with the tier's.
 
-```sh
-TF_DATA_DIR=.terraform-prod terraform -chdir=iac/zkmoney-app output -raw bastion_instance_id
-```
+CI applies this root on every merge to `next` that touches it (staging) and inside every `Deploy zkMoney` run ([Delivery](../../docs/architecture/delivery.md)).
 
-## What this manages
+## What it creates
 
-Via `module.app_tier`, per tier: VPC, RDS Postgres, ECS cluster + services
-(account-service everywhere; oidc-jwk-cron, zkmoney-api, config-service where the
-tier's enable flags say so), ALB, the shared-backend and canonical-wallet CloudFront WAFs, public DNS/ACM-cert wiring, the
-address-registry and config-service static stores, the staging-only prod-backed wallet preview
-host (`web_wallet_prod_preview_zone`), the prod-only `*.zk.money` tag redirect distribution, and the SSM parameter layer — REPLACE
-shells created by Terraform on staging (`create_secret_parameters = true`), created entirely
-out-of-band by the seeder on prod so no secret value ever enters TF state.
+| Area | Resources |
+| --- | --- |
+| Network | VPC, 2 public and 2 private subnets, NAT, S3 gateway endpoint |
+| Compute | ECS cluster; services `account-service` and `zkmoney-api`; scheduled task `oidc-jwk-cron`; ECR `obsidion-<env>` and `obsidion-<env>-buildcache` |
+| Data | RDS Postgres 16 `obsidion-<env>-db`; bastion for access; S3 `obsidion-deploy-state-<env>` for contract deploy resume state |
+| Edge | ALB; CloudFront for `account.`, `api.`, `wallet.`, `cdn.`, `addresses.`; WAFs; `*.<zone>` certificates; Route 53 records |
+| Wallet | S3 bucket, distribution, viewer functions, basic-auth KeyValueStore, svc proxy Lambda ([hosting](../docs/web-wallet-hosting.md)) |
+| Staging only | Wallet PR preview distribution; prod-backed preview host for `*.preview.zk.money` and its publish role (`web-wallet-preview-role.tf`) |
+| Prod only | Tag redirect for `*.zk.money` |
+| Keys | KMS domain-owner key for account-service (staging, prod) |
+| Monitoring | Alarms, dashboard `obsidion-<env>-operations`, SNS topics |
+| Facts | SSM `/obsidion/<env>/facts/*` for deploy scripts (`ssm-facts.tf`) |
 
-The production tag redirect distribution is selected by `enable_tag_redirect_distribution = var.environment == "prod"` in `environment.tf`. When `publish_dns` is true, wildcard A and AAAA records send unclaimed single-label hosts to it. It sends `alice.zk.money/` to `https://invite.zk.money/@alice`; that invite endpoint resolves the campaign link, serves its preview card, and redirects unknown tags to the launch site. Exact service DNS records keep their own hosts. Staging's `*.staging.zk.money` remains assigned to wallet previews.
+It creates no SSM secret values and no CI roles except the prod-backed preview publish role. CI roles live in the [account roots](../README.md#terraform-roots).
 
-The GitHub Actions OIDC roles live in the account roots, not here: dev's in `iac/accounts/dev`, staging's in
-`iac/accounts/staging`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`. The one
-exception is `web-wallet-preview-role.tf`: the previews/*-only publish role for prod-backed wallet
-previews, created on staging beside the bucket it scopes (docs/deploy-runbook.md §3.7).
+## What differs per tier
 
-## Bring-up
+Every difference is a ternary in [`environment.tf`](environment.tf). Staging is prod's shape on testnet, smaller.
 
-Full sequences live in the runbooks: `docs/deploy-dev-tier.md`, `iac/docs/staging-deploy-runbook.md` and
-`iac/docs/prod-deploy-runbook.md` (prod adds DB bootstrap, secret seeding, and the
-domainOwner KMS BYOK import — `iac/scripts/kms-import-hex.sh` /
-`kms-import-material.sh`, then derive the EOA with `iac/scripts/kms-eoa-address.mjs`).
-`publish_dns = false` keeps a pre-launch bring-up publicly undiscoverable (services stand up
-on `*.cloudfront.net` only; the wildcard ACM cert is still issued and visible in CT logs).
+| Setting | dev | staging | prod |
+| --- | --- | --- | --- |
+| Zone | `dev.zk.money` | `staging.zk.money` | `zk.money` |
+| L2 network, L1 chain | testnet, Sepolia | testnet, Sepolia | mainnet, Ethereum |
+| NAT gateways | 1 | 1 | 2 (one per AZ) |
+| RDS | `db.t4g.micro`, single-AZ | `db.t4g.micro`, single-AZ | `db.m7g.large`, Multi-AZ, applies immediately |
+| Fargate Spot | allowed | allowed | off |
+| account-service | 512 CPU, 1 task | 512 CPU, 1 task | 1024 CPU, 2 to 6 tasks |
+| zkmoney-api | 256 CPU, 512 MB, 1 task | same as dev | 512 CPU, 1024 MB, 2 to 8 tasks |
+| ALB idle / account origin timeout | 60 s / 30 s | 60 s / 30 s | 180 s / 120 s |
+| `x-origin-verify` header lock on the ALB | on | off (CloudFront prefix list only) | on |
+| Geo rules | count | count | block |
+| Backend WAF log retention | 7 days | 7 days | 30 days |
+| Campaign NAT trusted for forwarded viewer IPs | no | yes | yes |
+| Domain-owner key | raw SSM key | KMS | KMS |
+| Wallet PR previews, prod-backed preview host | no | yes | no |
+| Tag redirect `*.zk.money` | no | no | yes |
+| Alarm notifications | off | off | Slack, via `iac/accounts/prod` topics |
 
-### Web-wallet basic-auth launch control
+Same on every tier: all services enabled, config profile generation `v5` with expected id `<env>-v5`, account-service test mode off, basic auth not required (`web_wallet_basic_auth_required = false`).
 
-`environment.tf` keeps `web_wallet_basic_auth_required` as a checked-in map with one entry per tier. Every entry permits a missing `basic-auth` key. An unreadable key still returns `503`, and a configured value challenges unauthorized requests with `401`.
+## Operator variables
 
-Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` also bypass basic auth on the exact configured wallet alias, so credential-free campaign metrics and reports can reach the server-side proxy. While the key exists, every other method and path retains the gate. Campaign previews use the canonical staging wallet metrics destination. See [Metrics environments](../../docs/analytics/environments.md#campaign-delivery-diagnostic) for the delivery diagnostic.
+Set these with `-var` for one run. Everything per tier belongs in `environment.tf`, not here.
 
-To open a tier, confirm its LIVE CloudFront function permits a missing key, then delete `basic-auth` from its KeyValueStore. A present key keeps the curtain armed even while the setting is false. To re-arm, put the key first (which immediately restores the challenge), then change the tier entry to `true`. Staging's `wallet-pr-<n>` preview hosts share the gate, so the deletion opens them too. The staging-hosted prod-backed previews have a separate optional `preview-basic-auth` key; their `origin-secret` must remain for campaign API traffic.
-
-### First-time apply: chicken-and-egg with ECR
-
-The ECR repo is `IMMUTABLE` and the service modules consume per-service image tags defaulting
-to `"latest"` — a naive single apply creates ECS services that pull from an empty repo. On a
-fresh tier:
-
-1. `terraform apply -target=module.app_tier.module.secrets`
-2. `terraform apply -target=module.app_tier.module.ecr`
-3. Build + push real images (a `build_only` dispatch of the tier's deploy-backend workflow,
-   or manually), pinning each `*_image_tag` to the pushed SHA with
-   `*_track_deployed_image=false` for the first full apply.
-4. `terraform apply`, then flip track back to true (see the runbooks).
+| Variable | Default | Use |
+| --- | --- | --- |
+| `publish_dns` | `true` | `false` keeps service records out of DNS (pre-launch) |
+| `<service>_track_deployed_image` | `true` | `false` only for the first apply of a new task family; see [Stand up a tier](../docs/stand-up-a-tier.md#5-apply-the-app-tier) |
+| `<service>_image_tag` | `latest` | Used only while tracking is off; set to the full git sha |
+| `backend_waf_count_mode`, `web_wallet_waf_count_mode` | `false` | `true` makes managed and rate rules count instead of block |
+| `backend_waf_rate_limit_per_5min`, `web_wallet_waf_rate_limit_per_5min` | `5000`, `2000` | Per-IP limits |
+| `web_wallet_proxy_lambda_zip_path` | stub zip | Code for a newly created proxy Lambda; the publish script ships the real code |
+| `config_service_bucket_name` | `obsidion-<env>-config-service` | Override the profile bucket name |
+| `cloud_console_reader`, `cloud_console_reader_enabled` | `null`, `true` | See below |
 
 ## cloud-console reader
 
-The cloud-console reader is the IAM role, KMS key and alias that [`cloud-console-reader`](../modules/app-tier/modules/cloud-console-reader/README.md) creates so that the console can read this tier's reader credential. `environment.tf` holds each tier's reader settings inline on the module call. The settings are checked in because CI and `iac/scripts/tf.sh` pass only `-var environment`. A reader that exists only because of a one-off `-var` is planned for removal by the next run without it.
+The cloud console (repo `aztec-labs-eng/cloud-console`) reads error reports from this tier's `zkmoney_api` database. For each tier, the [`cloud-console-reader`](../modules/app-tier/modules/cloud-console-reader/README.md) module creates an IAM role the console can assume and a KMS key for the stored credential.
 
-Two variables change the result of one run. `cloud_console_reader_enabled` defaults to `true` and `cloud_console_reader` to `null`.
+No tier has a reader today: `local.cloud_console_task_role_arn` in `environment.tf` is `null`, and while it is null the checked-in settings create nothing.
 
-| Inputs | Reader |
+Which reader a run creates:
+
+| Inputs | Result |
 | --- | --- |
-| `cloud_console_reader_enabled = false` | None. An existing reader is planned for removal, whatever `cloud_console_reader` holds. |
-| `cloud_console_reader` set | Exactly the given object. It replaces the checked-in settings, including the task role ARN. |
-| Neither set | The tier's checked-in settings, if `local.cloud_console_task_role_arn` is set and the tier's entry is not null. Otherwise none. |
+| `-var cloud_console_reader_enabled=false` | No reader. An existing one is planned for removal |
+| `-var cloud_console_reader=<object>` | Exactly that reader |
+| Neither | The tier's checked-in entry in `environment.tf`, if the task role ARN is set |
 
-While `cloud_console_task_role_arn` is null, neither tier gets a reader from the checked-in settings; only a run that passes `cloud_console_reader` creates one. The checked-in parameter names and console ids are proposed values, not values read from a deployed reader or console registry entry.
+### Enable a tier
 
-### Setting the task role ARN
+1. In the console repo's `infra/console`, read `terraform output -raw task_role_arn` (after the console bootstrap created the role).
+2. Check for an existing reader and copy its values into the tier's entry if there is one. A different parameter name breaks the stored credential.
 
-1. Read the ARN with `terraform output -raw task_role_arn` in the cloud-console repository's `infra/console`. Set it only after the console's bootstrap has created the role (see the module README's assumptions). The console source names the role `cloud-console-api-task` in the hosting account `482881544723`; take the value from the output, not from this name.
-2. Check each tier for an existing reader with `iac/scripts/tf.sh <tier> zkmoney-app state list module.app_tier.module.cloud_console_reader`, and read its values with `iac/scripts/tf.sh <tier> zkmoney-app output cloud_console_reader`. If a tier has one, copy its parameter name, console environment id and label into that tier's entry. A different parameter name changes which parameter the reader role can read, so the stored credential would stop working. The console's web app selects id `staging` on a first visit, so keep that id for staging.
-3. Set `cloud_console_task_role_arn` and plan both tiers. For a tier without a reader in state, the plan adds `aws_iam_role.reader`, `aws_iam_role_policy.reader`, `aws_kms_key.reader` and `aws_kms_alias.reader` under `module.app_tier.module.cloud_console_reader[0]`. For a tier whose reader has the same values, the plan shows no change to those resources.
+   ```sh
+   iac/scripts/tf.sh <env> zkmoney-app state list module.app_tier.module.cloud_console_reader
+   iac/scripts/tf.sh <env> zkmoney-app output cloud_console_reader
+   ```
 
-### After a tier's apply
+3. Set `cloud_console_task_role_arn` in `environment.tf` and plan both tiers. A tier without a reader adds `aws_iam_role.reader`, `aws_iam_role_policy.reader`, `aws_kms_key.reader` and `aws_kms_alias.reader`; a matching existing reader shows no change.
+4. After the apply, take `role_arn`, `parameter_arn`, `kms_key_alias` and `registry_entry` from `output cloud_console_reader`, then:
+   - add `role_arn` to `cloud_console.reader_role_arns` in [`iac/accounts/staging`](../accounts/staging/README.md) and to `reader_role_arns` in the console repo, keeping the other tier's ARN;
+   - create the database login and store its credential with `iac/scripts/cloud-console-reader-secret.sh` ([module README](../modules/app-tier/modules/cloud-console-reader/README.md)). `VERIFIED_REPORT_ENVIRONMENT` must equal `registry_entry.reportEnvironment`;
+   - the console owner copies `registry_entry` into the console's `ENVIRONMENTS` parameter and adds `enabled`;
+   - give the console a private network path to the tier's RDS. Nothing here creates it.
 
-`terraform output cloud_console_reader` gives `role_arn`, `parameter_arn`, `kms_key_alias` and `registry_entry`.
+### Remove a reader
 
-- Add `role_arn` to `cloud_console.reader_role_arns` in `iac/accounts/staging` ([its README](../accounts/staging/README.md#reader-role-arns)) and to `reader_role_arns` in the console repository's `infra/console`. Keep the other tier's ARN in both lists.
-- Create the database login and write the credential with `iac/scripts/cloud-console-reader-secret.sh`, as the [module README](../modules/app-tier/modules/cloud-console-reader/README.md#writing-and-rotating-the-credential) describes. `VERIFIED_REPORT_ENVIRONMENT` must equal `registry_entry.reportEnvironment`.
-- The console owner copies `registry_entry` into the console's `ENVIRONMENTS` parameter and adds `enabled`.
-- The console also needs a private network path to the tier's RDS instance. Neither this root nor the module creates it.
+Removal deletes the role and schedules the KMS key for deletion. The SSM parameter and the database login stay. A reader created again later has a new key, so run `cloud-console-reader-secret.sh --rotate` before the console can read again.
 
-### Removing a reader
+- One run: `-var cloud_console_reader_enabled=false`.
+- For good: set the tier's entry to `null` in a reviewed change, and remove its ARN from both `reader_role_arns` lists and from the console's `ENVIRONMENTS`.
 
-Removal deletes the reader role and schedules deletion of its KMS key. The SSM parameter and the database login are not managed by Terraform and stay. If a later run creates the reader again, it has a new key, and the console cannot decrypt the stored credential until an operator runs `cloud-console-reader-secret.sh --rotate`.
+## Useful outputs
 
-- For one run, pass `-var cloud_console_reader_enabled=false`. A later run creates the reader again only if its inputs select one, as the table above describes.
-- To remove a tier's reader permanently, set that tier's entry to `null` in a reviewed change. Also remove its ARN from both `reader_role_arns` lists and its entry from the console's `ENVIRONMENTS` parameter.
+| Output | For |
+| --- | --- |
+| `bastion_instance_id`, `rds_endpoint`, `rds_master_secret_arn` | Database access and bootstrap |
+| `domain_owner_alias`, `domain_owner_key_arn` | Deriving the account-service signer address |
+| `config_service_bucket`, `config_service_distribution_id` | Profile rollback |
+| `web_wallet_prod_preview_auth_kvs_arn`, `web_wallet_prod_preview_publish_role_arn` | Prod-backed preview host (staging) |
+| `observability_dashboard_name`, `observability_alert_topic_arn` | Monitoring |
+| `cloud_console_reader` | Console wiring |
 
-## moved.tf
+## `moved.tf`
 
-Carries the `backend_tier` -> `app_tier` module rename. Both tiers' state holds every resource
-under the old prefix, so the plan must show no resource changes on either. Delete once staging and
-prod have each applied past the rename.
+Moves state from the module's old name `backend_tier` to `app_tier`. Plans must show no changes from it. Delete it once staging and prod have both applied past the rename.

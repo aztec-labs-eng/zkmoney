@@ -1,45 +1,64 @@
 # ecs-service
 
-One Fargate HTTP service: task def + ECS service + per-service task role +
-ALB target group + listener rule + autoscaling + CloudWatch log group.
+One Fargate HTTP service behind the tier's ALB: task definition, ECS service, task role, target group, listener rule, CPU autoscaling and a CloudWatch log group. Used by account-service and zkmoney-api.
 
-Consumes `core-backend` outputs for VPC / subnet / cluster / ALB wiring.
+## Behavior
 
-## Capacity provider strategy
+| Feature | How it works |
+| --- | --- |
+| Health | Container check `wget http://localhost:<port>/health`; target group checks `healthcheck_path` (default `/health`), expects 200 |
+| Deploys | Circuit breaker with automatic rollback; 100% minimum, 200% maximum healthy during a rollout; 300 s grace period |
+| Image | With `track_deployed_image = true` (normal), the image is read back from the live task definition, so CI owns it. Set `false` only for the first apply of a new family; `image` is then used |
+| Capacity | `is_critical = true`: FARGATE only. Otherwise one FARGATE task, then FARGATE_SPOT for the rest |
+| Routing | Listener rule on `listener_rule.host_headers` at `listener_rule.priority`. When `origin_verify_secret` is non-empty, the rule also requires header `x-origin-verify` |
+| Scaling | `autoscale = { min, max, target_cpu }`; scale-in cooldown 300 s, scale-out 60 s |
+| Secrets | The task role gets `ssm:GetParameter(s)ByPath` and `kms:Decrypt` (through SSM) on `runtime_secret_arns`. The app loads them at boot; nothing is in the task definition |
+| Logs | `/ecs/<name_prefix>-<name>`, 30 days |
+| Exec | `enable_execute_command = true` |
 
-- `is_critical = true` (e.g. bridge-relayer in `ecs-worker`) → all replicas on `FARGATE`.
-- `is_critical = false` (default) → 1 baseline on `FARGATE`, additional replicas on `FARGATE_SPOT`.
-  At `desired_count >= 2` behind the ALB, a Spot reclaim is invisible to clients.
+## Not created here
 
-## What it deliberately does NOT create
+- **The ECR repo.** Pass `image` as a full URI; destroying a service then never deletes image history.
+- **SSM values or paths.** Pass `runtime_secret_arns` from `lib/service-secret` (`arn_pattern` and `path_arn`).
+- **DNS and CloudFront.** The caller adds them (`lib/cloudfront-origin`).
 
-- **The ECR repository.** Pass `image` as a full URI (the `ecr-repo` module
-  outputs that). Keeping repos separate means destroying a service doesn't
-  nuke the image history.
-- **The runtime parameters.** Pass `runtime_secret_arn`
-  (`service-secret` module's `arn_pattern` output — wildcarded ARN
-  matching every key under the service's path; the variable is named
-  `*_secret_arn` for parity across modules). The task role gets
-  `ssm:GetParameter`/`GetParametersByPath` + `kms:Decrypt` on it; the
-  application's loader at `packages/backend/src/secrets/` does the
-  runtime fetch via `GetParametersByPath`.
-- **DNS records.** Caller wires Route53 (or external DNS) to point the
-  service's hostname at the ALB.
+## Example
 
-## Inputs (key ones)
+```hcl
+module "my_service" {
+  source = "../lib/ecs-service"
 
-- `name` — service slug (`fees`, `ens-gateway`, …)
-- `image` — `<repo>:<tag>`
-- `container_port`
-- `runtime_secret_arn` — from `module.secrets[<service>_runtime].arn`
-- `listener_rule = { host_headers = [...], priority = 100 }` — per-service host or path
+  name        = "my-service"
+  name_prefix = local.name_prefix
+  image       = "${module.ecr.url}:my-service-${var.my_service_image_tag}"
 
-Defaults to 0.25 vCPU + 0.5 GB. Override `cpu` / `memory` per the cost
-discussion in `iac/README.md`.
+  track_deployed_image = var.my_service_track_deployed_image
+  container_port       = 5080
+  cpu                  = 256
+  memory               = 512
+  desired_count        = 1
+  autoscale            = { min = 1, max = 1, target_cpu = 60 }
+
+  env = { PORT = "5080", OBSIDION_SECRETS_SOURCE = "aws", OBSIDION_TIER = var.env, AWS_REGION = var.aws_region }
+  runtime_secret_arns = [
+    module.secrets["common"].arn_pattern, module.secrets["common"].path_arn,
+    module.secrets["my-service"].arn_pattern, module.secrets["my-service"].path_arn,
+  ]
+
+  listener_rule        = { host_headers = ["my.${var.service_domain_suffix}"], priority = 180 }
+  origin_verify_secret = local.origin_verify_secret
+
+  vpc_id                      = module.core.vpc_id
+  subnet_ids                  = module.core.private_subnet_ids
+  ecs_cluster_arn             = module.core.ecs_cluster_arn
+  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
+  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
+  alb_https_listener_arn      = module.core.alb_https_listener_arn
+}
+```
+
+Defaults are 256 CPU and 512 MB. Listener priorities in use: 140 (account-service), 160 (zkmoney-api).
 
 ## Outputs
 
-- `service_arn`, `task_role_arn`, `target_group_arn`, `log_group_name`
-
-The `task_role_arn` is the lever for adding service-specific runtime IAM
-(e.g. RDS IAM auth, KMS sign on a specific key) without forking this module.
+`service_name`, `service_arn`, `task_role_arn`, `task_role_name`, `target_group_arn`, `target_group_arn_suffix`, `log_group_name`. Add service-specific permissions (for example `kms:Sign` on one key) as a role policy on `task_role_name` rather than changing this module.

@@ -16,6 +16,17 @@ Lifecycle labels:
 
 Product naming is mid-transition from Obsidion to zk.money to Ultra, so all three names still appear in docs and code.
 
+## Architecture
+
+| Lifecycle | Document | Scope |
+| --- | --- | --- |
+| `current` | [`architecture/README.md`](architecture/README.md) | System overview: components, third parties, environments, and how services find their configuration. Start here. |
+| `current` | [`architecture/edge-and-network.md`](architecture/edge-and-network.md) | Every public hostname, the request path through CloudFront, WAF and the ALB, the svc proxy, edge security layers, and the VPC. |
+| `current` | [`architecture/runtime-flows.md`](architecture/runtime-flows.md) | Sequence diagrams for wallet boot, name claims, campaign checks, metrics, screening, deposits, withdrawals, the JWK job and tag links. |
+| `current` | [`architecture/delivery.md`](architecture/delivery.md) | CI checks, staging CD, `Deploy zkMoney`, backend rolls, production releases, PR previews, and CI identities. |
+
+Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaign) live with the Terraform: start at [`iac/README.md`](../iac/README.md).
+
 ## Accounts and private state
 
 | Lifecycle | Document | Scope |
@@ -52,7 +63,6 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `ops` | [`deploy-runbook.md`](deploy-runbook.md) | Mainnet operator procedure for deploying the L2 Obsidion contracts, funding, validating, and handing off registry state (the L1 `OxideAccountFactory` is oxide's, read from their manifest — not a deploy step). |
-| `ops` | [`deploy-dev-tier.md`](deploy-dev-tier.md) | Full dev wallet tier, feature-branch deployment, account setup, and the separate dev campaign host. |
 | `ops` | [`deploy-dev-campaign.md`](deploy-dev-campaign.md) | Dev campaign RDS and AWS hostname migration, branch deployment, and cutover checks. |
 | `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime configuration, cutover blockers, and what only the staged-mainnet smoke can validate. |
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
