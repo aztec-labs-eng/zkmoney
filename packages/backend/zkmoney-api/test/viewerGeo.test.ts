@@ -187,10 +187,10 @@ describe("POST /events with the proxy's geography header", () => {
 
   it("replaces geography a client put in its props, and drops it without a header", async () => {
     const forged = { geo_country: "FR", geo_region: "FR-IDF", viewport: "lg" }
-    await post({ event: "wallet_entered", ...wallet, props: forged }, "US-CA")
+    await post({ event: "deposit_swept", ...wallet, props: forged }, "US-CA")
     expect(stored()).toEqual({ viewport: "lg", ...US_CA })
     query.mockClear()
-    await post({ event: "wallet_entered", ...wallet, props: forged })
+    await post({ event: "deposit_swept", ...wallet, props: forged })
     expect(stored()).toEqual({ viewport: "lg" })
     const sent = await exported()
     expect(sent.map((e) => geoOf(e.properties))).toEqual([US_CA, {}])
