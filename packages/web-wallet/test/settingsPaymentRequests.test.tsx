@@ -56,6 +56,7 @@ vi.mock("../src/ui/EndpointsModal", () => ({
   customEndpointsLabel: () => undefined,
 }))
 vi.mock("../src/ui/ResetScreen", () => ({ RESET_PATH: "/reset" }))
+vi.mock("../src/dev/ConfigProfileModal", () => ({ ConfigProfileModal: () => null }))
 vi.mock("../src/features/deposit/StrandedRecoveryModal", () => ({
   StrandedRecoveryModal: () => null,
 }))

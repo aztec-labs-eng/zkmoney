@@ -31,7 +31,6 @@ const h = vi.hoisted(() => ({
   claimTag: vi.fn(),
   collectOnboardingKeys: vi.fn(async () => ({})),
   saveTerms: vi.fn(),
-  openActivationPrompt: vi.fn(),
   bridge: null as unknown,
 }))
 
@@ -89,9 +88,6 @@ vi.mock("../src/features/onboarding/recoveryProbes", () => ({
 }))
 vi.mock("../src/features/onboarding/registrationTerms", () => ({
   saveRegistrationTerms: h.saveTerms,
-}))
-vi.mock("../src/features/onboarding/activationPrompt", () => ({
-  openActivationPrompt: h.openActivationPrompt,
 }))
 // The lookup is the only stand-in: the diagnosis and the code table are the real ones.
 vi.mock("../src/features/onboarding/findPasskeyByTag", async (importOriginal) => ({
@@ -413,7 +409,6 @@ beforeEach(() => {
     startBroadcast: vi.fn(async () => true),
   })
   h.saveTerms.mockClear()
-  h.openActivationPrompt.mockClear()
   h.bridge = null
   h.getConfig.mockReturnValue({
     rpId: "localhost",
@@ -1026,13 +1021,12 @@ describe("the pinned sign-in", () => {
     ])
     await click("sign-in-login")
     // The claim server replays the claim; the record, its terms and the pending identity are
-    // written here, and the wallet opens on the activation sheet.
+    // written here, and the wallet opens on the deposit screen.
     expect(h.claimTag).toHaveBeenCalledTimes(1)
     expect(h.claimTag.mock.calls[0]![0]).toBe("bob")
     expect(h.saveTerms).toHaveBeenCalledWith(expect.objectContaining({ tag: "bob" }))
-    expect(h.openActivationPrompt).toHaveBeenCalled()
     expect(loadWalletIdentity()).toMatchObject({ handle: "bob", address: L2, pending: true })
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(h.navigate).toHaveBeenCalledWith("/deposit", { replace: true })
     expect(refused()).toBeNull()
     expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
   })
@@ -1045,7 +1039,7 @@ describe("the pinned sign-in", () => {
     await click("sign-in-show-passkeys")
     expect(byTestId("confirm-tag")).toBeNull()
     expect(h.claimTag.mock.calls[0]![0]).toBe("carol")
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(h.navigate).toHaveBeenCalledWith("/deposit", { replace: true })
   })
 
   it("a passkey name no reservation hashes to still asks for the tag", async () => {
@@ -1069,7 +1063,7 @@ describe("the pinned sign-in", () => {
     await click("sign-in-show-passkeys")
     expect(byTestId("confirm-tag")).toBeNull()
     expect(h.claimTag.mock.calls[0]?.[0]).toBe("carol")
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(h.navigate).toHaveBeenCalledWith("/deposit", { replace: true })
   })
 
   it("a key with no reservation its passkey names shows the granted card", async () => {

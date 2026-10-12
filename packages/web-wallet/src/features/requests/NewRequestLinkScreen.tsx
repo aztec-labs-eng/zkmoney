@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom"
 import { reloadPage } from "../../platform/storage/walletStorage"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
@@ -35,7 +36,6 @@ import {
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
 import { useRegistrationDepositOwed } from "../onboarding/openRegistration"
-import { openActivationPrompt } from "../onboarding/activationPrompt"
 import { createAndStoreRequestLink } from "./requestLinkCreation"
 import { useUserFlowActive } from "../provingGate"
 
@@ -49,6 +49,7 @@ const STAGE_LABEL: Record<DepositStage, string> = {
 
 /** Create a serverless request link, persist its status row, then offer QR/copy/share. */
 export function NewRequestLinkScreen() {
+  const navigate = useNavigate()
   const back = useBack("/")
   const identity = loadWalletIdentity()
   const claiming = useTagPresentationPending()
@@ -274,7 +275,7 @@ export function NewRequestLinkScreen() {
               }
               onClick={() =>
                 awaitingActivation
-                  ? openActivationPrompt()
+                  ? navigate("/deposit")
                   : showRetry
                     ? void reloadPage()
                     : void create()
