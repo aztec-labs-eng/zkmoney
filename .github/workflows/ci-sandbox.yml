@@ -588,16 +588,9 @@ jobs:
       #
       # A fresh on-demand runner's unattended-upgrades holds the dpkg lock for its first minutes.
       # The cache action then installs nothing, still succeeds, and saves the empty set for every
-      # later run under that key, so apt must be free first.
-      - name: Wait for apt
-        timeout-minutes: 12
-        run: |
-          for _ in $(seq 1 120); do
-            pgrep -x 'unattended-upgr|apt.systemd.dai|apt-get|dpkg' >/dev/null || exit 0
-            sleep 5
-          done
-          echo "::error::apt was still busy after 10 minutes"
-          exit 1
+      # later run under that key, so every apt call here waits for the lock instead of failing.
+      - name: Let apt wait for the dpkg lock
+        run: echo 'DPkg::Lock::Timeout "600";' | sudo tee /etc/apt/apt.conf.d/90-dpkg-lock-timeout
 
       - name: Install Playwright system deps
         uses: awalsh128/cache-apt-pkgs-action@0e3c11464a8cfae52ee6ceb2b33777bcc9187892 # v1
