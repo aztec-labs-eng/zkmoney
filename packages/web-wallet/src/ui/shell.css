@@ -404,6 +404,8 @@
 }
 .ww-home > .ww-activation {
   flex: 1 1 434px;
+  /* .ww-home aligns to the start, and a size container has no content width to shrink to. */
+  align-self: stretch;
   margin-bottom: 0;
 }
 .ww-home__rail {
@@ -1074,6 +1076,10 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
+  /* A size container takes no width from its content: in a shrink-wrapping parent it must claim it. */
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   container-type: inline-size;
   margin-bottom: 32px;
   animation: ww-activation-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -1339,6 +1345,33 @@
 @media (max-width: 640px) {
   .ww-activation__welcome {
     font-size: 24px;
+  }
+}
+/* Sized by the column, not the viewport: beside the sidebar a wide window still leaves a narrow one. */
+@container (max-width: 560px) {
+  .ww-shell .ww-activation .ww-banner--activate {
+    min-height: 0;
+    padding-right: 48px;
+  }
+  .ww-shell .ww-activation .ww-banner--activate img {
+    display: none;
+  }
+}
+@container (max-width: 420px) {
+  .ww-activation__status {
+    flex-wrap: wrap;
+  }
+  .ww-activation__status > span:nth-child(2) {
+    white-space: nowrap;
+  }
+  .ww-activation__segment {
+    width: 20px;
+  }
+  .ww-shell .ww-activation .ww-banner--activate .ww-banner__title {
+    font-size: 18px;
+  }
+  .ww-shell .ww-activation .ww-banner--activate .ww-banner__body {
+    font-size: 13px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1825,6 +1858,10 @@
   .ww-home {
     flex-direction: column;
     gap: 24px;
+  }
+  /* In the column the desktop basis would be a height. */
+  .ww-home > .ww-activation {
+    flex: none;
   }
   .ww-home__wallet {
     padding: 0;
