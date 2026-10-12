@@ -32,15 +32,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          submodules: recursive
-          token: ${{ secrets.OXIDE_SUBMODULE_PAT }}
           persist-credentials: false
+      - name: Init Oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - uses: pnpm/action-setup@v4
-        with:
-          version: 9.14.4
       - name: Generate export
         run: node public-export/build.mjs "$RUNNER_TEMP/export"
       - name: Compare with public main
@@ -64,6 +64,7 @@ jobs:
           app-id: ${{ secrets.DEPLOYER_APP_ID }}
           private-key: ${{ secrets.DEPLOYER_APP_PRIVATE_KEY }}
           permission-contents: write
+          permission-workflows: write
       - name: Stage private export branch
         if: inputs.stage_private_branch
         env:

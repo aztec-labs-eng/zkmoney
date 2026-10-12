@@ -33,12 +33,31 @@ vi.mock("../src/features/onboarding/steps/SignupStepper", () => ({
   SignupStepper: () => null,
 }))
 
-const { probeNameAvailability } = await import("../src/features/onboarding/nameAvailability")
+const { drawTag, probeNameAvailability } = await import(
+  "../src/features/onboarding/nameAvailability"
+)
 const { InvitationStep } = await import("../src/features/onboarding/steps/InvitationStep")
 const { ChooseTagStep } = await import("../src/features/onboarding/steps/ChooseTagStep")
 
 const answering = (body: unknown, status = 200) =>
   vi.fn(async (_url: string) => new Response(JSON.stringify(body), { status }))
+
+describe("drawTag", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("draws under the wire domain and returns the tag with its grant", async () => {
+    const drawn = { tag: "brisk-otter", nameHash: "0x01", grantToken: "draw-token", expiresAt: 1 }
+    const fetchMock = vi.fn(
+      async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(drawn)),
+    )
+    vi.stubGlobal("fetch", fetchMock)
+
+    expect(await drawTag()).toEqual(drawn)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe("https://account.test/domain/draw")
+    expect(JSON.parse(String(init?.body))).toEqual({ ensDomain: "oxidestaging.eth" })
+  })
+})
 
 describe("probeNameAvailability", () => {
   afterEach(() => vi.unstubAllGlobals())
