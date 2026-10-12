@@ -33,6 +33,7 @@ vi.mock("@obsidion/front-core", () => ({
     markAllRead: state.markAllRead,
   }),
   useCachedRecords: () => ({ records: [] }),
+  useConfigValue: () => ({ value: true, setValue: async () => {} }),
   WithdrawalStorage: { get: () => null },
 }))
 vi.mock("@obsidion/web-ds", () => ({
