@@ -5258,6 +5258,25 @@
 .ww-withdraw__tag[data-tone="error"] {
   --tone-rgb: 254, 112, 139;
 }
+/* A quiet footnote: no box, centered, small. */
+.ww-withdraw__warning[data-tone="info"] {
+  --tone-rgb: 255, 255, 255;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 11px;
+  text-align: center;
+}
+.ww-withdraw__warning[data-tone="info"] .ww-withdraw__warning-head {
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ww-withdraw__warning[data-tone="info"] .ww-withdraw__warning-chevron {
+  margin-left: 0;
+}
 .ww-withdraw__warning p {
   margin: 0;
 }
@@ -5599,14 +5618,6 @@ details[open] .ww-withdraw__warning-chevron {
   padding: 4px 12px;
   font-size: 14px;
 }
-.ww-phone-steps__sub {
-  margin: 0;
-  font-size: 14px;
-  line-height: normal;
-  text-align: center;
-  text-wrap: balance;
-  color: var(--text-secondary);
-}
 /* The local variant: what to do with an extension's pop-up, under the button, and the reason box
    below; the line wraps at phone width without pushing the button down. */
 .ww-phone-steps__managers {
@@ -5853,34 +5864,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__note > svg {
   flex: none;
   margin-top: 1px;
-}
-/* The gold box on a sign-up step: what losing the passkey, or the key, means. */
-.ww-passkey-warn {
-  box-sizing: border-box;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 12px 16px;
-  border: 1px solid rgba(238, 208, 78, 0.35);
-  border-radius: 12px;
-  background: rgba(238, 208, 78, 0.07);
-  text-align: left;
-}
-.ww-passkey-warn > svg {
-  flex: none;
-  margin-top: 1px;
-}
-.ww-passkey-warn__body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.ww-passkey-warn__body p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-primary);
 }
 .ww-phone-steps__legal {
   margin: 4px 0 0;

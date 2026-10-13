@@ -18,6 +18,7 @@ import {
 } from "@obsidion/passkey-web"
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { Warning } from "../../ui/Warning"
 import qrPreview from "../../assets/onboarding/passkey-qr-preview.png"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { localRefusalsOverLimit } from "../../platform/auth/localRefusals"
@@ -199,16 +200,6 @@ function WarningMark() {
       <path d="M12 5.5v7.5" stroke="#141414" strokeWidth="2.6" strokeLinecap="round" />
       <circle cx="12" cy="17.6" r="1.6" fill="#141414" />
     </svg>
-  )
-}
-
-/** The gold box on the key variant: what a security key means for the wallet. */
-function PasskeyWarn({ children }: { children: ReactNode }) {
-  return (
-    <div className="ww-passkey-warn" role="alert">
-      <Icon name="alert-triangle" size={16} color="var(--accent-gold)" />
-      <div className="ww-passkey-warn__body">{children}</div>
-    </div>
   )
 }
 
@@ -550,27 +541,27 @@ export function PhoneSteps({
         </div>
         <div className="ww-phone-steps__alts">
           {keyLink}
-          {cameFrom === "local" && localOk
-            ? localLabel && (
-                <AltLink
-                  testId="phone-steps-back"
-                  disabled={disabled}
-                  onClick={() => back("local")}
-                >
-                  <Icon name="fingerprint" size={16} />
-                  {localLabel}
-                </AltLink>
-              )
-            : localOk && (
-                <AltLink
-                  testId="phone-steps-switch-local"
-                  disabled={disabled}
-                  onClick={() => forward("local", "phone-steps-switch-local")}
-                >
-                  <Icon name="fingerprint" size={16} />
-                  {localLabel ?? copy.local.switchToLocal}
-                </AltLink>
-              )}
+          {cameFrom === "local" && localOk && localLabel ? (
+            <AltLink testId="phone-steps-back" disabled={disabled} onClick={() => back("local")}>
+              <Icon name="fingerprint" size={16} />
+              {localLabel}
+            </AltLink>
+          ) : (
+            localOk && (
+              <AltLink
+                testId="phone-steps-switch-local"
+                disabled={disabled}
+                onClick={() =>
+                  cameFrom === "local"
+                    ? back("local")
+                    : forward("local", "phone-steps-switch-local")
+                }
+              >
+                <Icon name="fingerprint" size={16} />
+                {localLabel ?? copy.local.switchToLocal}
+              </AltLink>
+            )
+          )}
         </div>
         {cameFrom === "local" && localOk && !localLabel && (
           <BackArrow disabled={disabled} onClick={() => back("local")} />
@@ -599,10 +590,6 @@ export function PhoneSteps({
           <p className="ww-phone-steps__hero-title">{copy.title}</p>
           {tagPill}
         </div>
-        <PasskeyWarn>
-          <p>{copy.note}</p>
-          <p>{copy.models}</p>
-        </PasskeyWarn>
         {extension && (
           <StepsNote testId="phone-steps-extension">{PHONE_STEPS_COPY.extension}</StepsNote>
         )}
@@ -615,16 +602,39 @@ export function PhoneSteps({
           isDisabled={disabled}
           onClick={() => onChoose([route!.hint], backTo ?? "key")}
         />
-        {backTo === "local" && localLabel ? (
+        {(phoneOk || localOk) && (
           <div className="ww-phone-steps__alts">
-            <AltLink testId="phone-steps-back" disabled={disabled} onClick={() => back(backTo)}>
-              <Icon name="fingerprint" size={16} />
-              {localLabel}
-            </AltLink>
+            {phoneOk && (
+              <AltLink
+                testId="phone-steps-phone"
+                disabled={disabled}
+                onClick={() =>
+                  backTo === "phone" ? back("phone") : forward("phone", "phone-steps-phone")
+                }
+              >
+                <Icon name="qr-code" size={16} />
+                {copy.back}
+              </AltLink>
+            )}
+            {localOk && (
+              <AltLink
+                testId="phone-steps-switch-local"
+                disabled={disabled}
+                onClick={() =>
+                  backTo === "local" ? back("local") : forward("local", "phone-steps-switch-local")
+                }
+              >
+                <Icon name="fingerprint" size={16} />
+                {localLabel ?? PHONE_STEPS_COPY.local.switchToLocal}
+              </AltLink>
+            )}
           </div>
-        ) : (
-          backTo && <BackArrow disabled={disabled} onClick={() => back(backTo)} />
         )}
+        <Warning tone="info" role="note" title={copy.detailsLabel}>
+          <p>{copy.note}</p>
+          <p>{copy.models}</p>
+        </Warning>
+        {backTo && <BackArrow disabled={disabled} onClick={() => back(backTo)} />}
       </>
     )
   }

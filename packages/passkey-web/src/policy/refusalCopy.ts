@@ -237,18 +237,16 @@ export const PHONE_STEPS_COPY = {
       "Tap below, then follow your browser's prompts.",
     ],
     title: "Create account with your security key",
+    /** Heads the collapsed note and models lines. */
+    detailsLabel: "About security keys",
     note:
       "Your security key keeps the only copy of your passkey. A second key can't be added as a " +
       "backup, and there is no account recovery: lose the key, lose the wallet.",
     /** The allowlist admits the Yubico family, but one model is verified end to end. */
-    models:
-      "YubiKey 5 series keys are supported today (tested with a YubiKey 5 NFC). Another key may " +
-      "fail only after it has saved a passkey, which you'd then need to remove yourself.",
+    models: "YubiKey 5 series keys are supported today",
     /** Back to the phone variant; offered only where a phone route exists. */
     back: USE_PHONE,
-    routes: [
-      { hint: "security-key", label: "Create account with my security key" },
-    ] as readonly StepsRoute[],
+    routes: [{ hint: "security-key", label: "Use security key" }] as readonly StepsRoute[],
     caption:
       "This computer can't reach a phone, so a security key is the only passkey it can use, and a " +
       "key keeps the only copy of what it holds. If a phone holds your passkey, open zk.money on a " +
@@ -268,7 +266,7 @@ export const PHONE_STEPS_COPY = {
     /** Back from the phone or key variant to this one. */
     back: "Back",
     /** On the phone variant, where this laptop could have created on its own manager. */
-    switchToLocal: "Save it on this computer instead",
+    switchToLocal: "Use this computer",
     /** Every control leading to this computer on a row with 1Password alone. */
     switchToOnePassword: "Have 1Password?",
     /** Above this computer's button where no extension answers; see `localNoteFor`. */

@@ -920,13 +920,13 @@ describe("signup create on this computer — passkey telemetry", () => {
     expect(events()[1]).toMatchObject({ outcome: "succeeded", attempt: "2" })
   })
 
-  it("a closed prompt on the phone route keeps today's error line, not the sheet", async () => {
+  it("a closed prompt on the phone route goes back to the phone variant, with no error", async () => {
     closedCreate()
     await toLocalSheet()
     await press(() => byTestId("phone-steps-phone"))
     await continueAtSteps()
-    expect(container.querySelector(".ww-invite-modal-error")).not.toBeNull()
-    expect(byTestId("phone-steps")).toBeNull()
+    expect(container.querySelector(".ww-invite-modal-error")).toBeNull()
+    expect(variant()).toBe("phone")
     expect(byTestId("create-refused")).toBeNull()
   })
 
