@@ -18,7 +18,7 @@ export function isIosInAppBrowser(
 }
 
 /**
- * The Chrome major below which a phone's "Chrome" is read as an app's web view: the Android System
+ * The Chrome major below which a phone's "Chrome" may be an app's web view: the Android System
  * WebView lags stable, and some apps strip its `wv` marker, so a version that far behind is the
  * trace left. A guess, not a passkey floor; raised by hand as stable moves, kept well behind it.
  */
@@ -32,8 +32,8 @@ export const PLAY_STORE_CHROME_URL =
   "https://play.google.com/store/apps/details?id=com.android.chrome"
 
 /**
- * A Chrome on Android below the floor, which a phone reads as an app's web view. A user-agent tell
- * only; `currentInAppUpFront` applies it.
+ * A Chrome on Android below the floor. A user-agent tell only; `currentInAppUpFront` decides what
+ * a phone makes of it.
  */
 export function isStaleAndroidChrome(
   info: Pick<UserAgentInfo, "osFamily" | "browserFamily" | "browserVersionReported">,
@@ -129,11 +129,11 @@ function currentBrands(): unknown {
 
 /**
  * What the card before any passkey request says. `leave`: an app's own browser, so open the page
- * in the phone's browser. `update`: a phone's Chrome below the floor whose brands name Google
- * Chrome, so update it. `leave-or-update`: a phone's Chrome below the floor whose brands say
- * nothing, which may be either.
+ * in the phone's browser. `leave-or-update`: a phone's Chrome below the floor whose brands say
+ * nothing, which may be a web view or a Chrome to update. A Chrome below the floor whose brands
+ * name Google Chrome gets no card: it is read as a real Chrome and runs the request.
  */
-export type InAppUpFront = "leave" | "update" | "leave-or-update"
+export type InAppUpFront = "leave" | "leave-or-update"
 
 /** The up-front card's mode, or undefined when no rule matches. */
 export function currentInAppUpFront(): InAppUpFront | undefined {
@@ -143,9 +143,8 @@ export function currentInAppUpFront(): InAppUpFront | undefined {
   if (currentDevicePosture() !== "phone") return undefined
   const brands = brandEvidence(currentBrands())
   if (brands === "webview") return "leave"
-  if (!isStaleAndroidChrome(info)) return undefined
-  if (brands === "none") return "leave-or-update"
-  return brands === "chrome" ? "update" : "leave"
+  if (!isStaleAndroidChrome(info) || brands === "chrome") return undefined
+  return brands === "none" ? "leave-or-update" : "leave"
 }
 
 /** Whether the live browser gets a card before any passkey request. */

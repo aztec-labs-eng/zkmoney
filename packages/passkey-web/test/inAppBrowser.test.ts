@@ -317,14 +317,14 @@ describe("the live browser", () => {
     expect(currentIsInAppBrowser()).toBe(false)
   })
 
-  it("tells a real Chrome below the floor to update, by what its brands say", () => {
+  it("below the floor, lets a Chrome that names itself through and cards the rest by their brands", () => {
     const stale = (userAgentData?: unknown) =>
       vi.stubGlobal("navigator", {
         userAgent: UA.androidChromeStale,
         ...(userAgentData === undefined ? {} : { userAgentData }),
       })
     const cases: [string, unknown, ReturnType<typeof currentInAppUpFront>][] = [
-      ["Google Chrome brands", { brands: CHROME_BRANDS }, "update"],
+      ["Google Chrome brands", { brands: CHROME_BRANDS }, undefined],
       ["no Client Hints", undefined, "leave-or-update"],
       ["Client Hints without brands", {}, "leave-or-update"],
       ["an empty list", { brands: [] }, "leave-or-update"],
@@ -338,7 +338,7 @@ describe("the live browser", () => {
     for (const [name, userAgentData, mode] of cases) {
       stale(userAgentData)
       expect(currentInAppUpFront(), name).toBe(mode)
-      expect(currentIsInAppBrowser(), name).toBe(true)
+      expect(currentIsInAppBrowser(), name).toBe(mode !== undefined)
     }
     // The marker wins over the brands, on a phone and on a tablet.
     vi.stubGlobal("navigator", {
@@ -351,19 +351,20 @@ describe("the live browser", () => {
       userAgentData: { brands: CHROME_BRANDS },
     })
     expect(currentInAppUpFront()).toBe("leave")
-    // Nothing above the floor, on a tablet, or in a browser that names itself.
+    // Brands that card a stale phone card nothing above the floor, on a tablet, or in a browser
+    // that names itself.
     vi.stubGlobal("navigator", {
       userAgent: UA.androidChromeAtFloor,
-      userAgentData: { brands: CHROME_BRANDS },
+      userAgentData: { brands: BRAVE_BRANDS },
     })
     expect(currentInAppUpFront()).toBeUndefined()
     vi.stubGlobal("navigator", {
       userAgent: UA.androidChromeStale,
-      userAgentData: { brands: CHROME_BRANDS, mobile: false },
+      userAgentData: { brands: BRAVE_BRANDS, mobile: false },
     })
     expect(currentInAppUpFront()).toBeUndefined()
     for (const userAgent of [UA.androidTablet, UA.androidSamsung, UA.androidFirefox]) {
-      vi.stubGlobal("navigator", { userAgent, userAgentData: { brands: CHROME_BRANDS } })
+      vi.stubGlobal("navigator", { userAgent, userAgentData: { brands: BRAVE_BRANDS } })
       expect(currentInAppUpFront(), userAgent).toBeUndefined()
       expect(currentIsInAppBrowser(), userAgent).toBe(false)
     }

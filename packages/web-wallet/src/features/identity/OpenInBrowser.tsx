@@ -91,31 +91,7 @@ export function OpenInBrowser({
     <>
       {way.kind !== "none" && (
         <div className="ww-escape" data-testid="open-in-browser" data-escape={way.kind}>
-          {mode === "update" ? (
-            // A real Chrome: the update leads, and the address only where a link could carry it.
-            <>
-              <a
-                className="zkm-pressable zkm-primary-btn zkm-primary-btn--gradient ww-escape__open"
-                data-testid="update-chrome-link"
-                href={PLAY_STORE_CHROME_URL}
-              >
-                <span className="zkm-primary-btn__label">{UPDATE.open}</span>
-              </a>
-              <p className="ww-escape__hint">
-                {way.kind === "link" ? UPDATE.thenPage : UPDATE.thenLink}
-              </p>
-              {way.kind === "link" && (
-                <>
-                  <p className="ww-escape__url">{way.url}</p>
-                  {copyPill(way.url)}
-                  {status}
-                </>
-              )}
-              <p className="ww-escape__hint">
-                {way.kind === "link" ? UPDATE.noUpdate : UPDATE.noUpdateLink}
-              </p>
-            </>
-          ) : way.kind === "link" && linkDropped ? (
+          {way.kind === "link" && linkDropped ? (
             // Where the app drops the link, Copy link leads and the app's own menu follows.
             <>
               <p className="ww-escape__url">{way.url}</p>
