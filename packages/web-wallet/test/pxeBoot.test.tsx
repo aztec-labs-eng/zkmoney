@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
-import type { PxeBootTarget } from "../src/ui/PxeBoot"
+import { BootSplash, type PxeBootTarget } from "../src/ui/PxeBoot"
 import { resetModulesAsActiveTab } from "./support/activeTab"
 
 const h = vi.hoisted(() => ({
@@ -161,4 +161,44 @@ describe("PxeBootProvider", () => {
       expect(h.fireEvent).not.toHaveBeenCalledWith("pxe_boot_failed", expect.anything())
     },
   )
+})
+
+describe("BootSplash", () => {
+  it("holds one boot screen through every hand-off and redirect", async () => {
+    // The page's own root, as index.html has it.
+    container.id = "root"
+    let added = 0
+    const observer = new MutationObserver((records) => {
+      added += records.filter((r) => r.oldValue === null).length
+    })
+    observer.observe(document.body, {
+      attributes: true,
+      attributeFilter: ["data-booting"],
+      attributeOldValue: true,
+    })
+    const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
+
+    // A new key remounts, as a hand-off from one gate's splash to the next does.
+    act(() => root.render(<BootSplash key="config" />))
+    act(() => root.render(<BootSplash key="tab" />))
+    // A redirect shows nothing for a while; the screen stays up rather than uncovering it.
+    act(() => root.render(<span />))
+    await wait(50)
+    expect(document.body.dataset.bootLeaving).toBeUndefined()
+    // Before the first screen, a shell's wait is still the boot screen.
+    act(() => root.render(<BootSplash key="unlock" inShell />))
+    expect(document.body.dataset.booting).toBe("full")
+
+    act(() => root.render(<p>Home</p>))
+    await wait(50)
+    expect(document.body.dataset.bootLeaving).toBe("")
+    await wait(250)
+    expect(document.body.dataset.booting).toBeUndefined()
+    expect(added).toBe(1)
+
+    // After it, a wait inside the shell keeps the shell in view.
+    act(() => root.render(<BootSplash key="rail" inShell />))
+    expect(document.body.dataset.booting).toBe("shell")
+    observer.disconnect()
+  })
 })

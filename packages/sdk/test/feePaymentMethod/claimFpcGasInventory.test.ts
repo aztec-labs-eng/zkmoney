@@ -298,7 +298,7 @@ describe("ClaimFPC flat batch caps", () => {
 describe("ClaimFPC refuel", () => {
   it("pins refuel's declared limits to the artifact global and the measured table", () => {
     // refuel is the FPC's own entrypoint tx (fixed shape), so declared == artifact == measured
-    // exactly; claimFpcRefuelFee throws on table drift, and the sandbox e2e pins the live send.
+    // exactly; claimFpcRefuelFee declares the table entry, and the sandbox e2e pins the live send.
     const measured = CLAIM_FPC_GAS_TABLE["refuel"]!
     expect(claimFpcRefuelGas()).toEqual({ daGas: measured.daGas, l2Gas: measured.l2Gas })
     const { gasSettings } = claimFpcRefuelFee()
