@@ -1,7 +1,7 @@
 /**
  * The wallet side of an assistant call: the deployment it runs against, the burn through the
- * existing sponsored withdraw pipeline, and the L1 outcome. Sandbox only: the executor, the router
- * and the toggle come from the sandbox manifest.
+ * existing sponsored withdraw pipeline, and the L1 outcome. Sandbox only: the executor, the router,
+ * the toggle and the vaults come from the sandbox manifest.
  */
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -10,6 +10,7 @@ import type { WithdrawalRecord } from "@obsidion/front-core"
 import { nextOperationId, readPortalWithdrawalState } from "@obsidion/sdk"
 import { buildCallPayload, type CallPayload } from "@oxide/experiments/ai_call/call_payload.js"
 import { rpcSimulation } from "@oxide/experiments/ai_call/verifier.js"
+import { AiCallCuratorVaultAbi } from "@oxide/l1-contracts/abis/AiCallCuratorVault.js"
 import { CallExecutorAbi } from "@oxide/l1-contracts/abis/CallExecutor.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import {
@@ -68,9 +69,10 @@ export async function aiCallSetup(deps: Pick<WithdrawDeps, "account">): Promise<
   const dai = getAddress(requireTupleField(tuple, "token"))
   const demo = await readDemoContracts(config.oxideProfile.manifestUrl, portal)
   const l1 = l1PublicClient(config)
-  const [{ fpcFundingCut }, block] = await Promise.all([
+  const [{ fpcFundingCut }, block, apyBps] = await Promise.all([
     readPortalWithdrawalState(l1, portal),
     l1.getBlock({ blockTag: "latest" }),
+    readVaultApys(l1, demo),
   ])
   const fallbackSalt = Fr.random()
   const commitment = await computeRecipientCommitment(fallbackSalt, deps.account.getAddress())
@@ -81,7 +83,7 @@ export async function aiCallSetup(deps: Pick<WithdrawDeps, "account">): Promise<
     demo,
     fallbackSalt,
     environment: {
-      registry: sandboxRegistry(dai, demo),
+      registry: sandboxRegistry(dai, demo, apyBps),
       abiSources: sandboxAbiSources(demo),
       executor,
       asset: { address: dai, symbol: "DAI", decimals: DEFAULT_DECIMALS },
@@ -92,8 +94,29 @@ export async function aiCallSetup(deps: Pick<WithdrawDeps, "account">): Promise<
       deadline: block.timestamp + DEADLINE_SECONDS,
       minGas: MIN_GAS,
       simulate: rpcSimulation(l1),
+      quoteShares: (vault, shares) =>
+        l1.readContract({
+          address: vault,
+          abi: AiCallCuratorVaultAbi,
+          functionName: "convertToAssets",
+          args: [shares],
+        }),
     },
   }
+}
+
+/** Each demo vault's current APY, read from its market on chain. The model never supplies it. */
+async function readVaultApys(
+  l1: PublicClient,
+  demo: AiCallDemoContracts,
+): Promise<Record<string, bigint>> {
+  const vaults = demo.vaults ?? []
+  const apys = await Promise.all(
+    vaults.map((v) =>
+      l1.readContract({ address: v.vault, abi: AiCallCuratorVaultAbi, functionName: "apyBps" }),
+    ),
+  )
+  return Object.fromEntries(vaults.map((v, i) => [v.id, apys[i]]))
 }
 
 /** The demo contracts on the raw manifest entry; the typed tuple does not carry them. */

@@ -26,6 +26,7 @@ import {
   type AiCallSetup,
 } from "./aiCallGateway"
 import {
+  ANY_VAULT,
   llmPlanner,
   parseRequest,
   planAndVerify,
@@ -92,18 +93,19 @@ export function AssistantScreen() {
     () => setup?.environment.registry.tokens.filter((t) => t.symbol !== "DAI") ?? [],
     [setup],
   )
+  const outputChoices = useMemo(
+    () => [...outputs.map((t) => t.symbol), ...(setup?.demo.vaults?.length ? [ANY_VAULT] : [])],
+    [outputs, setup],
+  )
 
   // The request prefills the fields; the user confirms or edits each one before the plan.
   useEffect(() => {
-    const parsed = parseRequest(
-      request,
-      outputs.map((t) => t.symbol),
-    )
+    const parsed = parseRequest(request, outputChoices)
     if (parsed.amount) setAmount(parsed.amount)
     if (parsed.outputSymbol) setOutput(parsed.outputSymbol)
     if (parsed.recipient) setRecipient(parsed.recipient)
     setContract(parsed.contract ?? "")
-  }, [request, outputs])
+  }, [request, outputChoices])
 
   const deps =
     obsidionWallet && obsidionAccount && tokenService && contractService
@@ -126,7 +128,7 @@ export function AssistantScreen() {
       setError("Enter the DAI amount to withdraw.")
       return
     }
-    const token = outputs.find((t) => t.symbol === output)
+    const token = output === ANY_VAULT ? ANY_VAULT : outputs.find((t) => t.symbol === output)
     if (!token) return
     const named = contract.trim()
     if (named && !isAddress(named)) {
@@ -173,7 +175,7 @@ export function AssistantScreen() {
           payload,
           executor: setup.environment.executor,
           tier: result.verdict?.tier,
-          outputSymbol: inputs.output.symbol,
+          outputSymbol: result.output?.symbol ?? "",
           fallbackSalt: setup.fallbackSalt,
         },
         (stage) => setStep({ kind: "working", stage }),
@@ -230,7 +232,7 @@ export function AssistantScreen() {
             setAmount={setAmount}
             output={output}
             setOutput={setOutput}
-            outputs={outputs.map((t) => t.symbol)}
+            outputs={outputChoices}
             recipient={recipient}
             setRecipient={setRecipient}
             contract={contract}
@@ -375,7 +377,10 @@ function Review({
   const callLines =
     verdict?.review.filter((l) => l.startsWith("Function") || l.startsWith("  ")) ?? []
   const warnings = verdict?.review.filter((l) => l.startsWith("WARNING")) ?? []
-  const symbol = inputs.output.symbol
+  const token = result.output
+  const symbol = token?.symbol ?? (inputs.output === ANY_VAULT ? ANY_VAULT : inputs.output.symbol)
+  const worth = (value: bigint | undefined) =>
+    value === undefined ? "" : ` (worth about ${units(value, "DAI")})`
 
   return (
     <div className="ww-fund__fields">
@@ -404,9 +409,12 @@ function Review({
       </section>
       <section className="ww-aicall__card">
         <h3>Outcome check (enforced on chain)</h3>
-        <Fact label="Token" value={`${symbol} ${shortAddr(inputs.output.address)}`} />
+        <Fact label="Token" value={token ? `${symbol} ${shortAddr(token.address)}` : symbol} />
         <Fact label="Recipient" value={shortAddr(inputs.recipient)} />
-        <Fact label="Minimum" value={check ? units(check.minDelta, symbol) : "—"} />
+        <Fact
+          label="Minimum"
+          value={check ? units(check.minDelta, symbol) + worth(result.outputValue?.min) : "—"}
+        />
       </section>
       <section className="ww-aicall__card">
         <h3>Simulation (advice only)</h3>
@@ -415,7 +423,10 @@ function Review({
           value={simulation ? `${simulation.status}: ${simulation.detail}` : "not run"}
         />
         {simulation?.deltas[0] !== undefined && (
-          <Fact label="You would get" value={units(simulation.deltas[0], symbol)} />
+          <Fact
+            label="You would get"
+            value={units(simulation.deltas[0], symbol) + worth(result.outputValue?.simulated)}
+          />
         )}
         {simulation?.spent !== undefined && (
           <Fact label="Spent" value={units(simulation.spent, "DAI")} />

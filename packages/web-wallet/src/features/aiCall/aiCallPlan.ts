@@ -18,9 +18,19 @@ import {
   type Verdict,
   type VerifyContext,
 } from "@oxide/experiments/ai_call/verifier.js"
+import { AiCallCuratorVaultAbi } from "@oxide/l1-contracts/abis/AiCallCuratorVault.js"
 import { AiCallMockRouterAbi } from "@oxide/l1-contracts/abis/AiCallMockRouter.js"
 import { AiCallToggleSwapAbi } from "@oxide/l1-contracts/abis/AiCallToggleSwap.js"
 import { plainWithdrawalExecutorAmount } from "@oxide/oxide-lib/plain_withdrawal.js"
+
+/** A Morpho-style ERC-4626 vault over DAI. The vault contract is also its share token. */
+export interface AiCallDemoVault {
+  id: string
+  name: string
+  symbol: string
+  vault: Address
+  market: Address
+}
 
 /** What the sandbox deploy writes on the DAI manifest entry as `aiCallDemo`. */
 export interface AiCallDemoContracts {
@@ -28,17 +38,36 @@ export interface AiCallDemoContracts {
   toggle: Address
   usdc: Address
   usdt: Address
+  vaults?: AiCallDemoVault[]
 }
 
 export const ROUTER_SWAP = "swapExactTokensForTokens(uint256,uint256,address[],address,uint256)"
+export const VAULT_DEPOSIT = "deposit(uint256,address)"
 
-/** The sandbox's curated list. Mock USDC and USDT have 18 decimals there. */
-export function sandboxRegistry(dai: Address, demo: AiCallDemoContracts): Registry {
+/** The "Receive" choice that lets the model pick one of the curated vaults. */
+export const ANY_VAULT = "Vault shares"
+
+function percent(bps: bigint): string {
+  return `${(Number(bps) / 100).toFixed(2)}%`
+}
+
+/**
+ * The sandbox's curated list. Mock USDC and USDT have 18 decimals there. Each vault's share token is curated, so the
+ * output check of a deposit is a share balance delta. `apyBps` holds each vault's current APY, which the wallet reads
+ * from the chain. The model sees it in the vault's name, so it can pick the highest-yield vault.
+ */
+export function sandboxRegistry(
+  dai: Address,
+  demo: AiCallDemoContracts,
+  apyBps: Record<string, bigint> = {},
+): Registry {
+  const vaults = demo.vaults ?? []
   return {
     tokens: [
       { symbol: "DAI", address: getAddress(dai), decimals: 18 },
       { symbol: "USDC", address: getAddress(demo.usdc), decimals: 18 },
       { symbol: "USDT", address: getAddress(demo.usdt), decimals: 18 },
+      ...vaults.map((v) => ({ symbol: v.symbol, address: getAddress(v.vault), decimals: 18 })),
     ],
     protocols: [
       {
@@ -48,8 +77,26 @@ export function sandboxRegistry(dai: Address, demo: AiCallDemoContracts): Regist
         abi: AiCallMockRouterAbi as Abi,
         actions: [ROUTER_SWAP],
       },
+      ...vaults.map((v) => ({
+        id: v.id,
+        name:
+          `${v.name} (ERC-4626 vault for DAI, shares ${v.symbol}` +
+          (apyBps[v.id] === undefined ? ")" : `, current APY ${percent(apyBps[v.id])})`),
+        address: getAddress(v.vault),
+        abi: AiCallCuratorVaultAbi as Abi,
+        actions: [VAULT_DEPOSIT],
+      })),
     ],
   }
+}
+
+/** The share token of a registry protocol that is a curated vault: a protocol whose address is a curated token. */
+export function vaultShareToken(registry: Registry, protocolId: string): CuratedToken | undefined {
+  const protocol = registry.protocols.find((p) => p.id === protocolId)
+  return (
+    protocol &&
+    registry.tokens.find((t) => t.address.toLowerCase() === protocol.address.toLowerCase())
+  )
 }
 
 /** A stand-in for Sourcify, which does not serve chain 31337: the sandbox contracts with a known ABI. */
@@ -85,6 +132,9 @@ export function parseRequest(text: string, outputSymbols: string[]): ParsedReque
   if (amount) parsed.amount = amount[1]
   const words = new Set(text.toUpperCase().split(/[^A-Z0-9]+/))
   parsed.outputSymbol = outputSymbols.find((symbol) => words.has(symbol.toUpperCase()))
+  if (!parsed.outputSymbol && words.has("VAULT") && outputSymbols.includes(ANY_VAULT)) {
+    parsed.outputSymbol = ANY_VAULT
+  }
   return parsed
 }
 
@@ -103,7 +153,8 @@ export interface ConfirmedInputs {
   request: string
   /** Atomic units of the wallet asset the burn removes. */
   amount: bigint
-  output: CuratedToken
+  /** A curated token, or `ANY_VAULT` for the share token of the curated vault that the model picks. */
+  output: CuratedToken | typeof ANY_VAULT
   recipient: Address
   /** A contract the user named (Tier B), or a registry protocol address. */
   contract?: Address
@@ -123,6 +174,8 @@ export interface PlanEnvironment {
   minGas: bigint
   planner: Planner
   simulate: SimulateExecute
+  /** The asset value of `shares` of a curated vault, for the review. */
+  quoteShares?: (vault: Address, shares: bigint) => Promise<bigint>
 }
 
 export interface PlanResult {
@@ -131,6 +184,10 @@ export interface PlanResult {
   proposal?: CallProposal
   verdict?: Verdict
   context?: VerifyContext
+  /** The output token of the check. For `ANY_VAULT`, the share token of the vault the model picked. */
+  output?: CuratedToken
+  /** For vault shares: the asset value of the minimum and of the simulated shares, for the review. */
+  outputValue?: { min: bigint; simulated?: bigint }
   /** Why the plan stopped before the verifier ran. */
   error?: string
 }
@@ -170,6 +227,21 @@ export async function planAndVerify(
     asset: env.asset,
     spendable: executorAmount - env.relayerTip,
   })
+  const share = vaultShareToken(env.registry, proposal.protocol)
+  let output: CuratedToken
+  if (inputs.output === ANY_VAULT) {
+    if (!share) {
+      const problem = `You asked for vault shares, but "${proposal.protocol}" is not a curated vault.`
+      return {
+        executorAmount,
+        proposal,
+        verdict: { approved: false, problems: [problem], review: [] },
+      }
+    }
+    output = share
+  } else {
+    output = inputs.output
+  }
   const context: VerifyContext = {
     registry: env.registry,
     external,
@@ -177,7 +249,7 @@ export async function planAndVerify(
     asset: env.asset,
     executorAmount,
     fpcFundingCut: env.fpcFundingCut,
-    outcome: { token: inputs.output, recipient: inputs.recipient },
+    outcome: { token: output, recipient: inputs.recipient },
     relayerTip: env.relayerTip,
     fallbackRelayerTip: env.fallbackRelayerTip,
     fallbackRecipientCommitment: env.fallbackRecipientCommitment,
@@ -186,7 +258,17 @@ export async function planAndVerify(
     minGas: env.minGas,
   }
   const verdict = await verifyProposal(env.simulate, proposal, context)
-  return { executorAmount, proposal, verdict, context }
+  let outputValue: PlanResult["outputValue"]
+  const minShares = verdict.payload?.outputChecks[0]?.minDelta
+  if (share && share.address === output.address && env.quoteShares && minShares !== undefined) {
+    const simulated = verdict.simulation?.deltas[0]
+    outputValue = {
+      min: await env.quoteShares(output.address, minShares),
+      simulated:
+        simulated === undefined ? undefined : await env.quoteShares(output.address, simulated),
+    }
+  }
+  return { executorAmount, proposal, verdict, context, output, outputValue }
 }
 
 /** A planner on an OpenAI-compatible endpoint that hands each raw reply body to `onReply`. */

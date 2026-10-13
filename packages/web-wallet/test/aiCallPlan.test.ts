@@ -3,6 +3,7 @@ import { getAddress, type Address } from "viem"
 import { FakePlanner, PLACEHOLDERS, type CallProposal } from "@oxide/experiments/ai_call/planner.js"
 import type { SimulateExecute, SimulationResult } from "@oxide/experiments/ai_call/verifier.js"
 import {
+  ANY_VAULT,
   llmPlanner,
   modelRequest,
   parseRequest,
@@ -12,6 +13,7 @@ import {
   ROUTER_SWAP,
   sandboxAbiSources,
   sandboxRegistry,
+  VAULT_DEPOSIT,
   type ConfirmedInputs,
   type PlanEnvironment,
 } from "../src/features/aiCall/aiCallPlan"
@@ -22,11 +24,30 @@ const DEMO = {
   toggle: getAddress("0x3000000000000000000000000000000000000003"),
   usdc: getAddress("0x4000000000000000000000000000000000000004"),
   usdt: getAddress("0x5000000000000000000000000000000000000005"),
+  vaults: [
+    {
+      id: "morpho-dai-prime",
+      name: "Morpho DAI Prime",
+      symbol: "mDAI-prime",
+      vault: getAddress("0x7000000000000000000000000000000000000007"),
+      market: getAddress("0x7100000000000000000000000000000000000071"),
+    },
+    {
+      id: "morpho-dai-high-yield",
+      name: "Morpho DAI High Yield",
+      symbol: "mDAI-hy",
+      vault: getAddress("0x8000000000000000000000000000000000000008"),
+      market: getAddress("0x8100000000000000000000000000000000000081"),
+    },
+  ],
 }
 const EXECUTOR = getAddress("0x6000000000000000000000000000000000000006")
 const USER: Address = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 const ONE = 10n ** 18n
-const REGISTRY = sandboxRegistry(DAI, DEMO)
+const REGISTRY = sandboxRegistry(DAI, DEMO, {
+  "morpho-dai-prime": 450n,
+  "morpho-dai-high-yield": 800n,
+})
 const USDC = REGISTRY.tokens.find((t) => t.symbol === "USDC")!
 
 const routerSwap = (overrides: Partial<CallProposal> = {}): CallProposal => ({
@@ -41,6 +62,13 @@ const routerSwap = (overrides: Partial<CallProposal> = {}): CallProposal => ({
   ],
   explanation: "Swap DAI for USDC on the router.",
   ...overrides,
+})
+
+const vaultDeposit = (protocol: string): CallProposal => ({
+  protocol,
+  functionSignature: VAULT_DEPOSIT,
+  args: [PLACEHOLDERS.spendable, PLACEHOLDERS.recipient],
+  explanation: "Deposit the DAI into the vault.",
 })
 
 const toggleSwap: CallProposal = {
@@ -107,6 +135,18 @@ describe("parseRequest", () => {
         "USDT",
       ]),
     ).toEqual({ amount: "12.5", outputSymbol: "USDT", recipient: USER, contract: DEMO.toggle })
+  })
+
+  it("asks for vault shares when the request names a vault", () => {
+    const outputs = ["USDC", "USDT", "mDAI-prime", "mDAI-hy", ANY_VAULT]
+    expect(parseRequest("put 100 DAI in the Morpho DAI Prime vault", outputs)).toEqual({
+      amount: "100",
+      outputSymbol: ANY_VAULT,
+    })
+    expect(parseRequest("deposit 50 DAI into the highest-yield vault", outputs).outputSymbol).toBe(
+      ANY_VAULT,
+    )
+    expect(parseRequest("swap 5 DAI to USDC, not into a vault", outputs).outputSymbol).toBe("USDC")
   })
 
   it("gives the model placeholders instead of the user's addresses", () => {
@@ -189,6 +229,59 @@ describe("planAndVerify", () => {
 
     expect(result.error).toContain("has no verified source")
     expect(planner.plan).not.toHaveBeenCalled()
+  })
+})
+
+describe("curated vaults", () => {
+  it("curates each share token and allows only deposit", () => {
+    const prime = REGISTRY.protocols.find((p) => p.id === "morpho-dai-prime")!
+    expect(prime.address).toBe(DEMO.vaults[0].vault)
+    expect(prime.actions).toEqual([VAULT_DEPOSIT])
+    expect(prime.name).toBe(
+      "Morpho DAI Prime (ERC-4626 vault for DAI, shares mDAI-prime, current APY 4.50%)",
+    )
+    expect(REGISTRY.tokens.map((t) => t.symbol)).toEqual([
+      "DAI",
+      "USDC",
+      "USDT",
+      "mDAI-prime",
+      "mDAI-hy",
+    ])
+  })
+
+  it("checks the shares of the vault the model picks, and values them for the review", async () => {
+    const simulate = fakeSimulation()
+    const quoteShares = vi.fn(async (_vault: Address, shares: bigint) => (shares * 101n) / 100n)
+    const result = await planAndVerify(
+      inputs({ request: "deposit 50 DAI into the highest-yield vault", output: ANY_VAULT }),
+      { ...environment(vaultDeposit("morpho-dai-high-yield"), simulate), quoteShares },
+    )
+
+    expect(result.verdict?.problems).toEqual([])
+    expect(result.verdict?.tier).toBe("A")
+    expect(result.output?.symbol).toBe("mDAI-hy")
+    const payload = result.verdict!.payload!
+    expect(payload.target).toBe(DEMO.vaults[1].vault)
+    const check = payload.outputChecks[0]
+    expect(check.token).toBe(DEMO.vaults[1].vault)
+    expect(check.account).toBe(USER)
+    expect(result.outputValue?.min).toBe((check.minDelta * 101n) / 100n)
+    expect(quoteShares).toHaveBeenCalledWith(DEMO.vaults[1].vault, check.minDelta)
+    expect(result.verdict!.review.join("\n")).toContain("receiver (address) = " + USER)
+  })
+
+  it("refuses vault shares when the model picks no curated vault", async () => {
+    for (const proposal of [routerSwap(), vaultDeposit("none")]) {
+      const simulate = fakeSimulation()
+      const result = await planAndVerify(
+        inputs({ request: "deposit 50 DAI into the Yearn DAI vault", output: ANY_VAULT }),
+        environment(proposal, simulate),
+      )
+
+      expect(result.verdict?.approved).toBe(false)
+      expect(result.verdict?.problems[0]).toContain("is not a curated vault")
+      expect(simulate.calls).toBe(0)
+    }
   })
 })
 
