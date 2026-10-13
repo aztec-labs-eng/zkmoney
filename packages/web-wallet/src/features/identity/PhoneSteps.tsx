@@ -302,6 +302,7 @@ export function PhoneSteps({
   details,
   disabled,
   loading,
+  tag,
 }: {
   /**
    * The hints the picked route sends, and the variant it was picked from — for the key variant,
@@ -324,7 +325,15 @@ export function PhoneSteps({
   disabled?: boolean
   /** The browser has not yet said which variants it allows: the heading and a waiting button only. */
   loading?: boolean
+  /** Bare tag the passkey is for, shown under the heading. */
+  tag?: string
 }) {
+  const tagPill = tag && (
+    <span className="ww-tag-pill ww-tag-pill--sm">
+      <strong>@{tag}</strong>
+      <span>.zk.money</span>
+    </span>
+  )
   const localOk = creation.local
   const phoneOk = reach !== "no-hybrid"
   const extension = extensionAnswersPasskeys("create")
@@ -395,6 +404,7 @@ export function PhoneSteps({
         </span>
         <div className="ww-phone-steps__heading">
           <p className="ww-phone-steps__hero-title">{PHONE_STEPS_COPY.local.title}</p>
+          {tagPill}
         </div>
         {details}
         <PrimaryGradientButton
@@ -436,6 +446,7 @@ export function PhoneSteps({
       <>
         <div className="ww-phone-steps__heading">
           <p className="ww-phone-steps__hero-title">{copy.title}</p>
+          {tagPill}
         </div>
         {details}
         {unfinished && (
@@ -465,28 +476,32 @@ export function PhoneSteps({
             {repeated}
           </p>
         )}
+        <div className="ww-phone-steps__alts">
+          {alts.map((alt) =>
+            alt.hint === "hybrid" ? (
+              <AltLink
+                key={alt.hint}
+                testId="phone-steps-phone"
+                disabled={disabled}
+                onClick={() => forward("phone", "phone-steps-phone")}
+              >
+                <Icon name="qr-code" size={16} />
+                {alt.label}
+              </AltLink>
+            ) : (
+              <AltLink
+                key={alt.hint}
+                testId="phone-steps-security-key"
+                disabled={disabled}
+                onClick={() => forward("key", "phone-steps-security-key")}
+              >
+                <Icon name="key" size={16} />
+                {alt.label}
+              </AltLink>
+            ),
+          )}
+        </div>
         <Facts supported={supportedFor(creation)} />
-        {alts.map((alt) =>
-          alt.hint === "hybrid" ? (
-            <AltLink
-              key={alt.hint}
-              testId="phone-steps-phone"
-              disabled={disabled}
-              onClick={() => forward("phone", "phone-steps-phone")}
-            >
-              {alt.label}
-            </AltLink>
-          ) : (
-            <AltLink
-              key={alt.hint}
-              testId="phone-steps-security-key"
-              disabled={disabled}
-              onClick={() => forward("key", "phone-steps-security-key")}
-            >
-              {alt.label}
-            </AltLink>
-          ),
-        )}
       </>
     )
   } else if (shown === "phone") {
@@ -496,6 +511,7 @@ export function PhoneSteps({
       <>
         <div className="ww-phone-steps__heading">
           <p className="ww-phone-steps__hero-title">{copy.title}</p>
+          {tagPill}
           <p className="ww-phone-steps__sub">{copy.subtitle}</p>
         </div>
         {steeredNote}
@@ -555,6 +571,7 @@ export function PhoneSteps({
       <>
         <div className="ww-phone-steps__heading">
           <p className="ww-phone-steps__hero-title">{copy.title}</p>
+          {tagPill}
           <p className="ww-phone-steps__sub">{copy.subtitle}</p>
         </div>
         <PasskeyWarn>
@@ -686,12 +703,15 @@ export function GateStep({
   onCancel,
   cancelLabel,
   details,
+  tag,
 }: {
   state: Extract<GateState, { kind: "awaiting-action" }>
   onCancel?: () => void
   cancelLabel?: string
   /** A creation's payment split, shown on its sheet. */
   details?: ReactNode
+  /** Bare tag the passkey is for. */
+  tag?: string
 }) {
   if (state.prompt === "approve-again") {
     return (
@@ -724,6 +744,7 @@ export function GateStep({
       from={state.from}
       unfinished={state.unfinished}
       details={details}
+      tag={tag}
     />
   )
 }

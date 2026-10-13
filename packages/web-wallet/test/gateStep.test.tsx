@@ -143,6 +143,13 @@ describe("GateStep", () => {
     expect(proceed).toHaveBeenCalledWith()
   })
 
+  it("names the tag under the sheet's heading", async () => {
+    const { state } = holding("phone-steps")
+    await act(async () => root.render(<GateStep state={state} tag="level-bring" />))
+    const heading = container.querySelector(".ww-phone-steps__heading")!
+    expect(heading.textContent).toContain("@level-bring.zk.money")
+  })
+
   it("a creation shows the campaign's sheet: the button opens on the phone, the link swaps to the key", async () => {
     const { state, proceed } = holding("phone-steps")
     await act(async () => root.render(<GateStep state={state} />))
@@ -168,7 +175,7 @@ describe("GateStep", () => {
     expect(shot.contains(byTestId("phone-steps-continue"))).toBe(true)
     expect(byTestId("phone-steps-continue")!.textContent).toBe("Show QR Code")
     expect(byTestId("phone-steps-security-key")!.textContent).toBe(
-      "Have a security key? Use it instead",
+      "Use a security key",
     )
     // Nothing in the sheet took focus on its own when it mounted.
     expect(byTestId("phone-steps")!.contains(document.activeElement)).toBe(false)
@@ -680,7 +687,7 @@ describe("the creation sheet's lines before the prompt", () => {
         expect(note.textContent).toBe(PHONE_STEPS_COPY.local.installExtension)
         expect(follows(note, byTestId("phone-steps-local")!)).toBe(true)
         expect(byTestId(EXTENSION)).toBeNull()
-        expect(byTestId("phone-steps-phone")!.textContent).toBe("Use my phone instead")
+        expect(byTestId("phone-steps-phone")!.textContent).toBe("Use my phone")
         await fresh(ua, true, { reach: "ok", creation: row })
         expect(byTestId(EXTENSION)).not.toBeNull()
         expect(byTestId(NOTE)).toBeNull()
@@ -834,7 +841,7 @@ describe("GateStep — the local variant", () => {
     // Both alternates, under the facts, the phone first.
     const phone = byTestId("phone-steps-phone")!
     const key = byTestId("phone-steps-security-key")!
-    expect(phone.textContent).toBe("Use my phone instead")
+    expect(phone.textContent).toBe("Use my phone")
     expect(follows(primary, phone)).toBe(true)
     expect(follows(phone, key)).toBe(true)
     expect(text).toContain("agree to the Terms & Conditions")

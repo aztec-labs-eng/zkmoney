@@ -2592,7 +2592,7 @@ export function OnboardingScreen({
   // Cancel closes the sheet; a link's signup keeps its own way back.
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
-      <GateStep state={gateState} details={ticketSplit} />
+      <GateStep state={gateState} details={ticketSplit} tag={handle} />
     ) : termsBusy || inAppWait ? (
       <OnboardingSpinnerBody
         label={
@@ -2614,6 +2614,7 @@ export function OnboardingScreen({
         creation={sheetCreation}
         loading={!sheetReach || !sheetCreation}
         details={ticketSplit}
+        tag={handle}
         disabled={!passkeysSupported() || ticketHeld}
         onChoose={(hints, from) => {
           unheldGate.current = { route: routeForHints(hints), from }
@@ -2708,7 +2709,14 @@ export function OnboardingScreen({
         ) : (
           <RegistrationSheet
             tag={handle}
-            title={termsFree ? "Activate account" : "Get instant access"}
+            // The passkey prompt carries its own heading.
+            title={
+              termsBusy && gateState.kind === "awaiting-action"
+                ? undefined
+                : termsFree
+                ? "Activate account"
+                : "Get instant access"
+            }
             onClose={termsDismissible ? closeToInvite : termsBusy ? closeBusySheet : undefined}
             // One thing at a time, as on the pending step: the terms stand aside while the passkey
             // runs, and come back under the deposit address the claim returns.

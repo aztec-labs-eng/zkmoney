@@ -4837,7 +4837,7 @@ describe("deposit terms step — before any passkey prompt", () => {
 
     it.each([
       ["Show QR Code", "phone"],
-      ["Have a security key? Use it instead", "security-key"],
+      ["Use a security key", "security-key"],
     ] as const)("the ticket sheet's %s creates the account on its route", async (label, route) => {
       ticketStash({ amount: 20n * ONE })
       h.getAuthService.mockReturnValue({ recoverFromCache: async () => undefined })
@@ -5064,7 +5064,7 @@ describe("deposit terms step — before any passkey prompt", () => {
 
       it.each([
         ["Try again", "create-retry", "local", "phone-steps-local", "this-device"],
-        ["Use my phone instead", "passkey-phone", "phone", "phone-steps-continue", "phone"],
+        ["Use my phone", "passkey-phone", "phone", "phone-steps-continue", "phone"],
       ] as const)(
         "a refusal's %s restarts the interrupted attempt, holds the sheet, and the next pick binds the ticket",
         async (_, exit, openOn, control, picked) => {
@@ -5235,7 +5235,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await typeTag("taga")
       await clickClaimTag()
       await settleReads()
-      await click("Have a security key? Use it instead")
+      await click("Use a security key")
       await click("Create account with my security key")
       await settleReads()
       expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: "security-key" })

@@ -233,16 +233,16 @@ describe("laptop preflight", () => {
     await signUp()
     const steps = () => container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
     expect(steps()).toContain(PHONE_STEPS_COPY.supported.label)
-    expect(steps()).toContain("Have a security key? Use it instead")
+    expect(steps()).toContain("Use a security key")
 
-    await act(async () => clickText("Have a security key? Use it instead"))
+    await act(async () => clickText("Use a security key"))
     await flush()
     expect(account.select).not.toHaveBeenCalled()
     expect(steps()).toContain("Create account with your security key")
     expect(steps()).toContain("Your security key keeps the only copy of your passkey.")
     expect(steps()).toContain("lose the key, lose the wallet")
     expect(steps()).toContain("YubiKey 5 series keys are supported today")
-    expect(steps()).toContain("Use my phone instead")
+    expect(steps()).toContain("Use my phone")
     expect(steps()).not.toContain("Show QR Code")
     expect(container.querySelectorAll(".lcw-passkey-warn")).toHaveLength(1)
     expect(container.querySelector(".lcw-passkey-warn")!.getAttribute("role")).toBe("alert")
@@ -296,12 +296,12 @@ describe("laptop preflight", () => {
   it("the key variant's way back restores the phone variant without a ceremony", async () => {
     await render()
     await signUp()
-    await act(async () => clickText("Have a security key? Use it instead"))
-    await act(async () => clickText("Use my phone instead"))
+    await act(async () => clickText("Use a security key"))
+    await act(async () => clickText("Use my phone"))
     const steps = container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
     expect(steps).toContain("Show QR Code")
     expect(steps).toContain(PHONE_STEPS_COPY.supported.label)
-    expect(steps).not.toContain("Use my phone instead")
+    expect(steps).not.toContain("Use my phone")
     expect(document.activeElement?.textContent).toBe("Show QR Code")
     expect(account.select).not.toHaveBeenCalled()
   })
@@ -309,7 +309,7 @@ describe("laptop preflight", () => {
   it("closing the sheet after a key pick returns to the name entry, and the next sheet opens on the phone", async () => {
     await render()
     await signUp()
-    await act(async () => clickText("Have a security key? Use it instead"))
+    await act(async () => clickText("Use a security key"))
     await act(async () =>
       container.querySelector<HTMLElement>('button[aria-label="Close"]')!.click(),
     )
@@ -322,14 +322,14 @@ describe("laptop preflight", () => {
     await flush()
     const steps = container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
     expect(steps).toContain("Show QR Code")
-    expect(steps).not.toContain("Use my phone instead")
+    expect(steps).not.toContain("Use my phone")
   })
 
   it("a key route refusal's Try again reopens the sheet on the phone variant", async () => {
     account.select.mockRejectedValueOnce(new PhoneRequiredError())
     await render()
     await signUp()
-    await act(async () => clickText("Have a security key? Use it instead"))
+    await act(async () => clickText("Use a security key"))
     await act(async () => clickText("Create account with my security key"))
     await flush()
     await flush()
@@ -339,7 +339,7 @@ describe("laptop preflight", () => {
     await flush()
     const steps = container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
     expect(steps).toContain("Show QR Code")
-    expect(steps).not.toContain("Use my phone instead")
+    expect(steps).not.toContain("Use my phone")
     expect(account.select).toHaveBeenCalledTimes(1)
   })
 
@@ -388,7 +388,7 @@ describe("laptop preflight", () => {
     // keeps the only copy, so nothing here promises a backup. With no phone route there is no way
     // back to one either.
     expect(steps).not.toMatch(/scan|QR|phone|backed up/i)
-    expect(steps).not.toContain("Use my phone instead")
+    expect(steps).not.toContain("Use my phone")
 
     await act(async () => clickText("Create account with my security key"))
     await flush()
@@ -1755,7 +1755,7 @@ describe("the laptop help card after a closed sheet", () => {
     await signUp()
     await act(async () => clickText(route))
     // The key link only swaps the sheet to its key variant; that variant's button opens the prompt.
-    if (route === "Have a security key? Use it instead") {
+    if (route === "Use a security key") {
       await act(async () => clickText("Create account with my security key"))
     }
     await flush()
@@ -1935,7 +1935,7 @@ describe("the laptop help card after a closed sheet", () => {
   })
 
   it("keeps today's return after a closed security key sheet where a phone is reachable", async () => {
-    await closeOnLaptop({ openFor: 4_000 }, "Have a security key? Use it instead")
+    await closeOnLaptop({ openFor: 4_000 }, "Use a security key")
     expect(help()).toBeNull()
     expect(container.textContent).toContain("Choose your zk.money")
   })
@@ -2017,7 +2017,7 @@ describe("the laptop help card after a closed sheet", () => {
     await closeOnLaptop({ openFor: 3_000 })
     expect(account.select).toHaveBeenCalledTimes(1)
     expect(attempts()).toBe(1)
-    await act(async () => clickText("Have a security key? Use it instead"))
+    await act(async () => clickText("Use a security key"))
     await flush()
     // The card counted the tap and began a new attempt; the ceremony waits for the warning's button.
     expect(helpPings()).toContainEqual([
@@ -2030,7 +2030,7 @@ describe("the laptop help card after a closed sheet", () => {
     const steps = container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
     expect(steps).toContain("Create account with your security key")
     expect(steps).toContain("lose the key, lose the wallet")
-    expect(steps).toContain("Use my phone instead")
+    expect(steps).toContain("Use my phone")
     expect(document.activeElement?.textContent).toBe("Create account with my security key")
 
     await act(async () => clickText("Create account with my security key"))
@@ -2055,7 +2055,7 @@ describe("the laptop help card after a closed sheet", () => {
     // row itself is asserted in the tracker's tests.)
     const begin = vi.spyOn(passkeyTelemetry, "begin")
     try {
-      await act(async () => clickText("Have a security key? Use it instead"))
+      await act(async () => clickText("Use a security key"))
       await flush()
       expect(begin).toHaveBeenCalledTimes(1)
       expect(begin).toHaveBeenCalledWith({ ceremony: "create" })
@@ -2319,7 +2319,7 @@ describe("the laptop sheet's lines before the prompt", () => {
   it("keeps the extension's line on the security-key variant, which a manager can answer too", async () => {
     useExtension(true)
     await openSheet(UA.windowsChrome)
-    await act(async () => clickText("Have a security key? Use it instead"))
+    await act(async () => clickText("Use a security key"))
     expect(line(EXTENSION)?.textContent).toBe(PHONE_STEPS_COPY.extension)
     expect(line(EXTENSION)?.textContent).toContain("on this computer")
     expect(line(WINDOWS)).toBeNull()
@@ -2328,7 +2328,7 @@ describe("the laptop sheet's lines before the prompt", () => {
   it("shows neither on the security-key variant of a browser that answers itself", async () => {
     useExtension(false)
     await openSheet(UA.windowsChrome)
-    await act(async () => clickText("Have a security key? Use it instead"))
+    await act(async () => clickText("Use a security key"))
     for (const id of ALL) expect(line(id)).toBeNull()
   })
 

@@ -173,8 +173,8 @@ export type StepsHero = { glyph: "phone" | "security-key"; title: string }
  */
 export type StepsRoute = { hint: PasskeyHint; label: string }
 
-const SECURITY_KEY_INSTEAD = "Have a security key? Use it instead"
-const USE_PHONE_INSTEAD = "Use my phone instead"
+const USE_SECURITY_KEY = "Use a security key"
+const USE_PHONE = "Use my phone"
 
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
@@ -224,7 +224,7 @@ export const PHONE_STEPS_COPY = {
     "another device or hardware key if it offers one.",
   routes: [
     { hint: "hybrid", label: "Show QR Code" },
-    { hint: "security-key", label: SECURITY_KEY_INSTEAD },
+    { hint: "security-key", label: USE_SECURITY_KEY },
   ] as readonly StepsRoute[],
   cancelLabel: "Cancel",
   /**
@@ -247,7 +247,7 @@ export const PHONE_STEPS_COPY = {
       "YubiKey 5 series keys are supported today (tested with a YubiKey 5 NFC). Another key may " +
       "fail only after it has saved a passkey, which you'd then need to remove yourself.",
     /** Back to the phone variant; offered only where a phone route exists. */
-    back: USE_PHONE_INSTEAD,
+    back: USE_PHONE,
     routes: [
       { hint: "security-key", label: "Create account with my security key" },
     ] as readonly StepsRoute[],
@@ -264,8 +264,8 @@ export const PHONE_STEPS_COPY = {
     title: "Create your passkey",
     routes: [
       { hint: "client-device", label: "Continue" },
-      { hint: "hybrid", label: USE_PHONE_INSTEAD },
-      { hint: "security-key", label: SECURITY_KEY_INSTEAD },
+      { hint: "hybrid", label: USE_PHONE },
+      { hint: "security-key", label: USE_SECURITY_KEY },
     ] as readonly StepsRoute[],
     /** Back from the phone or key variant to this one. */
     back: "Back",
@@ -406,7 +406,7 @@ export const PHONE_HELP_COPY = {
   extensionTitle: "That didn't finish",
   tryAgain: "Try again",
   phoneLink: "Sign up on your phone instead",
-  securityKey: SECURITY_KEY_INSTEAD,
+  securityKey: USE_SECURITY_KEY,
   link: {
     title: "Sign up on your phone",
     body: "Scan this code with your phone's camera to open zk.money there.",

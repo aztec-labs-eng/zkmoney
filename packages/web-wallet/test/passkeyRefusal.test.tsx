@@ -220,7 +220,7 @@ describe("PasskeyRefusal after a creation on this computer", () => {
     )
     expect(container.querySelector('[data-testid="passkey-leftover"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="passkey-retry"]')).not.toBeNull()
-    expect(phoneExit()!.textContent).toBe("Use my phone instead")
+    expect(phoneExit()!.textContent).toBe("Use my phone")
     await act(async () => phoneExit()!.click())
     expect(onPhone).toHaveBeenCalledTimes(1)
     expect(onRetry).not.toHaveBeenCalled()
