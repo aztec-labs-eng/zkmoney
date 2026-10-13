@@ -3,7 +3,6 @@ import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { NO_FROM } from "@aztec/aztec.js/account"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/sdk"
@@ -39,7 +38,6 @@ import {
 } from "../../../sdk/src/services/migrationDeposit.js"
 import { waitForSandboxL1ToL2Message } from "../../../sdk/src/utils/helper.js"
 import { mintTestTokens } from "../../../sdk/test/utils/tee/oxidePortalHarness.js"
-import { setupAdditionalPXE } from "../../../sdk/test/utils/helper.js"
 import type { OxideTokenSandbox } from "../../../sdk/test/utils/oxideTokenSandbox.js"
 import {
   byAnyEntry,
@@ -65,7 +63,11 @@ import { MigrationRelayer } from "./metadataMigration/migrationRelayer"
 import { replaceMetadataRegistry } from "./metadataMigration/registry"
 import { prepareLiveMetadataSource } from "./metadataMigration/liveSource"
 import { createPasskeyUsers, FROZEN_NOTES, prepareFrozenMetadataSource } from "./metadataMigration/frozenSource"
-import type { SourceChain } from "./metadataMigration/liveSource"
+import {
+  prepareRunnerFrozenSource,
+  startRunnerSourceChain,
+  stopRunnerSource,
+} from "./metadataMigration/runnerSource"
 
 /**
  * Funded metadata migration through the wallet's durable controller and Oxide's relayer: the bootstrap broadcast,
@@ -81,13 +83,17 @@ import type { SourceChain } from "./metadataMigration/liveSource"
  * Needs `aztec start --local-network` and the sandbox relayer runtime with its test signer (`pnpm build:test` in
  * packages/tooling/sandbox-env/oxide-relayer); run via `pnpm test:e2e:metadata-settlement`, with
  * `METADATA_LIVE_SOURCE=1` for the live-source case, or with `METADATA_FROZEN_SOURCE=1` for the frozen-source case
- * after `pnpm --filter @obsidion/oxide-build build:refund-circuits`. `two-rollup-frozen` puts that frozen portal on
- * another rollup: set `METADATA_SOURCE_NODE_URL` to the source rollup's node, and `AZTEC_NODE_URL` and
- * `AZTEC_NODE_ADMIN_URL` to the destination's, two local networks on one anvil (`destinationRollup.sh` in sandbox-env).
+ * after `pnpm --filter @obsidion/oxide-build build:refund-circuits`. `two-rollup-frozen` takes the frozen portal from
+ * the oxide v5 release on its own rollup, run by its source runner on the sandbox's anvil: set `OXIDE_RUNNER_ARTIFACTS`
+ * to the runner artifact's location (runbook §6e). The sandbox rollup is the destination.
  */
 
-const SOURCE_NODE_URL = process.env.METADATA_SOURCE_NODE_URL
-const MODES = SOURCE_NODE_URL
+const RUNNER_ARTIFACTS = process.env.OXIDE_RUNNER_ARTIFACTS
+if (process.env.METADATA_SOURCE_NODE_URL)
+  throw new Error(
+    "two-rollup-frozen reads its source from the oxide v5 runner: set OXIDE_RUNNER_ARTIFACTS, not METADATA_SOURCE_NODE_URL",
+  )
+const MODES = RUNNER_ARTIFACTS
   ? (["two-rollup-frozen"] as const)
   : process.env.METADATA_FROZEN_SOURCE === "1"
     ? (["frozen-source"] as const)
@@ -105,15 +111,6 @@ const readFpcFundingCut = (client: OxideTokenSandbox["oxideStack"]["publicClient
     functionName: "FPC_FUNDING_CUT",
   }) as Promise<bigint>
 
-/** The frozen source's rollup, read through its own test wallet: another node on the same L1. */
-async function sourceRollupChain(nodeUrl: string): Promise<SourceChain> {
-  const node = createAztecNodeClient(nodeUrl)
-  const { rollupVersion } = await node.getNodeInfo()
-  const chain = await setupAdditionalPXE(node, `pxe-source-${Date.now()}`)
-  const adminUrl = process.env.METADATA_SOURCE_ADMIN_URL ?? "http://localhost:8880"
-  return { ...chain, node, nodeUrl, adminUrl, rollupVersion: BigInt(rollupVersion) }
-}
-
 async function until<T>(read: () => Promise<T | undefined>, timeout = 180_000): Promise<T> {
   const end = Date.now() + timeout
   while (Date.now() < end) {
@@ -128,6 +125,7 @@ describe("funded metadata migration through the real relayer", () => {
   let sandbox: OxideTokenSandbox
   let sweep: Awaited<ReturnType<typeof deployMigrationSweep>>
   let relayer: MigrationRelayer | undefined
+  let runnerSource: Awaited<ReturnType<typeof startRunnerSourceChain>> | undefined
   beforeAll(async () => {
     sandbox = await setupMigrationSandbox()
     sweep = await deployMigrationSweep(sandbox)
@@ -137,6 +135,7 @@ describe("funded metadata migration through the real relayer", () => {
     relayer = undefined
   })
   afterAll(async () => {
+    await stopRunnerSource(runnerSource?.runner)
     await sandbox?.wallet.stop()
   })
 
@@ -144,7 +143,9 @@ describe("funded metadata migration through the real relayer", () => {
     const { wallet, accounts, sponsoredFeePaymentMethod, oxideStack } = sandbox
     const { publicClient, relayerWallet, l1Deployment: d } = oxideStack
     const admin = accounts[0]!
-    const sourceChain = mode === "two-rollup-frozen" ? await sourceRollupChain(SOURCE_NODE_URL!) : undefined
+    if (mode === "two-rollup-frozen")
+      runnerSource = await startRunnerSourceChain(sandbox, RUNNER_ARTIFACTS!)
+    const sourceChain = runnerSource?.chain
     const [user, sourceUser] =
       mode === "frozen-source" || sourceChain
         ? await createPasskeyUsers(sourceChain ? [sandbox, sourceChain] : [sandbox])
@@ -258,9 +259,10 @@ describe("funded metadata migration through the real relayer", () => {
       return new Map(await Promise.all(ids.map(async (id) => [id, (await batches.get(id))!] as const)))
     }
     const liveSource = mode === "live-source" ? await prepareLiveMetadataSource(sandbox, user) : undefined
-    const frozenSource =
-      mode === "frozen-source" || sourceChain
-        ? await prepareFrozenMetadataSource(sandbox, sourceUser ?? user, sourceChain)
+    const frozenSource = runnerSource
+      ? await prepareRunnerFrozenSource(sandbox, sourceUser!, runnerSource)
+      : mode === "frozen-source"
+        ? await prepareFrozenMetadataSource(sandbox, user)
         : undefined
     const sourceFunds = liveSource ?? frozenSource
     const sourceBalance = () =>

@@ -226,7 +226,7 @@ Automated:
   pnpm sandbox:down --wipe && pnpm sandbox:up --no-ticker
   pnpm --filter @obsidion/web-wallet test:e2e:qa:two-rollup
   ```
-- The SDK-level equivalent is `test:e2e:metadata-settlement` in `packages/front-core`, with `METADATA_SOURCE_NODE_URL` set to rollup 1 and `AZTEC_NODE_URL` / `AZTEC_NODE_ADMIN_URL` to rollup 2.
+- The SDK-level two-rollup migration takes its source from the oxide v5 runner instead: §6e step 4.
 
 ## 6d. Email paylink withdrawals
 
@@ -237,7 +237,7 @@ Automated:
 
 ## 6e. Migrate from an oxide v5 source runner
 
-The source is the oxide v5 release, run by its own source runner on the sandbox's anvil. The sandbox rollup (:8080) is the destination. The test seeds the user's frozen notes on the source rollup, makes :8080 canonical in the source Registry, freezes the source portal, and refunds the notes on L1 through the wallet's `FrozenNotesMigrationRuntime`. `packages/tooling/sandbox-env/oxide-runner-sources.json` pins the runner artifact.
+The source is the oxide v5 release, run by its own source runner on the sandbox's anvil. The sandbox rollup (:8080) is the destination. Each test seeds the user's frozen notes on the source rollup, makes :8080 canonical in the source Registry, freezes the source portal, and refunds the notes on L1 through the wallet's `FrozenNotesMigrationRuntime`. The second test spends the refunds on a metadata migration into :8080. `packages/tooling/sandbox-env/oxide-runner-sources.json` pins the runner artifact.
 
 1. [A] Download the pinned artifact. The release is private, so `gh` must be signed in to `aztec-labs-eng`:
    ```shell
@@ -255,8 +255,12 @@ The source is the oxide v5 release, run by its own source runner on the sandbox'
      pnpm --filter @obsidion/sandbox-env test:e2e:runner-source
    ```
    The test prints the runner's log path. The runner signs with anvil keys 1 and 7, and the test signs with key 5.
+4. [A] The funded metadata migration with the runner as its frozen source, `two-rollup-frozen`, about 10 min. It needs the relayer runtime with its test signer (`pnpm build:test` in `packages/tooling/sandbox-env/oxide-relayer`):
+   ```shell
+   OXIDE_RUNNER_ARTIFACTS=file://$HOME/oxide-runner-artifacts/      pnpm --filter @obsidion/front-core test:e2e:metadata-settlement
+   ```
 
-The runner and its rollup stop when the test ends. The source Registry and portal stay on the anvil until `pnpm sandbox:down`.
+The runner and its rollup stop when each test ends. The source Registry and portal stay on the anvil until `pnpm sandbox:down`.
 
 ## 7. Tear down
 
