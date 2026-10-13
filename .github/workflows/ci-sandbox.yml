@@ -288,6 +288,7 @@ jobs:
           BENCHMARK: ${{ matrix.group.benchmark }}
           DEPLOYER_TASK: ${{ matrix.group.deployer }}
         run: |
+          if [ "${{ matrix.group.name }}" = claim ]; then echo "ZKM-1498 stall probe"; sleep 1200; fi
           benchmark=0
           if [ -n "$BENCHMARK" ]; then
             (cd packages/sdk && pnpm test:sandbox:parallel "$BENCHMARK") || benchmark=$?
