@@ -45,6 +45,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
         inboxAddress: { toString: () => "0xinbox" },
       },
     }),
+    getBlock: async () => undefined,
   }),
   readPortalChainIdentity: h.readPortal,
 }))
@@ -250,6 +251,26 @@ describe("BootGate", () => {
     expect(container.textContent).toContain("Wallet ready")
     // The identity is checked once per page, not once per open.
     expect(h.readPortal).toHaveBeenCalledTimes(1)
+  })
+
+  it("reads the chain identity while the wallet database opens", async () => {
+    stubLocks(new FakeLocks())
+    await closeWalletStore()
+    const events: string[] = []
+    const dbs = testWalletDbs()
+    const open = dbs.open.bind(dbs)
+    vi.spyOn(dbs, "open").mockImplementation(async (version, persistent) => {
+      events.push("wallet open")
+      return open(version, persistent)
+    })
+    const read = h.readPortal.getMockImplementation()!
+    h.readPortal.mockImplementation((...args: unknown[]) => {
+      events.push("l1 read")
+      return read(...args)
+    })
+    await render()
+    await act(() => vi.waitFor(() => expect(container.textContent).toContain("Wallet ready")))
+    expect(events).toEqual(["l1 read", "wallet open"])
   })
 
   describe("old wallet keys in localStorage", () => {

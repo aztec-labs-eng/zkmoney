@@ -115,6 +115,21 @@ function withinDeadline<T>(read: Promise<T>, what: string): Promise<T> {
 }
 
 /**
+ * The L1 and node reads `verifiedIdentity` judges. They fire no events, so a boot can start them
+ * before consent is bound.
+ */
+export function identityReads(config: WebWalletConfig, node: AztecNode) {
+  return Promise.allSettled([
+    readPortalChainIdentity(
+      l1PublicClient(config),
+      config.oxideProfile.portal as Hex,
+      config.l1ChainId,
+    ),
+    withinDeadline(node.getNodeInfo(), "getNodeInfo"),
+  ])
+}
+
+/**
  * The identity the wallet boots on. L1 is the source and the node must agree with it. Only the
  * default node may boot on its own answers, and only when L1 yields no identity at all and the
  * node names this network's chain: a wrong-chain RPC or a disagreeing node refuses whichever node
@@ -123,15 +138,9 @@ function withinDeadline<T>(read: Promise<T>, what: string): Promise<T> {
 export async function verifiedIdentity(
   config: WebWalletConfig,
   node: AztecNode,
+  reads = identityReads(config, node),
 ): Promise<ChainIdentity> {
-  const [l1, info] = await Promise.allSettled([
-    readPortalChainIdentity(
-      l1PublicClient(config),
-      config.oxideProfile.portal as Hex,
-      config.l1ChainId,
-    ),
-    withinDeadline(node.getNodeInfo(), "getNodeInfo"),
-  ])
+  const [l1, info] = await reads
   // A wrong-chain RPC is the more specific finding, whatever the node did.
   if (l1.status === "rejected" && l1.reason instanceof PortalIdentityMismatchError) throw l1.reason
   if (info.status === "rejected") throw new NodeUnreachableError(info.reason)
