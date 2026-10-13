@@ -74,8 +74,6 @@ const NAV_TABS: NavItem[] = NAV_PHONE.filter(
 /** Savings shows only once its deployment is known. */
 const navItems = (items: NavItem[], savings: boolean) =>
   items.filter((item) => item.path !== "/savings" || savings)
-/** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
-const ACTIVATION_GATED = new Set(["/deposit", "/send", "/receive", "/withdraw"])
 
 function activePath(pathname: string): string {
   if (
@@ -148,8 +146,14 @@ export function SidebarLayout({
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
   const savings = useSavingsAvailable()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
-  const scannerAvailable = enablePhoneScan && phone && unlocked && !!identity?.handle && !identity.pending &&
-    !!loadOnboardedIdentity() && getDesktopL1Bridge() === null
+  const scannerAvailable =
+    enablePhoneScan &&
+    phone &&
+    unlocked &&
+    !!identity?.handle &&
+    !identity.pending &&
+    !!loadOnboardedIdentity() &&
+    getDesktopL1Bridge() === null
   const scanShare = useScanShare({
     routeKey: location.key,
     identityKey: identity?.address,
@@ -161,8 +165,13 @@ export function SidebarLayout({
     },
     resolve: async (payload) => {
       const currentIdentity = loadOnboardedIdentity()
-      if (!currentIdentity?.handle || currentIdentity.pending || currentIdentity.address !== identity?.address ||
-        currentIdentity.handle !== identity.handle || !(await getAuthService().getSecretKey())) {
+      if (
+        !currentIdentity?.handle ||
+        currentIdentity.pending ||
+        currentIdentity.address !== identity?.address ||
+        currentIdentity.handle !== identity.handle ||
+        !(await getAuthService().getSecretKey())
+      ) {
         return { kind: "error", message: "Unlock your registered wallet to scan a code." }
       }
       return scanPayload(payload, {
@@ -222,7 +231,7 @@ export function SidebarLayout({
 
   const go = (item: NavItem) => {
     setOpen(false)
-    navigate(awaitingActivation && ACTIVATION_GATED.has(item.path) ? "/deposit" : item.path)
+    navigate(item.path)
   }
 
   const navButton = (item: NavItem) => (
@@ -321,8 +330,13 @@ export function SidebarLayout({
       </div>
       <hr className="ww-divider" />
       <div className="ww-sidebar__menu">
-        {navItems(phone ? NAV_PHONE : NAV_MAIN, savings).map(navButton)}
-        <hr className="ww-divider" />
+        {/* Onboarding owns the page until the account is registered. */}
+        {!awaitingActivation && (
+          <>
+            {navItems(phone ? NAV_PHONE : NAV_MAIN, savings).map(navButton)}
+            <hr className="ww-divider" />
+          </>
+        )}
         {navButton(NAV_SETTINGS)}
       </div>
       <button
@@ -342,19 +356,22 @@ export function SidebarLayout({
 
   const account = unpicked ? (
     <PickTagChip />
-  ) : identity && !phone && (
-    <button
-      type="button"
-      className="zkm-btn-reset ww-account"
-      aria-label={`Account settings, ${identityLabel}`}
-      onClick={() => navigate("/settings")}
-    >
-      <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
-      {identityMeta}
-    </button>
+  ) : (
+    identity &&
+    !phone && (
+      <button
+        type="button"
+        className="zkm-btn-reset ww-account"
+        aria-label={`Account settings, ${identityLabel}`}
+        onClick={() => navigate("/settings")}
+      >
+        <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
+        {identityMeta}
+      </button>
+    )
   )
 
-  const tabBar = phone && unlocked && !pageHeader && (
+  const tabBar = phone && unlocked && !pageHeader && !awaitingActivation && (
     <nav className="ww-tabbar" aria-label="Quick navigation">
       {NAV_TABS.map((item) => (
         <button

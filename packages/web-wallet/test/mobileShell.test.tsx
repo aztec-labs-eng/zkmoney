@@ -25,6 +25,7 @@ vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
 )
 vi.mock("../src/features/onboarding/openRegistration", () => ({
+  openRegistration: () => null,
   useRegistrationTagChangeable: () => false,
   useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => state.owed,
@@ -283,12 +284,14 @@ describe("phone shell", () => {
     act(() => tabs[3].click())
     expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Send")
   })
-  it("sends a money route to Deposit while the name waits for its deposit", () => {
+  it("hides the wallet navigation while the name waits for its deposit", () => {
     state.owed = true
     render()
-    const tabs = [...host.querySelectorAll<HTMLButtonElement>(".ww-tabbar button")]
-    act(() => tabs[3].click())
-    expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Deposit")
+    expect(host.querySelector(".ww-tabbar")).toBeNull()
+    click("Open menu")
+    expect(
+      [...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item")].map((b) => b.textContent),
+    ).toEqual(["Settings"])
   })
   it("keeps the tab bar off desktop", () => {
     state.phone = false

@@ -1,15 +1,23 @@
-import { useEffect, useReducer, useRef, type ReactNode } from "react"
+import { useEffect, useReducer, useRef, useSyncExternalStore, type ReactNode } from "react"
 import type { Hex } from "viem"
 import { useAccountContext } from "@obsidion/front-core"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { shortAddr } from "../../ui/format"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
-import { claimPastUser, PastUserAlreadyUsedError } from "./pastUserClaim"
 import {
+  claimPastUser,
+  PastUserAlreadyUsedError,
+  PastUserNameTakenError,
+  provePastUserForGrant,
+} from "./pastUserClaim"
+import {
+  loadPastUserVerified,
   pastUserReducer,
   pastUserRows,
   recallPastUser,
   rememberPastUser,
+  savePastUserVerified,
+  subscribePastUserVerified,
   type PastUserRow,
   type PastUserState,
 } from "./pastUserCheck"
@@ -17,6 +25,7 @@ import { NotPastUserError, signPastUserMessage } from "./pastUserProver"
 
 function errorCopy(err: unknown): string {
   if (err instanceof PastUserAlreadyUsedError) return "This address was already used"
+  if (err instanceof PastUserNameTakenError) return err.message
   if (err instanceof NotPastUserError) return "This wallet has not used zk.money before"
   if (isWalletRejection(err)) return "The wallet did not sign the message"
   return "The check did not finish. Try again."
@@ -29,12 +38,24 @@ function StepIcon({ status }: Pick<PastUserRow, "status">) {
   return <Icon name="check-circle" size={16} color="var(--accent-green)" />
 }
 
-/** "Used zk.money before": the old wallet signs, this browser proves, account-service records it. */
+/** The tab's past-user verification from before any passkey, if one ran. */
+export function usePastUserVerified() {
+  return useSyncExternalStore(subscribePastUserVerified, loadPastUserVerified)
+}
+
+/**
+ * "Used zk.money before": the old wallet signs, this browser proves. With an account, account-service
+ * records it for that account. Before one, the owner-less proof is kept for the tag the user picks next.
+ */
 export function usePastUserCheck() {
   const { obsidionAccount } = useAccountContext()
   const wallet = useL1Wallet()
   const owner = obsidionAccount?.getAddress().toString()
-  const [state, dispatch] = useReducer(pastUserReducer, owner, recallPastUser)
+  const [state, dispatch] = useReducer(pastUserReducer, owner, (owner): PastUserState => {
+    if (owner) return recallPastUser(owner)
+    const verified = loadPastUserVerified()
+    return verified ? { step: "confirmed", account: verified.account } : { step: "connect" }
+  })
   const awaitingWallet = useRef(false)
 
   const check = async (account: Hex) => {
@@ -42,8 +63,8 @@ export function usePastUserCheck() {
     try {
       const signature = await signPastUserMessage(account)
       dispatch({ type: "signed" })
-      if (!obsidionAccount) throw new Error("The wallet is still starting.")
-      await claimPastUser(obsidionAccount, signature)
+      if (obsidionAccount) await claimPastUser(obsidionAccount, signature)
+      else savePastUserVerified({ account, ...(await provePastUserForGrant(signature)) })
       dispatch({ type: "confirmed" })
     } catch (err) {
       dispatch({ type: "failed", error: errorCopy(err) })

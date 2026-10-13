@@ -9,10 +9,14 @@ import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
 export function OwnTagSheet(props: {
   onBack: () => void
   onClose: () => void
-  onPick: (name: string) => void
+  onPick: (name: string) => Promise<void>
   onLogIn: () => void
+  /** A verified past user: the pick is free. */
+  free?: boolean
 }) {
   const [typed, setTyped] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
   const name = normalizeTag(typed)
   const { status, checking } = useNameAvailability(typed, name !== null)
   const available = name !== null && !checking && status === "available"
@@ -62,12 +66,30 @@ export function OwnTagSheet(props: {
             resuming={false}
           />
         )}
+        {props.free && <p className="ww-choose-name__label">Free, as a past zk.money user.</p>}
+        {error && (
+          <p className="ww-invite__error" role="alert">
+            {error}
+          </p>
+        )}
       </label>
       <PrimaryGradientButton
         title="Sign up with passkey"
         testId="own-tag-sign-up"
         isDisabled={!available}
-        onClick={() => available && props.onPick(name)}
+        isLoading={busy}
+        onClick={async () => {
+          if (!available || busy) return
+          setBusy(true)
+          setError(undefined)
+          try {
+            await props.onPick(name)
+          } catch (e) {
+            setError(e instanceof Error ? e.message : String(e))
+          } finally {
+            setBusy(false)
+          }
+        }}
       />
       <p className="ww-invite-modal-foot">
         Already have an account?{" "}

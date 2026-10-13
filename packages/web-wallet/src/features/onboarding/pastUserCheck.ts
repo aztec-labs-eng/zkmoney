@@ -1,5 +1,6 @@
 import type { Hex } from "viem"
 import { shortAddr } from "../../ui/format"
+import type { PastUserProof } from "./pastUserClaim"
 
 export type PastUserStep = "connect" | "sign" | "check" | "confirmed"
 
@@ -73,4 +74,48 @@ export function recallPastUser(owner: string | undefined): PastUserState {
     if (saved) return JSON.parse(saved) as PastUserState
   } catch {}
   return { step: "connect" }
+}
+
+/**
+ * A past user verified before any passkey: the old wallet and its owner-less proof, kept for the tab
+ * until a grant spends it. `tag` is the tag the grant went to.
+ */
+export interface PastUserVerified extends PastUserProof {
+  account: Hex
+  tag?: string
+}
+
+const VERIFIED_KEY = "zkm.pastUserVerified"
+const verifiedListeners = new Set<() => void>()
+let verifiedCache: { raw: string | null; value: PastUserVerified | undefined } | undefined
+
+export function loadPastUserVerified(): PastUserVerified | undefined {
+  let raw: string | null = null
+  try {
+    raw = sessionStorage.getItem(VERIFIED_KEY)
+  } catch {}
+  // One object per stored value, so useSyncExternalStore sees a stable snapshot.
+  if (verifiedCache?.raw !== raw) {
+    verifiedCache = { raw, value: raw ? (JSON.parse(raw) as PastUserVerified) : undefined }
+  }
+  return verifiedCache.value
+}
+
+export function savePastUserVerified(verified: PastUserVerified): void {
+  try {
+    sessionStorage.setItem(VERIFIED_KEY, JSON.stringify(verified))
+  } catch {}
+  verifiedListeners.forEach((listener) => listener())
+}
+
+export function clearPastUserVerified(): void {
+  try {
+    sessionStorage.removeItem(VERIFIED_KEY)
+  } catch {}
+  verifiedListeners.forEach((listener) => listener())
+}
+
+export function subscribePastUserVerified(listener: () => void): () => void {
+  verifiedListeners.add(listener)
+  return () => verifiedListeners.delete(listener)
 }

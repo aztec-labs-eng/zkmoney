@@ -136,6 +136,9 @@ import {
   type PasskeyHints,
 } from "./oxideOnboarding"
 import { clearNameGrant, scopeNameGrant, setDrawnOfferTag, stashDrawnGrant } from "./nameGrant"
+import { grantPastUser, PastUserAlreadyUsedError } from "./pastUserClaim"
+import { usePastUserVerified } from "./PastUserRoute"
+import { clearPastUserVerified, loadPastUserVerified, savePastUserVerified } from "./pastUserCheck"
 import { drawTag, routeGrantIsCurrent } from "./nameAvailability"
 import {
   abandonPendingRegistration,
@@ -456,6 +459,9 @@ export function OnboardingScreen({
   // The drawn tag waiting on keep-or-choose: the passkey is named after the tag the visitor settles on.
   // How the visitor got a tag of their own instead of the drawn one: paid, or a past user's grant.
   const [ownTag, setOwnTag] = useState(false)
+  // The own tag came free through a past user's grant, so it claims like a kept drawn tag.
+  const [pastUserTag, setPastUserTag] = useState(false)
+  const pastUserVerified = usePastUserVerified()
   const [pickingName, setPickingName] = useState(false)
   const [drawnReady, setDrawnReady] = useState(false)
   const [step, setStepState] = useState<Step>(
@@ -811,6 +817,7 @@ export function OnboardingScreen({
     // Back from the terms sheet can return here after an own pick.
     setDrawn(true)
     setOwnTag(false)
+    setPastUserTag(false)
     setHandle(normalizeTag(draftTag ?? "") ?? "")
     // An in-app browser holds at the terms sheet, which explains why no passkey can start.
     if (inAppHold) setStep("terms")
@@ -820,11 +827,27 @@ export function OnboardingScreen({
     }
   }
 
-  /** Swaps the drawn tag for one the visitor picked, at the paid price; a past user verifies later. */
-  const pickOwnTag = (name: string) => {
+  /**
+   * Swaps the drawn tag for one the visitor picked: free when a past user's verification earns its
+   * grant, else at the paid price.
+   */
+  const pickOwnTag = async (name: string) => {
+    const verified = loadPastUserVerified()
+    const free = verified !== undefined && verified.tag === undefined
+    if (free) {
+      try {
+        stashDrawnGrant(name, await grantPastUser(verified, name))
+      } catch (err) {
+        // A spent proof never earns a grant: the pick falls back to the paid price.
+        if (err instanceof PastUserAlreadyUsedError) clearPastUserVerified()
+        throw err
+      }
+      savePastUserVerified({ ...verified, tag: name })
+    }
     setPickingName(false)
-    setDrawn(false)
-    setOwnTag(true)
+    setDrawn(free)
+    setOwnTag(!free)
+    setPastUserTag(free)
     setHandle(name)
     if (inAppHold) setStep("terms")
     else {
@@ -900,7 +923,10 @@ export function OnboardingScreen({
       addressRef.current = keys.account.getAddress().toString()
       if (gen !== opGen.current) return
       if (handle && (fromPaylink || drawn || ownTag)) {
-        rememberRegistrationRoute(handle, fromPaylink ? "ticket" : ownTag ? "paid" : "random")
+        rememberRegistrationRoute(
+          handle,
+          fromPaylink ? "ticket" : pastUserTag ? "past_user" : ownTag ? "paid" : "random",
+        )
       }
       if (resumeTicketWithKeys(keys, previousStorageId)) return
       if (reloadIfSessionSwitched(previousStorageId, addressRef.current)) return abandonOp()
@@ -910,9 +936,7 @@ export function OnboardingScreen({
       // Kept at signup: the tag is settled, so its address may be broadcast.
       const claimed = drawn ? currentRegistration() : null
       if (claimed) confirmRegistrationTag(claimed)
-      if (claimed && draftTag) rememberTagWelcome(claimed.tag)
-      // An own tag waits on register-or-verify before its address is broadcast.
-      if (ownTag) setPicking(true)
+      if (claimed && draftTag && !pastUserTag) rememberTagWelcome(claimed.tag)
       // The account is entered: Home stops hosting the signup and opens on it.
       if (draftTag && loadOnboardedIdentity()) setDrawnOfferTag(undefined)
     } catch (err) {
@@ -3038,6 +3062,7 @@ export function OnboardingScreen({
           onClose={() => setPickingName(false)}
           onPick={pickOwnTag}
           onLogIn={logIn}
+          free={pastUserVerified !== undefined && pastUserVerified.tag === undefined}
         />
       )}
       {draftTag ? (

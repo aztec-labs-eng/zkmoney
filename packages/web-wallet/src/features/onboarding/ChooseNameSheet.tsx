@@ -92,8 +92,8 @@ export function ChooseNameSheet({
       fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
       rememberRegistrationRoute(name, REGISTRATION_ROUTES[route])
       const open = openRegistration()
-      if (route === "pay" && open) confirmRegistrationTag(open.record)
-      // Home leads with the deposit once the name is confirmed; the deposit screen stays put.
+      // Home keeps a paid tag at the pick, open to the past-user claim, until it is registered.
+      if (route === "pay" && open && pathname === "/deposit") confirmRegistrationTag(open.record)
       onClose()
       if (pathname !== "/deposit") navigate("/")
     } catch (e) {
