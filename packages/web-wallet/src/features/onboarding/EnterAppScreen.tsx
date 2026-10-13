@@ -94,7 +94,7 @@ import { saveRegistrationTerms } from "./registrationTerms"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { ConfirmTagModal, type ByTagNotice } from "./steps/ConfirmTagModal"
-import { InvitationStep } from "./steps/InvitationStep"
+import { CreateWalletStep } from "./steps/CreateWalletStep"
 
 /** The tag's passkey as L1 or this browser's record names it, held until a tap pins it. */
 type Found = {
@@ -1228,6 +1228,10 @@ export function EnterAppScreen() {
     )
   }
 
+  // The landing card the visitor came from stays behind the sign-in modals.
+  const backdrop = (
+    <CreateWalletStep busy={false} onCreate={() => {}} onLogIn={() => {}} onCancel={() => {}} />
+  )
   if (gateState.kind === "awaiting-action" && !confirming) {
     return (
       <InvitationChrome>
@@ -1256,12 +1260,7 @@ export function EnterAppScreen() {
   if (start && !confirming) {
     return (
       <InvitationChrome>
-        <InvitationStep
-          initialHandle={selectedTag || undefined}
-          busy={busy}
-          onUnlock={() => {}}
-          onCancelSignIn={cancelSignIn}
-        />
+        {backdrop}
         <>
           <ConfirmTagModal
             start={{
@@ -1315,12 +1314,7 @@ export function EnterAppScreen() {
   }
   return (
     <InvitationChrome>
-      <InvitationStep
-        initialHandle={selectedTag || undefined}
-        busy={busy}
-        onUnlock={() => {}}
-        onCancelSignIn={cancelSignIn}
-      />
+      {backdrop}
       <>
         <ConfirmTagModal
           key={reserved ? "reserved" : "claimed"}
