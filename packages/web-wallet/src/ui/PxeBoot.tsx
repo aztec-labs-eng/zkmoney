@@ -378,16 +378,7 @@ export function PxeBootProvider({
   )
 }
 
-/** What the boot screen says it is doing, in the order a cold load reaches each step. */
-export const BOOT_STEPS = {
-  app: "Loading zk.money…",
-  wallet: "Opening your wallet…",
-  network: "Connecting to the network…",
-  unlock: "Unlocking your wallet…",
-  account: "Checking your account…",
-} as const
-
-const mountedSplashes: { step: string; inShell: boolean }[] = []
+const mountedSplashes: { inShell: boolean }[] = []
 let bootScreenShown = false
 let splashWatch: number | undefined
 let splashLeaving: ReturnType<typeof setTimeout> | undefined
@@ -413,8 +404,6 @@ function showSplash(): void {
   // Until the first screen, every wait is the boot screen; after it, a shell's wait keeps the shell.
   const full = !bootScreenShown || mountedSplashes.some((copy) => !copy.inShell)
   document.body.dataset.booting = full ? "full" : "shell"
-  const step = document.getElementById("boot-splash-step")
-  if (step) step.textContent = mountedSplashes[mountedSplashes.length - 1].step
 }
 
 /**
@@ -441,22 +430,14 @@ function releaseSplash(): void {
 }
 
 /**
- * A wait that names its step. It draws nothing itself: while any copy is mounted, the document keeps
- * up the boot screen index.html paints before any script runs, and shows the newest copy's step. That
- * one element spins from first paint to the first screen, so a hand-off between gates never restarts
- * or moves it. `inShell` is a wait inside a mounted shell, which after the first screen keeps the
- * shell in view.
+ * The wait before any screen exists. It draws nothing itself: while any copy is mounted, the document
+ * keeps up the boot screen index.html paints before any script runs. That one element spins from
+ * first paint to the first screen, so a hand-off between gates never restarts or moves it.
+ * `inShell` is a wait inside a mounted shell, which after the first screen keeps the shell in view.
  */
-export function BootSplash({
-  inShell = false,
-  step = "app",
-}: {
-  inShell?: boolean
-  step?: keyof typeof BOOT_STEPS
-}) {
-  const label = BOOT_STEPS[step]
+export function BootSplash({ inShell = false }: { inShell?: boolean }) {
   useLayoutEffect(() => {
-    const copy = { step: label, inShell }
+    const copy = { inShell }
     mountedSplashes.push(copy)
     showSplash()
     return () => {
@@ -464,10 +445,10 @@ export function BootSplash({
       if (mountedSplashes.length > 0) showSplash()
       else releaseSplash()
     }
-  }, [label, inShell])
+  }, [inShell])
   return (
     <div role="status">
-      <span style={VISUALLY_HIDDEN}>{label}</span>
+      <span style={VISUALLY_HIDDEN}>Loading zk.money…</span>
     </div>
   )
 }

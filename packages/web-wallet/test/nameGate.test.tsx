@@ -124,7 +124,7 @@ describe("gates on the wallet's flows", () => {
       loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockReturnValue(undefined)
       mount()
-      expect(host.textContent).toContain("Checking your account")
+      expect(host.textContent).toContain("Loading zk.money")
       expect(host.textContent).not.toContain("Finishing your registration")
       expect(host.textContent).not.toContain("send screen")
     })
@@ -164,7 +164,7 @@ describe("gates on the wallet's flows", () => {
         )
       })
       expect(withdrawMounted).not.toHaveBeenCalled()
-      expect(host.textContent).toContain("Checking your account")
+      expect(host.textContent).toContain("Loading zk.money")
       expect(host.textContent).not.toContain("Finishing your registration")
 
       await act(async () => {
@@ -214,7 +214,7 @@ describe("gates on the wallet's flows", () => {
       loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
       mount("withdraw")
-      expect(host.textContent).toContain("Checking your account")
+      expect(host.textContent).toContain("Loading zk.money")
       expect(host.textContent).not.toContain("Finishing your registration")
       expect(host.textContent).not.toContain("withdraw screen")
       expect(claimSponsorContext).not.toHaveBeenCalled()

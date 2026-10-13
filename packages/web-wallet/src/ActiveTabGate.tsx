@@ -191,7 +191,7 @@ function ActiveTabWallet({ boot }: { boot: WebBootConfig }) {
 
   switch (state.kind) {
     case "starting":
-      return <BootSplash step="wallet" />
+      return <BootSplash />
     case "inactive":
       return (
         <TabNotice title="zk.money is open in another tab">
@@ -207,7 +207,7 @@ function ActiveTabWallet({ boot }: { boot: WebBootConfig }) {
         </TabNotice>
       )
     case "opening":
-      if (!state.takeover && !state.stalled) return <BootSplash step="wallet" />
+      if (!state.takeover && !state.stalled) return <BootSplash />
       return (
         <TabNotice title={state.takeover ? "Switching to this tab…" : "Loading zk.money…"}>
           <Spinner size={28} />
