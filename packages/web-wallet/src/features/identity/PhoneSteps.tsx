@@ -311,8 +311,8 @@ export function PhoneSteps({
   tag,
 }: {
   /**
-   * The hints the picked route sends, and the variant it was picked from — for the key variant,
-   * the one its Back returned to, so a refusal can re-open it the same way.
+   * The hints the picked route sends, and the variant it was picked from — or the one its Back
+   * returns to, so a closed prompt or a refusal can re-open it the same way.
    */
   onChoose: (hints: readonly PasskeyHint[], from: SheetVariant) => void
   onCancel?: () => void
@@ -321,7 +321,7 @@ export function PhoneSteps({
   creation?: LaptopCreation
   /** The variant to open on; default this computer where it may create, else the phone. */
   openOn?: SheetVariant
-  /** With `openOn: "key"`, the variant its Back returns to. */
+  /** With `openOn`, the variant its Back returns to. */
   from?: SheetVariant
   /** The sheet re-opens after the browser's prompt closed with nothing made. */
   unfinished?: boolean
@@ -369,7 +369,7 @@ export function PhoneSteps({
   const [nav, setNav] = useState<{ picked: SheetVariant; cameFrom?: SheetVariant }>()
   const { picked, cameFrom } = nav ?? {
     picked: opening,
-    cameFrom: openOn === "key" ? from : undefined,
+    cameFrom: from !== openOn ? from : undefined,
   }
   // A pick the probes no longer allow falls back to the key, which every laptop can use.
   const shown: SheetVariant =
@@ -532,7 +532,9 @@ export function PhoneSteps({
               className="zkm-btn-reset ww-phone-steps__show ww-phone-steps__primary"
               data-testid="phone-steps-continue"
               disabled={disabled}
-              onClick={() => onChoose([route!.hint], "phone")}
+              onClick={() =>
+                onChoose([route!.hint], cameFrom === "local" && localOk ? "local" : "phone")
+              }
             >
               <span className="ww-phone-steps__pill">{route!.label}</span>
             </button>
