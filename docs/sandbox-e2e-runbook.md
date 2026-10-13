@@ -131,8 +131,7 @@ A dead resolver or relayer never shows in the UI: the deposit is accepted and ne
 **If the swap does not run.** The escrow is permissionless; the wallet's **Run swap manually** does the same after five minutes. Read the record in the DevTools console of an e2e build with `await __zkmWalletStorage.read("obsidion.<id>.@obsidion/withdrawals/records")`, then:
 
 ```shell
-cd packages/tooling/sandbox-env
-pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce> [swapDaiForGas] [swapMinEthForGas]
+pnpm --filter @obsidion/sandbox-env exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce> [swapDaiForGas] [swapMinEthForGas]
 ```
 
 It needs `swapEscrowLayout: "v2"` and prints `SWAP_OUTPUT_DELTA` and `RELAYER_TIP_PAID`. `ESCROW_DAI: 0` means the release has not landed or the relayer already ran it. The automated check is `e2e/bridge/withdraw-swap.spec.ts`.
@@ -177,11 +176,11 @@ curl -s localhost:8080 -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","method":"node_getL1ToL2MessageCheckpoint","params":["<KEY>"],"id":1}'
 ```
 `cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Three relations must hold:
-- B's deposit = A's refund minus the relayer tip minus the metadata fee.
+- Per refund batch, B's deposit = A's refund minus the relayer tip, minus the metadata fee for the first batch or the deposit fee for each later one.
 - A's DAI balance = everything A ever deposited minus everything A ever refunded (open links plus unspent deposits).
 - No SIPA with `swept() == true` still holds a balance — a stuck swept deposit shows up here.
 
-Automated: [A] `cd packages/front-core && METADATA_FROZEN_SOURCE=1 pnpm test:e2e:metadata-settlement`.
+Automated: [A] `METADATA_FROZEN_SOURCE=1 pnpm --filter @obsidion/front-core test:e2e:metadata-settlement`.
 
 ## 6c. Cut over to a second rollup with the source frozen
 
@@ -230,8 +229,8 @@ Automated:
 
 ## 6d. Email paylink withdrawals
 
-1. [A] `cd packages/sdk && CLAIMFPC_GAS_REPORT=1 pnpm test:sandbox test/fpc/claimFpcPaylinkExit.sandbox.test.ts` covers direct and email voucher creation, account-free email cash-out and registered email withdrawal, and asserts exact recipient ERC20 deltas.
-2. [A] `cd packages/sdk && pnpm test:sandbox test/paylink/email/l1-claim.sandbox.test.ts` runs a real proof for address A against destination B.
+1. [A] `CLAIMFPC_GAS_REPORT=1 pnpm --filter @obsidion/sdk test:sandbox test/fpc/claimFpcPaylinkExit.sandbox.test.ts` covers direct and email voucher creation, account-free email cash-out and registered email withdrawal, and asserts exact recipient ERC20 deltas.
+2. [A] `pnpm --filter @obsidion/sdk test:sandbox test/paylink/email/l1-claim.sandbox.test.ts` runs a real proof for address A against destination B.
 3. Browser smoke, with a permitted Google account and a client ID the link's registry accepts: create a vouchered email link, open it signed out, enter an Ethereum address, verify with Google and confirm. The withdrawal reaches `done`, and the recipient's ERC20 delta equals the escrow amount less tips. Repeat signed in, and with an unvouchered link.
 4. Also try: wrong email, closing the popup, editing the address after verifying, closing during proving, reopening the link after mining. Nothing is consumed before the final confirmation, and a reopened mined link shows the saved withdrawal. Keep JWTs and proofs out of logs and screenshots.
 
