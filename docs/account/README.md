@@ -247,12 +247,27 @@ Passkeys are created and asserted through `navigator.credentials` by the wrapper
 - `pubKeyCredParams` lists **ES256 (`-7`, P-256) only** — the contract's verifier is
   `ecdsa_secp256r1` (see below), and offering a second algorithm would let an authenticator mint a
   credential the wallet must then refuse, stranding it on the authenticator.
-- The MSK is **not** embedded in the passkey's `user.id`. The user handle carries the account name the
-  passkey was created under plus a random tail (`passkey-web` `userHandle.ts`), so an assertion on a
-  wiped browser hands the tag back; a sign-in trusts that name only where it hashes to the claim or
-  reservation it found. The handle cannot change after creation: `renamePasskey` changes only the
-  label a picker shows, through `signalCurrentUserDetails` where the browser supports it. The MSK is
-  managed entirely separately.
+- The MSK is **not** embedded in the passkey's `user.id`. The user handle (`passkey-web`
+  `userHandle.ts`) is the account name the passkey was created under, a `0x00` separator, then a
+  22-byte tail: the format version `0x01`, a context byte (the creating page's device class and OS
+  family with the route it asked for: a phone's own passkey, or local, QR or security key on a
+  laptop), the OS major, minor and patch from Client Hints (`0xFF` each when unknown), a chip byte
+  (arm, x86 or unknown) and 16 random bytes; the name has at most 41 UTF-8 bytes. Every tail field
+  is a claim about the page that made the request and the route it asked for, never about the
+  authenticator that answered: the handle is built before the prompt opens, so it cannot say which
+  provider or device took the passkey, and on a QR or security-key request another device makes
+  the passkey, so the version and chip are written unknown. It goes wherever the credential goes,
+  the provider's sync and a security key included, and comes back to the page on a
+  discoverable-credential assertion (an allow-list assertion may omit it); no zk.money server
+  receives the raw bytes. An assertion on a wiped browser hands the tag back, and a sign-in trusts
+  that name only where it hashes to the claim or reservation it found. Older shapes carry no
+  provenance: the name plus 16 random bytes (the web since 2026-09-27) still decodes to its name;
+  32 random bytes (the iOS app, and the web before that date) decode to no usable name, and since
+  recognition is by shape alone such a handle can, about once in a hundred million, read as a
+  provenance, which is why every reader treats provenance as a claim. The handle cannot change
+  after creation: `renamePasskey` changes only the label a picker shows, through
+  `signalCurrentUserDetails` where the browser supports it. The MSK is managed entirely
+  separately.
 - The P-256 public key (64 bytes, `x || y`) is read at creation from the browser's `getPublicKey()`
   SPKI accessor, falling back to the attestation object's CBOR where the browser lacks it. In a
   fresh browser that holds no record, it is **recovered from the assertions**: ECDSA recovery yields

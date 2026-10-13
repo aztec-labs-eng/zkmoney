@@ -38,7 +38,7 @@ jobs:
     steps:
       # No `submodules:` — the pin is a gitlink in this repo's tree, and the
       # check reads ancestry from the API, so oxide is never cloned.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Assert the pin is on oxide main
         env:

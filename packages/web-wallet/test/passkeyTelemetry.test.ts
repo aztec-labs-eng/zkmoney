@@ -2,7 +2,7 @@
  * The wallet's passkey tracker: what it sends through the consent-gated events path, how it reads
  * the wallet's own errors, and which proving flow a signature is reported under.
  */
-import type { PasskeyRequestHook } from "@obsidion/passkey-web"
+import { type PasskeyRequestHook, parseUserAgent } from "@obsidion/passkey-web"
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
@@ -124,6 +124,36 @@ describe("sending", () => {
     }
     expect(posted().map(({ body }) => body.platform)).toEqual(["web", "web", "web"])
     for (const { body } of posted()) expect(body.session_id).toMatch(UUID)
+  })
+  it("names where the passkey was made, as the handle the wallet wrote claims", async () => {
+    const { passkeyTelemetry } = await load(true)
+    const { WebAlphaAuthService } = await import("../src/platform/auth/WebAlphaAuthService")
+    const fake = new FakePasskeyCeremony({
+      route: "cross-device",
+      onRequest: passkeyTelemetry.requestHook,
+    })
+    const mac = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+      userAgentData: { platform: "macOS", brands: [] },
+    })
+    const storage = new MemoryStorage()
+    const service = (ceremony: typeof fake | ReturnType<typeof passkeyTelemetry.wrap>) =>
+      new WebAlphaAuthService({
+        storage,
+        rpId: "localhost",
+        ceremony,
+        posture: () => "laptop",
+        userAgent: () => Promise.resolve(mac),
+      })
+    // Made on the bare fake, so only the sign-in is counted.
+    await service(fake).createPasskey("@alice")
+    await passkeyTelemetry.track({ ceremony: "sign_in", flow: "enter" }, () =>
+      service(passkeyTelemetry.wrap(fake)).recoverPasskey({ discover: true }),
+    )
+    expect(props()).toEqual([
+      expect.objectContaining({ ceremony: "sign_in", outcome: "succeeded", made_on: "mac_qr" }),
+    ])
   })
 })
 

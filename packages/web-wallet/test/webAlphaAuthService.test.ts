@@ -12,6 +12,8 @@ import {
   type PasskeyAssertRequest,
   type PasskeyCeremony,
   type PasskeyRequestScope,
+  type UserAgentInfo,
+  parseUserAgent,
 } from "@obsidion/passkey-web"
 import { statusForAttempt } from "../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../src/platform/auth/WebAlphaAuthService"
@@ -37,12 +39,14 @@ type ServiceOptions = FakeCeremonyOptions & {
   posture?: DevicePosture
   misreportsCrossDevice?: boolean
   trustsAttachmentLabel?: boolean
+  userAgent?: () => Promise<UserAgentInfo>
 }
 
 function makeService({
   posture = "laptop",
   misreportsCrossDevice = false,
   trustsAttachmentLabel = false,
+  userAgent,
   ...fake
 }: ServiceOptions = {}) {
   const ceremony = new FakePasskeyCeremony(fake)
@@ -54,20 +58,25 @@ function makeService({
     posture: () => posture,
     misreportsCrossDevice: () => misreportsCrossDevice,
     trustsAttachmentLabel: () => trustsAttachmentLabel,
+    ...(userAgent ? { userAgent } : {}),
   })
   return { service, ceremony, storage }
 }
 
 /** A laptop whose ceremonies a phone answers over the cross-device route. */
-const laptop = (opts: FakeCeremonyOptions = {}) =>
+const laptop = (opts: ServiceOptions = {}) =>
   makeService({ posture: "laptop", route: "cross-device", ...opts })
 /** A phone using its own passkey. */
-const phone = (opts: FakeCeremonyOptions = {}) =>
+const phone = (opts: ServiceOptions = {}) =>
   makeService({ posture: "phone", route: "local", ...opts })
 
 const msk = (bytes: Uint8Array) => deriveMskFromPrfOutput(bytes).toString()
 
 const WINDOWS_HELLO_AAGUID = "08987058-cadc-4b81-b6e1-30de50dcbe96"
+const MAC_CHROME_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+const IPHONE_SAFARI_UA =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
 
 /** Address derivation that recognises exactly one master key under exactly one signing key. */
 const deriveFor =
@@ -785,6 +794,47 @@ describe("WebAlphaAuthService.createPasskey", () => {
     await service.createPasskey("@alice", undefined, { signal: controller.signal })
     expect(ceremony.creates[0]!.timeoutMs).toBe(300_000)
     expect(ceremony.creates[0]!.signal).toBe(controller.signal)
+  })
+
+  it("writes where the passkey is being made into its handle, as the page claims it", async () => {
+    const mac = () =>
+      Promise.resolve(
+        parseUserAgent({
+          userAgent: MAC_CHROME_UA,
+          userAgentData: {
+            platform: "macOS",
+            platformVersion: "26.4.1",
+            architecture: "arm",
+            brands: [],
+          },
+        }),
+      )
+    const iphone = () => Promise.resolve(parseUserAgent({ userAgent: IPHONE_SAFARI_UA }))
+    // A laptop asking for another device claims the route only, so no version or chip.
+    const noClaims = { osVersion: {}, chip: "unknown" } as const
+    const qr = laptop({ userAgent: mac })
+    await qr.service.createPasskey("@alice")
+    expect(qr.ceremony.creates[0]!.provenance).toEqual({ context: "mac_qr", ...noClaims })
+    const key = laptop({ userAgent: mac })
+    await key.service.createPasskey("@alice", undefined, { route: "security-key" })
+    expect(key.ceremony.creates[0]!.provenance).toEqual({ context: "mac_key", ...noClaims })
+    const own = phone({ userAgent: iphone })
+    await own.service.createPasskey("@alice")
+    expect(own.ceremony.creates[0]!.provenance).toEqual({ context: "ios_browser", ...noClaims })
+  })
+
+  it("sends no request when its caller ends during the read of the page's claims", async () => {
+    let release!: () => void
+    const reading = new Promise<UserAgentInfo>((resolve) => {
+      release = () => resolve(parseUserAgent({ userAgent: MAC_CHROME_UA }))
+    })
+    const { service, ceremony } = laptop({ userAgent: () => reading })
+    const controller = new AbortController()
+    const creating = service.createPasskey("@alice", undefined, { signal: controller.signal })
+    controller.abort(new DOMException("the screen left", "AbortError"))
+    release()
+    await expect(creating).rejects.toMatchObject({ name: "AbortError" })
+    expect(ceremony.creates).toHaveLength(0)
   })
 
   it("laptop: the phone route also names a security key, so a manager's extension stands aside", async () => {

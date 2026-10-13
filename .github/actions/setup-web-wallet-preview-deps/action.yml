@@ -11,7 +11,7 @@ runs:
   using: composite
   steps:
     - id: cache
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: |
           packages/core/dist
@@ -54,7 +54,7 @@ runs:
         AZTEC_VERSION: ${{ inputs.aztec-version }}
       run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
 
-    - uses: actions/cache@v4
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: .noir-store
         key: ${{ steps.noir-key.outputs.key }}

@@ -20,7 +20,7 @@ runs:
     # whose baked-version check makes it a no-op there.
     - id: cache
       if: runner.environment == 'github-hosted'
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ~/.aztec
         key: aztec-installation-${{ inputs.version }}

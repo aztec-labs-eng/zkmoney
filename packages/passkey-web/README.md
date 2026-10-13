@@ -12,8 +12,8 @@ The chain is `core → contracts → sdk → front-core → web-wallet`. This pa
 
 | Folder | What it holds |
 | --- | --- |
-| `src/policy/` | No DOM. Device posture, the user-agent parser, the phone-reach probe, the provider allowlist and its display names, the refusal errors, the refusal / phone-steps / iOS-floor copy, the environment record, the slot and route rules, the authenticator-class rule, the evidence gates, the two ceremony drivers, and the Aztec-free MSK derivation. |
-| `src/ceremony/` | The DOM. `BrowserPasskeyCeremony` over `navigator.credentials` (both salts, attachment and hints, the tab slot), authenticator-data parsing, public-key recovery, byte helpers. Nothing runs at module load, so the root export is safe to import from a node process. |
+| `src/policy/` | No DOM. Device posture, the user-agent parser, the phone-reach probe, the provider allowlist and its display names, the refusal errors, the refusal / phone-steps / iOS-floor copy, the environment record, the slot and route rules, the authenticator-class rule, the evidence gates, the two ceremony drivers, the creation-provenance rule, and the Aztec-free MSK derivation. |
+| `src/ceremony/` | The DOM. `BrowserPasskeyCeremony` over `navigator.credentials` (both salts, attachment and hints, the tab slot), the user handle (the account name and where the passkey was made, `userHandle.ts`), authenticator-data parsing, public-key recovery, byte helpers. Nothing runs at module load, so the root export is safe to import from a node process. |
 
 A change under `src/policy/` that relaxes a refusal, a gate or the provider allowlist reaches every front that composes it, the funded wallet among them. Judge such a change against every consumer's risk, not only for parity.
 

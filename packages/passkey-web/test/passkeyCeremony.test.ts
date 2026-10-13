@@ -19,7 +19,13 @@ import {
   passkeysSupported,
   requestHeldMs,
 } from "../src/ceremony/passkeyCeremony.js"
-import { decodeUserHandle, encodeUserHandle } from "../src/ceremony/userHandle.js"
+import {
+  UNKNOWN_PROVENANCE,
+  type UserHandleProvenance,
+  decodeUserHandle,
+  decodeUserHandleProvenance,
+  encodeUserHandle,
+} from "../src/ceremony/userHandle.js"
 import {
   RelatedOriginPasskeyError,
   isPasskeyCancelled,
@@ -628,6 +634,22 @@ describe("BrowserPasskeyCeremony create", () => {
       ...request,
     })
   }
+
+  it("writes the name and the request's provenance into user.id, and an unknown one without", async () => {
+    const provenance: UserHandleProvenance = {
+      context: "windows_key",
+      osVersion: { major: 15, minor: 0, patch: 0 },
+      chip: "x86",
+    }
+    await stubCreate({}, { provenance })
+    const stamped = new Uint8Array(create.mock.calls.at(-1)![0].publicKey.user.id)
+    expect(decodeUserHandle(stamped)).toBe("@alice")
+    expect(decodeUserHandleProvenance(stamped)).toEqual(provenance)
+    await stubCreate()
+    const plain = new Uint8Array(create.mock.calls.at(-1)![0].publicKey.user.id)
+    expect(decodeUserHandle(plain)).toBe("@alice")
+    expect(decodeUserHandleProvenance(plain)).toEqual(UNKNOWN_PROVENANCE)
+  })
 
   it("offers ES256 and nothing else, so no authenticator can mint a key the wallet refuses", async () => {
     await stubCreate()

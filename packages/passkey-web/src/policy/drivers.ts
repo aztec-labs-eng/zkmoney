@@ -9,6 +9,7 @@ import type {
 import { bytesToBase64Url } from "../ceremony/bytes.js"
 import { prfSalts } from "./derivation.js"
 import type { DevicePosture } from "./devicePosture.js"
+import type { UserAgentInfo } from "./userAgentInfo.js"
 import { type Evidence, evidenceOf, isComplete, prfOutputFor } from "./evidence.js"
 import { mislabelledAssertion, mislabelledCreation } from "./passkeyCapabilities.js"
 import {
@@ -19,6 +20,7 @@ import {
   markPasskeyWritten,
 } from "./passkeyErrors.js"
 import { providerAllowed, providerNameFor, refusalKindFor } from "./passkeyProviders.js"
+import { creationProvenanceFor } from "./provenance.js"
 import {
   checkAssertionRoute,
   checkCreationRoute,
@@ -58,6 +60,11 @@ export type PasskeyCreationOptions = {
   userName: string
   /** The route a laptop creation opens on; absent opens on the phone, `null` sends no hints. */
   laptopHints?: readonly PasskeyHint[] | null
+  /**
+   * The browser's claims about its OS and chip, written into the passkey's handle beside the route
+   * this request asks for; absent writes an unknown OS.
+   */
+  userAgent?: UserAgentInfo
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
   extraProviders?: readonly string[]
   /** The challenge the chained assertion signs; asked for only when creation left a gap. */
@@ -124,6 +131,12 @@ export async function runPasskeyCreation(
     userName: options.userName,
     authenticatorAttachment: requested,
     hints,
+    provenance: creationProvenanceFor({
+      posture,
+      userAgent: options.userAgent,
+      requested,
+      laptopHints: options.laptopHints,
+    }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
     ...ending,
     ...salts,

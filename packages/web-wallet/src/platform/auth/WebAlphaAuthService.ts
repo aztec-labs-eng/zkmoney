@@ -20,6 +20,7 @@ import {
   type PhoneReach,
   type PrfCandidates,
   RotatedCredentialError,
+  type UserAgentInfo,
   bytesToBase64Url,
   candidatePubkeys,
   candidatesFrom,
@@ -27,6 +28,7 @@ import {
   currentMisreportsCrossDevice,
   currentTrustsAttachmentLabel,
   currentPhoneReach,
+  currentUserAgentInfoSoon,
   impliedKeyTransports,
   isPhysicalOnly,
   preferredSlot,
@@ -164,6 +166,8 @@ export type WebAlphaAuthServiceOptions = {
   /** Whether the browser reports truthfully which device answered, so a refused sign-up may name
    * it; tests fix it, production reads the user agent. */
   trustsAttachmentLabel?: () => boolean
+  /** The browser's claims about itself, written into a new passkey's handle; tests fix it. */
+  userAgent?: () => Promise<UserAgentInfo>
   /** `null` sends laptop ceremonies no steering hints (the e2e build's virtual authenticators). */
   laptopHints?: null
   /** Provider ids admitted beyond the measured set; only the e2e build passes any. */
@@ -197,6 +201,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly posture: () => DevicePosture
   private readonly misreportsCrossDevice: () => boolean
   private readonly trustsAttachmentLabel: () => boolean
+  private readonly userAgent: () => Promise<UserAgentInfo>
   private readonly laptopHints: null | undefined
   private readonly extraProviders: readonly string[] | undefined
   private readonly probeEnabled: boolean
@@ -230,6 +235,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.posture = options.posture ?? currentDevicePosture
     this.misreportsCrossDevice = options.misreportsCrossDevice ?? currentMisreportsCrossDevice
     this.trustsAttachmentLabel = options.trustsAttachmentLabel ?? currentTrustsAttachmentLabel
+    this.userAgent = options.userAgent ?? currentUserAgentInfoSoon
     this.laptopHints = options.laptopHints
     this.extraProviders = options.extraProviders
     this.probeEnabled = options.laptopHints !== null
@@ -666,6 +672,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // `passkeyAttemptScope`.
     const asking = this.asking(scopeOfStatus(updateStatus))
     updateStatus?.("Creating passkey…")
+    const userAgent = await this.userAgent()
+    // A screen that left during the read sends no request.
+    opts?.signal?.throwIfAborted()
     // `securityKey` from the driver is deliberately not persisted: every record this wallet writes
     // says "platform". Storing the real class turns on front-core's no-anchor commit branch and the
     // no-backup acknowledgement, which land together with the screen that warns the user.
@@ -674,6 +683,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       rpId: this.rpId,
       rpName: this.rpName,
       userName: accountName,
+      userAgent,
       laptopHints: this.laptopHintsForRoute(opts?.route),
       extraProviders: this.extraProviders,
       misreportsCrossDevice: this.misreportsCrossDevice(),
