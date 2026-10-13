@@ -15,6 +15,7 @@ import {
   type ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
 import { CLAIM_FPC_GAS_TABLE } from "./claimFpcGasTable.js"
+import { CLAIM_FPC_MAX_FEES_PER_GAS, type claimFpcSponsoredFee } from "./claimFpcBatchGas.js"
 
 /** TS mirror of the circuit's `password_hash_of`: the `str<31>` packed as one big-endian field
  * (FieldCompressedString), poseidon2-hashed. ASCII-only. */
@@ -49,13 +50,13 @@ export async function getClaimFpcInstance(
 /**
  * The `fee` for a `refuel` send: the contract's own `REFUEL_OVERHEAD_GAS` declared exactly as the
  * limits, mirroring `claimFpcSponsoredFee` — the circuit bounds declared gas x fee-per-gas, so the
- * declaration must be the budget, and the wallet's priced fee-per-gas is the only variable.
+ * declaration must be the budget, at the config's fee-per-gas.
  *
  * refuel is a fixed shape, so its measured table entry is that global to the gas; the inventory
  * test pins the two equal. Reading the table keeps the ClaimFPC artifact out of the wallet's boot
  * bundle.
  */
-export function claimFpcRefuelFee(): { gasSettings: { gasLimits: Gas; teardownGasLimits: Gas } } {
+export function claimFpcRefuelFee(): ReturnType<typeof claimFpcSponsoredFee> {
   const gas = CLAIM_FPC_GAS_TABLE["refuel"]
   if (!gas) {
     throw new Error(
@@ -66,6 +67,7 @@ export function claimFpcRefuelFee(): { gasSettings: { gasLimits: Gas; teardownGa
     gasSettings: {
       gasLimits: new Gas(gas.daGas, gas.l2Gas),
       teardownGasLimits: Gas.empty(),
+      maxFeesPerGas: CLAIM_FPC_MAX_FEES_PER_GAS,
     },
   }
 }
