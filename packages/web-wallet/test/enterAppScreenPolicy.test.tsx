@@ -1500,16 +1500,28 @@ describe("EnterAppScreen in an app's built-in browser", () => {
   ]
   const PLAY = "https://play.google.com/store/apps/details?id=com.android.chrome"
 
-  it("a stale Chrome that names itself gets the update card, with no way out to itself", async () => {
+  it("a stale Chrome that names itself keeps the screen with no passkey record, and a refused prompt shows the card after", async () => {
     withBrands(CHROME_BRANDS)
     await open(UA.androidChromeStale)
-    expect(notice()).not.toBeNull()
-    expect(container.textContent).toContain("Update Chrome to continue")
-    expect(byTestId("update-chrome-link")!.getAttribute("href")).toBe(PLAY)
-    expect(byTestId("open-in-browser-link")).toBeNull()
+    expect(notice()).toBeNull()
     expect(byTestId("update-chrome-maybe")).toBeNull()
-    expect(screen()).toBeNull()
-    expect(byTestId("enter-cancel")).not.toBeNull()
+    expect(screen()).not.toBeNull()
+
+    h.enterWithPasskey.mockRejectedValueOnce(unsupported())
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("NotSupportedError")
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
+    expect(byTestId("enter-retry")).not.toBeNull()
+  })
+
+  it("the pinned sign-in in a stale Chrome that names itself shows the same card after a refused prompt", async () => {
+    withBrands(CHROME_BRANDS)
+    await arriveFound(UA.androidChromeStale)
+    expect(notice()).toBeNull()
+    h.enterWithPasskey.mockRejectedValueOnce(unsupported())
+    await click("sign-in-login")
+    expect(refused()?.dataset.reason).toBe("NotSupportedError")
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
   })
 
   it("a stale Chrome with no brands shows the in-app card plus the update line", async () => {
@@ -1517,15 +1529,6 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     expect(container.textContent).toContain("Passkeys don't work in this app's browser")
     expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
     expect(byTestId("update-chrome-maybe")!.getAttribute("href")).toBe(PLAY)
-    expect(byTestId("update-chrome-link")).toBeNull()
-  })
-
-  it("a passkey that worked in a stale Chrome that names itself keeps the screen too", async () => {
-    withBrands(CHROME_BRANDS)
-    remember("cred-bob", "bob")
-    await open(UA.androidChromeStale)
-    expect(notice()).toBeNull()
-    expect(screen()).not.toBeNull()
   })
 
   it("a payment link waiting in this browser gives the reopen line on the card, and no link", async () => {

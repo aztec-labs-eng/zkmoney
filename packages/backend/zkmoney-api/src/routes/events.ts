@@ -286,7 +286,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   choice: enumOf("account", "ethereum"),
   // campaign_in_app_exit and campaign_phone_help_exit: the control tapped on the card. `update_link`
-  // is the Play Store link a phone's stale Chrome is shown. `try_anyway` is accepted for cached old
+  // is the Play Store link on the in-app card's update line. `try_anyway` is accepted for cached old
   // pages only; no current page sends it.
   control: enumOf(
     "open_link",

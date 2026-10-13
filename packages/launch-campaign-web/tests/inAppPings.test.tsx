@@ -39,20 +39,12 @@ vi.mock("../src/registration/handoff", () => ({
   ensDomain: () => "oxidestaging.eth",
 }))
 vi.mock("../src/state/app", () => ({ useApp: () => ({ join: vi.fn() }) }))
-const visit = vi.hoisted(() => ({ source: "direct" as "direct" | "x-post" }))
-vi.mock("../src/lib/trafficSource", async (orig) => ({
-  ...(await orig<typeof import("../src/lib/trafficSource")>()),
-  trafficSource: () => visit.source,
-}))
 
 const { Register } = await import("../src/screens/Register")
 const { Landing } = await import("../src/screens/Landing")
 const { resetPingDedupe } = await import("../src/lib/metrics")
 const { resetReserveAttemptsForTests } = await import("../src/lib/reserveAttempts")
 const { captureEscapeArrival, resetEscapeArrivalForTests } = await import("../src/lib/escapeMark")
-const { rememberInviteArrival, resetInviteArrivalForTests } = await import(
-  "../src/lib/inviteArrival"
-)
 
 /** Shapes of published user agents, not device captures. */
 const UA = {
@@ -185,61 +177,24 @@ describe("the in-app browser card's counts", () => {
     }
   })
 
-  it("counts the update card once across a reopen, its taps, and marks nothing", async () => {
-    const writeText = vi.fn(async () => {})
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+  it("counts a stale Chrome that names itself only after its failure, as after_miss", async () => {
     Object.defineProperty(navigator, "userAgentData", {
       value: { mobile: true, brands: [{ brand: "Google Chrome", version: "138" }] },
       configurable: true,
     })
-    // A page that arrived from a card's link opened in another app, with an invite and a source:
-    // startup strips the mark without counting an arrival, and the card carries the rest back.
-    const carried = "https://launch.zk.money/?invite=bcd2345&utm_source=x-post"
-    rememberInviteArrival("bcd2345")
-    visit.source = "x-post"
-    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(UA.androidChromeStale)
-    window.history.replaceState(null, "", "/?via=in_app_card&in_app=android_other")
-    captureEscapeArrival()
+    account.select.mockRejectedValueOnce(
+      new DOMException("Error connecting to Web Authentication service.", "NotSupportedError"),
+    )
     try {
       await open(UA.androidChromeStale)
-      expect(window.location.search).toBe("?invite=bcd2345&utm_source=x-post")
-      expect(container.textContent).toContain(carried)
-      await act(async () => clickText("Copy link"))
-      await flush()
-      expect(writeText).toHaveBeenCalledWith(carried)
-      // jsdom cannot follow the link; the tap is counted before the browser would.
-      container.addEventListener("click", (e) => e.preventDefault(), { once: true })
-      await act(async () =>
-        container.querySelector<HTMLElement>('[data-testid="update-chrome-link"]')?.click(),
-      )
-      // Closing the sheet takes the carried params off the address; reopening puts them back.
-      act(() => root.unmount())
-      expect(window.location.search).toBe("")
-      root = createRoot(container)
-      await open(UA.androidChromeStale)
-      expect(window.location.search).toBe("?invite=bcd2345&utm_source=x-post")
-      await act(async () => clickText("Copy link"))
-      await flush()
-      expect(writeText).toHaveBeenLastCalledWith(carried)
+      expect(container.querySelector('[data-testid="in-app-notice"]')).toBeNull()
+      expect(sent).toEqual([])
+      await signUp()
       expect(sent).toEqual([
-        ["campaign_in_app_shown", { when: "up_front", in_app: "android_other" }],
-        [
-          "campaign_in_app_exit",
-          { when: "up_front", in_app: "android_other", control: "copy_link" },
-        ],
-        [
-          "campaign_in_app_exit",
-          { when: "up_front", in_app: "android_other", control: "update_link" },
-        ],
-        [
-          "campaign_in_app_exit",
-          { when: "up_front", in_app: "android_other", control: "copy_link" },
-        ],
+        ["campaign_in_app_shown", { when: "after_miss", in_app: "android_other" }],
       ])
     } finally {
       delete (navigator as { userAgentData?: unknown }).userAgentData
-      resetInviteArrivalForTests()
-      visit.source = "direct"
     }
   })
 
@@ -333,6 +288,22 @@ describe("an arrival from the card's link", () => {
   it("leaves the landing view unmarked when the link opens in an app's browser again", async () => {
     await land("/?via=in_app_card&in_app=ios_x", UA.iosX)
     expect(landings).toEqual([{ source: "direct", page: "landing" }])
+  })
+
+  it("marks the landing view in a stale Chrome that names itself, which gets no card", async () => {
+    Object.defineProperty(navigator, "userAgentData", {
+      value: { mobile: true, brands: [{ brand: "Google Chrome", version: "138" }] },
+      configurable: true,
+    })
+    try {
+      await land("/?via=in_app_card&in_app=android_x", UA.androidChromeStale)
+      expect(window.location.search).toBe("")
+      expect(landings).toEqual([
+        { source: "direct", page: "landing", via: "in_app_card", in_app: "android_x" },
+      ])
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
   })
 })
 

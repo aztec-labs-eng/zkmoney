@@ -55,28 +55,6 @@ export function OpenInBrowser({
       {UPDATE.maybeAfter}
     </p>
   )
-  // A real Chrome: the update leads, and the address stays for after it.
-  if (mode === "update") {
-    return (
-      <div className="lcw-escape" data-testid="open-in-browser">
-        <a
-          className="lcw-btn-gradient lcw-escape__primary"
-          data-testid="update-chrome-link"
-          href={PLAY_STORE_CHROME_URL}
-          onClick={updateTapped}
-        >
-          {UPDATE.open}
-        </a>
-        <p className="lcw-escape__hint">{UPDATE.thenPage}</p>
-        <div className="lcw-escape__field">
-          <p className="lcw-escape__url">{url}</p>
-          <GlassPill onClick={copyLink}>{copyLabel}</GlassPill>
-        </div>
-        {status}
-        <p className="lcw-escape__hint">{UPDATE.noUpdate}</p>
-      </div>
-    )
-  }
   // Where the app drops the link, Copy link leads and the app's own menu follows.
   if (currentAppDropsOpenLink()) {
     return (

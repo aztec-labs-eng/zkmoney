@@ -4,7 +4,6 @@ import * as errors from "../src/policy/passkeyErrors.js"
 import {
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
-  IN_APP_UP_FRONT_COPY,
   PHONE_STEPS_COPY,
   REFUSAL_FALLBACK,
   REFUSAL_ROWS,
@@ -15,7 +14,6 @@ import {
   repeatedRefusalLineFor,
   stepsCopyFor,
   supportedFor,
-  upFrontCardCopy,
 } from "../src/policy/refusalCopy.js"
 
 const POLICY_ERRORS = [
@@ -147,11 +145,12 @@ describe("copy selection", () => {
     ])
   })
 
-  it("picks the up-front card by mode", () => {
-    expect(upFrontCardCopy("update")).toBe(UPDATE_CHROME_COPY)
-    for (const mode of ["leave", "leave-or-update"] as const) {
-      expect(upFrontCardCopy(mode)).toBe(IN_APP_UP_FRONT_COPY)
-    }
+  it("words the update line in parts that join to one sentence", () => {
+    const { maybeBefore, maybeLink, maybeAfter } = UPDATE_CHROME_COPY
+    expect(Object.keys(UPDATE_CHROME_COPY)).toEqual(["maybeBefore", "maybeLink", "maybeAfter"])
+    expect(maybeBefore + maybeLink + maybeAfter).toBe(
+      "If you're already in Chrome, update it from the Play Store and open this page again, or use another browser.",
+    )
   })
 
   it("tells a user without an extension where 1Password answers, by the row's system", () => {

@@ -1233,8 +1233,7 @@ export function OnboardingScreen({
   // gate only when they chose to enter first (registration-fee.md Campaign: Free names).
   const depositIntentRef = useRef(true)
 
-  // An app's built-in browser, or a stale Chrome, is told before the first prompt, and no passkey
-  // action starts there.
+  // An app's built-in browser is told before the first prompt, and no passkey action starts there.
   const inAppMode = walletInAppUpFront(config.rpId)
   const inAppHold = inAppMode !== undefined
 

@@ -182,18 +182,6 @@ describe("the in-app card's mark", () => {
     const href = `${PAGE}?via=in_app_card&in_app=ios_x`
     expect(browserEscapeUrl(inputs({ href }))).toBe(PAGE)
   })
-
-  it("leaves the mark out on request, keeping the invite and the source", () => {
-    useUserAgent(UA.androidWebView)
-    visit.source = "x-post"
-    rememberInviteArrival("bcd2345")
-    expect(currentBrowserEscapeUrl({ marked: false })).toBe(
-      `${PAGE}?invite=bcd2345&utm_source=x-post`,
-    )
-    expect(currentBrowserEscapeUrl()).toBe(
-      `${PAGE}?invite=bcd2345&utm_source=x-post&via=in_app_card&in_app=android_other`,
-    )
-  })
 })
 
 describe("the laptop help card's phone link", () => {

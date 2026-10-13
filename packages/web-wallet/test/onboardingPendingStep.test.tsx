@@ -1940,6 +1940,9 @@ describe("signup in an app's built-in browser", () => {
     // Chrome itself: a browser the in-app rule misses, so a request runs and can fail there.
     androidChrome:
       "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
+    // A Chrome below the floor, which is let through only where its brands name Google Chrome.
+    androidChromeStale:
+      "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
     iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
     laptop:
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
@@ -2105,6 +2108,28 @@ describe("signup in an app's built-in browser", () => {
     await clickDeposit()
     expect(h.createAccount).toHaveBeenCalledTimes(2)
     expect(events("registration_terms_accepted")).toHaveLength(1)
+  })
+
+  it("a stale Chrome that names itself opens on the button, and its refused create shows the card after", async () => {
+    Object.defineProperty(navigator, "userAgentData", {
+      value: { brands: [{ brand: "Google Chrome", version: "138" }] },
+      configurable: true,
+    })
+    h.createAccount.mockRejectedValueOnce(unsupported())
+    try {
+      await toSheet(UA.androidChromeStale)
+      expect(notice()).toBeNull()
+      expect(cta()).toBeDefined()
+      await clickDeposit()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(notice()).toBeNull()
+      expect(refused()?.dataset.reason).toBe("NotSupportedError")
+      expect(container.querySelector('[data-testid="open-in-browser-link"]')).not.toBeNull()
+      expect(container.querySelector('[data-testid="create-retry"]')).toBeNull()
+      expect(cta()).toBeDefined()
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
   })
 
   it("a not-supported failure after the passkey was written links the cleanup entry beside the way out", async () => {
@@ -4642,7 +4667,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       }
     })
 
-    it("in a stale Chrome that names itself, the sheet shows the update card alone before any request", async () => {
+    it("in a stale Chrome that names itself, the tag step starts the passkey with no card, and a refused create shows the way out after", async () => {
       const startUrl = window.location.href
       const ua = vi
         .spyOn(navigator, "userAgent", "get")
@@ -4659,17 +4684,32 @@ describe("deposit terms step — before any passkey prompt", () => {
         ticketStash()
         await render("/claim")
         await typeTag("taga")
+        let rejectCreate!: (error: unknown) => void
+        h.createAccount.mockImplementationOnce(
+          () =>
+            new Promise((_resolve, reject) => {
+              rejectCreate = reject
+            }),
+        )
         await clickClaimTag()
         await settleReads()
-        expect(container.querySelector('[data-testid="create-in-app-notice"]')).not.toBeNull()
-        expect(container.textContent).toContain("Update Chrome to continue")
-        expect(
-          container.querySelector('[data-testid="update-chrome-link"]')?.getAttribute("href"),
-        ).toBe("https://play.google.com/store/apps/details?id=com.android.chrome")
-        expect(container.querySelector('[data-testid="open-in-browser-link"]')).toBeNull()
-        expect(container.textContent).toContain("Then open the link you were sent again.")
-        expect(button(TICKET_CTA)).toBeUndefined()
-        expect(h.createAccount).not.toHaveBeenCalled()
+        // The request is out, with no card in its place.
+        expect(h.createAccount).toHaveBeenCalledTimes(1)
+        expect(container.querySelector('[data-testid="create-in-app-notice"]')).toBeNull()
+        expect(container.querySelector('[data-testid="create-refused"]')).toBeNull()
+
+        await act(async () =>
+          rejectCreate(
+            new DOMException("Error connecting to Web Authentication service", "NotSupportedError"),
+          ),
+        )
+        await settleReads()
+        expect(container.querySelector('[data-testid="create-in-app-notice"]')).toBeNull()
+        const card = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
+        expect(card?.dataset.reason).toBe("NotSupportedError")
+        const escape = container.querySelector<HTMLElement>('[data-testid="open-in-browser"]')
+        expect(escape?.dataset.escape).toBe("hint")
+        expect(button("Create another passkey")).toBeTruthy()
       } finally {
         delete (navigator as { userAgentData?: unknown }).userAgentData
         ua.mockRestore()
