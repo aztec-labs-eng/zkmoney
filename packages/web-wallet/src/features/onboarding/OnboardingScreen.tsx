@@ -823,7 +823,8 @@ export function OnboardingScreen({
     // Back from the terms sheet can return here after an own pick.
     setDrawn(true)
     setOwnTag(false)
-    setPastUserTag(false)
+    // A past user's pick became the draft, so a reload keeps it free.
+    setPastUserTag(draftTag !== undefined && loadPastUserVerified()?.tag === draftTag)
     setHandle(normalizeTag(draftTag ?? "") ?? "")
     // An in-app browser holds at the terms sheet, which explains why no passkey can start.
     if (inAppHold) setStep("terms")
@@ -850,6 +851,8 @@ export function OnboardingScreen({
         return
       }
       savePastUserVerified({ ...verified, tag: name })
+      // The drawn tag's grant is gone: the pick is what a reload resumes.
+      setDrawnOfferTag(name)
     }
     setPickingName(false)
     setDrawn(free)
