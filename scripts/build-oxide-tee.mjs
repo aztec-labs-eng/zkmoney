@@ -86,6 +86,7 @@ const REFUND_CIRCUITS = [
 // refund-proof bundles the frozen/unprocessed refund circuits oxide-client re-exports.
 // experiments holds the experiments' clients and depends on l1-contracts and oxide-client.
 // migration-lib is the host side of the migration source runner protocol and has no @oxide/* deps.
+// The public export omits it, so it builds only where the checkout has it.
 const PACKAGES = [
   "oxide-lib",
   "migration-lib",
@@ -95,7 +96,7 @@ const PACKAGES = [
   "refund-proof",
   "oxide-client",
   "experiments",
-]
+].filter((pkg) => pkg !== "migration-lib" || existsSync(resolve(YARN_PROJECT, pkg)))
 
 function newestMtime(dir) {
   let newest = 0
