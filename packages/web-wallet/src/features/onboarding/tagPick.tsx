@@ -46,7 +46,6 @@ export function PickTagChip() {
       </span>
       <span className="ww-account__pick">
         <b>Pick your tag</b>
-        <span>Free · 10 seconds</span>
       </span>
     </button>
   )

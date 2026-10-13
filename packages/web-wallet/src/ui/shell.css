@@ -8441,7 +8441,3 @@ details[open] .ww-withdraw__warning-chevron {
   letter-spacing: -0.45px;
   color: var(--text-primary);
 }
-.ww-account__pick span {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
