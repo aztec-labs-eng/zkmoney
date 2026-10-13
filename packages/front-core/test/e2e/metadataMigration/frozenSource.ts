@@ -1,6 +1,6 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { AZTEC_NODE_URL, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
 import type { ObsidionAccount } from "../../../../sdk/src/obsidion/alpha/account/ObsidionAccount.js"
@@ -8,7 +8,7 @@ import { ObsidionWalletTest } from "../../../../sdk/src/obsidion/ObsidionWalletT
 import { readRefundableFrozenNotes } from "../../../../sdk/src/services/FrozenNotesMigrationRuntime.js"
 import type { OxideTokenSandbox } from "../../../../sdk/test/utils/oxideTokenSandbox.js"
 import { SoftwareWebauthnKey } from "../../../../sdk/test/utils/softwareWebauthn.js"
-import { destinationChain, prepareLiveMetadataSource, type SourceChain } from "./liveSource"
+import { prepareLiveMetadataSource, type SourceChain } from "./liveSource"
 
 /** The production account class over the sandbox wallet's PXE; the test class verifies only K256 keys. */
 class PasskeyAccountWallet extends ObsidionWalletTest {
@@ -48,9 +48,8 @@ export const FROZEN_NOTES = [30n * 10n ** 18n, 20n * 10n ** 18n] as const
 export async function prepareFrozenMetadataSource(
   sandbox: OxideTokenSandbox,
   user: ObsidionAccount,
-  chain: SourceChain = destinationChain(sandbox),
 ) {
-  const source = await prepareLiveMetadataSource(sandbox, user, chain)
+  const source = await prepareLiveMetadataSource(sandbox, user)
   const sent = await source.tokenService.sendToken(user.getAddress(), FROZEN_NOTES[0].toString(), {
     userAccount: user,
     useRawAmount: true,
@@ -58,13 +57,13 @@ export async function prepareFrozenMetadataSource(
     resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
   })
   const { txHash } = await sent.txPromise
-  const receipt = await chain.node.getTxReceipt(new TxHash(Fr.fromString(txHash)))
-  await waitForProvenBlock(chain.node, nodeDebug(chain.nodeUrl), Number(receipt.blockNumber))
+  const receipt = await sandbox.node.getTxReceipt(new TxHash(Fr.fromString(txHash)))
+  await waitForProvenBlock(sandbox.node, nodeDebug(AZTEC_NODE_URL), Number(receipt.blockNumber))
   await source.portal.freeze()
   const notes = await readRefundableFrozenNotes({
     portal: source.portal,
     token: await source.tokenService.getTokenContract(),
-    node: chain.node,
+    node: sandbox.node,
     owner: user.getAddress(),
     resolveSpendMetadata: await user.makeSpendMetadataResolver(),
   })
