@@ -124,7 +124,7 @@ describe("copy", () => {
   it("offers one control per route a laptop may take: the button's hint opens the prompt, the link opens the key variant", () => {
     expect(PHONE_STEPS_COPY.routes).toEqual([
       { hint: "hybrid", label: "Show QR Code" },
-      { hint: "security-key", label: "Have a security key? Use it instead" },
+      { hint: "security-key", label: "Use a security key" },
     ])
     // The browser that cannot reach a phone has one route, so it gets one button.
     expect(PHONE_STEPS_COPY.noPhone.routes).toEqual([
@@ -133,14 +133,10 @@ describe("copy", () => {
   })
 
   it("says what to do with the QR code before the prompt opens, and links the docs", () => {
-    expect(PHONE_STEPS_COPY.title).toBe("Scan QR code to save the key on your phone")
-    expect(PHONE_STEPS_COPY.subtitle).toBe(
-      "This creates your account. One-time setup, about 20 seconds.",
-    )
+    expect(PHONE_STEPS_COPY.title).toBe("Scan QR code to create the passkey on your phone")
     expect(PHONE_STEPS_COPY.docsLink).toBe("How passkeys work on zk.money")
     const { noPhone } = PHONE_STEPS_COPY
     expect(noPhone.title).toBe("Create account with your security key")
-    expect(noPhone.subtitle).toBe("One-time setup. About 20 seconds.")
     expect(noPhone.note).toBe(
       "Your security key keeps the only copy of your passkey. A second key can't be added as a " +
         "backup, and there is no account recovery: lose the key, lose the wallet.",
@@ -159,7 +155,7 @@ describe("copy", () => {
       noPhone.routes[0]!.label,
     ]
     expect(shown.join(" ")).not.toMatch(/scan|QR|phone|backed up/i)
-    expect(noPhone.back).toBe("Use my phone instead")
+    expect(noPhone.back).toBe("Use my phone")
   })
 
   it("says what a key means on the key sheet, and warns of nothing on the other variants", () => {
@@ -405,7 +401,7 @@ describe("copy", () => {
       const copy = stepsCopyFor("ok", macChrome)
       expect(copy.routes.map((r) => r.hint)).toEqual(["client-device", "hybrid", "security-key"])
       expect(copy.routes[0]!.label).toBe("Continue")
-      expect(copy.routes[1]!.label).toBe("Use my phone instead")
+      expect(copy.routes[1]!.label).toBe("Use my phone")
       expect(copy.title).toBe("Create your passkey")
       expect(copy).toBe(PHONE_STEPS_COPY.local)
       expect(stepsCopyFor("no-hybrid", macChrome).routes.map((r) => r.hint)).toEqual([

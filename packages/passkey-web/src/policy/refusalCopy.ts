@@ -193,8 +193,7 @@ export const PHONE_STEPS_COPY = {
   ],
   continueLabel: "Continue",
   /** The laptop sign-up sheet: what to do with the browser's QR code. */
-  title: "Scan QR code to save the key on your phone",
-  subtitle: "This creates your account. One-time setup, about 20 seconds.",
+  title: "Scan QR code to create the passkey on your phone",
   /**
    * Under a variant's button, beside the docs link: a label whose tooltip lists the managers and
    * key a creation admits. A refused manager is named by its refusal, so the tooltip names none.
@@ -238,7 +237,6 @@ export const PHONE_STEPS_COPY = {
       "Tap below, then follow your browser's prompts.",
     ],
     title: "Create account with your security key",
-    subtitle: "One-time setup. About 20 seconds.",
     note:
       "Your security key keeps the only copy of your passkey. A second key can't be added as a " +
       "backup, and there is no account recovery: lose the key, lose the wallet.",

@@ -20,6 +20,24 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 vi.mock("@obsidion/web-ds", () => ({
+  TopNavIconButton: ({
+    onClick,
+    ariaLabel,
+    testId,
+    disabled,
+  }: {
+    onClick?: () => void
+    ariaLabel?: string
+    testId?: string
+    disabled?: boolean
+  }) => (
+    <button
+      aria-label={ariaLabel}
+      data-testid={testId}
+      disabled={disabled}
+      onClick={onClick}
+    ></button>
+  ),
   PrimaryGradientButton: ({
     title,
     testId,
@@ -156,8 +174,7 @@ describe("GateStep", () => {
     expect(byTestId("phone-steps")).not.toBeNull()
     expect(byTestId("sign-in-sheet")).toBeNull()
     const text = container.textContent!
-    expect(text).toContain("Scan QR code to save the key on your phone")
-    expect(text).toContain(PHONE_STEPS_COPY.subtitle)
+    expect(text).toContain("Scan QR code to create the passkey on your phone")
     expect(text).not.toContain("What you should see next")
     expect(text).toContain(PHONE_STEPS_COPY.supported.label)
     // Nothing warns before the prompt: one tip, which lists what works, no gold box, no talk of
@@ -174,9 +191,7 @@ describe("GateStep", () => {
     expect(shot.querySelector("img")!.alt).toBe("")
     expect(shot.contains(byTestId("phone-steps-continue"))).toBe(true)
     expect(byTestId("phone-steps-continue")!.textContent).toBe("Show QR Code")
-    expect(byTestId("phone-steps-security-key")!.textContent).toBe(
-      "Use a security key",
-    )
+    expect(byTestId("phone-steps-security-key")!.textContent).toBe("Use a security key")
     // Nothing in the sheet took focus on its own when it mounted.
     expect(byTestId("phone-steps")!.contains(document.activeElement)).toBe(false)
     // No local variant: this laptop was not offered its own managers.
@@ -194,7 +209,7 @@ describe("GateStep", () => {
     expect(keyText).toContain("Create account with your security key")
     expect(keyText).toContain(PHONE_STEPS_COPY.noPhone.note)
     expect(keyText).toContain(PHONE_STEPS_COPY.noPhone.models)
-    expect(keyText).toContain(PHONE_STEPS_COPY.noPhone.back)
+    expect(byTestId("phone-steps-back")!.getAttribute("aria-label")).toBe("Back")
     expect(keyText).not.toContain("Show QR Code")
     expect(keyText).not.toContain(PHONE_STEPS_COPY.supported.label)
     expect(container.querySelectorAll(".ww-passkey-warn")).toHaveLength(1)
@@ -214,7 +229,7 @@ describe("GateStep", () => {
     const { state, proceed } = holding("phone-steps")
     await act(async () => root.render(<GateStep state={state} />))
     await click("phone-steps-security-key")
-    expect(byTestId("phone-steps-back")!.textContent).toBe(PHONE_STEPS_COPY.noPhone.back)
+    expect(byTestId("phone-steps-back")!.getAttribute("aria-label")).toBe("Back")
     await click("phone-steps-back")
     expect(proceed).not.toHaveBeenCalled()
     const text = container.textContent!
@@ -279,7 +294,6 @@ describe("GateStep", () => {
     await act(async () => root.render(<GateStep state={{ ...state, reach: "no-hybrid" }} />))
     const text = container.textContent!
     expect(text).toContain("Create account with your security key")
-    expect(text).toContain("One-time setup. About 20 seconds.")
     expect(text).toContain(PHONE_STEPS_COPY.noPhone.note)
     expect(text).toContain(PHONE_STEPS_COPY.noPhone.models)
     expect(container.querySelector(".ww-phone-steps__preview")).toBeNull()
@@ -727,7 +741,7 @@ describe("the creation sheet's lines before the prompt", () => {
         openOn: "key",
         from: "phone",
       })
-      expect(byTestId("phone-steps-back")!.textContent).toBe(PHONE_STEPS_COPY.local.back)
+      expect(byTestId("phone-steps-back")!.getAttribute("aria-label")).toBe("Back")
     })
 
     it("a retry that carries the key itself as its origin falls back to what is still allowed", async () => {
@@ -752,7 +766,7 @@ describe("the creation sheet's lines before the prompt", () => {
       await click("phone-steps-back")
       expect(variant()).toBe("local")
       await fresh(WINDOWS, false, { reach: "ok", creation: PHONE, openOn: "key", from: "key" })
-      expect(byTestId("phone-steps-back")!.textContent).toBe(PHONE_STEPS_COPY.noPhone.back)
+      expect(byTestId("phone-steps-back")!.getAttribute("aria-label")).toBe("Back")
       await click("phone-steps-back")
       expect(variant()).toBe("phone")
     })
@@ -872,7 +886,7 @@ describe("GateStep — the local variant", () => {
     expect(byTestId("phone-steps-continue")!.textContent).toBe("Show QR Code")
     expect(document.activeElement).toBe(byTestId("phone-steps-continue"))
     // Reached from this computer: a plain Back, not the "save it here" switch.
-    expect(byTestId("phone-steps-back")!.textContent).toBe("Back")
+    expect(byTestId("phone-steps-back")!.getAttribute("aria-label")).toBe("Back")
     expect(byTestId("phone-steps-switch-local")).toBeNull()
     await click("phone-steps-back")
     expect(variant()).toBe("local")
@@ -888,7 +902,7 @@ describe("GateStep — the local variant", () => {
     await act(async () => root.render(<GateStep state={state} />))
     await click("phone-steps-security-key")
     expect(variant()).toBe("key")
-    expect(byTestId("phone-steps-back")!.textContent).toBe("Back")
+    expect(byTestId("phone-steps-back")!.getAttribute("aria-label")).toBe("Back")
     await click("phone-steps-back")
     expect(variant()).toBe("local")
     expect(document.activeElement).toBe(byTestId("phone-steps-security-key"))
@@ -896,7 +910,7 @@ describe("GateStep — the local variant", () => {
     await click("phone-steps-phone")
     await click("phone-steps-security-key")
     expect(variant()).toBe("key")
-    expect(byTestId("phone-steps-back")!.textContent).toBe(PHONE_STEPS_COPY.noPhone.back)
+    expect(byTestId("phone-steps-back")!.getAttribute("aria-label")).toBe("Back")
     await click("phone-steps-back")
     expect(variant()).toBe("phone")
   })

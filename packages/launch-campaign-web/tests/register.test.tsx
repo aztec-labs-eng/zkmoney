@@ -192,10 +192,7 @@ describe("laptop preflight", () => {
     await signUp()
     const steps = container.querySelector('[data-testid="phone-steps"]')
     expect(steps).not.toBeNull()
-    expect(steps?.textContent).toContain("Scan QR code to save the key on your phone")
-    expect(steps?.textContent).toContain(
-      "This creates your account. One-time setup, about 20 seconds.",
-    )
+    expect(steps?.textContent).toContain("Scan QR code to create the passkey on your phone")
     // The pictures are decoration; the button over the blurred one is what names the step.
     expect([...steps!.querySelectorAll("img")].map((img) => img.alt)).toEqual(["", ""])
     // One tooltip on what works, and nothing that warns: no gold box, no talk of loss.

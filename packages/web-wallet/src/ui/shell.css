@@ -5630,13 +5630,23 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-primary);
 }
 /* Footnotes over the legal line, at its size. */
-.ww-phone-steps[data-variant="local"] .ww-phone-steps__facts {
+.ww-phone-steps > .ww-phone-steps__facts {
   justify-content: center;
   margin-bottom: -8px;
 }
-.ww-phone-steps[data-variant="local"] .ww-phone-steps__facts,
-.ww-phone-steps[data-variant="local"] .zkm-btn-reset.ww-phone-steps__tiprow-label {
+.ww-phone-steps > .ww-phone-steps__facts,
+.ww-phone-steps > .ww-phone-steps__facts .zkm-btn-reset.ww-phone-steps__tiprow-label {
   font-size: 11px;
+}
+/* Mirrors the close button in the opposite corner. */
+.ww-phone-steps__back {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 1;
+}
+.ww-phone-steps__back button:disabled {
+  opacity: 0.4;
 }
 .ww-phone-steps__preview {
   box-sizing: border-box;

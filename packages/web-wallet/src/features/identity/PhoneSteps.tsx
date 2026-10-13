@@ -17,7 +17,7 @@ import {
   supportedFor,
 } from "@obsidion/passkey-web"
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import qrPreview from "../../assets/onboarding/passkey-qr-preview.png"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { localRefusalsOverLimit } from "../../platform/auth/localRefusals"
@@ -237,6 +237,21 @@ function AltLink({
   )
 }
 
+/** The top-left arrow that returns to the variant this one was reached from. */
+function BackArrow({ disabled, onClick }: { disabled?: boolean; onClick: () => void }) {
+  return (
+    <div className="ww-phone-steps__back">
+      <TopNavIconButton
+        icon="chevron-left"
+        ariaLabel="Back"
+        testId="phone-steps-back"
+        disabled={disabled}
+        onClick={onClick}
+      />
+    </div>
+  )
+}
+
 /** The legal line and the cancel pill every variant ends with. */
 function SheetFoot({ onCancel, cancelLabel }: { onCancel?: () => void; cancelLabel: string }) {
   return (
@@ -432,6 +447,7 @@ export function PhoneSteps({
       disabled={disabled}
       onClick={() => forward("key", "phone-steps-security-key")}
     >
+      <Icon name="key" size={16} />
       {PHONE_STEPS_COPY.routes[1]!.label}
     </AltLink>
   )
@@ -512,7 +528,6 @@ export function PhoneSteps({
         <div className="ww-phone-steps__heading">
           <p className="ww-phone-steps__hero-title">{copy.title}</p>
           {tagPill}
-          <p className="ww-phone-steps__sub">{copy.subtitle}</p>
         </div>
         {steeredNote}
         {details}
@@ -532,24 +547,35 @@ export function PhoneSteps({
             </button>
           </div>
           {windows && <StepsNote testId="phone-steps-windows">{PHONE_HELP_COPY.windows}</StepsNote>}
-          <Facts supported={supportedFor()} chromeTip={creation.chromeTip || undefined} />
         </div>
-        {keyLink}
-        {cameFrom === "local" && localOk ? (
-          <AltLink testId="phone-steps-back" disabled={disabled} onClick={() => back("local")}>
-            {localLabel ?? copy.local.back}
-          </AltLink>
-        ) : (
-          localOk && (
-            <AltLink
-              testId="phone-steps-switch-local"
-              disabled={disabled}
-              onClick={() => forward("local", "phone-steps-switch-local")}
-            >
-              {localLabel ?? copy.local.switchToLocal}
-            </AltLink>
-          )
+        <div className="ww-phone-steps__alts">
+          {keyLink}
+          {cameFrom === "local" && localOk
+            ? localLabel && (
+                <AltLink
+                  testId="phone-steps-back"
+                  disabled={disabled}
+                  onClick={() => back("local")}
+                >
+                  <Icon name="fingerprint" size={16} />
+                  {localLabel}
+                </AltLink>
+              )
+            : localOk && (
+                <AltLink
+                  testId="phone-steps-switch-local"
+                  disabled={disabled}
+                  onClick={() => forward("local", "phone-steps-switch-local")}
+                >
+                  <Icon name="fingerprint" size={16} />
+                  {localLabel ?? copy.local.switchToLocal}
+                </AltLink>
+              )}
+        </div>
+        {cameFrom === "local" && localOk && !localLabel && (
+          <BackArrow disabled={disabled} onClick={() => back("local")} />
         )}
+        <Facts supported={supportedFor()} chromeTip={creation.chromeTip || undefined} />
       </>
     )
   } else {
@@ -572,7 +598,6 @@ export function PhoneSteps({
         <div className="ww-phone-steps__heading">
           <p className="ww-phone-steps__hero-title">{copy.title}</p>
           {tagPill}
-          <p className="ww-phone-steps__sub">{copy.subtitle}</p>
         </div>
         <PasskeyWarn>
           <p>{copy.note}</p>
@@ -590,10 +615,15 @@ export function PhoneSteps({
           isDisabled={disabled}
           onClick={() => onChoose([route!.hint], backTo ?? "key")}
         />
-        {backTo && (
-          <AltLink testId="phone-steps-back" disabled={disabled} onClick={() => back(backTo)}>
-            {backTo === "local" ? localLabel ?? PHONE_STEPS_COPY.local.back : copy.back}
-          </AltLink>
+        {backTo === "local" && localLabel ? (
+          <div className="ww-phone-steps__alts">
+            <AltLink testId="phone-steps-back" disabled={disabled} onClick={() => back(backTo)}>
+              <Icon name="fingerprint" size={16} />
+              {localLabel}
+            </AltLink>
+          </div>
+        ) : (
+          backTo && <BackArrow disabled={disabled} onClick={() => back(backTo)} />
         )}
       </>
     )
