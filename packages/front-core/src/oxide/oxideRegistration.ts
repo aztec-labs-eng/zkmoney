@@ -80,6 +80,13 @@ export interface OxideL1Reader {
   readUserRecord(accountMetadataRegistry: Address, account: Address): Promise<UserRecordArg | null>
   /** EntryPoint.getUserOpHash — the migration relay's op-hash read. */
   getUserOpHash(entryPoint: Address, op: PackedUserOperation): Promise<Hex>
+  /**
+   * The `accountGasLimits` the controller rebuilds the R1 install op with, from its own constants.
+   * TEMP: dev's controller (Oxide `deployment-overhaul`, Glamsterdam limits) differs from the vendored
+   * pin, so signing with the pin's limits fails the sweep with AA24. Remove on the repin that
+   * includes Oxide 8d220418a.
+   */
+  r1InstallGasLimits?(controller: Address, metadata: Hex): Promise<Hex>
   /** The account's installed r1 keys — the enter flow's passkey match. */
   getAuthKeys(account: Address): Promise<readonly AuthKeyEntry[]>
   /**
@@ -114,6 +121,7 @@ export type RegistrationL1Reads = Pick<
   | "readAccountMetadataRegistry"
   | "readUserRecord"
   | "getUserOpHash"
+  | "r1InstallGasLimits"
   | "getCode"
   | "readAuthKeys"
 >
@@ -141,6 +149,8 @@ export interface OxideRegistrationEnv {
    *  detection flows share this env and never install a key; registration guards it at use
    *  (`requireEntryPoint` rejects a missing or zero value). */
   entryPoint?: Address
+  /** TEMP (see `r1InstallGasLimits`): the controller the R1 install gas limits are read from. */
+  registrationController?: Address
 }
 
 /** Inputs the SIPA deriver needs beyond the env it closes over. */
@@ -310,13 +320,16 @@ export async function buildRegistrationR1Install(
   masterSecret: FieldLike,
   owner: Address,
   env: OxideRegistrationEnv,
-  l1: Pick<RegistrationL1Reads, "getUserOpHash">,
+  l1: Pick<RegistrationL1Reads, "getUserOpHash" | "r1InstallGasLimits">,
   r1Key: R1PublicKeyArg,
   credentialId: string,
 ): Promise<R1InstallArg> {
   const entryPoint = requireEntryPoint(env)
   const metadata = credentialIdToMetadata(credentialId)
   const op = buildR1InstallUserOp(owner, 0n, r1Key, metadata)
+  if (env.registrationController && l1.r1InstallGasLimits) {
+    op.accountGasLimits = await l1.r1InstallGasLimits(env.registrationController, metadata)
+  }
   const userOpHash = await l1.getUserOpHash(entryPoint, op)
   const bootstrap = deriveBootstrapKey(masterSecret)
   const signature = await bootstrap.sign({ hash: userOpHash })
