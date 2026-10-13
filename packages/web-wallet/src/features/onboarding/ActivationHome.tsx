@@ -69,7 +69,7 @@ function lede(steps: ActivationStep[]): string {
   const left = steps.filter((step) => !step.done && !step.busy).length
   if (left === 0) return "Almost there. Your account is activating."
   if (left === 1) return "One more step to use private payments."
-  return `Complete these ${left} steps to use private payments.`
+  return `Complete these ${steps.length} steps to use private payments.`
 }
 
 /**
