@@ -1,5 +1,6 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { InAppUpFront } from "./inAppBrowser.js"
+import { type LaptopCreation, type LocalManager, MAC_FLOORS_ADMITTED } from "./laptopCreation.js"
 import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "./passkeyCapabilities.js"
 import { IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
 
@@ -32,6 +33,7 @@ export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   SecurityKeyNoPrfError: { title: "This device can't use that security key", retry: true },
   SingleSaltProviderError: { title: "Try a different passkey manager", retry: true },
   UnsupportedProviderError: { title: "That passkey provider isn't supported", retry: true },
+  LaptopPasskeyRefusedError: { title: "Save the passkey somewhere else", retry: true },
   PhoneUnreachableError: { title: "Update this browser, or use Chrome", retry: false },
   NoWalletForPasskeyError: { title: "No wallet for this passkey", retry: true },
   RotatedCredentialError: { title: "This passkey's key changed", retry: false },
@@ -68,6 +70,15 @@ export const LEFTOVER_PASSKEY_COPY = {
   line: "A passkey may have been saved.",
   link: "How to delete it",
   anchor: "leftover-passkey",
+} as const
+
+/**
+ * The link under an Apple Passwords refusal outside the macOS ranges (`belowMacFloor`), to the
+ * docs entry for that refusal. Each front builds the href from its passkeys docs URL and `anchor`.
+ */
+export const APPLE_FLOOR_COPY = {
+  link: "Why Apple Passwords is refused on this Mac",
+  anchor: "save-somewhere-else",
 } as const
 
 /**
@@ -139,14 +150,14 @@ export type StepsHero = { glyph: "phone" | "security-key"; title: string }
 
 /**
  * One control on the sign-up sheet: which authenticator the user says will answer, and the hint
- * that steers the browser towards it. The first route is the sheet's button and opens the browser's
- * prompt; a creation asks for a cross-device authenticator outright, so the prompt opens on the
- * route the hint names. A second route is the link under it: it opens the sheet's key variant,
- * whose own button opens the prompt.
+ * that steers the browser towards it. The first route is the variant's button and opens the
+ * browser's prompt on the device its hint names; the routes after it are the links under the
+ * button, each opening another variant whose own button opens the prompt.
  */
 export type StepsRoute = { hint: PasskeyHint; label: string }
 
 const SECURITY_KEY_INSTEAD = "Have a security key? Use it instead"
+const USE_PHONE_INSTEAD = "Use my phone instead"
 
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
@@ -164,69 +175,30 @@ export const PHONE_STEPS_COPY = {
     "Choose one below, then follow your browser's prompts.",
   ],
   continueLabel: "Continue",
-  /** The laptop sign-up sheet: what to do with the browser's QR code, and why the phone. */
+  /** The laptop sign-up sheet: what to do with the browser's QR code. */
   title: "Scan QR code to save the key on your phone",
   subtitle: "This creates your account. One-time setup, about 20 seconds.",
-  why: {
-    title: "Why use the phone?",
-    body: "A passkey saved on your phone can sync across your devices.",
-    /** Follows the body as a link to the passkeys docs page; each front supplies the URL. */
-    link: "How passkeys work on zk.money",
-  },
   /**
-   * The managers and keys a creation admits, opened from a label under the reason for the phone,
-   * and what it refuses, so the wrong manager is learnt of before the prompt rather than after it.
+   * Under a variant's button, beside the docs link: a label whose tooltip lists the managers and
+   * key a creation admits. A refused manager is named by its refusal, so the tooltip names none.
    */
   supported: {
     label: "Supported passkeys",
     title: "Works with",
     providers: [
-      "iCloud Keychain (Apple Passwords)",
+      "iCloud Keychain",
       "Google Password Manager",
       "1Password",
       "YubiKey 5 security key",
     ],
-    refused:
-      "Other managers, such as Bitwarden, Proton Pass, LastPass or Windows Hello, aren't " +
-      "supported yet.",
+    refused: "Other password managers aren't supported yet.",
   },
+  /** A link to the passkeys docs page; each front supplies the URL. */
+  docsLink: "How passkeys work on zk.money",
   /**
-   * Under the supported list on the laptop sheet: a label whose tooltip says why the passkey is the
-   * only way in, for a synced passkey and for a key. `line` is the one-sentence form beside a
-   * phone's own sign-up button; the key variant says it in `noPhone.note`.
-   */
-  loss: {
-    label: "Lose your passkey, lose the wallet.",
-    line: "There is no account recovery. Lose your passkey, lose the wallet.",
-    title: "Your passkey is the only way in",
-    body: [
-      "There is no account recovery. zk.money cannot restore a wallet whose passkey is gone.",
-      "A passkey in a password manager syncs to your other devices. That sync is your backup.",
-      "A security key keeps the only copy. A second key can't be a backup, because two keys can't " +
-        "share one passkey's secret: lose the key, lose the wallet.",
-    ],
-  },
-  /**
-   * A gold label in the card, shown where something on this computer can answer a sign-up that
-   * needs the phone: a password manager's extension, or Windows Hello. Its tooltip says what to
-   * pick instead; `extension` is the part for a browser where an extension answers.
-   */
-  thisComputer: {
-    label: "Don't save the passkey on this computer",
-    title: "Use your phone or security key",
-    extension: [
-      "Password manager extensions such as Bitwarden, Proton Pass or Dashlane can pop up and " +
-        "offer to save your passkey on this computer. Don't save it there: choose the " +
-        "extension's option to use another device or hardware key, and your browser's prompt " +
-        "takes over.",
-      "Closing the pop-up can cancel the sign-up. If your browser's prompt doesn't appear, leave " +
-        "full screen and try again.",
-    ],
-    refused: "A passkey saved on this computer is refused.",
-  },
-  /**
-   * The one-sentence form, where there is no card: the security-key sheet and the campaign's help
-   * card. A manager on the phone is accepted, so it names this computer's. Closing a manager's
+   * One sentence on the key variant where a password manager's extension answers passkeys, and on
+   * the campaign's help card. The phone variant says nothing: a manager's answer there is refused
+   * by name. A manager on the phone is accepted, so it names this computer's. Closing a manager's
    * window can end the sign-up and managers word their way past differently, so it says what not
    * to do and leaves the rest conditional.
    */
@@ -237,9 +209,6 @@ export const PHONE_STEPS_COPY = {
     { hint: "hybrid", label: "Show QR Code" },
     { hint: "security-key", label: SECURITY_KEY_INSTEAD },
   ] as readonly StepsRoute[],
-  caption:
-    "Transactions are approved with your passkey: on this computer when it holds a synced copy, " +
-    "otherwise on the phone or security key that holds it.",
   cancelLabel: "Cancel",
   /**
    * The key variant: shown where the browser reports no route to a phone, and where the user picks
@@ -261,7 +230,7 @@ export const PHONE_STEPS_COPY = {
       "YubiKey 5 series keys are supported today (tested with a YubiKey 5 NFC). Another key may " +
       "fail only after it has saved a passkey, which you'd then need to remove yourself.",
     /** Back to the phone variant; offered only where a phone route exists. */
-    back: "Use my phone instead",
+    back: USE_PHONE_INSTEAD,
     routes: [
       { hint: "security-key", label: "Create account with my security key" },
     ] as readonly StepsRoute[],
@@ -270,7 +239,77 @@ export const PHONE_STEPS_COPY = {
       "key keeps the only copy of what it holds. If a phone holds your passkey, open zk.money on a " +
       "computer that can reach it.",
   },
+  /**
+   * The local variant: shown where `laptopCreationFor` lets this laptop create on its own password
+   * manager.
+   */
+  local: {
+    title: "Create your passkey",
+    routes: [
+      { hint: "client-device", label: "Continue" },
+      { hint: "hybrid", label: USE_PHONE_INSTEAD },
+      { hint: "security-key", label: SECURITY_KEY_INSTEAD },
+    ] as readonly StepsRoute[],
+    /** Back from the phone or key variant to this one. */
+    back: "Back",
+    /** On the phone variant, where this laptop could have created on its own manager. */
+    switchToLocal: "Save it on this computer instead",
+    /** Shown when the sheet re-opens after the browser's prompt closed with nothing created. */
+    unfinished: "Setup didn't finish. Try again, or use your phone.",
+    /**
+     * Under the button where a password manager's extension answers passkeys: its in-page answer
+     * carries no id, so the wallet refuses it. The Supported passkeys tip beside it names what to
+     * pick in the browser's prompt.
+     */
+    extension: "If a password manager pops up, dismiss it and use your browser's own prompt.",
+  },
+  /**
+   * Where another browser keeps phone creation and Chrome would not: a label beside the supported
+   * passkeys, whose tip says why. `apple` is for Safari and Firefox on a Mac, which cannot say
+   * which macOS they run on; `gpm` for another browser on Windows or Linux, which has no Google
+   * Password Manager.
+   */
+  chromeTip: {
+    label: "Chrome recommended",
+    title: "Skip the QR code",
+    apple:
+      `On ${MAC_FLOORS_ADMITTED}, Chrome can save the passkey in Apple Passwords ` +
+      "with no QR code.",
+    gpm: "In Chrome, you can save the passkey in Google Password Manager with no QR code.",
+  },
 } as const
+
+/**
+ * Under a sign-up refused for saving on this computer, where Chrome could have saved it here
+ * (`chromeTip` of `gpm`).
+ */
+export const CHROME_REFUSAL_COPY = "Or sign up in Chrome and save it in Google Password Manager."
+
+const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
+  "apple": "iCloud Keychain",
+  "gpm": "Google Password Manager",
+  "1password": "1Password",
+}
+
+/** The "Supported passkeys" tip: its label, heading, the names listed, and what is refused. */
+export type SupportedCopy = {
+  label: string
+  title: string
+  providers: readonly string[]
+  refused: string
+}
+
+/**
+ * The tip for a variant: the phone variant lists every manager a phone creation admits; the local
+ * variant lists only the managers this row admits, and the key.
+ */
+export function supportedFor(creation?: LaptopCreation): SupportedCopy {
+  if (!creation?.local) return PHONE_STEPS_COPY.supported
+  return {
+    ...PHONE_STEPS_COPY.supported,
+    providers: [...creation.managers.map((m) => SUPPORTED_NAMES[m]), "YubiKey 5 security key"],
+  }
+}
 
 /**
  * The card a laptop sign-up gets when the browser's sheet closed before a passkey came back, and the
@@ -297,9 +336,7 @@ export const PHONE_HELP_COPY = {
       "have one, open zk.money on your phone and sign up there.",
     retry: "Try again with my security key",
   },
-  windows:
-    'If Windows offers Windows Hello or "This Windows device", choose "iPhone, iPad or Android ' +
-    'device" instead.',
+  windows: 'In the next prompt, choose "iPhone, iPad or Android device", not Windows Hello.',
   /** The title where an extension answers passkeys: its window, not the phone, may have ended it. */
   extensionTitle: "That didn't finish",
   tryAgain: "Try again",
@@ -375,12 +412,28 @@ export const APPROVE_AGAIN_COPY = {
   cancelLabel: "Cancel",
 } as const
 
+/** The phone variant, or the key-only one where no phone can be reached. */
+type PhoneStepsCopy = typeof PHONE_STEPS_COPY | typeof PHONE_STEPS_COPY.noPhone
+
 /**
- * The steps to show for what the browser said about reaching a phone. Both fronts call this rather
- * than matching on the reach themselves, so the two never drift.
+ * The steps to show for what the browser said about reaching a phone, and for whether this laptop
+ * may create on its own manager. Both fronts call this rather than matching on the reach
+ * themselves, so the two never drift. The local variant drops its phone route where no phone can
+ * be reached, keeping the key. A front that passes no creation never gets the local variant.
  */
-export const stepsCopyFor = (reach: PhoneReach) =>
-  reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
+export function stepsCopyFor(reach: PhoneReach): PhoneStepsCopy
+export function stepsCopyFor(
+  reach: PhoneReach,
+  creation: LaptopCreation | undefined,
+): PhoneStepsCopy | typeof PHONE_STEPS_COPY.local
+export function stepsCopyFor(reach: PhoneReach, creation?: LaptopCreation) {
+  if (creation?.local) {
+    const local = PHONE_STEPS_COPY.local
+    if (reach !== "no-hybrid") return local
+    return { ...local, routes: local.routes.filter((r) => r.hint !== "hybrid") }
+  }
+  return reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
+}
 
 /** Shown before a ceremony, and as its refusal, where the browser claims an iOS below the floor. */
 export const IOS_FLOOR_COPY =

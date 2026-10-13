@@ -1,9 +1,12 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  MACOS_SYNCED_COPY_FLOORS,
+  atLeast,
   currentUserAgentInfo,
   currentUserAgentInfoSoon,
   iosBelowFloor,
+  macosSyncedCopyReadsRight,
   parseUserAgent,
   versionBelow,
 } from "../src/policy/userAgentInfo.js"
@@ -137,9 +140,37 @@ describe("parseUserAgent", () => {
       osFamily: "macos",
       osVersionReported: "14.5.0",
       osVersionFromHints: true,
+      platformFromHints: true,
       browserFamily: "chrome",
       browserVersionReported: "126",
+      browserFromHints: true,
     })
+  })
+
+  it("says the browser's name came from a Client Hints brand only when it did", () => {
+    const chromiumUa =
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+    const named = parseUserAgent({
+      userAgent: chromiumUa,
+      userAgentData: { brands: [{ brand: "Google Chrome", version: "140" }] },
+    })
+    expect(named).toMatchObject({ browserFamily: "chrome", browserFromHints: true })
+    // A Chromium with no brand of its own is Chrome only by its user-agent token.
+    const unnamed = parseUserAgent({
+      userAgent: chromiumUa,
+      userAgentData: { brands: [{ brand: "Chromium", version: "140" }] },
+    })
+    expect(unnamed.browserFamily).toBe("chrome")
+    expect(unnamed.browserFromHints).toBeUndefined()
+    // A brand that only contains Chrome's name is not Chrome's.
+    for (const brand of ["Not Google Chrome", "Google Chrome Helper"]) {
+      const near = parseUserAgent({
+        userAgent: chromiumUa,
+        userAgentData: { brands: [{ brand, version: "140" }] },
+      })
+      expect(near.browserFamily).toBe("chrome")
+      expect(near.browserFromHints).toBeUndefined()
+    }
   })
 
   it("says the OS version came from Client Hints only when it did", () => {
@@ -212,6 +243,9 @@ describe("parseUserAgent with empty Client Hints", () => {
     })
     expect(info.osFamily).toBe("linux")
     expect(info.osVersionReported).toBe("unknown")
+    // The platform's name is all Linux hints carry.
+    expect(info.osVersionFromHints).toBeUndefined()
+    expect(info.platformFromHints).toBe(true)
   })
 })
 
@@ -247,6 +281,62 @@ describe("parseUserAgent architecture", () => {
         .architectureReported,
     ).toBeUndefined()
     expect(parseUserAgent({ userAgent: chromeMac }).architectureReported).toBeUndefined()
+  })
+})
+
+describe("atLeast", () => {
+  it("passes only a plain dotted version at or above the floor", () => {
+    expect(atLeast("26.4.1", "26.4.1")).toBe(true)
+    expect(atLeast("27.0.1", "26.4.1")).toBe(true)
+    expect(atLeast("26.4", "26.4.1")).toBe(false)
+    expect(atLeast("26.4.0", "26.4.1")).toBe(false)
+  })
+
+  it("fails closed on anything that is not a plain version", () => {
+    for (const version of ["26.4.0-beta", "26.x", "", "unknown", "26.4.1.2", " 26.4.1"]) {
+      expect(atLeast(version, "26.4.1")).toBe(false)
+    }
+  })
+})
+
+describe("macosSyncedCopyReadsRight", () => {
+  it("admits the Sequoia range from its floor to the end of macOS 15", () => {
+    for (const version of [
+      MACOS_SYNCED_COPY_FLOORS.sequoia,
+      "15.7.9",
+      "15.8",
+      "15.8.1",
+      "15.10.0",
+    ]) {
+      expect(macosSyncedCopyReadsRight(version)).toBe(true)
+    }
+  })
+
+  it("admits Tahoe from its floor on, with no ceiling", () => {
+    for (const version of [MACOS_SYNCED_COPY_FLOORS.tahoe, "26.6.2", "27.0.1"]) {
+      expect(macosSyncedCopyReadsRight(version)).toBe(true)
+    }
+  })
+
+  it("refuses everything outside the two ranges", () => {
+    for (const version of [
+      "15.7",
+      "15.7.4",
+      "14.8.5",
+      "16.0.0",
+      "25.9.9",
+      "26.3.9",
+      "26.4",
+      "26.4.0",
+    ]) {
+      expect(macosSyncedCopyReadsRight(version)).toBe(false)
+    }
+  })
+
+  it("fails closed on anything that is not a plain version", () => {
+    for (const version of ["unknown", "", " ", "15.7.5-beta", "15.7.5.1"]) {
+      expect(macosSyncedCopyReadsRight(version)).toBe(false)
+    }
   })
 })
 

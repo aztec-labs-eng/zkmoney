@@ -22,8 +22,12 @@ export type UserAgentInfo = {
   osVersionFromHints?: true
   /** Client Hints `architecture` (`arm`, `x86`), a claim like the versions; absent without hints. */
   architectureReported?: string
+  /** Present when Client Hints named the platform; Linux hints carry no version, only this. */
+  platformFromHints?: true
   browserFamily: BrowserFamily
   browserVersionReported: string
+  /** Present when a Client Hints brand, not the user-agent string, named the browser. */
+  browserFromHints?: true
 }
 
 export type UserAgentSnapshot = {
@@ -44,14 +48,19 @@ const dotted = (raw: string | undefined) => (raw ? raw.replace(/_/g, ".") : UNKN
 
 function osFrom(
   snapshot: UserAgentSnapshot,
-): Pick<UserAgentInfo, "osFamily" | "osVersionReported" | "osVersionFromHints"> {
+): Pick<
+  UserAgentInfo,
+  "osFamily" | "osVersionReported" | "osVersionFromHints" | "platformFromHints"
+> {
   const ua = snapshot.userAgent
   const hinted = snapshot.userAgentData?.platform
   const hintedVersion = snapshot.userAgentData?.platformVersion || undefined
-  const version = (fromUserAgent: string) =>
-    hintedVersion
+  const version = (fromUserAgent: string) => ({
+    ...(hintedVersion
       ? { osVersionReported: hintedVersion, osVersionFromHints: true as const }
-      : { osVersionReported: fromUserAgent }
+      : { osVersionReported: fromUserAgent }),
+    ...(hinted ? { platformFromHints: true as const } : {}),
+  })
   const ios = ua.match(/(?:iPhone|iPad|iPod).*?OS (\d+(?:[_.]\d+)*)/)
   if (ios) return { osFamily: "ios", osVersionReported: dotted(ios[1]) }
   if (hinted === "Android" || /Android/.test(ua)) {
@@ -76,11 +85,14 @@ function osFrom(
   return { osFamily: "unknown", osVersionReported: UNKNOWN }
 }
 
-/** Checked in this order whatever order the brands come in. Brave's version is Chromium's. */
+/**
+ * Checked in this order whatever order the brands come in. Brave's version is Chromium's. Chrome's
+ * brand is matched whole: it admits a password manager, so a name that only contains it is not it.
+ */
 const BRAND_FAMILIES: [RegExp, BrowserFamily][] = [
   [/Microsoft Edge/, "edge"],
   [/Brave/, "brave"],
-  [/Google Chrome/, "chrome"],
+  [/^Google Chrome$/, "chrome"],
   [/Samsung Internet/, "samsung"],
 ]
 
@@ -97,11 +109,17 @@ const UA_FAMILIES: [RegExp, BrowserFamily][] = [
 
 function browserFrom(
   snapshot: UserAgentSnapshot,
-): Pick<UserAgentInfo, "browserFamily" | "browserVersionReported"> {
+): Pick<UserAgentInfo, "browserFamily" | "browserVersionReported" | "browserFromHints"> {
   const brands = snapshot.userAgentData?.brands ?? []
   for (const [pattern, family] of BRAND_FAMILIES) {
     const brand = brands.find((b) => pattern.test(b.brand))
-    if (brand) return { browserFamily: family, browserVersionReported: brand.version || UNKNOWN }
+    if (brand) {
+      return {
+        browserFamily: family,
+        browserVersionReported: brand.version || UNKNOWN,
+        browserFromHints: true,
+      }
+    }
   }
   for (const [pattern, family] of UA_FAMILIES) {
     const m = snapshot.userAgent.match(pattern)
@@ -193,6 +211,32 @@ export function versionBelow(reported: string, floor: string): boolean {
     if (x !== y) return x < y
   }
   return false
+}
+
+const STRICT_VERSION = /^\d+(\.\d+){0,2}$/
+
+/**
+ * Whether a version is at or above a floor, for a floor that must fail closed: only a plain
+ * dotted version of one to three numbers qualifies, so `unknown`, an empty string or a suffix
+ * such as `-beta` never passes. `versionBelow` is the lenient comparison for refusals.
+ */
+export function atLeast(version: string, floor: string): boolean {
+  if (!STRICT_VERSION.test(version)) return false
+  return !versionBelow(version, floor)
+}
+
+/**
+ * The first macOS on each branch measured to read a synced iPhone-made passkey right. Below either,
+ * a Mac can read the wrong secret key from its own copy.
+ */
+export const MACOS_SYNCED_COPY_FLOORS = { sequoia: "15.7.5", tahoe: "26.4.1" } as const
+
+/** Whether a macOS version is in a range measured to read its synced copy right. Fails closed. */
+export function macosSyncedCopyReadsRight(version: string): boolean {
+  return (
+    atLeast(version, MACOS_SYNCED_COPY_FLOORS.tahoe) ||
+    (atLeast(version, MACOS_SYNCED_COPY_FLOORS.sequoia) && versionBelow(version, "16"))
+  )
 }
 
 /** iOS before this release had a cross-device passkey bug the phone flow trips on. */

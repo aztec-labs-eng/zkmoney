@@ -199,7 +199,7 @@ complete results are in a table.
 | Creation share by provider, complete | Table, provider policy: every provider, including `not_reported` and `unknown`, with count and share per week **and front**, so one front's volume never sets the other's denominator | `passkey_ceremony` (both fronts) |
 | Refusals by reason and provider | Table, provider policy: `refused` counts, reason rows × provider columns | `passkey_ceremony` |
 | Phone-reach refusals by browser version | Table sorted by rate, browser floors: `reason = phone_unreachable` / laptop `create` and `sign_in` actions per OS × browser × browser major | `passkey_ceremony` |
-| Laptop sign-ups by phone check | Table, laptop routes: laptop `create` attempts per OS × `phone_reach`, with successes, first-request closes (nothing created, one prompt) split under 10 s / 10 s or more, and follow-up closes (after a passkey was made) | `passkey_ceremony` |
+| Laptop sign-ups by phone check | Table, laptop routes: laptop `create` attempts per OS × `phone_reach` × route, so creations on this computer's own manager (`same_device`) sit beside the phone and the key, with successes, first-request closes (nothing created, one prompt) split under 10 s / 10 s or more, and follow-up closes (after a passkey was made) | `passkey_ceremony` |
 | Laptop route share by browser | 100% stacked bar per browser, segmented by route, laptop routes: laptop actions with `prompts` ≥ 1 per route / per browser | `passkey_ceremony` |
 | Laptop outcome by browser and route | Table, laptop routes: success, cancel, refusal and failure rates with counts per browser × route / laptop actions with `prompts` ≥ 1 | `passkey_ceremony` |
 | Success rate by OS and browser, weekly | Line per OS × browser pair for the seven pairs with the most actions, breakage detection: `succeeded` / actions with `prompts` ≥ 1, excluding `abandoned` | `passkey_ceremony` |
@@ -256,6 +256,16 @@ Caveats:
   route the creating page asked for, never which authenticator answered, and nothing verifies it.
   It rides the row's own channel: the wallet's enter and unlock rows carry it only with consent,
   while onboarding, hand-off and campaign rows carry it identifier-free.
+- **Three refusal reasons belong to a laptop creating on its own manager.** `apple_below_floor` is
+  an Apple Passwords answer where the policy does not admit it (a Mac whose reported macOS is
+  outside the admitted ranges, 15.7.5 or a later macOS 15 or 26.4.1 or later, or a Windows row),
+  `provider_unnamed` an answer whose id the browser withheld or zeroed, and
+  `local_route_mismatch` another device answering a request for this one. All three come after a
+  passkey was made (`credential_created = yes`), so each is an orphan passkey the user was told
+  about; a rise in `apple_below_floor` on one macOS major is a floor being hit, not a defect. The
+  event carries the major version only (`os_major`), which tells macOS 15 from 26 but not which
+  side of a floor a Mac is on; sign-in and unlock rows carry neither the patch version nor where
+  the passkey was made.
 - **Provider is reported only on creation.** Assertions carry no AAGUID, so sign-in, unlock and
   approval events report `unknown`.
 - **`not_reported` readings are hypotheses.** An all-zero AAGUID names no provider (security keys

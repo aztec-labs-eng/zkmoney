@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest"
 import * as errors from "../src/policy/passkeyErrors.js"
 import { MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../src/policy/passkeyCapabilities.js"
 import {
+  APPLE_FLOOR_COPY,
+  CHROME_REFUSAL_COPY,
   EXTENSION_ADVICE_COPY,
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
@@ -20,6 +22,7 @@ import {
   SIGN_IN_SHEET_COPY,
   refusalFor,
   stepsCopyFor,
+  supportedFor,
 } from "../src/policy/refusalCopy.js"
 import { IOS_PASSKEY_FLOOR } from "../src/policy/userAgentInfo.js"
 
@@ -55,6 +58,7 @@ describe("refusalFor", () => {
     const names = [
       ...POLICY_ERRORS.map((Ctor) => new Ctor().name),
       new errors.UnsupportedProviderError("manager").name,
+      new errors.LaptopPasskeyRefusedError("apple").name,
       new errors.SecurityKeyNoPrfError().name,
       new errors.SecurityKeyRequiredError().name,
       new errors.RelatedOriginPasskeyError().name,
@@ -97,12 +101,11 @@ describe("refusalFor", () => {
 })
 
 describe("copy", () => {
-  it("carries the two creation steps, a caption and a cancel, naming both routes", () => {
-    expect(PHONE_STEPS_COPY.caption).toContain("passkey")
+  it("carries the two creation steps and a cancel, naming both routes", () => {
     expect(PHONE_STEPS_COPY.cancelLabel).toBe("Cancel")
     expect(PHONE_STEPS_COPY.createSteps).toHaveLength(2)
     // A laptop cannot tell where the passkey will live, so neither route may be the only one offered.
-    const shown = [...PHONE_STEPS_COPY.createSteps, PHONE_STEPS_COPY.caption].join(" ")
+    const shown = PHONE_STEPS_COPY.createSteps.join(" ")
     expect(shown).toMatch(/phone/i)
     expect(shown).toMatch(/security key/i)
   })
@@ -125,16 +128,12 @@ describe("copy", () => {
     ])
   })
 
-  it("says what to do with the QR code, and why the phone, before the prompt opens", () => {
+  it("says what to do with the QR code before the prompt opens, and links the docs", () => {
     expect(PHONE_STEPS_COPY.title).toBe("Scan QR code to save the key on your phone")
     expect(PHONE_STEPS_COPY.subtitle).toBe(
       "This creates your account. One-time setup, about 20 seconds.",
     )
-    expect(PHONE_STEPS_COPY.why).toEqual({
-      title: "Why use the phone?",
-      body: "A passkey saved on your phone can sync across your devices.",
-      link: "How passkeys work on zk.money",
-    })
+    expect(PHONE_STEPS_COPY.docsLink).toBe("How passkeys work on zk.money")
     const { noPhone } = PHONE_STEPS_COPY
     expect(noPhone.title).toBe("Create account with your security key")
     expect(noPhone.subtitle).toBe("One-time setup. About 20 seconds.")
@@ -159,22 +158,25 @@ describe("copy", () => {
     expect(noPhone.back).toBe("Use my phone instead")
   })
 
-  it("tells every sign-up that the passkey is the only way in, and the key sheet what a key means", () => {
-    const { loss } = PHONE_STEPS_COPY
-    expect(loss.label).toBe("Lose your passkey, lose the wallet.")
-    expect(loss.line).toBe("There is no account recovery. Lose your passkey, lose the wallet.")
-    expect(loss.title).toMatch(/only way in/)
-    // The tooltip says what the one sentence cannot: no recovery, the sync is the backup, and a
-    // second key is not one.
-    const tip = loss.body.join(" ")
-    expect(tip).toMatch(/no account recovery/)
-    expect(tip).toMatch(/sync.*backup/)
-    expect(tip).toMatch(/second key/i)
-    expect(tip).toMatch(/lose the key, lose the wallet/)
+  it("says what a key means on the key sheet, and warns of nothing on the other variants", () => {
     const { note, models } = PHONE_STEPS_COPY.noPhone
     expect(note).toMatch(/only copy/)
     expect(note).toMatch(/second key/i)
+    expect(note).toMatch(/no account recovery/)
     expect(note).toMatch(/lose the key/i)
+    // A refusal names what it refuses, and a phone's passkey syncs with its account, so the phone
+    // and local variants carry no warning before the prompt.
+    const { title, subtitle, supported, local } = PHONE_STEPS_COPY
+    const shown = [
+      title,
+      subtitle,
+      local.title,
+      supported.label,
+      supported.title,
+      ...supported.providers,
+      supported.refused,
+    ].join(" ")
+    expect(shown).not.toMatch(/lose|recovery|refused|Bitwarden|Proton|LastPass|Windows Hello/i)
     // The allowlist admits the whole Yubico family and an unreported id, so another key is not
     // always refused; the line names the tested model and says "may".
     expect(models).toMatch(/YubiKey 5/)
@@ -183,17 +185,18 @@ describe("copy", () => {
     expect(models).not.toMatch(/\bonly YubiKey/i)
   })
 
-  it("lists the passkeys a creation admits, and names what it refuses", () => {
-    const { supported } = PHONE_STEPS_COPY
-    expect(supported.label).toBe("Supported passkeys")
-    expect(supported.providers).toEqual([
-      "iCloud Keychain (Apple Passwords)",
-      "Google Password Manager",
-      "1Password",
-      "YubiKey 5 security key",
-    ])
-    expect(supported.refused).toMatch(/Bitwarden/)
-    expect(supported.refused).toMatch(/Windows Hello/)
+  it("lists the passkeys a creation admits, naming no refused manager", () => {
+    expect(PHONE_STEPS_COPY.supported).toEqual({
+      label: "Supported passkeys",
+      title: "Works with",
+      providers: [
+        "iCloud Keychain",
+        "Google Password Manager",
+        "1Password",
+        "YubiKey 5 security key",
+      ],
+      refused: "Other password managers aren't supported yet.",
+    })
     // The key-only sheet names the one kind of key that works, and no manager it cannot use.
     expect(PHONE_STEPS_COPY.noPhone.models).toMatch(/YubiKey 5/)
     expect(PHONE_STEPS_COPY.noPhone.models).not.toMatch(/manager|iCloud|Google|1Password/i)
@@ -212,19 +215,6 @@ describe("copy", () => {
     // Closing a manager's window can end the whole sign-up.
     expect(extension).not.toMatch(/close/i)
     expect(PHONE_HELP_COPY.extensionTitle).not.toMatch(/phone|bluetooth/i)
-  })
-
-  it("the card's row says where not to save, and its tooltip names what offers to", () => {
-    const { label, extension, refused } = PHONE_STEPS_COPY.thisComputer
-    expect(label).toBe("Don't save the passkey on this computer")
-    expect(extension[0]).toMatch(/Bitwarden/)
-    // A password manager on the phone is accepted, so every one named is this computer's.
-    for (const line of extension) {
-      if (/password manager/i.test(line)) expect(line).toMatch(/this computer/)
-    }
-    // Closing a manager's window can end the whole sign-up, so the tooltip never asks for it.
-    expect(extension.join(" ")).not.toMatch(/\bclose (it|the pop-up)\b/i)
-    expect(refused).toMatch(/this computer/)
   })
 
   it("the up-front in-app card names the problem and names no step", () => {
@@ -269,7 +259,9 @@ describe("copy", () => {
     expect(quick.body).not.toMatch(/Nothing was saved/)
     expect(quick.body).not.toMatch(/Bluetooth/)
     expect(noPhone.body).not.toMatch(/Bluetooth|QR/)
-    expect(windows).toMatch(/Windows Hello/)
+    expect(windows).toBe(
+      'In the next prompt, choose "iPhone, iPad or Android device", not Windows Hello.',
+    )
     expect(securityKey).toBe(PHONE_STEPS_COPY.routes.find((r) => r.hint === "security-key")!.label)
     expect(link.inviteKept).toBe("Your invite is kept.")
     expect(question.answers.map((a) => a.value)).toEqual([
@@ -355,6 +347,82 @@ describe("copy", () => {
     for (const reach of ["ok", "unknown", "below-floor"] as const) {
       expect(stepsCopyFor(reach)).toBe(PHONE_STEPS_COPY)
     }
+    // A laptop that may not create on its own manager reads today's steps whatever it says.
+    for (const creation of [
+      { local: false, chromeTip: "apple" },
+      { local: false, chromeTip: "gpm" },
+      { local: false, chromeTip: false },
+    ] as const) {
+      expect(stepsCopyFor("ok", creation)).toBe(PHONE_STEPS_COPY)
+      expect(stepsCopyFor("no-hybrid", creation)).toBe(PHONE_STEPS_COPY.noPhone)
+    }
+  })
+
+  describe("the local variant", () => {
+    const macChrome = {
+      local: true,
+      os: "macos",
+      managers: ["apple", "gpm"],
+      withdrawn: [],
+    } as const
+    const belowFloor = { local: true, os: "macos", managers: ["gpm"], withdrawn: [] } as const
+    const edge = { local: true, os: "macos", managers: ["apple"], withdrawn: [] } as const
+    const windows = { local: true, os: "windows", managers: ["gpm"], withdrawn: [] } as const
+
+    it("offers its own manager first, then the phone, then the key, and drops the phone where none can be reached", () => {
+      const copy = stepsCopyFor("ok", macChrome)
+      expect(copy.routes.map((r) => r.hint)).toEqual(["client-device", "hybrid", "security-key"])
+      expect(copy.routes[0]!.label).toBe("Continue")
+      expect(copy.routes[1]!.label).toBe("Use my phone instead")
+      expect(copy.title).toBe("Create your passkey")
+      expect(copy).toBe(PHONE_STEPS_COPY.local)
+      expect(stepsCopyFor("no-hybrid", macChrome).routes.map((r) => r.hint)).toEqual([
+        "client-device",
+        "security-key",
+      ])
+      expect(PHONE_STEPS_COPY.local.back).toBe("Back")
+      expect(PHONE_STEPS_COPY.local.switchToLocal).toMatch(/this computer/)
+      expect(PHONE_STEPS_COPY.local.unfinished).not.toMatch(/no passkey|wasn't saved/i)
+    })
+
+    it("tells a user whose extension pops up to dismiss it, in one short line that names no manager", () => {
+      const { extension } = PHONE_STEPS_COPY.local
+      expect(extension).toBe(
+        "If a password manager pops up, dismiss it and use your browser's own prompt.",
+      )
+      // The Supported passkeys tip beside it names the managers; the line does not repeat them.
+      expect(extension).not.toMatch(/1Password|Google|iCloud|refused/)
+    })
+
+    it("lists only the row's managers and the key as supported, and leaves the phone variant alone", () => {
+      expect(supportedFor(windows).providers).toEqual([
+        "Google Password Manager",
+        "YubiKey 5 security key",
+      ])
+      expect(supportedFor(edge).providers).toEqual(["iCloud Keychain", "YubiKey 5 security key"])
+      expect(
+        supportedFor({ ...macChrome, managers: ["apple"], withdrawn: ["gpm"] }).providers,
+      ).not.toContain("Google Password Manager")
+      expect(supportedFor({ local: false, chromeTip: "apple" })).toBe(PHONE_STEPS_COPY.supported)
+      expect(supportedFor()).toBe(PHONE_STEPS_COPY.supported)
+    })
+
+    it("tips Safari and Firefox users with both ranges, bounded, behind a label", () => {
+      expect(PHONE_STEPS_COPY.chromeTip.label).toBe("Chrome recommended")
+      expect(PHONE_STEPS_COPY.chromeTip.title).toBe("Skip the QR code")
+      expect(PHONE_STEPS_COPY.chromeTip.apple).toContain("macOS 15.7.5 or a later macOS 15")
+      expect(PHONE_STEPS_COPY.chromeTip.apple).toContain("macOS 26.4.1 or later")
+      expect(PHONE_STEPS_COPY.chromeTip.apple).toContain("no QR code")
+    })
+
+    it("tips another browser on Windows or Linux towards Chrome's own manager", () => {
+      expect(PHONE_STEPS_COPY.chromeTip.gpm).toBe(
+        "In Chrome, you can save the passkey in Google Password Manager with no QR code.",
+      )
+      expect(CHROME_REFUSAL_COPY).toBe(
+        "Or sign up in Chrome and save it in Google Password Manager.",
+      )
+    })
   })
 
   it("names both routes when the wrong device answered", () => {
@@ -478,5 +546,12 @@ describe("copy", () => {
       expect(line).toMatch(/^If 1Password answered/)
       expect(line).not.toMatch(/system settings|autofill|accounts > passkeys/i)
     }
+  })
+
+  it("the Apple floor link names the refusal and a bare anchor", () => {
+    expect(APPLE_FLOOR_COPY).toEqual({
+      link: "Why Apple Passwords is refused on this Mac",
+      anchor: "save-somewhere-else",
+    })
   })
 })

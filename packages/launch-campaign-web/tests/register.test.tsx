@@ -197,15 +197,13 @@ describe("laptop preflight", () => {
       "This creates your account. One-time setup, about 20 seconds.",
     )
     // The pictures are decoration; the button over the blurred one is what names the step.
-    expect([...steps!.querySelectorAll("img")].map((img) => img.alt)).toEqual(["", "", "", ""])
-    // The loss row sits under the supported row in the card, its reasons in its tooltip; this
-    // variant has no warn box. The sheet took no focus of its own when it mounted.
-    expect(steps?.textContent).toContain("Lose your passkey, lose the wallet.")
-    expect(steps?.textContent).not.toContain("There is no account recovery. Lose")
-    const tips = [...steps!.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent ?? "")
-    expect(tips.some((t) => t.includes("1Password"))).toBe(true)
-    expect(tips.some((t) => t.includes("second key"))).toBe(true)
+    expect([...steps!.querySelectorAll("img")].map((img) => img.alt)).toEqual(["", ""])
+    // One tooltip on what works, and nothing that warns: no gold box, no talk of loss.
+    expect(steps?.textContent).toContain(PHONE_STEPS_COPY.supported.label)
+    expect(steps?.textContent).not.toMatch(/lose|recovery|refused|Bitwarden|Windows Hello/i)
+    expect(steps!.querySelectorAll('[role="tooltip"]')).toHaveLength(1)
     expect(steps!.querySelectorAll(".lcw-passkey-warn")).toHaveLength(0)
+    // The sheet took no focus of its own when it mounted.
     expect(steps!.contains(document.activeElement)).toBe(false)
     const show = [...steps!.querySelectorAll("button")].find(
       (b) => b.textContent === "Show QR Code",
@@ -228,13 +226,13 @@ describe("laptop preflight", () => {
     expect(join).toHaveBeenCalled()
   })
 
-  // The sheet explains the phone and keeps a security key one click away. That click swaps the
-  // sheet to its key variant, which says what a key means; only its button opens the prompt.
+  // The sheet keeps a security key one click away. That click swaps the sheet to its key variant,
+  // which says what a key means; only its button opens the prompt.
   it("offers a security key under the phone button, behind the key warnings", async () => {
     await render()
     await signUp()
     const steps = () => container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
-    expect(steps()).toContain("Why use the phone?")
+    expect(steps()).toContain(PHONE_STEPS_COPY.supported.label)
     expect(steps()).toContain("Have a security key? Use it instead")
 
     await act(async () => clickText("Have a security key? Use it instead"))
@@ -262,24 +260,36 @@ describe("laptop preflight", () => {
     )
   })
 
-  it("names the passkeys that work from the sheet, without starting a ceremony", async () => {
+  it("lists the passkeys that work in a tooltip a click can pin, beside the docs link, without a ceremony", async () => {
     await render()
     await signUp()
     const steps = container.querySelector('[data-testid="phone-steps"]')!
-    const tip = steps.querySelector('[role="tooltip"]')!
-    expect(tip.textContent).toContain("1Password")
-    expect(tip.textContent).toContain("YubiKey 5")
-    const trigger = steps.querySelector<HTMLElement>(`[aria-describedby="${tip.id}"]`)!
-    expect(trigger.textContent).toBe("Supported passkeys")
+    const row = steps.querySelector('[data-testid="phone-steps-supported"]')!
+    const trigger = row.querySelector("button")!
+    const tip = row.querySelector<HTMLElement>('[role="tooltip"]')!
+    expect(trigger.textContent).toBe(PHONE_STEPS_COPY.supported.label)
+    expect(trigger.getAttribute("aria-describedby")).toBe(tip.id)
+    expect(tip.querySelector("strong")?.textContent).toBe(PHONE_STEPS_COPY.supported.title)
+    expect([...tip.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      ...PHONE_STEPS_COPY.supported.providers,
+    ])
+    // Each row carries a check mark, drawn inline.
+    expect(tip.querySelectorAll("li > svg")).toHaveLength(
+      PHONE_STEPS_COPY.supported.providers.length,
+    )
+    expect(tip.querySelector("p")?.textContent).toBe(PHONE_STEPS_COPY.supported.refused)
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
     await act(async () => trigger.click())
-    // The loss row beside it: the same shape, with the reasons a one-liner cannot carry.
-    const lossTip = [...steps.querySelectorAll('[role="tooltip"]')].find((t) =>
-      t.textContent?.includes("second key"),
-    )!
-    expect(lossTip.textContent).toContain("no account recovery")
-    const lossTrigger = steps.querySelector<HTMLElement>(`[aria-describedby="${lossTip.id}"]`)!
-    expect(lossTrigger.textContent).toBe("Lose your passkey, lose the wallet.")
-    await act(async () => lossTrigger.click())
+    expect(trigger.getAttribute("aria-expanded")).toBe("true")
+    await act(async () => trigger.dispatchEvent(new FocusEvent("focusout", { bubbles: true })))
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+    const link = steps.querySelector<HTMLAnchorElement>(".lcw-phone-steps__docs")!
+    expect(link.textContent).toBe(PHONE_STEPS_COPY.docsLink)
+    expect(link.getAttribute("href")).toBe("https://docs.zk.money/docs/passkeys")
+    expect(link.target).toBe("_blank")
+    // jsdom cannot open a tab: stop the navigation, keep the click.
+    container.addEventListener("click", (e) => e.preventDefault(), { once: true })
+    await act(async () => link.click())
     expect(account.select).not.toHaveBeenCalled()
   })
 
@@ -290,8 +300,7 @@ describe("laptop preflight", () => {
     await act(async () => clickText("Use my phone instead"))
     const steps = container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
     expect(steps).toContain("Show QR Code")
-    expect(steps).toContain("Why use the phone?")
-    expect(steps).toContain("Lose your passkey, lose the wallet.")
+    expect(steps).toContain(PHONE_STEPS_COPY.supported.label)
     expect(steps).not.toContain("Use my phone instead")
     expect(document.activeElement?.textContent).toBe("Show QR Code")
     expect(account.select).not.toHaveBeenCalled()
@@ -1821,7 +1830,7 @@ describe("the laptop help card after a closed sheet", () => {
   it("adds the Windows line and the Windows Hello answer on Windows only", async () => {
     useUserAgent(WINDOWS)
     await closeOnLaptop({ openFor: 25_000 })
-    expect(help()?.textContent).toContain('choose "iPhone, iPad or Android device" instead')
+    expect(help()?.textContent).toContain(PHONE_HELP_COPY.windows)
     expect(answerValues()).toEqual([
       "no_phone",
       "no_bluetooth",
@@ -2254,11 +2263,9 @@ describe("the laptop help card after a closed sheet", () => {
 
 describe("the laptop sheet's lines before the prompt", () => {
   const line = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-  const THIS_COMPUTER = "phone-steps-this-computer"
   const EXTENSION = "phone-steps-extension"
-  const WINDOWS_UNDER_BUTTON = "phone-steps-windows-under-button"
-  const ALL = [THIS_COMPUTER, EXTENSION, WINDOWS_UNDER_BUTTON]
-  const tip = () => line(THIS_COMPUTER)?.querySelector('[role="tooltip"]')?.textContent ?? ""
+  const WINDOWS = "phone-steps-windows"
+  const ALL = [EXTENSION, WINDOWS]
   const native = () => Promise.resolve.bind(Promise, null)
   const useCredentials = (value: { get: unknown; create: unknown }) =>
     Object.defineProperty(navigator, "credentials", { value, configurable: true })
@@ -2283,73 +2290,52 @@ describe("the laptop sheet's lines before the prompt", () => {
     for (const id of ALL) expect(line(id)).toBeNull()
   })
 
-  it("warns a browser with a password manager's extension, in a row whose tooltip names it", async () => {
+  it("says nothing about a password manager's extension on the phone sheet: its answer is refused by name", async () => {
     useExtension(true)
     await openSheet(UA.macSafari)
-    const row = line(THIS_COMPUTER)!
-    expect(row.closest(".lcw-phone-steps__why")).not.toBeNull()
-    expect(row.querySelector("button")?.textContent).toBe(PHONE_STEPS_COPY.thisComputer.label)
-    expect(row.querySelector("button")?.className).toContain("--gold")
-    for (const sentence of PHONE_STEPS_COPY.thisComputer.extension)
-      expect(tip()).toContain(sentence)
-    expect(tip()).toContain("Bitwarden")
-    expect(tip()).not.toContain("Windows Hello")
-    expect(line(WINDOWS_UNDER_BUTTON)).toBeNull()
+    for (const id of ALL) expect(line(id)).toBeNull()
+    const steps = container.querySelector('[data-testid="phone-steps"]')!
+    expect(steps.querySelectorAll('[role="tooltip"]')).toHaveLength(1)
+    expect(steps.textContent).not.toMatch(/pops up|this computer|Bitwarden|Windows Hello/i)
   })
 
-  it("tells Windows which device to choose, in the row's tooltip", async () => {
+  it("tells Windows which device to choose, once, under the QR button", async () => {
     await openSheet(UA.windowsChrome)
-    expect(tip()).toContain(PHONE_HELP_COPY.windows)
-    expect(tip()).not.toContain("Bitwarden")
-  })
-
-  it("tells Windows which device to choose, under the QR button", async () => {
-    await openSheet(UA.windowsChrome)
-    const under = line(WINDOWS_UNDER_BUTTON)!
+    const under = line(WINDOWS)!
     expect(under.textContent).toBe(PHONE_HELP_COPY.windows)
-    expect(under.closest(".lcw-phone-steps__why")).toBeNull()
     expect(under.tagName).toBe("P")
     expect(under.querySelector("button, a, [tabindex]")).toBeNull()
     const shot = container.querySelector(".lcw-phone-steps__shot")!
     expect(shot.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(container.textContent!.split(PHONE_HELP_COPY.windows)).toHaveLength(2)
+    expect(line(EXTENSION)).toBeNull()
   })
 
-  it("keeps the row and the Windows line off a Linux browser that answers itself", async () => {
+  it("keeps both lines off a Linux browser that answers itself", async () => {
     await openSheet(UA.linuxChrome)
     for (const id of ALL) expect(line(id)).toBeNull()
   })
 
-  it("names the extension before Windows Hello in one tooltip, the card's third", async () => {
-    useExtension(true)
-    await openSheet(UA.windowsChrome)
-    const text = tip()
-    expect(text.indexOf("Bitwarden")).toBeGreaterThan(-1)
-    expect(text.indexOf(PHONE_HELP_COPY.windows)).toBeGreaterThan(text.indexOf("Bitwarden"))
-    const steps = container.querySelector('[data-testid="phone-steps"]')!
-    expect(steps.querySelectorAll('[role="tooltip"]')).toHaveLength(3)
-    expect(account.select).not.toHaveBeenCalled()
-  })
-
-  it("says it in one line on the security-key variant, which a manager can answer too", async () => {
+  it("keeps the extension's line on the security-key variant, which a manager can answer too", async () => {
     useExtension(true)
     await openSheet(UA.windowsChrome)
     await act(async () => clickText("Have a security key? Use it instead"))
     expect(line(EXTENSION)?.textContent).toBe(PHONE_STEPS_COPY.extension)
     expect(line(EXTENSION)?.textContent).toContain("on this computer")
-    for (const id of [THIS_COMPUTER, WINDOWS_UNDER_BUTTON]) expect(line(id)).toBeNull()
+    expect(line(WINDOWS)).toBeNull()
   })
 
-  it("shows none of them on the security-key variant of a browser that answers itself", async () => {
+  it("shows neither on the security-key variant of a browser that answers itself", async () => {
     useExtension(false)
     await openSheet(UA.windowsChrome)
     await act(async () => clickText("Have a security key? Use it instead"))
     for (const id of ALL) expect(line(id)).toBeNull()
   })
 
-  it("reads a manager's script over sign-in alone as no reason for the row", async () => {
+  it("reads a manager's script over sign-in alone as no reason for the line", async () => {
     useCredentials({ get: async () => null, create: native() })
     await openSheet(UA.macSafari)
-    expect(line(THIS_COMPUTER)).toBeNull()
+    expect(line(EXTENSION)).toBeNull()
   })
 })
 
@@ -2437,28 +2423,25 @@ describe("the phone link on a refused laptop sign-up", () => {
   })
 })
 
-describe("loss notice", () => {
+describe("the name form before the prompt", () => {
   const continueButton = () =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === "Continue")
+  const warnsOfLoss = () => /lose your passkey|account recovery/i.test(container.textContent ?? "")
 
-  it("shows with a phone's sign-up button before any tap", async () => {
+  it("warns a phone of nothing before its tap", async () => {
     posture.device = "phone"
     await render()
     await flush()
     expect(continueButton()).toBeDefined()
-    const notices = container.querySelectorAll('[data-testid="passkey-loss-notice"]')
-    expect(notices).toHaveLength(1)
-    expect(notices[0]!.textContent).toContain(
-      "There is no account recovery. Lose your passkey, lose the wallet.",
-    )
+    expect(warnsOfLoss()).toBe(false)
     expect(account.select).not.toHaveBeenCalled()
   })
 
-  it("stays off a laptop's name form: its sheet carries the line", async () => {
+  it("warns a laptop of nothing before its sheet", async () => {
     await render()
     await flush()
     expect(continueButton()).toBeDefined()
-    expect(container.querySelector('[data-testid="passkey-loss-notice"]')).toBeNull()
+    expect(warnsOfLoss()).toBe(false)
   })
 })
 

@@ -2168,10 +2168,10 @@ order by phone_unreachable_rate desc, laptop_attempts desc`,
       {
         name: "Laptop sign-ups by phone check",
         description:
-          "Laptop create attempts (not laptops) by OS and phone_reach, campaign and wallet. An empty phone_reach is a row with no check recorded. First-request closes: nothing created, one prompt; follow-up closes came after a passkey was made. prompt_closed also covers timeouts and no matching passkey, and the route asked for is not on the row. Groups under 5 hidden.",
+          "Laptop create attempts (not laptops) by OS, phone_reach and route, campaign and wallet. route is the first answered request's (same_device: this computer's own manager; unknown: none answered). Empty phone_reach: no check recorded. First-request closes: nothing created, one prompt; follow-up closes came after a passkey was made. prompt_closed also covers timeouts. Groups under 5 hidden.",
         query: hogql(
           `
-select properties.os as os, properties.phone_reach as phone_reach,
+select properties.os as os, properties.phone_reach as phone_reach, properties.route as route,
   count() as attempts,
   countIf(properties.outcome = 'succeeded') as succeeded,
   countIf(properties.credential_created = 'no' and properties.prompts = '1'
@@ -2182,7 +2182,7 @@ select properties.os as os, properties.phone_reach as phone_reach,
 from events
 where event = 'passkey_ceremony' and properties.device_class = 'laptop'
   and properties.ceremony = 'create' and {filters}
-group by os, phone_reach
+group by os, phone_reach, route
 having attempts >= 5
 order by attempts desc`,
           "-30d",

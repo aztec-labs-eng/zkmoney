@@ -207,15 +207,18 @@ same MSK — **not** from syncing the raw secret. See [`secret-key.md`](./secret
 derivation, the route-bound slot, supported providers, and cross-device determinism.
 
 The same passkey is read over one of two routes, and for some providers the two routes return
-different PRF values. A laptop **creation** binds only through the phone (a `cross-platform`
-authenticator over QR) or a security key, to slot `first`; a phone browser uses its own passkey and
+different PRF values. A laptop **creation** binds through the phone (a `cross-platform`
+authenticator over QR) or a security key, to slot `first`, or — where the browser's claims put it on
+a measured row ([laptop creation](./secret-key.md#laptop-creation)) — through the laptop's own
+password manager, to slot `second`; a phone browser uses its own passkey and
 binds to `second`. At **sign-in** the screen names the account first — a remembered account's row
 or a typed tag pins the prompt to that account's passkey — and "Show passkeys" lets the browser's
 own prompt offer whatever holds one: this computer's synced copy, a phone over QR, or a security
 key. Every read evaluates both slots, derives one
 address per candidate with the passkey's settled public key, and commits only a candidate an anchor
 names — this browser's own record, the L1 Registry entry registration wrote, or a configured
-campaign's record — so a laptop's own copy is safe to read there but never to create from. See
+campaign's record — so a laptop's own copy is safe to read there, and to create from only on a
+row measured to read right. See
 [the web policy](./secret-key.md#slot-selection-fail-closed-and-persistence).
 
 ### At rest: the browser cache
