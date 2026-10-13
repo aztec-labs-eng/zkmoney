@@ -139,7 +139,8 @@ export function registrationTagConfirmed(record: PendingRegistrationRecord): boo
   if (!depositOwed(readRegistrationStage(record))) return true
   if (confirmedAddresses().includes(record.sipaAddress.toLowerCase())) return true
   const route = registrationRouteFor(record.tag)
-  return route !== undefined && route !== "random"
+  // Random and paid tags wait on the user: keep or swap, and register or verify as a past user.
+  return route !== undefined && route !== "random" && route !== "paid"
 }
 
 /** The user keeps the drawn tag: its address may now be broadcast. */

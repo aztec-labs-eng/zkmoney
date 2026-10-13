@@ -83,9 +83,8 @@ vi.mock("@obsidion/web-ds", () => ({
       {props.footer}
     </div>
   ),
-  NumberedStepRow: ({ icon, children }: { icon?: string; children: React.ReactNode }) => (
-    <div data-step-done={icon === "check"}>{children}</div>
-  ),
+  GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+  TopNavIconButton: () => null,
   Icon: () => null,
   Spinner: () => null,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
@@ -137,6 +136,7 @@ const { stashClaimLink, stashTicketSignup } = await import("../src/features/payl
 const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
 const { startClaim, endClaim } = await import("../src/features/paylink/runningClaims")
 const { ActivationHome } = await import("../src/features/onboarding/ActivationHome")
+const { rememberTagWelcome, tagWelcomeFor } = await import("../src/features/onboarding/tagPick")
 
 /** The caller's card for the plain deposit ask, showing the note the notice hands it. */
 const ASK = "Deposit funds."
@@ -669,20 +669,15 @@ describe("ActivationHome", () => {
   }
   const steps = () =>
     [...container.querySelectorAll("[data-step-done]")].map(
-      (row) => `${row.textContent}:${row.getAttribute("data-step-done")}`,
+      (row) => `${row.querySelector("b")!.textContent}:${row.getAttribute("data-step-done")}`,
     )
 
-  it("welcomes the tag, shows the progress and the remaining steps, and asks for the deposit", async () => {
+  it("shows the progress and the steps done, and asks for the deposit", async () => {
     await renderHome(Date.now() + 3 * DAY)
-    expect(container.textContent).toContain("Welcome, taga")
-    expect(container.textContent).toContain("You're almost there")
-    expect(container.textContent).toContain("2/4")
-    expect(steps()).toEqual([
-      "Tag allocated:true",
-      "Confirm your tag:true",
-      "Deposit funds:false",
-      "Claiming @taga:false",
-    ])
+    expect(container.textContent).toContain("One more step to use private payments.")
+    expect(container.textContent).toContain("2/3")
+    expect(container.textContent).toContain("Get paid at @taga.zk.money.")
+    expect(steps()).toEqual(["You’re a cypherpunk:true", "Pick your tag:true"])
     expect(notice("secure-name-notice")).toBeUndefined()
     expect(container.textContent).toContain("Reserved until")
     await act(async () =>
@@ -691,30 +686,49 @@ describe("ActivationHome", () => {
     expect(h.navigate).toHaveBeenCalledWith("/deposit")
   })
 
-  it("asks to keep or choose the drawn tag before the deposit, and keeping it locks it", async () => {
+  it("asks for a tag pick before the deposit without naming the drawn tag, and a random tag locks it", async () => {
     await renderHome(Date.now() + 3 * DAY, { broadcast: false })
     expect(container.querySelector('[data-testid="activation-deposit"]')).toBeNull()
-    expect(steps()[1]).toBe("Confirm your tag:false")
+    expect(steps()).toEqual(["You’re a cypherpunk:true", "Activate your account:false"])
     await act(async () =>
-      [...container.querySelectorAll("button")]
-        .find((b) => b.textContent === "Keep @taga")!
+      container.querySelector<HTMLButtonElement>('[data-testid="activation-pick-tag"]')!.click(),
+    )
+    expect(document.body.textContent).not.toContain("taga")
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((b) => b.textContent === "Continue")!
         .click(),
     )
     expect(container.querySelector('[data-testid="activation-deposit"]')).not.toBeNull()
-    expect(steps()[1]).toBe("Confirm your tag:true")
+    expect(steps()).toEqual(["You’re a cypherpunk:true", "Pick your tag:true"])
   })
 
   it("keeps the notice for a deposit the deposit card cannot take", async () => {
     await renderHome(Date.now() - 60_000)
     expect(container.querySelector('[data-testid="activation-deposit"]')).toBeNull()
     expect(notice("secure-name-notice")).toContain("Refresh your deposit")
-    expect(steps()).toHaveLength(4)
+    expect(steps()).toHaveLength(2)
+  })
+
+  it("reveals a random tag kept at signup once, and its deposit goes to the deposit screen", async () => {
+    rememberTagWelcome("taga")
+    await renderHome(Date.now() + 3 * DAY)
+    expect(document.body.textContent).toContain("You’re @taga")
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((b) => b.textContent?.endsWith("to activate"))!
+        .click(),
+    )
+    expect(h.navigate).toHaveBeenCalledWith("/deposit")
+    expect(tagWelcomeFor("taga")).toBe(false)
+    expect(document.body.textContent).not.toContain("You’re @taga")
   })
 
   it("counts a deposit on its way as done and steps aside for a lost name", async () => {
     await act(() => seedRegistrationRail(record(), { phase: "sweeping" }))
     await renderHome(Date.now() + 3 * DAY)
-    expect(steps().map((step) => step.endsWith(":true"))).toEqual([true, true, true, false])
+    expect(steps().map((step) => step.endsWith(":true"))).toEqual([true, true])
+    expect(container.textContent).toContain("Almost there. Your account is activating.")
 
     await renderHome(Date.now() + 3 * DAY, { phase: "failed_terminal" })
     expect(container.querySelector('[data-testid="activation-home"]')).toBeNull()

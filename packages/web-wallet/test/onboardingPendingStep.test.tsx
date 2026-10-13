@@ -3556,7 +3556,7 @@ describe("the wallet owns signup", () => {
       await render("/claim")
       await settleReads()
       expect(assign).not.toHaveBeenCalled()
-      expect(container.textContent).toContain("Create wallet")
+      expect(container.textContent).toContain("Get started")
       expect(container.textContent).not.toContain("landing-signin")
     })
   })
@@ -3568,7 +3568,7 @@ describe("the wallet owns signup", () => {
   it("a bare visit draws a tag and hands it to Home without making a passkey", async () => {
     await withStubbedAssign(async (assign) => {
       await render("/claim")
-      await click("Create wallet")
+      await click("Get started")
       await settleReads()
       expect(assign).not.toHaveBeenCalled()
       expect(h.drawTag).toHaveBeenCalledTimes(1)
@@ -3586,10 +3586,15 @@ describe("the wallet owns signup", () => {
     })
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      expect(container.textContent).toContain("Welcome, brisk-otter")
-      expect(container.textContent).toContain("Keep @brisk-otter?")
+      expect(container.textContent).toContain("Welcome")
+      // The drawn tag stays hidden until it is kept.
+      expect(document.body.textContent).not.toContain("brisk-otter")
+      await click("Pick your tag")
+      expect(document.body.textContent).not.toContain("brisk-otter")
       expect(h.createAccount).not.toHaveBeenCalled()
-      await click("Keep @brisk-otter")
+      await act(async () =>
+        [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(),
+      )
       await settleReads()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
       expect(h.claimTag.mock.calls[0][0]).toBe("brisk-otter")
@@ -3600,6 +3605,7 @@ describe("the wallet owns signup", () => {
         tag: "brisk-otter",
         route: "random",
       })
+      expect(sessionStorage.getItem("obsidion.tag-welcome")).toBe("brisk-otter")
     })
   })
 
@@ -3610,21 +3616,27 @@ describe("the wallet owns signup", () => {
     })
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      await click("Choose your own")
+      await click("Pick your tag")
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>("[role='radio'][aria-checked='false']")!.click(),
+      )
+      await act(async () =>
+        [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(),
+      )
       await settleReads()
-      expect(document.querySelector("dialog[aria-label='Choose your name']")).not.toBeNull()
+      expect(document.querySelector("dialog[aria-label='Choose your zk.money @tag']")).not.toBeNull()
       expect(document.body.textContent).not.toContain("Invite a friend")
       expect(h.createAccount).not.toHaveBeenCalled()
 
       await act(async () => {
-        const input = document.querySelector<HTMLInputElement>("input[aria-label='Your name']")!
+        const input = document.querySelector<HTMLInputElement>("input[aria-label='Your tag']")!
         const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
         setValue.call(input, "river")
         input.dispatchEvent(new Event("input", { bubbles: true }))
       })
       await act(async () =>
         [...document.querySelectorAll("button")]
-          .find((b) => b.textContent === "Continue as @river")!
+          .find((b) => b.textContent === "Sign up with passkey")!
           .click(),
       )
       await settleReads()
@@ -3641,7 +3653,7 @@ describe("the wallet owns signup", () => {
     })
   })
 
-  it("reports each Create wallet click and the drawn tag on the onboarding stream", async () => {
+  it("reports each Get started click and the drawn tag on the onboarding stream", async () => {
     const onboarding = () =>
       h.fireEvent.mock.calls.filter(([event]) =>
         ["onboarding_create_attempted", "onboarding_tag_drawn", "onboarding_failed"].includes(
@@ -3651,9 +3663,9 @@ describe("the wallet owns signup", () => {
     h.drawTag.mockRejectedValueOnce(new Error("offline"))
     await withStubbedAssign(async () => {
       await render("/claim")
-      await click("Create wallet")
+      await click("Get started")
       await settleReads()
-      await click("Create wallet")
+      await click("Get started")
       await settleReads()
       expect(onboarding()).toEqual([
         ["onboarding_create_attempted", { attempt: "1" }],
@@ -3668,10 +3680,10 @@ describe("the wallet owns signup", () => {
     h.drawTag.mockRejectedValueOnce(new Error("offline"))
     await withStubbedAssign(async () => {
       await render("/claim")
-      await click("Create wallet")
+      await click("Get started")
       await settleReads()
       expect(container.textContent).toContain("Couldn't pick a tag for you")
-      expect(container.textContent).toContain("Create wallet")
+      expect(container.textContent).toContain("Get started")
       expect(sessionStorage.getItem("obsidion.name-grant")).toBeNull()
     })
   })
@@ -5881,7 +5893,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       // The ordinary landing, not the three-step modal; the marker is left where it was.
       expect(container.textContent).not.toContain("Pick any name, free")
       expect(container.querySelector("dialog")).toBeNull()
-      expect(container.textContent).toContain("Create wallet")
+      expect(container.textContent).toContain("Get started")
       expect(h.claimTag).not.toHaveBeenCalled()
       expect(sessionStorage.getItem(TICKET_STASH_KEY)).not.toBeNull()
     })

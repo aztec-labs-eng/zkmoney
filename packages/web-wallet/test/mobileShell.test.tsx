@@ -25,6 +25,7 @@ vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
 )
 vi.mock("../src/features/onboarding/openRegistration", () => ({
+  useRegistrationTagChangeable: () => false,
   useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => state.owed,
 }))

@@ -100,6 +100,7 @@ export interface RegistrationSheetProps {
   actions?: ReactNode
   /** Withheld while the gate is not dismissible: a queued user has nothing to close back to. */
   onClose?: () => void
+  onBack?: () => void
 }
 
 /**
@@ -118,9 +119,10 @@ export function RegistrationSheet({
   notices,
   actions,
   onClose,
+  onBack,
 }: RegistrationSheetProps) {
   return (
-    <OnboardingCard className="ww-modal--create ww-reg-sheet" onClose={onClose}>
+    <OnboardingCard className="ww-modal--create ww-reg-sheet" onClose={onClose} onBack={onBack}>
       <div className="ww-reg-sheet__card">
         {title && (
           <div className="ww-reg-sheet__head">

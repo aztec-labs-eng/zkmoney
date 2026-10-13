@@ -1,4 +1,5 @@
 import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { BrandLockup } from "../../../ui/BrandLockup"
 import type { InviteNotice } from "./TagAvailabilityNotes"
 
 /** The landing for a visitor with nothing here yet: the claim server draws their tag. */
@@ -19,11 +20,12 @@ export function CreateWalletStep({
 }) {
   return (
     <div className="ww-invite__content">
-      <h1 className="ww-invite__title" style={{ marginBottom: 28 }}>
-        Your money, private by default
-      </h1>
+      <div style={{ marginBottom: 32 }}>
+        <BrandLockup />
+      </div>
+      <h1 className="ww-invite__title">Your money, private by default</h1>
       <PrimaryGradientButton
-        title="Create wallet"
+        title="Get started"
         isLoading={busy}
         onClick={onCreate}
         testId="create-wallet"
@@ -42,13 +44,17 @@ export function CreateWalletStep({
           Cancel
         </button>
       ) : (
-        <PrimaryGradientButton
-          title="I already have a wallet"
-          buttonStyle="dark"
-          onClick={onLogIn}
-          testId="have-wallet"
-          style={{ marginTop: 12 }}
-        />
+        <p className="ww-invite__footer">
+          I already have an account{" "}
+          <button
+            type="button"
+            className="zkm-btn-reset ww-invite__link"
+            onClick={onLogIn}
+            data-testid="have-wallet"
+          >
+            Log in
+          </button>
+        </p>
       )}
     </div>
   )

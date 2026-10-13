@@ -203,7 +203,7 @@ const render = (path: string, element: ReactNode) =>
 /** The tag field, or the tag-less landing a fresh visitor gets. */
 const wizardShown = () =>
   container.querySelector("input[placeholder]") !== null ||
-  (container.textContent ?? "").includes("Create wallet")
+  (container.textContent ?? "").includes("Get started")
 const crash = () => container.querySelector('[data-testid="crash"]')?.textContent ?? null
 
 describe("the signup wizard outside the asset layer", () => {

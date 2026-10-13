@@ -57,7 +57,7 @@ export function InviteFriendRow(props: {
 
 export function InviteFriendActions(props: {
   invite: Invite
-  tag: string
+  depositLabel: string
   name: string | null
   busy: boolean
   onClaim: () => void
@@ -87,7 +87,7 @@ export function InviteFriendActions(props: {
         disabled={props.busy}
         onClick={props.onDeposit}
       >
-        Deposit now as @{props.tag}
+        {props.depositLabel}
       </button>
     </>
   )
