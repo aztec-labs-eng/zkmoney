@@ -1,6 +1,6 @@
 # accounts/prod
 
-Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC, delegations to other accounts, the prod CI role, the Slack alert channel, and mail DNS.
+Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC, delegations to other accounts, the prod CI role, alert delivery to Slack and Grafana OnCall, and mail DNS.
 
 ## At a glance
 
@@ -35,10 +35,11 @@ Service records (`wallet.`, `account.`, `api.`, `cdn.`, `addresses.`, `*.`, `lau
 
 ## Apply
 
-The Slack identifiers are required so an apply can never silently remove the alert integration. They are ids, not secrets.
+The Slack identifiers and the OnCall URL are required so an apply can never silently remove an alert destination. The Slack values are ids, not secrets. The OnCall URL is a secret: read it from the prompt, not the command line.
 
 ```sh
 terraform -chdir=iac/accounts/prod init
+read -rs 'TF_VAR_oncall_sns_endpoint?OnCall SNS URL: ' && export TF_VAR_oncall_sns_endpoint
 terraform -chdir=iac/accounts/prod plan -input=false \
   -var 'slack_alerts_workspace_id=<T...>' \
   -var 'slack_alerts_channel_id=<C... or G...>' \
@@ -58,17 +59,20 @@ After apply, set `deploy_oidc_role_arn` as secret `AWS_DEPLOY_ROLE_PROD` (env `p
 3. Plan, check that only those records change, and apply.
 4. Check: `dig NS <child>.zk.money +short`.
 
-## Slack alerts
+## Alerts
 
-Prod alarms go to Slack through Amazon Q Developer in chat applications.
+Prod alarms go to Slack through Amazon Q Developer in chat applications, and page on-call through Grafana OnCall.
 
 | Resource | Name |
 | --- | --- |
 | SNS topic, `eu-west-2` | `obsidion-prod-alerts-eu-west-2` (app tier regional alarms) |
 | SNS topic, `us-east-1` | `obsidion-prod-alerts-us-east-1` (CloudFront and campaign alarms) |
 | Chat configuration | `obsidion-prod-alerts`, one Slack channel |
+| SNS subscriptions | HTTPS, one per topic, to the Grafana OnCall Amazon SNS integration (`oncall.tf`) |
 
 Both topics are KMS-encrypted (`iac/modules/lib/alert-topic`). No Slack webhook or token is stored in Terraform. Channel members must authorize individually before Amazon Q can run AWS actions for them.
+
+The OnCall URL is on the Amazon SNS integration's page in Grafana OnCall. Anyone holding it can page on-call. It lives in the encrypted Terraform state, never in code. OnCall confirms each subscription itself; the apply fails if it does not.
 
 First-time setup: a Slack workspace admin authorizes Amazon Q against the prod account and invites `@Amazon Q` to the channel. Record the workspace id (`T...`) and channel id (`C...` public, `G...` private).
 
