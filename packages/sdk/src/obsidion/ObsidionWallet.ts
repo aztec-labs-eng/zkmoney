@@ -220,10 +220,11 @@ export class ObsidionWallet extends BaseWallet {
       // seeds from `getPXEConfig()` carries `autoSync: true` and would otherwise win.
       autoSync: false,
     })
-    const l1Contracts = await node.getL1ContractAddresses()
-    const rollupAddress = l1Contracts.rollupAddress
     // Rollup-keyed default so restarts reuse the cache; tests pass their own for isolation.
-    pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
+    if (pxeConfig.dataDirectory === undefined) {
+      const { l1ContractAddresses } = await node.getNodeInfo()
+      pxeConfig.dataDirectory = `pxe-${l1ContractAddresses.rollupAddress}`
+    }
 
     const pxe = await createPXELazy(node, pxeConfig, options)
     return new ObsidionWallet(pxe, node, walletOpts)
