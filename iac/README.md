@@ -26,7 +26,7 @@ A root is a directory you run `terraform` in. Each has its own state.
 | --- | --- | --- | --- |
 | [`accounts/dev`](accounts/dev/README.md) | `dev.zk.money` zone, dev CI role | `zkmoney-tfstate-dev` / `iac/envs/dev/accounts/terraform.tfstate` | workstation only |
 | [`accounts/staging`](accounts/staging/README.md) | `staging.zk.money` and `preview.zk.money` zones, DNSSEC, staging CI roles, cloud-console roles | `obsidion-tfstate-staging` / `iac/envs/staging/core/terraform.tfstate` | workstation only |
-| [`accounts/prod`](accounts/prod/README.md) | `zk.money` zone, DNSSEC, prod CI role, Slack alert topics, Mailgun DNS | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` | workstation only |
+| [`accounts/prod`](accounts/prod/README.md) | `zk.money` zone, DNSSEC, prod CI role, alert topics to Slack and Grafana OnCall, Mailgun DNS | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` | workstation only |
 | [`zkmoney-app`](zkmoney-app/README.md) | The app tier: VPC, ALB, RDS, ECS services, wallet host, config store, WAFs, alarms | `<tier bucket>` / `iac/envs/<env>/app/terraform.tfstate` | CI, or `tf.sh` |
 | [`launch-campaign`](launch-campaign/README.md) | The launch campaign: API Lambdas, RDS, site and invite CDNs | `<tier bucket>` / `iac/envs/<env>/launch-campaign/terraform.tfstate` | CI, or `tf.sh` |
 
