@@ -68,9 +68,14 @@ export async function freezeSandboxPortal(options: {
 
   const nodeUrl = env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
   const node = createAztecNodeClient(nodeUrl)
-  const target = options.afterTx
-    ? Number((await node.getTxReceipt(TxHash.fromString(options.afterTx))).blockNumber)
-    : await node.getBlockNumber()
+  let target: number = await node.getBlockNumber()
+  if (options.afterTx) {
+    const receipt = await node.getTxReceipt(TxHash.fromString(options.afterTx))
+    // A pending or unknown hash has no block, and freezing now would leave its funds out.
+    if (receipt.blockNumber === undefined)
+      throw new Error(`L2 tx ${options.afterTx} is ${receipt.status}, not mined; freeze once it is`)
+    target = Number(receipt.blockNumber)
+  }
   console.log(`Waiting until L2 block ${target} is proven...`)
   await waitForProvenBlock(node, nodeDebug(nodeUrl), target)
 
