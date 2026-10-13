@@ -144,6 +144,7 @@ iac/
 - **Images are immutable.** ECR repos reject overwritten tags. CI tags images `<service>-<full git sha>` and rolls them; Terraform reads the running image back (`*_track_deployed_image = true`) so an apply never reverts a deploy.
 - **Prod is planned only inside the release.** Pull requests plan staging only. Prod differs from staging only in the `environment` ternaries, so review those carefully.
 - **Every `iac/**` change needs a CODEOWNERS review.** CI runs `terraform fmt -check` and `validate` on all five roots for every PR that touches `iac/`.
+- **Providers come only from the committed locks.** Each root commits a `.terraform.lock.hcl`, and every scripted `init` runs with `-lockfile=readonly`, so a newly published provider build cannot reach a credentialed apply without a PR. Move versions with [`lock-providers.sh`](scripts/README.md#lock-providerssh).
 
 ## Known gaps
 

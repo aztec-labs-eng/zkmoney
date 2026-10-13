@@ -166,9 +166,11 @@ streams out of the denominator. A new wallet is first seen at its first boot aft
 Every passkey action in the launch campaign and the web wallet ends in at most one
 `passkey_ceremony` event: ceremony, outcome and reason, provider, whether a credential was created,
 route, request count (`prompts`), attempt number, last request duration (`elapsed`), on laptop
-creations the phone-route check (`phone_reach`), on assertions where the passkey was made as its
-user handle claims (`made_on`, sent once the fronts write that claim), device class, and OS and
-browser families with majors. The values are the closed list in
+creations the phone-route check (`phone_reach`), on failed rows that ended on a thrown value the
+thrown value's name from a closed list (`error_name`, never its text), on phone rows what the
+browser answered about a built-in authenticator (`platform_authenticator`, read once per page load),
+on assertions where the passkey was made as its user handle claims (`made_on`), device class, and
+OS and browser families with majors. The values are the closed list in
 `packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
 
 This data comes from two collection methods, and `platform` tells them apart. A passkey step that the
@@ -197,7 +199,7 @@ complete results are in a table.
 | Creation share by provider, complete | Table, provider policy: every provider, including `not_reported` and `unknown`, with count and share per week **and front**, so one front's volume never sets the other's denominator | `passkey_ceremony` (both fronts) |
 | Refusals by reason and provider | Table, provider policy: `refused` counts, reason rows × provider columns | `passkey_ceremony` |
 | Phone-reach refusals by browser version | Table sorted by rate, browser floors: `reason = phone_unreachable` / laptop `create` and `sign_in` actions per OS × browser × browser major | `passkey_ceremony` |
-| Laptop sign-ups by phone check | Table, laptop routes: laptop `create` attempts per OS × `phone_reach`, with successes, first-request closes (nothing created, one prompt) split under 10 s / 10 s or more, and follow-up closes (after a passkey was made) | `passkey_ceremony` |
+| Laptop sign-ups by phone check | Table, laptop routes: laptop `create` attempts per OS × `phone_reach` × route, so creations on this computer's own manager (`same_device`) sit beside the phone and the key, with successes, first-request closes (nothing created, one prompt) split under 10 s / 10 s or more, and follow-up closes (after a passkey was made) | `passkey_ceremony` |
 | Laptop route share by browser | 100% stacked bar per browser, segmented by route, laptop routes: laptop actions with `prompts` ≥ 1 per route / per browser | `passkey_ceremony` |
 | Laptop outcome by browser and route | Table, laptop routes: success, cancel, refusal and failure rates with counts per browser × route / laptop actions with `prompts` ≥ 1 | `passkey_ceremony` |
 | Success rate by OS and browser, weekly | Line per OS × browser pair for the seven pairs with the most actions, breakage detection: `succeeded` / actions with `prompts` ≥ 1, excluding `abandoned` | `passkey_ceremony` |
@@ -229,6 +231,14 @@ Caveats:
   the hand-off diagnostics; only the consent-gated `web` rows arrive in real time.
 - **Only `in_app_cancel` is certainly the user's choice.** `prompt_closed` is the browser's
   `NotAllowedError`, which covers a user dismissal, a timeout and "no eligible passkey" alike.
+- **`error_name` is the name of the value the attempt threw, kept only when listed, on failed rows
+  only.** One name can stand for several causes, and a dismissal and a timeout are both
+  `NotAllowedError`, so cancelled rows carry no name; `elapsed` gives context (a timeout sits in
+  the longer buckets) without settling it. A
+  front's own error reads `other` unless its name is listed: a `TypeError` thrown by the front's own
+  code after the request reads `TypeError`, so read that name with `reason` and the release before
+  blaming the browser. `platform_authenticator` is what the browser claimed, once per page load,
+  not what the request met; a row sent before the read settled carries none.
 - **`phone_reach` sizes laptops that cannot reach a phone; it does not explain closed QR sheets.**
   It is what the browser answered (`ok`, `no_hybrid`, `unknown`) on a laptop creation the check
   let start. A `no_hybrid` laptop is offered only a security key, so every closed QR sheet reads
@@ -236,6 +246,26 @@ Caveats:
   phones, on rows from builds before it, and on the wallet's steps-sheet cancels. A cancel before
   any request is sent once per page load, so its `phone_reach` is that first cancel's. The
   campaign's "What happened?" answers (campaign dashboards) are the direct read on why sheets close.
+- **`made_on` is what the creating page claimed, read back from the handle at sign-in.** It is
+  present when the attempt's first answered request was an assertion whose handle had been read by
+  the time the row went out: `sign_in`, `unlock`, `approve_tx` and `untracked` rows, never a
+  `create` row whatever requests it made, so a wrong-key panel filters on the ceremony. An
+  allow-list assertion may return no handle, and then the row has none. `unknown` is a passkey made
+  before the handle carried it, by the iOS app, by a creation that wrote nothing, or by a laptop
+  whose steer was suppressed (the e2e build). Every value names the device class, OS family and
+  route the creating page asked for, never which authenticator answered, and nothing verifies it.
+  It rides the row's own channel: the wallet's enter and unlock rows carry it only with consent,
+  while onboarding, hand-off and campaign rows carry it identifier-free.
+- **Three refusal reasons belong to a laptop creating on its own manager.** `apple_below_floor` is
+  an Apple Passwords answer where the policy does not admit it (a Mac whose reported macOS is
+  outside the admitted ranges, 15.7.5 or a later macOS 15 or 26.4.1 or later, or a Windows row),
+  `provider_unnamed` an answer whose id the browser withheld or zeroed, and
+  `local_route_mismatch` another device answering a request for this one. All three come after a
+  passkey was made (`credential_created = yes`), so each is an orphan passkey the user was told
+  about; a rise in `apple_below_floor` on one macOS major is a floor being hit, not a defect. The
+  event carries the major version only (`os_major`), which tells macOS 15 from 26 but not which
+  side of a floor a Mac is on; sign-in and unlock rows carry no patch version either, and say
+  where the passkey was made only through `made_on`, described above.
 - **Provider is reported only on creation.** Assertions carry no AAGUID, so sign-in, unlock and
   approval events report `unknown`.
 - **`not_reported` readings are hypotheses.** An all-zero AAGUID names no provider (security keys

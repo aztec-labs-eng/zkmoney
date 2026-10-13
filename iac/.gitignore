@@ -2,7 +2,8 @@
 .terraform/
 # Per-env TF_DATA_DIRs for the joint zkmoney-app root (.terraform-staging / .terraform-prod).
 .terraform-*/
-.terraform.lock.hcl
+# .terraform.lock.hcl is tracked, not ignored: it is the provider pin every init reads back under
+# -lockfile=readonly. Refresh it with iac/scripts/lock-providers.sh.
 *.tfstate
 *.tfstate.*
 *.tfvars

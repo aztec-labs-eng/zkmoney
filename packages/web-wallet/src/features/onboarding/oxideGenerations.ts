@@ -26,18 +26,17 @@ export async function loadOxideGenerations(
     getOxideTuple(config),
     wallet.getNodeIdentity(),
     readClaimFpcIdentityCatalog(wallet, contractService),
-    // Best-effort: a device that can't sign in on a retired rollup today loses nothing new if
-    // this fetch fails — it just falls back to the current-rollup-only catalog, same as before.
-    getRetiredRollupSources(config).catch(() => []),
+    getRetiredRollupSources(config).catch(() => undefined),
   ])
   const rollupVersion = String(identity.rollupVersion)
+  const retiredSources = retired ?? []
   return {
     reader: createOxideL1Reader(l1PublicClient(config)),
     registry: requireTupleField(tuple, "registry") as Address,
     rollupVersion,
     admissibleRollupVersions: new Set([
       rollupVersion,
-      ...retired.map((entry) => entry.rollupVersion),
+      ...retiredSources.map((entry) => entry.rollupVersion),
     ]),
     catalog: [
       ...bindings.map((binding) => ({
@@ -46,8 +45,10 @@ export async function loadOxideGenerations(
         namePortal: binding.namePortal as Address,
         rollupVersion,
       })),
-      ...retiredIdentityGenerations(retired),
+      ...retiredIdentityGenerations(retiredSources),
     ],
+    // An account the current rollup verifies still signs in, but no account can be ruled out.
+    catalogIncomplete: retired === undefined,
   }
 }
 

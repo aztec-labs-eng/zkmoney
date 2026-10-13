@@ -14,8 +14,8 @@ export type OxideDepositParams = SandboxDepositParams
  * Bridge `amount` of the sandbox fee token to `l2Address` over the oxide portal.
  *
  * On a shared stack the fixture coordinator funds the suite from its treasury and performs the
- * deposit, answering with the params directly. A suite that owns its own sandbox drives the
- * backend script instead, which prints the same params on stdout.
+ * deposit, answering with the params directly. A suite that owns its own sandbox drives
+ * sandbox-env's script instead, which prints the same params on stdout.
  */
 export async function fundOxideDeposit(
   l2Address: string,
@@ -31,7 +31,7 @@ export async function fundOxideDeposit(
     "pnpm",
     ["exec", "tsx", "scripts/fundSandboxOxideDeposit.ts", l2Address, amount.toString()],
     {
-      cwd: fileURLToPath(new URL("../../../backend/", import.meta.url)),
+      cwd: fileURLToPath(new URL("../../../tooling/sandbox-env/", import.meta.url)),
       timeout: 240_000,
       maxBuffer: 16 * 1024 * 1024,
     },

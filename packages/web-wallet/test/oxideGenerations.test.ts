@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { getContractAddress, type Address } from "viem"
 
 const h = vi.hoisted(() => ({
   readClaimFpcIdentityCatalog: vi.fn(),
@@ -21,6 +22,11 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   getRetiredRollupSources: h.getRetiredRollupSources,
 }))
 
+import {
+  OxideIdentityUnavailableError,
+  requireVerifiedIdentity,
+  resolveOxideIdentity,
+} from "@obsidion/front-core"
 import { loadOxideGenerations } from "../src/features/onboarding/oxideGenerations"
 
 const REGISTRY = "0x1111111111111111111111111111111111111111"
@@ -74,6 +80,7 @@ describe("loadOxideGenerations", () => {
     expect(deps.catalog.map((generation) => generation.fpcAddress)).toEqual(["0x0a", "0x0b"])
     expect(deps.registry).toBe(REGISTRY)
     expect(deps.reader).toBe(READER)
+    expect(deps.catalogIncomplete).toBe(false)
     expect(h.createOxideL1Reader).toHaveBeenCalledWith(L1_CLIENT)
     expect(w.node.getNodeInfo).not.toHaveBeenCalled()
   })
@@ -97,7 +104,7 @@ describe("loadOxideGenerations", () => {
     expect(h.readClaimFpcIdentityCatalog).toHaveBeenCalledTimes(1)
   })
 
-  it("falls back to the current-rollup-only catalog when the retired-deployments fetch fails", async () => {
+  it("keeps the current-rollup catalog but marks it incomplete when the retired-deployments fetch fails", async () => {
     h.readClaimFpcIdentityCatalog.mockResolvedValue(BINDINGS)
     h.createOxideL1Reader.mockReturnValue(READER)
     h.getRetiredRollupSources.mockRejectedValue(new Error("manifest fetch failed"))
@@ -106,5 +113,38 @@ describe("loadOxideGenerations", () => {
 
     expect(deps.admissibleRollupVersions).toEqual(new Set(["3"]))
     expect(deps.catalog.map((g) => g.rollupVersion)).toEqual(["3", "3"])
+    expect(deps.catalogIncomplete).toBe(true)
+  })
+
+  describe("a passkey the current rollup's factories hold no name for", () => {
+    const unnamedUnderCurrentFactories = {
+      readNameOf: async () => `0x${"00".repeat(32)}`,
+      readAccountMetadataRegistry: async () => REGISTRY,
+      readUserRecord: async () => null,
+      readNamePortalRegistry: async () => REGISTRY,
+      readFactoryImplementation: async (factory: Address) =>
+        getContractAddress({ from: factory, nonce: 1n }),
+    }
+    const signIn = async () => {
+      h.readClaimFpcIdentityCatalog.mockResolvedValue(BINDINGS)
+      h.createOxideL1Reader.mockReturnValue(unnamedUnderCurrentFactories)
+      const deps = await loadOxideGenerations(wallet(3) as never, {} as never, {} as never)
+      const outcome = await resolveOxideIdentity(
+        deps,
+        "0x00000000000000000000000000000000000000b0",
+        `0x${"11".repeat(32)}`,
+      )
+      return () => requireVerifiedIdentity(outcome)
+    }
+
+    it("is refused, not offered a name claim, when the retired read fails", async () => {
+      // Its account may sit under a factory only a retired rollup lists.
+      h.getRetiredRollupSources.mockRejectedValue(new Error("manifest fetch failed"))
+      expect(await signIn()).toThrow(OxideIdentityUnavailableError)
+    })
+
+    it("reads as a new user when the retired read succeeds", async () => {
+      expect((await signIn())()).toBeUndefined()
+    })
   })
 })

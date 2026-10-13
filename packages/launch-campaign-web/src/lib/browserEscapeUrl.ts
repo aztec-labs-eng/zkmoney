@@ -38,13 +38,17 @@ export function browserEscapeUrl({
   return escape.href
 }
 
-export function currentBrowserEscapeUrl(): string {
+/**
+ * The live page's address for another browser. `marked: false` leaves the card's mark out, for a
+ * card whose address stays in this browser: a Chrome told to update, not to leave.
+ */
+export function currentBrowserEscapeUrl({ marked = true }: { marked?: boolean } = {}): string {
   return browserEscapeUrl({
     href: window.location.href,
     arrivalCode: rememberedInviteCode(),
     cookies: document.cookie,
     source: trafficSource(),
-    inApp: currentCardBrowser(),
+    inApp: marked ? currentCardBrowser() : undefined,
   })
 }
 
