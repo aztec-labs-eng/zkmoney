@@ -26,7 +26,7 @@ A root is a directory you run `terraform` in. Each has its own state.
 | --- | --- | --- | --- |
 | [`accounts/dev`](accounts/dev/README.md) | `dev.zk.money` zone, dev CI role | `zkmoney-tfstate-dev` / `iac/envs/dev/accounts/terraform.tfstate` | workstation only |
 | [`accounts/staging`](accounts/staging/README.md) | `staging.zk.money` and `preview.zk.money` zones, DNSSEC, staging CI roles, cloud-console roles | `obsidion-tfstate-staging` / `iac/envs/staging/core/terraform.tfstate` | workstation only |
-| [`accounts/prod`](accounts/prod/README.md) | `zk.money` zone, DNSSEC, prod CI role, alert topics to Slack and Grafana OnCall, Mailgun DNS | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` | workstation only |
+| [`accounts/prod`](accounts/prod/README.md) | `zk.money` zone, DNSSEC, prod CI role, alert topics to Slack and Grafana OnCall, log forwarding to Sentinel, Mailgun DNS | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` | workstation only |
 | [`zkmoney-app`](zkmoney-app/README.md) | The app tier: VPC, ALB, RDS, ECS services, wallet host, config store, WAFs, alarms | `<tier bucket>` / `iac/envs/<env>/app/terraform.tfstate` | CI, or `tf.sh` |
 | [`launch-campaign`](launch-campaign/README.md) | The launch campaign: API Lambdas, RDS, site and invite CDNs | `<tier bucket>` / `iac/envs/<env>/launch-campaign/terraform.tfstate` | CI, or `tf.sh` |
 
@@ -143,7 +143,7 @@ iac/
 - **Account roots are never applied by CI.** They hold the CI roles themselves, so no CI job can widen its own permissions. A change that widens a CI role must be applied by hand before the PR that needs it merges, or that PR's CI job fails with `AccessDenied`.
 - **Images are immutable.** ECR repos reject overwritten tags. CI tags images `<service>-<full git sha>` and rolls them; Terraform reads the running image back (`*_track_deployed_image = true`) so an apply never reverts a deploy.
 - **Prod is planned only inside the release.** Pull requests plan staging only. Prod differs from staging only in the `environment` ternaries, so review those carefully.
-- **Every `iac/**` change needs a CODEOWNERS review.** CI runs `terraform fmt -check` and `validate` on all five roots for every PR that touches `iac/`.
+- **Every `iac/**` change needs a CODEOWNERS review.** CI runs `terraform fmt -check` on all five roots and `validate` on four of them for every PR that touches `iac/`; `accounts/prod` is fmt-only until CI can read the private Sentinel module it uses.
 - **Providers come only from the committed locks.** Each root commits a `.terraform.lock.hcl`, and every scripted `init` runs with `-lockfile=readonly`, so a newly published provider build cannot reach a credentialed apply without a PR. Move versions with [`lock-providers.sh`](scripts/README.md#lock-providerssh).
 
 ## Known gaps

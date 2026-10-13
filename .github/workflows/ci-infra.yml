@@ -1,8 +1,9 @@
 name: CI — Infra
 
-# fmt/validate every iac root, then plan the two planned roots as staging — which also PR-proves
-# the code prod applies. iac/zkmoney-app applies in deploy-infra.yml; iac/launch-campaign has no
-# apply job, so its plan is the only credentialed check a change to it gets.
+# fmt every iac root and validate all but accounts/prod (tf-check.sh says why), then plan the two
+# planned roots as staging — which also PR-proves the code prod applies. iac/zkmoney-app applies
+# in deploy-infra.yml; iac/launch-campaign has no apply job, so its plan is the only credentialed
+# check a change to it gets.
 #
 # `check` is where the account roots get their coverage: it needs no credentials, and reaching it
 # through ci.yml puts them behind the required gate. CI never plans or applies them.
