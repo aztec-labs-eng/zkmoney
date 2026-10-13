@@ -2052,6 +2052,7 @@
 
 .ww-invite__topbar-end {
   display: inline-flex;
+  margin-left: auto;
   align-items: center;
   gap: 12px;
 }

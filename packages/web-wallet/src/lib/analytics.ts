@@ -103,7 +103,7 @@ export type AnalyticsEvent =
  */
 export type OnboardingEvent =
   | "onboarding_started"
-  // Each "Create wallet" click (`attempt` 1 or 2+), and the claim server's drawn tag.
+  // Each "Get started" click (`attempt` 1 or 2+), and the claim server's drawn tag.
   | "onboarding_create_attempted"
   | "onboarding_tag_drawn"
   // A signup step (`step` draw, account or claim) ended without its result. Passkey failures are

@@ -13,23 +13,28 @@ import inviteGradient from "../../assets/onboarding/invite-gradient.svg"
  */
 export function InvitationChrome({
   actions,
+  bare = false,
   children,
 }: {
   /** Controls at the bar's end, after the pill. */
   actions?: ReactNode
+  /** Drops the wordmark and the early-access pill, for content that carries its own. */
+  bare?: boolean
   children: ReactNode
 }) {
   return (
     <div className="ww-invite">
       <img className="ww-invite__gradient" src={inviteGradient} alt="" aria-hidden />
       <header className="ww-invite__topbar">
-        <BrandLockup />
+        {!bare && <BrandLockup />}
         <span className="ww-invite__topbar-end">
           <EndpointsPill />
-          <span className="ww-invite__pill" data-testid="early-access-pill">
-            EARLY ACCESS
-            <span className="ww-invite__pill-open">OPEN</span>
-          </span>
+          {!bare && (
+            <span className="ww-invite__pill" data-testid="early-access-pill">
+              EARLY ACCESS
+              <span className="ww-invite__pill-open">OPEN</span>
+            </span>
+          )}
           {actions}
         </span>
       </header>

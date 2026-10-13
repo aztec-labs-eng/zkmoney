@@ -16,7 +16,6 @@ test("the landing offers one way in, and a claim link's field gates on a valid h
   await expect(page.getByRole("heading", { name: "Your money, private by default" })).toBeVisible({
     timeout: 15_000,
   })
-  await expect(page.getByText("EARLY ACCESS")).toBeVisible()
   await expect(page.getByRole("textbox", { name: "Your tag" })).toHaveCount(0)
   await expect(page.getByTestId("create-wallet")).toBeEnabled()
 
@@ -38,7 +37,7 @@ test("the landing offers one way in, and a claim link's field gates on a valid h
   await expect(page.getByText("Start interacting with zk.money")).toBeVisible()
 })
 
-test("I already have a wallet opens the passkey prompt on /enter; cancelling returns to /claim", async ({
+test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", async ({
   page,
 }) => {
   // Pin the native prompt open: headless Chromium has no authenticator, so an unstubbed

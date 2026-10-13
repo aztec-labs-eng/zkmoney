@@ -705,7 +705,7 @@ export function OnboardingScreen({
     setInviteBusy(false)
   }
 
-  /** "Create wallet": the claim server draws the tag, and the passkey and claim run at once. */
+  /** "Get started": the claim server draws the tag, and the passkey and claim run at once. */
   const createDrawnWallet = async () => {
     setInviteNotice(undefined)
     setInviteBusy(true)
@@ -2893,7 +2893,7 @@ export function OnboardingScreen({
     )
   }
   return (
-    <InvitationChrome>
+    <InvitationChrome bare={freshStart && !draftTag}>
       {invitation}
       {modals}
     </InvitationChrome>
