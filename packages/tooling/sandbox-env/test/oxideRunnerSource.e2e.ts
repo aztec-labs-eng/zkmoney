@@ -70,6 +70,12 @@ const REGISTRY_ABI = parseAbi([
   "function owner() view returns (address)",
   "function addRollup(address rollup)",
 ])
+const TOKEN_ABI = parseAbi([
+  "event MinterAdded(address indexed minter)",
+  "function owner() view returns (address)",
+  "function minters(address minter) view returns (bool)",
+  "function removeMinter(address minter)",
+])
 
 /** The production passkey account over a Node PXE; the test class verifies only K256 keys. */
 class PasskeyAccountWallet extends ObsidionWalletTest {
@@ -90,9 +96,17 @@ async function pinnedSource(): Promise<PinnedSource> {
 
 describe.runIf(ARTIFACTS)("oxide v5 runner as a migration source", () => {
   let runner: RunnerClient | undefined
+  let revokeMinters: (() => Promise<void>) | undefined
 
   afterAll(async () => {
-    await runner?.shutdown(CALL).catch(() => runner?.kill())
+    try {
+      await runner?.shutdown(CALL).catch(async (error) => {
+        await runner?.kill()
+        throw error
+      })
+    } finally {
+      await revokeMinters?.()
+    }
   })
 
   it("refunds a wallet user's frozen v5 notes on L1", { timeout: 30 * 60_000 }, async () => {
@@ -149,6 +163,44 @@ describe.runIf(ARTIFACTS)("oxide v5 runner as a migration source", () => {
           index: slot,
           value: feedSlots[i] ?? numberToHex(0, { size: 32 }),
         })
+    }
+    // The runner makes its L1 account a minter of the sandbox token. The test removes that minter at the end.
+    const startBlock = await l1.getBlockNumber()
+    revokeMinters = async () => {
+      const added = await l1.getContractEvents({
+        address: fundingToken,
+        abi: TOKEN_ABI,
+        eventName: "MinterAdded",
+        fromBlock: startBlock + 1n,
+      })
+      const owner = await l1.readContract({
+        address: fundingToken,
+        abi: TOKEN_ABI,
+        functionName: "owner",
+      })
+      await anvil.impersonateAccount({ address: owner })
+      try {
+        for (const { args } of added) {
+          const wasMinter = await l1.readContract({
+            address: fundingToken,
+            abi: TOKEN_ABI,
+            functionName: "minters",
+            args: [args.minter!],
+            blockNumber: startBlock,
+          })
+          if (wasMinter) continue
+          const hash = await l1.writeContract({
+            account: owner,
+            address: fundingToken,
+            abi: TOKEN_ABI,
+            functionName: "removeMinter",
+            args: [args.minter!],
+          })
+          expect((await l1.waitForTransactionReceipt({ hash })).status).toBe("success")
+        }
+      } finally {
+        await anvil.stopImpersonatingAccount({ address: owner })
+      }
     }
     const start = await runner
       .call(
