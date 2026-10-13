@@ -1627,6 +1627,47 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     expect(screen()).not.toBeNull()
   })
 
+  /** Client Hints brands, as Chromium answers them without a permission. */
+  const withBrands = (brands: unknown) =>
+    Object.defineProperty(navigator, "userAgentData", { value: { brands }, configurable: true })
+  afterEach(() => {
+    delete (navigator as { userAgentData?: unknown }).userAgentData
+  })
+  const CHROME_BRANDS = [
+    { brand: "Google Chrome", version: "138" },
+    { brand: "Chromium", version: "138" },
+    { brand: "Not A Brand", version: "99" },
+  ]
+  const PLAY = "https://play.google.com/store/apps/details?id=com.android.chrome"
+
+  it("a stale Chrome that names itself gets the update card, with no way out to itself", async () => {
+    withBrands(CHROME_BRANDS)
+    await open(UA.androidChromeStale)
+    expect(notice()).not.toBeNull()
+    expect(container.textContent).toContain("Update Chrome to continue")
+    expect(byTestId("update-chrome-link")!.getAttribute("href")).toBe(PLAY)
+    expect(byTestId("open-in-browser-link")).toBeNull()
+    expect(byTestId("update-chrome-maybe")).toBeNull()
+    expect(screen()).toBeNull()
+    expect(byTestId("enter-cancel")).not.toBeNull()
+  })
+
+  it("a stale Chrome with no brands shows the in-app card plus the update line", async () => {
+    await open(UA.androidChromeStale)
+    expect(container.textContent).toContain("Passkeys don't work in this app's browser")
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
+    expect(byTestId("update-chrome-maybe")!.getAttribute("href")).toBe(PLAY)
+    expect(byTestId("update-chrome-link")).toBeNull()
+  })
+
+  it("a passkey that worked in a stale Chrome that names itself keeps the screen too", async () => {
+    withBrands(CHROME_BRANDS)
+    remember("cred-bob", "bob")
+    await open(UA.androidChromeStale)
+    expect(notice()).toBeNull()
+    expect(screen()).not.toBeNull()
+  })
+
   it("a payment link waiting in this browser gives the reopen line on the card, and no link", async () => {
     h.claimStash = "paylink-frag"
     await open(UA.iosInstagram)

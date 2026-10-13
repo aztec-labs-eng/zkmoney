@@ -5388,6 +5388,41 @@ describe("deposit terms step — before any passkey prompt", () => {
       }
     })
 
+    it("in a stale Chrome that names itself, the sheet shows the update card alone before any request", async () => {
+      const startUrl = window.location.href
+      const ua = vi
+        .spyOn(navigator, "userAgent", "get")
+        .mockReturnValue(
+          "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
+        )
+      Object.defineProperty(navigator, "userAgentData", {
+        value: { brands: [{ brand: "Google Chrome", version: "138" }] },
+        configurable: true,
+      })
+      window.history.replaceState(null, "", "/link#paylink-frag")
+      try {
+        h.hasRootBreadcrumb = false
+        ticketStash()
+        await render("/claim")
+        await typeTag("taga")
+        await click("Claim tag")
+        await settleReads()
+        expect(container.querySelector('[data-testid="create-in-app-notice"]')).not.toBeNull()
+        expect(container.textContent).toContain("Update Chrome to continue")
+        expect(
+          container.querySelector('[data-testid="update-chrome-link"]')?.getAttribute("href"),
+        ).toBe("https://play.google.com/store/apps/details?id=com.android.chrome")
+        expect(container.querySelector('[data-testid="open-in-browser-link"]')).toBeNull()
+        expect(container.textContent).toContain("Then open the link you were sent again.")
+        expect(button("Create account with passkey")).toBeUndefined()
+        expect(h.createAccount).not.toHaveBeenCalled()
+      } finally {
+        delete (navigator as { userAgentData?: unknown }).userAgentData
+        ua.mockRestore()
+        window.history.replaceState(null, "", startUrl)
+      }
+    })
+
     it("an interrupted creation cannot silently create again on reopening", async () => {
       ticketStash()
       await beginTicketSignupAccount("localhost", "id:paylink-frag", "taga")

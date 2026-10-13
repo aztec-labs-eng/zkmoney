@@ -1312,8 +1312,10 @@ export function OnboardingScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reacts to the op ending, read fresh
   }, [awaitingEntry, modalBusy, obsidionWallet, contractService, holdExpired])
 
-  // An app's built-in browser is told before the first prompt, and no passkey action starts there.
-  const inAppHold = walletInAppUpFront(config.rpId) !== undefined
+  // An app's built-in browser, or a stale Chrome, is told before the first prompt, and no passkey
+  // action starts there.
+  const inAppMode = walletInAppUpFront(config.rpId)
+  const inAppHold = inAppMode !== undefined
 
   const leaveTerms = (wantsDeposit: boolean) => {
     if (ticketHeldRef.current || inAppHold) return
@@ -2489,8 +2491,9 @@ export function OnboardingScreen({
   // refusals and errors above, then the CTA or whatever the ceremony shows in its place.
   const termsNotices = (
     <>
-      {inAppCard && (
+      {inAppMode && inAppCard && (
         <InAppBrowserNotice
+          mode={inAppMode}
           reportContext="onboarding"
           testId="create-in-app-notice"
           exits={

@@ -44,6 +44,8 @@ const UA = {
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
   androidChrome:
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
+  androidWebView:
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36",
   macChrome:
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
 }
@@ -179,6 +181,18 @@ describe("the in-app card's mark", () => {
   it("never copies a mark from the current address", () => {
     const href = `${PAGE}?via=in_app_card&in_app=ios_x`
     expect(browserEscapeUrl(inputs({ href }))).toBe(PAGE)
+  })
+
+  it("leaves the mark out on request, keeping the invite and the source", () => {
+    useUserAgent(UA.androidWebView)
+    visit.source = "x-post"
+    rememberInviteArrival("bcd2345")
+    expect(currentBrowserEscapeUrl({ marked: false })).toBe(
+      `${PAGE}?invite=bcd2345&utm_source=x-post`,
+    )
+    expect(currentBrowserEscapeUrl()).toBe(
+      `${PAGE}?invite=bcd2345&utm_source=x-post&via=in_app_card&in_app=android_other`,
+    )
   })
 })
 

@@ -477,7 +477,7 @@ export function Register({ onClose }: { onClose: () => void }) {
   if (inApp) {
     return (
       <Modal className="lcw-sheet--result" onClose={onClose}>
-        <InAppBrowserNotice onBack={onClose} />
+        <InAppBrowserNotice mode={inApp} onBack={onClose} />
       </Modal>
     )
   }
