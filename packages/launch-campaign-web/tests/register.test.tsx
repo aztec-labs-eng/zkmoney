@@ -1029,7 +1029,10 @@ const UA = {
   androidWebView:
     "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36",
   androidChrome:
-    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.71 Mobile Safari/537.36",
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
+  // An app's web view on the System WebView, with `wv` stripped: only its Chrome major tells.
+  androidChromeStale:
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
   macSafari:
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
   windowsChrome:
@@ -1231,6 +1234,132 @@ describe("the way out of an app's built-in browser", () => {
     expect(escapeBlock()).toBeNull()
     expect(buttonNamed("Try again")?.className).toContain("lcw-btn-gradient")
     expect(window.location.search).toBe("")
+  })
+
+  it("a phone's Chrome far behind stable gets the card up front, and no request runs", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.androidChromeStale)
+    await render()
+    expect(notice()).not.toBeNull()
+    expect(openLink()).toBe(
+      "intent://launch.zk.money/?via=in_app_card&in_app=android_other#Intent;scheme=https;package=com.android.chrome;end",
+    )
+    expect(account.select).not.toHaveBeenCalled()
+  })
+
+  it("a WebView brand in the Client Hints gets the card up front on a current Chrome", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.androidChrome)
+    Object.defineProperty(navigator, "userAgentData", {
+      value: { mobile: true, brands: [{ brand: "Android WebView", version: "154" }] },
+      configurable: true,
+    })
+    try {
+      await render()
+      expect(notice()).not.toBeNull()
+      expect(openLink()).toBe(
+        "intent://launch.zk.money/?via=in_app_card&in_app=android_other#Intent;scheme=https;package=com.android.chrome;end",
+      )
+      expect(account.select).not.toHaveBeenCalled()
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
+  })
+
+  const PLAY = "https://play.google.com/store/apps/details?id=com.android.chrome"
+  const updateLink = () =>
+    container.querySelector('[data-testid="update-chrome-link"]')?.getAttribute("href")
+  const maybeLink = () =>
+    container.querySelector('[data-testid="update-chrome-maybe"]')?.getAttribute("href")
+  const intentLink = () => container.querySelector('a[href^="intent://"]')
+  const asChrome = () =>
+    Object.defineProperty(navigator, "userAgentData", {
+      value: { mobile: true, brands: [{ brand: "Google Chrome", version: "138" }] },
+      configurable: true,
+    })
+  const androidXStale = `${UA.androidChromeStale} TwitterAndroid`
+
+  it("a stale Chrome that names itself gets the update card, with an unmarked address", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.androidChromeStale)
+    asChrome()
+    try {
+      await render()
+      const card = notice()
+      expect(card?.querySelector("h2")?.textContent).toBe("Update Chrome to continue")
+      expect(card?.textContent).toContain("doesn't support this version of Chrome.")
+      expect(updateLink()).toBe(PLAY)
+      expect(intentLink()).toBeNull()
+      expect(maybeLink()).toBeUndefined()
+      expect(escapeBlock()?.textContent).toContain("Then open this page again.")
+      expect(escapeBlock()?.textContent).toContain("https://launch.zk.money/")
+      expect(escapeBlock()?.textContent).not.toContain("via=")
+      expect(escapeBlock()?.textContent).not.toContain("Or tap")
+      expect(escapeBlock()?.textContent).toContain("another browser")
+      expect(window.location.search).toBe("")
+      expect(container.querySelector("input")).toBeNull()
+      expect(account.select).not.toHaveBeenCalled()
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
+  })
+
+  it("a current Chrome that names itself gets the name form, with no card", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.androidChrome)
+    Object.defineProperty(navigator, "userAgentData", {
+      value: { mobile: true, brands: [{ brand: "Google Chrome", version: "154" }] },
+      configurable: true,
+    })
+    try {
+      await render()
+      expect(notice()).toBeNull()
+      expect(container.querySelector("input")).not.toBeNull()
+      expect(updateLink()).toBeUndefined()
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
+  })
+
+  it("a stale Chrome with no brands shows the in-app card with a marked address, plus the update line", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.androidChromeStale)
+    await render()
+    expect(notice()?.querySelector("h2")?.textContent).toBe(
+      "Passkeys don't work in this app's browser",
+    )
+    expect(openLink()).toContain("via=in_app_card&in_app=android_other")
+    expect(maybeLink()).toBe(PLAY)
+    expect(escapeBlock()?.textContent).toContain(
+      "If you're already in Chrome, update it from the Play Store and open this page again, or use another browser.",
+    )
+    expect(updateLink()).toBeUndefined()
+  })
+
+  it("in X's app a stale Chrome without brands leads with Copy link and still gets the update line", async () => {
+    posture.device = "phone"
+    useUserAgent(androidXStale)
+    await render()
+    expect(intentLink()).toBeNull()
+    expect(buttonNamed("Copy link")?.className).toContain("lcw-btn-gradient")
+    expect(escapeBlock()?.textContent).toContain("Or tap ⋮ next to the web address at the bottom")
+    expect(maybeLink()).toBe(PLAY)
+  })
+
+  it("in X's app a stale Chrome that names itself gets the update first, and Copy link as a pill", async () => {
+    posture.device = "phone"
+    useUserAgent(androidXStale)
+    asChrome()
+    try {
+      await render()
+      expect(updateLink()).toBe(PLAY)
+      expect(intentLink()).toBeNull()
+      expect(buttonNamed("Copy link")?.className).not.toContain("lcw-btn-gradient")
+      expect(escapeBlock()?.textContent).not.toMatch(/⋮|⋯|Open in browser/)
+      expect(escapeBlock()?.textContent).not.toContain("via=")
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
   })
 
   it("in X's Android app, which drops the Chrome link too, the up-front card leads with Copy link", async () => {

@@ -1104,8 +1104,10 @@ export function OnboardingScreen({
   // gate only when they chose to enter first (registration-fee.md Campaign: Free names).
   const depositIntentRef = useRef(true)
 
-  // An app's built-in browser is told before the first prompt, and no passkey action starts there.
-  const inAppHold = walletInAppUpFront(config.rpId) !== undefined
+  // An app's built-in browser, or a stale Chrome, is told before the first prompt, and no passkey
+  // action starts there.
+  const inAppMode = walletInAppUpFront(config.rpId)
+  const inAppHold = inAppMode !== undefined
 
   /**
    * Terms accepted: the passkey is created right away, then the claim, then the address. A laptop
@@ -2227,8 +2229,9 @@ export function OnboardingScreen({
   // refusals and errors above, then the CTA or whatever the ceremony shows in its place.
   const termsNotices = (
     <>
-      {inAppCard && (
+      {inAppMode && inAppCard && (
         <InAppBrowserNotice
+          mode={inAppMode}
           reportContext="onboarding"
           testId="create-in-app-notice"
           exits={

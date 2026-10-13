@@ -1,4 +1,5 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
+import type { InAppUpFront } from "./inAppBrowser.js"
 import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "./passkeyCapabilities.js"
 import { IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
 
@@ -94,6 +95,33 @@ export const IN_APP_UP_FRONT_COPY = {
   title: "Passkeys don't work in this app's browser",
   line: "zk.money uses a passkey to create and open your account.",
 } as const
+
+/**
+ * The card for a phone's Chrome below the floor that names itself in its brands: a real Chrome,
+ * so the way out is an update, with another browser for a phone that cannot update. The `maybe`
+ * parts are the single line the in-app card carries when the brands say nothing, split so a front
+ * can link the store.
+ */
+export const UPDATE_CHROME_COPY = {
+  title: "Update Chrome to continue",
+  line:
+    "zk.money uses a passkey to create and open your account, and doesn't support this version " +
+    "of Chrome.",
+  open: "Update Chrome",
+  thenPage: "Then open this page again.",
+  thenLink: "Then open the link you were sent again.",
+  noUpdate: "If Chrome can't update on this phone, open this page in another browser.",
+  noUpdateLink:
+    "If Chrome can't update on this phone, open the link you were sent in another browser.",
+  maybeBefore: "If you're already in Chrome, update it from the ",
+  maybeLink: "Play Store",
+  maybeAfter: " and open this page again, or use another browser.",
+} as const
+
+/** The up-front card's title and line for a mode. */
+export function upFrontCardCopy(mode: InAppUpFront): { title: string; line: string } {
+  return mode === "update" ? UPDATE_CHROME_COPY : IN_APP_UP_FRONT_COPY
+}
 
 /** What a screen keeps of a refusal: the error's stable name and its own words. */
 export type RefusalState = { name: string; message: string }

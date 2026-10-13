@@ -334,6 +334,12 @@ describe("POST /events", () => {
         app_version: "1",
         props: { when: "after_miss", in_app: "android_other", control: "open_link" },
       })
+      await post2({
+        event: "campaign_in_app_exit",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { when: "up_front", in_app: "android_other", control: "update_link" },
+      })
       expect(capture.mock.calls.map((c) => c[0])).toEqual([
         {
           event: "campaign_in_app_shown",
@@ -379,6 +385,17 @@ describe("POST /events", () => {
             when: "after_miss",
             in_app: "android_other",
             control: "open_link",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_in_app_exit",
+          distinctId: "anonymous",
+          properties: {
+            when: "up_front",
+            in_app: "android_other",
+            control: "update_link",
             platform: "campaign-web",
             app_version: "1",
           },

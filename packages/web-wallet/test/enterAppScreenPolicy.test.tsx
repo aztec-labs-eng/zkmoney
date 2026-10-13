@@ -1376,6 +1376,9 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     // Chrome itself: a browser the in-app rule misses, so a request runs and can fail there.
     androidChrome:
       "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
+    // An app's web view on the System WebView, with `wv` stripped: only its Chrome major tells.
+    androidChromeStale:
+      "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
     iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
     iosInstagram:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
@@ -1468,6 +1471,61 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
     expect(screen()).toBeNull()
     expect(byTestId("sign-in-show-passkeys")).toBeNull()
+  })
+
+  it("a phone's Chrome far behind stable gets the card too, as a web view without the marker", async () => {
+    await open(UA.androidChromeStale)
+    expect(notice()).not.toBeNull()
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
+    expect(screen()).toBeNull()
+  })
+
+  it("a passkey that worked in a stale Chrome keeps the screen there, with no card", async () => {
+    remember("cred-bob", "bob")
+    await open(UA.androidChromeStale)
+    expect(notice()).toBeNull()
+    expect(screen()).not.toBeNull()
+  })
+
+  /** Client Hints brands, as Chromium answers them without a permission. */
+  const withBrands = (brands: unknown) =>
+    Object.defineProperty(navigator, "userAgentData", { value: { brands }, configurable: true })
+  afterEach(() => {
+    delete (navigator as { userAgentData?: unknown }).userAgentData
+  })
+  const CHROME_BRANDS = [
+    { brand: "Google Chrome", version: "138" },
+    { brand: "Chromium", version: "138" },
+    { brand: "Not A Brand", version: "99" },
+  ]
+  const PLAY = "https://play.google.com/store/apps/details?id=com.android.chrome"
+
+  it("a stale Chrome that names itself gets the update card, with no way out to itself", async () => {
+    withBrands(CHROME_BRANDS)
+    await open(UA.androidChromeStale)
+    expect(notice()).not.toBeNull()
+    expect(container.textContent).toContain("Update Chrome to continue")
+    expect(byTestId("update-chrome-link")!.getAttribute("href")).toBe(PLAY)
+    expect(byTestId("open-in-browser-link")).toBeNull()
+    expect(byTestId("update-chrome-maybe")).toBeNull()
+    expect(screen()).toBeNull()
+    expect(byTestId("enter-cancel")).not.toBeNull()
+  })
+
+  it("a stale Chrome with no brands shows the in-app card plus the update line", async () => {
+    await open(UA.androidChromeStale)
+    expect(container.textContent).toContain("Passkeys don't work in this app's browser")
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
+    expect(byTestId("update-chrome-maybe")!.getAttribute("href")).toBe(PLAY)
+    expect(byTestId("update-chrome-link")).toBeNull()
+  })
+
+  it("a passkey that worked in a stale Chrome that names itself keeps the screen too", async () => {
+    withBrands(CHROME_BRANDS)
+    remember("cred-bob", "bob")
+    await open(UA.androidChromeStale)
+    expect(notice()).toBeNull()
+    expect(screen()).not.toBeNull()
   })
 
   it("a payment link waiting in this browser gives the reopen line on the card, and no link", async () => {
