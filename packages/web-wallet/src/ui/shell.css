@@ -3901,6 +3901,7 @@
 /* The tile breathes while the address is created or watched; the one spinner rings the coin. */
 .ww-deposit-sheet__qr--pulse {
   animation: ww-qr-pulse 1.8s ease-in-out infinite;
+  will-change: opacity;
 }
 @keyframes ww-qr-pulse {
   0%,
@@ -3970,6 +3971,7 @@
   border: 2px solid transparent;
   pointer-events: none;
   animation: ww-bell-ring-spin 1.2s linear infinite;
+  will-change: transform;
 }
 .ww-deposit-sheet__coin-ring.is-tab-bound {
   border-top-color: var(--accent-gold);
@@ -5961,6 +5963,7 @@ details[open] .ww-withdraw__warning-chevron {
   border: 2px solid transparent;
   pointer-events: none;
   animation: ww-bell-ring-spin 1.2s linear infinite;
+  will-change: transform;
 }
 :is(.ww-shell, .ww-invite) .ww-notifications__bell-ring.is-tab-bound {
   border-top-color: var(--accent-gold);
