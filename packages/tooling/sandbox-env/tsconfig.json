@@ -25,6 +25,7 @@
     "scripts/registerSandboxEnclave.ts",
     "scripts/transferAnvil.ts",
     "scripts/updateRegistryRecordSandbox.ts",
+    "test/oxideRunner.ts",
     "test/oxideRunnerSource.e2e.ts"
   ]
 }
