@@ -678,7 +678,8 @@ describe("signup create on this computer — passkey telemetry", () => {
     expect(byTestId("passkey-safari-advice")).toBeNull()
     expect(byTestId("passkey-chrome-advice")).toBeNull()
     expect(byTestId("passkey-leftover")).not.toBeNull()
-    expect(byTestId("passkey-phone")).not.toBeNull()
+    expect(byTestId("passkey-phone")!.className).not.toContain("ww-invite-pill")
+    expect(byTestId("create-retry")!.className).toContain("ww-invite-pill")
     // Try again: the sheet, on this computer, not the browser's prompt.
     const next = heldCreate()
     await press(() => byTestId("create-retry"))

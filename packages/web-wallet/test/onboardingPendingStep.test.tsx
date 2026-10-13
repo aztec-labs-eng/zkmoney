@@ -28,7 +28,7 @@ import { CHAIN_READ_RETRY_MS } from "../src/features/onboarding/registrationTerm
 import { REGISTRATIONS_PAUSED_NOTICE } from "../src/features/onboarding/onboardingErrorCopy"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Hex } from "viem"
-import type { LaptopCreation, PasskeyRequestScope } from "@obsidion/passkey-web"
+import type { LaptopCreation, PasskeyRequestScope, PhoneReach } from "@obsidion/passkey-web"
 import {
   type HeldRequest,
   pageHide,
@@ -90,7 +90,7 @@ const h = vi.hoisted(() => ({
   gateHook: () => ({
     gate: async (_options?: unknown) => ({
       signal: new AbortController().signal,
-      reach: "unknown" as const,
+      reach: "unknown" as PhoneReach,
     }),
     state: { kind: "idle" },
     cancel: () => {},
@@ -4919,13 +4919,13 @@ describe("deposit terms step — before any passkey prompt", () => {
        * no pick (or a way back to the sheet) holds until the sheet's control proceeds. `atTap` is
        * what its own probe answers; a pick that row no longer allows holds the sheet on the phone.
        */
-      const laptopGate = (atTap: LaptopCreation = MAC) => {
+      const laptopGate = (atTap: LaptopCreation = MAC, reach: PhoneReach = "unknown") => {
         const signal = new AbortController().signal
         let held: GateOptions | undefined
         let proceedHeld!: (route?: SignInRoute, from?: SheetVariant) => void
         type Opened = {
           signal: AbortSignal
-          reach: "unknown"
+          reach: PhoneReach
           creation: LaptopCreation
           route?: SignInRoute
           from?: SheetVariant
@@ -4936,7 +4936,7 @@ describe("deposit terms step — before any passkey prompt", () => {
           if (o?.unheld && !o.openOn && allowed) {
             return Promise.resolve({
               signal,
-              reach: "unknown",
+              reach,
               creation: atTap,
               route: o.unheld,
               from: o.from,
@@ -4946,7 +4946,7 @@ describe("deposit terms step — before any passkey prompt", () => {
           return new Promise((resolve) => {
             proceedHeld = (route, from) => {
               held = undefined
-              resolve({ signal, reach: "unknown", creation: atTap, route, from })
+              resolve({ signal, reach, creation: atTap, route, from })
             }
           })
         })
@@ -4970,7 +4970,11 @@ describe("deposit terms step — before any passkey prompt", () => {
         return gate
       }
       /** The ticket sheet drawn for `drawn`, over a gate whose probe at the tap answers `atTap`. */
-      const toSheet = async (drawn: LaptopCreation = MAC, atTap: LaptopCreation = drawn) => {
+      const toSheet = async (
+        drawn: LaptopCreation = MAC,
+        atTap: LaptopCreation = drawn,
+        reach?: PhoneReach,
+      ) => {
         useLaptopCreation.mockClear()
         h.getAuthService.mockReturnValue({
           recoverFromCache: async () => undefined,
@@ -4979,15 +4983,15 @@ describe("deposit terms step — before any passkey prompt", () => {
           useLaptopCreation,
         })
         pendingClaim(TICKET_CLAIM)
-        const gate = laptopGate(atTap)
+        const gate = laptopGate(atTap, reach)
         await render("/claim")
         await typeTag("taga")
         await clickClaimTag()
         await settleReads()
         return gate
       }
-      const toLocalSheet = async () => {
-        const gate = await toSheet()
+      const toLocalSheet = async (reach?: PhoneReach) => {
+        const gate = await toSheet(MAC, MAC, reach)
         expect(byId("phone-steps")?.dataset.variant).toBe("local")
         return gate
       }
@@ -5098,6 +5102,39 @@ describe("deposit terms step — before any passkey prompt", () => {
           expect(h.createAccount).toHaveBeenCalledTimes(2)
           expect(route(1)).toBe(picked)
           expect(loadTicketSignupAccount(...ATTEMPT)).toEqual(BOUND)
+        },
+      )
+
+      it("an Apple refusal quiets the sheet's own button, so the phone is the one bright action", async () => {
+        ticketStash({ amount: 20n * ONE })
+        h.createAccount.mockRejectedValueOnce(apple())
+        await toLocalSheet()
+        await clickId("phone-steps-local")
+        await settleReads()
+        expect(byId("passkey-phone")).not.toBeNull()
+        expect(byId("create-retry")).not.toBeNull()
+        expect(button("Create another passkey")?.dataset.style).toBe("dark")
+      })
+
+      it.each([
+        [
+          "a manager that did not name itself",
+          () => markPasskeyWritten(new ScreenLaptopRefusedError("unnamed", ["gpm"])),
+          undefined,
+          true,
+        ],
+        ["Apple Passwords with no phone in reach", apple, "no-hybrid", false],
+      ] as const)(
+        "a refusal of %s leaves the sheet's own button bright",
+        async (_, refusal, reach, phoneOffered) => {
+          ticketStash({ amount: 20n * ONE })
+          h.createAccount.mockRejectedValueOnce(refusal())
+          await toLocalSheet(reach)
+          await clickId("phone-steps-local")
+          await settleReads()
+          expect(byId("create-refused")).not.toBeNull()
+          expect(byId("passkey-phone") !== null).toBe(phoneOffered)
+          expect(button("Create another passkey")?.dataset.style).toBe("gradient")
         },
       )
 

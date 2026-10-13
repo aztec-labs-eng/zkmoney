@@ -49,6 +49,7 @@ import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
   PasskeyRefusal,
   isPasskeyNotOffered,
+  leadsWithPhone,
   refusalFor,
   type RefusalState,
   type RouteRefusal,
@@ -2379,9 +2380,13 @@ export function OnboardingScreen({
   }
   // The in-app card with no retry: nothing more can be created in this browser.
   const inAppDeadEnd = inAppRefusal && !refusalRow?.retry
-  // Open in browser is the one bright action while this device has a browser to go to.
+  // The card's own action is the one bright one: Open in browser while this device has a browser
+  // to go to, or the phone where the card leads with it.
   const ctaStyle =
-    inAppRefusal && currentOpenInBrowserHref(window.location.href) ? "dark" : "gradient"
+    (inAppRefusal && currentOpenInBrowserHref(window.location.href)) ||
+    (step === "create" && modalRefusal && leadsWithPhone(modalRefusal))
+      ? "dark"
+      : "gradient"
   // The card takes the idle sheet. A running attempt keeps its spinner.
   const inAppWait = inAppHold && modalBusy
   const inAppCard = inAppHold && !modalBusy && !(step === "create" && modalRefusal)
