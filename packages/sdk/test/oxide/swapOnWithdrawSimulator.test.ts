@@ -23,7 +23,7 @@ import {
 } from "@oxide/l1-contracts"
 import { weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import {
-  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
+  UINT256_EXTRA_CALLDATA_GAS,
   SIMULATED_SENDER_BALANCE,
   estimateL1OperationFeeValues,
 } from "@oxide/oxide-client/l1_operation_quote.js"
@@ -212,10 +212,7 @@ describe("SwapOnWithdrawSimulator", () => {
   const AMOUNT = 100n * 10n ** 18n
   const FUNDING = AMOUNT - deductions.withdrawalRelayerTip - deductions.fpcFundingCut
 
-  const minPayout = weiToUSD(
-    (GAS_USED + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * FEES.maxFeePerGas,
-    ETH_USD,
-  )
+  const minPayout = weiToUSD((GAS_USED + UINT256_EXTRA_CALLDATA_GAS) * FEES.maxFeePerGas, ETH_USD)
   const expectedTip = {
     relayerTip: ceilDiv(minPayout * L1_OPERATION_TIP_MARGIN_BPS, 10_000n),
     minPayout,

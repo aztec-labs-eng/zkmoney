@@ -22,7 +22,7 @@ import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import { MULTICALL3_ADDRESS } from "../../src/services/sipaClaim.js"
 import { ETH_USD_FEED_DECIMALS, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import {
-  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
+  UINT256_EXTRA_CALLDATA_GAS,
   estimateL1OperationFeeValues,
 } from "@oxide/oxide-client/l1_operation_quote.js"
 import {
@@ -60,7 +60,7 @@ const deployment = {
 
 /** The relayer's floor for `gas` at the fakes' fees, with the wallet's margin. */
 const floorFor = (gas: bigint) => {
-  const minPayout = weiToUSD((gas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * FEES.maxFeePerGas, ETH_USD)
+  const minPayout = weiToUSD((gas + UINT256_EXTRA_CALLDATA_GAS) * FEES.maxFeePerGas, ETH_USD)
   return { minPayout, tip: (minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n }
 }
 

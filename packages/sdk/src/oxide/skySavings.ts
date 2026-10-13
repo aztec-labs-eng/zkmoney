@@ -14,7 +14,7 @@ import {
 import { WithdrawalSubsidyAbi, encodeEscrowRecoverERC20 } from "@oxide/l1-contracts"
 import { readUsdPerEth, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import {
-  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
+  UINT256_EXTRA_CALLDATA_GAS,
   estimateL1OperationFeeValues,
   quoteL1Operation,
 } from "@oxide/oxide-client/l1_operation_quote.js"
@@ -192,7 +192,7 @@ export async function quoteSkyReleaseTip(
     : 0n
   const gasUsed = SKY_RELEASE_GAS[route]
   const minPayout = weiToUSD(
-    (gasUsed + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * feeValues.maxFeePerGas,
+    (gasUsed + UINT256_EXTRA_CALLDATA_GAS) * feeValues.maxFeePerGas,
     usdPerEth,
   )
   // The margin covers the whole release: the subsidy is capped and can drain, so it need not rise with gas.
