@@ -39,12 +39,12 @@ const REGISTRATION_ROUTES: Record<"invite" | "past-user" | "pay", RegistrationRo
 /** Picks a name of the user's own before the first deposit, in place of the drawn `tag`. */
 export function ChooseNameSheet({
   tag,
-  closeLabel = `Keep @${tag}`,
+  closeLabel,
   onBack,
   onClose,
 }: {
   tag: string
-  /** The close link's label: a drawn tag the user has not seen yet must not be named. */
+  /** The close link's label. Set it when the user has not seen the drawn tag, so the sheet never names it. */
   closeLabel?: string
   /** Back to the step that opened the sheet. */
   onBack?: () => void
@@ -188,7 +188,7 @@ export function ChooseNameSheet({
       {route === "invite" ? (
         <InviteFriendActions
           invite={invite}
-          tag={tag}
+          depositLabel={closeLabel ? "Deposit now" : `Deposit now as @${tag}`}
           name={available ? name : null}
           busy={busy}
           onClaim={() => void claim(true)}
@@ -214,7 +214,7 @@ export function ChooseNameSheet({
             disabled={busy}
             onClick={onClose}
           >
-            {closeLabel}
+            {closeLabel ?? `Keep @${tag}`}
           </button>
         </>
       )}
