@@ -446,9 +446,5 @@ export function BootSplash({ inShell = false }: { inShell?: boolean }) {
       else releaseSplash()
     }
   }, [inShell])
-  return (
-    <div role="status">
-      <span style={VISUALLY_HIDDEN}>Loading zk.money…</span>
-    </div>
-  )
+  return <span style={VISUALLY_HIDDEN}>Loading zk.money…</span>
 }
