@@ -161,7 +161,10 @@ describe("providerSlugFor", () => {
 
   it("counts an id it cannot name as another provider", () => {
     expect(providerSlugFor(UNMEASURED)).toBe("other")
-    expect(providerSlugFor(BRAVE)).toBe("other")
     expect(providerSlugFor(CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID)).toBe("other")
+  })
+
+  it("counts a provider it names but has no slug for as another provider", () => {
+    expect(providerSlugFor(BRAVE)).toBe("other")
   })
 })
