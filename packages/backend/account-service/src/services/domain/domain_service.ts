@@ -4,7 +4,7 @@
  * signature this service produces; every sign is mediated by the durable two-phase claim ledger so
  * retries/crashes can't mint a second live grant or strand a device behind a dead authorization.
  *
- * Every claim is gated by the name-policy store FIRST: blocked names are refused outright, and a
+ * Every claim is gated by the name-policy store: blocked names are refused outright, and a
  * name already reserved by a different subject is refused until its reservation lapses
  * (registration-fee.md Campaign). Depends only on the Registry address, the domainOwner signer, and
  * oxide's `buildNameClaimTypedData`.
@@ -56,9 +56,7 @@ export class DomainService {
    * `chainNow` supplies the clock the deadline is signed against. The Registry
    * enforces `block.timestamp`, so when an L1 RPC is configured the chain's
    * clock is the correct one — local aztec networks warp anvil time far ahead
-   * of wall clock, and wall-clock deadlines there expire at birth. Deployments
-   * that configure no L1 RPC at all sign against wall time, which matches
-   * chain time on real networks.
+   * of wall clock, and wall-clock deadlines there expire at birth.
    */
   constructor(
     private readonly config: DomainConfig,
@@ -70,6 +68,7 @@ export class DomainService {
     /** Whether the RegistrationController burned a terms nonce. Absent, a lapsed reduced grant is
      *  never released: the ledger treats a registration it cannot rule out as one that happened. */
     private readonly termsConsumed?: (nonce: bigint) => Promise<boolean>,
+    private readonly nameRegistered?: (nameHash: Hex) => Promise<boolean>,
   ) {}
 
   private lastChainRead: { chainSeconds: number; atMs: number } | null = null
@@ -201,8 +200,19 @@ export class DomainService {
 
   async signName(input: SignNameInput): Promise<NameClaimResponse> {
     const nowSeconds = await this.nowSeconds()
+    const registered = await this.nameRegistered?.(input.nameHash).catch(() => undefined)
+    if (registered === undefined) {
+      throw new HttpError(503, "name registry unavailable", {
+        retryAfterSec: RETRY_AFTER_CLOCK_SEC,
+      })
+    }
+    if (registered) {
+      throw new HttpError(409, "this name is registered on chain", {
+        details: { reason: "name_registered" },
+      })
+    }
 
-    // The global name-availability gate runs FIRST, ahead of the per-device claim ledger: a
+    // The global name-availability gate runs ahead of the per-device claim ledger: a
     // blocked or already-reserved-elsewhere name must fail before a nonce is spent or a signature
     // produced. The deadline passed here is the reservation HOLD (campaign spec: a reserved tag is
     // held while its owner queues, 7 days at most) — the store anchors it at the first reserve
