@@ -64,11 +64,50 @@
         pointer-events: none;
         z-index: -1;
       }
+      /* The boot spinner. It paints before any script runs, shows while #root is empty or the app
+         shows a BootSplash (body[data-booting]), and stays one element through every boot stage. */
+      #boot-splash {
+        display: none;
+      }
+      #root:empty ~ #boot-splash,
+      body[data-booting] #boot-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        color: #bfc2d7;
+        pointer-events: none;
+      }
+      #boot-splash svg {
+        animation: boot-splash-spin 1.4s linear infinite;
+      }
+      @keyframes boot-splash-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
     </style>
   </head>
   <body>
     <div id="tint" aria-hidden="true"></div>
     <div id="root"></div>
+    <div id="boot-splash" aria-hidden="true">
+      <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+        <circle
+          cx="14"
+          cy="14"
+          r="12.32"
+          stroke="currentColor"
+          stroke-width="3.36"
+          stroke-linecap="round"
+          stroke-dasharray="61.93 15.48"
+        />
+      </svg>
+      <span>Loading zk.money…</span>
+    </div>
     <script type="module" src="/src/boot.tsx"></script>
   </body>
 </html>

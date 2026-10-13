@@ -12,12 +12,11 @@ import {
 import { readPortalChainIdentity } from "@obsidion/sdk"
 import { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "@obsidion/core/oxide"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { SqliteCorruptionError, type AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
 import type { Hex } from "viem"
-import { createContext, useCallback, useContext, useEffect, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState } from "react"
 import { getConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
@@ -370,32 +369,42 @@ export function PxeBootProvider({
   )
 }
 
+let mountedSplashes = 0
+
+const VISUALLY_HIDDEN = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  overflow: "hidden",
+  clipPath: "inset(50%)",
+  whiteSpace: "nowrap",
+} as const
+
 /**
- * The wait before any screen exists. Several gates can show it in turn on one cold load, so it
- * owns its surface and fills the viewport itself: identical in each, on the same background the
- * document already paints, which is what makes the hand-offs read as one spinner rather than
- * several on moving ground. `inShell` is the same wait inside a mounted shell, whose canvas is
- * already on screen: it fills the content column and paints no surface of its own.
+ * The wait before any screen exists. Several gates show it in turn on one cold load, so it draws no
+ * spinner of its own: while any copy is mounted, the document keeps up the splash index.html paints
+ * before any script runs. That one element spins from first paint to the first screen, so a hand-off
+ * between gates never restarts or moves it. `inShell` is the same wait inside a mounted shell, whose
+ * canvas is already on screen, so it paints no surface.
  */
 export function BootSplash({ inShell = false }: { inShell?: boolean }) {
+  // A hand-off unmounts one gate's copy before it mounts the next in the same commit; the flag drops
+  // only after the commit, so the splash never hides, which would restart its animation.
+  useLayoutEffect(() => {
+    if (mountedSplashes++ === 0) document.body.dataset.booting = ""
+    return () => {
+      mountedSplashes--
+      queueMicrotask(() => {
+        if (mountedSplashes === 0) delete document.body.dataset.booting
+      })
+    }
+  }, [])
   return (
     <div
-      style={{
-        flex: 1,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 16,
-        // In the shell the outlet is a plain block, so `flex: 1` gives no height: pin the spinner to
-        // the viewport centre instead, where the full-page splash before it sat.
-        ...(inShell
-          ? { position: "fixed", inset: 0, pointerEvents: "none" }
-          : { minHeight: "100dvh", background: "var(--surface-dark)" }),
-      }}
+      role="status"
+      style={inShell ? undefined : { minHeight: "100dvh", background: "var(--surface-dark)" }}
     >
-      <Spinner size={28} />
-      <span style={{ color: "var(--text-secondary)" }}>Loading zk.money…</span>
+      <span style={VISUALLY_HIDDEN}>Loading zk.money…</span>
     </div>
   )
 }

@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
-import type { PxeBootTarget } from "../src/ui/PxeBoot"
+import { BootSplash, type PxeBootTarget } from "../src/ui/PxeBoot"
 import { resetModulesAsActiveTab } from "./support/activeTab"
 
 const h = vi.hoisted(() => ({
@@ -161,4 +161,30 @@ describe("PxeBootProvider", () => {
       expect(h.fireEvent).not.toHaveBeenCalledWith("pxe_boot_failed", expect.anything())
     },
   )
+})
+
+describe("BootSplash", () => {
+  it("keeps the document's splash up while one gate hands the wait to the next", async () => {
+    let shown = 0
+    const observer = new MutationObserver((records) => {
+      shown += records.filter((r) => r.oldValue === null).length
+    })
+    observer.observe(document.body, {
+      attributes: true,
+      attributeFilter: ["data-booting"],
+      attributeOldValue: true,
+    })
+
+    // A new key remounts, as a hand-off from one gate's splash to the next does.
+    act(() => root.render(<BootSplash key="config" />))
+    act(() => root.render(<BootSplash key="shell" inShell />))
+    await flush()
+    expect(shown).toBe(1)
+    expect(document.body.dataset.booting).toBe("")
+
+    act(() => root.render(<p>Home</p>))
+    await flush()
+    observer.disconnect()
+    expect(document.body.dataset.booting).toBeUndefined()
+  })
 })
