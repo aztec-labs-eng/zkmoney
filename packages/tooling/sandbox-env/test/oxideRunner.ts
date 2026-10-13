@@ -14,7 +14,6 @@ import {
   isFromCheckout,
   parseSourceList,
 } from "@oxide/migration-lib/source_list.js"
-import { priceFeedForChainId } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import {
   type Address,
@@ -22,7 +21,6 @@ import {
   createTestClient,
   createWalletClient,
   http,
-  numberToHex,
   parseAbi,
   publicActions,
 } from "viem"
@@ -87,13 +85,9 @@ export function hostTeeSigner(): LocalTeeSigner {
   })
 }
 
-/** The feed slots a MockV3Aggregator stub writes: decimals, answer, updatedAt override. */
-const FEED_SLOTS = [0n, 1n, 2n].map((slot) => numberToHex(slot, { size: 32 }))
-
 /**
- * Starts the source with one portal on `underlying`, and registers `signer`'s public keys on it. The runner installs
- * its own ETH/USD stub at the feed address that relayers read, so the host's feed comes back after `start`, also
- * when `start` fails. The runner also makes its L1 account a minter of `underlying`. `stopRunnerSource` removes it.
+ * Starts the source with one portal on `underlying`, and registers `signer`'s public keys on it. The runner makes its
+ * L1 account a minter of `underlying`. `stopRunnerSource` removes it.
  */
 export async function startRunnerSource(
   runnerSource: RunnerSource,
@@ -107,49 +101,30 @@ export async function startRunnerSource(
     x: x.toString(),
     y: y.toString(),
   })
-  const transport = http(l1RpcUrl)
-  const l1 = createPublicClient({ chain: foundry, transport })
-  const anvil = createTestClient({ mode: "anvil", chain: foundry, transport })
-  const feed = priceFeedForChainId(BigInt(foundry.id)).toString() as Address
-  const code = await l1.getCode({ address: feed })
-  const slots = await Promise.all(
-    FEED_SLOTS.map((slot) => l1.getStorageAt({ address: feed, slot })),
-  )
+  const l1 = createPublicClient({ chain: foundry, transport: http(l1RpcUrl) })
   const { runner, source } = runnerSource
   const startBlock = await l1.getBlockNumber()
   runnerSource.revokeMinters = () => revokeMintersAddedAfter(l1RpcUrl, underlying, startBlock)
-  try {
-    return await runner.call(
-      "start",
-      {
-        l1RpcUrl,
-        l1ChainId: String(foundry.id),
-        portals: [
-          {
-            label: source.portals[0]!,
-            underlying: underlying.toLowerCase(),
-            teeSigners: [
-              {
-                publicKey: point(signer.publicKey),
-                encryptionPublicKey: point(signer.encryptionPublicKey),
-              },
-            ],
-          },
-        ],
-      },
-      RUNNER_CALL,
-    )
-  } finally {
-    if (code) {
-      await anvil.setCode({ address: feed, bytecode: code })
-      for (const [i, slot] of FEED_SLOTS.entries())
-        await anvil.setStorageAt({
-          address: feed,
-          index: slot,
-          value: slots[i] ?? numberToHex(0, { size: 32 }),
-        })
-    }
-  }
+  return runner.call(
+    "start",
+    {
+      l1RpcUrl,
+      l1ChainId: String(foundry.id),
+      portals: [
+        {
+          label: source.portals[0]!,
+          underlying: underlying.toLowerCase(),
+          teeSigners: [
+            {
+              publicKey: point(signer.publicKey),
+              encryptionPublicKey: point(signer.encryptionPublicKey),
+            },
+          ],
+        },
+      ],
+    },
+    RUNNER_CALL,
+  )
 }
 
 /** Removes each minter of `token` that was added after `block`, as the token's owner on anvil. */

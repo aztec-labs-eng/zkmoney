@@ -24,7 +24,8 @@ import {
 import { ContractService, NodeContractServiceStorage } from "@obsidion/sdk/backend"
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { OxidePortalContract } from "@oxide/l1-contracts"
-import { type Address, createWalletClient, erc20Abi, http, publicActions } from "viem"
+import { priceFeedForChainId } from "@oxide/oxide-client/eth_usd_price_feed.js"
+import { type Address, createWalletClient, erc20Abi, http, numberToHex, publicActions } from "viem"
 import { mnemonicToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { afterAll, describe, expect, it } from "vitest"
@@ -53,6 +54,9 @@ const L1_ACCOUNT = mnemonicToAccount(
     addressIndex: 5,
   },
 )
+
+/** The slot of a MockV3Aggregator's answer. */
+const FEED_ANSWER_SLOT = numberToHex(1n, { size: 32 })
 
 /** The production passkey account over a Node PXE; the test class verifies only K256 keys. */
 class PasskeyAccountWallet extends ObsidionWalletTest {
@@ -85,11 +89,16 @@ describe.runIf(ARTIFACTS)("oxide v5 runner as a migration source", () => {
     // The test holds the source portal's co-signer. The sandbox enclave signs only for the portal it booted for, so it
     // cannot sign the source's refunds. Only the signer's public keys cross to the runner.
     const signer = hostTeeSigner()
+    // The sandbox relayer reads the ETH/USD feed at this address. The runner keeps the sandbox's feed.
+    const feed = priceFeedForChainId(BigInt(foundry.id)).toString() as Address
+    const feedAnswer = () => l1.getStorageAt({ address: feed, slot: FEED_ANSWER_SLOT })
+    const sandboxFeedAnswer = await feedAnswer()
     const start = await startRunnerSource(source, {
       l1RpcUrl: L1_RPC_URL,
       underlying: fundingToken,
       signer,
     })
+    expect(await feedAnswer()).toBe(sandboxFeedAnswer)
     const [entry] = start.portals
     expect(entry!.underlying).toBe(fundingToken.toLowerCase())
 
