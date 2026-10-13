@@ -65,6 +65,8 @@ Sandbox tests of the account contract live in the SDK. They run with proof gener
 
 Proving against an anchor needs the note-hash and nullifier tree witnesses as of that block, and the client gets them from a node. Nodes keep a limited history. An anchor can be up to the delay old when its transaction lands, so the delay must stay below what nodes keep. Past that, the witnesses for an old anchor may be gone and the transaction cannot be proven.
 
+The PXE rounds a transaction's expiration down to a whole number of hours past its anchor (to half an hour, then to the second, when that would leave nothing). A delay of one hour is unaffected. A delay that is not a whole number of hours is shorter in practice than the value in `SIGNER_REVOCATION_DELAY`.
+
 ## Running the tests
 
 Aztec toolchain 5.2.0 (`aztec --version`).
@@ -78,4 +80,16 @@ aztec test --test-threads 4
 
 ## Cost
 
-The measured gate and gas table is produced by the SDK cost test.
+Measured on 2026-10-14 with Aztec 5.2.0 on a local network, by `packages/sdk/test/zkmoney_account/revocableSignersCost.sandbox.test.ts`. The three sends are the same sponsored call (`FeeJuice.check_balance(0)`); `ObsidionAccountAlpha` is the account without added signers and `ZkMoneyAccount` is the same account with this library wired in.
+
+| Case | Account function | Function gates | Total gates | Private gas (DA / L2) | Nullifiers | Note hashes | Private logs | Total gas (DA / L2) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| alpha, its key | `ObsidionAccountAlpha:entrypoint` | 99,185 | 352,834 | 160 / 621,600 | 2 | 0 | 0 | 160 / 625,767 |
+| zkmoney, original key | `ZkMoneyAccount:entrypoint` | 103,614 | 357,263 | 160 / 621,600 | 2 | 0 | 0 | 160 / 625,767 |
+| zkmoney, added key | `ZkMoneyAccount:entrypoint` | 103,614 | 357,263 | 160 / 621,600 | 2 | 0 | 0 | 160 / 625,767 |
+| zkmoney, add_signer | `ZkMoneyAccount:add_signer` | 92,367 | 358,067 | 800 / 483,700 | 2 | 1 | 1 | 800 / 483,700 |
+| zkmoney, remove_signer | `ZkMoneyAccount:remove_signer` | 91,506 | 357,206 | 224 / 472,000 | 2 | 0 | 0 | 224 / 472,000 |
+
+- The check adds 4,429 gates to the account's entrypoint (4.5%) and to the whole transaction (1.3%). A function's gate count comes from its compiled circuit, so every send pays it, whichever key signed.
+- Gas does not change, and a send publishes nothing extra. Private gas is what the private kernel accounts for; total gas adds the public part of the call.
+- `add_signer` publishes one note, its log and one extra nullifier. `remove_signer` publishes one extra nullifier. Both were sent by another account, so their totals include that account's entrypoint, not this one's.
