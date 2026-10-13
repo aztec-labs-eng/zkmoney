@@ -363,7 +363,7 @@ describe("DepositScreen — claiming gate", () => {
 
     expect(container.textContent).not.toContain("still being claimed")
     expect(container.querySelector("[data-testid='deposit-registration-ask']")?.textContent).toBe(
-      "Deposit at least $10.00 to register your tag and activate your account.",
+      "Deposit at least $10.00 to activate your account.",
     )
     expect(tagRow()?.textContent).toBe("Your name@aliceChoose your own")
     expect(fireEvent).toHaveBeenCalledWith("registration_deposit_opened")
@@ -421,7 +421,7 @@ describe("DepositScreen — claiming gate", () => {
     await saveRegistrationTerms({ account: ACCOUNT, tag: "alice", deadline: 0, feeWaived: true })
     await render()
     expect(container.querySelector("[data-testid='deposit-registration-ask']")?.textContent).toBe(
-      "Deposit at least $5.00 to register your tag and activate your account.",
+      "Deposit at least $5.00 to activate your account.",
     )
   })
 
@@ -436,7 +436,7 @@ describe("DepositScreen — claiming gate", () => {
     })
     await render()
     expect(container.querySelector("[data-testid='deposit-registration-ask']")?.textContent).toBe(
-      "$4.00 of $5.00 received. Deposit at least $1.00 more to register your tag and activate your account.",
+      "$4.00 of $5.00 received. Deposit at least $1.00 more to activate your account.",
     )
   })
 

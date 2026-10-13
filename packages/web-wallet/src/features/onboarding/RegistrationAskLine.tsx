@@ -100,12 +100,12 @@ export function RegistrationAskLine() {
         <>
           {formatDepositSeen(ask.seen, decimals)} of {formatDepositDue(ask.total, decimals)}{" "}
           received. Deposit at least <strong>{formatDepositDue(ask.remaining, decimals)}</strong>{" "}
-          more to register your tag and activate your account.
+          more to activate your account.
         </>
       ) : (
         <>
-          Deposit at least <strong>{formatDepositDue(ask.total, decimals)}</strong> to register your
-          tag and activate your account.
+          Deposit at least <strong>{formatDepositDue(ask.total, decimals)}</strong> to activate your
+          account.
         </>
       )}
     </p>
