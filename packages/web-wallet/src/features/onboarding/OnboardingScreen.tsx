@@ -137,6 +137,7 @@ import {
 } from "./webRegistration"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { ActivationDraft } from "./ActivationHome"
+import { setPicking } from "./tagPick"
 import { ChooseNameSheet } from "./ChooseNameSheet"
 import { confirmRegistrationTag, useRegistrationStage } from "./openRegistration"
 import { InvitationChrome } from "./InvitationChrome"
@@ -2847,13 +2848,17 @@ export function OnboardingScreen({
       {pickingName && (
         <ChooseNameSheet
           tag={drawnOffer ?? handle}
+          closeLabel="Cancel"
+          onBack={() => {
+            setPickingName(false)
+            setPicking(true)
+          }}
           onClose={() => setPickingName(false)}
           onPick={pickOwnTag}
         />
       )}
       {draftTag ? (
         <ActivationDraft
-          tag={handle || draftTag}
           onKeep={keepDrawnTag}
           onChooseOwn={() => setPickingName(true)}
         />

@@ -17,7 +17,7 @@ import { rememberRegistrationRoute, type RegistrationRoute } from "./registratio
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
 
 const { standard, earned_tag } = REGISTRATION_ASK_DEPOSIT_TOTAL
-const PAY_PRICE = usdFigure(formatUnits(standard - earned_tag, 18))
+export const PAY_PRICE = usdFigure(formatUnits(standard - earned_tag, 18))
 const VERDICTS: Partial<Record<NameAvailability, string>> = {
   "available": "available",
   "reserved": "taken",
@@ -41,10 +41,16 @@ const REGISTRATION_ROUTES: Record<"invite" | "past-user" | "pay", RegistrationRo
  */
 export function ChooseNameSheet({
   tag,
+  closeLabel = `Keep @${tag}`,
+  onBack,
   onClose,
   onPick,
 }: {
   tag: string
+  /** The close link's label: a drawn tag the user has not seen yet must not be named. */
+  closeLabel?: string
+  /** Back to the step that opened the sheet. */
+  onBack?: () => void
   onClose: () => void
   /** `grantToken`: a past-user proof's grant for `name`, so its claim is free. */
   onPick?: (name: string, grantToken?: string) => void
@@ -108,6 +114,15 @@ export function ChooseNameSheet({
       label="Choose your name"
       onClose={busy ? undefined : onClose}
     >
+      {onBack && (
+        <div className="ww-deposit-warning__back">
+          <TopNavIconButton
+            icon="chevron-left"
+            ariaLabel="Back"
+            onClick={busy ? undefined : onBack}
+          />
+        </div>
+      )}
       <div className="ww-deposit-warning__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={busy ? undefined : onClose} />
       </div>
@@ -225,7 +240,7 @@ export function ChooseNameSheet({
             disabled={busy}
             onClick={onClose}
           >
-            Keep @{tag}
+            {closeLabel}
           </button>
         </>
       )}

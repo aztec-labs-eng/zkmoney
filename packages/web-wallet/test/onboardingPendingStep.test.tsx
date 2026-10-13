@@ -3571,10 +3571,15 @@ describe("the wallet owns signup", () => {
     })
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      expect(container.textContent).toContain("Welcome, brisk-otter")
-      expect(container.textContent).toContain("Keep @brisk-otter?")
+      expect(container.textContent).toContain("Welcome")
+      // The drawn tag stays hidden until it is kept.
+      expect(document.body.textContent).not.toContain("brisk-otter")
+      await click("Pick your tag")
+      expect(document.body.textContent).not.toContain("brisk-otter")
       expect(h.createAccount).not.toHaveBeenCalled()
-      await click("Keep @brisk-otter")
+      await act(async () =>
+        [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue with a random tag")!.click(),
+      )
       await settleReads()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
       expect(h.claimTag.mock.calls[0][0]).toBe("brisk-otter")
@@ -3595,7 +3600,13 @@ describe("the wallet owns signup", () => {
     })
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      await click("Choose your own")
+      await click("Pick your tag")
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>("[role='radio'][aria-checked='false']")!.click(),
+      )
+      await act(async () =>
+        [...document.querySelectorAll("button")].find((b) => b.textContent === "Choose your tag")!.click(),
+      )
       await settleReads()
       expect(document.querySelector("dialog[aria-label='Choose your name']")).not.toBeNull()
       expect(document.body.textContent).not.toContain("Invite a friend")

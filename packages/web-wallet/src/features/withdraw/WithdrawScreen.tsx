@@ -201,7 +201,7 @@ export function WithdrawScreen() {
       onClose={close}
     >
       {step === "privacy" && (
-        <div className="ww-fresh__back">
+        <div className="ww-deposit-warning__back">
           <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={() => setStep("pick")} />
         </div>
       )}

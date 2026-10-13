@@ -4,6 +4,7 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { ShareTagModal } from "../features/contacts/ShareTagModal"
 import { AnalyticsConsentPrompt } from "../features/onboarding/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "../features/onboarding/openRegistration"
+import { PickTagChip, useTagUnpicked } from "../features/onboarding/tagPick"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
 import { logout } from "../features/identity/logout"
@@ -127,6 +128,8 @@ export function SidebarLayout({
   const location = useLocation()
   const identity = loadWalletIdentity()
   const awaitingActivation = useRegistrationDepositOwed()
+  // An unpicked drawn tag is never shown: the chip stands in for the account and its share.
+  const unpicked = useTagUnpicked()
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
@@ -259,7 +262,7 @@ export function SidebarLayout({
   )
 
   // Phone menu head: the identity pill carries Share @tag and the one-tap way home.
-  const drawerAccount = phone && unlocked && identity && (
+  const drawerAccount = phone && unlocked && identity && !unpicked && (
     <div className="ww-sidebar__account">
       <button
         type="button"
@@ -288,7 +291,7 @@ export function SidebarLayout({
       <div className="ww-sidebar__head">
         {drawerAccount || <BrandLockup />}
         <div className="ww-sidebar__head-actions">
-          {!drawerAccount && (
+          {!drawerAccount && !unpicked && (
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--brand"
@@ -337,7 +340,9 @@ export function SidebarLayout({
     </nav>
   )
 
-  const account = identity && !phone && (
+  const account = unpicked ? (
+    <PickTagChip />
+  ) : identity && !phone && (
     <button
       type="button"
       className="zkm-btn-reset ww-account"
@@ -394,7 +399,7 @@ export function SidebarLayout({
                   {(!phone || unlocked) && <TagSearchBar placeholder={phone ? "tag" : undefined} />}
                   <div className="ww-topbar__actions">
                     {unlocked && <NotificationsBell />}
-                    {!phone && (
+                    {!phone && !unpicked && (
                       <button
                         type="button"
                         className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
