@@ -207,7 +207,7 @@ jobs:
     # bring-up, so its fixed cost is ~2 min and a narrower group is cheap.
     runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
     # This is a workflow budget for the job, not a Gantry runner lease.
-    timeout-minutes: 14
+    timeout-minutes: 16
     if: github.event_name == 'workflow_dispatch' || inputs.run_fpc
     strategy:
       fail-fast: false
