@@ -10,6 +10,7 @@ import { useInvite } from "../invite/useInvite"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { usdFigure } from "../../ui/format"
 import { chooseOwnName } from "./chooseOwnName"
+import { confirmRegistrationTag, openRegistration } from "./openRegistration"
 import { useNameAvailability, type NameAvailability } from "./nameAvailability"
 import type { PastUserState } from "./pastUserCheck"
 import { PastUserRoute } from "./PastUserRoute"
@@ -35,16 +36,12 @@ const REGISTRATION_ROUTES: Record<"invite" | "past-user" | "pay", RegistrationRo
   "pay": "paid",
 }
 
-/**
- * Picks a name of the user's own before the first deposit, in place of the drawn `tag`. With
- * `onPick` it only picks: signup, before any account exists, hands the name to the passkey.
- */
+/** Picks a name of the user's own before the first deposit, in place of the drawn `tag`. */
 export function ChooseNameSheet({
   tag,
   closeLabel = `Keep @${tag}`,
   onBack,
   onClose,
-  onPick,
 }: {
   tag: string
   /** The close link's label: a drawn tag the user has not seen yet must not be named. */
@@ -52,8 +49,6 @@ export function ChooseNameSheet({
   /** Back to the step that opened the sheet. */
   onBack?: () => void
   onClose: () => void
-  /** `grantToken`: a past-user proof's grant for `name`, so its claim is free. */
-  onPick?: (name: string, grantToken?: string) => void
 }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -64,9 +59,7 @@ export function ChooseNameSheet({
   const [error, setError] = useState<string>()
   const [route, setRoute] = useState<"invite" | "past-user" | "pay">("pay")
   const [pastUser, setPastUser] = useState<PastUserState>({ step: "connect" })
-  // The grant a past-user proof earned before any account exists, and the tag it holds.
-  const [earned, setEarned] = useState<{ name: string; token: string }>()
-  const invite = useInvite(!onPick)
+  const invite = useInvite()
   const name = normalizeTag(typed)
   const fresh = name !== null && name !== tag
   const { status, checking } = useNameAvailability(typed, fresh)
@@ -98,6 +91,8 @@ export function ChooseNameSheet({
       await chooseOwnName(name, obsidionAccount, obsidionWallet, earned)
       fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
       rememberRegistrationRoute(name, REGISTRATION_ROUTES[route])
+      const open = openRegistration()
+      if (route === "pay" && open) confirmRegistrationTag(open.record)
       // Home leads with the deposit once the name is confirmed; the deposit screen stays put.
       onClose()
       if (pathname !== "/deposit") navigate("/")
@@ -163,24 +158,15 @@ export function ChooseNameSheet({
         <p id="ww-choose-name-label" className="ww-choose-name__label">
           How to get it
         </p>
-        {/* An invite is bound to an account, which signup has yet to make. */}
-        {!onPick && (
-          <InviteFriendRow
-            invite={invite}
-            selected={route === "invite"}
-            onSelect={() => setRoute("invite")}
-          />
-        )}
+        <InviteFriendRow
+          invite={invite}
+          selected={route === "invite"}
+          onSelect={() => setRoute("invite")}
+        />
         <PastUserRoute
           selected={route === "past-user"}
           onSelect={() => setRoute("past-user")}
           onChange={setPastUser}
-          {...(onPick
-            ? {
-                grantName: available ? name : null,
-                onGrant: (granted: string, token: string) => setEarned({ name: granted, token }),
-              }
-            : {})}
         />
         <button
           type="button"
@@ -212,27 +198,15 @@ export function ChooseNameSheet({
         <>
           <PrimaryGradientButton
             title={
-              onPick && route === "pay"
-                ? `Continue as @${available ? name : "…"}`
-                : route === "pay"
+              route === "pay"
                 ? `Add ${PAY_PRICE} to my deposit`
                 : pastUser.step === "check" && !pastUser.error
                 ? "Checking…"
                 : `Claim ${name ? `@${name} ` : ""}for free`
             }
-            isDisabled={
-              !available ||
-              (route === "past-user" &&
-                (pastUser.step !== "confirmed" || (onPick !== undefined && earned?.name !== name)))
-            }
+            isDisabled={!available || (route === "past-user" && pastUser.step !== "confirmed")}
             isLoading={busy}
-            onClick={() => {
-              if (!onPick) return void claim(route === "past-user")
-              if (!available || !name) return
-              if (route === "past-user") {
-                if (earned?.name === name) onPick(name, earned.token)
-              } else onPick(name)
-            }}
+            onClick={() => void claim(route === "past-user")}
           />
           <button
             type="button"

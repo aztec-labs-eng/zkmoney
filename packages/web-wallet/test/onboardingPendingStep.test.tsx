@@ -3578,7 +3578,7 @@ describe("the wallet owns signup", () => {
       expect(document.body.textContent).not.toContain("brisk-otter")
       expect(h.createAccount).not.toHaveBeenCalled()
       await act(async () =>
-        [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue with a random tag")!.click(),
+        [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(),
       )
       await settleReads()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
@@ -3590,6 +3590,7 @@ describe("the wallet owns signup", () => {
         tag: "brisk-otter",
         route: "random",
       })
+      expect(sessionStorage.getItem("obsidion.tag-welcome")).toBe("brisk-otter")
     })
   })
 
@@ -3605,22 +3606,22 @@ describe("the wallet owns signup", () => {
         document.querySelector<HTMLButtonElement>("[role='radio'][aria-checked='false']")!.click(),
       )
       await act(async () =>
-        [...document.querySelectorAll("button")].find((b) => b.textContent === "Choose your tag")!.click(),
+        [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(),
       )
       await settleReads()
-      expect(document.querySelector("dialog[aria-label='Choose your name']")).not.toBeNull()
+      expect(document.querySelector("dialog[aria-label='Choose your zk.money @tag']")).not.toBeNull()
       expect(document.body.textContent).not.toContain("Invite a friend")
       expect(h.createAccount).not.toHaveBeenCalled()
 
       await act(async () => {
-        const input = document.querySelector<HTMLInputElement>("input[aria-label='Your name']")!
+        const input = document.querySelector<HTMLInputElement>("input[aria-label='Your tag']")!
         const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
         setValue.call(input, "river")
         input.dispatchEvent(new Event("input", { bubbles: true }))
       })
       await act(async () =>
         [...document.querySelectorAll("button")]
-          .find((b) => b.textContent === "Continue as @river")!
+          .find((b) => b.textContent === "Sign up with passkey")!
           .click(),
       )
       await settleReads()

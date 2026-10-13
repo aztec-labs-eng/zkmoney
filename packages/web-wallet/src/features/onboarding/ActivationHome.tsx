@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { depositOwed } from "@obsidion/front-core"
+import { depositOwed, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import {
   GradientHeroCard,
   GradientText,
@@ -11,10 +11,16 @@ import {
 } from "@obsidion/web-ds"
 import { REGISTRATION_ASK_DEPOSIT_TOTAL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
+import { fireOnboardingEvent } from "../../lib/analytics"
+import tagCardCoins from "../../assets/onboarding/tag-card-coins.webp"
+import tagCardGlow from "../../assets/onboarding/tag-card-glow.svg"
 import { Modal } from "../../ui/Modal"
 import { usdFigure } from "../../ui/format"
 import { activationSteps, type ActivationStep } from "./activationSteps"
 import { ChooseNameSheet, PAY_PRICE } from "./ChooseNameSheet"
+import { chooseOwnName } from "./chooseOwnName"
+import { usePastUserCheck, PastUserSteps } from "./PastUserRoute"
+import { registrationRouteFor, rememberRegistrationRoute } from "./registrationFunnel"
 import { useRegistrationAsk } from "./RegistrationAskLine"
 import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
 import { registrationOffer } from "./registrationAsk"
@@ -25,7 +31,7 @@ import {
   useRegistrationTagConfirmed,
 } from "./openRegistration"
 import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
-import { setPicking, usePicking } from "./tagPick"
+import { clearTagWelcome, setPicking, tagWelcomeFor, usePicking } from "./tagPick"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
 const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag, 18))
@@ -179,7 +185,9 @@ function PickTagModal(props: {
           <span className="ww-choose-name__dot" />
           <span>
             Random tag
-            <small>We pick one for you. It’s free, and you can change it later.</small>
+            <small>
+              We pick one for you. It’s free, and you can change it later when available.
+            </small>
           </span>
           <b>Free</b>
         </button>
@@ -191,7 +199,10 @@ function PickTagModal(props: {
           onClick={() => setOwn(true)}
         >
           <span className="ww-choose-name__dot" />
-          <span>Choose your own</span>
+          <span>
+            Choose your own
+            <small>Pick the tag people pay you at. Send {PAY_PRICE} with your first deposit.</small>
+          </span>
           <b>{PAY_PRICE}</b>
           <span className="ww-pick-tag__hint">
             <strong>✦ Used zk.money before?</strong>
@@ -200,10 +211,193 @@ function PickTagModal(props: {
         </button>
       </div>
       <PrimaryGradientButton
-        title={own ? "Choose your tag" : "Continue with a random tag"}
+        title="Continue"
         testId="pick-tag-continue"
         onClick={own ? props.onChooseOwn : props.onRandom}
       />
+    </Modal>
+  )
+}
+
+/** An own tag, claimed at the paid price: register it with the deposit, or verify as a past user. */
+function ReservedTagModal(props: {
+  tag: string
+  onRegister: () => void
+  onVerify: () => void
+  onClose: () => void
+}) {
+  return (
+    <Modal
+      variant="bare"
+      className="ww-deposit-warning ww-deposit-sheet ww-pick-tag"
+      label={`You’re @${props.tag}`}
+      onClose={props.onClose}
+    >
+      <div className="ww-deposit-warning__close">
+        <TopNavIconButton icon="x" ariaLabel="Close" onClick={props.onClose} />
+      </div>
+      <span className="ww-pick-tag__icon">
+        <Icon name="check-seal" size={32} color="#fff" />
+      </span>
+      <GradientText size={24} weight={700}>
+        You’re @{props.tag}
+      </GradientText>
+      <TagCard tag={props.tag} />
+      <p className="ww-pick-tag__note">
+        Register @{props.tag} with your first deposit ({PAY_PRICE}), or free if you used zk.money
+        before.
+      </p>
+      <PrimaryGradientButton
+        title={`Register @${props.tag}`}
+        testId="reserved-tag-register"
+        onClick={props.onRegister}
+      />
+      <PrimaryGradientButton
+        title="Verify as past zk.money user"
+        buttonStyle="dark"
+        testId="reserved-tag-verify"
+        onClick={props.onVerify}
+      />
+      <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={props.onClose}>
+        Later
+      </button>
+    </Modal>
+  )
+}
+
+/** Proves a past zk.money wallet, then re-claims `tag` at the free price before its broadcast. */
+function VerifyPastUserModal(props: { tag: string; onBack: () => void; onClose: () => void }) {
+  const check = usePastUserCheck()
+  const { obsidionAccount } = useAccountContext()
+  const { obsidionWallet } = useAztecContext()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const { step, error: checkError } = check.state
+  const confirmed = step === "confirmed"
+  const checking = step !== "connect" && !confirmed && !checkError
+
+  const claim = async () => {
+    if (!obsidionAccount || !obsidionWallet) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      await chooseOwnName(props.tag, obsidionAccount, obsidionWallet, true)
+      rememberRegistrationRoute(props.tag, "past_user")
+      fireOnboardingEvent("name_route_chosen", { route: "past_user" })
+      props.onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      variant="bare"
+      className="ww-deposit-warning ww-deposit-sheet ww-pick-tag"
+      label="Verify you used zk.money before"
+      onClose={busy || checking ? undefined : props.onClose}
+    >
+      <div className="ww-deposit-warning__back">
+        <TopNavIconButton
+          icon="chevron-left"
+          ariaLabel="Back"
+          onClick={busy || checking ? undefined : props.onBack}
+        />
+      </div>
+      <div className="ww-deposit-warning__close">
+        <TopNavIconButton
+          icon="x"
+          ariaLabel="Close"
+          onClick={busy || checking ? undefined : props.onClose}
+        />
+      </div>
+      <span className="ww-pick-tag__icon">
+        <Icon name="key" size={32} color="#fff" />
+      </span>
+      <GradientText size={24} weight={700}>
+        Verify you used zk.money before
+      </GradientText>
+      <span className="ww-choose-name__steps ww-pick-tag__steps">
+        <PastUserSteps check={check} />
+      </span>
+      {error && (
+        <p className="ww-invite__error" role="alert">
+          {error}
+        </p>
+      )}
+      <PrimaryGradientButton
+        title={
+          confirmed ? `Claim @${props.tag} for free` : checking ? "Checking…" : check.startLabel
+        }
+        testId="verify-past-user"
+        isDisabled={checking || check.connecting}
+        isLoading={busy}
+        onClick={confirmed ? () => void claim() : check.start}
+      />
+      <p className="ww-invite-modal-foot">
+        {confirmed
+          ? "Registered when your first deposit lands."
+          : "Your old address never leaves your browser."}
+      </p>
+    </Modal>
+  )
+}
+
+function TagCard({ tag }: { tag: string }) {
+  return (
+    <div className="ww-pick-tag__card">
+      <img className="ww-pick-tag__glow" src={tagCardGlow} alt="" />
+      <img className="ww-pick-tag__coins" src={tagCardCoins} alt="" />
+      <span className="ww-pick-tag__card-text">
+        Friends pay you at
+        <span>
+          <b>@{tag}</b>.zk.money
+        </span>
+      </span>
+    </div>
+  )
+}
+
+/** Reveals a random tag kept at signup, once its passkey exists. */
+function TagWelcomeModal(props: {
+  tag: string
+  total: string
+  onDeposit: () => void
+  onClose: () => void
+}) {
+  return (
+    <Modal
+      variant="bare"
+      className="ww-deposit-warning ww-deposit-sheet ww-pick-tag"
+      label={`You’re @${props.tag}`}
+      onClose={props.onClose}
+    >
+      <div className="ww-deposit-warning__close">
+        <TopNavIconButton icon="x" ariaLabel="Close" onClick={props.onClose} />
+      </div>
+      <span className="ww-pick-tag__icon">
+        <Icon name="person" size={32} color="#fff" />
+      </span>
+      <GradientText size={24} weight={700}>
+        You’re @{props.tag}
+      </GradientText>
+      <TagCard tag={props.tag} />
+      <p className="ww-pick-tag__note">
+        You can now get paid to <b>@{props.tag}.zk.money</b>. Deposit at least {props.total} to
+        activate your account.
+      </p>
+      <PrimaryGradientButton
+        title={`Deposit ${props.total} to activate`}
+        testId="tag-welcome-deposit"
+        onClick={() => {
+          props.onClose()
+          props.onDeposit()
+        }}
+      />
+      <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={props.onClose}>
+        Later
+      </button>
     </Modal>
   )
 }
@@ -217,7 +411,7 @@ export function ActivationDraft(props: { onKeep: () => void; onChooseOwn: () => 
       testId="activation-draft"
       steps={steps}
       detail={{
-        cypherpunk: "You showed up for private payments. That is step one.",
+        cypherpunk: "You showed up for private payments. That is step one, honestly.",
         tag: TAG_PITCH,
         deposit: depositPitch(RANDOM_TAG_DEPOSIT),
       }}
@@ -249,6 +443,8 @@ export function ActivationHome() {
   const terms = useRegistrationTerms(open?.record.account, open?.record.tag)
   const pick = usePicking()
   const [own, setOwn] = useState(false)
+  const [verifying, setVerifying] = useState(false)
+  const [welcomed, setWelcomed] = useState(false)
   if (!open || open.stage === "failed") return null
   const { record } = open
   const decimals = tokenDecimalsForNetwork(getConfig().network)
@@ -257,15 +453,18 @@ export function ActivationHome() {
     deposited: !depositOwed(open.stage),
     ticket: registrationOffer(terms).funding === "paylink",
   })
+  // Whole dollars read as "$5", as the deposit screen's ask does.
   const total =
-    ask?.total === undefined ? RANDOM_TAG_DEPOSIT : formatDepositDue(ask.total, decimals)
+    ask?.total === undefined
+      ? RANDOM_TAG_DEPOSIT
+      : formatDepositDue(ask.total, decimals).replace(/\.00$/, "")
 
   return (
     <ActivationSteps
       testId="activation-home"
       steps={steps}
       detail={{
-        cypherpunk: "You showed up for private payments. That is step one.",
+        cypherpunk: "You showed up for private payments. That is step one, honestly.",
         tag: confirmed ? `Get paid at @${record.tag}.zk.money.` : TAG_PITCH,
         deposit: depositPitch(total),
       }}
@@ -297,7 +496,7 @@ export function ActivationHome() {
                     data-testid="activation-deposit"
                     onClick={() => navigate("/deposit")}
                   >
-                    Deposit now
+                    Deposit {total}
                     <Icon name="arrow-right" size={14} />
                   </button>
                 }
@@ -309,7 +508,43 @@ export function ActivationHome() {
         />
       }
     >
-      {pick && !confirmed && (
+      {pick && !confirmed && registrationRouteFor(record.tag) === "paid" && (
+        <ReservedTagModal
+          tag={record.tag}
+          onClose={() => setPicking(false)}
+          onRegister={() => {
+            setPicking(false)
+            confirmRegistrationTag(record)
+            navigate("/deposit")
+          }}
+          onVerify={() => {
+            setPicking(false)
+            setVerifying(true)
+          }}
+        />
+      )}
+      {verifying && (
+        <VerifyPastUserModal
+          tag={record.tag}
+          onBack={() => {
+            setVerifying(false)
+            setPicking(true)
+          }}
+          onClose={() => setVerifying(false)}
+        />
+      )}
+      {!welcomed && tagWelcomeFor(record.tag) && (
+        <TagWelcomeModal
+          tag={record.tag}
+          total={total}
+          onDeposit={() => navigate("/deposit")}
+          onClose={() => {
+            clearTagWelcome()
+            setWelcomed(true)
+          }}
+        />
+      )}
+      {pick && !confirmed && registrationRouteFor(record.tag) !== "paid" && (
         <PickTagModal
           onClose={() => setPicking(false)}
           onRandom={() => {

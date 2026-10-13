@@ -1319,6 +1319,78 @@
 .ww-pick-tag__hint strong {
   color: #ffd27a;
 }
+.ww-pick-tag__card {
+  position: relative;
+  width: 298px;
+  max-width: 100%;
+  height: 156px;
+  overflow: hidden;
+  border-radius: 11px;
+  background: #181818;
+  box-shadow: inset 0 0 0 1px rgba(239, 243, 244, 0.1);
+}
+.ww-pick-tag__glow {
+  position: absolute;
+  top: 16px;
+  left: -118px;
+  width: 553px;
+  height: 307px;
+  max-width: none;
+}
+.ww-pick-tag__coins {
+  position: absolute;
+  top: 39px;
+  right: -72px;
+  width: 442px;
+  max-width: none;
+  transform: rotate(3.72deg);
+}
+.ww-pick-tag__card-text {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding-top: 32px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ww-pick-tag__card-text > span {
+  padding: 5px 16px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset -1px 0 14px rgba(255, 255, 255, 0.25);
+  font-size: 10.5px;
+  font-weight: 400;
+}
+.ww-pick-tag__card-text b {
+  font-weight: 600;
+  color: #fff;
+}
+.ww-pick-tag__note {
+  max-width: 298px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.ww-pick-tag .ww-deposit__link {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ww-pick-tag__steps.ww-choose-name__steps {
+  width: 100%;
+  padding-left: 0;
+  gap: 8px;
+}
+.ww-pick-tag__steps > span:not([role="alert"]) {
+  padding: 10px 12px;
+  border-radius: var(--radius-12);
+  background: rgba(255, 255, 255, 0.05);
+}
 @media (max-width: 640px) {
   .ww-activation__welcome {
     font-size: 24px;

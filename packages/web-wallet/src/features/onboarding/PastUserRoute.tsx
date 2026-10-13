@@ -1,15 +1,10 @@
-import { useEffect, useReducer, useRef } from "react"
+import { useEffect, useReducer, useRef, type ReactNode } from "react"
 import type { Hex } from "viem"
 import { useAccountContext } from "@obsidion/front-core"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { shortAddr } from "../../ui/format"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
-import {
-  claimPastUser,
-  grantPastUser,
-  PastUserAlreadyUsedError,
-  PastUserNameTakenError,
-} from "./pastUserClaim"
+import { claimPastUser, PastUserAlreadyUsedError } from "./pastUserClaim"
 import {
   pastUserReducer,
   pastUserRows,
@@ -22,7 +17,6 @@ import { NotPastUserError, signPastUserMessage } from "./pastUserProver"
 
 function errorCopy(err: unknown): string {
   if (err instanceof PastUserAlreadyUsedError) return "This address was already used"
-  if (err instanceof PastUserNameTakenError) return err.message
   if (err instanceof NotPastUserError) return "This wallet has not used zk.money before"
   if (isWalletRejection(err)) return "The wallet did not sign the message"
   return "The check did not finish. Try again."
@@ -35,24 +29,8 @@ function StepIcon({ status }: Pick<PastUserRow, "status">) {
   return <Icon name="check-circle" size={16} color="var(--accent-green)" />
 }
 
-/**
- * "Used zk.money before": the old wallet signs, this browser proves, account-service records it.
- * With `onGrant` there is no account yet: the proof earns a grant for `grantName`, the tag chosen.
- */
-export function PastUserRoute({
-  selected,
-  onSelect,
-  onChange,
-  grantName,
-  onGrant,
-}: {
-  selected: boolean
-  onSelect: () => void
-  onChange: (state: PastUserState) => void
-  /** The available tag the grant is for; null until one is typed. */
-  grantName?: string | null
-  onGrant?: (name: string, grantToken: string) => void
-}) {
+/** "Used zk.money before": the old wallet signs, this browser proves, account-service records it. */
+export function usePastUserCheck() {
   const { obsidionAccount } = useAccountContext()
   const wallet = useL1Wallet()
   const owner = obsidionAccount?.getAddress().toString()
@@ -64,13 +42,8 @@ export function PastUserRoute({
     try {
       const signature = await signPastUserMessage(account)
       dispatch({ type: "signed" })
-      if (onGrant) {
-        if (!grantName) throw new Error("Choose an available name first.")
-        onGrant(grantName, await grantPastUser(signature, grantName))
-      } else {
-        if (!obsidionAccount) throw new Error("The wallet is still starting.")
-        await claimPastUser(obsidionAccount, signature)
-      }
+      if (!obsidionAccount) throw new Error("The wallet is still starting.")
+      await claimPastUser(obsidionAccount, signature)
       dispatch({ type: "confirmed" })
     } catch (err) {
       dispatch({ type: "failed", error: errorCopy(err) })
@@ -90,12 +63,55 @@ export function PastUserRoute({
     void check(wallet.account)
   }, [wallet.account]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => onChange(state), [state, onChange])
   useEffect(() => {
     if (owner) rememberPastUser(owner, state)
   }, [owner, state])
 
-  const idle = state.step === "connect" && !wallet.connecting
+  return {
+    state,
+    start,
+    connecting: wallet.connecting,
+    idle: state.step === "connect" && !wallet.connecting,
+    startLabel: state.error
+      ? "Try again"
+      : wallet.account
+      ? `Use ${shortAddr(wallet.account)}`
+      : "Connect",
+  }
+}
+
+export type PastUserCheck = ReturnType<typeof usePastUserCheck>
+
+/** The check's rows; `action` renders beside the row that waits on the user. */
+export function PastUserSteps({ check, action }: { check: PastUserCheck; action?: ReactNode }) {
+  const { state } = check
+  return (
+    <>
+      {pastUserRows(state).map((row, i) => (
+        <span key={row.label}>
+          <StepIcon status={check.idle && i === 0 ? "waiting" : row.status} />
+          {row.label}
+          {row.detail && <small>{row.detail}</small>}
+          {(state.error ? row.status === "failed" : state.step === "connect" && i === 0) && action}
+        </span>
+      ))}
+      {state.error && <span role="alert">{state.error}</span>}
+    </>
+  )
+}
+
+/** "Used zk.money before" as a route card, for an account that already exists. */
+export function PastUserRoute({
+  selected,
+  onSelect,
+  onChange,
+}: {
+  selected: boolean
+  onSelect: () => void
+  onChange: (state: PastUserState) => void
+}) {
+  const check = usePastUserCheck()
+  useEffect(() => onChange(check.state), [check.state, onChange])
 
   // A div, so the connect button can sit inside the card.
   return (
@@ -116,29 +132,20 @@ export function PastUserRoute({
       <b>Free</b>
       {selected && (
         <span className="ww-choose-name__steps">
-          {pastUserRows(state).map((row, i) => (
-            <span key={row.label}>
-              <StepIcon status={idle && i === 0 ? "waiting" : row.status} />
-              {row.label}
-              {row.detail && <small>{row.detail}</small>}
-              {(state.error ? row.status === "failed" : state.step === "connect" && i === 0) && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset zkm-pressable ww-deposit__pill ww-choose-name__connect"
-                  disabled={wallet.connecting || (onGrant !== undefined && !grantName)}
-                  onClick={start}
-                >
-                  {state.error
-                    ? "Try again"
-                    : wallet.account
-                    ? `Use ${shortAddr(wallet.account)}`
-                    : "Connect"}
-                  <Icon name="chevron-right" size={14} color="var(--text-secondary)" />
-                </button>
-              )}
-            </span>
-          ))}
-          {state.error && <span role="alert">{state.error}</span>}
+          <PastUserSteps
+            check={check}
+            action={
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-deposit__pill ww-choose-name__connect"
+                disabled={check.connecting}
+                onClick={check.start}
+              >
+                {check.startLabel}
+                <Icon name="chevron-right" size={14} color="var(--text-secondary)" />
+              </button>
+            }
+          />
         </span>
       )}
     </div>

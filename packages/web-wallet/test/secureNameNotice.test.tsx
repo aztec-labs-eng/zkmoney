@@ -136,6 +136,7 @@ const { stashClaimLink, stashTicketSignup } = await import("../src/features/payl
 const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
 const { startClaim, endClaim } = await import("../src/features/paylink/runningClaims")
 const { ActivationHome } = await import("../src/features/onboarding/ActivationHome")
+const { rememberTagWelcome, tagWelcomeFor } = await import("../src/features/onboarding/tagPick")
 
 /** The caller's card for the plain deposit ask, showing the note the notice hands it. */
 const ASK = "Deposit funds."
@@ -695,7 +696,7 @@ describe("ActivationHome", () => {
     expect(document.body.textContent).not.toContain("taga")
     await act(async () =>
       [...document.querySelectorAll("button")]
-        .find((b) => b.textContent === "Continue with a random tag")!
+        .find((b) => b.textContent === "Continue")!
         .click(),
     )
     expect(container.querySelector('[data-testid="activation-deposit"]')).not.toBeNull()
@@ -707,6 +708,20 @@ describe("ActivationHome", () => {
     expect(container.querySelector('[data-testid="activation-deposit"]')).toBeNull()
     expect(notice("secure-name-notice")).toContain("Refresh your deposit")
     expect(steps()).toHaveLength(2)
+  })
+
+  it("reveals a random tag kept at signup once, and its deposit goes to the deposit screen", async () => {
+    rememberTagWelcome("taga")
+    await renderHome(Date.now() + 3 * DAY)
+    expect(document.body.textContent).toContain("You’re @taga")
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((b) => b.textContent?.endsWith("to activate"))!
+        .click(),
+    )
+    expect(h.navigate).toHaveBeenCalledWith("/deposit")
+    expect(tagWelcomeFor("taga")).toBe(false)
+    expect(document.body.textContent).not.toContain("You’re @taga")
   })
 
   it("counts a deposit on its way as done and steps aside for a lost name", async () => {
