@@ -64,8 +64,8 @@ const L1_ACCOUNT = mnemonicToAccount(
     addressIndex: 5,
   },
 )
-/** The feed slots a MockV3Aggregator stub writes: decimals, answer, updatedAt override. */
-const FEED_SLOTS = [0n, 1n, 2n].map((slot) => numberToHex(slot, { size: 32 }))
+/** The slot of a MockV3Aggregator's answer. */
+const FEED_ANSWER_SLOT = numberToHex(1n, { size: 32 })
 const REGISTRY_ABI = parseAbi([
   "function owner() view returns (address)",
   "function addRollup(address rollup)",
@@ -147,23 +147,10 @@ describe.runIf(ARTIFACTS)("oxide v5 runner as a migration source", () => {
       x: x.toString(),
       y: y.toString(),
     })
-    // The runner installs its own ETH/USD stub at the feed address that the sandbox relayer reads. The sandbox's
-    // feed comes back after `start`, also when `start` fails.
+    // The sandbox relayer reads the ETH/USD feed at this address. The runner keeps the sandbox's feed.
     const feed = priceFeedForChainId(BigInt(foundry.id)).toString() as Address
-    const feedCode = await l1.getCode({ address: feed })
-    const feedSlots = await Promise.all(
-      FEED_SLOTS.map((slot) => l1.getStorageAt({ address: feed, slot })),
-    )
-    const restoreFeed = async () => {
-      if (!feedCode) return
-      await anvil.setCode({ address: feed, bytecode: feedCode })
-      for (const [i, slot] of FEED_SLOTS.entries())
-        await anvil.setStorageAt({
-          address: feed,
-          index: slot,
-          value: feedSlots[i] ?? numberToHex(0, { size: 32 }),
-        })
-    }
+    const feedAnswer = () => l1.getStorageAt({ address: feed, slot: FEED_ANSWER_SLOT })
+    const sandboxFeedAnswer = await feedAnswer()
     // The runner makes its L1 account a minter of the sandbox token. The test removes that minter at the end.
     const startBlock = await l1.getBlockNumber()
     revokeMinters = async () => {
@@ -202,28 +189,27 @@ describe.runIf(ARTIFACTS)("oxide v5 runner as a migration source", () => {
         await anvil.stopImpersonatingAccount({ address: owner })
       }
     }
-    const start = await runner
-      .call(
-        "start",
-        {
-          l1RpcUrl: L1_RPC_URL,
-          l1ChainId: String(foundry.id),
-          portals: [
-            {
-              label: source.portals[0]!,
-              underlying: fundingToken.toLowerCase(),
-              teeSigners: [
-                {
-                  publicKey: point(draftSigner.publicKey),
-                  encryptionPublicKey: point(draftSigner.encryptionPublicKey),
-                },
-              ],
-            },
-          ],
-        },
-        CALL,
-      )
-      .finally(restoreFeed)
+    const start = await runner.call(
+      "start",
+      {
+        l1RpcUrl: L1_RPC_URL,
+        l1ChainId: String(foundry.id),
+        portals: [
+          {
+            label: source.portals[0]!,
+            underlying: fundingToken.toLowerCase(),
+            teeSigners: [
+              {
+                publicKey: point(draftSigner.publicKey),
+                encryptionPublicKey: point(draftSigner.encryptionPublicKey),
+              },
+            ],
+          },
+        ],
+      },
+      CALL,
+    )
+    expect(await feedAnswer()).toBe(sandboxFeedAnswer)
     const [entry] = start.portals
     expect(entry!.underlying).toBe(fundingToken.toLowerCase())
 
