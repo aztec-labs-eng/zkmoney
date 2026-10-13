@@ -112,6 +112,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, shortAddr, usdFigure } from "../format"
 import { writeClipboard } from "../hooks"
 import { usePhoneLayout } from "../usePhoneLayout"
+import { arrivingFunds, type ArrivingFunds } from "./arrivingFunds"
 import { contactDisplayName } from "../../features/contacts/contactsView"
 import {
   buildActivityRows,
@@ -454,6 +455,8 @@ export interface ActivityEntriesState {
   savingsHydrated: boolean
   /** What the Savings moves put in and took out; undefined until the moves are read. */
   savingsLedger: SavingsLedger | undefined
+  /** Funds on their way into Main and Savings, which their balances show before they land. */
+  arriving: ArrivingFunds
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
   /** The contacts could not be read, so incoming requests are hidden. The directory retries. */
@@ -568,7 +571,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const paylinkDeps = usePaylinkDeps()
   const feed = useMemo(getActivityFeed, [])
   const registrationDeposit = useRegistrationDepositEntry()
-  const { hydrated: depositsHydrated } = useCachedRecords(
+  const { records: depositRecords, hydrated: depositsHydrated } = useCachedRecords(
     useMemo(() => SIPADepositStore.get(webStorage), []),
   )
   const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
@@ -1201,6 +1204,14 @@ export function useActivityEntries(): ActivityEntriesState {
     savingsEntries,
     savingsHydrated,
     savingsLedger: ledger,
+    arriving: arrivingFunds({
+      // The store, not the feed: the feed hides a deposit behind the burn from this wallet that paid it.
+      deposits: depositRecords,
+      burns: withdrawalRecords,
+      moves: savingsMoves,
+      sharePrice: savingsSharePrice,
+      transactions,
+    }),
     hydrated:
       depositsHydrated &&
       withdrawalsHydrated &&
