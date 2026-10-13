@@ -7,6 +7,8 @@ import {
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
   IN_APP_UP_FRONT_COPY,
+  UPDATE_CHROME_COPY,
+  upFrontCardCopy,
   IOS_FLOOR_COPY,
   LEFTOVER_PASSKEY_COPY,
   MAC_BROWSER_FLOOR_COPY,
@@ -232,6 +234,29 @@ describe("copy", () => {
     // The way-out block under the title says what to do; a title that said "open" would be wrong
     // where there is nothing to open.
     expect(title).not.toMatch(/open|tap|copy/i)
+  })
+
+  it("the update card says what zk.money supports, never what passkeys need, and a way out", () => {
+    const { title, line, open, thenPage, thenLink, noUpdate, noUpdateLink } = UPDATE_CHROME_COPY
+    expect(title).toBe("Update Chrome to continue")
+    expect(line).toMatch(/doesn't support this version of Chrome\.$/)
+    // The floor is a guess about web views, not a passkey floor: no claim that passkeys need it.
+    expect(line).not.toMatch(/passkeys? (need|require)/i)
+    expect(open).toBe("Update Chrome")
+    expect(thenPage).toMatch(/open this page again/)
+    expect(thenLink).toMatch(/the link you were sent again/)
+    expect(noUpdate).toMatch(/open this page in another browser\.$/)
+    expect(noUpdateLink).toMatch(/open the link you were sent in another browser\.$/)
+    const { maybeBefore, maybeLink, maybeAfter } = UPDATE_CHROME_COPY
+    const maybe = maybeBefore + maybeLink + maybeAfter
+    expect(maybe).toBe(
+      "If you're already in Chrome, update it from the Play Store and open this page again, or " +
+        "use another browser.",
+    )
+    expect(upFrontCardCopy("update")).toBe(UPDATE_CHROME_COPY)
+    for (const mode of ["leave", "leave-or-update"] as const) {
+      expect(upFrontCardCopy(mode)).toBe(IN_APP_UP_FRONT_COPY)
+    }
   })
 
   it("the laptop help card says what to check, and offers the key the steps sheet offers", () => {

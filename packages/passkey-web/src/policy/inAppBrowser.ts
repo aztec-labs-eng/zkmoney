@@ -19,14 +19,21 @@ export function isIosInAppBrowser(
 
 /**
  * The Chrome major below which a phone's "Chrome" is read as an app's web view: the Android System
- * WebView lags stable and often drops `wv`. Set just above the highest major with no recorded
- * success; raised by hand as stable moves, kept well behind it.
+ * WebView lags stable, and some apps strip its `wv` marker, so a version that far behind is the
+ * trace left. A guess, not a passkey floor; raised by hand as stable moves, kept well behind it.
  */
 export const ANDROID_CHROME_WEBVIEW_FLOOR = "141"
 
 /**
+ * Chrome's Play Store page, the https form: Chrome hands it to the Play Store app, and a web view
+ * may drop a `market://` link.
+ */
+export const PLAY_STORE_CHROME_URL =
+  "https://play.google.com/store/apps/details?id=com.android.chrome"
+
+/**
  * A Chrome on Android below the floor, which a phone reads as an app's web view. A user-agent tell
- * only; `currentIsInAppBrowser` applies it.
+ * only; `currentInAppUpFront` applies it.
  */
 export function isStaleAndroidChrome(
   info: Pick<UserAgentInfo, "osFamily" | "browserFamily" | "browserVersionReported">,
@@ -38,12 +45,38 @@ export function isStaleAndroidChrome(
   )
 }
 
+/** The names in a Client Hints brand list; an entry without a readable string name is skipped. */
+function brandNames(brands: unknown): string[] {
+  if (!Array.isArray(brands)) return []
+  const names: string[] = []
+  for (const entry of brands) {
+    try {
+      const brand = (entry as { brand?: unknown } | null)?.brand
+      if (typeof brand === "string") names.push(brand)
+    } catch {
+      // A brand that cannot be read is no evidence either way.
+    }
+  }
+  return names
+}
+
+/**
+ * What the Client Hints brands report, as reported: Chromium's WebView names itself, real Chrome
+ * names itself, another browser names itself, or the list says nothing (absent, empty, nameless).
+ * A host app can override the list, so this is evidence, not proof.
+ */
+export type BrandEvidence = "webview" | "chrome" | "other" | "none"
+
+export function brandEvidence(brands: unknown): BrandEvidence {
+  const names = brandNames(brands)
+  if (names.includes("Android WebView")) return "webview"
+  if (names.includes("Google Chrome")) return "chrome"
+  return names.length > 0 ? "other" : "none"
+}
+
 /** Chromium's WebView names itself in the Client Hints brands; no real browser does. */
 export function isAndroidWebViewBrand(brands: unknown): boolean {
-  return (
-    Array.isArray(brands) &&
-    brands.some((entry) => (entry as { brand?: unknown } | null)?.brand === "Android WebView")
-  )
+  return brandEvidence(brands) === "webview"
 }
 
 /**
@@ -95,29 +128,29 @@ function currentBrands(): unknown {
 }
 
 /**
- * An app's own browser, as far as the browser tells: an iOS app's web view, or Android's, by the
- * `wv` marker on any device and, on a phone, by a WebView brand or a Chrome too far behind stable.
- * Neither answers a passkey request, so a retry there can't help.
+ * What the card before any passkey request says. `leave`: an app's own browser, so open the page
+ * in the phone's browser. `update`: a phone's Chrome below the floor whose brands name Google
+ * Chrome, so update it. `leave-or-update`: a phone's Chrome below the floor whose brands say
+ * nothing, which may be either.
  */
-export function currentIsInAppBrowser(): boolean {
+export type InAppUpFront = "leave" | "update" | "leave-or-update"
+
+/** The up-front card's mode, or undefined when no rule matches. */
+export function currentInAppUpFront(): InAppUpFront | undefined {
   const info = currentUserAgentInfoSync()
-  if (info.osFamily === "android") {
-    if (/;\s*wv\)/.test(globalThis.navigator?.userAgent ?? "")) return true
-    if (currentDevicePosture() !== "phone") return false
-    return isAndroidWebViewBrand(currentBrands()) || isStaleAndroidChrome(info)
-  }
-  return currentIsIosInAppBrowser()
+  if (info.osFamily !== "android") return currentIsIosInAppBrowser() ? "leave" : undefined
+  if (/;\s*wv\)/.test(globalThis.navigator?.userAgent ?? "")) return "leave"
+  if (currentDevicePosture() !== "phone") return undefined
+  const brands = brandEvidence(currentBrands())
+  if (brands === "webview") return "leave"
+  if (!isStaleAndroidChrome(info)) return undefined
+  if (brands === "none") return "leave-or-update"
+  return brands === "chrome" ? "update" : "leave"
 }
 
-/**
- * What an app's own browser is told before any passkey request: `leave`, on iOS and Android alike.
- * An Android app can turn passkeys on in its web view, but none that reaches the page does, so no
- * way to try is offered. Nothing where the rule finds a real browser.
- */
-export type InAppUpFront = "leave"
-
-export function currentInAppUpFront(): InAppUpFront | undefined {
-  return currentIsInAppBrowser() ? "leave" : undefined
+/** Whether the live browser gets a card before any passkey request. */
+export function currentIsInAppBrowser(): boolean {
+  return currentInAppUpFront() !== undefined
 }
 
 /** The way out for this device: on Android, or in an iOS in-app browser; nothing elsewhere. */

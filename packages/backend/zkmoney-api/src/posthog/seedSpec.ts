@@ -1761,7 +1761,7 @@ group by day order by day desc`,
       {
         name: "In-app browser card shown",
         description:
-          "The open-this-in-your-browser card in an app's built-in browser, once per page load per moment: up_front (before any passkey request) or after_miss (a browser the rule did not catch failed; Android only, real Chrome included). An iPhone browser the rule misses sends nothing. after_override rows come from old pages that offered a way to try in the app.",
+          "The open-this-in-your-browser card in an app's built-in browser, once per page load per moment: up_front (before any passkey request) or after_miss (a browser the rule did not catch failed; Android only, real Chrome included). The Update Chrome card counts here too. An iPhone browser the rule misses sends nothing. after_override rows come from old pages that offered a way to try in the app.",
         query: trends([ev("campaign_in_app_shown", { label: "Cards shown" })], {
           breakdown: ["when"],
         }),
@@ -1769,7 +1769,7 @@ group by day order by day desc`,
       {
         name: "In-app browser card taps",
         description:
-          "Taps on the card's controls: Open in browser or Copy link. Taps, not departures: a tap may not leave the app and may repeat, and leaving through the app's own menu sends nothing, so taps over cards shown is neither a floor nor a ceiling on people who left. try_anyway rows come from old pages that offered a way to try in the app.",
+          "Taps on the card's controls: Open in browser, Copy link, or the Play Store link (update_link, on either update shape). Taps, not departures: a tap may not leave the app and may repeat, and leaving through the app's own menu sends nothing, so taps over cards shown is neither a floor nor a ceiling on people who left. try_anyway rows come from old pages that offered a way to try in the app.",
         query: trends([ev("campaign_in_app_exit", { label: "Card taps" })], {
           breakdown: ["control"],
         }),
@@ -1777,7 +1777,7 @@ group by day order by day desc`,
       {
         name: "In-app browser escapes",
         description:
-          "Counts, not people. Marked landing view: a load from the card's link outside a detected app browser; marked reservation: a tag reserved on one. Filter in_app for one app. Landing views/cards ≈ got out, reservations/landing views ≈ reserved (can pass 100%); neither is a floor nor a ceiling. A when, via, source or page filter empties series lacking it.",
+          "Counts, not people. Marked landing view: a load from the card's link outside a detected app browser; marked reservation: a tag reserved on one. Filter in_app for one app. Landing views/cards ≈ got out, reservations/landing views ≈ reserved (can pass 100%); neither is a floor nor a ceiling. Update Chrome cards mark no arrival. A when, via, source or page filter empties series lacking it.",
         query: trends([
           ev("campaign_in_app_shown", {
             filters: [where("when", "up_front")],

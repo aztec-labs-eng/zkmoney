@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   ANDROID_CHROME_WEBVIEW_FLOOR,
+  PLAY_STORE_CHROME_URL,
+  brandEvidence,
   currentIsIosInAppBrowser,
   currentAppDropsOpenLink,
   currentInAppUpFront,
@@ -93,6 +95,13 @@ const CHROME_BRANDS = [
   { brand: "Chromium", version: "154" },
   { brand: "Not A Brand", version: "99" },
 ]
+const BRAVE_BRANDS = [
+  { brand: "Brave", version: "138" },
+  { brand: "Chromium", version: "138" },
+  { brand: "Not A Brand", version: "99" },
+]
+/** A list with nothing in it but the placeholder every Chromium sends. */
+const PLACEHOLDER_BRANDS = [{ brand: "Not A Brand", version: "99" }]
 
 const inApp = (userAgent: string) => isIosInAppBrowser(parseUserAgent({ userAgent }))
 
@@ -268,7 +277,8 @@ describe("the live browser", () => {
   it("reads a phone's Chrome far behind stable as an app's web view", () => {
     vi.stubGlobal("navigator", { userAgent: UA.androidChromeStale })
     expect(currentIsInAppBrowser()).toBe(true)
-    expect(currentInAppUpFront()).toBe("leave")
+    // Without brands the page cannot tell a web view from a real Chrome, so it says both.
+    expect(currentInAppUpFront()).toBe("leave-or-update")
     expect(currentOpenInBrowserHref(page)).toBe(
       "intent://launch.zk.money/#Intent;scheme=https;package=com.android.chrome;end",
     )
@@ -305,6 +315,58 @@ describe("the live browser", () => {
     expect(currentIsInAppBrowser()).toBe(false)
     withBrands("Android WebView", true)
     expect(currentIsInAppBrowser()).toBe(false)
+  })
+
+  it("tells a real Chrome below the floor to update, by what its brands say", () => {
+    const stale = (userAgentData?: unknown) =>
+      vi.stubGlobal("navigator", {
+        userAgent: UA.androidChromeStale,
+        ...(userAgentData === undefined ? {} : { userAgentData }),
+      })
+    const cases: [string, unknown, ReturnType<typeof currentInAppUpFront>][] = [
+      ["Google Chrome brands", { brands: CHROME_BRANDS }, "update"],
+      ["no Client Hints", undefined, "leave-or-update"],
+      ["Client Hints without brands", {}, "leave-or-update"],
+      ["an empty list", { brands: [] }, "leave-or-update"],
+      ["a null list", { brands: null }, "leave-or-update"],
+      ["entries without a name", { brands: [{ version: "138" }, null] }, "leave-or-update"],
+      ["a WebView brand", { brands: WEBVIEW_BRANDS }, "leave"],
+      ["both brands", { brands: [...CHROME_BRANDS, ...WEBVIEW_BRANDS] }, "leave"],
+      ["Brave's brands", { brands: BRAVE_BRANDS }, "leave"],
+      ["the placeholder alone", { brands: PLACEHOLDER_BRANDS }, "leave"],
+    ]
+    for (const [name, userAgentData, mode] of cases) {
+      stale(userAgentData)
+      expect(currentInAppUpFront(), name).toBe(mode)
+      expect(currentIsInAppBrowser(), name).toBe(true)
+    }
+    // The marker wins over the brands, on a phone and on a tablet.
+    vi.stubGlobal("navigator", {
+      userAgent: `${UA.androidWebView} TwitterAndroid`,
+      userAgentData: { brands: CHROME_BRANDS },
+    })
+    expect(currentInAppUpFront()).toBe("leave")
+    vi.stubGlobal("navigator", {
+      userAgent: UA.androidTabletWebView,
+      userAgentData: { brands: CHROME_BRANDS },
+    })
+    expect(currentInAppUpFront()).toBe("leave")
+    // Nothing above the floor, on a tablet, or in a browser that names itself.
+    vi.stubGlobal("navigator", {
+      userAgent: UA.androidChromeAtFloor,
+      userAgentData: { brands: CHROME_BRANDS },
+    })
+    expect(currentInAppUpFront()).toBeUndefined()
+    vi.stubGlobal("navigator", {
+      userAgent: UA.androidChromeStale,
+      userAgentData: { brands: CHROME_BRANDS, mobile: false },
+    })
+    expect(currentInAppUpFront()).toBeUndefined()
+    for (const userAgent of [UA.androidTablet, UA.androidSamsung, UA.androidFirefox]) {
+      vi.stubGlobal("navigator", { userAgent, userAgentData: { brands: CHROME_BRANDS } })
+      expect(currentInAppUpFront(), userAgent).toBeUndefined()
+      expect(currentIsInAppBrowser(), userAgent).toBe(false)
+    }
   })
 
   it("decides by the wv marker alone for tablets, browsers that name themselves and other systems", () => {
@@ -404,6 +466,41 @@ describe("the Android web-view tells", () => {
     expect(isAndroidWebViewBrand(undefined)).toBe(false)
     expect(isAndroidWebViewBrand("Android WebView")).toBe(false)
     expect(isAndroidWebViewBrand({ brand: "Android WebView" })).toBe(false)
+  })
+
+  it("reads the brands as reported: the WebView first, then Chrome, then anything named", () => {
+    expect(brandEvidence(WEBVIEW_BRANDS)).toBe("webview")
+    expect(brandEvidence([...CHROME_BRANDS, ...WEBVIEW_BRANDS])).toBe("webview")
+    expect(brandEvidence(CHROME_BRANDS)).toBe("chrome")
+    expect(brandEvidence([null, { brand: "Google Chrome" }])).toBe("chrome")
+    expect(brandEvidence(BRAVE_BRANDS)).toBe("other")
+    expect(brandEvidence(PLACEHOLDER_BRANDS)).toBe("other")
+    expect(brandEvidence([{ brand: "google chrome" }])).toBe("other")
+    for (const nothing of [
+      [],
+      [null, { version: "154" }, { brand: 154 }],
+      undefined,
+      null,
+      "Google Chrome",
+      { brand: "Google Chrome" },
+    ]) {
+      expect(brandEvidence(nothing)).toBe("none")
+    }
+    // An entry whose brand cannot be read is skipped, and the rest still count.
+    const throwing = {
+      get brand(): string {
+        throw new Error("bad brand")
+      },
+    }
+    expect(brandEvidence([{ brand: "Android WebView" }, throwing])).toBe("webview")
+    expect(brandEvidence([throwing, { brand: "Google Chrome" }])).toBe("chrome")
+    expect(brandEvidence([throwing])).toBe("none")
+  })
+
+  it("points the update at Chrome's Play Store page over https", () => {
+    expect(PLAY_STORE_CHROME_URL).toBe(
+      "https://play.google.com/store/apps/details?id=com.android.chrome",
+    )
   })
 })
 
