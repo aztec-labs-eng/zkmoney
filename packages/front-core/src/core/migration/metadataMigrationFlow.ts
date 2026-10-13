@@ -71,6 +71,7 @@ export const metadataMigrationPhaseLabel: Record<MetadataMigrationPhase, string>
 /**
  * Advance at most one transaction action per invocation. Reconcile before acting, including after
  * a restart or a rejected RPC response. An unknown submission is never treated as a free retry.
+ * A completed migration is observed again, since funds can reach the source after it.
  */
 export async function advanceMetadataMigration(
   initial: MetadataMigrationRecord,
@@ -86,7 +87,6 @@ export async function advanceMetadataMigration(
     if ((await steps.binding()) !== record.binding) {
       throw new Error("Switch back to the account and deployments used to start this migration")
     }
-    if (record.phase === "done") return record
     // No hash means this driver never authorized RPC submission. A user-triggered retry may
     // obtain fresh metadata consent after a stale-state rejection. Submitted plans stay intact.
     if (record.phase === "needsAttention" && !record.bootstrapTx && !record.subscriptionTx) {

@@ -66,6 +66,20 @@ describe("shared metadata migration", () => {
     expect(steps.prepare).toHaveBeenCalledTimes(1)
   })
 
+  it("recovers funds that reach the source after the migration completed", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    observed.metadataSettled = true
+    observed.recurringSponsorship = true
+    observed.complete = true
+    await drive()
+    expect(stored().phase).toBe("done")
+    observed.complete = false
+    await drive()
+    expect(steps.recoverRemaining).toHaveBeenCalledOnce()
+    expect(stored().phase).toBe("recovering")
+    expect(steps.prepare).toHaveBeenCalledOnce()
+  })
+
   it("reprepares a rejected unpublished plan on the next authorized attempt", async () => {
     const { steps, drive, stored } = fixture()
     const submit = steps.broadcast
