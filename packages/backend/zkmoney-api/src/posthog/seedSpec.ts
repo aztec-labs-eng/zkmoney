@@ -1757,7 +1757,7 @@ group by day order by day desc`,
       {
         name: "In-app browser card shown",
         description:
-          "The open-this-in-your-browser card in an app's built-in browser, once per page load per moment: up_front (before any passkey request) or after_miss (a browser the rule did not catch failed; Android only, real Chrome included). An iPhone browser the rule misses sends nothing. after_override rows come from old pages that offered a way to try in the app.",
+          "The open-this-in-your-browser card in an app's built-in browser, once per page load per moment: up_front (before any passkey request) or after_miss (a browser the rule did not catch failed; Android only, real Chrome included). The Update Chrome card counts here too. An iPhone browser the rule misses sends nothing. after_override rows come from old pages that offered a way to try in the app.",
         query: trends([ev("campaign_in_app_shown", { label: "Cards shown" })], {
           breakdown: ["when"],
         }),
@@ -1765,7 +1765,7 @@ group by day order by day desc`,
       {
         name: "In-app browser card taps",
         description:
-          "Taps on the card's controls: Open in browser or Copy link. Taps, not departures: a tap may not leave the app and may repeat, and leaving through the app's own menu sends nothing, so taps over cards shown is neither a floor nor a ceiling on people who left. try_anyway rows come from old pages that offered a way to try in the app.",
+          "Taps on the card's controls: Open in browser, Copy link, or the Play Store link (update_link, on either update shape). Taps, not departures: a tap may not leave the app and may repeat, and leaving through the app's own menu sends nothing, so taps over cards shown is neither a floor nor a ceiling on people who left. try_anyway rows come from old pages that offered a way to try in the app.",
         query: trends([ev("campaign_in_app_exit", { label: "Card taps" })], {
           breakdown: ["control"],
         }),
@@ -1773,7 +1773,7 @@ group by day order by day desc`,
       {
         name: "In-app browser escapes",
         description:
-          "Counts, not people. Marked landing view: a load from the card's link outside a detected app browser; marked reservation: a tag reserved on one. Filter in_app for one app. Landing views/cards ≈ got out, reservations/landing views ≈ reserved (can pass 100%); neither is a floor nor a ceiling. A when, via, source or page filter empties series lacking it.",
+          "Counts, not people. Marked landing view: a load from the card's link outside a detected app browser; marked reservation: a tag reserved on one. Filter in_app for one app. Landing views/cards ≈ got out, reservations/landing views ≈ reserved (can pass 100%); neither is a floor nor a ceiling. Update Chrome cards mark no arrival. A when, via, source or page filter empties series lacking it.",
         query: trends([
           ev("campaign_in_app_shown", {
             filters: [where("when", "up_front")],
@@ -2168,10 +2168,10 @@ order by phone_unreachable_rate desc, laptop_attempts desc`,
       {
         name: "Laptop sign-ups by phone check",
         description:
-          "Laptop create attempts (not laptops) by OS and phone_reach, campaign and wallet. An empty phone_reach is a row with no check recorded. First-request closes: nothing created, one prompt; follow-up closes came after a passkey was made. prompt_closed also covers timeouts and no matching passkey, and the route asked for is not on the row. Groups under 5 hidden.",
+          "Laptop create attempts (not laptops) by OS, phone_reach and route, campaign and wallet. route is the first answered request's (same_device: this computer's own manager; unknown: none answered). Empty phone_reach: no check recorded. First-request closes: nothing created, one prompt; follow-up closes came after a passkey was made. prompt_closed also covers timeouts. Groups under 5 hidden.",
         query: hogql(
           `
-select properties.os as os, properties.phone_reach as phone_reach,
+select properties.os as os, properties.phone_reach as phone_reach, properties.route as route,
   count() as attempts,
   countIf(properties.outcome = 'succeeded') as succeeded,
   countIf(properties.credential_created = 'no' and properties.prompts = '1'
@@ -2182,7 +2182,7 @@ select properties.os as os, properties.phone_reach as phone_reach,
 from events
 where event = 'passkey_ceremony' and properties.device_class = 'laptop'
   and properties.ceremony = 'create' and {filters}
-group by os, phone_reach
+group by os, phone_reach, route
 having attempts >= 5
 order by attempts desc`,
           "-30d",

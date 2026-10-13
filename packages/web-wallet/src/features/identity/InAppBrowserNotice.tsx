@@ -1,27 +1,31 @@
 import type { ReactNode } from "react"
-import { IN_APP_UP_FRONT_COPY as COPY } from "@obsidion/passkey-web"
+import { type InAppUpFront, upFrontCardCopy } from "@obsidion/passkey-web"
 import { showReportableError } from "../../errors/errorModal"
 import { OpenInBrowser } from "./OpenInBrowser"
 
 /**
- * The way out of an app's built-in browser, shown in place of the passkey button before any
- * request. Nothing has failed, so there is no retry, and no way to try here. The report carries the
- * user agent, the one thing that can show a wrongly matched browser.
+ * What a browser the rule matched is told in place of the passkey button, before any request: the
+ * way out of an app's built-in browser, or the update a real but stale Chrome needs. Nothing has
+ * failed, so there is no retry, and no way to try here. The report carries the user agent, the one
+ * thing that can show a wrongly matched browser.
  */
 export function InAppBrowserNotice({
+  mode,
   exits,
   reportContext,
   testId = "in-app-notice",
 }: {
+  mode: InAppUpFront
   exits?: ReactNode
   reportContext: string
   testId?: string
 }) {
+  const copy = upFrontCardCopy(mode)
   return (
     <div className="ww-invite-spinner" data-testid={testId}>
-      <h2 className="ww-passkey-refusal__title">{COPY.title}</h2>
-      <p className="ww-paylink-summary__caption">{COPY.line}</p>
-      <OpenInBrowser />
+      <h2 className="ww-passkey-refusal__title">{copy.title}</h2>
+      <p className="ww-paylink-summary__caption">{copy.line}</p>
+      <OpenInBrowser mode={mode} />
       {exits}
       <button
         type="button"

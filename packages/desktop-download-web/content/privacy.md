@@ -20,9 +20,7 @@ never your balance and never your payments.
 chain.
 
 **A payment link carries nothing to a web server.** Everything a link holds sits after the `#` in
-the address, which a browser never sends to a server. An email link names a Google or Apple address,
-and the claimer's browser proves that address with a zero-knowledge proof, so the address itself
-stays offchain.
+the address, which a browser never sends to a server.
 
 **Ethereum is public.** Funds enter from an Ethereum address and leave to an Ethereum address.
 Those amounts and addresses are public. The tie between a deposit address and you is not, because

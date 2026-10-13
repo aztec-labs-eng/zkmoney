@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# fmt the whole iac tree, then init + validate every root. `-recursive` is load-bearing:
+# fmt the whole iac tree, then init + validate every root against its committed provider lock.
+# `-recursive` is load-bearing:
 # `fmt -check .` inside a root does not descend into ../../modules, so without it the shared
 # modules are format-checked by nothing. Validate needs no such sweep — a root's validate reports
 # errors inside the modules it references.
@@ -12,6 +13,9 @@
 # Usage: tf-check.sh          (from the repo root)
 
 set -euo pipefail
+
+# Pins every init below to the committed .terraform.lock.hcl, including any added later.
+export TF_CLI_ARGS_init=-lockfile=readonly
 
 # launch-campaign validates Lambda artifact hashes; this checks configuration shape without
 # building application code.

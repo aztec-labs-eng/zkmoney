@@ -10,6 +10,7 @@ import {
   SingleSaltProviderError,
   UnsupportedProviderError,
   deriveMskHexFromPrf,
+  parseUserAgent,
   passkeyWritten,
   type PasskeyCeremony,
   type PasskeyRequestHook,
@@ -30,6 +31,7 @@ import {
   __setMisreportsCrossDeviceForTests,
   __setPostureForTests,
   __setTrustsAttachmentLabelForTests,
+  __setUserAgentForTests,
   __setExtraProvidersForTests,
   completeReservation,
   currentCampaignIdentity,
@@ -176,6 +178,7 @@ afterEach(() => {
   __setPostureForTests(undefined)
   __setMisreportsCrossDeviceForTests(undefined)
   __setTrustsAttachmentLabelForTests(undefined)
+  __setUserAgentForTests(undefined)
   __setExtraProvidersForTests(undefined)
   delete (globalThis as { localStorage?: unknown }).localStorage
 })
@@ -217,6 +220,63 @@ describe("creation binds the route's slot and carries every candidate", () => {
     await selectCampaignIdentity("create", "alice")
     expect(phone.creates[0]!.timeoutMs).toBeUndefined()
   })
+
+  it("writes where the passkey is being made into its handle, as the page claims it", async () => {
+    stubApi()
+    const laptop = laptopFake()
+    __setCeremonyForTests(laptop)
+    __setPostureForTests("laptop")
+    __setUserAgentForTests(() =>
+      Promise.resolve(
+        parseUserAgent({
+          userAgent:
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          userAgentData: {
+            platform: "Windows",
+            platformVersion: "15.0.0",
+            architecture: "x86",
+            brands: [],
+          },
+        }),
+      ),
+    )
+    await selectCampaignIdentity("create", "alice")
+    // A laptop asking for a phone claims the route only: the phone is not this device.
+    expect(laptop.creates[0]!.provenance).toEqual({
+      context: "windows_qr",
+      osVersion: {},
+      chip: "unknown",
+    })
+  })
+
+  it("waits on Client Hints only briefly before the request goes out", async () => {
+    stubApi()
+    const laptop = laptopFake()
+    __setCeremonyForTests(laptop)
+    __setPostureForTests("laptop")
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+      userAgentData: {
+        platform: "macOS",
+        brands: [],
+        getHighEntropyValues: () => new Promise(() => {}),
+      },
+    })
+    vi.useFakeTimers()
+    try {
+      const selecting = selectCampaignIdentity("create", "alice")
+      await vi.advanceTimersByTimeAsync(1000)
+      await selecting
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(laptop.creates[0]!.provenance).toEqual({
+      context: "mac_qr",
+      osVersion: {},
+      chip: "unknown",
+    })
+  })
 })
 
 describe("a selection its caller ended", () => {
@@ -228,16 +288,62 @@ describe("a selection its caller ended", () => {
     const stored = passkeyHandoffHint()
     expect(stored?.credentialId).toBe(earlier.passkey.credentialId)
 
-    // The fake answers whatever its signal says, as a browser that ignores an abort does.
+    // Ended while the page's claims are still being read: no request is sent.
     const late = phoneFake()
     __setCeremonyForTests(late)
+    let release!: () => void
+    __setUserAgentForTests(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(parseUserAgent({ userAgent: "" }))
+        }),
+    )
     const gone = new AbortController()
+    const selecting = selectCampaignIdentity("create", "bob", undefined, undefined, gone.signal)
     gone.abort()
-    await expect(
-      selectCampaignIdentity("create", "bob", undefined, undefined, gone.signal),
-    ).rejects.toMatchObject({ name: "AbortError" })
-    expect(late.creates[0]!.signal).toBe(gone.signal)
+    release()
+    await expect(selecting).rejects.toMatchObject({ name: "AbortError" })
+    expect(late.creates).toHaveLength(0)
     // Cleared when the entry began, as on every entry, and not replaced.
+    expect(currentCampaignIdentity()).toBeUndefined()
+    expect(passkeyHandoffHint()).toEqual(stored)
+  })
+
+  it("a creation ended after its request went out publishes nothing, and asks for the late passkey's removal", async () => {
+    stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    const earlier = await selectCampaignIdentity("create", "alice")
+    const stored = passkeyHandoffHint()
+    expect(stored?.credentialId).toBe(earlier.passkey.credentialId)
+    const removals = vi.fn(async () => {})
+    vi.stubGlobal("PublicKeyCredential", { signalUnknownCredential: removals })
+
+    // The fake answers whatever its signal says, as a browser that ignores an abort does.
+    const late = phoneFake()
+    let issued!: () => void
+    const wasIssued = new Promise<void>((resolve) => (issued = resolve))
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    __setCeremonyForTests({
+      create: async (request) => {
+        issued()
+        await held
+        return late.create(request)
+      },
+      assert: (request) => late.assert(request),
+    })
+    const gone = new AbortController()
+    const selecting = selectCampaignIdentity("create", "bob", undefined, undefined, gone.signal)
+    await wasIssued
+    gone.abort()
+    release()
+    await expect(selecting).rejects.toMatchObject({ name: "AbortError" })
+    expect(late.creates[0]!.signal).toBe(gone.signal)
+    expect(removals).toHaveBeenCalledWith({
+      rpId: rpId(),
+      credentialId: [...late.creds.keys()][0],
+    })
     expect(currentCampaignIdentity()).toBeUndefined()
     expect(passkeyHandoffHint()).toEqual(stored)
   })

@@ -27,6 +27,10 @@ Asking a contact for an amount sends the request to their tag over XMTP, the mes
 zk.money uses for requests. They answer it with a normal payment, or they decline. Nothing moves
 until they pay.
 
+Anyone who knows your tag can ask you for funds the same way. Requests from people who are not in
+your contacts go to a separate inbox, never to Activity or notifications, and you can turn them off
+altogether in Settings; see [Settings](/docs/settings).
+
 ### Share a request link
 
 A request link asks for an amount. You share it anywhere, and whoever opens it can pay, with or
@@ -52,29 +56,26 @@ Two things to watch for:
 
 ### To someone who does not have a zk.money wallet
 
-Send a payment link. An open link pays whoever opens it; an email link pays only the person who
-signs in to Google or Apple with the address you enter.
+Send a payment link. Whoever opens the link can claim the funds it holds.
 
-1. **Choose the amount and a claim window** of 1, 7 or 30 days, 30 by default. For an email link,
-   enter the address too.
+1. **Choose the amount and a claim window** of 1, 7 or 30 days, 30 by default.
 2. **Confirm with your passkey.** The funds move into an escrow on Aztec, and zk.money shows you
    the link once the transaction lands.
 3. **Send the link.** The other person opens it and claims. They do not need a zk.money account:
-   they can claim into a zk.money balance, or straight out to an Ethereum address. An email link
-   also asks them to sign in with Google or Apple.
+   they can claim into a zk.money balance, or straight out to an Ethereum address. A claim to an
+   Ethereum address can pay a small tip to arrive sooner; see
+   [Faster withdrawals](/docs/withdraw#faster-withdrawals).
 
-Creating a link and claiming one each need a proof of about one minute. An email claim also
-downloads a large proving file the first time, so a slow connection makes it slower.
+Creating a link and claiming one each need a proof of about one minute.
 
 One thing to watch for:
 
-- **Whoever holds an open link holds the funds.** Treat an open link like cash, and send it over a
-  channel you trust.
+- **Whoever holds the link holds the funds.** Treat a link like cash, and send it over a channel
+  you trust.
 
 ### Refunding a payment link
 
-Until somebody claims a link you can take the funds back, and both kinds of link work the same way.
-A link is never both claimed and refunded. The first of the two to land is the only one that
+Until somebody claims a link you can take the funds back. A link is never both claimed and refunded. The first of the two to land is the only one that
 counts.
 
 Before the expiry, cancel the link from your activity list and the funds return to you. The holder
@@ -98,10 +99,6 @@ If a payment or a claim does not go through, one of these is usually the cause:
 - **Sponsored fees are unavailable.** zk.money pays the network fee on your payments. They stop
   while the contract that funds it is empty, and while the Aztec Network's fee is higher than that
   contract will pay. Try again later.
-- **A claimer signs in with a different address than the one you entered on an email link.**
-  zk.money refuses the claim.
-- **The proving file does not load on an email claim.** The claim cannot finish. Try again on a
-  better connection.
 
 If none of these is it, Settings in the web wallet has Report a bug, and a
 place to send feedback.

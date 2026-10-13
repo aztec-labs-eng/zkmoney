@@ -1,25 +1,13 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test } from "@playwright/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT } from "../support/browser"
 import { onboard } from "../support/onboarding"
+import { interceptEvents } from "../support/telemetry"
 
 // The consent gate end to end, through the REAL modal → config → fireEvent transport. The wallet
 // asks once the tag is confirmed, so these specs drive onboard() and intercept the ingest baked by
 // playwright.config.ts — nothing listens on it. The gate covers usage events; the onboarding
 // stream and the signup's passkey steps carry no identifier and are sent whatever the answer.
-const CORS = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-headers": "content-type",
-}
-
-/** Intercept every request to the ingest's /events (incl. CORS preflights). */
-async function interceptEvents(page: Page, onRequest: (method: string, body?: unknown) => void) {
-  await page.route("**/events", async (route) => {
-    const req = route.request()
-    onRequest(req.method(), req.method() === "POST" ? req.postDataJSON() : undefined)
-    await route.fulfill({ status: 204, headers: CORS })
-  })
-}
 
 test("consent granted: usage events post to the ingest API", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT)

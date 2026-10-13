@@ -47,7 +47,7 @@ runs:
   steps:
     # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ cannot shorten the rebuild —
     # the build step is skipped wholesale on a hit instead.
-    - uses: actions/cache@v4
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       id: cache
       with:
         path: |

@@ -364,6 +364,18 @@ describe("EnterAppScreen refusals", () => {
     expect(leftForSignInStart()).toBe(false)
   })
 
+  it("a passkey no anchor names on an incomplete catalog gets a retry, not no wallet", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "unknown",
+      catalogIncomplete: true,
+    })
+    await render()
+    expect(refused()?.dataset.reason).toBe("error")
+    expect(container.textContent).not.toContain("No wallet was found")
+    expect(leftForSignInStart()).toBe(false)
+  })
+
   describe("a laptop refused for want of key material", () => {
     const MAC_CHROME_UA =
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
@@ -371,8 +383,6 @@ describe("EnterAppScreen refusals", () => {
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
     const LINUX_CHROME_UA =
       "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
-    const IPHONE_UA =
-      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
     const credentials = Object.getOwnPropertyDescriptor(navigator, "credentials")
     const install = (value: unknown) =>
       Object.defineProperty(navigator, "credentials", { value, configurable: true })
@@ -380,15 +390,14 @@ describe("EnterAppScreen refusals", () => {
     const asBrowser = (userAgent: string) => {
       ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
     }
-    /** Client Hints naming the platform and its version, as Chromium answers them. */
-    const withHints = (platform: string, platformVersion: string) =>
-      Object.defineProperty(navigator, "userAgentData", {
-        value: { platform, brands: [], getHighEntropyValues: async () => ({ platformVersion }) },
-        configurable: true,
-      })
     const advice = () => byTestId("passkey-extension-advice")
+    /** The refusal as the auth service throws it once an assertion ran: with what answered. */
+    const noPrf = async (attachment?: "platform" | "cross-platform") => {
+      const { NoPrfError } = await policyErrors()
+      const e = new NoPrfError()
+      return attachment ? Object.assign(e, { observed: { credentialId: "id", attachment } }) : e
+    }
     afterEach(() => {
-      delete (navigator as { userAgentData?: unknown }).userAgentData
       ua?.mockRestore()
       ua = undefined
       if (credentials) Object.defineProperty(navigator, "credentials", credentials)
@@ -396,33 +405,43 @@ describe("EnterAppScreen refusals", () => {
     })
 
     it.each([
-      ["a Mac", MAC_CHROME_UA],
-      ["Windows", WINDOWS_CHROME_UA],
-    ])(
-      "gets the extension advice on %s when a script answers the page's sign-ins",
-      async (_n, userAgent) => {
-        const { NoPrfError, EXTENSION_ADVICE_COPY } = await policyErrors()
-        asBrowser(userAgent)
-        install({ get: async () => null })
-        h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
-        await render()
-        expect(refused()?.dataset.reason).toBe("NoPrfError")
-        expect(advice()?.textContent).toBe(EXTENSION_ADVICE_COPY)
-        expect(retry()).not.toBeNull()
-      },
-    )
+      ["names the extension's pop-up where a script answers", { get: async () => null }, "use"],
+      [
+        "says to install the extension where the browser's own prompt answers",
+        { get: Promise.resolve.bind(Promise) },
+        "install",
+      ],
+    ] as const)("on Windows, where this computer answered, %s", async (_n, calls, wording) => {
+      const { EXTENSION_ADVICE_COPY } = await policyErrors()
+      asBrowser(WINDOWS_CHROME_UA)
+      install(calls)
+      h.enterWithPasskey.mockRejectedValueOnce(await noPrf("platform"))
+      await render()
+      expect(refused()?.dataset.reason).toBe("NoPrfError")
+      expect(advice()?.textContent).toBe(EXTENSION_ADVICE_COPY[wording])
+      expect(retry()).not.toBeNull()
+    })
 
-    it("gets no advice where the browser's own prompt answers, or for another refusal", async () => {
-      const { NoPrfError, DeviceBoundPasskeyError } = await policyErrors()
-      asBrowser(MAC_CHROME_UA)
-      install({ get: Promise.resolve.bind(Promise) })
-      h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
+    it("gets no advice on Windows when another device answered, when nothing says what answered, or for another refusal", async () => {
+      const { DeviceBoundPasskeyError } = await policyErrors()
+      asBrowser(WINDOWS_CHROME_UA)
+      install({ get: async () => null })
+      h.enterWithPasskey.mockRejectedValueOnce(await noPrf("cross-platform"))
       await render()
       expect(refused()?.dataset.reason).toBe("NoPrfError")
       expect(advice()).toBeNull()
 
-      install({ get: async () => null })
-      h.enterWithPasskey.mockRejectedValueOnce(new DeviceBoundPasskeyError())
+      h.enterWithPasskey.mockRejectedValueOnce(await noPrf())
+      await act(async () => retry().click())
+      await flush()
+      expect(refused()?.dataset.reason).toBe("NoPrfError")
+      expect(advice()).toBeNull()
+
+      h.enterWithPasskey.mockRejectedValueOnce(
+        Object.assign(new DeviceBoundPasskeyError(), {
+          observed: { credentialId: "id", attachment: "platform" },
+        }),
+      )
       await act(async () => retry().click())
       await flush()
       expect(refused()?.dataset.reason).toBe("DeviceBoundPasskeyError")
@@ -430,36 +449,12 @@ describe("EnterAppScreen refusals", () => {
     })
 
     it.each([
-      ["a Mac before macOS 14", MAC_CHROME_UA, "macOS", "13.6.0", false],
-      ["macOS 14", MAC_CHROME_UA, "macOS", "14.0.0", true],
-      ["Windows 10", WINDOWS_CHROME_UA, "Windows", "10.0.0", false],
-      ["Windows 11", WINDOWS_CHROME_UA, "Windows", "15.0.0", true],
-    ])(
-      "on %s the advice follows whether the system has the setting it names",
-      async (_n, userAgent, platform, version, advised) => {
-        const { NoPrfError } = await policyErrors()
-        asBrowser(userAgent)
-        withHints(platform, version)
-        install({ get: async () => null })
-        h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
-        await render()
-        // The hints have answered by the retry, as they have by any real prompt's end.
-        h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
-        await act(async () => retry().click())
-        await flush()
-        expect(refused()?.dataset.reason).toBe("NoPrfError")
-        expect(advice() !== null).toBe(advised)
-      },
-    )
-
-    it.each([
-      ["a phone, whose browser runs no extension", IPHONE_UA],
-      ["Linux, where 1Password is no system passkey provider", LINUX_CHROME_UA],
-    ])("gets no advice on %s", async (_n, userAgent) => {
-      const { NoPrfError } = await policyErrors()
+      ["a Mac", MAC_CHROME_UA],
+      ["Linux", LINUX_CHROME_UA],
+    ])("gets no advice on %s, which has no Windows passkey window", async (_n, userAgent) => {
       asBrowser(userAgent)
       install({ get: async () => null })
-      h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
+      h.enterWithPasskey.mockRejectedValueOnce(await noPrf("platform"))
       await render()
       expect(refused()?.dataset.reason).toBe("NoPrfError")
       expect(advice()).toBeNull()
@@ -1381,6 +1376,9 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     // Chrome itself: a browser the in-app rule misses, so a request runs and can fail there.
     androidChrome:
       "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
+    // An app's web view on the System WebView, with `wv` stripped: only its Chrome major tells.
+    androidChromeStale:
+      "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
     iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
     iosInstagram:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
@@ -1473,6 +1471,61 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
     expect(screen()).toBeNull()
     expect(byTestId("sign-in-show-passkeys")).toBeNull()
+  })
+
+  it("a phone's Chrome far behind stable gets the card too, as a web view without the marker", async () => {
+    await open(UA.androidChromeStale)
+    expect(notice()).not.toBeNull()
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
+    expect(screen()).toBeNull()
+  })
+
+  it("a passkey that worked in a stale Chrome keeps the screen there, with no card", async () => {
+    remember("cred-bob", "bob")
+    await open(UA.androidChromeStale)
+    expect(notice()).toBeNull()
+    expect(screen()).not.toBeNull()
+  })
+
+  /** Client Hints brands, as Chromium answers them without a permission. */
+  const withBrands = (brands: unknown) =>
+    Object.defineProperty(navigator, "userAgentData", { value: { brands }, configurable: true })
+  afterEach(() => {
+    delete (navigator as { userAgentData?: unknown }).userAgentData
+  })
+  const CHROME_BRANDS = [
+    { brand: "Google Chrome", version: "138" },
+    { brand: "Chromium", version: "138" },
+    { brand: "Not A Brand", version: "99" },
+  ]
+  const PLAY = "https://play.google.com/store/apps/details?id=com.android.chrome"
+
+  it("a stale Chrome that names itself gets the update card, with no way out to itself", async () => {
+    withBrands(CHROME_BRANDS)
+    await open(UA.androidChromeStale)
+    expect(notice()).not.toBeNull()
+    expect(container.textContent).toContain("Update Chrome to continue")
+    expect(byTestId("update-chrome-link")!.getAttribute("href")).toBe(PLAY)
+    expect(byTestId("open-in-browser-link")).toBeNull()
+    expect(byTestId("update-chrome-maybe")).toBeNull()
+    expect(screen()).toBeNull()
+    expect(byTestId("enter-cancel")).not.toBeNull()
+  })
+
+  it("a stale Chrome with no brands shows the in-app card plus the update line", async () => {
+    await open(UA.androidChromeStale)
+    expect(container.textContent).toContain("Passkeys don't work in this app's browser")
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
+    expect(byTestId("update-chrome-maybe")!.getAttribute("href")).toBe(PLAY)
+    expect(byTestId("update-chrome-link")).toBeNull()
+  })
+
+  it("a passkey that worked in a stale Chrome that names itself keeps the screen too", async () => {
+    withBrands(CHROME_BRANDS)
+    remember("cred-bob", "bob")
+    await open(UA.androidChromeStale)
+    expect(notice()).toBeNull()
+    expect(screen()).not.toBeNull()
   })
 
   it("a payment link waiting in this browser gives the reopen line on the card, and no link", async () => {

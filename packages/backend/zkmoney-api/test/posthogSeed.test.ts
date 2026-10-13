@@ -1011,10 +1011,11 @@ describe("passkeys dashboard", () => {
     expect(query).toContain("where week_front_creations >= 5")
   })
 
-  it("splits laptop sign-ups by the phone check, and first-request closes from follow-up closes", () => {
+  it("splits laptop sign-ups by the phone check and the route, and first-request closes from follow-up closes", () => {
     const query = queryOf("Laptop sign-ups by phone check")
     expect(query).toContain("properties.ceremony = 'create'")
-    expect(query).toContain("group by os, phone_reach")
+    expect(query).toContain("properties.route as route")
+    expect(query).toContain("group by os, phone_reach, route")
     const first = "properties.credential_created = 'no' and properties.prompts = '1'"
     expect(query.split(first)).toHaveLength(3)
     expect(query).toContain(

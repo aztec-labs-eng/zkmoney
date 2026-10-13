@@ -19,7 +19,8 @@ import { onboard } from "../support/onboarding"
  * it synced to. Both ways into the sign-in screen — the remembered account's row, reached by
  * scrolling a list a hundred accounts long, and a typed tag's Login — and an unlock each cost one
  * prompt, and the slot the phone bound stays `second` — the local read is verified against the
- * record, never rebound.
+ * record, never rebound. An account the laptop made on its own manager, then opened the same way,
+ * is `laptop-creation.spec.ts`.
  */
 
 const IDENTITY_MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"

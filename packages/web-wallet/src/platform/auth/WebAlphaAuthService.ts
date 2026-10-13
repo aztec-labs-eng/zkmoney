@@ -12,6 +12,8 @@ import {
 import {
   BrowserPasskeyCeremony,
   type DevicePosture,
+  LAPTOP_LOCAL_HINTS,
+  type LaptopCreation,
   type PasskeyAssertResult,
   type PasskeyAttachment,
   type PasskeyCeremony,
@@ -20,13 +22,16 @@ import {
   type PhoneReach,
   type PrfCandidates,
   RotatedCredentialError,
+  type UserAgentInfo,
   bytesToBase64Url,
   candidatePubkeys,
   candidatesFrom,
   currentDevicePosture,
+  currentLaptopCreation,
   currentMisreportsCrossDevice,
   currentTrustsAttachmentLabel,
   currentPhoneReach,
+  currentUserAgentInfoSoon,
   impliedKeyTransports,
   isPhysicalOnly,
   preferredSlot,
@@ -65,6 +70,7 @@ import {
   WebAuthnAlphaAuthProvider,
   deriveMskFromPrfOutput,
 } from "@obsidion/sdk"
+import { countingLocalRefusals } from "./localRefusals"
 import { scopeOfStatus } from "./passkeyAttemptScope"
 import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
@@ -77,6 +83,21 @@ const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] 
   first: prf.first && deriveMskFromPrfOutput(prf.first),
   second: prf.second && deriveMskFromPrfOutput(prf.second),
 })
+
+const PROBE_WAIT_MS = 1000
+
+/** `probe`'s answer, or `fallback` when the browser has not given one in time to open the sheet. */
+async function answeredInTime<T>(probe: Promise<T>, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expired = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), PROBE_WAIT_MS)
+  })
+  try {
+    return await Promise.race([probe, expired])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 /**
  * Which passkey a recovery ceremony asks for; `discover` leaves the browser's list open. `signal`
@@ -164,10 +185,15 @@ export type WebAlphaAuthServiceOptions = {
   /** Whether the browser reports truthfully which device answered, so a refused sign-up may name
    * it; tests fix it, production reads the user agent. */
   trustsAttachmentLabel?: () => boolean
+  /** The browser's claims about itself, written into a new passkey's handle; tests fix it. */
+  userAgent?: () => Promise<UserAgentInfo>
   /** `null` sends laptop ceremonies no steering hints (the e2e build's virtual authenticators). */
   laptopHints?: null
   /** Provider ids admitted beyond the measured set; only the e2e build passes any. */
   extraProviders?: readonly string[]
+  /** Whether this laptop may create on its own password manager; tests fix it, production reads
+   * the browser's claims. */
+  laptopCreation?: () => Promise<LaptopCreation>
 }
 
 /**
@@ -197,9 +223,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly posture: () => DevicePosture
   private readonly misreportsCrossDevice: () => boolean
   private readonly trustsAttachmentLabel: () => boolean
+  private readonly userAgent: () => Promise<UserAgentInfo>
   private readonly laptopHints: null | undefined
   private readonly extraProviders: readonly string[] | undefined
   private readonly probeEnabled: boolean
+  private readonly laptopCreation: () => Promise<LaptopCreation>
+  /** The gate's answer for the next creation only; `createPasskey` consumes it. */
+  private heldCreation?: LaptopCreation
 
   private msk?: Fr
   private authProvider?: AlphaAuthProvider
@@ -230,20 +260,24 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.posture = options.posture ?? currentDevicePosture
     this.misreportsCrossDevice = options.misreportsCrossDevice ?? currentMisreportsCrossDevice
     this.trustsAttachmentLabel = options.trustsAttachmentLabel ?? currentTrustsAttachmentLabel
+    this.userAgent = options.userAgent ?? currentUserAgentInfoSoon
     this.laptopHints = options.laptopHints
     this.extraProviders = options.extraProviders
     this.probeEnabled = options.laptopHints !== null
+    this.laptopCreation = options.laptopCreation ?? (() => currentLaptopCreation(this.posture()))
   }
 
   /**
    * The UI hints for a creation route: a phone opens the sheet on the QR flow, a security key names
-   * itself so a manager's extension stands aside. `creationHintsFor` adds the security-key hint where
-   * it must. A configuration that sends no hints (the browser tests) keeps sending none.
+   * itself so a manager's extension stands aside, this device asks for its own managers without
+   * naming a key. `creationHintsFor` adds the security-key hint where it must. A configuration that
+   * sends no hints (the browser tests) keeps sending none.
    */
   private laptopHintsForRoute(route?: SignInRoute): readonly PasskeyHint[] | null | undefined {
     if (this.laptopHints === null) return null
     if (route === "phone") return ["hybrid"]
     if (route === "security-key") return ["security-key"]
+    if (route === "this-device") return LAPTOP_LOCAL_HINTS
     return undefined
   }
 
@@ -463,11 +497,26 @@ export class WebAlphaAuthService implements AlphaAuthService {
   /**
    * Whether this browser can hand a ceremony to a phone. Asked by the screens on laptop posture
    * before the phone explainer; the ceremonies themselves never ask. Off under the e2e seam, whose
-   * virtual authenticators report no hybrid transport.
+   * virtual authenticators report no hybrid transport. A browser that never answers reads as
+   * unknown, which keeps the phone's steps.
    */
   async probePhoneReach(): Promise<PhoneReach> {
     if (!this.probeEnabled) return "unknown"
-    return currentPhoneReach(this.posture())
+    return answeredInTime(currentPhoneReach(this.posture()), "unknown")
+  }
+
+  /**
+   * Whether this laptop may create the passkey on its own password manager, and with which. Asked
+   * by the gate before the creation sheet; never stored here, so a cancelled attempt leaves nothing.
+   * A browser that never answers gets phone creation.
+   */
+  probeLaptopCreation(): Promise<LaptopCreation> {
+    return answeredInTime(this.laptopCreation(), { local: false, chromeTip: false })
+  }
+
+  /** The snapshot the gate decided from, for the creation that follows at once. */
+  useLaptopCreation(creation: LaptopCreation): void {
+    this.heldCreation = creation
   }
 
   private recovered(
@@ -662,19 +711,34 @@ export class WebAlphaAuthService implements AlphaAuthService {
     transports?: readonly string[]
   }> {
     const posture = this.posture()
+    const creation = this.heldCreation
+    this.heldCreation = undefined
+    // The gate makes this unreachable: it hands out "this-device" only with a snapshot that allows it.
+    if (opts?.route === "this-device" && !creation?.local) {
+      throw new Error("laptop creation was not offered")
+    }
+    const localCreation =
+      opts?.route === "this-device" && creation?.local
+        ? { managers: creation.managers, appleWithdrawn: creation.withdrawn.includes("apple") }
+        : undefined
     // The screen's attempt rides on the status callback front-core hands over; see
     // `passkeyAttemptScope`.
     const asking = this.asking(scopeOfStatus(updateStatus))
     updateStatus?.("Creating passkey…")
+    const userAgent = await this.userAgent()
+    // A screen that left during the read sends no request.
+    opts?.signal?.throwIfAborted()
     // `securityKey` from the driver is deliberately not persisted: every record this wallet writes
     // says "platform". Storing the real class turns on front-core's no-anchor commit branch and the
     // no-backup acknowledgement, which land together with the screen that warns the user.
-    const { created, slot, prfOutput } = await runPasskeyCreation(asking, {
+    const creating = runPasskeyCreation(asking, {
       posture,
       rpId: this.rpId,
       rpName: this.rpName,
       userName: accountName,
+      userAgent,
       laptopHints: this.laptopHintsForRoute(opts?.route),
+      ...(localCreation ? { localCreation } : {}),
       extraProviders: this.extraProviders,
       misreportsCrossDevice: this.misreportsCrossDevice(),
       attachmentLabelTrusted: this.trustsAttachmentLabel(),
@@ -702,6 +766,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
         }
       },
     })
+    const { created, slot, prfOutput } = await (localCreation
+      ? countingLocalRefusals(creating)
+      : creating)
     const secretKey = deriveMskFromPrfOutput(prfOutput)
     const authProvider = this.buildProvider(created.pubkey, created.credentialId)
     this.createdHandles.set(created.credentialId, bytesToBase64Url(created.userHandle))

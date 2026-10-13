@@ -42,8 +42,9 @@ variable "timeout_seconds" {
 }
 
 variable "env" {
-  type    = map(string)
-  default = {}
+  type      = map(string)
+  default   = {}
+  sensitive = true
 }
 
 variable "runtime_secret_arns" {

@@ -285,11 +285,13 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "other",
   ),
   choice: enumOf("account", "ethereum"),
-  // campaign_in_app_exit and campaign_phone_help_exit: the control tapped on the card. `try_anyway`
-  // is accepted for cached old pages only; no current page sends it.
+  // campaign_in_app_exit and campaign_phone_help_exit: the control tapped on the card. `update_link`
+  // is the Play Store link a phone's stale Chrome is shown. `try_anyway` is accepted for cached old
+  // pages only; no current page sends it.
   control: enumOf(
     "open_link",
     "copy_link",
+    "update_link",
     "try_anyway",
     "try_again",
     "phone_link",
@@ -584,6 +586,9 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
       "ambiguous_passkey",
       "related_origin",
       "passkey_mismatch",
+      "apple_below_floor",
+      "provider_unnamed",
+      "local_route_mismatch",
       "request_stuck",
       "no_credential_returned",
       "unsupported_algorithm",
@@ -620,6 +625,20 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
     attempt: ["1", "2", "3+"],
     elapsed: ["under_1s", "1_10s", "10_60s", "over_60s"],
     phone_reach: ["ok", "no_hybrid", "unknown"],
+    error_name: [
+      "AbortError",
+      "NotAllowedError",
+      "NotSupportedError",
+      "NotReadableError",
+      "SecurityError",
+      "InvalidStateError",
+      "ConstraintError",
+      "UnknownError",
+      "DataError",
+      "TypeError",
+      "other",
+    ],
+    platform_authenticator: ["yes", "no", "unknown"],
     made_on: [
       "unknown",
       "ios_app",

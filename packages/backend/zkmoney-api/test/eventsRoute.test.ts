@@ -334,6 +334,12 @@ describe("POST /events", () => {
         app_version: "1",
         props: { when: "after_miss", in_app: "android_other", control: "open_link" },
       })
+      await post2({
+        event: "campaign_in_app_exit",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { when: "up_front", in_app: "android_other", control: "update_link" },
+      })
       expect(capture.mock.calls.map((c) => c[0])).toEqual([
         {
           event: "campaign_in_app_shown",
@@ -379,6 +385,17 @@ describe("POST /events", () => {
             when: "after_miss",
             in_app: "android_other",
             control: "open_link",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_in_app_exit",
+          distinctId: "anonymous",
+          properties: {
+            when: "up_front",
+            in_app: "android_other",
+            control: "update_link",
             platform: "campaign-web",
             app_version: "1",
           },
@@ -918,6 +935,7 @@ describe("POST /events", () => {
         attempt: "1",
         elapsed: "1_10s",
         phone_reach: "ok",
+        platform_authenticator: "yes",
         device_class: "phone",
         os: "ios",
         os_major: 18,
@@ -1180,7 +1198,12 @@ describe("POST /events", () => {
     })
 
     it("stores and forwards only vocabulary props", async () => {
-      const kept = { ceremony: "sign_in", outcome: "failed", reason: "after_prompt" }
+      const kept = {
+        ceremony: "sign_in",
+        outcome: "failed",
+        reason: "after_prompt",
+        error_name: "NotReadableError",
+      }
       for (const major of [15.5, "15", 1000, 0]) {
         const res = await postPasskey({
           platform: "web",
@@ -1196,6 +1219,7 @@ describe("POST /events", () => {
             route: { same_device: true },
             phone_reach: "below_floor",
             made_on: "mars",
+            platform_authenticator: true,
             constructor: "create",
             os_major: major,
             browser_major: major,

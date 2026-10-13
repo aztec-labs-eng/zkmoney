@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react"
 import {
-  PHONE_STEPS_COPY,
   type PasskeyAttemptHandle,
   type PasskeyHint as WebAuthnHint,
   PhoneUnreachableError,
@@ -30,7 +29,7 @@ import {
 import { LeftoverPasskeyLine } from "../components/LeftoverPasskeyLine"
 import { PhoneHelp } from "../components/PhoneHelp"
 import { PhoneLink } from "../components/PhoneLink"
-import { PasskeyWarn, PhoneSteps } from "../components/PhoneSteps"
+import { PhoneSteps } from "../components/PhoneSteps"
 import { ReportErrorLink } from "../components/ReportError"
 import { currentPhoneLinkUrl } from "../lib/browserEscapeUrl"
 import { pingOncePerVisit, type PhoneHelpControl } from "../lib/metrics"
@@ -477,7 +476,7 @@ export function Register({ onClose }: { onClose: () => void }) {
   if (inApp) {
     return (
       <Modal className="lcw-sheet--result" onClose={onClose}>
-        <InAppBrowserNotice onBack={onClose} />
+        <InAppBrowserNotice mode={inApp} onBack={onClose} />
       </Modal>
     )
   }
@@ -717,12 +716,6 @@ export function Register({ onClose }: { onClose: () => void }) {
           {live.status === "blocked" && <p className="lcw-field__error">Tag not available</p>}
         </div>
         <IosFloorNotice />
-        {/* A laptop reads this on its sheet; a phone has no sheet, so it reads it here. */}
-        {currentDevicePosture() === "phone" && (
-          <PasskeyWarn testId="passkey-loss-notice">
-            <p>{PHONE_STEPS_COPY.loss.line}</p>
-          </PasskeyWarn>
-        )}
         <div className="lcw-sheet-form__actions">
           <GradientButton
             onClick={() => void beginEntry("create")}
