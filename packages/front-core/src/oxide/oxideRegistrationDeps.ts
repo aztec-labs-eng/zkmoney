@@ -5,7 +5,7 @@ import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contract
  * L1 reads backed by a viem PublicClient + @oxide/l1-contracts.
  */
 
-import { type Address, type Hex, type PublicClient } from "viem"
+import { type Address, type Hex, type PublicClient, pad, parseAbi, size, toHex } from "viem"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -153,6 +153,8 @@ export function oxideEnvFromTuple(
     factory: opts.accountFactory,
     // Retained for the minimal migration relay (updateUserL2Address); registration itself is bundler-free.
     entryPoint: entryPoint as Address | undefined,
+    // TEMP (see `OxideL1Reader.r1InstallGasLimits`).
+    registrationController: tuple.registrationController as Address | undefined,
     ensDomain,
     resolverOperator: opts.resolverOperator,
     rollupVersion: BigInt(tuple.rollupVersion),
@@ -430,6 +432,13 @@ export function createRegistrationDepositReader(deps: {
   }
 }
 
+// TEMP (see `OxideL1Reader.r1InstallGasLimits`): delete with it.
+const R1_INSTALL_GAS_ABI = parseAbi([
+  "function R1_INSTALL_VERIFICATION_GAS() view returns (uint256)",
+  "function R1_INSTALL_CALL_GAS_BASE() view returns (uint256)",
+  "function R1_INSTALL_CALL_GAS_PER_WORD() view returns (uint256)",
+])
+
 /** Wrap a viem L1 PublicClient in the reads the registration flow needs. */
 export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
   const client = publicClient as Parameters<typeof predictAccountAddress>[0]
@@ -447,6 +456,19 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
         : null,
     getUserOpHash: (entryPoint, op) =>
       getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
+    r1InstallGasLimits: async (controller, metadata) => {
+      const read = (functionName: (typeof R1_INSTALL_GAS_ABI)[number]["name"]) =>
+        publicClient.readContract({ address: controller, abi: R1_INSTALL_GAS_ABI, functionName })
+      const [verification, base, perWord] = await Promise.all([
+        read("R1_INSTALL_VERIFICATION_GAS"),
+        read("R1_INSTALL_CALL_GAS_BASE"),
+        read("R1_INSTALL_CALL_GAS_PER_WORD"),
+      ])
+      // Mirrors RegistrationController._r1InstallCallGas: metadata of 32 bytes or more adds a length word.
+      const length = size(metadata)
+      const words = BigInt(Math.ceil(length / 32) + (length >= 32 ? 1 : 0))
+      return pad(toHex((verification << 128n) | (base + perWord * words)), { size: 32 })
+    },
     getAuthKeys: (account) => getAuthKeys(client, account),
     readAuthKeys: async (account, max) =>
       (await readAuthKeysBounded(publicClient, account, max)).entries,
