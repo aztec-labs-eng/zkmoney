@@ -869,7 +869,7 @@ describe("signup create on this computer — passkey telemetry", () => {
     })
   })
 
-  it("the refusal's phone exit re-opens the sheet on the phone, this computer a switch away", async () => {
+  it("the refusal's phone exit re-opens the sheet on the phone, with Back to this computer", async () => {
     refusedCreate(APPLE_ANSWER, () =>
       markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["gpm"])),
     )
@@ -878,8 +878,7 @@ describe("signup create on this computer — passkey telemetry", () => {
     const next = heldCreate()
     await press(() => byTestId("passkey-phone"))
     expect(variant()).toBe("phone")
-    expect(byTestId("phone-steps-switch-local")).not.toBeNull()
-    expect(byTestId("phone-steps-back")).toBeNull()
+    expect(byTestId("phone-steps-back")).not.toBeNull()
     await continueAtSteps()
     expect(createRoute(1)).toBe("phone")
     await act(async () => next.request!.answer())

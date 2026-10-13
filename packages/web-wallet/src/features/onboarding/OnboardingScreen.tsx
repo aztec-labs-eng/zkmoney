@@ -961,9 +961,7 @@ export function OnboardingScreen({
             reopenRef.current =
               attempted.route === "this-device"
                 ? { openOn: "local", unfinished: true }
-                : attempted.route === "phone"
-                  ? { openOn: "phone" }
-                  : { openOn: "key", from: attempted.from }
+                : { openOn: attempted.route === "phone" ? "phone" : "key", from: attempted.from }
             retryRef.current?.()
           }
         } else if (isPasskeyPolicyError(err)) {
@@ -2371,11 +2369,7 @@ export function OnboardingScreen({
     const refused = modalRefusal
     if (refused?.ticketAttemptId && !restartTicketAttempt(refused.ticketAttemptId)) return
     unheldGate.current = undefined
-    // Only the key variant keeps a way back to where it was reached from; the phone variant
-    // offers this computer as a switch of its own.
-    reopenRef.current = openOn
-      ? { openOn, ...(openOn === "key" ? { from: refused?.from } : {}) }
-      : undefined
+    reopenRef.current = openOn ? { openOn, from: refused?.from } : undefined
     retryRef.current?.()
   }
   // The in-app card with no retry: nothing more can be created in this browser.

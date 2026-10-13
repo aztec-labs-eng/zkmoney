@@ -83,7 +83,7 @@ export type GateOptions = {
   unheld?: SignInRoute
   /** Hold the creation sheet on this variant: a refusal's way back, or a closed prompt's. */
   openOn?: SheetVariant
-  /** The variant `unheld` was picked from, or with `openOn: "key"` the one its Back returns to. */
+  /** The variant `unheld` was picked from, or the one `openOn`'s Back returns to. */
   from?: SheetVariant
   /** The sheet re-opens after the browser's prompt closed with nothing made. */
   unfinished?: boolean
