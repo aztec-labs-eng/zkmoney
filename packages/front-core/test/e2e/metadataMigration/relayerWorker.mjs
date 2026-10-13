@@ -43,6 +43,20 @@ const store = await openSqliteStateStore(statePath(pinned.portal), {
   rollupVersion: BigInt(pinned.rollupVersion),
   broadcaster: pinned.l2Broadcaster,
 })
+const watch = new Set(config.watch)
+async function rows() {
+  const added = await readFile(`${config.status}.watch`, "utf8").catch(() => "[]")
+  for (const id of JSON.parse(added)) watch.add(id)
+  const operations = {}
+  for (const id of watch) {
+    const row = await store.getPendingL1Operation(id)
+    if (row) operations[id] = { status: row.status, reason: row.lastReason, attempts: row.attempts }
+  }
+  return operations
+}
+// Snapshot before discovery starts, so these rows can only have come from the store.
+await writeFile(`${config.status}.stored`, JSON.stringify(await rows()))
+
 const shutdown = new AbortController()
 let failure
 const relayer = runRelayer(
@@ -67,15 +81,8 @@ const relayer = runRelayer(
 })
 
 process.on("SIGTERM", () => shutdown.abort())
-const watch = new Set(config.watch)
 while (!shutdown.signal.aborted && !failure) {
-  const added = await readFile(`${config.status}.watch`, "utf8").catch(() => "[]")
-  for (const id of JSON.parse(added)) watch.add(id)
-  const operations = {}
-  for (const id of watch) {
-    const row = await store.getPendingL1Operation(id)
-    if (row) operations[id] = { status: row.status, reason: row.lastReason, attempts: row.attempts }
-  }
+  const operations = await rows()
   await writeFile(`${config.status}.tmp`, JSON.stringify({ ready: true, operations }))
   await rename(`${config.status}.tmp`, config.status)
   await new Promise((done) => setTimeout(done, 200))

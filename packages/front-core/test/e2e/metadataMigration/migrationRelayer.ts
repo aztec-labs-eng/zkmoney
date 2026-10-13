@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process"
-import { mkdtemp, readFile, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -122,13 +122,19 @@ export class MigrationRelayer {
   async restart(): Promise<void> {
     await this.stop()
     await writeFile(this.statusPath, "{}")
+    await rm(`${this.statusPath}.stored`, { force: true })
     this.worker = spawn(process.execPath, [WORKER, this.configPath], { stdio: "inherit" })
-    await this.until(async (s) => (s.ready ? true : undefined))
+    await this.until((s) => (s.ready ? true : undefined))
   }
 
   async watch(ids: Hex[]): Promise<void> {
     const known = JSON.parse(await readFile(`${this.statusPath}.watch`, "utf8").catch(() => "[]"))
     await writeFile(`${this.statusPath}.watch`, JSON.stringify([...known, ...ids]))
+  }
+
+  /** The watched rows the store held when the worker last started, before discovery ran. */
+  async stored(): Promise<Record<string, OperationRow>> {
+    return JSON.parse(await readFile(`${this.statusPath}.stored`, "utf8"))
   }
 
   async status(): Promise<{ ready?: boolean; operations?: Record<string, OperationRow> }> {

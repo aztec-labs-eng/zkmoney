@@ -248,10 +248,9 @@ describe("metadata bootstrap: actual ClaimFPC batch and persistent discovery", (
       // The metadata sweep waits for funds at its SIPA.
       expect(discovered[ids[1]!]!.status).toBe("waiting")
       await relayer.restart()
-      const restored = await relayer.until((s) =>
-        ids.every((id) => s.operations?.[id]) ? s.operations : undefined,
-      )
-      expect(restored[ids[1]!]!.status).toBe("waiting")
+      const stored = await relayer.stored()
+      expect(Object.keys(stored).sort()).toEqual([...ids].sort())
+      expect(stored[ids[1]!]!.status).toBe("waiting")
       await expect(wallet.sendTx(prepared.payload, prepared.sendOptions)).rejects.toThrow()
     },
   )
