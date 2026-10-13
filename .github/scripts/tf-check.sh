@@ -8,6 +8,11 @@
 # The account roots are here even though CI never applies them: this is credential-free, so it is
 # the one place they can be checked, and it reaches the required gate through ci.yml.
 #
+# Except accounts/prod, for now: its sentinel.tf pulls a git module from the private
+# chainalert-sentinel repo, which this job has no credential to clone, so its init would fail the
+# gate for every iac/ PR. It is still format-checked below; its validate and lock check run only
+# where an operator inits it. Restore it once the job can read that module.
+#
 # No credentials: `-backend=false` keeps init off S3 and validate reads nothing remote.
 #
 # Usage: tf-check.sh          (from the repo root)
@@ -25,6 +30,6 @@ campaign_lambda_placeholders
 
 terraform fmt -check -diff -recursive iac/
 
-for root in iac/zkmoney-app iac/accounts/dev iac/accounts/staging iac/accounts/prod iac/launch-campaign; do
+for root in iac/zkmoney-app iac/accounts/dev iac/accounts/staging iac/launch-campaign; do
   (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
 done

@@ -12,7 +12,7 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 | DNSSEC | KSK `zk-money-ksk`, KMS key `alias/dnssec/zk-money` (`us-east-1`); DS published at the `.money` registry by `aws_route53domains_delegation_signer_record` |
 | Delegations | `staging` (staging account, with its DS record), `preview` (staging account), `oxide` (Oxide's account). The `dev` delegation is not in Terraform |
 | State | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` (note: not the app tier's `obsidion-tfstate-prod`) |
-| Applied by | A workstation only. CI runs `fmt` and `validate` |
+| Applied by | A workstation only. CI runs `fmt` only: `validate` needs the private Sentinel module (see [Sentinel log forwarding](#sentinel-log-forwarding)) |
 
 | Role | Can do | Trusted for | Wired as |
 | --- | --- | --- | --- |
