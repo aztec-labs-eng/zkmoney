@@ -147,6 +147,14 @@ export function localManagersClause(managers: readonly LocalManager[]): string {
   return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`
 }
 
+/** The manager a laptop may create on that reports this id, when one does. */
+export function localManagerFor(aaguid: string | undefined): LocalManager | undefined {
+  const id = aaguid?.toLowerCase()
+  return (Object.keys(LOCAL_MANAGER_AAGUIDS) as LocalManager[]).find(
+    (m) => LOCAL_MANAGER_AAGUIDS[m] === id,
+  )
+}
+
 export type LocalProviderVerdict = "admitted" | "apple" | "unnamed" | "unsupported"
 
 /**
@@ -164,9 +172,7 @@ export function localProviderVerdict(
   const id = aaguid.toLowerCase()
   if (id === ZERO_AAGUID) return "unnamed"
   if (extra.some((allowed) => allowed.toLowerCase() === id)) return "admitted"
-  const manager = (Object.keys(LOCAL_MANAGER_AAGUIDS) as LocalManager[]).find(
-    (m) => LOCAL_MANAGER_AAGUIDS[m] === id,
-  )
+  const manager = localManagerFor(id)
   if (manager && managers.includes(manager)) return "admitted"
   return manager === "apple" ? "apple" : "unsupported"
 }

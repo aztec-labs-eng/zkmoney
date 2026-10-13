@@ -1,5 +1,10 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
-import { type LaptopCreation, type LocalManager, MAC_FLOORS_ADMITTED } from "./laptopCreation.js"
+import {
+  type LaptopCreation,
+  type LocalCreation,
+  type LocalManager,
+  MAC_FLOORS_ADMITTED,
+} from "./laptopCreation.js"
 import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "./passkeyCapabilities.js"
 import { IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
 
@@ -72,13 +77,25 @@ export const LEFTOVER_PASSKEY_COPY = {
 } as const
 
 /**
- * The link under an Apple Passwords refusal outside the macOS ranges (`belowMacFloor`), to the
- * docs entry for that refusal. Each front builds the href from its passkeys docs URL and `anchor`.
+ * The link under an Apple Passwords refusal (`belowMacFloor`), to the docs entry on where Apple
+ * Passwords is admitted. Each front builds the href from its passkeys docs URL and `anchor`.
  */
 export const APPLE_FLOOR_COPY = {
   link: "Why Apple Passwords is refused on this Mac",
   anchor: "save-somewhere-else",
 } as const
+
+/** Which wording the Safari line takes: `chrome` adds where Chrome can save, while Chrome admits Apple. */
+export type SafariAdvice = "version" | "chrome"
+
+const SAFARI_VERSION_UNREAD =
+  "Safari doesn't report which macOS this Mac runs, so Apple Passwords can't be used here."
+
+/** Under an Apple Passwords refusal on Safari's row, where the refusal is not about this Mac. */
+export const SAFARI_REFUSAL_COPY: Readonly<Record<SafariAdvice, string>> = {
+  version: SAFARI_VERSION_UNREAD,
+  chrome: `${SAFARI_VERSION_UNREAD} Chrome can use it on ${MAC_FLOORS_ADMITTED}.`,
+}
 
 /**
  * The words around an Open in browser link. `hintAlone` stands where no link is shown. In X's app,
@@ -226,14 +243,33 @@ export const PHONE_STEPS_COPY = {
     back: "Back",
     /** On the phone variant, where this laptop could have created on its own manager. */
     switchToLocal: "Save it on this computer instead",
+    /** Every control leading to this computer on a row with 1Password alone. */
+    switchToOnePassword: "Have 1Password?",
+    /** Above this computer's button where no extension answers; see `localNoteFor`. */
+    pickOnePassword: "When your browser asks where to save the passkey, pick 1Password.",
+    installExtension: "To use 1Password, install its browser extension and reload this page.",
     /** Shown when the sheet re-opens after the browser's prompt closed with nothing created. */
     unfinished: "Setup didn't finish. Try again, or use your phone.",
     /**
-     * Under the button where a password manager's extension answers passkeys: its in-page answer
-     * carries no id, so the wallet refuses it. The Supported passkeys tip beside it names what to
-     * pick in the browser's prompt.
+     * Under the button where a password manager's extension answers passkeys; see
+     * `extensionLineFor`. The Supported passkeys tip beside it names what the browser's own prompt
+     * may save in.
      */
     extension: "If a password manager pops up, dismiss it and use your browser's own prompt.",
+    extensionOnePassword:
+      "If 1Password pops up, save the passkey there. Dismiss any other password manager.",
+    /** Added once a manager the row cannot use kept answering; see `repeatedRefusalLineFor`. */
+    refusedOften:
+      "A passkey zk.money can't use keeps being saved here. Pick one listed under Supported " +
+      "passkeys.",
+    /**
+     * Why the sheet opened on another variant: a manager this row cannot use kept answering on
+     * this computer. Keyed by the variant it opened on.
+     */
+    steered: {
+      phone: "A passkey zk.money can't use keeps being saved here, so the phone comes first.",
+      key: "A passkey zk.money can't use keeps being saved here, so the security key comes first.",
+    },
   },
   /**
    * Where another browser keeps phone creation and Chrome would not: a label beside the supported
@@ -256,6 +292,35 @@ export const PHONE_STEPS_COPY = {
  * (`chromeTip` of `gpm`).
  */
 export const CHROME_REFUSAL_COPY = "Or sign up in Chrome and save it in Google Password Manager."
+
+/**
+ * The line above this computer's button where no extension answers. On a Mac either 1Password
+ * surface returns key material, so only a row with 1Password alone needs a word; on Windows and
+ * Linux the extension is the surface that does, so every row that lists 1Password says so.
+ */
+export function localNoteFor(creation: LocalCreation): string | undefined {
+  if (!creation.managers.includes("1password")) return undefined
+  if (creation.os !== "macos") return PHONE_STEPS_COPY.local.installExtension
+  return creation.managers.length === 1 ? PHONE_STEPS_COPY.local.pickOnePassword : undefined
+}
+
+/**
+ * The line under this computer's button where an extension answers. A row that lists 1Password
+ * saves in its pop-up; any other extension's passkey is refused, so its pop-up is dismissed.
+ */
+export function extensionLineFor(creation: LocalCreation): string {
+  const { extension, extensionOnePassword } = PHONE_STEPS_COPY.local
+  return creation.managers.includes("1password") ? extensionOnePassword : extension
+}
+
+/**
+ * Added under the local variant once a manager the row cannot use kept answering. None where
+ * 1Password is the row's only manager: the sheet opens on another variant instead.
+ */
+export function repeatedRefusalLineFor(creation: LocalCreation): string | undefined {
+  const alone = creation.managers.every((m) => m === "1password")
+  return alone ? undefined : PHONE_STEPS_COPY.local.refusedOften
+}
 
 const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
   "apple": "iCloud Keychain",
@@ -418,15 +483,22 @@ export const MAC_BROWSER_FLOOR_COPY =
   "or later. Update this browser, or sign up in Chrome or on your phone. Safari updates are in " +
   "System Settings > General > Software Update."
 
+/** Which wording the advice takes: `use` where an extension answers this page's passkeys. */
+export type ExtensionAdvice = "use" | "install"
+
+const WINDOWS_PASSKEY_WINDOW =
+  "If 1Password answered in the Windows passkey window, it can't give zk.money the key it needs " +
+  "there."
+
 /**
- * Under a refusal for want of key material on a laptop whose page has a password manager's
- * extension answering passkeys. The check only says a script answers the call, not which surface
- * did, so this is advice beside the refusal, never a refusal of its own. 1Password is named
- * because its system-provider surface returns what its extension withholds.
+ * Under a refusal for want of key material on Windows, where this computer answered. 1Password's
+ * Windows app, answering in the Windows passkey window, returns none; its browser extension does.
+ * A refusal cannot always name what answered, so this is advice beside it, never a refusal of its
+ * own.
  */
-export const EXTENSION_ADVICE_COPY =
-  "If your password manager's extension answered, it did so without the key material zk.money " +
-  "needs. If you use 1Password, turn it on in System Settings > General > AutoFill & Passwords " +
-  "(on Windows, in Settings > Accounts > Passkeys), then dismiss the extension's pop-up so your " +
-  "browser's own prompt offers 1Password. That setting needs macOS 14 or later, or an up-to-date " +
-  "Windows 11."
+export const EXTENSION_ADVICE_COPY: Readonly<Record<ExtensionAdvice, string>> = {
+  use: `${WINDOWS_PASSKEY_WINDOW} Use the 1Password browser extension's pop-up instead.`,
+  install:
+    `${WINDOWS_PASSKEY_WINDOW} Install or turn on the 1Password browser extension, reload this ` +
+    "page, and use its pop-up.",
+}

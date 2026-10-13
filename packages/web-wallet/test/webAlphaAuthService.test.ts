@@ -3,7 +3,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
 import { StoredAddressMismatchError, selectRecoveredMsk } from "@obsidion/front-core"
 import { deriveMskFromPrfOutput } from "@obsidion/sdk"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import {
   type DevicePosture,
@@ -14,6 +14,7 @@ import {
   type PasskeyCeremony,
   type PasskeyRequestScope,
 } from "@obsidion/passkey-web"
+import { localRefusalCount, noteLocalRefusal } from "../src/platform/auth/localRefusals"
 import { statusForAttempt } from "../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../src/platform/auth/WebAlphaAuthService"
 import type { HandoffMaterial } from "../src/platform/storage/handoffMaterial"
@@ -871,7 +872,13 @@ describe("WebAlphaAuthService.createPasskey", () => {
   })
 
   describe("on this computer's route", () => {
-    const WINDOWS: LaptopCreation = { local: true, os: "windows", managers: ["gpm"], withdrawn: [] }
+    const WINDOWS: LaptopCreation = {
+      local: true,
+      os: "windows",
+      row: "windowsChrome",
+      managers: ["gpm"],
+      withdrawn: [],
+    }
     const held = (opts: FakeCeremonyOptions = {}) => {
       const made = makeService({ posture: "laptop", route: "local", aaguid: GPM_AAGUID, ...opts })
       made.service.useLaptopCreation(WINDOWS)
@@ -939,6 +946,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
       service.useLaptopCreation({
         local: true,
         os: "macos",
+        row: "macChrome",
         managers: ["gpm"],
         withdrawn: ["apple"],
       })
@@ -984,6 +992,83 @@ describe("WebAlphaAuthService.createPasskey", () => {
       await expect(
         service.createPasskey("@alice", undefined, { route: "this-device" }),
       ).rejects.toThrow("laptop creation was not offered")
+    })
+
+    describe("where a script answers the page's passkey creation", () => {
+      const WINDOWS_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+      const browser = (brand: string, create: unknown) =>
+        vi.stubGlobal("navigator", {
+          userAgent: WINDOWS_UA,
+          userAgentData: {
+            platform: "Windows",
+            brands: [{ brand, version: "155" }],
+            getHighEntropyValues: async () => ({ platformVersion: "15.0.0" }),
+          },
+          credentials: { create },
+        })
+      // The count is kept about the browser, and this suite's environment has no localStorage.
+      beforeEach(() => void stubLocalStorage())
+      afterEach(() => vi.unstubAllGlobals())
+
+      it("offers another Chromium this computer whether or not a script answers the page", async () => {
+        const probe = () =>
+          new WebAlphaAuthService({
+            storage: new MemoryStorage(),
+            rpId: "localhost",
+            ceremony: new FakePasskeyCeremony({ route: "local", aaguid: GPM_AAGUID }),
+            posture: () => "laptop",
+          }).probeLaptopCreation()
+        const row = {
+          local: true,
+          os: "windows",
+          row: "windowsEdgeBrave",
+          managers: ["1password"],
+          withdrawn: [],
+          chromeTip: "gpm",
+        }
+        browser("Microsoft Edge", async () => null)
+        expect(await probe()).toEqual(row)
+        browser("Microsoft Edge", Promise.resolve.bind(Promise))
+        expect(await probe()).toEqual(row)
+      })
+
+      it("counts an answer from a manager the row does not admit, before the refusal reaches the caller", async () => {
+        browser("Google Chrome", async () => null)
+        const { service } = held({ aaguid: WINDOWS_HELLO_AAGUID })
+        await expect(
+          service.createPasskey("@alice", undefined, { route: "this-device" }),
+        ).rejects.toMatchObject({ name: "UnsupportedProviderError" })
+        expect(localRefusalCount()).toBe(1)
+      })
+
+      it("clears the count when the driver accepts the passkey", async () => {
+        browser("Google Chrome", async () => null)
+        noteLocalRefusal()
+        noteLocalRefusal()
+        noteLocalRefusal()
+        await held().service.createPasskey("@alice", undefined, { route: "this-device" })
+        expect(localRefusalCount()).toBe(0)
+      })
+
+      it("leaves the count alone for a missing key, for the phone route, and with no extension", async () => {
+        browser("Google Chrome", async () => null)
+        noteLocalRefusal()
+        const silent = held({ prfAtCreate: false, prfAtAssert: false })
+        await expect(
+          silent.service.createPasskey("@alice", undefined, { route: "this-device" }),
+        ).rejects.toMatchObject({ name: "NoPrfError", manager: "gpm" })
+        const byPhone = held({ route: "cross-device" })
+        await byPhone.service.createPasskey("@alice", undefined, { route: "phone" })
+        expect(localRefusalCount()).toBe(1)
+
+        browser("Google Chrome", Promise.resolve.bind(Promise))
+        const hello = held({ aaguid: WINDOWS_HELLO_AAGUID })
+        await expect(
+          hello.service.createPasskey("@alice", undefined, { route: "this-device" }),
+        ).rejects.toMatchObject({ name: "UnsupportedProviderError" })
+        expect(localRefusalCount()).toBe(1)
+      })
     })
 
     it("a browser that never answers a probe does not hold the sheet", async () => {
@@ -3137,6 +3222,25 @@ describe("WebAlphaAuthService early-refusal observation", () => {
     expect((err as { observed?: unknown }).observed).toEqual({
       credentialId: created.credentialId,
       attachment: "platform",
+    })
+  })
+
+  it("another device's answer with no PRF carries its own attachment", async () => {
+    const { service } = dualRoute({ prfAtAssert: false, assertAttachment: "cross-platform" })
+    const created = await service.createPasskey("@alice")
+    await service.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xa",
+      pubkey: created.pubkey,
+      prfSlot: created.prfSlot,
+      isMskRoot: true,
+    })
+    service.clear()
+    const err = await service.recoverPasskey({ credentialId: created.credentialId }).catch((e) => e)
+    expect(err).toBeInstanceOf(NoPrfError)
+    expect((err as { observed?: unknown }).observed).toEqual({
+      credentialId: created.credentialId,
+      attachment: "cross-platform",
     })
   })
 

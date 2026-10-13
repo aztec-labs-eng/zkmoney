@@ -5630,6 +5630,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       const MAC: LaptopCreation = {
         local: true,
         os: "macos",
+        row: "macChrome",
         managers: ["apple", "gpm"],
         withdrawn: [],
       }
@@ -5645,9 +5646,10 @@ describe("deposit terms step — before any passkey prompt", () => {
       const useLaptopCreation = vi.fn()
       /**
        * A gate as the real one behaves on this laptop: a sheet's pick resolves at once, a call with
-       * no pick (or a way back to the sheet) holds until the sheet's control proceeds.
+       * no pick (or a way back to the sheet) holds until the sheet's control proceeds. `atTap` is
+       * what its own probe answers; a pick that row no longer allows holds the sheet on the phone.
        */
-      const laptopGate = () => {
+      const laptopGate = (atTap: LaptopCreation = MAC) => {
         const signal = new AbortController().signal
         let held: GateOptions | undefined
         let proceedHeld!: (route?: SignInRoute, from?: SheetVariant) => void
@@ -5660,20 +5662,21 @@ describe("deposit terms step — before any passkey prompt", () => {
         }
         const gate = vi.fn((options?: unknown): Promise<Opened> => {
           const o = options as GateOptions | undefined
-          if (o?.unheld && !o.openOn) {
+          const allowed = o?.unheld !== "this-device" || atTap.local
+          if (o?.unheld && !o.openOn && allowed) {
             return Promise.resolve({
               signal,
               reach: "unknown",
-              creation: MAC,
+              creation: atTap,
               route: o.unheld,
               from: o.from,
             })
           }
-          held = o
+          held = allowed ? o : { ...o, openOn: "phone" }
           return new Promise((resolve) => {
             proceedHeld = (route, from) => {
               held = undefined
-              resolve({ signal, reach: "unknown", creation: MAC, route, from })
+              resolve({ signal, reach: "unknown", creation: atTap, route, from })
             }
           })
         })
@@ -5684,7 +5687,7 @@ describe("deposit terms step — before any passkey prompt", () => {
                 kind: "awaiting-action",
                 prompt: "phone-steps",
                 reach: "ok",
-                creation: MAC,
+                creation: atTap,
                 openOn: held.openOn,
                 from: held.from,
                 unfinished: held.unfinished,
@@ -5696,20 +5699,25 @@ describe("deposit terms step — before any passkey prompt", () => {
         })
         return gate
       }
-      const toLocalSheet = async () => {
+      /** The ticket sheet drawn for `drawn`, over a gate whose probe at the tap answers `atTap`. */
+      const toSheet = async (drawn: LaptopCreation = MAC, atTap: LaptopCreation = drawn) => {
         useLaptopCreation.mockClear()
         h.getAuthService.mockReturnValue({
           recoverFromCache: async () => undefined,
           probePhoneReach: async () => "ok",
-          probeLaptopCreation: async () => MAC,
+          probeLaptopCreation: async () => drawn,
           useLaptopCreation,
         })
         pendingClaim(TICKET_CLAIM)
-        const gate = laptopGate()
+        const gate = laptopGate(atTap)
         await render("/claim")
         await typeTag("taga")
         await click("Claim tag")
         await settleReads()
+        return gate
+      }
+      const toLocalSheet = async () => {
+        const gate = await toSheet()
         expect(byId("phone-steps")?.dataset.variant).toBe("local")
         return gate
       }
@@ -5730,6 +5738,66 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(useLaptopCreation).toHaveBeenCalledWith(MAC)
         expect(route(0)).toBe("this-device")
         expect(loadTicketSignupAccount(...ATTEMPT)).toEqual(BOUND)
+      })
+
+      describe("on a row with 1Password alone, which opens on the phone where no extension answers", () => {
+        const ONEPASSWORD_ONLY: LaptopCreation = {
+          local: true,
+          os: "windows",
+          row: "windowsEdgeBrave",
+          managers: ["1password"],
+          withdrawn: [],
+          chromeTip: "gpm",
+        }
+        const PHONE_ONLY: LaptopCreation = { local: false, chromeTip: "gpm" }
+
+        it("Have 1Password? shows this computer, whose tap hands the row to the auth service", async () => {
+          ticketStash({ amount: 20n * ONE })
+          const gate = await toSheet(ONEPASSWORD_ONLY)
+          expect(byId("phone-steps")?.dataset.variant).toBe("phone")
+          expect(byId("phone-steps-switch-local")?.textContent).toBe("Have 1Password?")
+          await clickId("phone-steps-switch-local")
+          expect(byId("phone-steps")?.dataset.variant).toBe("local")
+          await clickId("phone-steps-local")
+          await settleReads()
+          expect(gate.mock.calls[0]?.[0]).toMatchObject({
+            purpose: "create",
+            unheld: "this-device",
+            from: "local",
+          })
+          expect(useLaptopCreation).toHaveBeenCalledWith(ONEPASSWORD_ONLY)
+          expect(route(0)).toBe("this-device")
+        })
+
+        it("a row no longer offered at the tap holds the sheet on the phone, and creates nothing on this computer", async () => {
+          ticketStash({ amount: 20n * ONE })
+          await toSheet(ONEPASSWORD_ONLY, PHONE_ONLY)
+          await clickId("phone-steps-switch-local")
+          expect(byId("phone-steps")?.dataset.variant).toBe("local")
+          await clickId("phone-steps-local")
+          await settleReads()
+          expect(h.createAccount).not.toHaveBeenCalled()
+          expect(byId("phone-steps")?.dataset.variant).toBe("phone")
+          expect(byId("phone-steps-local")).toBeNull()
+          await clickId("phone-steps-continue")
+          await settleReads()
+          expect(h.createAccount).toHaveBeenCalledTimes(1)
+          expect(route(0)).toBe("phone")
+          expect(useLaptopCreation).not.toHaveBeenCalledWith(ONEPASSWORD_ONLY)
+        })
+
+        it("a row newly offered changes nothing for a phone pick", async () => {
+          ticketStash({ amount: 20n * ONE })
+          const gate = await toSheet(PHONE_ONLY, ONEPASSWORD_ONLY)
+          expect(byId("phone-steps")?.dataset.variant).toBe("phone")
+          expect(byId("phone-steps-local")).toBeNull()
+          await clickId("phone-steps-continue")
+          await settleReads()
+          expect(pickOf(gate.mock.calls[0]?.[0])).toBe("phone")
+          expect(h.createAccount).toHaveBeenCalledTimes(1)
+          expect(route(0)).toBe("phone")
+          expect(loadTicketSignupAccount(...ATTEMPT)).toEqual(BOUND)
+        })
       })
 
       it.each([

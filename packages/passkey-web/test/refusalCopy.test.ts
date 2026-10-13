@@ -17,8 +17,12 @@ import {
   PHONE_STEPS_COPY,
   REFUSAL_FALLBACK,
   REFUSAL_ROWS,
+  SAFARI_REFUSAL_COPY,
   SIGN_IN_SHEET_COPY,
+  extensionLineFor,
+  localNoteFor,
   refusalFor,
+  repeatedRefusalLineFor,
   stepsCopyFor,
   supportedFor,
 } from "../src/policy/refusalCopy.js"
@@ -334,15 +338,43 @@ describe("copy", () => {
   })
 
   describe("the local variant", () => {
+    // The rows as `laptopCreationFor` builds them.
     const macChrome = {
       local: true,
       os: "macos",
+      row: "macChrome",
       managers: ["apple", "gpm"],
       withdrawn: [],
     } as const
-    const belowFloor = { local: true, os: "macos", managers: ["gpm"], withdrawn: [] } as const
-    const edge = { local: true, os: "macos", managers: ["apple"], withdrawn: [] } as const
-    const windows = { local: true, os: "windows", managers: ["gpm"], withdrawn: [] } as const
+    const edge = {
+      local: true,
+      os: "macos",
+      row: "macEdgeBrave",
+      managers: ["apple"],
+      withdrawn: [],
+    } as const
+    const windows = {
+      local: true,
+      os: "windows",
+      row: "windowsChrome",
+      managers: ["gpm", "1password"],
+      withdrawn: [],
+    } as const
+    const windowsEdge = {
+      local: true,
+      os: "windows",
+      row: "windowsEdgeBrave",
+      managers: ["1password"],
+      withdrawn: [],
+    } as const
+    const safari = {
+      local: true,
+      os: "macos",
+      row: "macSafari",
+      managers: ["1password"],
+      withdrawn: [],
+      chromeTip: "apple",
+    } as const
 
     it("offers its own manager first, then the phone, then the key, and drops the phone where none can be reached", () => {
       const copy = stepsCopyFor("ok", macChrome)
@@ -357,23 +389,70 @@ describe("copy", () => {
       ])
       expect(PHONE_STEPS_COPY.local.back).toBe("Back")
       expect(PHONE_STEPS_COPY.local.switchToLocal).toMatch(/this computer/)
+      expect(PHONE_STEPS_COPY.local.switchToOnePassword).toBe("Have 1Password?")
       expect(PHONE_STEPS_COPY.local.unfinished).not.toMatch(/no passkey|wasn't saved/i)
     })
 
-    it("tells a user whose extension pops up to dismiss it, in one short line that names no manager", () => {
-      const { extension } = PHONE_STEPS_COPY.local
-      expect(extension).toBe(
-        "If a password manager pops up, dismiss it and use your browser's own prompt.",
+    it("tells a user without an extension where 1Password answers, by the row's system", () => {
+      // On a Mac either surface returns key material: a word only where 1Password is alone.
+      expect(localNoteFor(safari)).toBe(PHONE_STEPS_COPY.local.pickOnePassword)
+      expect(
+        localNoteFor({ ...macChrome, managers: ["apple", "gpm", "1password"] }),
+      ).toBeUndefined()
+      expect(localNoteFor(macChrome)).toBeUndefined()
+      // On Windows and Linux only the extension does, so every row that lists 1Password says so.
+      for (const creation of [windows, windowsEdge, { ...windows, os: "linux" } as const]) {
+        expect(localNoteFor(creation)).toBe(PHONE_STEPS_COPY.local.installExtension)
+      }
+      expect(localNoteFor({ ...windows, managers: ["gpm"] })).toBeUndefined()
+      expect(PHONE_STEPS_COPY.local.installExtension).toBe(
+        "To use 1Password, install its browser extension and reload this page.",
       )
-      // The Supported passkeys tip beside it names the managers; the line does not repeat them.
-      expect(extension).not.toMatch(/1Password|Google|iCloud|refused/)
+    })
+
+    it("tells a user whose extension pops up where to save, in one short line that names no other manager", () => {
+      // A row that lists 1Password, alone or beside others: save in its pop-up, dismiss the rest.
+      for (const creation of [windows, windowsEdge, safari]) {
+        expect(extensionLineFor(creation)).toBe(
+          "If 1Password pops up, save the passkey there. Dismiss any other password manager.",
+        )
+      }
+      // A row without it: dismiss the pop-up. The Supported passkeys tip names the managers.
+      for (const creation of [macChrome, edge, { ...windows, managers: ["gpm"] } as const]) {
+        const line = extensionLineFor(creation)
+        expect(line).toBe(
+          "If a password manager pops up, dismiss it and use your browser's own prompt.",
+        )
+        expect(line).not.toMatch(/1Password|Google|iCloud|refused/)
+      }
+    })
+
+    it("after repeated refusals, points at the supported passkeys, or says why another route comes first", () => {
+      // No row blames a pop-up: the browser's own prompt can have saved the refused passkey.
+      for (const creation of [windows, macChrome]) {
+        expect(repeatedRefusalLineFor(creation)).toBe(
+          "A passkey zk.money can't use keeps being saved here. Pick one listed under Supported " +
+            "passkeys.",
+        )
+      }
+      // 1Password alone leaves no other manager to pick: the sheet opens elsewhere and says so.
+      expect(repeatedRefusalLineFor(windowsEdge)).toBeUndefined()
+      expect(PHONE_STEPS_COPY.local.steered.phone).toBe(
+        "A passkey zk.money can't use keeps being saved here, so the phone comes first.",
+      )
+      expect(PHONE_STEPS_COPY.local.steered.key).toBe(
+        "A passkey zk.money can't use keeps being saved here, so the security key comes first.",
+      )
     })
 
     it("lists only the row's managers and the key as supported, and leaves the phone variant alone", () => {
       expect(supportedFor(windows).providers).toEqual([
         "Google Password Manager",
+        "1Password",
         "YubiKey 5 security key",
       ])
+      expect(supportedFor(windowsEdge).providers).toEqual(["1Password", "YubiKey 5 security key"])
+      expect(supportedFor(safari).providers).toEqual(["1Password", "YubiKey 5 security key"])
       expect(supportedFor(edge).providers).toEqual(["iCloud Keychain", "YubiKey 5 security key"])
       expect(
         supportedFor({ ...macChrome, managers: ["apple"], withdrawn: ["gpm"] }).providers,
@@ -506,22 +585,37 @@ describe("copy", () => {
     expect(LEFTOVER_PASSKEY_COPY.anchor).not.toMatch(/[#/]/)
   })
 
-  it("the extension advice says what an extension may have withheld, and how to let the system offer 1Password instead", () => {
-    expect(EXTENSION_ADVICE_COPY).toBe(
-      "If your password manager's extension answered, it did so without the key material " +
-        "zk.money needs. If you use 1Password, turn it on in System Settings > General > " +
-        "AutoFill & Passwords (on Windows, in Settings > Accounts > Passkeys), then dismiss the " +
-        "extension's pop-up so your browser's own prompt offers 1Password. That setting needs " +
-        "macOS 14 or later, or an up-to-date Windows 11.",
-    )
-    // Advice, not a verdict: the check cannot say which surface answered, so neither does the line.
-    expect(EXTENSION_ADVICE_COPY).not.toMatch(/refused|can't be used|isn't supported/i)
-  })
-
   it("the Apple floor link names the refusal and a bare anchor", () => {
     expect(APPLE_FLOOR_COPY).toEqual({
       link: "Why Apple Passwords is refused on this Mac",
       anchor: "save-somewhere-else",
     })
+  })
+
+  it("the Safari line blames the unread version, and names Chrome only where it still admits Apple", () => {
+    expect(SAFARI_REFUSAL_COPY.version).toBe(
+      "Safari doesn't report which macOS this Mac runs, so Apple Passwords can't be used here.",
+    )
+    expect(SAFARI_REFUSAL_COPY.chrome).toBe(
+      `${SAFARI_REFUSAL_COPY.version} Chrome can use it on macOS 15.7.5 or a later macOS 15, ` +
+        "or macOS 26.4.1 or later.",
+    )
+  })
+
+  it("the extension advice sends a 1Password user from the Windows passkey window to the extension", () => {
+    expect(EXTENSION_ADVICE_COPY.use).toBe(
+      "If 1Password answered in the Windows passkey window, it can't give zk.money the key it " +
+        "needs there. Use the 1Password browser extension's pop-up instead.",
+    )
+    expect(EXTENSION_ADVICE_COPY.install).toBe(
+      "If 1Password answered in the Windows passkey window, it can't give zk.money the key it " +
+        "needs there. Install or turn on the 1Password browser extension, reload this page, and " +
+        "use its pop-up.",
+    )
+    // Advice, not a verdict: a refusal cannot always name what answered, so the line stays an "if".
+    for (const line of Object.values(EXTENSION_ADVICE_COPY)) {
+      expect(line).toMatch(/^If 1Password answered/)
+      expect(line).not.toMatch(/system settings|autofill|accounts > passkeys/i)
+    }
   })
 })

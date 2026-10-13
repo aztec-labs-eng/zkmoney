@@ -5,6 +5,9 @@ import {
   CHROME_REFUSAL_COPY,
   type DevicePosture,
   EXTENSION_ADVICE_COPY,
+  type ExtensionAdvice,
+  SAFARI_REFUSAL_COPY,
+  type SafariAdvice,
   IN_APP_BROWSER_ROWS,
   isNoCredentialError,
   isPasskeyCancelled,
@@ -33,12 +36,14 @@ export type RouteRefusal = RefusalState & {
   /** The error said a passkey was written before it, so the card links the cleanup entry. */
   leftover?: boolean
   /**
-   * A password manager's extension answers this page's passkey calls and the refusal is for want of
-   * key material, so the card adds the way to let the system's own prompt answer instead.
+   * The refusal is for want of key material on Windows, where this computer answered, so the card
+   * adds the way to 1Password's browser extension, in the wording named.
    */
-  extensionAdvice?: boolean
-  /** Apple Passwords was refused below the macOS floor, so the card links the docs entry that says why. */
+  extensionAdvice?: ExtensionAdvice
+  /** Apple Passwords was refused where it is not admitted, so the card links the docs entry that says where it is. */
   belowMacFloor?: boolean
+  /** That refusal came on Safari's row, where the macOS version cannot be read, so the card says so. */
+  safariAdvice?: SafariAdvice
   /** The passkey was saved on this computer where only Chrome can keep one, so the card names Chrome. */
   chromeAdvice?: boolean
   /** The creation route that was refused and the reach the gate probed, so the card can offer the phone. */
@@ -68,7 +73,7 @@ function LeftoverPasskeyLine() {
   )
 }
 
-/** The link under an Apple Passwords refusal below the macOS floor: why this Mac is refused. */
+/** The link under an Apple Passwords refusal: where Apple Passwords is admitted, and why. */
 function AppleFloorLine() {
   return (
     <p
@@ -309,6 +314,14 @@ export function PasskeyRefusal({
         {row.message ?? error.message}
       </p>
       {error.belowMacFloor && <AppleFloorLine />}
+      {error.safariAdvice && (
+        <p
+          className="ww-paylink-summary__caption ww-passkey-refusal__message"
+          data-testid="passkey-safari-advice"
+        >
+          {SAFARI_REFUSAL_COPY[error.safariAdvice]}
+        </p>
+      )}
       {error.chromeAdvice && (
         <p
           className="ww-paylink-summary__caption ww-passkey-refusal__message"
@@ -323,7 +336,7 @@ export function PasskeyRefusal({
           className="ww-paylink-summary__caption ww-passkey-refusal__message"
           data-testid="passkey-extension-advice"
         >
-          {EXTENSION_ADVICE_COPY}
+          {EXTENSION_ADVICE_COPY[error.extensionAdvice]}
         </p>
       )}
       {causes && (

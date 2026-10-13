@@ -10,6 +10,9 @@ import {
   type SupportedCopy,
   currentUserAgentInfoSync,
   extensionAnswersPasskeys,
+  extensionLineFor,
+  localNoteFor,
+  repeatedRefusalLineFor,
   stepsCopyFor,
   supportedFor,
 } from "@obsidion/passkey-web"
@@ -17,6 +20,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import qrPreview from "../../assets/onboarding/passkey-qr-preview.png"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
+import { localRefusalsOverLimit } from "../../platform/auth/localRefusals"
 import { PHONE_CREATION, routeForHints, type GateState, type SheetVariant } from "./ceremonyGate"
 
 /**
@@ -277,7 +281,8 @@ function initialVariant(
  * The creation sheet, the campaign's sign-up sheet in the wallet's frame so a passkey is offered the
  * same way on both fronts. Three variants, one shown at a time. The local variant, where
  * `creation` says this laptop may create on its own password manager: the button that opens the
- * browser's prompt on this computer, and links to the other two.
+ * browser's prompt on this computer, and links to the other two. A row with 1Password alone opens
+ * on the phone unless an extension answers, with "Have 1Password?" as the way to this computer.
  * The phone variant: the button drawn over a blurred picture of the browser's QR step, so the
  * picture is not taken for the code to scan, and under the card a link that swaps the sheet to its
  * key variant. The key variant: what a key means for the wallet, the button that opens the
@@ -322,12 +327,33 @@ export function PhoneSteps({
 }) {
   const localOk = creation.local
   const phoneOk = reach !== "no-hybrid"
+  const extension = extensionAnswersPasskeys("create")
+  const onePasswordAlone = creation.local && creation.managers.every((m) => m === "1password")
+  // A manager this row cannot use kept answering on this computer while an extension answers.
+  const refusedOften = creation.local && localRefusalsOverLimit(extension)
+  // Where the sheet opens, decided once the browser has answered and kept for the mount, so an
+  // extension that appears later moves no sheet the user is looking at. A row with 1Password alone
+  // opens on the phone, or the key where no phone can be reached: on a fresh sheet when no
+  // extension answers, and whenever refusals are over the limit. A prompt that closed with nothing
+  // made was no refusal.
+  const opened = useRef<{ variant: SheetVariant; byLimit?: "phone" | "key" }>(undefined)
+  if (!loading && opened.current === undefined) {
+    const steered =
+      onePasswordAlone &&
+      !unfinished &&
+      (refusedOften ? (openOn ?? "local") === "local" : openOn === undefined && !extension)
+    const steeredTo = steered ? (phoneOk ? "phone" : "key") : undefined
+    opened.current = {
+      variant: steeredTo ?? initialVariant(localOk, phoneOk, openOn),
+      ...(steeredTo && refusedOften ? { byLimit: steeredTo } : {}),
+    }
+  }
+  const opening = opened.current?.variant ?? initialVariant(localOk, phoneOk, openOn)
   // The variant shown and where it was reached from, so its Back knows where to go. Unset until
-  // the first swap, so a sheet that mounts while the browser is still answering opens on the
-  // answer rather than on the guess made before it.
+  // the first swap.
   const [nav, setNav] = useState<{ picked: SheetVariant; cameFrom?: SheetVariant }>()
   const { picked, cameFrom } = nav ?? {
-    picked: initialVariant(localOk, phoneOk, openOn),
+    picked: opening,
     cameFrom: openOn === "key" ? from : undefined,
   }
   // A pick the probes no longer allow falls back to the key, which every laptop can use.
@@ -382,8 +408,14 @@ export function PhoneSteps({
     )
   }
 
-  const extension = extensionAnswersPasskeys("create")
   const windows = currentUserAgentInfoSync().osFamily === "windows"
+  // Only on the variant the sheet opened on: the other one did not come first.
+  const byLimit = opened.current?.byLimit
+  const steeredNote = byLimit && shown === byLimit && (
+    <StepsNote testId="phone-steps-steered">{PHONE_STEPS_COPY.local.steered[byLimit]}</StepsNote>
+  )
+  // The control that leads to this computer on a row with 1Password alone says so.
+  const localLabel = onePasswordAlone ? PHONE_STEPS_COPY.local.switchToOnePassword : undefined
   const keyLink = (
     <AltLink
       testId="phone-steps-security-key"
@@ -398,6 +430,8 @@ export function PhoneSteps({
   if (shown === "local" && creation.local) {
     const copy = stepsCopyFor(reach, creation)
     const [route, ...alts] = copy.routes
+    const repeated = repeatedRefusalLineFor(creation)
+    const note = extension ? undefined : localNoteFor(creation)
     body = (
       <>
         <div className="ww-phone-steps__heading">
@@ -413,6 +447,7 @@ export function PhoneSteps({
             {PHONE_STEPS_COPY.local.unfinished}
           </p>
         )}
+        {note && <StepsNote testId="phone-steps-pick-manager">{note}</StepsNote>}
         <PrimaryGradientButton
           title={route!.label}
           testId="phone-steps-local"
@@ -422,7 +457,12 @@ export function PhoneSteps({
         />
         {extension && (
           <p className="ww-phone-steps__managers" data-testid="phone-steps-extension">
-            {PHONE_STEPS_COPY.local.extension}
+            {extensionLineFor(creation)}
+          </p>
+        )}
+        {refusedOften && repeated && (
+          <p className="ww-phone-steps__managers" data-testid="phone-steps-refused-often">
+            {repeated}
           </p>
         )}
         <Facts supported={supportedFor(creation)} />
@@ -458,6 +498,7 @@ export function PhoneSteps({
           <p className="ww-phone-steps__hero-title">{copy.title}</p>
           <p className="ww-phone-steps__sub">{copy.subtitle}</p>
         </div>
+        {steeredNote}
         {details}
         <div className="ww-phone-steps__preview">
           <div className="ww-phone-steps__shot">
@@ -475,15 +516,12 @@ export function PhoneSteps({
             </button>
           </div>
           {windows && <StepsNote testId="phone-steps-windows">{PHONE_HELP_COPY.windows}</StepsNote>}
-          <Facts
-            supported={supportedFor()}
-            chromeTip={creation.local ? undefined : creation.chromeTip || undefined}
-          />
+          <Facts supported={supportedFor()} chromeTip={creation.chromeTip || undefined} />
         </div>
         {keyLink}
         {cameFrom === "local" && localOk ? (
           <AltLink testId="phone-steps-back" disabled={disabled} onClick={() => back("local")}>
-            {copy.local.back}
+            {localLabel ?? copy.local.back}
           </AltLink>
         ) : (
           localOk && (
@@ -492,7 +530,7 @@ export function PhoneSteps({
               disabled={disabled}
               onClick={() => forward("local", "phone-steps-switch-local")}
             >
-              {copy.local.switchToLocal}
+              {localLabel ?? copy.local.switchToLocal}
             </AltLink>
           )
         )}
@@ -501,11 +539,16 @@ export function PhoneSteps({
   } else {
     const copy = PHONE_STEPS_COPY.noPhone
     const [route] = copy.routes
-    // The way back, where there is one: the local variant, or the phone where it can be reached.
+    // The way back: where this variant came from while that is still allowed, else this computer,
+    // else the phone where it can be reached. A retry carries the key itself as the origin.
     const backTo =
-      localOk && (cameFrom === "local" || cameFrom === undefined)
+      cameFrom === "local" && localOk
         ? "local"
         : cameFrom === "phone" && phoneOk
+        ? "phone"
+        : localOk
+        ? "local"
+        : phoneOk
         ? "phone"
         : undefined
     body = (
@@ -521,6 +564,7 @@ export function PhoneSteps({
         {extension && (
           <StepsNote testId="phone-steps-extension">{PHONE_STEPS_COPY.extension}</StepsNote>
         )}
+        {steeredNote}
         {details}
         <PrimaryGradientButton
           title={route!.label}
@@ -531,7 +575,7 @@ export function PhoneSteps({
         />
         {backTo && (
           <AltLink testId="phone-steps-back" disabled={disabled} onClick={() => back(backTo)}>
-            {backTo === "local" ? PHONE_STEPS_COPY.local.back : copy.back}
+            {backTo === "local" ? localLabel ?? PHONE_STEPS_COPY.local.back : copy.back}
           </AltLink>
         )}
       </>

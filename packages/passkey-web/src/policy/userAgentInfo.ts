@@ -211,21 +211,3 @@ export function iosBelowFloor(
 ): boolean {
   return info.osFamily === "ios" && versionBelow(info.osVersionReported, IOS_PASSKEY_FLOOR)
 }
-
-/**
- * The first versions on which a password manager can be the system's passkey provider. Windows is
- * compared on its Client Hints platform version, where Windows 11 reports 13 or later.
- */
-const SYSTEM_PROVIDER_FLOOR: Partial<Record<OsFamily, string>> = { macos: "14", windows: "13" }
-
-/**
- * Whether the system can offer a password manager as its passkey provider. Only a Client Hints
- * version rules it out: the user-agent string's is frozen, so it leaves the question open.
- */
-export function systemProviderPossible(
-  info: Pick<UserAgentInfo, "osFamily" | "osVersionReported" | "osVersionFromHints">,
-): boolean {
-  const floor = SYSTEM_PROVIDER_FLOOR[info.osFamily]
-  if (!floor) return false
-  return !(info.osVersionFromHints && versionBelow(info.osVersionReported, floor))
-}

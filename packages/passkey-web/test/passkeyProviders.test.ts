@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest"
 import {
   CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
   PASSKEY_MANAGER_AAGUIDS,
+  localManagerFor,
   localManagersClause,
   localProviderVerdict,
   providerAllowed,
@@ -57,6 +58,17 @@ describe("localProviderVerdict", () => {
   })
 })
 
+describe("localManagerFor", () => {
+  it("names the manager an id belongs to, whatever its case, and none for any other id", () => {
+    expect(localManagerFor(ONEPASSWORD_AAGUID)).toBe("1password")
+    expect(localManagerFor(GPM_AAGUID.toUpperCase())).toBe("gpm")
+    expect(localManagerFor(APPLE_ICLOUD_AAGUID)).toBe("apple")
+    for (const id of [undefined, ZERO_AAGUID, WINDOWS_HELLO, BITWARDEN, A_KEY]) {
+      expect(localManagerFor(id)).toBeUndefined()
+    }
+  })
+})
+
 describe("localManagersClause", () => {
   it("names the managers in order, with what Google Password Manager needs", () => {
     expect(localManagersClause(["apple", "gpm"])).toBe(
@@ -65,6 +77,7 @@ describe("localManagersClause", () => {
     expect(localManagersClause(["apple", "gpm", "1password"])).toBe(
       "Apple Passwords, Google Password Manager (sign in to Chrome first) or 1Password",
     )
+    expect(localManagersClause(["1password"])).toBe("1Password")
     expect(localManagersClause(["gpm"])).toBe("Google Password Manager (sign in to Chrome first)")
     expect(localManagersClause([])).toBe("a supported password manager")
   })

@@ -69,6 +69,7 @@ import {
   WebAuthnAlphaAuthProvider,
   deriveMskFromPrfOutput,
 } from "@obsidion/sdk"
+import { countingLocalRefusals } from "./localRefusals"
 import { scopeOfStatus } from "./passkeyAttemptScope"
 import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
@@ -719,7 +720,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // `securityKey` from the driver is deliberately not persisted: every record this wallet writes
     // says "platform". Storing the real class turns on front-core's no-anchor commit branch and the
     // no-backup acknowledgement, which land together with the screen that warns the user.
-    const { created, slot, prfOutput } = await runPasskeyCreation(asking, {
+    const creating = runPasskeyCreation(asking, {
       posture,
       rpId: this.rpId,
       rpName: this.rpName,
@@ -753,6 +754,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
         }
       },
     })
+    const { created, slot, prfOutput } = await (localCreation
+      ? countingLocalRefusals(creating)
+      : creating)
     const secretKey = deriveMskFromPrfOutput(prfOutput)
     const authProvider = this.buildProvider(created.pubkey, created.credentialId)
 
