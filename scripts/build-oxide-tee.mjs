@@ -85,8 +85,10 @@ const REFUND_CIRCUITS = [
 // tee-enclave hosts LocalTeeSigner (the sandbox in-process signer) and depends on oxide-lib.
 // refund-proof bundles the frozen/unprocessed refund circuits oxide-client re-exports.
 // experiments holds the experiments' clients and depends on l1-contracts and oxide-client.
+// migration-lib is the host side of the migration source runner protocol and has no @oxide/* deps.
 const PACKAGES = [
   "oxide-lib",
+  "migration-lib",
   "resolver-lib",
   "tee-enclave",
   "l1-contracts",

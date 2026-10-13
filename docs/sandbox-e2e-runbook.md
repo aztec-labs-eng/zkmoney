@@ -235,6 +235,25 @@ Automated:
 3. Browser smoke, with a permitted Google account and a client ID the link's registry accepts: create a vouchered email link, open it signed out, enter an Ethereum address, verify with Google and confirm. The withdrawal reaches `done`, and the recipient's ERC20 delta equals the escrow amount less tips. Repeat signed in, and with an unvouchered link.
 4. Also try: wrong email, closing the popup, editing the address after verifying, closing during proving, reopening the link after mining. Nothing is consumed before the final confirmation, and a reopened mined link shows the saved withdrawal. Keep JWTs and proofs out of logs and screenshots.
 
+## 6e. Migrate from an oxide v5 source runner
+
+The source is the oxide v5 release, run by its own source runner on the sandbox's anvil. The sandbox rollup (:8080) is the destination. The test seeds the user's frozen notes on the source rollup, makes :8080 canonical in the source Registry, freezes the source portal, and refunds the notes on L1 through the wallet's `FrozenNotesMigrationRuntime`. `packages/tooling/sandbox-env/oxide-runner-sources.json` pins the runner artifact.
+
+1. [A] Download the pinned artifact. The release is private, so `gh` must be signed in to `aztec-labs-eng`:
+   ```shell
+   mkdir -p ~/oxide-runner-artifacts
+   gh release download migration-sources -R aztec-labs-eng/oxide -D ~/oxide-runner-artifacts \
+     -p "$(jq -r '.sources[0].artifact.file' packages/tooling/sandbox-env/oxide-runner-sources.json)"
+   ```
+2. [A] Bring the stack up (§2), then run the test, about 1 min. The first run also unpacks the 2.3 GB artifact into `$TMPDIR/oxide-runner-artifacts/`:
+   ```shell
+   OXIDE_RUNNER_ARTIFACTS=file://$HOME/oxide-runner-artifacts/ \
+     pnpm --filter @obsidion/sandbox-env test:e2e:runner-source
+   ```
+   The test prints the runner's log path. The runner signs with anvil keys 1 and 7, and the test signs with key 5.
+
+The runner and its rollup stop when the test ends. The source Registry and portal stay on the anvil until `pnpm sandbox:down`.
+
 ## 7. Tear down
 
 [A]

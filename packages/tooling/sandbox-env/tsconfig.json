@@ -24,6 +24,7 @@
     "scripts/pinGenerationsSandbox.ts",
     "scripts/registerSandboxEnclave.ts",
     "scripts/transferAnvil.ts",
-    "scripts/updateRegistryRecordSandbox.ts"
+    "scripts/updateRegistryRecordSandbox.ts",
+    "test/oxideRunnerSource.e2e.ts"
   ]
 }
