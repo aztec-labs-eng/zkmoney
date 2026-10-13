@@ -1288,6 +1288,7 @@
 }
 .zkm-btn-reset.ww-pick-tag__option {
   align-items: flex-start;
+  flex-wrap: wrap;
 }
 .zkm-btn-reset.ww-pick-tag__option[aria-checked="true"] {
   background: var(--surface-card);
