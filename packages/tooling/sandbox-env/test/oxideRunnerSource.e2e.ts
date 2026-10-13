@@ -26,6 +26,7 @@ import {
 import { ContractService, NodeContractServiceStorage } from "@obsidion/sdk/backend"
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { OxidePortalContract } from "@oxide/l1-contracts"
+import { priceFeedForChainId } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import { fetchArtifact, runnerSpawnArgs, unpackArtifact } from "@oxide/migration-lib/artifact.js"
 import { RunnerClient } from "@oxide/migration-lib/runner_client.js"
 import {
@@ -40,6 +41,7 @@ import {
   createWalletClient,
   erc20Abi,
   http,
+  numberToHex,
   parseAbi,
   publicActions,
 } from "viem"
@@ -62,6 +64,8 @@ const L1_ACCOUNT = mnemonicToAccount(
     addressIndex: 5,
   },
 )
+/** The feed slots a MockV3Aggregator stub writes: decimals, answer, updatedAt override. */
+const FEED_SLOTS = [0n, 1n, 2n].map((slot) => numberToHex(slot, { size: 32 }))
 const REGISTRY_ABI = parseAbi([
   "function owner() view returns (address)",
   "function addRollup(address rollup)",
@@ -129,26 +133,45 @@ describe.runIf(ARTIFACTS)("oxide v5 runner as a migration source", () => {
       x: x.toString(),
       y: y.toString(),
     })
-    const start = await runner.call(
-      "start",
-      {
-        l1RpcUrl: L1_RPC_URL,
-        l1ChainId: String(foundry.id),
-        portals: [
-          {
-            label: source.portals[0]!,
-            underlying: fundingToken.toLowerCase(),
-            teeSigners: [
-              {
-                publicKey: point(draftSigner.publicKey),
-                encryptionPublicKey: point(draftSigner.encryptionPublicKey),
-              },
-            ],
-          },
-        ],
-      },
-      CALL,
+    // The runner installs its own ETH/USD stub at the feed address that the sandbox relayer reads. The sandbox's
+    // feed comes back after `start`, also when `start` fails.
+    const feed = priceFeedForChainId(BigInt(foundry.id)).toString() as Address
+    const feedCode = await l1.getCode({ address: feed })
+    const feedSlots = await Promise.all(
+      FEED_SLOTS.map((slot) => l1.getStorageAt({ address: feed, slot })),
     )
+    const restoreFeed = async () => {
+      if (!feedCode) return
+      await anvil.setCode({ address: feed, bytecode: feedCode })
+      for (const [i, slot] of FEED_SLOTS.entries())
+        await anvil.setStorageAt({
+          address: feed,
+          index: slot,
+          value: feedSlots[i] ?? numberToHex(0, { size: 32 }),
+        })
+    }
+    const start = await runner
+      .call(
+        "start",
+        {
+          l1RpcUrl: L1_RPC_URL,
+          l1ChainId: String(foundry.id),
+          portals: [
+            {
+              label: source.portals[0]!,
+              underlying: fundingToken.toLowerCase(),
+              teeSigners: [
+                {
+                  publicKey: point(draftSigner.publicKey),
+                  encryptionPublicKey: point(draftSigner.encryptionPublicKey),
+                },
+              ],
+            },
+          ],
+        },
+        CALL,
+      )
+      .finally(restoreFeed)
     const [entry] = start.portals
     expect(entry!.underlying).toBe(fundingToken.toLowerCase())
 
@@ -211,14 +234,15 @@ describe.runIf(ARTIFACTS)("oxide v5 runner as a migration source", () => {
     })
     await anvil.setBalance({ address: registryOwner, value: 10n ** 18n })
     await anvil.impersonateAccount({ address: registryOwner })
-    const addRollup = await l1.writeContract({
-      account: registryOwner,
-      address: start.registry as Address,
-      abi: REGISTRY_ABI,
-      functionName: "addRollup",
-      args: [sandboxRollup],
-    })
-    await anvil.stopImpersonatingAccount({ address: registryOwner })
+    const addRollup = await l1
+      .writeContract({
+        account: registryOwner,
+        address: start.registry as Address,
+        abi: REGISTRY_ABI,
+        functionName: "addRollup",
+        args: [sandboxRollup],
+      })
+      .finally(() => anvil.stopImpersonatingAccount({ address: registryOwner }))
     expect((await l1.waitForTransactionReceipt({ hash: addRollup })).status).toBe("success")
     await runner.call("freeze", { portal: entry!.label }, CALL)
     const capture = await runner.call("capture", { readFrom: "live-node" }, CALL)
