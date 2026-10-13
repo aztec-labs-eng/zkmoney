@@ -355,17 +355,18 @@ jobs:
       matrix:
         # Independent SDK files run side by side against one sandbox, each with its own PXE.
         # The benchmark runs alone: concurrent activity coincided with it losing its anchor block
-        # during token deployment. SIPA and deployer helpers run together afterwards.
+        # during token deployment. The SIPA and first-send files and the deployer helpers run
+        # together afterwards.
         group:
           - name: claim
             sdk: "fpc/claimFpc/"
             deployer: ""
           - name: tee + refuel
-            sdk: "fpc/claimFpcOxideTee fpc/claimFpcRefuel fpc/claimFpcOneTxFirstSend fpc/transferBench"
+            sdk: "fpc/claimFpcOxideTee fpc/claimFpcRefuel fpc/transferBench"
             deployer: ""
           - name: helpers + bench
             benchmark: "fpc/claimFpcBench"
-            sdk: "fpc/claimFpcSipaBroadcast"
+            sdk: "fpc/claimFpcSipaBroadcast fpc/claimFpcOneTxFirstSend"
             deployer: "test:fpc"
 
     steps:
@@ -421,7 +422,8 @@ jobs:
         run: pnpm --filter @obsidion/service-runtime build
 
       # Here rather than in the sdk-tests matrix: same sandbox and sdk build. Keep the benchmark
-      # alone, then run the SIPA SDK file beside the deployer helpers on separate PXE stores.
+      # alone, then run the SIPA and first-send SDK files beside the deployer helpers on separate
+      # PXE stores.
       - name: Run FPC tests
         env:
           CI: true
