@@ -2,7 +2,6 @@ import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import {
   isSettledSipaPhase,
-  savingsMoveOfWithdrawal,
   savingsValue,
   type SIPADepositRecord,
   type SavingsMoveRecord,
@@ -10,7 +9,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { migrationAmounts } from "../../features/migration/migrationFee"
-import { isSavingsMoveSettled, savingsMoveFigure } from "../../features/savings/SavingsMoveRow"
+import { isSavingsMoveSettled } from "../../features/savings/SavingsMoveRow"
 import { neverCreditsL2 } from "./activityView"
 
 /** Funds on their way into each balance, in base units. */
@@ -22,7 +21,8 @@ export interface ArrivingFunds {
 /**
  * What each balance is owed but does not hold yet, at what will land, so a balance never drops when
  * funds arrive. A deposit counts once its sweep fixes the net; a migration or a Savings move counts
- * once its burn has left the source balance, at its quote, then at its deposit once the escrow has run.
+ * once its burn has left the source balance, at its quote (or, rebuilt from a rescan, what its burn
+ * should land), then at its deposit once the escrow has run.
  */
 export function arrivingFunds({
   deposits,
@@ -61,25 +61,20 @@ export function arrivingFunds({
   }
 
   const burnById = new Map(burns.map((burn) => [burn.localId, burn] as const))
-  const adopted = new Set(moves.map((move) => move.withdrawalLocalId))
-  const rebuilt = burns.flatMap((burn): SavingsMoveRecord[] => {
-    const move = burn.skyMove && !adopted.has(burn.localId) && savingsMoveOfWithdrawal(burn)
-    return move ? [{ ...move, startTime: burn.startTime }] : []
-  })
-  for (const move of [...moves, ...rebuilt]) {
+  for (const move of moves) {
     const burn = burnById.get(move.withdrawalLocalId)
     if (!left(burn) || isSavingsMoveSettled(move, burn)) continue
     const into = move.direction === "in"
     const landed = move.deposit && BigInt(move.deposit.amount)
-    // A rebuilt move has no quote: its row's figure, from the burn, stands in until it lands.
+    const expected = move.net ?? move.expectedNet
     const figure =
       landed !== undefined && (!into || sharePrice !== undefined)
         ? into
           ? savingsValue(landed, sharePrice!)
           : landed
-        : move.net !== undefined
-        ? BigInt(move.net)
-        : savingsMoveFigure(move, into ? "savings" : "main", sharePrice, burn) ?? 0n
+        : expected === undefined
+        ? 0n
+        : BigInt(expected)
     if (into) savings += figure
     else main += figure
   }

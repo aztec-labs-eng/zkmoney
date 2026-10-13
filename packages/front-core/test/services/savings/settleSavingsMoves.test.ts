@@ -134,6 +134,26 @@ describe("settleSavingsMoves", () => {
     expect(claims.main).toHaveBeenCalledTimes(1)
   })
 
+  it("prices a move adopted without a quote from its burn, retrying a failed read, once", async () => {
+    const { store, deps } = harness(false)
+    const expectedNet = vi.fn().mockRejectedValueOnce(new Error("rpc down")).mockResolvedValue(7n)
+    const pass = (burns: WithdrawalRecord[]) =>
+      settleSavingsMoves(store, { ...deps, expectedNet }, burns)
+    await pass([burn()])
+    expect(store.get("w1")?.expectedNet).toBeUndefined()
+    await pass([burn()])
+    expect(store.get("w1")?.expectedNet).toBe("7")
+    expect(expectedNet).toHaveBeenLastCalledWith(
+      expect.objectContaining({ withdrawalLocalId: "w1", direction: "out" }),
+      expect.objectContaining({ localId: "w1" }),
+    )
+    // Priced once; a move with a quote is never priced.
+    await store.put(move({ withdrawalLocalId: "w2", net: "5" }))
+    await pass([burn(), burn({ localId: "w2" })])
+    expect(expectedNet).toHaveBeenCalledTimes(2)
+    expect(store.get("w2")?.expectedNet).toBeUndefined()
+  })
+
   it("leaves a failed burn and a settled move alone", async () => {
     const { store, deps, claims, publicClient } = harness()
     await store.load()

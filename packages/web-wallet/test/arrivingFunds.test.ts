@@ -123,12 +123,12 @@ describe("arrivingFunds", () => {
     expect(arrivingFunds({ ...none, burns: [migration("submitting")] }).main).toBe(0n)
   })
 
-  it("counts a move rebuilt without a quote from what its burn left for the escrow", () => {
-    // 800 burned, less the 0.05 source cut, the 0.1 release tip and the 0.5 escrow tip.
-    const rebuilt = move({ net: undefined })
-    expect(arrivingFunds({ ...none, burns: mined, moves: [rebuilt] }).savings).toBe(
-      (79_935n * E18) / 100n,
-    )
+  it("counts a move rebuilt without a quote at what its burn should land, never its gross", () => {
+    const out = move({ direction: "out", amount: (100n * E18).toString(), net: undefined })
+    // Unpriced yet: nothing, rather than the burned shares' full value.
+    expect(arrivingFunds({ ...none, burns: mined, moves: [out] }).main).toBe(0n)
+    const priced = { ...out, expectedNet: ((1034n * E18) / 10n).toString() }
+    expect(arrivingFunds({ ...none, burns: mined, moves: [priced] }).main).toBe((1034n * E18) / 10n)
   })
 
   it("stops counting a move once it is claimed, recovered, or its burn failed", () => {
