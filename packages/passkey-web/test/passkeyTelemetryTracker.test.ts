@@ -28,6 +28,7 @@ import {
   PASSKEY_CEREMONY_INTEGER_PROPS,
   PASSKEY_MAJOR_MAX,
   PASSKEY_MAJOR_MIN,
+  type PasskeyPlatformAuthenticator,
 } from "../src/policy/passkeyTelemetryVocabulary.js"
 import { parseUserAgent } from "../src/policy/userAgentInfo.js"
 import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony.js"
@@ -1025,6 +1026,246 @@ describe("end causes", () => {
     expect(h.sent).toEqual([
       expect.objectContaining({ outcome: "cancelled", reason: "in_app_cancel" }),
     ])
+  })
+})
+
+describe("the browser's error name", () => {
+  const notReadable = () =>
+    new DOMException(
+      "An unknown error occurred while talking to the credential manager.",
+      "NotReadableError",
+    )
+
+  it("names a failed request's error, listed or other, after an issued or an answered request", async () => {
+    const h = harness()
+    const ceremony = scripted(h.telemetry.requestHook, h.advance, [
+      { error: notReadable() },
+      { answer: LOCAL_ASSERT, error: notReadable() },
+      { error: Object.assign(new Error("wrong key"), { name: "0x1234abcd@alice" }) },
+      { error: new TypeError("cannot read properties of undefined") },
+    ])
+    for (let i = 0; i < 4; i++) {
+      await caught(
+        h.telemetry.track({ ceremony: "sign_in" }, (own) => own(ceremony).assert(assertRequest())),
+      )
+    }
+    expect(h.sent.map((p) => [p.outcome, p.reason, p.error_name])).toEqual([
+      ["failed", "request_failed", "NotReadableError"],
+      ["failed", "after_prompt", "NotReadableError"],
+      ["failed", "request_failed", "other"],
+      ["failed", "request_failed", "TypeError"],
+    ])
+    expect(JSON.stringify(h.sent)).not.toContain("credential manager")
+    expect(JSON.stringify(h.sent)).not.toContain("0x1234")
+  })
+
+  it("names a front's own failure other", async () => {
+    class SessionChangedError extends Error {
+      override name = "SessionChangedError"
+    }
+    const h = harness({
+      extraNames: { SessionChangedError: { outcome: "failed", reason: "session_lost" } },
+    })
+    const ceremony = scripted(h.telemetry.requestHook, h.advance, [{ answer: LOCAL_ASSERT }])
+    await caught(
+      h.telemetry.track({ ceremony: "unlock" }, async (own) => {
+        await own(ceremony).assert(assertRequest())
+        throw new SessionChangedError()
+      }),
+    )
+    expect(h.sent).toEqual([
+      expect.objectContaining({ outcome: "failed", reason: "session_lost", error_name: "other" }),
+    ])
+  })
+
+  it("carries no name on a cancel, a refusal, the user's cancel, an explicit end or a classified result", async () => {
+    const h = harness()
+    const ceremony = scripted(h.telemetry.requestHook, h.advance, [
+      { error: new DOMException("closed", "NotAllowedError") },
+      { error: { name: "NoPrfError", message: "no prf" } },
+      { error: notReadable() },
+      { answer: LOCAL_ASSERT },
+    ])
+    const attempt = () =>
+      h.telemetry.track({ ceremony: "sign_in" }, (own) => own(ceremony).assert(assertRequest()))
+    await caught(attempt())
+    await caught(attempt())
+    const cancelled = h.telemetry.begin({ ceremony: "sign_in" })
+    cancelled.userCancelled()
+    await caught(cancelled.run((own) => own(ceremony).assert(assertRequest())))
+    h.telemetry.begin({ ceremony: "unlock" }).end({ outcome: "failed", reason: "session_lost" })
+    await h.telemetry.track(
+      { ceremony: "sign_in" },
+      (own) => own(ceremony).assert(assertRequest()),
+      () => ({ outcome: "failed", reason: "registry_unconfirmed" }),
+    )
+    expect(h.sent.map((p) => [p.outcome, p.reason])).toEqual([
+      ["cancelled", "prompt_closed"],
+      ["refused", "no_prf"],
+      ["cancelled", "in_app_cancel"],
+      ["failed", "session_lost"],
+      ["failed", "registry_unconfirmed"],
+    ])
+    for (const props of h.sent) expect(props).not.toHaveProperty("error_name")
+  })
+})
+
+describe("the phone's platform-authenticator answer", () => {
+  const PHONE: PasskeyTelemetryEnvironment = {
+    posture: "phone",
+    userAgent: parseUserAgent({ userAgent: SAFARI_IPHONE }),
+  }
+  const LAPTOP: PasskeyTelemetryEnvironment = {
+    posture: "laptop",
+    userAgent: parseUserAgent({ userAgent: CHROME_MAC }),
+  }
+  const phone = (options: Partial<PasskeyTelemetryOptions> = {}) =>
+    harness({
+      environment: () => Promise.resolve(PHONE),
+      syncEnvironment: () => PHONE,
+      ...options,
+    })
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+  const succeed = (h: ReturnType<typeof harness>) => {
+    const ceremony = scripted(h.telemetry.requestHook, h.advance, [{ answer: LOCAL_ASSERT }])
+    return h.telemetry.track({ ceremony: "sign_in" }, (own) =>
+      own(ceremony).assert(assertRequest()),
+    )
+  }
+
+  it("is read once and rides on every phone row once it has settled", async () => {
+    const probe = vi.fn(() => Promise.resolve("no" as const))
+    const h = phone({ platformAuthenticator: probe })
+    await settle()
+    const held = deferred<never>()
+    const ceremony = scripted(h.telemetry.requestHook, h.advance, [
+      { answer: QR_CREATE, credentialId: "c1" },
+      { error: { name: "NoPrfError" } },
+      { error: new DOMException("closed", "NotAllowedError") },
+      { error: new DOMException("x", "NotReadableError") },
+      { hold: held.promise },
+    ])
+    const create = () =>
+      h.telemetry.track({ ceremony: "create" }, (own) => own(ceremony).create(createRequest()))
+    const assert = () =>
+      h.telemetry.track({ ceremony: "sign_in" }, (own) => own(ceremony).assert(assertRequest()))
+    await create()
+    await caught(create())
+    await caught(assert())
+    await caught(assert())
+    const waiting = caught(assert())
+    await Promise.resolve()
+    h.pageHide()
+    held.resolve(undefined as never)
+    await waiting
+    expect(probe).toHaveBeenCalledTimes(1)
+    expect(h.sent.map((p) => [p.outcome, p.platform_authenticator])).toEqual([
+      ["succeeded", "no"],
+      ["refused", "no"],
+      ["cancelled", "no"],
+      ["failed", "no"],
+      ["abandoned", "no"],
+    ])
+  })
+
+  it("survives a read that throws before it returns a promise", async () => {
+    const h = phone({
+      platformAuthenticator: () => {
+        throw new Error("no static")
+      },
+    })
+    await settle()
+    await succeed(h)
+    expect(h.sent[0]).toMatchObject({ device_class: "phone" })
+    expect(h.sent[0]).not.toHaveProperty("platform_authenticator")
+  })
+
+  it("is never read on a laptop, and never reaches a laptop row", async () => {
+    const probe = vi.fn(() => Promise.resolve("yes" as const))
+    const h = harness({ platformAuthenticator: probe })
+    await settle()
+    await succeed(h)
+    expect(probe).not.toHaveBeenCalled()
+    expect(h.sent[0]).not.toHaveProperty("platform_authenticator")
+  })
+
+  it("is absent until the read settles, and absent when it never does, rejects or answers off the list", async () => {
+    const pending = deferred<PasskeyPlatformAuthenticator>()
+    const h = phone({ platformAuthenticator: () => pending.promise })
+    await succeed(h)
+    expect(h.sent[0]).not.toHaveProperty("platform_authenticator")
+    pending.resolve("yes")
+    await settle()
+    await succeed(h)
+    expect(h.sent[1]).toMatchObject({ platform_authenticator: "yes" })
+
+    for (const read of [
+      () => new Promise<PasskeyPlatformAuthenticator>(() => {}),
+      () => Promise.reject(new Error("x")),
+      () => Promise.resolve("maybe" as never),
+    ]) {
+      const other = phone({ platformAuthenticator: read })
+      await settle()
+      await succeed(other)
+      expect(other.sent[0]).toMatchObject({ device_class: "phone", os: "ios", os_major: 18 })
+      expect(other.sent[0]).not.toHaveProperty("platform_authenticator")
+    }
+  })
+
+  it("never holds the Client Hints environment back while it hangs", async () => {
+    // An Android phone: the user agent alone gives no OS major and reads Brave as Chrome; only the
+    // async Client Hints read does. A probe that never settles must not delay either.
+    const CHROME_ANDROID =
+      "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36"
+    const hinted: PasskeyTelemetryEnvironment = {
+      posture: "phone",
+      userAgent: parseUserAgent({
+        userAgent: CHROME_ANDROID,
+        userAgentData: {
+          platform: "Android",
+          platformVersion: "14.0.0",
+          brands: [{ brand: "Brave", version: "154" }],
+        },
+      }),
+    }
+    const h = harness({
+      syncEnvironment: () => ({
+        posture: "phone",
+        userAgent: parseUserAgent({ userAgent: CHROME_ANDROID }),
+      }),
+      environment: () => Promise.resolve(hinted),
+      platformAuthenticator: () => new Promise(() => {}),
+    })
+    await settle()
+    await succeed(h)
+    expect(h.sent[0]).toMatchObject({ os: "android", os_major: 14, browser: "brave" })
+    expect(h.sent[0]).not.toHaveProperty("platform_authenticator")
+  })
+
+  it("follows the row's own environment when the two postures disagree", async () => {
+    const probe = vi.fn(() => Promise.resolve("yes" as const))
+    const syncPhone = harness({
+      syncEnvironment: () => PHONE,
+      environment: () => Promise.resolve(HINTED_MAC),
+      platformAuthenticator: probe,
+    })
+    await settle()
+    await succeed(syncPhone)
+    expect(probe).toHaveBeenCalledTimes(1)
+    expect(syncPhone.sent[0]).toMatchObject(HINTED_MAC_PROPS)
+    expect(syncPhone.sent[0]).not.toHaveProperty("platform_authenticator")
+
+    const late = vi.fn(() => Promise.resolve("yes" as const))
+    const syncLaptop = harness({
+      syncEnvironment: () => LAPTOP,
+      environment: () => Promise.resolve(PHONE),
+      platformAuthenticator: late,
+    })
+    await settle()
+    await succeed(syncLaptop)
+    expect(late).not.toHaveBeenCalled()
+    expect(syncLaptop.sent[0]).toMatchObject({ device_class: "phone" })
+    expect(syncLaptop.sent[0]).not.toHaveProperty("platform_authenticator")
   })
 })
 

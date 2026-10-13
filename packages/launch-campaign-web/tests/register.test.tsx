@@ -2114,6 +2114,8 @@ describe("the laptop help card after a closed sheet", () => {
     await signUp()
     expect(passkeyRows()).toEqual([expect.objectContaining({ reason: "prompt_closed" })])
     expect(passkeyRows()[0]).not.toHaveProperty("phone_reach")
+    // A closed sheet names its own reason; the browser's error name rides on failed rows only.
+    expect(passkeyRows()[0]).not.toHaveProperty("error_name")
   })
 
   function rememberInviteFor() {

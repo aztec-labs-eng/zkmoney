@@ -20,6 +20,7 @@ import {
   classifyPasskeyError,
   elapsedBucketFor,
   passkeyEnvironmentPropsFor,
+  passkeyErrorNameFor,
   passkeyReportEnvFor,
   passkeyRouteFor,
   phoneReachFor,
@@ -28,6 +29,7 @@ import {
 import {
   PASSKEY_CANCEL_REASONS,
   PASSKEY_CEREMONY_ENUM_PROPS,
+  PASSKEY_ERROR_NAMES,
   PASSKEY_FAILURE_REASONS,
   PASSKEY_MAJOR_MAX,
   PASSKEY_MAJOR_MIN,
@@ -470,6 +472,40 @@ describe("classifyPasskeyError", () => {
   })
 })
 
+describe("passkeyErrorNameFor", () => {
+  it("names a thrown object by its listed name, and everything else other", () => {
+    for (const name of PASSKEY_ERROR_NAMES) {
+      if (name === "other") continue
+      expect(passkeyErrorNameFor(new DOMException("some text", name))).toBe(name)
+      expect(passkeyErrorNameFor({ name })).toBe(name)
+    }
+    expect(passkeyErrorNameFor(new TypeError("x"))).toBe("TypeError")
+    for (const value of [
+      { name: "FooError" },
+      { name: "constructor" },
+      { name: "__proto__" },
+      { name: "0x1234abcd@alice" },
+      { name: 7 },
+      {},
+      new Error("nameless"),
+      "NotAllowedError",
+      TypeError,
+      null,
+      undefined,
+      42,
+    ]) {
+      expect(passkeyErrorNameFor(value)).toBe("other")
+    }
+    expect(
+      passkeyErrorNameFor({
+        get name() {
+          throw new Error("no")
+        },
+      }),
+    ).toBe("other")
+  })
+})
+
 describe("buckets", () => {
   it("buckets the last request's duration", () => {
     expect(elapsedBucketFor(0)).toBe("under_1s")
@@ -611,6 +647,16 @@ describe("every mapped value is in the vocabulary", () => {
     }
     expect(phoneReachFor("below-floor")).toBeUndefined()
     expect(phoneReachFor("__proto__" as never)).toBeUndefined()
+    for (const error of [
+      new DOMException("x", "NotReadableError"),
+      { name: "FooError" },
+      { name: "constructor" },
+      "NotAllowedError",
+      TypeError,
+      null,
+    ]) {
+      listed("error_name", passkeyErrorNameFor(error))
+    }
   })
 
   it("classification", () => {
