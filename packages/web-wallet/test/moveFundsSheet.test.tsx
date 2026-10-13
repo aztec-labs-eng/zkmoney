@@ -218,6 +218,43 @@ describe("MoveFundsSheet", () => {
     expect(button("Review").disabled).toBe(true)
   })
 
+  it("puts the fee on top of a move in too small to cover it alone", async () => {
+    const { SavingsFeeError } = await import("@obsidion/front-core")
+    const base = state.quote.getMockImplementation()!
+    state.quote.mockImplementation(async (direction: string, amount: bigint) => {
+      if (amount <= 2n * ONE) throw new SavingsFeeError(2n * ONE)
+      return base(direction, amount)
+    })
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("1")
+    await settle()
+    expect(host.textContent).toContain("Main Account pays$3.00")
+    expect(button("Review").disabled).toBe(false)
+  })
+
+  it("stops a move in whose fee keeps rising past the typed amount", async () => {
+    let fee = 2n * ONE
+    state.quote.mockImplementation(async (direction: string, amount: bigint) => {
+      fee += ONE
+      return { direction, amount, value: amount, net: amount - fee, fee }
+    })
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(button("Review").disabled).toBe(true)
+  })
+
+  it("applies Main's withdrawal limit to the amount plus the fee", async () => {
+    limits.dollars = 11n * ONE
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(host.querySelector('[data-testid="limit-notice"]')?.textContent).toContain(
+      "Over the limit",
+    )
+    expect(button("Review").disabled).toBe(true)
+  })
+
   it("takes the fee off a MAX move in, since nothing is left to put it on top", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     act(() => button("MAX").click())
@@ -368,7 +405,7 @@ describe("MoveFundsSheet", () => {
   it("says what fee an amount cannot cover", async () => {
     const { SavingsFeeError } = await import("@obsidion/front-core")
     state.quote.mockRejectedValue(new SavingsFeeError(3n * ONE))
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
     type("2")
     await settle()
     expect(host.textContent).toContain("does not cover the L1 fee ($3.00)")

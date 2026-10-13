@@ -187,15 +187,19 @@ export function MoveFundsSheet({
     setQuoting(true)
     const priceMove = async () => {
       if (!feeOnTop) return quote(direction, burnAtomic)
-      // What the typed amount costs, then that much more burned so the net lands at the typed figure.
-      const first = await quote("in", burnAtomic)
-      let gross = burnAtomic + first.fee
-      let result = await quote("in", gross)
-      if (result.net < burnAtomic) {
-        gross += burnAtomic - result.net
-        result = await quote("in", gross)
+      // Burn the shortfall on top until the net lands at the typed figure; fees can move between quotes.
+      let gross = burnAtomic
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const result = await quote("in", gross)
+          if (result.net >= burnAtomic) return result
+          gross += burnAtomic - result.net
+        } catch (err) {
+          if (!(err instanceof SavingsFeeError)) throw err
+          gross = burnAtomic + err.fee
+        }
       }
-      return result
+      throw new Error("Fee on top did not settle")
     }
     const timer = setTimeout(() => {
       priceMove()
