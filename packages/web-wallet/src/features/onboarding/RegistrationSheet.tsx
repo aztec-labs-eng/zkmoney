@@ -45,8 +45,8 @@ export interface RegistrationCheck {
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
   tag: string
-  /** Sheet heading. "Activate account" wherever a reservation is waiting on its deposit. */
-  title: string
+  /** Sheet heading, with the wallet badge and tag. Absent where the body names the tag itself. */
+  title?: string
   /** When the name's hold ends, unix ms. */
   reservedUntil?: number
   /** State prose the design has no slot for: expired, wrong chain, queued. */
@@ -122,21 +122,23 @@ export function RegistrationSheet({
   return (
     <OnboardingCard className="ww-modal--create ww-reg-sheet" onClose={onClose}>
       <div className="ww-reg-sheet__card">
-        <div className="ww-reg-sheet__head">
-          <span className="ww-invite-modal-badge ww-invite-modal-badge--brand">
-            <Icon name="wallet" size={32} color="#fff" />
-          </span>
-          <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">{title}</h2>
-          <span className="ww-tag-pill">
-            <strong>@{tag}</strong>
-            <span>.zk.money</span>
-          </span>
-          {reservedUntil !== undefined && (
-            <span className="ww-reserved-until">
-              Reserved until {formatDateLabel(reservedUntil)}, {formatTimeLabel(reservedUntil)}
+        {title && (
+          <div className="ww-reg-sheet__head">
+            <span className="ww-invite-modal-badge ww-invite-modal-badge--brand">
+              <Icon name="wallet" size={32} color="#fff" />
             </span>
-          )}
-        </div>
+            <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">{title}</h2>
+            <span className="ww-tag-pill">
+              <strong>@{tag}</strong>
+              <span>.zk.money</span>
+            </span>
+            {reservedUntil !== undefined && (
+              <span className="ww-reserved-until">
+                Reserved until {formatDateLabel(reservedUntil)}, {formatTimeLabel(reservedUntil)}
+              </span>
+            )}
+          </div>
+        )}
 
         {note && <p className="ww-reg-sheet__note">{note}</p>}
 

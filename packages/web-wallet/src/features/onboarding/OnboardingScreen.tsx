@@ -49,6 +49,7 @@ import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
   PasskeyRefusal,
   isPasskeyNotOffered,
+  leadsWithPhone,
   refusalFor,
   type RefusalState,
   type RouteRefusal,
@@ -947,13 +948,21 @@ export function OnboardingScreen({
         if (unusable) {
           setModalRefusal({ ...unusable, cause: err, leftover })
           setStep("create")
-        } else if (attempted?.route === "this-device" && isPasskeyCancelled(err) && !leftover) {
-          // The browser's prompt closed on this computer's route with nothing made: the sheet
-          // re-opens on that variant and says so. A ticket attempt begun for the closed prompt is
-          // restarted by the next pick, before its replacement begins.
-          restartRef.current = attempted.ticketAttemptId
-          reopenRef.current = { openOn: "local", unfinished: true }
-          retryRef.current?.()
+        } else if (isPasskeyCancelled(err) && !leftover) {
+          // The browser's prompt closed with nothing made: no error, just back to where it opened. A
+          // laptop's sheet re-opens on the variant it came from (this computer's says so); a phone
+          // is left on its button. A ticket attempt begun for the closed prompt is restarted by the
+          // next pick, before its replacement begins.
+          if (attempted?.route) {
+            restartRef.current = attempted.ticketAttemptId
+            reopenRef.current =
+              attempted.route === "this-device"
+                ? { openOn: "local", unfinished: true }
+                : attempted.route === "phone"
+                  ? { openOn: "phone" }
+                  : { openOn: "key", from: attempted.from }
+            retryRef.current?.()
+          }
         } else if (isPasskeyPolicyError(err)) {
           const belowMacFloor = (err as { belowMacFloor?: boolean }).belowMacFloor === true
           setModalRefusal({
@@ -2368,9 +2377,13 @@ export function OnboardingScreen({
   }
   // The in-app card with no retry: nothing more can be created in this browser.
   const inAppDeadEnd = inAppRefusal && !refusalRow?.retry
-  // Open in browser is the one bright action while this device has a browser to go to.
+  // The card's own action is the one bright one: Open in browser while this device has a browser
+  // to go to, or the phone where the card leads with it.
   const ctaStyle =
-    inAppRefusal && currentOpenInBrowserHref(window.location.href) ? "dark" : "gradient"
+    (inAppRefusal && currentOpenInBrowserHref(window.location.href)) ||
+    (step === "create" && modalRefusal && leadsWithPhone(modalRefusal))
+      ? "dark"
+      : "gradient"
   // The card takes the idle sheet. A running attempt keeps its spinner.
   const inAppWait = inAppHold && modalBusy
   const inAppCard = inAppHold && !modalBusy && !(step === "create" && modalRefusal)
@@ -2589,7 +2602,7 @@ export function OnboardingScreen({
   // Cancel closes the sheet; a link's signup keeps its own way back.
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
-      <GateStep state={gateState} details={ticketSplit} />
+      <GateStep state={gateState} details={ticketSplit} tag={handle} />
     ) : termsBusy || inAppWait ? (
       <OnboardingSpinnerBody
         label={
@@ -2611,6 +2624,7 @@ export function OnboardingScreen({
         creation={sheetCreation}
         loading={!sheetReach || !sheetCreation}
         details={ticketSplit}
+        tag={handle}
         disabled={!passkeysSupported() || ticketHeld}
         onChoose={(hints, from) => {
           unheldGate.current = { route: routeForHints(hints), from }
@@ -2705,8 +2719,15 @@ export function OnboardingScreen({
         ) : (
           <RegistrationSheet
             tag={handle}
+            // The passkey prompt carries its own heading.
             title={
-              draftTag ? "Create account for" : termsFree ? "Activate account" : "Get instant access"
+              termsBusy && gateState.kind === "awaiting-action"
+                ? undefined
+                : draftTag
+                ? "Create account for"
+                : termsFree
+                ? "Activate account"
+                : "Get instant access"
             }
             onClose={termsDismissible ? closeToInvite : termsBusy ? closeBusySheet : undefined}
             // One thing at a time, as on the pending step: the terms stand aside while the passkey

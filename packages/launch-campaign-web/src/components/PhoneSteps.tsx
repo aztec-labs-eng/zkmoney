@@ -149,7 +149,6 @@ export function PhoneSteps({
       </span>
       <div className="lcw-phone-steps__heading">
         <h2 className="lcw-sheet-form__title">{copy.title}</h2>
-        <p className="lcw-phone-steps__sub">{copy.subtitle}</p>
       </div>
       {phone ? (
         <div className="lcw-phone-steps__preview">

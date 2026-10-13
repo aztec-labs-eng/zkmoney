@@ -17,7 +17,8 @@ import {
   supportedFor,
 } from "@obsidion/passkey-web"
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { Warning } from "../../ui/Warning"
 import qrPreview from "../../assets/onboarding/passkey-qr-preview.png"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { localRefusalsOverLimit } from "../../platform/auth/localRefusals"
@@ -202,16 +203,6 @@ function WarningMark() {
   )
 }
 
-/** The gold box on the key variant: what a security key means for the wallet. */
-function PasskeyWarn({ children }: { children: ReactNode }) {
-  return (
-    <div className="ww-passkey-warn" role="alert">
-      <Icon name="alert-triangle" size={16} color="var(--accent-gold)" />
-      <div className="ww-passkey-warn__body">{children}</div>
-    </div>
-  )
-}
-
 /** A link under a variant's card that swaps the sheet to another variant. */
 function AltLink({
   testId,
@@ -234,6 +225,21 @@ function AltLink({
     >
       {children}
     </button>
+  )
+}
+
+/** The top-left arrow that returns to the variant this one was reached from. */
+function BackArrow({ disabled, onClick }: { disabled?: boolean; onClick: () => void }) {
+  return (
+    <div className="ww-phone-steps__back">
+      <TopNavIconButton
+        icon="chevron-left"
+        ariaLabel="Back"
+        testId="phone-steps-back"
+        disabled={disabled}
+        onClick={onClick}
+      />
+    </div>
   )
 }
 
@@ -302,6 +308,7 @@ export function PhoneSteps({
   details,
   disabled,
   loading,
+  tag,
 }: {
   /**
    * The hints the picked route sends, and the variant it was picked from — for the key variant,
@@ -324,7 +331,15 @@ export function PhoneSteps({
   disabled?: boolean
   /** The browser has not yet said which variants it allows: the heading and a waiting button only. */
   loading?: boolean
+  /** Bare tag the passkey is for, shown under the heading. */
+  tag?: string
 }) {
+  const tagPill = tag && (
+    <span className="ww-tag-pill ww-tag-pill--sm">
+      <strong>@{tag}</strong>
+      <span>.zk.money</span>
+    </span>
+  )
   const localOk = creation.local
   const phoneOk = reach !== "no-hybrid"
   const extension = extensionAnswersPasskeys("create")
@@ -395,6 +410,7 @@ export function PhoneSteps({
         </span>
         <div className="ww-phone-steps__heading">
           <p className="ww-phone-steps__hero-title">{PHONE_STEPS_COPY.local.title}</p>
+          {tagPill}
         </div>
         {details}
         <PrimaryGradientButton
@@ -422,6 +438,7 @@ export function PhoneSteps({
       disabled={disabled}
       onClick={() => forward("key", "phone-steps-security-key")}
     >
+      <Icon name="key" size={16} />
       {PHONE_STEPS_COPY.routes[1]!.label}
     </AltLink>
   )
@@ -436,6 +453,7 @@ export function PhoneSteps({
       <>
         <div className="ww-phone-steps__heading">
           <p className="ww-phone-steps__hero-title">{copy.title}</p>
+          {tagPill}
         </div>
         {details}
         {unfinished && (
@@ -465,28 +483,32 @@ export function PhoneSteps({
             {repeated}
           </p>
         )}
+        <div className="ww-phone-steps__alts">
+          {alts.map((alt) =>
+            alt.hint === "hybrid" ? (
+              <AltLink
+                key={alt.hint}
+                testId="phone-steps-phone"
+                disabled={disabled}
+                onClick={() => forward("phone", "phone-steps-phone")}
+              >
+                <Icon name="qr-code" size={16} />
+                {alt.label}
+              </AltLink>
+            ) : (
+              <AltLink
+                key={alt.hint}
+                testId="phone-steps-security-key"
+                disabled={disabled}
+                onClick={() => forward("key", "phone-steps-security-key")}
+              >
+                <Icon name="key" size={16} />
+                {alt.label}
+              </AltLink>
+            ),
+          )}
+        </div>
         <Facts supported={supportedFor(creation)} />
-        {alts.map((alt) =>
-          alt.hint === "hybrid" ? (
-            <AltLink
-              key={alt.hint}
-              testId="phone-steps-phone"
-              disabled={disabled}
-              onClick={() => forward("phone", "phone-steps-phone")}
-            >
-              {alt.label}
-            </AltLink>
-          ) : (
-            <AltLink
-              key={alt.hint}
-              testId="phone-steps-security-key"
-              disabled={disabled}
-              onClick={() => forward("key", "phone-steps-security-key")}
-            >
-              {alt.label}
-            </AltLink>
-          ),
-        )}
       </>
     )
   } else if (shown === "phone") {
@@ -496,7 +518,7 @@ export function PhoneSteps({
       <>
         <div className="ww-phone-steps__heading">
           <p className="ww-phone-steps__hero-title">{copy.title}</p>
-          <p className="ww-phone-steps__sub">{copy.subtitle}</p>
+          {tagPill}
         </div>
         {steeredNote}
         {details}
@@ -516,24 +538,35 @@ export function PhoneSteps({
             </button>
           </div>
           {windows && <StepsNote testId="phone-steps-windows">{PHONE_HELP_COPY.windows}</StepsNote>}
-          <Facts supported={supportedFor()} chromeTip={creation.chromeTip || undefined} />
         </div>
-        {keyLink}
-        {cameFrom === "local" && localOk ? (
-          <AltLink testId="phone-steps-back" disabled={disabled} onClick={() => back("local")}>
-            {localLabel ?? copy.local.back}
-          </AltLink>
-        ) : (
-          localOk && (
-            <AltLink
-              testId="phone-steps-switch-local"
-              disabled={disabled}
-              onClick={() => forward("local", "phone-steps-switch-local")}
-            >
-              {localLabel ?? copy.local.switchToLocal}
+        <div className="ww-phone-steps__alts">
+          {keyLink}
+          {cameFrom === "local" && localOk && localLabel ? (
+            <AltLink testId="phone-steps-back" disabled={disabled} onClick={() => back("local")}>
+              <Icon name="fingerprint" size={16} />
+              {localLabel}
             </AltLink>
-          )
+          ) : (
+            localOk && (
+              <AltLink
+                testId="phone-steps-switch-local"
+                disabled={disabled}
+                onClick={() =>
+                  cameFrom === "local"
+                    ? back("local")
+                    : forward("local", "phone-steps-switch-local")
+                }
+              >
+                <Icon name="fingerprint" size={16} />
+                {localLabel ?? copy.local.switchToLocal}
+              </AltLink>
+            )
+          )}
+        </div>
+        {cameFrom === "local" && localOk && !localLabel && (
+          <BackArrow disabled={disabled} onClick={() => back("local")} />
         )}
+        <Facts supported={supportedFor()} chromeTip={creation.chromeTip || undefined} />
       </>
     )
   } else {
@@ -555,12 +588,8 @@ export function PhoneSteps({
       <>
         <div className="ww-phone-steps__heading">
           <p className="ww-phone-steps__hero-title">{copy.title}</p>
-          <p className="ww-phone-steps__sub">{copy.subtitle}</p>
+          {tagPill}
         </div>
-        <PasskeyWarn>
-          <p>{copy.note}</p>
-          <p>{copy.models}</p>
-        </PasskeyWarn>
         {extension && (
           <StepsNote testId="phone-steps-extension">{PHONE_STEPS_COPY.extension}</StepsNote>
         )}
@@ -573,11 +602,39 @@ export function PhoneSteps({
           isDisabled={disabled}
           onClick={() => onChoose([route!.hint], backTo ?? "key")}
         />
-        {backTo && (
-          <AltLink testId="phone-steps-back" disabled={disabled} onClick={() => back(backTo)}>
-            {backTo === "local" ? localLabel ?? PHONE_STEPS_COPY.local.back : copy.back}
-          </AltLink>
+        {(phoneOk || localOk) && (
+          <div className="ww-phone-steps__alts">
+            {phoneOk && (
+              <AltLink
+                testId="phone-steps-phone"
+                disabled={disabled}
+                onClick={() =>
+                  backTo === "phone" ? back("phone") : forward("phone", "phone-steps-phone")
+                }
+              >
+                <Icon name="qr-code" size={16} />
+                {copy.back}
+              </AltLink>
+            )}
+            {localOk && (
+              <AltLink
+                testId="phone-steps-switch-local"
+                disabled={disabled}
+                onClick={() =>
+                  backTo === "local" ? back("local") : forward("local", "phone-steps-switch-local")
+                }
+              >
+                <Icon name="fingerprint" size={16} />
+                {localLabel ?? PHONE_STEPS_COPY.local.switchToLocal}
+              </AltLink>
+            )}
+          </div>
         )}
+        <Warning tone="info" role="note" title={copy.detailsLabel}>
+          <p>{copy.note}</p>
+          <p>{copy.models}</p>
+        </Warning>
+        {backTo && <BackArrow disabled={disabled} onClick={() => back(backTo)} />}
       </>
     )
   }
@@ -686,12 +743,15 @@ export function GateStep({
   onCancel,
   cancelLabel,
   details,
+  tag,
 }: {
   state: Extract<GateState, { kind: "awaiting-action" }>
   onCancel?: () => void
   cancelLabel?: string
   /** A creation's payment split, shown on its sheet. */
   details?: ReactNode
+  /** Bare tag the passkey is for. */
+  tag?: string
 }) {
   if (state.prompt === "approve-again") {
     return (
@@ -724,6 +784,7 @@ export function GateStep({
       from={state.from}
       unfinished={state.unfinished}
       details={details}
+      tag={tag}
     />
   )
 }

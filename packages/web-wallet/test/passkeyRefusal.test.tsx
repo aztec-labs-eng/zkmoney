@@ -14,13 +14,15 @@ vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
     title,
     testId,
+    isLoading,
     onClick,
   }: {
     title: string
     testId?: string
+    isLoading?: boolean
     onClick?: () => void
   }) => (
-    <button data-testid={testId} onClick={onClick}>
+    <button data-testid={testId} disabled={isLoading} onClick={onClick}>
       {title}
     </button>
   ),
@@ -173,6 +175,13 @@ describe("PasskeyRefusal", () => {
 describe("PasskeyRefusal after a creation on this computer", () => {
   const phoneExit = () =>
     container.querySelector<HTMLButtonElement>('[data-testid="passkey-phone"]')
+  const retry = () => container.querySelector<HTMLButtonElement>('[data-testid="passkey-retry"]')
+  const isPill = (button: HTMLElement | null) => {
+    if (!button) throw new Error("no such button")
+    return button.className.includes("ww-invite-pill")
+  }
+  const buttonOrder = () =>
+    Array.from(container.querySelectorAll("button")).map((button) => button.dataset.testid)
   const refused = (over: Partial<RouteRefusal> = {}): RouteRefusal => {
     const e = new errors.LaptopPasskeyRefusedError("apple", ["gpm"])
     return {
@@ -203,7 +212,7 @@ describe("PasskeyRefusal after a creation on this computer", () => {
     expect(line()).toBeNull()
   })
 
-  it("names the floor, links the cleanup, and offers the phone beside Try again", async () => {
+  it("names the floor, links the cleanup, and leads with the phone", async () => {
     const onRetry = vi.fn()
     const onPhone = vi.fn()
     await act(async () =>
@@ -219,10 +228,69 @@ describe("PasskeyRefusal after a creation on this computer", () => {
       "https://docs.zk.money/docs/passkeys#save-somewhere-else",
     )
     expect(container.querySelector('[data-testid="passkey-leftover"]')).not.toBeNull()
-    expect(container.querySelector('[data-testid="passkey-retry"]')).not.toBeNull()
-    expect(phoneExit()!.textContent).toBe("Use my phone instead")
+    expect(phoneExit()!.textContent).toBe("Use my phone")
+    expect(isPill(phoneExit())).toBe(false)
+    expect(isPill(retry())).toBe(true)
     await act(async () => phoneExit()!.click())
     expect(onPhone).toHaveBeenCalledTimes(1)
+    expect(onRetry).not.toHaveBeenCalled()
+    await act(async () => retry()!.click())
+    expect(onRetry).toHaveBeenCalledTimes(1)
+    expect(onPhone).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(["ok", "unknown"] as const)(
+    "with the phone's reach %s, draws the phone once, then Try again, then the screen's exits",
+    async (reach) => {
+      await act(async () =>
+        root.render(
+          <PasskeyRefusal
+            error={refused({ reach })}
+            onRetry={() => {}}
+            onPhone={() => {}}
+            exits={<button data-testid="exit">Start over</button>}
+          />,
+        ),
+      )
+      expect(buttonOrder()).toEqual(["passkey-phone", "passkey-retry", "exit"])
+      expect(isPill(phoneExit())).toBe(false)
+      expect(isPill(retry())).toBe(true)
+    },
+  )
+
+  it("leads with the phone alone where the screen offers no retry", async () => {
+    await act(async () => root.render(<PasskeyRefusal error={refused()} onPhone={() => {}} />))
+    expect(buttonOrder()).toEqual(["passkey-phone"])
+    expect(isPill(phoneExit())).toBe(false)
+  })
+
+  it("leaves a screen's own lead in place, with Try again and the phone as pills", async () => {
+    await act(async () =>
+      root.render(
+        <PasskeyRefusal
+          error={refused()}
+          onRetry={() => {}}
+          onPhone={() => {}}
+          primary={{ title: "Show passkeys", onClick: () => {}, testId: "own-lead" }}
+        />,
+      ),
+    )
+    expect(buttonOrder()).toEqual(["own-lead", "passkey-retry", "passkey-phone"])
+    expect(isPill(retry())).toBe(true)
+    expect(isPill(phoneExit())).toBe(true)
+  })
+
+  it("presses neither the phone nor Try again while an attempt runs", async () => {
+    const onRetry = vi.fn()
+    const onPhone = vi.fn()
+    await act(async () =>
+      root.render(<PasskeyRefusal error={refused()} onRetry={onRetry} onPhone={onPhone} busy />),
+    )
+    await act(async () => {
+      phoneExit()!.click()
+      retry()!.click()
+    })
+    expect(onPhone).not.toHaveBeenCalled()
     expect(onRetry).not.toHaveBeenCalled()
   })
 
@@ -237,11 +305,13 @@ describe("PasskeyRefusal after a creation on this computer", () => {
       ),
     )
     expect(phoneExit()).toBeNull()
+    expect(isPill(retry())).toBe(false)
     await act(async () => root.render(<PasskeyRefusal error={refused()} onRetry={() => {}} />))
     expect(phoneExit()).toBeNull()
+    expect(isPill(retry())).toBe(false)
   })
 
-  it("links the reason only where the macOS floor is what refused Apple Passwords", async () => {
+  it("links the reason, and leads with the phone, only where the macOS floor is what refused Apple Passwords", async () => {
     const withdrawn = new errors.LaptopPasskeyRefusedError("apple", ["gpm"], {
       appleWithdrawn: true,
     })
@@ -250,10 +320,13 @@ describe("PasskeyRefusal after a creation on this computer", () => {
         <PasskeyRefusal
           error={refused({ message: withdrawn.message, belowMacFloor: withdrawn.belowMacFloor })}
           onRetry={() => {}}
+          onPhone={() => {}}
         />,
       ),
     )
     expect(whyLink()).toBeNull()
+    expect(isPill(retry())).toBe(false)
+    expect(isPill(phoneExit())).toBe(true)
   })
 
   it("offers the phone for any refusal of this computer's route, and not for the phone's own", async () => {
@@ -264,14 +337,19 @@ describe("PasskeyRefusal after a creation on this computer", () => {
     await act(async () =>
       root.render(
         <PasskeyRefusal
-          error={{ ...refused({ name: unsupported.name, message: unsupported.message }) }}
+          error={refused({
+            name: unsupported.name,
+            message: unsupported.message,
+            belowMacFloor: false,
+          })}
           onRetry={() => {}}
           onPhone={() => {}}
         />,
       ),
     )
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(unsupported.message)
-    expect(phoneExit()).not.toBeNull()
+    expect(isPill(phoneExit())).toBe(true)
+    expect(isPill(retry())).toBe(false)
     await act(async () =>
       root.render(
         <PasskeyRefusal
@@ -282,6 +360,7 @@ describe("PasskeyRefusal after a creation on this computer", () => {
       ),
     )
     expect(phoneExit()).toBeNull()
+    expect(isPill(retry())).toBe(false)
   })
 })
 

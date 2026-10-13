@@ -1336,21 +1336,9 @@ button {
   gap: 12px;
 }
 
-.lcw-phone-steps__sub {
-  margin: 0;
-  font-size: 14px;
-  line-height: normal;
-  text-align: center;
-  color: var(--text-secondary);
-}
-
-/* The phone sheet's title and promise each wrap to two lines, as drawn. */
+/* The phone sheet's title wraps to two lines, as drawn. */
 .lcw-phone-steps--phone .lcw-sheet-form__title {
   max-width: 294px;
-}
-
-.lcw-phone-steps--phone .lcw-phone-steps__sub {
-  max-width: 282px;
 }
 
 /* The QR preview and, under it, the line on which passkeys work. */
