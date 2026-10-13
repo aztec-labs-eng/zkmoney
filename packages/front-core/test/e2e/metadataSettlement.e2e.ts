@@ -128,6 +128,7 @@ describe("funded metadata migration through the real relayer", () => {
   let sandbox: OxideTokenSandbox
   let sweep: Awaited<ReturnType<typeof deployMigrationSweep>>
   let relayer: MigrationRelayer | undefined
+  let sourceWallet: SourceChain["wallet"] | undefined
   beforeAll(async () => {
     sandbox = await setupMigrationSandbox()
     sweep = await deployMigrationSweep(sandbox)
@@ -135,6 +136,8 @@ describe("funded metadata migration through the real relayer", () => {
   afterEach(async () => {
     await relayer?.stop()
     relayer = undefined
+    await sourceWallet?.stop()
+    sourceWallet = undefined
   })
   afterAll(async () => {
     await sandbox?.wallet.stop()
@@ -145,6 +148,7 @@ describe("funded metadata migration through the real relayer", () => {
     const { publicClient, relayerWallet, l1Deployment: d } = oxideStack
     const admin = accounts[0]!
     const sourceChain = mode === "two-rollup-frozen" ? await sourceRollupChain(SOURCE_NODE_URL!) : undefined
+    sourceWallet = sourceChain?.wallet
     const [user, sourceUser] =
       mode === "frozen-source" || sourceChain
         ? await createPasskeyUsers(sourceChain ? [sandbox, sourceChain] : [sandbox])
