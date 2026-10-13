@@ -1,6 +1,6 @@
 # Terms of Use
 
-Last updated: 15 September 2026
+Last updated: 13 October 2026
 
 Please read the following Terms of Use (the “Terms”) carefully before using, interacting with or
 accessing the website at zk.money (the “Site”), and the tools, products, and services (provided
@@ -53,8 +53,8 @@ independent layer of security against vulnerabilities in the Aztec Network's pro
 requires that users simulate the Aztec Network transaction they intend to perform, such as a
 transfer within the Aztec Network or a withdrawal to Ethereum, and send the results of that
 simulation to an AWS Nitro Enclave which returns a signature attesting to the validity of the
-operation If the Aztec Network suffers a liveness failure and the underlying portal is frozen, users
-can exit directly to the Ethereum portal. Anyone can run an enclave. See
+operation. If the Aztec Network suffers a liveness failure and the underlying portal is frozen,
+users can exit directly to the Ethereum portal. Anyone can run an enclave. See
 <https://github.com/aztec-labs-eng/oxide/blob/main/DESIGN.md> for a technical description of the
 Oxide protocol. Oxide is composed of the following key components:
 
@@ -80,9 +80,10 @@ of Oxide. zk.money is composed of the following key components:
 - **Requests.** A user may request that a certain amount of Digital Assets be paid. These requests
   are sent to a contract via XMTP or as a shareable link.
 
-For further information on zk.money, please refer to <https://docs.zk.money/> (“zk.money docs”). In
-case of any inconsistencies between zk.money as described in these Terms or zk.money docs, the
-zk.money docs shall prevail at all times.
+For further information on zk.money, including without limitation on the Savings functionality,
+please refer to <https://docs.zk.money/> (“zk.money docs”). In case of any technical description
+inconsistencies between zk.money as described in these Terms or zk.money docs, the zk.money docs
+shall prevail at all times.
 
 ### Key Features of zk.money
 
@@ -108,7 +109,7 @@ zk.money docs shall prevail at all times.
 - **Transaction Limits.** Transactions conducted through immutable smart contracts and associated
   with zk.money may be subject to limits on transaction volume, value, and frequency (the
   “Transaction Limits”). The per-transaction Transaction Limits on deposits, transfers, and
-  withdrawals are capped at two thousand five hundred dollars (US$2,500) per transaction. Daily
+  withdrawals are capped at two and a half thousand dollars (US$2,500) per transaction. Daily
   Transaction Limits for aggregate deposits are capped at fifty thousand dollars (US$50,000) per
   day. These transaction limits are coded into the zk.money smart contracts and are not changeable.
 
@@ -157,6 +158,8 @@ the Services.
 
 ## 6. Acknowledgement and Assumption of Risk
 
+### General
+
 Blockchains and their attendant technologies involved in using any Services are novel,
 technologically complex, and involve inherent risk, protocol upgrades and other technological
 mechanisms may contain bugs or security vulnerabilities that may result in loss of functionality and
@@ -177,6 +180,19 @@ security, performance, or reliability of the protocol, or any associated blockch
 protocols or tools. We do not authorize, control, or endorse the purchase or sale of Digital Assets
 and are not liable to you for any losses that you may incur in connection with purchasing or selling
 Digital Assets.
+
+### Savings
+
+Savings is not a bank account and has no bank deposit insurance, including FDIC insurance or EU
+deposit-guarantee protection. You may lose some or all of your funds. Risks include stablecoin
+depegging, smart-contract defects, collateral losses, protocol changes, portal freezes, unavailable
+infrastructure and lost credentials. Returns come from the Sky Protocol. The rate is variable, can
+fall to zero, and is not guaranteed by zk.money or Obsidion Labs. Sky governance can change the rate
+and upgrade the underlying Sky contracts. Fees may exceed returns. Movements in and from the Savings
+account depend on Aztec proofs, portal co-signatures and Ethereum transactions; they may take around
+40 minutes, materially longer and may get stuck. For further information and risks, please also read
+and understand Sky’s [terms of use](https://docs.sky.money/legal/skybase-international/terms-of-use)
+and [risks](https://docs.sky.money/legal/skybase-international/user-risks) before using Savings.
 
 ## 7. Representations
 
@@ -338,7 +354,8 @@ The Services may be integrated with or otherwise give access to applications, se
 tools, technology, data, operations, features or resources that are provided or otherwise made
 available by third parties (“Third-Party Services”), including without limitation, authentication
 services (e.g., Passkeys), Ethereum network, the Aztec network, stablecoin issuers, Github, Domain
-registrar and DNS, AWS (including AWS Nitro), Ethereum Name Service, Uniswap, Curve, and TRM Labs.
+registrar and DNS, AWS (including AWS Nitro), Ethereum Name Service, Uniswap, Curve, Sky Protocol
+and TRM Labs.
 
 If the Services contain links to such Third-Party Services, they are provided for your convenience
 only. We have no control over the content of those sites or resources, and accept no responsibility
