@@ -18,6 +18,7 @@ import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { L1_CHAIN_ID, L1_RPC_URL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import type { FrozenDepositDescriptor } from "@obsidion/core/types"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
@@ -153,25 +154,15 @@ const mockErc20ApproveAbi = [
 const MESSAGE_WAIT_SECONDS = 300
 
 /**
- * Lock underlying on L1 (`TEEPortal.deposit`), then record it on L2 as a `Deposit`
- * via the `store_deposit` simulation. The recipient's first transfer/withdraw
- * consumes the deposit on-chain — no explicit claim, and the simulation yields no tx receipt.
+ * Lock underlying on L1 (`TEEPortal.deposit`) for `recipient`. Returns the deposit's public refund
+ * inputs; the L2 does not see it until a checkpoint absorbs its message.
  */
-export async function l1DepositAndClaimPrivateBalance(params: {
+export async function l1PortalDeposit(params: {
   oxideStack: SandboxTeePortalStack
-  wallet: ObsidionWalletTest
-  feePaymentMethod: FeePaymentMethod
-  claimSender: BaseAccount
   recipient: AztecAddress
   amount: bigint
   sharedSecretFr: Fr
-  l1ChainId: bigint
-  teeSigner: LocalTeeSigner
-  tokenContract: OxideTokenContract
-  /** Admin API of `wallet`'s node, when it is not the default sandbox node. */
-  adminUrl?: string
-}): Promise<void> {
-  const { oxideStack, wallet, feePaymentMethod, claimSender } = params
+}): Promise<FrozenDepositDescriptor> {
   const portalAddr = params.oxideStack.l1Deployment.tokenPortal as Address
   const recipientHashHex = await computeStealthRecipientHash(
     params.sharedSecretFr.toBigInt(),
@@ -179,10 +170,10 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   )
   const recipientHashFr = Fr.fromHexString(recipientHashHex)
 
-  const { relayerWallet, publicClient, l1Deployment } = oxideStack
+  const { relayerWallet, publicClient, l1Deployment } = params.oxideStack
   const relayerAddr = relayerWallet.account?.address
   if (!relayerAddr) {
-    throw new Error("l1DepositAndClaimPrivateBalance: relayer wallet has no account")
+    throw new Error("l1PortalDeposit: relayer wallet has no account")
   }
 
   await mintTestTokens(
@@ -204,14 +195,44 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   })
   await publicClient.waitForTransactionReceipt({ hash: approveHash })
 
-  const { event } = await l1Deployment.portal.deposit(recipientHashFr, params.amount, {
+  const { event, receipt } = await l1Deployment.portal.deposit(recipientHashFr, params.amount, {
     waitForReceipt: true,
   })
-  if (!event) {
-    throw new Error("l1DepositAndClaimPrivateBalance: Deposit event missing from L1 receipt")
+  if (!event || !receipt) {
+    throw new Error("l1PortalDeposit: Deposit event missing from L1 receipt")
   }
+  return {
+    messageKey: event.messageKey.toString(),
+    messageLeafIndex: String(event.leafIndex),
+    l1BlockNumber: String(receipt.blockNumber),
+    sharedSecretSalt: params.sharedSecretFr.toString(),
+    amount: String(event.amount),
+  }
+}
 
-  await waitForSandboxL1ToL2Message(wallet, claimSender, event.messageKey, {
+/**
+ * `l1PortalDeposit`, then record it on L2 as a `Deposit` via the `store_deposit` simulation. The
+ * recipient's first transfer/withdraw consumes the deposit on-chain — no explicit claim, and the
+ * simulation yields no tx receipt.
+ */
+export async function l1DepositAndClaimPrivateBalance(params: {
+  oxideStack: SandboxTeePortalStack
+  wallet: ObsidionWalletTest
+  feePaymentMethod: FeePaymentMethod
+  claimSender: BaseAccount
+  recipient: AztecAddress
+  amount: bigint
+  sharedSecretFr: Fr
+  l1ChainId: bigint
+  teeSigner: LocalTeeSigner
+  tokenContract: OxideTokenContract
+  /** Admin API of `wallet`'s node, when it is not the default sandbox node. */
+  adminUrl?: string
+}): Promise<FrozenDepositDescriptor> {
+  const { wallet, feePaymentMethod, claimSender } = params
+  const deposit = await l1PortalDeposit(params)
+
+  await waitForSandboxL1ToL2Message(wallet, claimSender, Fr.fromString(deposit.messageKey), {
     timeoutSeconds: MESSAGE_WAIT_SECONDS,
     feePaymentMethod,
     adminUrl: params.adminUrl,
@@ -222,12 +243,13 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   await params.tokenContract
     .withWallet(wallet)
     .methods.store_deposit(
-      new Fr(event.leafIndex),
+      new Fr(BigInt(deposit.messageLeafIndex)),
       params.amount,
       params.recipient,
       params.sharedSecretFr,
     )
     .simulate({ from: params.recipient })
+  return deposit
 }
 
 export async function initializePortalAndRegisterTeeForOxideToken(params: {
@@ -303,7 +325,7 @@ export type OxideTokenSandbox = {
     recipient?: AztecAddress
     claimSender?: BaseAccount
     sharedSecret?: Fr
-  }): Promise<void>
+  }): Promise<FrozenDepositDescriptor>
 }
 
 export type OxideTokenSandboxOptions = {

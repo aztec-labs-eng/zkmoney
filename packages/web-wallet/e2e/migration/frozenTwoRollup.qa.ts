@@ -7,6 +7,7 @@ import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test, type Page } from "@playwright/test"
+import { createPublicClient, http, parseAbiItem, type Address } from "viem"
 import {
   addVirtualAuthenticator,
   assertionCount,
@@ -29,6 +30,13 @@ const SOURCE_NODE = "http://localhost:8080"
 const DESTINATION_NODE = "http://localhost:8081"
 const DESTINATION_ADMIN = "http://localhost:8881"
 const FUND_AMOUNT = 100n * 10n ** 18n
+const L1_RPC = "http://127.0.0.1:8545"
+const HISTORIC_MANIFEST = resolve(
+  REPO_ROOT,
+  "packages/backend/config-service/generated/oxide/sandbox.historic.json",
+)
+/** `IExecutor.Flow.FrozenDepositRefund`. */
+const FROZEN_DEPOSIT_REFUND = 2
 
 test.use({ actionTimeout: 120_000 })
 
@@ -79,6 +87,15 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
     await navigateTo(page, "Home")
     await pollBalance(page, 240_000).toBeGreaterThanOrEqual(80)
     stamp("notes materialized on A")
+    // An ordinary SIPA deposit nothing spends before the freeze: it refunds as a frozen deposit.
+    run("fund-sipa", `pnpm oxide:sandbox:fund-sipa --tag ${handle} --amount 10`, {
+      AZTEC_NODE_URL: SOURCE_NODE,
+    })
+    const fundedSipa = readFileSync(logPath("fund-sipa.log"), "utf8").match(
+      /sipa:\s+(0x[0-9a-fA-F]{40})/,
+    )?.[1] as Address
+    expect(fundedSipa).toBeTruthy()
+    stamp(`unspent deposit swept on A from ${fundedSipa}`)
 
     // Runbook §6c steps 2–5, as an operator runs them.
     children.push(
@@ -135,6 +152,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
     await page.screenshot({ path: logPath("modal-before.png") })
 
     const migrateStart = Date.now()
+    const promptsBefore = await assertionCount(authenticator)
     await modal.getByRole("button", { name: "Move funds" }).click()
     stamp("clicked Move funds")
     let lastNote = ""
@@ -158,7 +176,11 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
         { timeout: 3_000_000, intervals: [5_000] },
       )
       .toMatch(/hidden|done|alert/)
-    stamp(`migration settled in ${Math.round((Date.now() - migrateStart) / 1000)}s`)
+    stamp(
+      `migration settled in ${Math.round((Date.now() - migrateStart) / 1000)}s with ${
+        (await assertionCount(authenticator)) - promptsBefore
+      } passkey prompt(s)`,
+    )
     await page.screenshot({ path: logPath("modal-after.png") })
     console.log(
       `[qa] final modal: ${(await modal.textContent().catch(() => ""))
@@ -167,13 +189,40 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
     )
 
     await navigateTo(page, "Home")
-    await pollBalance(page, 1_200_000).toBeGreaterThan(60)
+    // The notes, about $80, and the $10 deposit, less the tips and fees.
+    await pollBalance(page, 1_200_000).toBeGreaterThan(69)
     stamp("balance on B")
+    const portalA = JSON.parse(readFileSync(HISTORIC_MANIFEST, "utf8")).deployments[0]
+      .portal as Address
+    const l1 = createPublicClient({ transport: http(L1_RPC) })
+    const [sweep] = await l1.getLogs({
+      address: fundedSipa,
+      event: parseAbiItem("event Sweep(uint256 index, uint256 amount)"),
+      fromBlock: 0n,
+    })
+    const depositRefunds = await l1.getLogs({
+      address: portalA,
+      event: parseAbiItem(
+        "event WithdrawalOrRefund(uint8 indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount)",
+      ),
+      args: { flow: FROZEN_DEPOSIT_REFUND },
+      fromBlock: 0n,
+    })
+    stamp(
+      `deposit refunds on A: ${depositRefunds.map((log) => log.args.executionAmount).join(", ")}`,
+    )
+    // The portal refunds the deposit's credited amount, which the SIPA's sweep logged.
+    expect(depositRefunds.map((log) => log.args.executionAmount)).toContain(sweep!.args.amount)
 
     await page.reload()
     await unlockIfLocked(page, page.getByRole("button", { name: "Notifications" }), 240_000)
     await page.waitForTimeout(60_000)
     await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
+    // The open link may stay on A; no deposit or balance does.
+    const notices = JSON.stringify(
+      await readAccountStorage(page, "@obsidion/app-notifications/records"),
+    )
+    expect(notices).not.toMatch(/unclaimed deposit|too small to move|on a frozen version/)
     stamp("no prompt after reload")
   } finally {
     for (const child of children) {

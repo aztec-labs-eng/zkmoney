@@ -19,8 +19,8 @@ import {
 import { LiveMetadataMigrationSource } from "../../../sdk/src/services/LiveMetadataMigrationSource.js"
 import {
   createLocalMetadataMigrationSource,
-  frozenNotesBalance,
-} from "../../../sdk/src/services/FrozenNotesMigrationRuntime.js"
+  frozenSourceSummary,
+} from "../../../sdk/src/services/FrozenRefundMigrationRuntime.js"
 import { hasClaimFpcSubscription } from "../../../sdk/src/services/claimSponsor.js"
 import { SipaSelfResolver } from "../../../sdk/src/services/sipaSelfResolve.js"
 import { deriveStealthKey, selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
@@ -75,8 +75,9 @@ import type { SourceChain } from "./metadataMigration/liveSource"
  * `compatible` keeps the destination record; `absent` and `absent-passkey` start from an empty destination
  * registry, the latter with an installed passkey and a new address, stealth key and resolver operator. Each funds
  * the SIPA externally. `live-source` funds it by withdrawing from a second live portal on the same rollup, then
- * recovers the remainder through an ordinary DepositSIPA. `frozen-source` freezes that portal once its two notes are
- * proven and funds the SIPA with real frozen-notes refunds, the first in the bootstrap and the second as a remainder.
+ * recovers the remainder through an ordinary DepositSIPA. `frozen-source` freezes that portal once its two notes and
+ * an unspent deposit are proven, spends the deposit on L2 after the freeze, and funds the SIPA with real refunds: the
+ * notes in the bootstrap, the deposit as a remainder. `frozen-deposits` freezes a portal holding only two deposits.
  *
  * Needs `aztec start --local-network` and the sandbox relayer runtime with its test signer (`pnpm build:test` in
  * packages/tooling/sandbox-env/oxide-relayer); run via `pnpm test:e2e:metadata-settlement`, with
@@ -90,7 +91,7 @@ const SOURCE_NODE_URL = process.env.METADATA_SOURCE_NODE_URL
 const MODES = SOURCE_NODE_URL
   ? (["two-rollup-frozen"] as const)
   : process.env.METADATA_FROZEN_SOURCE === "1"
-    ? (["frozen-source"] as const)
+    ? (["frozen-source", "frozen-deposits"] as const)
     : process.env.METADATA_LIVE_SOURCE === "1"
       ? (["live-source"] as const)
       : (["compatible", "absent", "absent-passkey"] as const)
@@ -150,7 +151,7 @@ describe("funded metadata migration through the real relayer", () => {
     const sourceChain = mode === "two-rollup-frozen" ? await sourceRollupChain(SOURCE_NODE_URL!) : undefined
     sourceWallet = sourceChain?.wallet
     const [user, sourceUser] =
-      mode === "frozen-source" || sourceChain
+      mode === "frozen-source" || mode === "frozen-deposits" || sourceChain
         ? await createPasskeyUsers(sourceChain ? [sandbox, sourceChain] : [sandbox])
         : [await wallet.createObsidionAccount(Fr.random(), new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer()))]
     const broadcasterAddress = sandbox.withdrawal.tuple!.l2Broadcaster!
@@ -263,8 +264,13 @@ describe("funded metadata migration through the real relayer", () => {
     }
     const liveSource = mode === "live-source" ? await prepareLiveMetadataSource(sandbox, user) : undefined
     const frozenSource =
-      mode === "frozen-source" || sourceChain
-        ? await prepareFrozenMetadataSource(sandbox, sourceUser ?? user, sourceChain)
+      mode === "frozen-source" || mode === "frozen-deposits" || sourceChain
+        ? await prepareFrozenMetadataSource(
+            sandbox,
+            sourceUser ?? user,
+            sourceChain,
+            mode === "frozen-deposits" ? "deposits" : "notes",
+          )
         : undefined
     const sourceFunds = liveSource ?? frozenSource
     const sourceBalance = () =>
@@ -279,7 +285,9 @@ describe("funded metadata migration through the real relayer", () => {
     if (sourceFunds) {
       expect(await sourceFunds.portal.isFrozen()).toBe(!!frozenSource)
       if (frozenSource)
-        expect(frozenSource.notes.map(({ note }) => note.amount.toBigInt()).sort()).toEqual([...FROZEN_NOTES].sort())
+        expect(frozenSource.notes.map(({ note }) => note.amount.toBigInt()).sort()).toEqual(
+          mode === "frozen-deposits" ? [] : [...FROZEN_NOTES].sort(),
+        )
       const sourceFpc = await setupClaimFPC(
         wallet,
         admin,
@@ -320,6 +328,7 @@ describe("funded metadata migration through the real relayer", () => {
             ...sourceOptions!,
             teeSigner: frozenSource.signer,
             sourceChain: sourceChain && { wallet: sourceChain.wallet, account: sourceUser! },
+            depositDescriptors: async () => frozenSource.descriptors,
           })
         : sourceOptions && new LiveMetadataMigrationSource(sourceOptions)
       const service = new MetadataMigrationService({
@@ -395,6 +404,8 @@ describe("funded metadata migration through the real relayer", () => {
     await relayer.restart()
     controller = await restartWallet()
     const funding = await service.funding(controller.getSnapshot()!.plan!)
+    // A source pays the migration itself; only a migration without one asks for external funding.
+    expect(funding.external).toBe(!migrationSource)
     const gross = 2n * 10n ** 18n
     if (!migrationSource)
       await mintTestTokens(relayerWallet, publicClient, d.testToken, funding.address, gross)
@@ -480,13 +491,14 @@ describe("funded metadata migration through the real relayer", () => {
           expect(await frozenSource.portal.isRefundNullifierSpent(Fr.fromString(id))).toBe(true)
         // A restarted wallet sees nothing left to migrate.
         expect(
-          await frozenNotesBalance({
+          await frozenSourceSummary({
             client: publicClient,
             wallet: sourceChain?.wallet ?? wallet,
             account: sourceUser ?? user,
             tuple: frozenSource.tuple,
+            depositDescriptors: async () => frozenSource.descriptors,
           }),
-        ).toBe(0n)
+        ).toEqual({ notes: 0n, deposits: 0 })
       }
     }
     expect(controller.getSnapshot()).toMatchObject({ phase: "done", allowance: "registered" })

@@ -83,7 +83,7 @@ export async function prepareLiveMetadataSource(
     bridgeArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
   })
   const total = 50n * 10n ** 18n
-  await l1DepositAndClaimPrivateBalance({
+  const deposit = await l1DepositAndClaimPrivateBalance({
     oxideStack: stack,
     wallet,
     feePaymentMethod: sponsoredFeePaymentMethod,
@@ -117,6 +117,9 @@ export async function prepareLiveMetadataSource(
   } as OxideEnvTuple
   return {
     total,
+    deposit,
+    stack,
+    tokenContract: token,
     tokenService,
     portal: d.portal,
     tuple,
