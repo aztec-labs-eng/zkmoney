@@ -1,6 +1,6 @@
 # accounts/prod
 
-Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC, delegations to other accounts, the prod CI role, alert delivery to Slack and Grafana OnCall, and mail DNS.
+Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC, delegations to other accounts, the prod CI role, alert delivery to Slack and Grafana OnCall, log forwarding to Sentinel, and mail DNS.
 
 ## At a glance
 
@@ -75,6 +75,22 @@ Both topics are KMS-encrypted (`iac/modules/lib/alert-topic`). No Slack webhook 
 The OnCall URL is on the Amazon SNS integration's page in Grafana OnCall. Anyone holding it can page on-call. It lives in the encrypted Terraform state, never in code. OnCall confirms each subscription itself; the apply fails if it does not.
 
 First-time setup: a Slack workspace admin authorizes Amazon Q against the prod account and invites `@Amazon Q` to the channel. Record the workspace id (`T...`) and channel id (`C...` public, `G...` private).
+
+## Sentinel log forwarding
+
+`sentinel.tf` ships prod CloudWatch logs to Sentinel (log source `zkmoney`) through the `sentinel_log_stream` module from the private `aztec-labs-eng/chainalert-sentinel` repo, so `init` needs GitHub read access to it.
+
+| Resource | Name |
+| --- | --- |
+| Firehose stream, `eu-west-2` | `obsidion-prod-sentinel-logs`, pinned as the source's ARN in Sentinel |
+| Subscription filters | `/ecs/obsidion-prod-account-service`, `/ecs/obsidion-prod-zkmoney-api`, `/ecs/obsidion-prod-oidc-jwk-cron`, `/oxide/tee/oxide-tee-sky-prod-flt-sky-v1/router` |
+| Failed-batch bucket | `obsidion-prod-sentinel-logs-backup-478111025638` |
+| Access key | Secrets Manager `sentinel/log-stream/zkmoney/access-key`, `{"api_key": "<key>"}` |
+| Ingest URL | SSM `/sentinel/log-stream/zkmoney/ingest-url` |
+
+Firehose reads the access key from the secret at delivery time, so the key is not in Terraform state. To rotate it, rotate the key in Sentinel, then `put-secret-value` with the new one. Firehose picks it up within 10 minutes and Sentinel accepts the previous key until the next rotation, so nothing is applied.
+
+A log group only reaches Sentinel from the moment its subscription filter exists, and only from `eu-west-2`.
 
 ## Mailgun
 
