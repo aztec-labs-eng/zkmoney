@@ -17,6 +17,7 @@ import {
 } from "../src/policy/passkeyProviders.js"
 
 const BITWARDEN = "d548826e-79b4-db40-a3d8-11116f7e8349"
+const BRAVE = "b5397666-4885-aa6b-cebf-e52262a439a2"
 const WINDOWS_HELLO = "08987058-cadc-4b81-b6e1-30de50dcbe96"
 const UNMEASURED = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
 const A_KEY = [...SECURITY_KEY_AAGUIDS][0]!
@@ -100,6 +101,7 @@ describe("providerNameFor", () => {
       Object.fromEntries(
         [
           "adce0002-35bc-c60a-648b-0b25f1f05503",
+          BRAVE,
           APPLE_ICLOUD_AAGUID,
           "dd4ec289-e01d-41c9-bb89-70fa845d4bf2",
           GPM_AAGUID,
@@ -115,6 +117,7 @@ describe("providerNameFor", () => {
       ),
     ).toEqual({
       "adce0002-35bc-c60a-648b-0b25f1f05503": "Chrome",
+      [BRAVE]: "Brave",
       [APPLE_ICLOUD_AAGUID]: "iCloud Keychain",
       "dd4ec289-e01d-41c9-bb89-70fa845d4bf2": "iCloud Keychain (managed)",
       [GPM_AAGUID]: "Google Password Manager",
@@ -159,5 +162,9 @@ describe("providerSlugFor", () => {
   it("counts an id it cannot name as another provider", () => {
     expect(providerSlugFor(UNMEASURED)).toBe("other")
     expect(providerSlugFor(CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID)).toBe("other")
+  })
+
+  it("counts a provider it names but has no slug for as another provider", () => {
+    expect(providerSlugFor(BRAVE)).toBe("other")
   })
 })
