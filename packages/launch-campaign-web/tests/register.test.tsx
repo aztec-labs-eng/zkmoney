@@ -1175,8 +1175,6 @@ describe("the way out of an app's built-in browser", () => {
   })
 
   const PLAY = "https://play.google.com/store/apps/details?id=com.android.chrome"
-  const updateLink = () =>
-    container.querySelector('[data-testid="update-chrome-link"]')?.getAttribute("href")
   const maybeLink = () =>
     container.querySelector('[data-testid="update-chrome-maybe"]')?.getAttribute("href")
   const intentLink = () => container.querySelector('a[href^="intent://"]')
@@ -1187,26 +1185,51 @@ describe("the way out of an app's built-in browser", () => {
     })
   const androidXStale = `${UA.androidChromeStale} TwitterAndroid`
 
-  it("a stale Chrome that names itself gets the update card, with an unmarked address", async () => {
+  it("a stale Chrome that names itself gets the name form, with no card", async () => {
     posture.device = "phone"
     useUserAgent(UA.androidChromeStale)
     asChrome()
     try {
       await render()
-      const card = notice()
-      expect(card?.querySelector("h2")?.textContent).toBe("Update Chrome to continue")
-      expect(card?.textContent).toContain("doesn't support this version of Chrome.")
-      expect(updateLink()).toBe(PLAY)
-      expect(intentLink()).toBeNull()
-      expect(maybeLink()).toBeUndefined()
-      expect(escapeBlock()?.textContent).toContain("Then open this page again.")
-      expect(escapeBlock()?.textContent).toContain("https://launch.zk.money/")
-      expect(escapeBlock()?.textContent).not.toContain("via=")
-      expect(escapeBlock()?.textContent).not.toContain("Or tap")
-      expect(escapeBlock()?.textContent).toContain("another browser")
+      expect(notice()).toBeNull()
+      expect(escapeBlock()).toBeNull()
+      expect(container.querySelector("input")).not.toBeNull()
       expect(window.location.search).toBe("")
-      expect(container.querySelector("input")).toBeNull()
-      expect(account.select).not.toHaveBeenCalled()
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
+  })
+
+  it("a stale Chrome that names itself gets the way out after a not-supported failure, unmarked", async () => {
+    asChrome()
+    try {
+      await failOnPhone(UA.androidChromeStale, notSupported())
+      expect(refused()?.getAttribute("data-reason")).toBe("NotSupportedError")
+      expect(openLink()).toBe(
+        "intent://launch.zk.money/#Intent;scheme=https;package=com.android.chrome;end",
+      )
+      expect(maybeLink()).toBeUndefined()
+      expect(buttonNamed("Try again")).toBeDefined()
+      expect(window.location.search).toBe("")
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
+  })
+
+  it("in X's app a stale Chrome that names itself gets the name form too, and Copy link leads after a failure", async () => {
+    posture.device = "phone"
+    useUserAgent(androidXStale)
+    asChrome()
+    try {
+      await render()
+      expect(notice()).toBeNull()
+      expect(container.querySelector("input")).not.toBeNull()
+      account.select.mockRejectedValueOnce(notSupported())
+      await signUp()
+      expect(refused()?.getAttribute("data-reason")).toBe("NotSupportedError")
+      expect(intentLink()).toBeNull()
+      expect(buttonNamed("Copy link")?.className).toContain("lcw-btn-gradient")
+      expect(escapeBlock()?.textContent).not.toContain("via=")
     } finally {
       delete (navigator as { userAgentData?: unknown }).userAgentData
     }
@@ -1223,7 +1246,6 @@ describe("the way out of an app's built-in browser", () => {
       await render()
       expect(notice()).toBeNull()
       expect(container.querySelector("input")).not.toBeNull()
-      expect(updateLink()).toBeUndefined()
     } finally {
       delete (navigator as { userAgentData?: unknown }).userAgentData
     }
@@ -1241,7 +1263,6 @@ describe("the way out of an app's built-in browser", () => {
     expect(escapeBlock()?.textContent).toContain(
       "If you're already in Chrome, update it from the Play Store and open this page again, or use another browser.",
     )
-    expect(updateLink()).toBeUndefined()
   })
 
   it("in X's app a stale Chrome without brands leads with Copy link and still gets the update line", async () => {
@@ -1252,22 +1273,6 @@ describe("the way out of an app's built-in browser", () => {
     expect(buttonNamed("Copy link")?.className).toContain("lcw-btn-gradient")
     expect(escapeBlock()?.textContent).toContain("Or tap ⋮ next to the web address at the bottom")
     expect(maybeLink()).toBe(PLAY)
-  })
-
-  it("in X's app a stale Chrome that names itself gets the update first, and Copy link as a pill", async () => {
-    posture.device = "phone"
-    useUserAgent(androidXStale)
-    asChrome()
-    try {
-      await render()
-      expect(updateLink()).toBe(PLAY)
-      expect(intentLink()).toBeNull()
-      expect(buttonNamed("Copy link")?.className).not.toContain("lcw-btn-gradient")
-      expect(escapeBlock()?.textContent).not.toMatch(/⋮|⋯|Open in browser/)
-      expect(escapeBlock()?.textContent).not.toContain("via=")
-    } finally {
-      delete (navigator as { userAgentData?: unknown }).userAgentData
-    }
   })
 
   it("in X's Android app, which drops the Chrome link too, the up-front card leads with Copy link", async () => {
@@ -1566,6 +1571,35 @@ describe("the in-app card's mark on a reservation", () => {
     await render()
     await signUp()
     expect(reservedPings()).toEqual([["campaign_reserved", { fee_waived: true, attempt: "1" }]])
+  })
+
+  it("marks a reservation in a stale Chrome that names itself, which shows no card", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.androidChromeStale)
+    Object.defineProperty(navigator, "userAgentData", {
+      value: { mobile: true, brands: [{ brand: "Google Chrome", version: "138" }] },
+      configurable: true,
+    })
+    window.history.replaceState(null, "", "/?via=in_app_card&in_app=android_x")
+    metrics.pingOncePerVisit.mockClear()
+    try {
+      captureEscapeArrival()
+      await render()
+      expect(notice()).toBeNull()
+      expect(window.location.search).toBe("")
+      await signUp()
+      expect(reservedPings()).toEqual([
+        [
+          "campaign_reserved",
+          { fee_waived: true, attempt: "1", via: "in_app_card", in_app: "android_x" },
+        ],
+      ])
+      expect(
+        metrics.pingOncePerVisit.mock.calls.some(([event]) => event === "campaign_in_app_shown"),
+      ).toBe(false)
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
   })
 
   it("takes the mark off an in-app reload and puts it back on the card", async () => {

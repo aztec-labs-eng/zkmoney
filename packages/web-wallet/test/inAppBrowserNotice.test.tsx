@@ -119,80 +119,20 @@ describe("InAppBrowserNotice", () => {
   })
 
   const PLAY = "https://play.google.com/store/apps/details?id=com.android.chrome"
-  const updateLink = () => byTestId("update-chrome-link")
   const maybeLink = () => byTestId("update-chrome-maybe")
-  const buttonLabels = () => [...container.querySelectorAll("button")].map((b) => b.textContent)
 
-  it("for a real stale Chrome: the update leads, the address and Copy link follow, no way out", async () => {
-    as(UA.androidChromeStale, "/enter?handle=alice")
-    await show(<InAppBrowserNotice mode="update" reportContext="enter" />)
-    expect(container.textContent).toContain("Update Chrome to continue")
-    expect(container.textContent).toContain("doesn't support this version of Chrome.")
-    expect(updateLink()!.getAttribute("href")).toBe(PLAY)
-    expect(container.textContent).toContain("Then open this page again.")
-    expect(container.textContent).toContain(`${window.location.origin}/enter?handle=alice`)
-    expect(container.textContent).toContain("open this page in another browser")
-    expect(link()).toBeNull()
-    expect(maybeLink()).toBeNull()
-    expect(container.textContent).not.toContain("Or tap")
-    expect(container.textContent).not.toContain("this app's browser")
-    expect(buttonLabels()).toEqual(["Copy link", "Report this issue"])
-  })
-
-  it("in X's app a real stale Chrome still gets the update first, and Copy link as a pill", async () => {
-    as(UA.androidXStale, "/enter")
-    await show(<InAppBrowserNotice mode="update" reportContext="enter" />)
-    expect(updateLink()!.getAttribute("href")).toBe(PLAY)
-    expect(buttonNamed("Copy link")!.className).toContain("ww-invite-pill")
-    expect(buttonNamed("Copy link")!.className).not.toContain("zkm-primary-btn--gradient")
-    expect(container.textContent).not.toMatch(/⋮|⋯|Open in browser/)
-
-    // With a stashed flow in X's app: the update, the link-again line, and still no menu.
-    act(() => root.unmount())
-    root = createRoot(container)
-    stashClaimLink("frag-x")
-    await show(<InAppBrowserNotice mode="update" reportContext="enter" />)
-    expect(updateLink()!.getAttribute("href")).toBe(PLAY)
-    expect(container.textContent).toContain("Then open the link you were sent again.")
-    expect(container.textContent).not.toMatch(/⋮|⋯|Open in browser/)
-  })
-
-  it("with a payment in the fragment, the update says to open the link again and shows no address", async () => {
-    as(UA.androidXStale, "/link#secret-frag")
-    await show(<InAppBrowserNotice mode="update" reportContext="onboarding" />)
-    expect(updateLink()!.getAttribute("href")).toBe(PLAY)
-    expect(container.textContent).toContain("Then open the link you were sent again.")
-    expect(container.textContent).not.toContain("Then open this page again.")
-    expect(container.textContent).toContain("open the link you were sent in another browser.")
-    expect(container.textContent).not.toContain("open this page in another browser.")
-    expect(container.textContent).not.toContain(window.location.origin)
-    expect(container.innerHTML).not.toContain("secret")
-    expect(buttonNamed("Copy link")).toBeUndefined()
-    expect(container.textContent).not.toContain("Or tap")
-  })
-
-  it("with a flow in this browser's storage, the update says to open the link again too", async () => {
-    as(UA.androidChromeStale, "/enter")
-    stashClaimLink("frag-1")
-    await show(<InAppBrowserNotice mode="update" reportContext="enter" />)
-    expect(updateLink()!.getAttribute("href")).toBe(PLAY)
-    expect(container.textContent).toContain("Then open the link you were sent again.")
-    expect(buttonNamed("Copy link")).toBeUndefined()
-    expect(container.textContent).not.toContain("in your phone's browser")
-  })
-
-  it("with a flow in the router's memory, the update says to open the link again too", async () => {
+  it("with a flow in the router's memory, says to open the link again too", async () => {
     as(UA.androidChromeStale, "/enter")
     await act(async () =>
       root.render(
         <MemoryRouter initialEntries={[{ pathname: "/enter", state: { from: "paylink" } }]}>
-          <InAppBrowserNotice mode="update" reportContext="enter" />
+          <InAppBrowserNotice mode="leave" reportContext="enter" />
         </MemoryRouter>,
       ),
     )
     expect(escape()!.dataset.escape).toBe("reopen")
-    expect(updateLink()!.getAttribute("href")).toBe(PLAY)
-    expect(container.textContent).toContain("Then open the link you were sent again.")
+    expect(link()).toBeNull()
+    expect(container.textContent).toContain("Open the link you were sent again")
     expect(buttonNamed("Copy link")).toBeUndefined()
   })
 
@@ -207,7 +147,6 @@ describe("InAppBrowserNotice", () => {
     expect(container.textContent).toContain(
       "If you're already in Chrome, update it from the Play Store and open this page again, or use another browser.",
     )
-    expect(updateLink()).toBeNull()
   })
 
   it("the update line follows X's Copy-link-first variant, the menu hint and the reopen line too", async () => {

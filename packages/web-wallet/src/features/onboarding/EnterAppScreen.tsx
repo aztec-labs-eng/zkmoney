@@ -1241,9 +1241,9 @@ export function EnterAppScreen() {
       </InvitationChrome>
     )
   }
-  // An app's built-in browser, or a stale Chrome, is told before the first prompt, in place of the
-  // screen. The remembered-account rows are not the test: a nameless account, or one the screen
-  // hides, is still a passkey that worked here.
+  // An app's built-in browser is told before the first prompt, in place of the screen. The
+  // remembered-account rows are not the test: a nameless account, or one the screen hides, is
+  // still a passkey that worked here.
   const inAppMode = start && !confirming ? walletInAppUpFront(config.rpId) : undefined
   if (inAppMode) {
     return (
