@@ -284,14 +284,12 @@ describe("phone shell", () => {
     act(() => tabs[3].click())
     expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Send")
   })
-  it("hides the wallet navigation while the name waits for its deposit", () => {
+  it("sends a money route to Deposit while the name waits for its deposit", () => {
     state.owed = true
     render()
-    expect(host.querySelector(".ww-tabbar")).toBeNull()
-    click("Open menu")
-    expect(
-      [...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item")].map((b) => b.textContent),
-    ).toEqual(["Settings"])
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>(".ww-tabbar button")]
+    act(() => tabs[3].click())
+    expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Deposit")
   })
   it("keeps the tab bar off desktop", () => {
     state.phone = false

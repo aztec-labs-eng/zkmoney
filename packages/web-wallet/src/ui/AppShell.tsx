@@ -74,6 +74,8 @@ const NAV_TABS: NavItem[] = NAV_PHONE.filter(
 /** Savings shows only once its deployment is known. */
 const navItems = (items: NavItem[], savings: boolean) =>
   items.filter((item) => item.path !== "/savings" || savings)
+/** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
+const ACTIVATION_GATED = new Set(["/deposit", "/send", "/receive", "/withdraw"])
 
 function activePath(pathname: string): string {
   if (
@@ -231,7 +233,7 @@ export function SidebarLayout({
 
   const go = (item: NavItem) => {
     setOpen(false)
-    navigate(item.path)
+    navigate(awaitingActivation && ACTIVATION_GATED.has(item.path) ? "/deposit" : item.path)
   }
 
   const navButton = (item: NavItem) => (
@@ -330,13 +332,8 @@ export function SidebarLayout({
       </div>
       <hr className="ww-divider" />
       <div className="ww-sidebar__menu">
-        {/* Onboarding owns the page until the account is registered. */}
-        {!awaitingActivation && (
-          <>
-            {navItems(phone ? NAV_PHONE : NAV_MAIN, savings).map(navButton)}
-            <hr className="ww-divider" />
-          </>
-        )}
+        {navItems(phone ? NAV_PHONE : NAV_MAIN, savings).map(navButton)}
+        <hr className="ww-divider" />
         {navButton(NAV_SETTINGS)}
       </div>
       <button
@@ -371,7 +368,7 @@ export function SidebarLayout({
     )
   )
 
-  const tabBar = phone && unlocked && !pageHeader && !awaitingActivation && (
+  const tabBar = phone && unlocked && !pageHeader && (
     <nav className="ww-tabbar" aria-label="Quick navigation">
       {NAV_TABS.map((item) => (
         <button
