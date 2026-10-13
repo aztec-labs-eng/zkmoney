@@ -34,6 +34,7 @@ function fixture() {
     registry: destination.metadataRegistry,
     hash: zeroHash,
     implementation: destination.implementation,
+    consent: "0x1626ba7e" as Hex,
   }
   const readContract = vi.fn(async ({ functionName }: { functionName: string }) => {
     switch (functionName) {
@@ -54,7 +55,7 @@ function fixture() {
       case "FPC_FUNDING_CUT":
         return 50_000_000_000_000_000n
       case "isValidSignature":
-        return "0x1626ba7e"
+        return state.consent
       default:
         throw new Error(`Unexpected read: ${functionName}`)
     }
@@ -94,23 +95,27 @@ describe("metadata migration destination adapter", () => {
       expect(readContract.mock.calls.every(([call]) => call.functionName !== "userRecords")).toBe(
         true,
       )
+      const update = metadataUpdateDigest({
+        chainId: destination.chainId,
+        nameRegistry: destination.nameRegistry,
+        sipa: prepared.sipa,
+        intentData: prepared.intentData,
+      })
       const digest = oxideAccountPersonalSignDigest({
         chainId: destination.chainId,
         account: args.owner,
-        digest: metadataUpdateDigest({
-          chainId: destination.chainId,
-          nameRegistry: destination.nameRegistry,
-          sipa: prepared.sipa,
-          intentData: prepared.intentData,
-        }),
+        digest: update,
       })
+      const signature = decodeMetadataUpdateProofs(prepared.proofs)
       expect(signConsent).toHaveBeenCalledWith(digest)
-      expect(
-        await recoverAddress({
-          hash: digest,
-          signature: decodeMetadataUpdateProofs(prepared.proofs),
+      expect(await recoverAddress({ hash: digest, signature })).toBe(bootstrap.address)
+      expect(readContract).toHaveBeenCalledWith(
+        expect.objectContaining({
+          address: args.owner,
+          functionName: "isValidSignature",
+          args: [update, signature],
         }),
-      ).toBe(bootstrap.address)
+      )
     },
   )
 
@@ -121,6 +126,12 @@ describe("metadata migration destination adapter", () => {
       return bootstrap.sign({ hash })
     })
     await expect(prepareMetadataUpdate(args)).rejects.toThrow("registry or controller changed")
+  })
+
+  it("refuses consent the registered account rejects", async () => {
+    const { state, args } = fixture()
+    state.consent = "0xffffffff"
+    await expect(prepareMetadataUpdate(args)).rejects.toThrow("rejected metadata consent")
   })
 
   it("rechecks the record before broadcast", async () => {
