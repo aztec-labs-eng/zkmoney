@@ -7,16 +7,21 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
+import { APPLE_ICLOUD_AAGUID, GPM_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
 import {
   CHROME_REFUSAL_COPY,
+  SAFARI_REFUSAL_COPY,
+  EXTENSION_ADVICE_COPY,
   LaptopPasskeyRefusedError,
   NoPrfError,
+  PHONE_STEPS_COPY,
   PhoneRequiredError,
+  UnsupportedProviderError,
   markPasskeyWritten,
   type LaptopCreation,
 } from "@obsidion/passkey-web"
 import { OnboardingScreen } from "../src/features/onboarding/OnboardingScreen"
+import { LOCAL_REFUSAL_LIMIT, noteLocalRefusal } from "../src/platform/auth/localRefusals"
 import { scopeOfStatus } from "../src/platform/auth/passkeyAttemptScope"
 import { getPendingStore } from "../src/features/onboarding/webRegistration"
 import { __resetPasskeyTelemetryForTests } from "../src/lib/passkeyTelemetry"
@@ -201,13 +206,27 @@ const closeButton = () => container.querySelector<HTMLButtonElement>('button[ari
 const closeSheet = () => press(closeButton)
 
 const PHONE_ONLY: LaptopCreation = { local: false, chromeTip: false }
-const MAC: LaptopCreation = { local: true, os: "macos", managers: ["apple", "gpm"], withdrawn: [] }
+const MAC: LaptopCreation = {
+  local: true,
+  os: "macos",
+  row: "macChrome",
+  managers: ["apple", "gpm"],
+  withdrawn: [],
+}
+const WINDOWS: LaptopCreation = {
+  local: true,
+  os: "windows",
+  row: "windowsChrome",
+  managers: ["gpm", "1password"],
+  withdrawn: [],
+}
 const GPM_ANSWER = {
   authenticatorAttachment: "platform",
   backupEligible: true,
   aaguid: GPM_AAGUID,
 } as const
 const APPLE_ANSWER = { ...GPM_ANSWER, aaguid: APPLE_ICLOUD_AAGUID } as const
+const ONEPASSWORD_ANSWER = { ...GPM_ANSWER, aaguid: ONEPASSWORD_AAGUID } as const
 
 async function render(path = "/claim/taga") {
   await act(async () => {
@@ -598,6 +617,36 @@ describe("signup create on this computer — passkey telemetry", () => {
     expect(byTestId("passkey-chrome-advice")!.textContent).toBe(CHROME_REFUSAL_COPY)
   })
 
+  it.each([
+    ["Google Password Manager", "windowsEdgeBrave", "windows", "gpm", true],
+    ["Apple Passwords", "macSafari", "macos", "apple", false],
+  ] as const)(
+    "a row with 1Password alone that opened on the phone points at Chrome only where Chrome has %s",
+    async (_, row, os, chromeTip, named) => {
+      h.probeLaptopCreation.mockResolvedValue({
+        local: true,
+        os,
+        row,
+        managers: ["1password"],
+        withdrawn: [],
+        chromeTip,
+      })
+      refusedCreate(GPM_ANSWER, () =>
+        markPasskeyWritten(
+          new PhoneRequiredError({ providerName: "Windows Hello", ceremony: "create" }),
+        ),
+      )
+      await pressLabel("landing-signin")
+      await deposit()
+      expect(variant()).toBe("phone")
+      await press(() => byTestId("phone-steps-continue"))
+      expect(byTestId("create-refused")!.dataset.reason).toBe("PhoneRequiredError")
+      expect(byTestId("passkey-chrome-advice")?.textContent ?? null).toBe(
+        named ? CHROME_REFUSAL_COPY : null,
+      )
+    },
+  )
+
   it("an Apple answer below the floor is refused on a card that leads back to the sheet", async () => {
     refusedCreate(APPLE_ANSWER, () =>
       markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["gpm"])),
@@ -616,6 +665,7 @@ describe("signup create on this computer — passkey telemetry", () => {
     const card = byTestId("create-refused")!
     expect(card.dataset.reason).toBe("LaptopPasskeyRefusedError")
     expect(byTestId("passkey-apple-floor")).not.toBeNull()
+    expect(byTestId("passkey-safari-advice")).toBeNull()
     expect(byTestId("passkey-chrome-advice")).toBeNull()
     expect(byTestId("passkey-leftover")).not.toBeNull()
     expect(byTestId("passkey-phone")).not.toBeNull()
@@ -633,6 +683,179 @@ describe("signup create on this computer — passkey telemetry", () => {
     expect(events()).toContainEqual(
       expect.objectContaining({ ceremony: "create", outcome: "succeeded" }),
     )
+  })
+
+  it.each([
+    ["names Chrome while Mac Chrome admits Apple", "apple", "chrome"],
+    ["names only the unread version once Apple is withdrawn from Mac Chrome", undefined, "version"],
+  ] as const)(
+    "an Apple answer on Safari's row gets the Safari line, which %s",
+    async (_, chromeTip, wording) => {
+      h.probeLaptopCreation.mockResolvedValue({
+        local: true,
+        os: "macos",
+        row: "macSafari",
+        managers: ["1password"],
+        withdrawn: [],
+        ...(chromeTip ? { chromeTip } : {}),
+      })
+      refusedCreate(APPLE_ANSWER, () =>
+        markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["1password"])),
+      )
+      await pressLabel("landing-signin")
+      await deposit()
+      expect(variant()).toBe("phone")
+      await press(() => byTestId("phone-steps-switch-local"))
+      await press(() => byTestId("phone-steps-local"))
+      expect(byTestId("create-refused")!.dataset.reason).toBe("LaptopPasskeyRefusedError")
+      expect(byTestId("passkey-apple-floor")).not.toBeNull()
+      expect(byTestId("passkey-safari-advice")!.textContent).toBe(SAFARI_REFUSAL_COPY[wording])
+      // Try again asks for this computer, which the sheet honours whatever the count.
+      await press(() => byTestId("create-retry"))
+      expect(variant()).toBe("local")
+    },
+  )
+
+  describe("the 1Password advice", () => {
+    const credentials = Object.getOwnPropertyDescriptor(navigator, "credentials")
+    const install = (value: unknown) =>
+      Object.defineProperty(navigator, "credentials", { value, configurable: true })
+    const advice = () => byTestId("passkey-extension-advice")
+    /** The refusal as the creation driver raises it: naming the manager that answered. */
+    const noKey = (manager: "1password" | "gpm" = "1password") =>
+      markPasskeyWritten(new NoPrfError({ localManagers: ["gpm", "1password"], manager }))
+    afterEach(() => {
+      if (credentials) Object.defineProperty(navigator, "credentials", credentials)
+      else delete (navigator as { credentials?: unknown }).credentials
+    })
+
+    it.each([
+      ["names the extension's pop-up where a script answers", { create: async () => null }, "use"],
+      [
+        "says to install the extension where the browser's own prompt answers",
+        { create: Promise.resolve.bind(Promise) },
+        "install",
+      ],
+    ] as const)("on a Windows row that admits 1Password, %s", async (_n, calls, wording) => {
+      h.probeLaptopCreation.mockResolvedValue(WINDOWS)
+      install(calls)
+      refusedCreate(ONEPASSWORD_ANSWER, () => noKey())
+      await toLocalSheet()
+      await press(() => byTestId("phone-steps-local"))
+      expect(byTestId("create-refused")!.dataset.reason).toBe("NoPrfError")
+      expect(advice()?.textContent).toBe(EXTENSION_ADVICE_COPY[wording])
+      expect(byTestId("passkey-leftover")).not.toBeNull()
+      expect(byTestId("passkey-phone")).not.toBeNull()
+    })
+
+    it("stays off when another manager answered without key material, and for another refusal", async () => {
+      h.probeLaptopCreation.mockResolvedValue(WINDOWS)
+      install({ create: async () => null })
+      refusedCreate(GPM_ANSWER, () => noKey("gpm"))
+      await toLocalSheet()
+      await press(() => byTestId("phone-steps-local"))
+      expect(byTestId("create-refused")!.dataset.reason).toBe("NoPrfError")
+      expect(advice()).toBeNull()
+
+      refusedCreate(ONEPASSWORD_ANSWER, () =>
+        markPasskeyWritten(new LaptopPasskeyRefusedError("unnamed", ["gpm", "1password"])),
+      )
+      await press(() => byTestId("create-retry"))
+      await press(() => byTestId("phone-steps-local"))
+      expect(byTestId("create-refused")!.dataset.reason).toBe("LaptopPasskeyRefusedError")
+      expect(advice()).toBeNull()
+    })
+
+    it("stays off on a Mac row, and on a Windows row that does not admit 1Password", async () => {
+      install({ create: async () => null })
+      refusedCreate(ONEPASSWORD_ANSWER, () => noKey())
+      await toLocalSheet()
+      await press(() => byTestId("phone-steps-local"))
+      expect(byTestId("create-refused")!.dataset.reason).toBe("NoPrfError")
+      expect(advice()).toBeNull()
+
+      h.probeLaptopCreation.mockResolvedValue({
+        ...WINDOWS,
+        managers: ["gpm"],
+        withdrawn: ["1password"],
+      })
+      refusedCreate(ONEPASSWORD_ANSWER, () => noKey())
+      await press(() => byTestId("create-retry"))
+      await press(() => byTestId("phone-steps-local"))
+      expect(byTestId("create-refused")!.dataset.reason).toBe("NoPrfError")
+      expect(advice()).toBeNull()
+    })
+
+    it("stays off on the phone route", async () => {
+      h.probeLaptopCreation.mockResolvedValue(WINDOWS)
+      install({ create: async () => null })
+      refusedCreate(ONEPASSWORD_ANSWER, () => noKey())
+      await toLocalSheet()
+      await press(() => byTestId("phone-steps-phone"))
+      await press(() => byTestId("phone-steps-continue"))
+      expect(createRoute(0)).toBe("phone")
+      expect(byTestId("create-refused")!.dataset.reason).toBe("NoPrfError")
+      expect(advice()).toBeNull()
+    })
+  })
+
+  describe("once a manager the row cannot use kept answering", () => {
+    const credentials = Object.getOwnPropertyDescriptor(navigator, "credentials")
+    const ONEPASSWORD_ONLY: LaptopCreation = {
+      local: true,
+      os: "windows",
+      row: "windowsEdgeBrave",
+      managers: ["1password"],
+      withdrawn: [],
+      chromeTip: "gpm",
+    }
+    const otherManager = () =>
+      markPasskeyWritten(
+        new UnsupportedProviderError("manager", {
+          providerName: "Bitwarden",
+          localManagers: ["1password"],
+        }),
+      )
+    beforeEach(() => {
+      h.probeLaptopCreation.mockResolvedValue(ONEPASSWORD_ONLY)
+      Object.defineProperty(navigator, "credentials", {
+        value: { create: async () => null },
+        configurable: true,
+      })
+    })
+    afterEach(() => {
+      if (credentials) Object.defineProperty(navigator, "credentials", credentials)
+      else delete (navigator as { credentials?: unknown }).credentials
+    })
+
+    it("on a row with 1Password alone, the card's Try again opens the sheet on the phone", async () => {
+      refusedCreate({ ...GPM_ANSWER, aaguid: undefined }, otherManager)
+      await toLocalSheet()
+      await press(() => byTestId("phone-steps-local"))
+      expect(byTestId("create-refused")!.dataset.reason).toBe("UnsupportedProviderError")
+      for (let i = 0; i <= LOCAL_REFUSAL_LIMIT; i++) noteLocalRefusal()
+      const next = heldCreate()
+      await press(() => byTestId("create-retry"))
+      expect(variant()).toBe("phone")
+      expect(byTestId("phone-steps-steered")!.textContent).toBe(
+        PHONE_STEPS_COPY.local.steered.phone,
+      )
+      expect(byTestId("phone-steps-switch-local")).not.toBeNull()
+      await continueAtSteps()
+      expect(createRoute(1)).toBe("phone")
+      await act(async () => next.request!.answer())
+      await flush()
+    })
+
+    it("at the limit, Try again still opens on this computer", async () => {
+      refusedCreate({ ...GPM_ANSWER, aaguid: undefined }, otherManager)
+      await toLocalSheet()
+      await press(() => byTestId("phone-steps-local"))
+      for (let i = 0; i < LOCAL_REFUSAL_LIMIT; i++) noteLocalRefusal()
+      await press(() => byTestId("create-retry"))
+      expect(variant()).toBe("local")
+      expect(byTestId("phone-steps-steered")).toBeNull()
+    })
   })
 
   it("the refusal's phone exit re-opens the sheet on the phone, this computer a switch away", async () => {

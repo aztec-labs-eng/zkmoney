@@ -150,7 +150,13 @@ describe("route × manager: refusals", () => {
   it("laptop posture answered locally by a named manager binds slot second only on this computer's route", async () => {
     const ceremony = new FakePasskeyCeremony({ manager: "gpm", route: "local", aaguid: GPM_AAGUID })
     const offered = service(ceremony, "laptop")
-    offered.useLaptopCreation({ local: true, os: "windows", managers: ["gpm"], withdrawn: [] })
+    offered.useLaptopCreation({
+      local: true,
+      os: "windows",
+      row: "windowsChrome",
+      managers: ["gpm"],
+      withdrawn: [],
+    })
     const created = await offered.createPasskey("@a", undefined, { route: "this-device" })
     expect(created.prfSlot).toBe("second")
     expect(created.secretKey.toString()).toBe(

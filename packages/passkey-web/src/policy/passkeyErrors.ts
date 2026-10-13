@@ -117,7 +117,10 @@ export class DeviceBoundPasskeyError extends PasskeyPolicyError {
 export type LaptopRefusalKind = "apple" | "unnamed" | "not-local"
 
 export class LaptopPasskeyRefusedError extends PasskeyPolicyError {
-  /** Apple Passwords on a Mac below the macOS floor: the refusal the docs explain. */
+  /**
+   * Apple Passwords refused where it is not admitted: below the macOS floor, or on a Safari that
+   * cannot report the version. The docs entry the card links explains it.
+   */
   readonly belowMacFloor: boolean
 
   constructor(
@@ -190,7 +193,10 @@ export class IncompleteCreationError extends PasskeyPolicyError {
 
 /** The provider returned no PRF output at creation nor on the follow-up assertion. */
 export class NoPrfError extends PasskeyPolicyError {
-  constructor(options: LocalRouteOptions = {}) {
+  /** The laptop manager a creation's answer named; a sign-in names none. */
+  readonly manager?: LocalManager
+
+  constructor(options: { manager?: LocalManager } & LocalRouteOptions = {}) {
     super(
       "This passkey provider can't create a wallet key. " +
         (options.localManagers
@@ -198,6 +204,7 @@ export class NoPrfError extends PasskeyPolicyError {
           : "Try again and pick a different passkey provider in the browser's sheet."),
     )
     this.name = "NoPrfError"
+    this.manager = options.manager
   }
 }
 

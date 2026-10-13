@@ -22,6 +22,7 @@ import {
   markPasskeyWritten,
 } from "./passkeyErrors.js"
 import {
+  localManagerFor,
   localProviderVerdict,
   providerAllowed,
   providerNameFor,
@@ -253,7 +254,7 @@ export async function runPasskeyCreation(
       chained,
       slot,
       securityKey,
-      prfOutput: readPrfOrRefuseKey(evidence, slot, securityKey, localManagers),
+      prfOutput: readPrfOrRefuseKey(evidence, slot, securityKey, localManagers, created.aaguid),
     }
   } catch (err) {
     forgetCredential(rpId, reported.credentialId)
@@ -262,21 +263,23 @@ export async function runPasskeyCreation(
 }
 
 /**
- * The key material, or a refusal a key holder can act on. Only a total absence is translated: an
- * unreadable backup flag and a value in the wrong slot keep their own refusals, and a platform
- * passkey keeps `NoPrfError`.
+ * The key material, or a refusal the user can act on. Only a total absence is translated: an
+ * unreadable backup flag and a value in the wrong slot keep their own refusals. A key gets its own
+ * refusal; a platform passkey keeps `NoPrfError`, naming the laptop manager the creation reported.
  */
 function readPrfOrRefuseKey(
   evidence: Evidence,
   slot: PrfSlot,
   securityKey: boolean,
-  localManagers?: readonly LocalManager[],
+  localManagers: readonly LocalManager[] | undefined,
+  createdAaguid: string | undefined,
 ): Uint8Array {
   try {
     return prfOutputFor(evidence, slot, securityKey, localManagers)
   } catch (err) {
-    if (!securityKey || !(err instanceof NoPrfError)) throw err
-    throw new SecurityKeyNoPrfError()
+    if (!(err instanceof NoPrfError)) throw err
+    if (securityKey) throw new SecurityKeyNoPrfError()
+    throw new NoPrfError({ localManagers, manager: localManagerFor(createdAaguid) })
   }
 }
 

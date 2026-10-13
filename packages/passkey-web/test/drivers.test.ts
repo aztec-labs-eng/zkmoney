@@ -256,6 +256,30 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     )
   })
 
+  it("names the manager that answered without key material, at creation and on the follow-up", async () => {
+    const windowsChrome: Local = { managers: ["gpm", "1password"] }
+    const silent = { prfAtCreate: false, prfAtAssert: false }
+    // 1Password's Windows app in the Windows passkey window: its id, and no key material.
+    const app = local({ manager: "1password", aaguid: ONEPASSWORD_AAGUID, ...silent }, windowsChrome)
+    await expect(app.run).rejects.toMatchObject({ name: "NoPrfError", manager: "1password" })
+    expect(app.ceremony.asserts).toHaveLength(1)
+    const other = local({ manager: "gpm", aaguid: GPM_AAGUID, ...silent }, windowsChrome)
+    await expect(other.run).rejects.toMatchObject({ name: "NoPrfError", manager: "gpm" })
+  })
+
+  it("binds the follow-up's key material when the creation returned none", async () => {
+    // What 1Password's extension does for a passkey its Windows app made.
+    const { ceremony, run } = local(
+      { manager: "1password", aaguid: ONEPASSWORD_AAGUID, prfAtCreate: false },
+      { managers: ["gpm", "1password"] },
+    )
+    const result = await run
+    expect(result.slot).toBe("second")
+    expect(bytesToHex(result.prfOutput)).toBe(
+      bytesToHex(ceremony.prfFor(result.created.credentialId, "second")),
+    )
+  })
+
   it("refuses another device's answer that is not a key, and an unreported one", async () => {
     for (const transports of [["hybrid", "internal"], undefined]) {
       const { ceremony, run } = create(

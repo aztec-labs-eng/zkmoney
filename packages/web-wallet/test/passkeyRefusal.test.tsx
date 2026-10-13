@@ -188,6 +188,21 @@ describe("PasskeyRefusal after a creation on this computer", () => {
   const whyLink = () =>
     container.querySelector<HTMLAnchorElement>('[data-testid="passkey-apple-floor"] a')
 
+  it("adds the Safari line under the floor link, in the wording named", async () => {
+    const line = () => container.querySelector('[data-testid="passkey-safari-advice"]')
+    for (const wording of ["version", "chrome"] as const) {
+      await act(async () =>
+        root.render(
+          <PasskeyRefusal error={refused({ safariAdvice: wording })} onRetry={() => {}} />,
+        ),
+      )
+      expect(line()?.textContent).toBe(errors.SAFARI_REFUSAL_COPY[wording])
+      expect(whyLink()).not.toBeNull()
+    }
+    await act(async () => root.render(<PasskeyRefusal error={refused()} onRetry={() => {}} />))
+    expect(line()).toBeNull()
+  })
+
   it("names the floor, links the cleanup, and offers the phone beside Try again", async () => {
     const onRetry = vi.fn()
     const onPhone = vi.fn()

@@ -17,7 +17,13 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const PHONE: LaptopCreation = { local: false, chromeTip: false }
-const MAC: LaptopCreation = { local: true, os: "macos", managers: ["apple", "gpm"], withdrawn: [] }
+const MAC: LaptopCreation = {
+  local: true,
+  os: "macos",
+  row: "macChrome",
+  managers: ["apple", "gpm"],
+  withdrawn: [],
+}
 
 const h = vi.hoisted(() => ({
   probePhoneReach: vi.fn(async () => "unknown"),

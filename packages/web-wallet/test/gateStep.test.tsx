@@ -2,8 +2,16 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { PHONE_HELP_COPY, PHONE_STEPS_COPY, type LaptopCreation } from "@obsidion/passkey-web"
+import {
+  PHONE_HELP_COPY,
+  PHONE_STEPS_COPY,
+  extensionLineFor,
+  repeatedRefusalLineFor,
+  type LaptopCreation,
+  type LocalCreation,
+} from "@obsidion/passkey-web"
 import type { GateState, SheetVariant } from "../src/features/identity/ceremonyGate"
+import { clearLocalRefusals, noteLocalRefusal } from "../src/platform/auth/localRefusals"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -59,7 +67,13 @@ const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-tes
 const click = (testId: string) => act(() => byTestId(testId)!.click())
 
 const PHONE: LaptopCreation = { local: false, chromeTip: false }
-const MAC: LaptopCreation = { local: true, os: "macos", managers: ["apple", "gpm"], withdrawn: [] }
+const MAC: LaptopCreation = {
+  local: true,
+  os: "macos",
+  row: "macChrome",
+  managers: ["apple", "gpm"],
+  withdrawn: [],
+}
 
 /** A gate holding with `prompt`, its `proceed` a spy. */
 const holding = (
@@ -447,6 +461,349 @@ describe("the creation sheet's lines before the prompt", () => {
     expect(variant()).toBe("phone")
     expect(byTestId(EXTENSION)).toBeNull()
   })
+
+  describe("on a row that admits 1Password", () => {
+    const CHROME: LocalCreation = {
+      local: true,
+      os: "windows",
+      row: "windowsChrome",
+      managers: ["gpm", "1password"],
+      withdrawn: [],
+    }
+    const EDGE: LocalCreation = {
+      ...CHROME,
+      row: "windowsEdgeBrave",
+      managers: ["1password"],
+      chromeTip: "gpm",
+    }
+    const REFUSED_OFTEN = "phone-steps-refused-often"
+    const STEERED = "phone-steps-steered"
+    const refused = (times: number) => {
+      for (let i = 0; i < times; i++) noteLocalRefusal()
+    }
+    afterEach(() => clearLocalRefusals())
+
+    it("says where to save when the extension pops up, and nothing where none answers", async () => {
+      await open(WINDOWS, true, { reach: "ok", creation: CHROME })
+      expect(variant()).toBe("local")
+      expect(byTestId(EXTENSION)!.textContent).toBe(extensionLineFor(CHROME))
+      expect(byTestId(REFUSED_OFTEN)).toBeNull()
+      await open(WINDOWS, false, { reach: "ok", creation: CHROME })
+      expect(byTestId(EXTENSION)).toBeNull()
+    })
+
+    it("after three refusals, adds which manager to pick where the row has another", async () => {
+      refused(3)
+      await open(WINDOWS, true, { reach: "ok", creation: CHROME })
+      expect(variant()).toBe("local")
+      expect(byTestId(EXTENSION)!.textContent).toBe(extensionLineFor(CHROME))
+      expect(byTestId(REFUSED_OFTEN)!.textContent).toBe(repeatedRefusalLineFor(CHROME))
+      expect(byTestId(STEERED)).toBeNull()
+    })
+
+    it.each([undefined, "local"] as const)(
+      "after three refusals, opens a 1Password-only row on the phone, says why, and keeps the way back (asked for %s)",
+      async (openOn) => {
+        refused(3)
+        await open(WINDOWS, true, { reach: "ok", creation: EDGE, openOn })
+        expect(variant()).toBe("phone")
+        expect(byTestId(STEERED)!.textContent).toBe(PHONE_STEPS_COPY.local.steered.phone)
+        await click("phone-steps-switch-local")
+        expect(variant()).toBe("local")
+        expect(byTestId(STEERED)).toBeNull()
+        expect(byTestId(REFUSED_OFTEN)).toBeNull()
+      },
+    )
+
+    it.each([undefined, "local"] as const)(
+      "opens on the security key where no phone can be reached, with the way back (asked for %s)",
+      async (openOn) => {
+        refused(3)
+        await open(WINDOWS, true, { reach: "no-hybrid", creation: EDGE, openOn })
+        expect(variant()).toBe("key")
+        expect(byTestId(STEERED)!.textContent).toBe(PHONE_STEPS_COPY.local.steered.key)
+        await click("phone-steps-back")
+        expect(variant()).toBe("local")
+      },
+    )
+
+    it.each(["phone", "key"] as const)(
+      "a sheet asked to open on the %s gives no reason: nothing was steered",
+      async (openOn) => {
+        refused(3)
+        await open(WINDOWS, true, { reach: "ok", creation: EDGE, openOn })
+        expect(variant()).toBe(openOn)
+        expect(byTestId(STEERED)).toBeNull()
+      },
+    )
+
+    it("gives the reason only on the variant it opened on", async () => {
+      refused(3)
+      await open(WINDOWS, true, { reach: "ok", creation: EDGE })
+      expect(variant()).toBe("phone")
+      await click("phone-steps-security-key")
+      expect(variant()).toBe("key")
+      expect(byTestId(STEERED)).toBeNull()
+    })
+
+    it("leaves the sheet alone at two refusals, and on the same mount once the extension is gone", async () => {
+      refused(2)
+      await open(WINDOWS, true, { reach: "ok", creation: EDGE })
+      expect(variant()).toBe("local")
+      refused(1)
+      await open(WINDOWS, false, { reach: "ok", creation: EDGE })
+      expect(variant()).toBe("local")
+      expect(byTestId(STEERED)).toBeNull()
+      await open(WINDOWS, false, { reach: "ok", creation: CHROME })
+      expect(byTestId(REFUSED_OFTEN)).toBeNull()
+    })
+
+    it.each(["ok", "no-hybrid"] as const)(
+      "stays on this computer after a prompt that closed with nothing made (phone reach %s)",
+      async (reach) => {
+        refused(3)
+        await open(WINDOWS, true, { reach, creation: EDGE, openOn: "local", unfinished: true })
+        expect(variant()).toBe("local")
+        expect(byTestId("phone-steps-unfinished")).not.toBeNull()
+      },
+    )
+  })
+
+  describe("on a row with 1Password alone", () => {
+    const SAFARI_UA =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15"
+    const SAFARI: LocalCreation = {
+      local: true,
+      os: "macos",
+      row: "macSafari",
+      managers: ["1password"],
+      withdrawn: [],
+      chromeTip: "apple",
+    }
+    const WINDOWS_EDGE: LocalCreation = {
+      local: true,
+      os: "windows",
+      row: "windowsEdgeBrave",
+      managers: ["1password"],
+      withdrawn: [],
+      chromeTip: "gpm",
+    }
+    const LINUX_BRAVE: LocalCreation = { ...WINDOWS_EDGE, os: "linux", row: "linuxEdgeBrave" }
+    const WINDOWS_CHROME: LocalCreation = {
+      local: true,
+      os: "windows",
+      row: "windowsChrome",
+      managers: ["gpm", "1password"],
+      withdrawn: [],
+    }
+    const LINUX_CHROME: LocalCreation = { ...WINDOWS_CHROME, os: "linux", row: "linuxChrome" }
+    const MAC_CHROME: LocalCreation = { ...MAC, managers: ["apple", "gpm", "1password"] }
+    const HAVE = PHONE_STEPS_COPY.local.switchToOnePassword
+    const NOTE = "phone-steps-pick-manager"
+    const STEERED = "phone-steps-steered"
+    const refused = (times: number) => {
+      for (let i = 0; i < times; i++) noteLocalRefusal()
+    }
+    /** A fresh mount: the sheet decides where it opens once, so a new decision needs a new mount. */
+    const fresh = async (...args: Parameters<typeof open>) => {
+      await act(async () => root.render(null))
+      await open(...args)
+    }
+    afterEach(() => clearLocalRefusals())
+
+    it("opens on the phone where no extension answers, with 1Password one tap away and back", async () => {
+      await open(SAFARI_UA, false, { reach: "ok", creation: SAFARI })
+      expect(variant()).toBe("phone")
+      expect(byTestId("phone-steps-chrome-tip")!.textContent).toContain(
+        PHONE_STEPS_COPY.chromeTip.apple,
+      )
+      expect(byTestId(STEERED)).toBeNull()
+      expect(byTestId("phone-steps-switch-local")!.textContent).toBe(HAVE)
+      await click("phone-steps-switch-local")
+      expect(variant()).toBe("local")
+      const note = byTestId(NOTE)!
+      expect(note.textContent).toBe(PHONE_STEPS_COPY.local.pickOnePassword)
+      expect(follows(note, byTestId("phone-steps-local")!)).toBe(true)
+      expect(byTestId(EXTENSION)).toBeNull()
+      const tips = [...container.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent)
+      expect(tips[0]).toContain("1Password")
+      expect(tips[0]).toContain("YubiKey")
+      expect(tips[0]).not.toContain("Google Password Manager")
+      const phone = byTestId("phone-steps-phone")!
+      expect(follows(byTestId("phone-steps-local")!, phone)).toBe(true)
+      expect(follows(phone, byTestId("phone-steps-security-key")!)).toBe(true)
+      // The way back to the phone, and from there the same words lead here again.
+      await click("phone-steps-phone")
+      expect(variant()).toBe("phone")
+      expect(byTestId("phone-steps-back")!.textContent).toBe(HAVE)
+      expect(byTestId("phone-steps-switch-local")).toBeNull()
+      await click("phone-steps-back")
+      expect(variant()).toBe("local")
+      expect(document.activeElement).toBe(byTestId("phone-steps-phone"))
+    })
+
+    it("opens on this computer where an extension answers, with its line and no note", async () => {
+      await open(SAFARI_UA, true, { reach: "ok", creation: SAFARI })
+      expect(variant()).toBe("local")
+      expect(byTestId(EXTENSION)!.textContent).toBe(extensionLineFor(SAFARI))
+      expect(byTestId(NOTE)).toBeNull()
+    })
+
+    it.each([
+      ["Windows Edge", WINDOWS, WINDOWS_EDGE],
+      ["Linux Brave", LINUX, LINUX_BRAVE],
+    ] as const)("on %s, tells a user without the extension to install it", async (_, ua, row) => {
+      await open(ua, false, { reach: "ok", creation: row })
+      expect(variant()).toBe("phone")
+      expect(byTestId("phone-steps-chrome-tip")!.textContent).toContain(
+        PHONE_STEPS_COPY.chromeTip.gpm,
+      )
+      expect(byTestId("phone-steps-switch-local")!.textContent).toBe(HAVE)
+      await click("phone-steps-switch-local")
+      expect(variant()).toBe("local")
+      expect(byTestId(NOTE)!.textContent).toBe(PHONE_STEPS_COPY.local.installExtension)
+      expect(byTestId(NOTE)!.textContent).not.toContain("Windows passkey window")
+      await fresh(ua, true, { reach: "ok", creation: row })
+      expect(variant()).toBe("local")
+      expect(byTestId(NOTE)).toBeNull()
+    })
+
+    it.each([
+      ["Windows Chrome", WINDOWS, WINDOWS_CHROME],
+      ["Linux Chrome", LINUX, LINUX_CHROME],
+    ] as const)(
+      "on %s, a row with Google Password Manager beside 1Password opens here and still says so",
+      async (_, ua, row) => {
+        await open(ua, false, { reach: "ok", creation: row })
+        expect(variant()).toBe("local")
+        const note = byTestId(NOTE)!
+        expect(note.textContent).toBe(PHONE_STEPS_COPY.local.installExtension)
+        expect(follows(note, byTestId("phone-steps-local")!)).toBe(true)
+        expect(byTestId(EXTENSION)).toBeNull()
+        expect(byTestId("phone-steps-phone")!.textContent).toBe("Use my phone instead")
+        await fresh(ua, true, { reach: "ok", creation: row })
+        expect(byTestId(EXTENSION)).not.toBeNull()
+        expect(byTestId(NOTE)).toBeNull()
+      },
+    )
+
+    it("says nothing on a Mac row where 1Password sits beside other managers", async () => {
+      await open(MAC_UA, false, { reach: "ok", creation: MAC_CHROME })
+      expect(variant()).toBe("local")
+      expect(byTestId(NOTE)).toBeNull()
+      expect(byTestId("phone-steps-switch-local")).toBeNull()
+    })
+
+    it("opens on the key where no phone can be reached, with the same words as the way back", async () => {
+      await open(WINDOWS, false, { reach: "no-hybrid", creation: WINDOWS_EDGE })
+      expect(variant()).toBe("key")
+      expect(byTestId(STEERED)).toBeNull()
+      expect(byTestId("phone-steps-back")!.textContent).toBe(HAVE)
+      await click("phone-steps-back")
+      expect(variant()).toBe("local")
+    })
+
+    it("a retried key route whose phone is gone still leads back to this computer", async () => {
+      await open(WINDOWS, false, {
+        reach: "no-hybrid",
+        creation: WINDOWS_EDGE,
+        openOn: "key",
+        from: "phone",
+      })
+      expect(variant()).toBe("key")
+      expect(byTestId("phone-steps-back")!.textContent).toBe(HAVE)
+      await click("phone-steps-back")
+      expect(variant()).toBe("local")
+      await fresh(MAC_UA, false, {
+        reach: "no-hybrid",
+        creation: MAC,
+        openOn: "key",
+        from: "phone",
+      })
+      expect(byTestId("phone-steps-back")!.textContent).toBe(PHONE_STEPS_COPY.local.back)
+    })
+
+    it("a retry that carries the key itself as its origin falls back to what is still allowed", async () => {
+      const { state, proceed } = holding("phone-steps", {
+        reach: "no-hybrid",
+        creation: PHONE,
+        openOn: "key",
+        from: "key",
+      })
+      await act(async () => root.render(<GateStep state={state} />))
+      expect(variant()).toBe("key")
+      expect(byTestId("phone-steps-back")).toBeNull()
+      await click("phone-steps-continue")
+      expect(proceed).toHaveBeenCalledWith("security-key", "key")
+      await fresh(WINDOWS, false, {
+        reach: "no-hybrid",
+        creation: WINDOWS_EDGE,
+        openOn: "key",
+        from: "key",
+      })
+      expect(byTestId("phone-steps-back")!.textContent).toBe(HAVE)
+      await click("phone-steps-back")
+      expect(variant()).toBe("local")
+      await fresh(WINDOWS, false, { reach: "ok", creation: PHONE, openOn: "key", from: "key" })
+      expect(byTestId("phone-steps-back")!.textContent).toBe(PHONE_STEPS_COPY.noPhone.back)
+      await click("phone-steps-back")
+      expect(variant()).toBe("phone")
+    })
+
+    it("a sheet asked for this computer opens there whatever the count, unless an extension is over the limit", async () => {
+      refused(3)
+      await open(SAFARI_UA, false, { reach: "ok", creation: SAFARI, openOn: "local" })
+      expect(variant()).toBe("local")
+      expect(byTestId(STEERED)).toBeNull()
+      await fresh(SAFARI_UA, true, { reach: "ok", creation: SAFARI, openOn: "local" })
+      expect(variant()).toBe("phone")
+      expect(byTestId(STEERED)!.textContent).toBe(PHONE_STEPS_COPY.local.steered.phone)
+      expect(byTestId("phone-steps-switch-local")!.textContent).toBe(HAVE)
+    })
+
+    it("stays on this computer after a prompt that closed with nothing made", async () => {
+      await open(SAFARI_UA, false, {
+        reach: "ok",
+        creation: SAFARI,
+        openOn: "local",
+        unfinished: true,
+      })
+      expect(variant()).toBe("local")
+      expect(byTestId("phone-steps-unfinished")).not.toBeNull()
+    })
+
+    it("decides where it opens once: an extension that appears or vanishes later moves nothing", async () => {
+      refused(3)
+      await open(SAFARI_UA, false, { reach: "ok", creation: SAFARI })
+      expect(variant()).toBe("phone")
+      await open(SAFARI_UA, true, { reach: "ok", creation: SAFARI })
+      expect(variant()).toBe("phone")
+      expect(byTestId(STEERED)).toBeNull()
+      await fresh(SAFARI_UA, true, { reach: "ok", creation: SAFARI })
+      expect(variant()).toBe("phone")
+      expect(byTestId(STEERED)!.textContent).toBe(PHONE_STEPS_COPY.local.steered.phone)
+      clearLocalRefusals()
+      await fresh(SAFARI_UA, true, { reach: "ok", creation: SAFARI })
+      expect(variant()).toBe("local")
+      await open(SAFARI_UA, false, { reach: "ok", creation: SAFARI })
+      expect(variant()).toBe("local")
+      await click("phone-steps-phone")
+      await click("phone-steps-back")
+      expect(variant()).toBe("local")
+      await open(SAFARI_UA, false, { reach: "ok", creation: SAFARI })
+      expect(variant()).toBe("local")
+    })
+
+    it("a fresh mount with the extension gone opens on the phone; a row with other managers stays here", async () => {
+      await open(WINDOWS, true, { reach: "ok", creation: WINDOWS_EDGE })
+      expect(variant()).toBe("local")
+      await fresh(WINDOWS, false, { reach: "ok", creation: WINDOWS_EDGE })
+      expect(variant()).toBe("phone")
+      expect(byTestId(STEERED)).toBeNull()
+      await fresh(WINDOWS, false, { reach: "ok", creation: WINDOWS_CHROME })
+      expect(variant()).toBe("local")
+    })
+  })
 })
 
 const follows = (first: Element, second: Element) =>
@@ -490,6 +847,7 @@ describe("GateStep — the local variant", () => {
     const withdrawn: LaptopCreation = {
       local: true,
       os: "macos",
+      row: "macChrome",
       managers: ["apple"],
       withdrawn: ["gpm"],
     }

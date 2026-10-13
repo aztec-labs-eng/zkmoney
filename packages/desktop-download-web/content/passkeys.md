@@ -38,9 +38,14 @@ to the phone, only after the browser asks for it. A key that is already plugged 
 **On a computer, at sign-up**, the passkey is made on your phone (scan the QR code), on a security
 key, or in a password manager on the computer itself where zk.money knows that manager reads the
 passkey right: Google Password Manager in Chrome (on Windows, a Mac or Linux, signed in to your Google
-account), or Apple Passwords in Chrome, Edge or Brave on a Mac on macOS 15.7.5 or a later macOS
-15, or on macOS 26.4.1 or later. The sign-up sheet offers this computer only where that holds; other
-browsers and other Macs use the phone or a key.
+account), 1Password on Windows or Linux through its browser extension (in Chrome, Edge, Brave or
+another Chromium browser; see
+[1Password on a computer: use the browser extension](#1password-extension)), 1Password on a Mac in
+Chrome, Edge, Brave or Safari 26.4 or later, through its browser extension or as the Mac's passkey
+provider, or Apple Passwords in Chrome, Edge or Brave on a Mac on macOS 15.7.5 or a later macOS 15,
+or on macOS 26.4.1 or later. Where 1Password is the only manager the browser can use, the sheet
+opens on the QR code with a **Have 1Password?** link, unless the 1Password extension is detected, in
+which case it opens on this computer. Other browsers and other Macs use the phone or a key.
 
 **On a computer, at sign-in**, the browser offers whatever it can reach:
 
@@ -75,9 +80,12 @@ passkey here: Apple Passwords on a Mac outside the versions zk.money has measure
 right secret key (macOS 15.7.5 or a later macOS 15, or macOS 26.4.1 or later): on macOS 14 or
 earlier Apple Passwords gives no secret key at all, and on earlier macOS 15 and macOS 26 releases it
 can read the wrong one from a synced passkey, an Apple bug described under
-[Your Mac's passkey does not open your wallet](#mac-wrong-key); or a manager the browser didn't name. Sign up again and
-pick one of the managers the card names, or choose **Use my phone instead**. The passkey that was
-saved stays in that manager; see [A passkey is left over](#leftover-passkey).
+[Your Mac's passkey does not open your wallet](#mac-wrong-key); Apple Passwords in Safari, which
+doesn't tell zk.money which macOS the Mac runs, so Apple Passwords is refused there whatever the
+version (Chrome on those macOS versions can save it with no QR code); or a manager the browser didn't
+name, which is how some password managers' browser extensions answer. Sign up again and pick one of the managers the
+card names, dismissing any other password manager's pop-up, or choose **Use my phone instead**. The
+passkey that was saved stays in that manager; see [A passkey is left over](#leftover-passkey).
 
 ### <span id="no-backup"></span>"This passkey can't be backed up"
 
@@ -166,11 +174,13 @@ iCloud Keychain passkeys do not depend on Google.
 
 ### <span id="1password-extension"></span>1Password on a computer: use the browser extension
 
-On a computer, 1Password gives zk.money your secret key through its browser extension. On Windows
-the 1Password app can also answer, in the Windows passkey window, and there it gives none: zk.money
-shows "Try a different passkey manager". Sign in again and use the extension's pop-up instead. If
-you don't have the extension, install it or turn it on and reload the page, or choose the QR code
-option and use the 1Password app on your phone.
+On a computer, 1Password gives zk.money your secret key through its browser extension. On a Mac
+the 1Password app can answer too, as the Mac's passkey provider (System Settings > General >
+AutoFill & Passwords), and it gives the key there as well. On Windows the 1Password app can also
+answer, in the Windows passkey window, and there it gives none: zk.money shows "Try a different
+passkey manager". Sign in or sign up again and use the extension's pop-up instead. If you don't
+have the extension, install it or turn it on and reload the page, or choose the QR code option and
+use the 1Password app on your phone.
 
 ### <span id="mac-wrong-key"></span>Your Mac's passkey does not open your wallet
 
