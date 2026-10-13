@@ -2,36 +2,41 @@ import { useState } from "react"
 import { normalizeTag } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { Modal } from "../../ui/Modal"
+import { PAY_PRICE } from "./ChooseNameSheet"
 import { useNameAvailability } from "./nameAvailability"
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
+import { loadTagDraft, saveTagDraft } from "./tagPick"
 
-/** Signup's own-tag pick, before any account exists: the name goes to the passkey. */
+/** The own-tag pick, before or after the passkey. What is typed is kept for the tab. */
 export function OwnTagSheet(props: {
-  onBack: () => void
   onClose: () => void
   onPick: (name: string) => Promise<void>
-  onLogIn: () => void
   /** A verified past user: the pick is free. */
-  free?: boolean
+  free: boolean
+  submitLabel: string
+  /** Shown while the pick is paid. */
+  onVerify?: () => void
+  /** Before any account. */
+  onLogIn?: () => void
+  /** The tag already held, which a pick must differ from. */
+  current?: string
 }) {
-  const [typed, setTyped] = useState("")
+  const [typed, setTyped] = useState(loadTagDraft)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const name = normalizeTag(typed)
-  const { status, checking } = useNameAvailability(typed, name !== null)
-  const available = name !== null && !checking && status === "available"
+  const fresh = name !== null && name !== props.current
+  const { status, checking } = useNameAvailability(typed, fresh)
+  const available = fresh && !checking && status === "available"
   return (
     <Modal
       variant="bare"
       className="ww-deposit-warning ww-deposit-sheet ww-pick-tag"
       label="Choose your zk.money @tag"
-      onClose={props.onClose}
+      onClose={busy ? undefined : props.onClose}
     >
-      <div className="ww-deposit-warning__back">
-        <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={props.onBack} />
-      </div>
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={props.onClose} />
+        <TopNavIconButton icon="x" ariaLabel="Close" onClick={busy ? undefined : props.onClose} />
       </div>
       <span className="ww-pick-tag__icon">
         <Icon name="user-search" size={32} color="#fff" />
@@ -50,10 +55,18 @@ export function OwnTagSheet(props: {
             placeholder="tag"
             value={typed}
             autoFocus
-            onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
+            disabled={busy}
+            onChange={(e) => {
+              const next = e.target.value.replace(/^@/, "").toLowerCase()
+              setTyped(next)
+              saveTagDraft(next)
+            }}
           />
           {available && <Icon name="check-circle" size={16} color="var(--accent-green)" />}
           <span>.zk.money</span>
+          <b className="ww-pick-tag__price" data-free={props.free || undefined}>
+            {props.free ? "Free" : PAY_PRICE}
+          </b>
         </span>
         {available ? (
           <p className="ww-choose-name__ok">Tag available</p>
@@ -66,7 +79,6 @@ export function OwnTagSheet(props: {
             resuming={false}
           />
         )}
-        {props.free && <p className="ww-choose-name__label">Free, as a past zk.money user.</p>}
         {error && (
           <p className="ww-invite__error" role="alert">
             {error}
@@ -74,7 +86,7 @@ export function OwnTagSheet(props: {
         )}
       </label>
       <PrimaryGradientButton
-        title="Sign up with passkey"
+        title={props.submitLabel}
         testId="own-tag-sign-up"
         isDisabled={!available}
         isLoading={busy}
@@ -91,12 +103,27 @@ export function OwnTagSheet(props: {
           }
         }}
       />
-      <p className="ww-invite-modal-foot">
-        Already have an account?{" "}
-        <button type="button" className="zkm-btn-reset ww-invite__link" onClick={props.onLogIn}>
-          Sign in
-        </button>
-      </p>
+      {props.onVerify && !props.free && (
+        <p className="ww-invite-modal-foot">
+          Used zk.money before?{" "}
+          <button
+            type="button"
+            className="zkm-btn-reset ww-invite__link"
+            data-testid="own-tag-verify"
+            onClick={props.onVerify}
+          >
+            Verify for free
+          </button>
+        </p>
+      )}
+      {props.onLogIn && (
+        <p className="ww-invite-modal-foot">
+          Already have an account?{" "}
+          <button type="button" className="zkm-btn-reset ww-invite__link" onClick={props.onLogIn}>
+            Sign in
+          </button>
+        </p>
+      )}
     </Modal>
   )
 }

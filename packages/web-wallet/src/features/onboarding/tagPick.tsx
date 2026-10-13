@@ -81,3 +81,23 @@ export function clearTagWelcome(): void {
     // Nothing to clear.
   }
 }
+
+// The own tag typed so far, kept for the tab so the pick survives a detour through verification.
+const DRAFT_KEY = "obsidion.tag-draft"
+
+export function loadTagDraft(): string {
+  try {
+    return sessionStorage.getItem(DRAFT_KEY) ?? ""
+  } catch {
+    return ""
+  }
+}
+
+export function saveTagDraft(typed: string): void {
+  try {
+    if (typed) sessionStorage.setItem(DRAFT_KEY, typed)
+    else sessionStorage.removeItem(DRAFT_KEY)
+  } catch {
+    // Unsaved: the sheet opens empty next time.
+  }
+}

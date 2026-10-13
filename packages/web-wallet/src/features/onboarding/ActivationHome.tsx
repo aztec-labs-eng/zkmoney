@@ -4,6 +4,7 @@ import { formatUnits } from "viem"
 import { depositOwed, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import {
   GradientHeroCard,
+  GradientSpinner,
   GradientText,
   Icon,
   PrimaryGradientButton,
@@ -19,9 +20,15 @@ import pastUserVerifiedArt from "../../assets/onboarding/past-user-banner-verifi
 import { Modal } from "../../ui/Modal"
 import { shortAddr, usdFigure } from "../../ui/format"
 import { activationSteps, type ActivationStep } from "./activationSteps"
-import { ChooseNameSheet, PAY_PRICE } from "./ChooseNameSheet"
+import { PAY_PRICE } from "./ChooseNameSheet"
 import { chooseOwnName } from "./chooseOwnName"
-import { usePastUserCheck, usePastUserVerified, PastUserSteps } from "./PastUserRoute"
+import { OwnTagSheet } from "./OwnTagSheet"
+import {
+  setVerifyOpen,
+  usePastUserCheck,
+  usePastUserVerified,
+  useVerifyOpen,
+} from "./usePastUserCheck"
 import { registrationRouteFor, rememberRegistrationRoute } from "./registrationFunnel"
 import { useRegistrationAsk } from "./RegistrationAskLine"
 import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
@@ -33,7 +40,8 @@ import {
   useRegistrationTagConfirmed,
 } from "./openRegistration"
 import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
-import { clearTagWelcome, setPicking, tagWelcomeFor, usePicking } from "./tagPick"
+import { clearTagWelcome, saveTagDraft, setPicking, tagWelcomeFor, usePicking } from "./tagPick"
+import { VerifyPastUserModal } from "./VerifyPastUserModal"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
 const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag, 18))
@@ -159,13 +167,15 @@ function TagHero({ onPick }: { onPick: () => void }) {
 }
 
 /** The past-user offer beside a step: Verify until the old wallet checks out, then a welcome back. */
-function PastUserBanner(props: { verified: boolean; onVerify?: () => void }) {
+function PastUserBanner(props: { verified: boolean }) {
+  const { step, error } = usePastUserCheck().state
+  const checking = (step === "sign" || step === "check") && !error
   return (
     // The whole card verifies; the button's click bubbles up and keeps it keyboard reachable.
     <div
       className="ww-past-user"
       data-verified={props.verified || undefined}
-      onClick={props.verified ? undefined : props.onVerify}
+      onClick={props.verified ? undefined : () => setVerifyOpen(true)}
     >
       <img
         className="ww-past-user__art"
@@ -184,8 +194,8 @@ function PastUserBanner(props: { verified: boolean; onVerify?: () => void }) {
           className="zkm-btn-reset zkm-pressable ww-past-user__verify"
           data-testid="past-user-verify"
         >
-          Verify
-          <Icon name="wallet" size={12} />
+          {checking ? "Checking…" : "Verify"}
+          {checking ? <GradientSpinner size={12} /> : <Icon name="wallet" size={12} />}
         </button>
       )}
     </div>
@@ -266,105 +276,6 @@ function PickTagModal(props: {
   )
 }
 
-/**
- * Proves a past zk.money wallet. With `tag` (an account holding a paid tag) it re-claims that tag at
- * the free price before its broadcast. Without one (before any passkey) it keeps the proof and
- * `onPick` moves on to the tag pick.
- */
-function VerifyPastUserModal(props: {
-  tag?: string
-  onBack?: () => void
-  onClose: () => void
-  onPick?: () => void
-}) {
-  const check = usePastUserCheck()
-  const { obsidionAccount } = useAccountContext()
-  const { obsidionWallet } = useAztecContext()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
-  const { step, error: checkError } = check.state
-  const confirmed = step === "confirmed"
-  const checking = step !== "connect" && !confirmed && !checkError
-
-  const claim = async () => {
-    if (!props.tag) return props.onPick?.()
-    if (!obsidionAccount || !obsidionWallet) return
-    setBusy(true)
-    setError(undefined)
-    try {
-      await chooseOwnName(props.tag, obsidionAccount, obsidionWallet, true)
-      rememberRegistrationRoute(props.tag, "past_user")
-      fireOnboardingEvent("name_route_chosen", { route: "past_user" })
-      props.onClose()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Modal
-      variant="bare"
-      className="ww-deposit-warning ww-deposit-sheet ww-pick-tag"
-      label="Verify you used zk.money before"
-      onClose={busy || checking ? undefined : props.onClose}
-    >
-      {props.onBack && (
-        <div className="ww-deposit-warning__back">
-          <TopNavIconButton
-            icon="chevron-left"
-            ariaLabel="Back"
-            onClick={busy || checking ? undefined : props.onBack}
-          />
-        </div>
-      )}
-      <div className="ww-deposit-warning__close">
-        <TopNavIconButton
-          icon="x"
-          ariaLabel="Close"
-          onClick={busy || checking ? undefined : props.onClose}
-        />
-      </div>
-      <span className="ww-pick-tag__icon">
-        <Icon name="key" size={32} color="#fff" />
-      </span>
-      <GradientText size={24} weight={700}>
-        Verify you used zk.money before
-      </GradientText>
-      <span className="ww-choose-name__steps ww-pick-tag__steps">
-        <PastUserSteps check={check} />
-      </span>
-      {error && (
-        <p className="ww-invite__error" role="alert">
-          {error}
-        </p>
-      )}
-      <PrimaryGradientButton
-        title={
-          confirmed
-            ? props.tag
-              ? `Claim @${props.tag} for free`
-              : "Pick your tag"
-            : checking
-            ? "Checking…"
-            : check.startLabel
-        }
-        testId="verify-past-user"
-        isDisabled={checking || check.connecting}
-        isLoading={busy}
-        onClick={confirmed ? () => void claim() : check.start}
-      />
-      <p className="ww-invite-modal-foot">
-        {confirmed
-          ? props.tag
-            ? "Registered when your first deposit lands."
-            : "Your own tag is free."
-          : "Your old address never leaves your browser."}
-      </p>
-    </Modal>
-  )
-}
-
 function TagCard({ tag }: { tag: string }) {
   return (
     <div className="ww-pick-tag__card">
@@ -423,7 +334,7 @@ function TagWelcomeModal(props: {
 /** Home before any account: the passkey follows the tag pick. */
 export function ActivationDraft(props: { onKeep: () => void; onChooseOwn: () => void }) {
   const open = usePicking()
-  const [verifying, setVerifying] = useState(false)
+  const verifying = useVerifyOpen()
   // Verified and not yet spent: the own tag is free, so the pick goes straight to it.
   const verified = usePastUserVerified()
   const free = verified !== undefined && verified.tag === undefined
@@ -438,20 +349,16 @@ export function ActivationDraft(props: { onKeep: () => void; onChooseOwn: () => 
         deposit: depositPitch(RANDOM_TAG_DEPOSIT),
       }}
       current={
-        <WithPastUser
-          banner={<PastUserBanner verified={free} onVerify={() => setVerifying(true)} />}
-        >
+        <WithPastUser banner={<PastUserBanner verified={free} />}>
           <TagHero onPick={free ? props.onChooseOwn : () => setPicking(true)} />
         </WithPastUser>
       }
     >
       {verifying && (
         <VerifyPastUserModal
-          onClose={() => setVerifying(false)}
-          onPick={() => {
-            setVerifying(false)
-            props.onChooseOwn()
-          }}
+          onChoose={props.onChooseOwn}
+          onKeepRandom={props.onKeep}
+          onPickInstead={() => setPicking(true)}
         />
       )}
       {open && (
@@ -480,8 +387,11 @@ export function ActivationHome() {
   const terms = useRegistrationTerms(open?.record.account, open?.record.tag)
   const pick = usePicking()
   const verified = usePastUserVerified()
+  const verifying = useVerifyOpen()
+  const free = usePastUserCheck().state.step === "confirmed"
+  const { obsidionAccount } = useAccountContext()
+  const { obsidionWallet } = useAztecContext()
   const [own, setOwn] = useState(false)
-  const [verifying, setVerifying] = useState(false)
   const [welcomed, setWelcomed] = useState(false)
   if (!open || open.stage === "failed") return null
   const { record } = open
@@ -491,6 +401,8 @@ export function ActivationHome() {
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   // An own tag is picked once claimed; it is confirmed, and its address broadcast, on activation.
   const picked = confirmed || route === "paid" || pastUser
+  // A paid tag waiting on activation: a past-user pass makes it free.
+  const paidPending = route === "paid" && !confirmed
   const steps = activationSteps({
     confirmed: picked,
     deposited: !depositOwed(open.stage),
@@ -521,8 +433,8 @@ export function ActivationHome() {
       beside={{
         tag: pastUser ? (
           <PastUserBanner verified />
-        ) : route === "paid" && !confirmed ? (
-          <PastUserBanner verified={false} onVerify={() => setVerifying(true)} />
+        ) : paidPending ? (
+          <PastUserBanner verified={false} />
         ) : null,
       }}
       current={
@@ -562,13 +474,22 @@ export function ActivationHome() {
                 }
               />
             ) : (
-              <TagHero onPick={() => setPicking(true)} />
+              <WithPastUser banner={<PastUserBanner verified={free} />}>
+                <TagHero onPick={() => (free ? setOwn(true) : setPicking(true))} />
+              </WithPastUser>
             )
           }
         />
       }
     >
-      {verifying && <VerifyPastUserModal tag={record.tag} onClose={() => setVerifying(false)} />}
+      {verifying && (
+        <VerifyPastUserModal
+          tag={paidPending ? record.tag : undefined}
+          onChoose={() => setOwn(true)}
+          onKeepRandom={picked ? undefined : () => confirmRegistrationTag(record)}
+          onPickInstead={picked ? undefined : () => setPicking(true)}
+        />
+      )}
       {!welcomed && tagWelcomeFor(record.tag) && (
         <TagWelcomeModal
           tag={record.tag}
@@ -593,15 +514,22 @@ export function ActivationHome() {
           }}
         />
       )}
-      {own && (
-        <ChooseNameSheet
-          tag={record.tag}
-          closeLabel="Cancel"
-          onBack={() => {
-            setOwn(false)
-            setPicking(true)
-          }}
+      {own && !verifying && (
+        <OwnTagSheet
+          free={free}
+          current={record.tag}
+          submitLabel={free ? "Claim for free" : `Add ${PAY_PRICE} to my deposit`}
+          onVerify={() => setVerifyOpen(true)}
           onClose={() => setOwn(false)}
+          onPick={async (name) => {
+            if (!obsidionAccount || !obsidionWallet)
+              throw new Error("The wallet is still starting.")
+            await chooseOwnName(name, obsidionAccount, obsidionWallet, free)
+            rememberRegistrationRoute(name, free ? "past_user" : "paid")
+            fireOnboardingEvent("name_route_chosen", { route: free ? "past_user" : "pay" })
+            saveTagDraft("")
+            setOwn(false)
+          }}
         />
       )}
     </ActivationSteps>

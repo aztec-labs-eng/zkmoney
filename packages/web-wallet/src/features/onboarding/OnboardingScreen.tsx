@@ -137,8 +137,13 @@ import {
 } from "./oxideOnboarding"
 import { clearNameGrant, scopeNameGrant, setDrawnOfferTag, stashDrawnGrant } from "./nameGrant"
 import { grantPastUser, PastUserAlreadyUsedError } from "./pastUserClaim"
-import { usePastUserVerified } from "./PastUserRoute"
-import { clearPastUserVerified, loadPastUserVerified, savePastUserVerified } from "./pastUserCheck"
+import {
+  pastUserClaimedAtGrant,
+  setVerifyOpen,
+  usePastUserVerified,
+  useVerifyOpen,
+} from "./usePastUserCheck"
+import { loadPastUserVerified, savePastUserVerified } from "./pastUserCheck"
 import { drawTag, routeGrantIsCurrent } from "./nameAvailability"
 import {
   abandonPendingRegistration,
@@ -152,7 +157,7 @@ import {
 } from "./webRegistration"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { ActivationDraft } from "./ActivationHome"
-import { rememberTagWelcome, setPicking } from "./tagPick"
+import { rememberTagWelcome, saveTagDraft, setPicking } from "./tagPick"
 import { OwnTagSheet } from "./OwnTagSheet"
 import { confirmRegistrationTag, useRegistrationStage } from "./openRegistration"
 import { InvitationChrome } from "./InvitationChrome"
@@ -462,6 +467,7 @@ export function OnboardingScreen({
   // The own tag came free through a past user's grant, so it claims like a kept drawn tag.
   const [pastUserTag, setPastUserTag] = useState(false)
   const pastUserVerified = usePastUserVerified()
+  const verifying = useVerifyOpen()
   const [pickingName, setPickingName] = useState(false)
   const [drawnReady, setDrawnReady] = useState(false)
   const [step, setStepState] = useState<Step>(
@@ -839,8 +845,9 @@ export function OnboardingScreen({
         stashDrawnGrant(name, await grantPastUser(verified, name))
       } catch (err) {
         // A spent proof never earns a grant: the pick falls back to the paid price.
-        if (err instanceof PastUserAlreadyUsedError) clearPastUserVerified()
-        throw err
+        if (!(err instanceof PastUserAlreadyUsedError)) throw err
+        pastUserClaimedAtGrant()
+        return
       }
       savePastUserVerified({ ...verified, tag: name })
     }
@@ -939,6 +946,7 @@ export function OnboardingScreen({
       if (claimed && draftTag && !pastUserTag) rememberTagWelcome(claimed.tag)
       // The account is entered: Home stops hosting the signup and opens on it.
       if (draftTag && loadOnboardedIdentity()) setDrawnOfferTag(undefined)
+      saveTagDraft("")
     } catch (err) {
       if (gen !== opGen.current || isGateCancelled(err)) return
       // Its own scope ended it, as when the screen left: whatever it threw, nothing failed.
@@ -3053,16 +3061,14 @@ export function OnboardingScreen({
           <LostRegistrationNoticeCard />
         </>
       )}
-      {pickingName && (
+      {pickingName && !verifying && (
         <OwnTagSheet
-          onBack={() => {
-            setPickingName(false)
-            setPicking(true)
-          }}
+          free={pastUserVerified !== undefined && pastUserVerified.tag === undefined}
+          submitLabel="Create account"
+          onVerify={() => setVerifyOpen(true)}
           onClose={() => setPickingName(false)}
           onPick={pickOwnTag}
           onLogIn={logIn}
-          free={pastUserVerified !== undefined && pastUserVerified.tag === undefined}
         />
       )}
       {draftTag ? (

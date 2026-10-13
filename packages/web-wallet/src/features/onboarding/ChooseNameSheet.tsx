@@ -12,10 +12,10 @@ import { usdFigure } from "../../ui/format"
 import { chooseOwnName } from "./chooseOwnName"
 import { confirmRegistrationTag, openRegistration } from "./openRegistration"
 import { useNameAvailability, type NameAvailability } from "./nameAvailability"
-import type { PastUserState } from "./pastUserCheck"
-import { PastUserRoute } from "./PastUserRoute"
 import { rememberRegistrationRoute, type RegistrationRoute } from "./registrationFunnel"
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
+import { setVerifyOpen, usePastUserCheck, useVerifyOpen } from "./usePastUserCheck"
+import { VerifyPastUserModal } from "./VerifyPastUserModal"
 
 const { standard, earned_tag } = REGISTRATION_ASK_DEPOSIT_TOTAL
 export const PAY_PRICE = usdFigure(formatUnits(standard - earned_tag, 18))
@@ -58,7 +58,8 @@ export function ChooseNameSheet({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [route, setRoute] = useState<"invite" | "past-user" | "pay">("pay")
-  const [pastUser, setPastUser] = useState<PastUserState>({ step: "connect" })
+  const verified = usePastUserCheck().state.step === "confirmed"
+  const verifying = useVerifyOpen()
   const invite = useInvite()
   const name = normalizeTag(typed)
   const fresh = name !== null && name !== tag
@@ -163,11 +164,20 @@ export function ChooseNameSheet({
           selected={route === "invite"}
           onSelect={() => setRoute("invite")}
         />
-        <PastUserRoute
-          selected={route === "past-user"}
-          onSelect={() => setRoute("past-user")}
-          onChange={setPastUser}
-        />
+        <button
+          type="button"
+          role="radio"
+          aria-checked={route === "past-user"}
+          className="zkm-btn-reset ww-choose-name__route"
+          onClick={() => {
+            setRoute("past-user")
+            if (!verified) setVerifyOpen(true)
+          }}
+        >
+          <span className="ww-choose-name__dot" />
+          <span>Used zk.money before</span>
+          <b>Free</b>
+        </button>
         <button
           type="button"
           role="radio"
@@ -200,13 +210,17 @@ export function ChooseNameSheet({
             title={
               route === "pay"
                 ? `Add ${PAY_PRICE} to my deposit`
-                : pastUser.step === "check" && !pastUser.error
-                ? "Checking…"
-                : `Claim ${name ? `@${name} ` : ""}for free`
+                : verified
+                ? `Claim ${name ? `@${name} ` : ""}for free`
+                : "Verify to claim for free"
             }
-            isDisabled={!available || (route === "past-user" && pastUser.step !== "confirmed")}
+            isDisabled={!available}
             isLoading={busy}
-            onClick={() => void claim(route === "past-user")}
+            onClick={() =>
+              route === "past-user" && !verified
+                ? setVerifyOpen(true)
+                : void claim(route === "past-user")
+            }
           />
           <button
             type="button"
@@ -218,6 +232,7 @@ export function ChooseNameSheet({
           </button>
         </>
       )}
+      {verifying && <VerifyPastUserModal onChoose={() => setRoute("past-user")} />}
     </Modal>
   )
 }

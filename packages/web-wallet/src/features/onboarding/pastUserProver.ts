@@ -17,19 +17,16 @@ export function pastUserLeavesUrl(): string {
   return new URL(`${getConfig().accountServiceUrl}/domain/eligibility/leaves`, location.href).href
 }
 
-/** Proves in a one-shot worker that `signature` comes from a past user, for the subject `owner`. */
-export function provePastUser(req: {
-  signature: Hex
-  owner: Hex
-}): Promise<{ proof: Hex; publicInputs: string[] }> {
+/** Runs one request in a one-shot worker. */
+function inWorker(req: PastUserProofRequest): Promise<PastUserProofReply & { ok: true }> {
   const worker = new Worker(new URL("./pastUserProof.worker.ts", import.meta.url), {
     type: "module",
   })
-  return new Promise<{ proof: Hex; publicInputs: string[] }>((resolve, reject) => {
+  return new Promise<PastUserProofReply & { ok: true }>((resolve, reject) => {
     worker.onmessage = ({ data }: MessageEvent<PastUserProofReply>) => {
-      if (data.ok) resolve({ proof: data.proof, publicInputs: data.publicInputs })
+      if (data.ok) resolve(data)
       else {
-        console.error("[past-user] proof failed:", data.error)
+        console.error("[past-user] worker failed:", data.error)
         reject(data.notPastUser ? new NotPastUserError() : new Error(data.error))
       }
     }
@@ -37,6 +34,22 @@ export function provePastUser(req: {
       console.error("[past-user] worker error", event.message, event.filename, event.lineno, event)
       reject(new Error(event.message || "The proving worker did not load."))
     }
-    worker.postMessage({ ...req, leavesUrl: pastUserLeavesUrl() } satisfies PastUserProofRequest)
+    worker.postMessage(req)
   }).finally(() => worker.terminate())
+}
+
+/** Proves that `signature` comes from a past user, for the subject `owner`. */
+export async function provePastUser(req: {
+  signature: Hex
+  owner: Hex
+}): Promise<{ proof: Hex; publicInputs: string[] }> {
+  const reply = await inWorker({ kind: "prove", ...req, leavesUrl: pastUserLeavesUrl() })
+  if (!("proof" in reply)) throw new Error("The proving worker gave no proof.")
+  return reply
+}
+
+/** Whether `address` is on the past-user list. The address stays in this browser. */
+export async function lookupPastUser(address: Hex): Promise<boolean> {
+  const reply = await inWorker({ kind: "lookup", address, leavesUrl: pastUserLeavesUrl() })
+  return "eligible" in reply && reply.eligible
 }

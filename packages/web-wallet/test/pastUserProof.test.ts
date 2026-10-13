@@ -10,7 +10,11 @@ import { Barretenberg, BarretenbergSync, UltraHonkVerifierBackend } from "@aztec
 import { ELIGIBILITY_SIGN_MESSAGE, ELIGIBILITY_VK_BASE64 } from "@obsidion/core/constants"
 import circuit from "../../contracts/src/artifacts/target/eligibility/eligibility.json"
 import { proveNoirCircuit } from "../src/platform/noirProver"
-import { NotPastUserError, pastUserInputs } from "../src/features/onboarding/pastUserProof"
+import {
+  isPastUserAddress,
+  NotPastUserError,
+  pastUserInputs,
+} from "../src/features/onboarding/pastUserProof"
 
 const require = createRequire(import.meta.url)
 const wasm = (path: string) => ({ module_or_path: readFileSync(require.resolve(path)) })
@@ -61,5 +65,12 @@ describe("past-user proof", () => {
     await expect(pastUserInputs({ signature, owner: OWNER, leaves })).rejects.toBeInstanceOf(
       NotPastUserError,
     )
+  })
+
+  it("finds a listed address without a signature", async () => {
+    expect(await isPastUserAddress(pastUser.address, leaves)).toBe(true)
+    expect(
+      await isPastUserAddress(privateKeyToAccount(`0x${"22".repeat(32)}`).address, leaves),
+    ).toBe(false)
   })
 })
