@@ -3,14 +3,13 @@ import { TxHash, TxExecutionResult } from "@aztec/stdlib/tx"
 import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
 import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { MigrationFundingBatch } from "@obsidion/core/types"
+import type { FrozenRefundKind, MigrationFundingBatch } from "@obsidion/core/types"
 import { keccak256, toHex, type Address } from "viem"
 import type { MetadataMigrationSource } from "./MetadataMigrationService.js"
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
-import { readDepositSIPAImplementation } from "./sipaIntents.js"
-import { readQuotedDepositFee } from "./metadataMigration.js"
+import { readOrdinaryDepositFee } from "./metadataMigration.js"
 import {
   migrationDepositCalls,
   migrationSipaCoordinates,
@@ -19,17 +18,39 @@ import {
   type MigrationDestinationContext,
 } from "./migrationDeposit.js"
 
+export interface FrozenRefundCandidate {
+  /** The portal refund nullifier. */
+  id: string
+  amount: string
+  kind: FrozenRefundKind
+}
+
+export interface FrozenRefundSelection {
+  kind: FrozenRefundKind
+  ids: string[]
+}
+
+export interface FrozenRefundCandidates {
+  maxNotesPerBatch: number
+  /** The portal's per-refund amount cap. */
+  maxBatchAmount: bigint
+  candidates: FrozenRefundCandidate[]
+}
+
 /** Implemented inside the source generation. No source Aztec objects cross this boundary. */
 export interface FrozenMigrationRuntime {
   /** Pins the source account, chain, portal, asset, executor and proof generation. */
   identity: string
   /** Validate the source deployment, freeze state, and destination funding asset on chain. */
   validate(destinationAsset: Address): Promise<void>
-  /** Fresh source data, excluding nullifiers already refunded on L1. Errors must propagate. */
-  candidates(): Promise<{ maxBatchSize: number; notes: Array<{ id: string; amount: string }> }>
+  /**
+   * Fresh source data of the kinds this runtime refunds, excluding nullifiers already refunded on
+   * L1. Errors must propagate. `fresh` re-reads what the runtime may memoize between calls.
+   */
+  candidates(opts?: { fresh?: boolean }): Promise<FrozenRefundCandidates>
   /** Prove this exact selection. The runtime validates recipient, tip, and source spentness. */
   build(
-    selection: string[],
+    selection: FrozenRefundSelection,
     recipient: Address,
     relayerTip: bigint,
   ): Promise<{
@@ -37,7 +58,93 @@ export interface FrozenMigrationRuntime {
     operation: BroadcastL1Operation
   }>
   /** Positive on-chain refund evidence for every selected identifier. */
-  refunded(selection: string[]): Promise<boolean>
+  refunded(ids: string[]): Promise<boolean>
+}
+
+/** The covering note subset is searched exactly over this many of the largest notes. */
+const EXACT_COVER_NOTES = 16
+
+type Note = { id: string; amount: bigint }
+
+/** The smallest-total subset of `notes` (largest first) reaching `need` within the count and amount caps. */
+function coverNotes(notes: Note[], need: bigint, maxCount: number, cap: bigint) {
+  const pool = notes.slice(0, EXACT_COVER_NOTES)
+  const suffix = pool.map((_, i) => pool.slice(i).reduce((sum, n) => sum + n.amount, 0n))
+  let best: Note[] | undefined
+  let bestSum = 0n
+  const chosen: Note[] = []
+  const visit = (i: number, sum: bigint) => {
+    if (sum >= need) {
+      if (!best || sum < bestSum || (sum === bestSum && chosen.length < best.length)) {
+        best = [...chosen]
+        bestSum = sum
+      }
+      return
+    }
+    if (i === pool.length || chosen.length === maxCount || sum + suffix[i]! < need) return
+    if (best && sum >= bestSum) return
+    const note = pool[i]!
+    if (sum + note.amount <= cap) {
+      chosen.push(note)
+      visit(i + 1, sum + note.amount)
+      chosen.pop()
+    }
+    visit(i + 1, sum)
+  }
+  visit(0, 0n)
+  return best
+}
+
+/**
+ * The next refund batch that nets more than `minimumNetAmount` after the relayer tip, or none.
+ *
+ * A deposit is refunded alone. Notes take the covering subset with the smallest total, so later
+ * batches stay affordable, then the smallest remaining notes ride along up to the caps. This is a
+ * heuristic, not an optimal partition: whatever no affordable batch can take is a stranded residual.
+ */
+export function selectFrozenBatch(o: {
+  candidates: FrozenRefundCandidate[]
+  maxNotesPerBatch: number
+  maxBatchAmount: bigint
+  minimumNetAmount: bigint
+  tip: bigint
+}): { kind: FrozenRefundKind; ids: string[]; amount: bigint } | undefined {
+  if (
+    !Number.isSafeInteger(o.maxNotesPerBatch) ||
+    o.maxNotesPerBatch < 1 ||
+    o.maxBatchAmount <= 0n ||
+    o.minimumNetAmount <= 0n
+  ) {
+    throw new Error("Invalid frozen-source batch limit or funding quote")
+  }
+  const ids = new Set<string>()
+  for (const c of o.candidates) {
+    if (BigInt(c.amount) <= 0n || ids.has(c.id)) throw new Error("Invalid frozen-source candidate")
+    ids.add(c.id)
+  }
+  const need = o.minimumNetAmount + o.tip
+  const notes = o.candidates
+    .filter((c) => c.kind === "note")
+    .map((c) => ({ id: c.id, amount: BigInt(c.amount) }))
+    .sort((a, b) => (a.amount === b.amount ? (a.id < b.id ? -1 : 1) : a.amount > b.amount ? -1 : 1))
+  const cover = coverNotes(notes, need, o.maxNotesPerBatch, o.maxBatchAmount)
+  if (cover) {
+    let amount = cover.reduce((sum, n) => sum + n.amount, 0n)
+    const batch = cover.map((n) => n.id)
+    for (const note of [...notes].reverse()) {
+      if (batch.length === o.maxNotesPerBatch) break
+      if (batch.includes(note.id) || amount + note.amount > o.maxBatchAmount) continue
+      batch.push(note.id)
+      amount += note.amount
+    }
+    return { kind: "note", ids: batch, amount }
+  }
+  const deposit = o.candidates
+    .filter((c) => c.kind !== "note")
+    .map((c) => ({ ...c, value: BigInt(c.amount) }))
+    .filter((c) => c.value >= need && c.value <= o.maxBatchAmount)
+    .sort((a, b) => (a.value === b.value ? (a.id < b.id ? -1 : 1) : a.value > b.value ? -1 : 1))[0]
+  return deposit && { kind: deposit.kind, ids: [deposit.id], amount: deposit.value }
 }
 
 type Options = Pick<
@@ -86,13 +193,20 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
 
   async state(): Promise<"frozen" | "empty"> {
     await this.o.runtime.validate(this.o.destinationAsset)
-    return (await this.o.runtime.candidates()).notes.length ? "frozen" : "empty"
+    return (await this.o.runtime.candidates()).candidates.length ? "frozen" : "empty"
+  }
+
+  /** Whether one batch nets more than `minimumNetAmount` after the relayer tip. */
+  async movable(minimumNetAmount: bigint, fresh = false): Promise<boolean> {
+    await this.o.runtime.validate(this.o.destinationAsset)
+    const candidates = await this.o.runtime.candidates({ fresh })
+    return !!selectFrozenBatch({ ...candidates, minimumNetAmount, tip: WITHDRAW_RELAYER_TIP })
   }
 
   /** Keys a proof by what it commits to, so a batch stored under another id reuses it. */
-  private proofKey(recipient: Address, selection: string[], tip: string) {
+  private proofKey(recipient: Address, kind: FrozenRefundKind, selection: string[], tip: string) {
     return keccak256(
-      toHex(JSON.stringify([this.identity, recipient.toLowerCase(), selection, tip])),
+      toHex(JSON.stringify([this.identity, recipient.toLowerCase(), kind, selection, tip])),
     )
   }
 
@@ -116,45 +230,19 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     await o.runtime.validate(o.destinationAsset)
     // A frozen portal takes no funding cut; the refund pays only the relayer tip.
     const tip = WITHDRAW_RELAYER_TIP
-    const candidates = await o.runtime.candidates()
-    if (
-      !Number.isSafeInteger(candidates.maxBatchSize) ||
-      candidates.maxBatchSize < 1 ||
-      minimumNetAmount <= 0n
-    ) {
-      throw new Error("Invalid frozen-source batch limit or funding quote")
-    }
-    const notes = [...candidates.notes].sort((a, b) =>
-      BigInt(a.amount) > BigInt(b.amount) ? -1 : 1,
-    )
-    const selection: string[] = []
-    let amount = 0n
-    const take = (note: (typeof notes)[number]) => {
-      if (BigInt(note.amount) <= 0n || selection.includes(note.id))
-        throw new Error("Invalid frozen-source note")
-      selection.push(note.id)
-      amount += BigInt(note.amount)
-    }
-    for (const note of notes.slice(0, candidates.maxBatchSize)) {
-      take(note)
-      if (amount >= minimumNetAmount + tip) break
-    }
-    if (amount < minimumNetAmount + tip)
+    const selected = selectFrozenBatch({
+      ...(await o.runtime.candidates()),
+      minimumNetAmount,
+      tip,
+    })
+    if (!selected)
       throw new Error(
         "No single frozen batch covers source execution and a positive destination deposit",
       )
-    // Avoid leaving a remainder which cannot cover its own refund and ordinary deposit.
-    const rest = notes.slice(selection.length)
-    if (
-      rest.length &&
-      selection.length + rest.length <= candidates.maxBatchSize &&
-      rest.reduce((sum, note) => sum + BigInt(note.amount), 0n) <= (await this.ordinaryFee()) + tip
-    )
-      rest.forEach(take)
-    const id = this.proofKey(recipient, selection, String(tip))
-    const built = await o.runtime.build(selection, recipient, tip)
-    if (built.amount !== amount)
-      throw new Error("Source proof amount differs from the selected notes")
+    const { kind, ids, amount } = selected
+    const id = this.proofKey(recipient, kind, ids, String(tip))
+    const built = await o.runtime.build({ kind, ids }, recipient, tip)
+    if (built.amount !== amount) throw new Error("Source proof amount differs from the selection")
     await this.validateOperation(built.operation, recipient)
     this.prepared.set(id, built)
     if (!(await o.batches.get(id)))
@@ -163,7 +251,8 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         recipient,
         amount: String(amount),
         exitFee: String(tip),
-        sourceSelection: selection,
+        sourceSelection: ids,
+        sourceKind: kind,
         fromBlock: String(await o.client.getBlockNumber()),
       })
     return { id, netAmount: amount - tip, operation: built.operation }
@@ -171,32 +260,33 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
 
   async restore(id: string, recipient: Address) {
     const batch = await this.read(id, recipient)
+    const kind = batch.sourceKind ?? "note"
+    const ids = batch.sourceSelection!
     await this.o.runtime.validate(this.o.destinationAsset)
-    if (await this.o.runtime.refunded(batch.sourceSelection!))
+    if (await this.o.runtime.refunded(ids))
       throw new Error("The selected frozen batch has already been refunded")
     // A cached proof must not bypass fresh spentness checks when only part of a selection was
     // refunded elsewhere. The aggregate refunded() check above proves only that ALL were spent.
-    const candidates = await this.o.runtime.candidates()
-    const available = new Map(candidates.notes.map((note) => [note.id, BigInt(note.amount)]))
+    const { candidates, maxNotesPerBatch, maxBatchAmount } = await this.o.runtime.candidates()
+    const available = new Map(
+      candidates.filter((c) => c.kind === kind).map((c) => [c.id, BigInt(c.amount)]),
+    )
     if (
-      batch.sourceSelection!.length > candidates.maxBatchSize ||
-      new Set(batch.sourceSelection).size !== batch.sourceSelection!.length ||
-      batch.sourceSelection!.some((id) => !available.has(id))
+      ids.length > (kind === "note" ? maxNotesPerBatch : 1) ||
+      new Set(ids).size !== ids.length ||
+      ids.some((id) => !available.has(id))
     ) {
-      throw new Error("A selected source note is no longer refundable")
+      throw new Error("A selected source candidate is no longer refundable")
     }
-    if (
-      batch.sourceSelection!.reduce((sum, id) => sum + available.get(id)!, 0n) !==
-      BigInt(batch.amount)
-    ) {
+    const amount = ids.reduce((sum, id) => sum + available.get(id)!, 0n)
+    if (amount !== BigInt(batch.amount) || amount > maxBatchAmount)
       throw new Error("Restored source selection amount changed")
-    }
     if (WITHDRAW_RELAYER_TIP > BigInt(batch.exitFee))
       throw new Error("The frozen refund relayer tip increased")
-    const key = this.proofKey(recipient, batch.sourceSelection!, batch.exitFee)
+    const key = this.proofKey(recipient, kind, ids, batch.exitFee)
     const built =
       this.prepared.get(key) ??
-      (await this.o.runtime.build(batch.sourceSelection!, recipient, BigInt(batch.exitFee)))
+      (await this.o.runtime.build({ kind, ids }, recipient, BigInt(batch.exitFee)))
     if (built.amount !== BigInt(batch.amount))
       throw new Error("Restored source proof amount changed")
     await this.validateOperation(built.operation, recipient)
@@ -231,24 +321,20 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   }
 
   private async ordinaryFee() {
-    const { client, destination } = this.o
-    return readQuotedDepositFee(
-      client,
-      destination.portal,
-      await readDepositSIPAImplementation(client, destination.factory, destination.portal),
-    )
+    return readOrdinaryDepositFee(this.o.client, this.o.destination)
   }
-
 
   async recoverRemaining(): Promise<void> {
     const o = this.o
     const next = await this.nextRemaining()
     let batch = next.batch
     if (!batch) {
-      if ((await this.state()) === "empty") return
+      const fee = await this.ordinaryFee()
+      // Anything no affordable batch can take stays on the source as a stranded residual.
+      if (!(await this.movable(fee + 1n))) return
       const coordinates = migrationSipaCoordinates()
       const resolved = await this.resolve(coordinates)
-      const selected = await this.prepare(resolved.sipaAddress, (await this.ordinaryFee()) + 1n)
+      const selected = await this.prepare(resolved.sipaAddress, fee + 1n)
       batch = { ...(await this.read(selected.id)), ...coordinates }
       await o.batches.set(next.id, batch)
     }
@@ -297,8 +383,9 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return resolveMigrationDeposit(this.deposits, batch.day, batch.nonce)
   }
 
+  /** Complete once a fresh scan finds no affordable remainder: what is left is stranded. */
   async remainingComplete(): Promise<boolean> {
     if ((await this.nextRemaining()).batch) return false
-    return (await this.state()) === "empty"
+    return !(await this.movable((await this.ordinaryFee()) + 1n, true))
   }
 }

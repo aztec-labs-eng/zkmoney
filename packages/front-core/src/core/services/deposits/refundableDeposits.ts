@@ -5,6 +5,7 @@
  * L1 `Sweep` + portal `Deposit` events supply refundable deposits. It requires no wallet records.
  * The record input remains as a compatibility surface for existing record-based callers.
  */
+import type { FrozenDepositDescriptor } from "@obsidion/core/types"
 import type { SIPADepositPhase, SIPADepositRecord } from "./SIPADepositStore"
 
 /** The minimum secret-bearing identity needed to find refundable value on L1. */
@@ -23,6 +24,8 @@ export interface RefundableSipaEvent {
   /** The event's `shared_secret_salt`, as Fr hex. */
   messageSecret: string
   resweepable: boolean
+  /** The announced intent hash, hex. Absent or zero on events that predate intent hashes: a deposit. */
+  intentHash?: string
 }
 
 /** L1 readers pre-bound to the relevant portal and, for migration, an explicit scan range. */
@@ -177,4 +180,37 @@ export async function scanRefundableDeposits<TFr>(args: {
     }
   }
   return { refundable: out, inTransit }
+}
+
+/**
+ * Every swept deposit of `sources` as refund inputs, plus the SIPAs still holding L1 funds. For a
+ * frozen source: no local records and no L2 claim check, since its refund classifier decides a
+ * deposit's state at the freeze. Any gap throws, so a scan never reads as empty.
+ */
+export async function scanSweptDeposits(args: {
+  sources: readonly RefundableSipaSource[]
+  l1Reads: RefundDepositL1Reads<{ toString(): string }>
+  readSipaBalance?: (sipaAddress: string) => Promise<bigint>
+}): Promise<{ descriptors: FrozenDepositDescriptor[]; inTransit: InTransitSipaDeposit[] }> {
+  const unreadable: string[] = []
+  const scan = await scanRefundableDeposits({
+    ...args,
+    readErrorsThrow: true,
+    onUnreadableMessageKey: (sipaAddress) => unreadable.push(sipaAddress),
+  })
+  if (unreadable.length)
+    throw new Error(`No portal deposit matches a sweep of ${unreadable.length} SIPA(s)`)
+  return {
+    descriptors: scan.refundable.map((deposit) => {
+      if (deposit.sweepBlockNumber === undefined) throw new Error("A sweep has no L1 block")
+      return {
+        messageKey: deposit.messageKey.toString(),
+        messageLeafIndex: String(deposit.messageLeafIndex),
+        l1BlockNumber: String(deposit.sweepBlockNumber),
+        sharedSecretSalt: deposit.messageSecret,
+        amount: String(deposit.amount),
+      }
+    }),
+    inTransit: scan.inTransit,
+  }
 }

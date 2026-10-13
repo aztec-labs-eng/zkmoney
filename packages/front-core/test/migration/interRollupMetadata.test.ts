@@ -17,6 +17,7 @@ import {
 import {
   FrozenMetadataMigrationSource,
   type FrozenMigrationRuntime,
+  type FrozenRefundCandidate,
 } from "../../../sdk/src/services/FrozenMetadataMigrationSource.js"
 import { SipaSelfResolver } from "../../../sdk/src/services/sipaSelfResolve.js"
 import { selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
@@ -177,6 +178,10 @@ function fixture() {
     ),
   }
   const spent = new Set<string>()
+  const candidates: FrozenRefundCandidate[] = [
+    { id: "first", amount: String(30n * TIP), kind: "note" },
+    { id: "last", amount: String(20n * TIP), kind: "note" },
+  ]
   const runtime: FrozenMigrationRuntime = {
     identity: JSON.stringify({
       rollup: addr(92),
@@ -186,22 +191,20 @@ function fixture() {
     }),
     validate: vi.fn(async () => {}),
     candidates: vi.fn(async () => ({
-      maxBatchSize: 1,
-      notes: [
-        { id: "first", amount: String(30n * TIP) },
-        { id: "last", amount: String(20n * TIP) },
-      ].filter((n) => !spent.has(n.id)),
+      maxNotesPerBatch: 1,
+      maxBatchAmount: 1000n * TIP,
+      candidates: candidates.filter((c) => !spent.has(c.id)),
     })),
-    build: vi.fn(async (selection, _recipient, _tip) => ({
-      amount: (selection[0] === "first" ? 30n : 20n) * TIP,
+    build: vi.fn(async ({ ids }, _recipient, _tip) => ({
+      amount: BigInt(candidates.find((c) => c.id === ids[0])!.amount),
       operation: {
         target: EthAddress.fromString(sourcePortal),
         payoutToken: EthAddress.fromString(token),
-        calldata: Buffer.from(field(selection[0] === "first" ? 100 : 101).slice(2), "hex"),
+        calldata: Buffer.from(field(ids[0] === "first" ? 100 : 101).slice(2), "hex"),
         condition: L1OperationCondition.immediate(),
       },
     })),
-    refunded: vi.fn(async (selection) => selection.every((id) => spent.has(id))),
+    refunded: vi.fn(async (ids: string[]) => ids.every((id) => spent.has(id))),
   }
   const batches = new Map<string, MigrationFundingBatch>()
   const tokenService = { ensureSweptDeposit: vi.fn(async () => {}) }
@@ -270,6 +273,7 @@ function fixture() {
     runtime,
     batches,
     spent,
+    candidates,
     sends,
     tokenService,
     signConsent,
@@ -303,7 +307,8 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
       expectedStateHash: zeroHash,
     })
     expect(decodeUserRecordMetadata(intent.metadata)).toEqual(f.options.record)
-    expect(f.runtime.build).toHaveBeenCalledWith(["first"], metadataSipa, TIP)
+    // The bootstrap takes the smallest covering batch, so later batches stay affordable.
+    expect(f.runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["last"] }, metadataSipa, TIP)
     // The source refund, the metadata SIPA's event, and its deploy-and-sweep through the subsidy.
     expect(f.sends[0].calls.map((call: any) => call.name)).toEqual([
       expect.stringContaining("broadcast_l1_operation"),
@@ -323,7 +328,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     await controller.advance()
     expect(controller.getSnapshot()?.phase).toBe("awaitingMessages")
     expect(chain.sponsor).not.toHaveBeenCalled()
-    f.spent.add("first")
+    f.spent.add("last")
     f.state.hash = userRecordStateHash(f.options.record)
     chain.sweeps.set(metadataSipa, [{ index: 1n, amount: 24n, txHash: field(101) }])
     chain.messages = true
@@ -344,7 +349,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     await controller.advance()
     expect(controller.getSnapshot()?.phase).toBe("recovering")
     expect(f.sends).toHaveLength(3)
-    expect(f.runtime.build).toHaveBeenCalledWith(["last"], depositSipa, TIP)
+    expect(f.runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["first"] }, depositSipa, TIP)
     expect(f.sends[2].calls.map((call: any) => call.name)).toEqual([
       expect.stringContaining("broadcast_l1_operation"),
       "notify_sipa_recipient",
@@ -355,7 +360,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     expect(f.sends[2].calls[1].args[2]).toBe(true)
     expect(f.sends[2].calls[2].args[0].toString()).toBe(depositSubsidy)
     expect(f.signConsent).toHaveBeenCalledTimes(1)
-    f.spent.add("last")
+    f.spent.add("first")
     controller = f.make().controller
     await controller.load()
     await controller.advance()
@@ -384,6 +389,19 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     expect(f.controller.getSnapshot()?.phase).toBe("recovering")
     expect(f.runtime.build).toHaveBeenCalledTimes(1)
     expect(f.sends).toHaveLength(1)
+  })
+
+  it("holds an unmigrated account to the metadata fee and a settled one to the ordinary fee", async () => {
+    // Metadata fee 5, ordinary fee 2, read on chain: no local migration record exists.
+    const f = fixture()
+    f.candidates.splice(0, 2, { id: "deposit", amount: String(TIP + 4n), kind: "frozen-deposit" })
+    expect(await f.service.movable()).toBe(false)
+    f.state.hash = userRecordStateHash(f.options.record)
+    chain.recurring = true
+    expect(await f.service.movable()).toBe(true)
+    chain.recurring = false
+    f.candidates[0]!.amount = String(TIP + 6n)
+    expect(await f.service.movable()).toBe(true)
   })
 
   it("rejects a destination node mismatch before consent or source proving", async () => {
