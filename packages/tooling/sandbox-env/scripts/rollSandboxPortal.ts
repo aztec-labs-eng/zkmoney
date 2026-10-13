@@ -17,10 +17,11 @@
  */
 import { execFileSync, spawn } from "child_process"
 import { existsSync, mkdirSync, openSync, readFileSync } from "fs"
-import { resolve } from "path"
+import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { fileBootstrapClaimStore } from "@obsidion/l2-contracts-deployer/fpc"
 import { CONTRACT_SERVICE_VERSION, SERVICE_PORTS } from "@obsidion/core/constants"
 import type { Address } from "viem"
 import { extractSharedAddresses } from "./sharedAddresses.js"
@@ -81,12 +82,12 @@ async function main(): Promise<void> {
     // `--no-relayers` negates the `relayers` boolean.
     allowNegative: true,
     options: {
-      manifestPath: { type: "string", default: SANDBOX_MANIFEST_PATH },
-      historicPath: { type: "string", default: SANDBOX_HISTORIC_MANIFEST_PATH },
-      portal: { type: "string" },
-      sourceNode: { type: "string" },
-      relayers: { type: "boolean", default: true },
-      help: { type: "boolean", short: "h", default: false },
+      "manifestPath": { type: "string", default: SANDBOX_MANIFEST_PATH },
+      "historicPath": { type: "string", default: SANDBOX_HISTORIC_MANIFEST_PATH },
+      "portal": { type: "string" },
+      "source-node": { type: "string" },
+      "relayers": { type: "boolean", default: true },
+      "help": { type: "boolean", short: "h", default: false },
     },
   })
 
@@ -121,13 +122,14 @@ Wait until Home shows the notes, then run this.`)
   const rollupOf = async (url: string) =>
     String((await createAztecNodeClient(url).getNodeInfo()).rollupVersion)
   const crossRollup = (await rollupOf(aztecNodeUrl)) !== retiringTuple.rollupVersion
-  const sourceNodeUrl = values.sourceNode ?? (crossRollup ? DEFAULT_AZTEC_NODE_URL : aztecNodeUrl)
+  const sourceNodeUrl =
+    values["source-node"] ?? (crossRollup ? DEFAULT_AZTEC_NODE_URL : aztecNodeUrl)
   if ((await rollupOf(sourceNodeUrl)) !== retiringTuple.rollupVersion) {
     throw new Error(
       `${sourceNodeUrl} is not on portal ${retiringTuple.portal}'s rollup; pass its node as --source-node`,
     )
   }
-  if (crossRollup) assertNoPendingClaims()
+  if (crossRollup) await assertNoPendingClaims()
 
   const target = crossRollup ? ` on ${aztecNodeUrl}` : ""
   console.log(
@@ -269,16 +271,22 @@ A later sandbox:up regenerates a one-version profile.`)
 /**
  * The deployer keys a pending bridge claim by its recipient, and the recipients have one address on
  * every rollup, so a claim the source rollup left would resume on the destination with a leaf index
- * that names nothing there.
+ * that names nothing there. The PasswordFPC bootstrap keeps its own records, a pre-send marker
+ * included, and refuses any made on another rollup.
  */
-function assertNoPendingClaims(): void {
-  if (!existsSync(SANDBOX_DEPLOY_STATE_PATH)) return
-  const { pendingClaims = {} } = JSON.parse(readFileSync(SANDBOX_DEPLOY_STATE_PATH, "utf8"))
-  const pending = Object.keys(pendingClaims)
+async function assertNoPendingClaims(): Promise<void> {
+  const pending: string[] = []
+  if (existsSync(SANDBOX_DEPLOY_STATE_PATH)) {
+    const { pendingClaims = {} } = JSON.parse(readFileSync(SANDBOX_DEPLOY_STATE_PATH, "utf8"))
+    pending.push(...Object.keys(pendingClaims))
+  }
+  // Throws on a file it cannot read rather than reading it as empty.
+  const bootstrap = await fileBootstrapClaimStore(dirname(SANDBOX_DEPLOY_STATE_PATH)).all()
+  pending.push(...bootstrap.map(({ address }) => `PasswordFPC bootstrap ${address}`))
   if (pending.length) {
     throw new Error(
-      `${SANDBOX_DEPLOY_STATE_PATH} holds pending bridge claims (${pending.join(", ")}) from the ` +
-        "source rollup. Finish them first: " +
+      `The deployer holds unfinished bridge claims (${pending.join(", ")}) from the source ` +
+        "rollup. Finish them first: " +
         `pnpm deploy:contracts --version ${CONTRACT_SERVICE_VERSION}`,
     )
   }
