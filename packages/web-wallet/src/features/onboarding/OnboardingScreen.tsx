@@ -3081,7 +3081,7 @@ export function OnboardingScreen({
     )
   }
   return (
-    <InvitationChrome bare={freshStart && !draftTag}>
+    <InvitationChrome bare={freshStart && !draftTag} landing={freshStart && !draftTag}>
       {invitation}
       {modals}
     </InvitationChrome>

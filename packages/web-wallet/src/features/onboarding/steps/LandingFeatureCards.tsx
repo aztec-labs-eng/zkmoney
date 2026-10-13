@@ -1,0 +1,118 @@
+import { useEffect, useState } from "react"
+import arrow from "../../../assets/onboarding/landing-arrow.svg"
+import savingsArt from "../../../assets/onboarding/landing-savings.webp"
+import withdrawArt from "../../../assets/onboarding/landing-withdraw.webp"
+import paylinksArt from "../../../assets/onboarding/landing-paylinks.webp"
+
+const CARDS = [
+  {
+    eyebrow: "SAVINGS UP TO",
+    title: "6% APY",
+    body: "Rewards tick into your balance every day. Move funds back to your spending account any time.",
+    art: savingsArt,
+    artWidth: 417,
+  },
+  {
+    eyebrow: "WITHDRAW",
+    title: "Privately",
+    body: "To a wallet you already use, or to a fresh address on one of the chains below. Top up gas if you need it. No link back to you.",
+    art: withdrawArt,
+    artWidth: 368,
+    caption: "Ethereum · Arbitrum · Optimism · Hyperliquid\nSolana · Arc · EtherFi",
+  },
+  {
+    eyebrow: "GET PAID",
+    title: "Paylinks",
+    body: "A link, a QR code or your @tag. Anyone can pay you without ever seeing an address.",
+    art: paylinksArt,
+    artWidth: 296,
+  },
+]
+
+/** Desktop landing's feature column: auto-advancing cards, with the indicator as the hold timer. */
+export function LandingFeatureCards() {
+  // Unbounded so each step slides one card in the same direction, wrapping included.
+  const [pos, setPos] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const index = mod(pos)
+  const go = (step: number) => setPos((p) => p + step)
+  const zoom = useFitZoom()
+
+  return (
+    <div
+      className="ww-landing-cards"
+      style={{ zoom }}
+      aria-hidden
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+    >
+      {/* Keyed by absolute position, so a card keeps its node and glides as pos moves. */}
+      {[-2, -1, 0, 1, 2].map((offset) => {
+        const at = pos + offset
+        const card = CARDS[mod(at)]
+        return (
+          <div
+            key={at}
+            className="ww-landing-card"
+            style={{ transform: `translateY(calc(${offset} * (100% + 40px)))` }}
+          >
+            <div className="ww-landing-card__head">
+              <span className="ww-landing-card__eyebrow">{card.eyebrow}</span>
+              <span className="ww-landing-card__title">{card.title}</span>
+              <span className="ww-landing-card__body">{card.body}</span>
+            </div>
+            <img src={card.art} alt="" width={card.artWidth} />
+            {card.caption && <span className="ww-landing-card__caption">{card.caption}</span>}
+          </div>
+        )
+      })}
+      <div className="ww-landing-cards__nav">
+        <button
+          type="button"
+          className="zkm-btn-reset ww-landing-cards__arrow"
+          tabIndex={-1}
+          onClick={() => go(-1)}
+        >
+          <img src={arrow} alt="" width={16} height={16} style={{ transform: "rotate(90deg)" }} />
+        </button>
+        {CARDS.map((card, i) => (
+          <span
+            key={card.title}
+            className={`ww-landing-cards__seg${i === index ? " is-active" : ""}`}
+          >
+            {i === index && (
+              <span
+                key={pos}
+                className="ww-landing-cards__fill"
+                style={{ animationPlayState: paused ? "paused" : "running" }}
+                onAnimationEnd={() => go(1)}
+              />
+            )}
+          </span>
+        ))}
+        <button
+          type="button"
+          className="zkm-btn-reset ww-landing-cards__arrow"
+          tabIndex={-1}
+          onClick={() => go(1)}
+        >
+          <img src={arrow} alt="" width={16} height={16} style={{ transform: "rotate(-90deg)" }} />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+const mod = (n: number) => ((n % CARDS.length) + CARDS.length) % CARDS.length
+
+/** Scales the 489×577 card (plus its indicator) to fill most of the viewport height, capped by width. */
+function useFitZoom() {
+  const fit = () => Math.min((window.innerHeight * 0.8) / 577, (window.innerWidth * 0.42) / 549)
+  const [zoom, setZoom] = useState(fit)
+  useEffect(() => {
+    const onResize = () => setZoom(fit())
+    window.addEventListener("resize", onResize)
+    return () => window.removeEventListener("resize", onResize)
+  }, [])
+  return zoom
+}
