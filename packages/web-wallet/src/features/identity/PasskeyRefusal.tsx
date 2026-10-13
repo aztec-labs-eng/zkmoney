@@ -208,6 +208,17 @@ function reportableCause(error: RouteRefusal): Error {
   return reported
 }
 
+/** A phone can take over a creation that this computer's route refused. */
+const phoneInReach = (error: RouteRefusal): boolean =>
+  error.route === "this-device" && error.reach !== "no-hybrid"
+
+/**
+ * Apple Passwords was the pick, so another manager on this computer is the less likely way on: the
+ * phone is the card's bright action.
+ */
+export const leadsWithPhone = (error: RouteRefusal): boolean =>
+  error.belowMacFloor === true && phoneInReach(error)
+
 /**
  * A passkey refusal, rendered in place: title, the reason in plain words, a retry where one can
  * help, and whatever exits the surface offers. `reason` is the error's name for tests and analytics.
@@ -215,7 +226,7 @@ function reportableCause(error: RouteRefusal): Error {
  * `primary` takes the gradient button, and the retry becomes a pill beside the exits. A row whose
  * way out is the phone's browser adds it, and a report link; `escapePath` names the page to open.
  * `onPhone` is the way out of a refused creation on this computer: offered where the gate said a
- * phone can be reached.
+ * phone can be reached, and the gradient button where the refusal `leadsWithPhone`.
  */
 export function PasskeyRefusal({
   error,
@@ -247,7 +258,11 @@ export function PasskeyRefusal({
 }) {
   const row = refusalFor(error, verdict)
   const canRetry = !!(row.retry && onRetry)
-  const phoneExit = onPhone && error.route === "this-device" && error.reach !== "no-hybrid" && (
+  const phoneLeads = !primary && !!onPhone && leadsWithPhone(error)
+  const lead = phoneLeads
+    ? { title: PHONE_STEPS_COPY.noPhone.back, onClick: onPhone, testId: "passkey-phone" }
+    : primary
+  const phoneExit = onPhone && phoneInReach(error) && !phoneLeads && (
     <button
       type="button"
       className="zkm-btn-reset zkm-pressable ww-invite-pill"
@@ -331,12 +346,12 @@ export function PasskeyRefusal({
           </ul>
         </section>
       )}
-      {primary ? (
+      {lead ? (
         <PrimaryGradientButton
-          title={primary.title}
-          testId={primary.testId}
+          title={lead.title}
+          testId={lead.testId}
           isLoading={busy}
-          onClick={primary.onClick}
+          onClick={lead.onClick}
         />
       ) : (
         canRetry && (
@@ -348,7 +363,7 @@ export function PasskeyRefusal({
           />
         )
       )}
-      {primary && canRetry && (
+      {lead && canRetry && (
         <button
           type="button"
           className="zkm-btn-reset zkm-pressable ww-invite-pill"
