@@ -453,12 +453,30 @@ async function withTabSlot<T>(
  * would look like a crash instead of a missing result and skip the chained-assertion fallback.
  */
 export function decodePrfSlot(results: unknown, slot: "first" | "second"): Uint8Array | undefined {
-  const value = (results as Record<string, ArrayBuffer | Uint8Array | undefined> | undefined)?.[
-    slot
-  ]
-  if (!value) return undefined
-  const bytes = value instanceof Uint8Array ? value : new Uint8Array(value)
-  return bytes.length === 32 ? bytes : undefined
+  const bytes = bytesOf((results as Record<string, unknown> | undefined)?.[slot])
+  return bytes?.length === 32 ? bytes : undefined
+}
+
+const isByte = (b: unknown): boolean =>
+  Number.isInteger(b) && (b as number) >= 0 && (b as number) <= 255
+
+/**
+ * The bytes a slot holds: a buffer, a view over one, or a plain list of byte values, which is how
+ * a password manager's extension can return it. Nothing else is read: `new Uint8Array` makes zeros
+ * of a number, and of a list of anything but numbers.
+ */
+function bytesOf(value: unknown): Uint8Array | undefined {
+  if (value instanceof Uint8Array) return value
+  if (ArrayBuffer.isView(value)) {
+    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+  }
+  // By tag, so a buffer from another realm reads too.
+  if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") {
+    return new Uint8Array(value as ArrayBuffer)
+  }
+  // `Array.from` turns a hole into undefined, which is no byte.
+  if (Array.isArray(value) && Array.from(value).every(isByte)) return Uint8Array.from(value)
+  return undefined
 }
 
 function toAttachment(value: string | null | undefined): PasskeyAttachment | undefined {

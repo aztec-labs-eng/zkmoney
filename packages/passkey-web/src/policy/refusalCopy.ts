@@ -365,15 +365,22 @@ export const MAC_BROWSER_FLOOR_COPY =
   "or later. Update this browser, or sign up in Chrome or on your phone. Safari updates are in " +
   "System Settings > General > Software Update."
 
+/** Which wording the advice takes: `use` where an extension answers this page's passkeys. */
+export type ExtensionAdvice = "use" | "install"
+
+const WINDOWS_PASSKEY_WINDOW =
+  "If 1Password answered in the Windows passkey window, it can't give zk.money the key it needs " +
+  "there."
+
 /**
- * Under a refusal for want of key material on a laptop whose page has a password manager's
- * extension answering passkeys. The check only says a script answers the call, not which surface
- * did, so this is advice beside the refusal, never a refusal of its own. 1Password is named
- * because its system-provider surface returns what its extension withholds.
+ * Under a refusal for want of key material on Windows, where this computer answered. 1Password's
+ * Windows app, answering in the Windows passkey window, returns none; its browser extension does.
+ * A refusal cannot always name what answered, so this is advice beside it, never a refusal of its
+ * own.
  */
-export const EXTENSION_ADVICE_COPY =
-  "If your password manager's extension answered, it did so without the key material zk.money " +
-  "needs. If you use 1Password, turn it on in System Settings > General > AutoFill & Passwords " +
-  "(on Windows, in Settings > Accounts > Passkeys), then dismiss the extension's pop-up so your " +
-  "browser's own prompt offers 1Password. That setting needs macOS 14 or later, or an up-to-date " +
-  "Windows 11."
+export const EXTENSION_ADVICE_COPY: Readonly<Record<ExtensionAdvice, string>> = {
+  use: `${WINDOWS_PASSKEY_WINDOW} Use the 1Password browser extension's pop-up instead.`,
+  install:
+    `${WINDOWS_PASSKEY_WINDOW} Install or turn on the 1Password browser extension, reload this ` +
+    "page, and use its pop-up.",
+}

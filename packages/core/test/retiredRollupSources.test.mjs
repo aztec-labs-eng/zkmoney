@@ -108,3 +108,9 @@ test("retiredRollupSources throws on a malformed known-schema entry instead of d
   const manifest = manifestWith(broken)
   assert.throws(() => retiredRollupSources(manifest, pinned), /rollupVersion/)
 })
+
+test("retiredRollupSources ignores a malformed entry outside the pinned lineage", () => {
+  // No updatedAt, token or rollupVersion: unparseable, on a chain and registry this pin doesn't use.
+  const unrelated = { portal: portalFor("unrelated"), chainId: "999", nameRegistry: OTHER_REGISTRY }
+  assert.deepEqual(retiredRollupSources(manifestWith(unrelated), pinned), [])
+})

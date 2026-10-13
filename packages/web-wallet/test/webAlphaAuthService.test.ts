@@ -2903,6 +2903,25 @@ describe("WebAlphaAuthService early-refusal observation", () => {
     })
   })
 
+  it("another device's answer with no PRF carries its own attachment", async () => {
+    const { service } = dualRoute({ prfAtAssert: false, assertAttachment: "cross-platform" })
+    const created = await service.createPasskey("@alice")
+    await service.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xa",
+      pubkey: created.pubkey,
+      prfSlot: created.prfSlot,
+      isMskRoot: true,
+    })
+    service.clear()
+    const err = await service.recoverPasskey({ credentialId: created.credentialId }).catch((e) => e)
+    expect(err).toBeInstanceOf(NoPrfError)
+    expect((err as { observed?: unknown }).observed).toEqual({
+      credentialId: created.credentialId,
+      attachment: "cross-platform",
+    })
+  })
+
   it("a pinned answer with no PRF carries the observation too", async () => {
     const { service } = dualRoute({ prfAtAssert: false })
     const created = await service.createPasskey("@alice")

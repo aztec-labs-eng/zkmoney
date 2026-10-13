@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import {
   type DevicePosture,
   EXTENSION_ADVICE_COPY,
+  type ExtensionAdvice,
   IN_APP_BROWSER_ROWS,
   isNoCredentialError,
   isPasskeyCancelled,
@@ -28,10 +29,10 @@ export type RouteRefusal = RefusalState & {
   /** The error said a passkey was written before it, so the card links the cleanup entry. */
   leftover?: boolean
   /**
-   * A password manager's extension answers this page's passkey calls and the refusal is for want of
-   * key material, so the card adds the way to let the system's own prompt answer instead.
+   * The refusal is for want of key material on Windows, where this computer answered, so the card
+   * adds the way to 1Password's browser extension, in the wording named.
    */
-  extensionAdvice?: boolean
+  extensionAdvice?: ExtensionAdvice
 }
 
 /** The line under a refusal that left a passkey behind: where it is and how to delete it. */
@@ -247,7 +248,7 @@ export function PasskeyRefusal({
           className="ww-paylink-summary__caption ww-passkey-refusal__message"
           data-testid="passkey-extension-advice"
         >
-          {EXTENSION_ADVICE_COPY}
+          {EXTENSION_ADVICE_COPY[error.extensionAdvice]}
         </p>
       )}
       {causes && (

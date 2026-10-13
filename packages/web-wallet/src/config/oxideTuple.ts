@@ -48,20 +48,13 @@ const portalTuples = new Map<string, Promise<OxideEnvTuple>>()
 export const ASSET_TUPLE_TIMEOUT_MS = 20_000
 
 /**
- * Shorter than {@link ASSET_TUPLE_TIMEOUT_MS}: `loadOxideGenerations` awaits this fetch alongside
- * the current-rollup catalog it actually needs, so a stall here must not hold up sign-in as long
- * as a required fetch is allowed to.
- */
-export const RETIRED_ROLLUP_TIMEOUT_MS = 5_000
-
-/**
  * The pinned deployment's retired-rollup siblings — other current deployments sharing its L1
  * chain and name registry, which is what sign-in admission needs to accept a passkey still bound
  * to a rollup this profile has since cut over from. A separate fetch and cache from
  * {@link getOxideTuple}'s (see {@link loadRetiredRollupSources}'s doc comment for why).
- * Bounded by {@link RETIRED_ROLLUP_TIMEOUT_MS}: this call is best-effort from
- * `loadOxideGenerations`'s side, and a fetch that never settles must not cache a promise that
- * never rejects, or every later sign-in attempt would reuse that same stuck promise.
+ * Bounded by {@link ASSET_TUPLE_TIMEOUT_MS}: a failed read stops sign-in from concluding a passkey
+ * has no account, so a slow manifest must not fail it sooner than a portal tuple fetch. The bound
+ * also keeps a fetch that never settles out of the cache.
  */
 export async function getRetiredRollupSources(
   config: WebWalletConfig,
@@ -70,7 +63,7 @@ export async function getRetiredRollupSources(
   if (retiredCached?.key !== key) {
     const deployments = withTimeout(
       loadRetiredRollupSources({ ...config.oxideProfile, network: config.network }),
-      RETIRED_ROLLUP_TIMEOUT_MS,
+      ASSET_TUPLE_TIMEOUT_MS,
     )
     retiredCached = { key, deployments }
     deployments.catch(() => {

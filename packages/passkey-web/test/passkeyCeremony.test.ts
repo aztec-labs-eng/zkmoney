@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { runInNewContext } from "node:vm"
 import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { hexToBytes } from "../src/ceremony/bytes.js"
@@ -552,6 +553,48 @@ describe("decodePrfSlot", () => {
       expect(decodePrfSlot({ first: bytes(n), second: bytes(n) }, "first")).toBeUndefined()
       expect(decodePrfSlot({ first: bytes(n), second: bytes(n) }, "second")).toBeUndefined()
     }
+  })
+
+  it("reads a plain list of byte values, which is how 1Password's browser extension returns a slot", () => {
+    const first = Array.from({ length: 32 }, (_, i) => i)
+    const second = Array.from({ length: 32 }, (_, i) => 255 - i)
+    expect(decodePrfSlot({ first, second }, "first")).toEqual(Uint8Array.from(first))
+    expect(decodePrfSlot({ first, second }, "second")).toEqual(Uint8Array.from(second))
+    expect(decodePrfSlot({ first: first.slice(1) }, "first")).toBeUndefined()
+  })
+
+  it("reads no key from anything that is not bytes, whatever length it claims", () => {
+    const listOf = (entry: (i: number) => unknown) => Array.from({ length: 32 }, (_, i) => entry(i))
+    const holes: unknown[] = []
+    holes.length = 32
+    for (const first of [
+      32,
+      "32",
+      true,
+      holes,
+      listOf(() => null),
+      listOf(() => "7"),
+      listOf((i) => (i === 5 ? 256 : i)),
+      listOf((i) => (i === 5 ? -1 : i)),
+      listOf((i) => (i === 5 ? 1.5 : i)),
+      { length: 32 },
+      { ...listOf((i) => i) },
+    ]) {
+      expect(decodePrfSlot({ first }, "first")).toBeUndefined()
+    }
+  })
+
+  it("reads the bytes behind a view, and a buffer or a view from another realm", () => {
+    const source = Uint8Array.from({ length: 40 }, (_, i) => i)
+    expect(decodePrfSlot({ first: new DataView(source.buffer, 4, 32) }, "first")).toEqual(
+      source.subarray(4, 36),
+    )
+    const foreign = runInNewContext("new Uint8Array(32).fill(9)") as Uint8Array
+    expect(foreign instanceof Uint8Array).toBe(false)
+    const read = (slot: "first" | "second") =>
+      decodePrfSlot({ first: foreign, second: foreign.buffer }, slot)
+    expect(read("first")).toEqual(bytes(32).fill(9))
+    expect(read("second")).toEqual(bytes(32).fill(9))
   })
 
   it("treats an explicit null as an absent slot, which is what a key with no PRF returns", () => {

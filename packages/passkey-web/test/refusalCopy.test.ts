@@ -438,15 +438,20 @@ describe("copy", () => {
     expect(LEFTOVER_PASSKEY_COPY.anchor).not.toMatch(/[#/]/)
   })
 
-  it("the extension advice says what an extension may have withheld, and how to let the system offer 1Password instead", () => {
-    expect(EXTENSION_ADVICE_COPY).toBe(
-      "If your password manager's extension answered, it did so without the key material " +
-        "zk.money needs. If you use 1Password, turn it on in System Settings > General > " +
-        "AutoFill & Passwords (on Windows, in Settings > Accounts > Passkeys), then dismiss the " +
-        "extension's pop-up so your browser's own prompt offers 1Password. That setting needs " +
-        "macOS 14 or later, or an up-to-date Windows 11.",
+  it("the extension advice sends a 1Password user from the Windows passkey window to the extension", () => {
+    expect(EXTENSION_ADVICE_COPY.use).toBe(
+      "If 1Password answered in the Windows passkey window, it can't give zk.money the key it " +
+        "needs there. Use the 1Password browser extension's pop-up instead.",
     )
-    // Advice, not a verdict: the check cannot say which surface answered, so neither does the line.
-    expect(EXTENSION_ADVICE_COPY).not.toMatch(/refused|can't be used|isn't supported/i)
+    expect(EXTENSION_ADVICE_COPY.install).toBe(
+      "If 1Password answered in the Windows passkey window, it can't give zk.money the key it " +
+        "needs there. Install or turn on the 1Password browser extension, reload this page, and " +
+        "use its pop-up.",
+    )
+    // Advice, not a verdict: a refusal cannot always name what answered, so the line stays an "if".
+    for (const line of Object.values(EXTENSION_ADVICE_COPY)) {
+      expect(line).toMatch(/^If 1Password answered/)
+      expect(line).not.toMatch(/system settings|autofill|accounts > passkeys/i)
+    }
   })
 })

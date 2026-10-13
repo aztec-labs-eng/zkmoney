@@ -61,6 +61,14 @@ CMD="${1:-}"
 case "$CMD" in
   init)
     shift
+    # Providers come from the committed .terraform.lock.hcl. -upgrade is the one way past it:
+    # follow it with iac/scripts/lock-providers.sh and commit the rewritten locks.
+    export TF_CLI_ARGS_init=-lockfile=readonly
+    for arg in "$@"; do
+      case "$arg" in
+        -upgrade | -upgrade=true) unset TF_CLI_ARGS_init ;;
+      esac
+    done
     exec terraform init -backend-config="bucket=$BUCKET" -backend-config="key=$KEY" "$@"
     ;;
   plan | apply | destroy | refresh | import | console)

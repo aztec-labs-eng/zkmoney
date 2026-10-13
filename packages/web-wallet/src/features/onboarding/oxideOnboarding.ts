@@ -149,6 +149,8 @@ export type EnterResult =
       storedAddressMismatch?: boolean
       /** Present only when a record was mismatched: a certain wrong key here, or the weaker miss. */
       verdict?: MismatchVerdict
+      /** The retired-rollup list failed to load, so no account was ruled out. */
+      catalogIncomplete?: boolean
     }
 
 /** The recovered on-chain claim, pending a plaintext tag to name it. */
@@ -1182,6 +1184,7 @@ export async function enterWithPasskey(
       pubkey: recovered.pubkey,
       addresses: deriver.addresses,
       observed,
+      ...(generations.catalogIncomplete ? { catalogIncomplete: true } : {}),
     }
     if (!options.hints) return { entered: false, reason: "unknown", ...evidence }
     return { entered: false, reason: "unknown", ...evidence, storedAddressMismatch, verdict }

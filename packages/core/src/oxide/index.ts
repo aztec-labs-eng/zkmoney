@@ -336,23 +336,30 @@ export function intraRollupMigrationSources(manifest: unknown, pinned: OxideEnvT
 /**
  * Every other rollup's entry sharing the pinned deployment's L1 chain and name registry — an
  * earlier rollup generation of the same identity lineage (what a rollup cutover leaves behind),
- * not an unrelated deployment that merely differs in rollupVersion. Skips an entry whose
+ * not an unrelated deployment that merely differs in rollupVersion. The lineage is matched on raw
+ * fields before parsing, so an entry outside it never has to be schema-valid. Skips an entry whose
  * `accountFactory`/`namePortal` aren't well-formed, non-zero addresses, rather than returning an
  * incomplete entry as if it were a complete deployment.
  */
 export function retiredRollupSources(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
   return requireDeployments(manifest)
+    .filter((entry) => sameLineage(entry, pinned))
     .map((entry) => parseDeployment(entry).tuple)
     .filter(
       (tuple) =>
         tuple.rollupVersion !== pinned.rollupVersion &&
-        tuple.chainId === pinned.chainId &&
-        typeof pinned.registry === "string" &&
-        typeof tuple.registry === "string" &&
-        tuple.registry.toLowerCase() === pinned.registry.toLowerCase() &&
         isWellFormedNonZeroL1Address(tuple.accountFactory) &&
         isWellFormedNonZeroL1Address(tuple.namePortal),
     )
+}
+
+function sameLineage(entry: Record<string, unknown>, pinned: OxideEnvTuple): boolean {
+  return (
+    entry.chainId === pinned.chainId &&
+    typeof pinned.registry === "string" &&
+    typeof entry.nameRegistry === "string" &&
+    entry.nameRegistry.toLowerCase() === pinned.registry.toLowerCase()
+  )
 }
 
 /** The pinned entry as a tuple, with the mainnet gate applied when `opts` says so. */

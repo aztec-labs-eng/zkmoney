@@ -147,11 +147,13 @@ to that account.
 
 iCloud Keychain passkeys do not depend on Google.
 
-### <span id="1password-extension"></span>The 1Password extension gives no secret key
+### <span id="1password-extension"></span>1Password on a computer: use the browser extension
 
-Some versions of the 1Password browser extension answer without your secret key, and zk.money
-shows "Try a different passkey manager". Update the extension, or choose the QR code option
-and use the 1Password app on your phone.
+On a computer, 1Password gives zk.money your secret key through its browser extension. On Windows
+the 1Password app can also answer, in the Windows passkey window, and there it gives none: zk.money
+shows "Try a different passkey manager". Sign in again and use the extension's pop-up instead. If
+you don't have the extension, install it or turn it on and reload the page, or choose the QR code
+option and use the 1Password app on your phone.
 
 ### <span id="mac-wrong-key"></span>Your Mac's passkey does not open your wallet
 

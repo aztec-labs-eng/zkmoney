@@ -21,6 +21,8 @@ export type OxideIdentityOutcome =
   | { kind: "unverified"; accounts: Address[] }
   | { kind: "no-generation" }
   | { kind: "none" }
+  /** No account found, but the catalog was incomplete, so none may still exist. */
+  | { kind: "inconclusive" }
 
 export class AmbiguousOxideIdentityError extends Error {
   constructor(readonly accounts: readonly Address[]) {
@@ -63,6 +65,8 @@ export interface OxideIdentityDeps {
   /** Rollups a generation or L1 record may admit under, besides `rollupVersion` — e.g. retired
    *  rollups the oxide manifest still names. Defaults to `{rollupVersion}` alone. */
   admissibleRollupVersions?: ReadonlySet<string>
+  /** A source of `catalog` failed to load, so finding no account proves nothing. */
+  catalogIncomplete?: boolean
 }
 
 const sameAddress = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
@@ -142,7 +146,8 @@ export async function resolveOxideIdentity(
   if (accounts.length > 1) throw new AmbiguousOxideIdentityError(accounts)
   const identity = [...verifiedByAccount.values()][0]
   if (identity) return { kind: "verified", identity }
-  return accounts.length > 0 ? { kind: "unverified", accounts } : { kind: "none" }
+  if (accounts.length > 0) return { kind: "unverified", accounts }
+  return deps.catalogIncomplete ? { kind: "inconclusive" } : { kind: "none" }
 }
 
 export function requireVerifiedIdentity(
@@ -154,5 +159,10 @@ export function requireVerifiedIdentity(
     )
   }
   if (outcome.kind === "unverified") throw new UnverifiedOxideIdentityError(outcome.accounts)
+  // `undefined` sends the caller to a name claim. After a partial read, that would give the
+  // account the read missed a second name.
+  if (outcome.kind === "inconclusive") {
+    throw new OxideIdentityUnavailableError("part of the identity catalog failed to load")
+  }
   return outcome.kind === "verified" ? outcome.identity : undefined
 }
