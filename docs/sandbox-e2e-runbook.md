@@ -157,6 +157,30 @@ The wallet refunds its notes from frozen portal A and settles them on portal B.
 
 Expect the migration to settle about a minute after **Move funds**, and the funds to reach B about two minutes later. B receives the notes less one relayer tip per refund, the metadata fee and a deposit fee per remainder. The registration remainder (an unspent deposit) and the open link stay on A; the dialog lists them under "Also there".
 
+**Verify the payout independently:** [A]
+```shell
+RPC=http://127.0.0.1:8545
+M=packages/backend/config-service/generated/oxide
+A=$(jq -r '.deployments[0].portal' $M/sandbox.historic.json)
+B=$(jq -r '.deployments[-1].portal' $M/sandbox.json)
+DAI=$(jq -r '.deployments[-1].token' $M/sandbox.json)
+
+cast logs --from-block 0 --address $A 'Frozen(uint256 indexed,uint256 indexed,bytes32,uint256)' --rpc-url $RPC
+cast logs --from-block 0 --address $A 'Deposit(bytes32 indexed,uint256,bytes32,uint256)' --rpc-url $RPC
+cast logs --from-block 0 --address $A 'WithdrawalOrRefund(uint8 indexed,bytes32 indexed,address indexed,uint256)' --rpc-url $RPC
+cast logs --from-block 0 --address $B 'Deposit(bytes32 indexed,uint256,bytes32,uint256)' --rpc-url $RPC
+cast call $DAI 'balanceOf(address)(uint256)' $A --rpc-url $RPC
+```
+`WithdrawalOrRefund`'s first topic is the flow (`1` = frozen-notes refund). A deposit's third `Deposit` field is its key; feed it to `node_getL1ToL2MessageCheckpoint` (below) — a checkpoint at or below the freeze checkpoint means a frozen deposit, no result means unprocessed:
+```shell
+curl -s localhost:8080 -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","method":"node_getL1ToL2MessageCheckpoint","params":["<KEY>"],"id":1}'
+```
+`cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Three relations must hold:
+- B's deposit = A's refund minus the relayer tip minus the metadata fee.
+- A's DAI balance = everything A ever deposited minus everything A ever refunded (open links plus unspent deposits).
+- No SIPA with `swept() == true` still holds a balance — a stuck swept deposit shows up here.
+
 Automated: [A] `cd packages/front-core && METADATA_FROZEN_SOURCE=1 pnpm test:e2e:metadata-settlement`.
 
 ## 6c. Cut over to a second rollup with the source frozen
@@ -191,6 +215,8 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
 9. Browser: reload. There is no migration prompt.
 
 Expect steps 2–4 to take under three minutes, the migration to settle about 75 s after **Move funds**, and the funds to reach rollup 2 about two minutes later.
+
+Verify the payout: §6b's **Verify the payout independently**, unchanged — A and B's L1 state lives on the one anvil both rollups share.
 
 To stop: Ctrl-C [D] and [C], then [A] `pnpm sandbox:down`, which stops both networks. A later `sandbox:up` writes a one-version profile again.
 
