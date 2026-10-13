@@ -13,6 +13,7 @@ import {
   type PinnedSource,
   isFromCheckout,
   parseSourceList,
+  selectSources,
 } from "@oxide/migration-lib/source_list.js"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import {
@@ -49,14 +50,24 @@ export interface RunnerSource {
   revokeMinters?: () => Promise<void>
 }
 
+/**
+ * The source that this run migrates from. A run has one source and one destination, so OXIDE_RUNNER_SOURCE names the
+ * source when the list has more than one. A run on another source needs a fresh sandbox.
+ */
 async function pinnedSource(): Promise<PinnedSource> {
   const list = parseSourceList(
     JSON.parse(await readFile(join(SANDBOX_ENV_ROOT, "oxide-runner-sources.json"), "utf8")),
   )
-  const [source] = list.sources
-  if (!source || isFromCheckout(source))
-    throw new Error("oxide-runner-sources.json pins no artifact")
-  return source
+  const selected = selectSources(list, process.env.OXIDE_RUNNER_SOURCE)
+  if (selected.length !== 1)
+    throw new Error(
+      `Set OXIDE_RUNNER_SOURCE to one of ${list.sources
+        .map((s) => s.id)
+        .join(", ")}. A run migrates from one source.`,
+    )
+  const [source] = selected
+  if (isFromCheckout(source!)) throw new Error(`Source ${source!.id} pins no artifact`)
+  return source as PinnedSource
 }
 
 /** Fetches the pinned artifact from `artifacts` (a file:// or https base URL), unpacks it and spawns its runner. */
@@ -68,7 +79,7 @@ export async function spawnRunnerSource(artifacts: string): Promise<RunnerSource
   // Native Aztec services put Unix sockets in the runner's temp directory, so it stays short.
   const homeDir = await mkdtemp("/tmp/oxide-runner-")
   const logFile = join(homeDir, "runner.log")
-  console.log(`runner log: ${logFile}`)
+  console.log(`source ${source.id}, runner log: ${logFile}`)
   const runner = await RunnerClient.spawn(
     runnerSpawnArgs(artifact, { label: source.id, logFile, homeDir }),
   )

@@ -237,13 +237,15 @@ Automated:
 
 ## 6e. Migrate from an oxide v5 source runner
 
-The source is the oxide v5 release, run by its own source runner on the sandbox's anvil. The sandbox rollup (:8080) is the destination. Each test seeds the user's frozen notes on the source rollup, makes :8080 canonical in the source Registry, freezes the source portal, and refunds the notes on L1 through the wallet's `FrozenNotesMigrationRuntime`. The second test spends the refunds on a metadata migration into :8080. `packages/tooling/sandbox-env/oxide-runner-sources.json` pins the runner artifact.
+The source is the oxide v5 release, run by its own source runner on the sandbox's anvil. The sandbox rollup (:8080) is the destination. Each test seeds the user's frozen notes on the source rollup, makes :8080 canonical in the source Registry, freezes the source portal, and refunds the notes on L1 through the wallet's `FrozenNotesMigrationRuntime`. The second test spends the refunds on a metadata migration into :8080. `packages/tooling/sandbox-env/oxide-runner-sources.json` pins one runner artifact for each source. A run migrates from one source: set `OXIDE_RUNNER_SOURCE` to its id. To migrate from another source, bring up a fresh stack (§7, then §2).
 
-1. [A] Download the pinned artifact. The release is private, so `gh` must be signed in to `aztec-labs-eng`:
+1. [A] Pick the source and download its artifact. The release is private, so `gh` must be signed in to `aztec-labs-eng`:
    ```shell
+   export OXIDE_RUNNER_SOURCE=oxide-v5
    mkdir -p ~/oxide-runner-artifacts
    gh release download migration-sources -R aztec-labs-eng/oxide -D ~/oxide-runner-artifacts \
-     -p "$(jq -r '.sources[0].artifact.file' packages/tooling/sandbox-env/oxide-runner-sources.json)"
+     -p "$(jq -r --arg id "$OXIDE_RUNNER_SOURCE" '.sources[] | select(.id == $id) | .artifact.file' \
+       packages/tooling/sandbox-env/oxide-runner-sources.json)"
    ```
 2. [A] Compile the refund circuits. `sandbox:up` leaves stubs, and the refund refuses a stub:
    ```shell
@@ -261,6 +263,8 @@ The source is the oxide v5 release, run by its own source runner on the sandbox'
    ```
 
 The runner and its rollup stop when each test ends. The source Registry and portal stay on the anvil until `pnpm sandbox:down`.
+
+To add a source, publish its runner artifact from oxide (a `migration-test/*` or `prod/v*` tag). Then add its entry to `oxide-runner-sources.json` and one `two-rollup-frozen` leg for its id in `ci-sandbox.yml`. The tests do not change.
 
 ## 7. Tear down
 

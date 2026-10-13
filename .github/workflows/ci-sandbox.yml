@@ -227,11 +227,17 @@ jobs:
             script: test:e2e:metadata-settlement
             live: "0"
             frozen: "1"
-          - mode: two-rollup-frozen
+          # One leg per entry of oxide-runner-sources.json. Each leg has its own anvil, so it migrates from one source.
+          - mode: two-rollup-frozen (oxide-v5)
             script: test:e2e:metadata-settlement
             live: "0"
             frozen: "1"
-            runner: "1"
+            runner: oxide-v5
+          - mode: two-rollup-frozen (oxide-v5-b)
+            script: test:e2e:metadata-settlement
+            live: "0"
+            frozen: "1"
+            runner: oxide-v5-b
 
     steps:
       - uses: actions/checkout@v4
@@ -301,13 +307,15 @@ jobs:
       # The frozen source is the oxide v5 release, run by its source runner on the sandbox's anvil. The artifact is a
       # private release asset, so the token must read aztec-labs-eng/oxide releases.
       - name: Download the oxide runner artifact
-        if: matrix.runner == '1'
+        if: matrix.runner
         env:
           GH_TOKEN: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          SOURCE: ${{ matrix.runner }}
         run: |
           mkdir -p /tmp/oxide-runner-artifacts
           gh release download migration-sources -R aztec-labs-eng/oxide -D /tmp/oxide-runner-artifacts \
-            -p "$(jq -r '.sources[0].artifact.file' packages/tooling/sandbox-env/oxide-runner-sources.json)"
+            -p "$(jq -r --arg id "$SOURCE" '.sources[] | select(.id == $id) | .artifact.file' \
+              packages/tooling/sandbox-env/oxide-runner-sources.json)"
 
       - name: Run ${{ matrix.mode }}
         env:
@@ -315,8 +323,9 @@ jobs:
           METADATA_FROZEN_SOURCE: ${{ matrix.frozen }}
         run: |
           set -o pipefail
-          if [ "${{ matrix.runner }}" = "1" ]; then
+          if [ -n "${{ matrix.runner }}" ]; then
             export OXIDE_RUNNER_ARTIFACTS=file:///tmp/oxide-runner-artifacts/
+            export OXIDE_RUNNER_SOURCE=${{ matrix.runner }}
           fi
           pnpm ${{ matrix.script }} --reporter=verbose 2>&1 | tee /tmp/metadata-tests.log
         working-directory: packages/front-core
