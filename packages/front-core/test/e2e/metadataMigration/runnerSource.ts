@@ -29,20 +29,26 @@ const L1_RPC_URL = "http://localhost:8545"
  */
 export async function startRunnerSourceChain(sandbox: OxideTokenSandbox, artifacts: string) {
   const runner = await spawnRunnerSource(artifacts)
-  const signer = hostTeeSigner()
-  const start = await startRunnerSource(runner, {
-    l1RpcUrl: L1_RPC_URL,
-    underlying: sandbox.oxideStack.l1Deployment.testToken as Address,
-    signer,
-  })
-  const node = createAztecNodeClient(start.nodeUrl!)
-  const chain: SourceChain = {
-    ...(await setupAdditionalPXE(node, `pxe-source-${Date.now()}`)),
-    node,
-    nodeUrl: start.nodeUrl!,
-    rollupVersion: BigInt(start.rollupVersion),
+  try {
+    const signer = hostTeeSigner()
+    const start = await startRunnerSource(runner, {
+      l1RpcUrl: L1_RPC_URL,
+      underlying: sandbox.oxideStack.l1Deployment.testToken as Address,
+      signer,
+    })
+    const node = createAztecNodeClient(start.nodeUrl!)
+    const chain: SourceChain = {
+      ...(await setupAdditionalPXE(node, `pxe-source-${Date.now()}`)),
+      node,
+      nodeUrl: start.nodeUrl!,
+      rollupVersion: BigInt(start.rollupVersion),
+    }
+    return { runner, start, signer, chain }
+  } catch (error) {
+    // The caller never receives the runner, so it stops here.
+    await stopRunnerSource(runner)
+    throw error
   }
-  return { runner, start, signer, chain }
 }
 
 /**
