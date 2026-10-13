@@ -7,7 +7,8 @@
 #
 # Usage:
 #   ./run.sh
-#   Config comes from .env.sandbox (written by deploySandboxOxide.ts).
+#   Config comes from .env.sandbox (written by deploySandboxOxide.ts), or from the file
+#   MOCK_TEE_ENV_FILE names (.env.sky.sandbox, written by deploySandboxSky.ts, runs Sky's enclave).
 set -euo pipefail
 
 SERVICE_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -15,9 +16,10 @@ REPO_ROOT="$(git -C "$SERVICE_DIR" rev-parse --show-toplevel)"
 SANDBOX_ENV_DIR="$(cd "$SERVICE_DIR/.." && pwd)"
 TEE_PROXY="$REPO_ROOT/vendor/oxide/yarn-project/tee-proxy/src/proxy.ts"
 
-if [[ -f "$SERVICE_DIR/.env.sandbox" ]]; then
+ENV_FILE="${MOCK_TEE_ENV_FILE:-$SERVICE_DIR/.env.sandbox}"
+if [[ -f "$ENV_FILE" ]]; then
   set -a
-  . "$SERVICE_DIR/.env.sandbox"
+  . "$ENV_FILE"
   set +a
 fi
 

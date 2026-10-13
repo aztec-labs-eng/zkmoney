@@ -30,5 +30,5 @@ export * from "./transferEventSource.js"
 export * from "./withdrawMeta.js"
 export * from "./withdrawEventSource.js"
 
-export { plainUserPayload } from "./plainWithdrawal.js"
+export { plainUserPayload, registerBroadcaster } from "./plainWithdrawal.js"
 export type { WithdrawalDeployment, WithdrawalOptions } from "./plainWithdrawal.js"

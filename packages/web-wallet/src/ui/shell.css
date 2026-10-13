@@ -422,11 +422,48 @@
   font-size: 16px;
   font-weight: 500;
 }
+/* The APY pill and the earned figure on one row under the Savings balance. */
+.ww-home__balance-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .ww-home__balance-value {
   color: var(--text-primary);
   font-size: 50px;
   font-weight: 600;
   line-height: normal;
+}
+/* The small digits that tick under the Savings figure between reads; count scales with the balance. */
+.ww-home__balance-value small,
+.ww-home__balance .ww-home__earned small,
+.ww-account-switcher__menu strong small,
+.ww-account-switcher__total b small {
+  margin-left: 2px;
+  font-size: 0.42em;
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+/* Earnings to date under the Savings balance (Harry's growth figure, #2198). */
+.ww-home__balance .ww-home__earned {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.ww-home__balance .ww-home__earned b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.ww-home__balance .ww-home__earned b[data-positive] {
+  color: var(--accent-green);
+}
+.ww-home__balance .ww-home__earned small {
+  font-size: 0.85em;
 }
 /* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
    is real but may still rise as replayed deposits land. */
@@ -542,6 +579,11 @@
   background: rgba(255, 255, 255, 0.1);
   font-size: 6.31px;
   color: #fff;
+}
+/* The Savings empty state: the Earn coin, whole pixels only (no blur, no tilt). */
+.ww-home__cta .ww-savings-art__coin img {
+  width: 120px;
+  height: 120px;
 }
 .ww-home-txns {
   width: 100%;
@@ -693,6 +735,24 @@
   left: 229px;
   width: 169px;
   transform: rotate(-21.3deg);
+}
+.ww-quick__slide--savings {
+  background: linear-gradient(90deg, #7c3aed 0%, #2563eb 100%);
+}
+.ww-quick__slide--savings img {
+  top: 12px;
+  left: 226px;
+  width: 130px;
+}
+/* The coin starts at 226px; the text stops short of it, and the body's two lines stay even. */
+.ww-quick__slide--savings .ww-banner__text {
+  max-width: 196px;
+}
+.ww-quick__slide--savings .ww-banner__body {
+  text-wrap: balance;
+}
+.ww-shell .ww-quick__slide--savings .ww-banner__body {
+  color: rgba(255, 255, 255, 0.8);
 }
 .ww-quick__stepper {
   display: flex;
@@ -1498,6 +1558,11 @@
   }
   .ww-home__phone-actions .zkm-quick-action {
     min-width: 0;
+  }
+  /* "Add to Savings" and "Move to Main Account" run to two lines in a four-up row. */
+  .ww-home__phone-actions .zkm-quick-action__caption {
+    text-align: center;
+    line-height: 1.2;
   }
   .ww-home__phone-actions .zkm-quick-action__tile {
     width: 100%;
@@ -3836,6 +3901,7 @@
 /* The tile breathes while the address is created or watched; the one spinner rings the coin. */
 .ww-deposit-sheet__qr--pulse {
   animation: ww-qr-pulse 1.8s ease-in-out infinite;
+  will-change: opacity;
 }
 @keyframes ww-qr-pulse {
   0%,
@@ -3905,6 +3971,7 @@
   border: 2px solid transparent;
   pointer-events: none;
   animation: ww-bell-ring-spin 1.2s linear infinite;
+  will-change: transform;
 }
 .ww-deposit-sheet__coin-ring.is-tab-bound {
   border-top-color: var(--accent-gold);
@@ -4120,6 +4187,23 @@
 .ww-deposit-disclaimer .ww-deposit-warning__again {
   color: #fff;
 }
+/* A move into Savings: the terms, then the box that accepts them, above Confirm. */
+.ww-savings__terms {
+  display: grid;
+  gap: 10px;
+  padding-top: 4px;
+}
+.ww-savings__terms a {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+.ww-savings__terms-accept {
+  align-items: flex-start;
+  color: var(--text-primary);
+}
+.ww-savings__terms-accept input {
+  margin-top: 1px;
+}
 @media (max-width: 640px) {
   .ww-deposit-warning.ww-deposit-sheet {
     padding: 32px 24px;
@@ -4138,6 +4222,17 @@
     white-space: nowrap;
     overflow-wrap: normal;
   }
+}
+/* Phone: the card is the sheets' fact card; the address is one row, shortened in the middle. */
+.ww-sheet__fact .ww-deposit-sheet__addr--row {
+  width: auto;
+  font-size: 13px;
+  text-align: right;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.ww-deposit-sheet__rows .ww-send-to__note {
+  margin-top: 0;
 }
 /* ── Accountless payment request (/request with no account) ───────────────── */
 
@@ -4354,6 +4449,12 @@
   font-size: 13px;
   line-height: 1.5;
   color: var(--text-secondary);
+}
+/* A check or failure line under the facts: aligned with them, wrapping anywhere a long error needs. */
+.ww-sheet__note--check {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .ww-fund {
@@ -5199,6 +5300,20 @@ details[open] .ww-withdraw__warning-chevron {
   visibility: visible;
   transition-delay: 0s;
 }
+/* A sentence to act on in the browser's prompt: plain text, so it reads without hover or focus. */
+.ww-phone-steps__note {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.ww-phone-steps__note > svg {
+  flex: none;
+  margin-top: 1px;
+}
 /* The gold box on a sign-up step: what losing the passkey, or the key, means. */
 .ww-passkey-warn {
   box-sizing: border-box;
@@ -5848,6 +5963,7 @@ details[open] .ww-withdraw__warning-chevron {
   border: 2px solid transparent;
   pointer-events: none;
   animation: ww-bell-ring-spin 1.2s linear infinite;
+  will-change: transform;
 }
 :is(.ww-shell, .ww-invite) .ww-notifications__bell-ring.is-tab-bound {
   border-top-color: var(--accent-gold);
@@ -7041,4 +7157,438 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 13px;
   line-height: 1.5;
   color: var(--accent-pink);
+}
+
+/* The Savings slide in the Home rail. */
+.ww-shell /* The account pill on Home and its menu. */
+.ww-account-switcher {
+  position: relative;
+}
+.ww-shell .ww-account-switcher__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-hairline);
+  background: rgba(111, 162, 255, 0.16);
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 500;
+}
+.ww-shell .ww-account-switcher__trigger[aria-expanded="true"] {
+  border-color: transparent;
+  background: linear-gradient(110deg, #a600ff, #009cff) border-box;
+}
+.ww-account-switcher__menu {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  z-index: 20;
+  width: min(374px, calc(100vw - 64px));
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: var(--radius-12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #141419;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  color: var(--text-primary);
+  font-size: 13px;
+  text-align: left;
+}
+.ww-account-switcher__menu > small {
+  display: block;
+  padding-bottom: 10px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-hairline);
+}
+.ww-shell .ww-account-switcher__menu > button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px;
+  margin-top: 8px;
+  border-radius: 9px;
+  color: inherit;
+  text-align: left;
+}
+.ww-shell .ww-account-switcher__menu > button[aria-selected="true"],
+.ww-shell .ww-account-switcher__menu > button:hover {
+  background: var(--surface-card);
+}
+.ww-account-switcher__menu button > span:nth-child(2) {
+  display: grid;
+  gap: 2px;
+}
+.ww-account-switcher__menu small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.ww-account-switcher__menu strong {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.ww-account-switcher__check {
+  width: 14px;
+  color: var(--accent-green);
+}
+.ww-account-switcher__avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: linear-gradient(130deg, #a600ff, #009cff);
+  color: #fff;
+  font-weight: 600;
+}
+.ww-account-switcher__total {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding: 10px 8px 0;
+  border-top: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+}
+.ww-account-switcher__total b {
+  color: var(--text-primary);
+}
+
+/* Small labels: the rate, the token, a state. */
+.ww-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.ww-pill--green {
+  background: rgba(86, 231, 157, 0.12);
+  color: var(--accent-green);
+}
+.ww-pill--green::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Home on the Savings account: the card over its own cards, in the card's place beside the rail. */
+.ww-savings__main {
+  flex: 1 1 434px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+@media (max-width: 1180px) {
+  .ww-savings__main {
+    flex: 1;
+    width: 100%;
+  }
+}
+.ww-savings__card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px;
+  box-sizing: border-box;
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+.ww-savings__card h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+/* The calculator as a card of its own under the token card: a row, pressable as one. */
+.ww-shell .ww-savings__calc {
+  width: 100%;
+  padding: 20px 24px;
+  background: var(--surface-faint);
+  text-align: left;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.ww-savings__glyph--calc {
+  background: var(--surface-strong);
+  color: var(--text-primary);
+}
+/* "From Main Account" wraps rather than clipping to "From Main A…" beside a wide status pill. */
+.ww-shell .ww-savings-move-row .zkm-activity-row__name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ww-savings__glyph {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(238, 208, 78, 0.14);
+  color: var(--accent-gold);
+  font-size: 18px;
+  font-weight: 600;
+}
+.ww-savings__token {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.ww-savings__token > span:nth-child(2) {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+.ww-savings__token b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-savings__token small {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* The calculator sheet. */
+.ww-calc {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+}
+.ww-calc__fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
+}
+.ww-calc__field {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-calc__box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 13px;
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+}
+.ww-calc__box input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  outline: none;
+}
+.ww-calc__box small {
+  flex: none;
+  font-size: 12px;
+}
+.ww-calc__horizon {
+  display: flex;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--surface-card);
+}
+.ww-shell .ww-calc__horizon button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.ww-shell .ww-calc__horizon button[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.ww-calc__result {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-calc__result b {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-calc__legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.ww-calc__legend i,
+.ww-calc i[data-kind] {
+  display: inline-block;
+  border-radius: var(--radius-4);
+  background: var(--surface-strong);
+}
+.ww-calc__legend i {
+  width: 10px;
+  height: 10px;
+}
+.ww-calc i[data-kind="earned"] {
+  background: var(--accent-green);
+}
+.ww-calc__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 190px;
+}
+.ww-calc__bar {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 48px;
+  font-size: 12px;
+  text-align: center;
+}
+.ww-calc__bar > span,
+.ww-calc__bar > small {
+  flex: none;
+  padding: 2px 0;
+  color: var(--text-secondary);
+}
+.ww-calc__bar > i {
+  display: block;
+  min-height: 2px;
+  border-radius: 0;
+}
+.ww-calc__bar > i[data-kind="earned"] {
+  border-radius: var(--radius-4) var(--radius-4) 0 0;
+}
+.ww-calc__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-calc__table th {
+  font-weight: 500;
+  text-align: right;
+}
+.ww-calc__table th:first-child,
+.ww-calc__table td:first-child {
+  text-align: left;
+}
+.ww-calc__table td {
+  padding: 8px 0;
+  border-top: 1px solid var(--border-hairline);
+  text-align: right;
+  color: var(--text-primary);
+}
+.ww-calc__table em {
+  font-style: normal;
+  color: var(--accent-green);
+}
+
+/* The calculator sheet. Phones keep the wallet's sheet shape; only the content alignment
+   is its own. On desktop the body scrolls inside the padding so the scrollbar clears the rounded edge. */
+.ww-modal.ww-savings-sheet {
+  align-items: stretch;
+  text-align: left;
+}
+.ww-savings-sheet__body {
+  display: contents;
+}
+@media (min-width: 641px) {
+  .ww-modal.ww-savings-sheet {
+    width: min(640px, calc(100vw - 32px));
+    max-height: calc(100dvh - 48px);
+    overflow: hidden;
+    padding: 32px 0 32px 32px;
+  }
+  .ww-savings-sheet__body {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-height: 0;
+    padding-right: 20px;
+    margin-right: 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  }
+}
+
+/* The Move sheet's direction strip. */
+.ww-move__route {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+}
+.ww-move__route > span {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  font-size: 15px;
+  color: var(--text-primary);
+}
+.ww-move__route small {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-shell .ww-move__swap {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+@media (max-width: 640px) {
+  .ww-calc__fields {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* The calculator's rate field hands the live APY back: a small underlined text button in the box. */
+.ww-shell .zkm-btn-reset.ww-calc__reset {
+  flex: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ww-shell .zkm-btn-reset.ww-calc__reset:hover,
+.ww-shell .zkm-btn-reset.ww-calc__reset:focus-visible {
+  color: var(--accent-green);
+  outline: none;
 }

@@ -37,7 +37,7 @@
 // exactly /link and /request, which rewrite to link.html and request.html: copies of index.html
 // whose card describes a shared link (packages/web-wallet/socialPreview.ts). Paths that look like
 // files must 404 when missing, never serve index.html — index.html where sqlite3.wasm was expected
-// hangs the PXE boot (docs/deploy-runbook.md §3.1).
+// hangs the PXE boot (iac/docs/web-wallet-hosting.md, "Serving contract").
 import crypto from 'crypto';
 import cf from 'cloudfront';
 

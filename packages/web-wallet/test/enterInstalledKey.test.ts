@@ -394,6 +394,29 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       committedNothing(createObsidionAccount, before)
     })
 
+    describe("with the retired-rollup list failed to load", () => {
+      beforeEach(() => {
+        h.generations = { ...unnamedGenerations, catalogIncomplete: true }
+      })
+
+      it("refuses an account-less key instead of sending it to a name claim", async () => {
+        const { created, wallet } = await laptopSignIn("local", false)
+        await expect(signIn(wallet, masterKeyOnly(created.secretKey))).rejects.toMatchObject({
+          name: "OxideIdentityUnavailableError",
+        })
+      })
+
+      it("marks a key no anchor names as unresolved on an incomplete catalog, keeping its evidence", async () => {
+        const { wallet, createObsidionAccount } = await laptopSignIn("cross-device")
+        const before = held()
+        const absent: CandidateProbe = async () => "absent"
+        const result = await signIn(wallet, [{ name: "campaign", probes: [absent] }])
+        expect(result).toMatchObject({ entered: false, reason: "unknown", catalogIncomplete: true })
+        expect(result).toHaveProperty("addresses")
+        committedNothing(createObsidionAccount, before)
+      })
+    })
+
     it("an anchor that names both candidates, or cannot answer, commits nothing", async () => {
       const { wallet, createObsidionAccount } = await laptopSignIn("cross-device")
       const before = held()
@@ -441,6 +464,23 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         await expect(
           resolveHandoff(wallet as never, {} as never, config, hintsFor(created), gateFor("phone").gate),
         ).rejects.toMatchObject({ name: "NoWalletForPasskeyError" })
+        committedNothing(createObsidionAccount, before)
+      })
+
+      it("refuses as unavailable, not as no wallet, when the retired-rollup list failed to load", async () => {
+        const { created, wallet, createObsidionAccount } = await laptopSignIn("local")
+        h.generations = { ...unnamedGenerations, catalogIncomplete: true }
+        h.tiers = [{ name: "campaign", probes: [async () => "absent"] }]
+        const before = held()
+        await expect(
+          resolveHandoff(
+            wallet as never,
+            {} as never,
+            config,
+            hintsFor(created),
+            gateFor("phone").gate,
+          ),
+        ).rejects.toMatchObject({ name: "OxideIdentityUnavailableError" })
         committedNothing(createObsidionAccount, before)
       })
     })

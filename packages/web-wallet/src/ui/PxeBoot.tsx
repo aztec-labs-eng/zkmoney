@@ -12,15 +12,14 @@ import {
 import { readPortalChainIdentity } from "@obsidion/sdk"
 import { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "@obsidion/core/oxide"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import type { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
+import { SqliteCorruptionError, type AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
 import type { Hex } from "viem"
-import { createContext, useCallback, useContext, useEffect, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState } from "react"
 import { getConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
-import { showReportableError } from "../errors/errorModal"
+import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
 import { isActiveTab } from "../platform/storage/activeTab"
@@ -34,6 +33,7 @@ export type BootErrorKind =
   | "l1-unavailable"
   | "l1-rpc-no-simulate"
   | "unreachable"
+  | "corrupt"
   | "other"
 
 /** Why the boot stopped, worded for the persistent error screen. */
@@ -115,6 +115,21 @@ function withinDeadline<T>(read: Promise<T>, what: string): Promise<T> {
 }
 
 /**
+ * The L1 and node reads `verifiedIdentity` judges. They fire no events, so a boot can start them
+ * before consent is bound.
+ */
+export function identityReads(config: WebWalletConfig, node: AztecNode) {
+  return Promise.allSettled([
+    readPortalChainIdentity(
+      l1PublicClient(config),
+      config.oxideProfile.portal as Hex,
+      config.l1ChainId,
+    ),
+    withinDeadline(node.getNodeInfo(), "getNodeInfo"),
+  ])
+}
+
+/**
  * The identity the wallet boots on. L1 is the source and the node must agree with it. Only the
  * default node may boot on its own answers, and only when L1 yields no identity at all and the
  * node names this network's chain: a wrong-chain RPC or a disagreeing node refuses whichever node
@@ -123,15 +138,9 @@ function withinDeadline<T>(read: Promise<T>, what: string): Promise<T> {
 export async function verifiedIdentity(
   config: WebWalletConfig,
   node: AztecNode,
+  reads = identityReads(config, node),
 ): Promise<ChainIdentity> {
-  const [l1, info] = await Promise.allSettled([
-    readPortalChainIdentity(
-      l1PublicClient(config),
-      config.oxideProfile.portal as Hex,
-      config.l1ChainId,
-    ),
-    withinDeadline(node.getNodeInfo(), "getNodeInfo"),
-  ])
+  const [l1, info] = await reads
   // A wrong-chain RPC is the more specific finding, whatever the node did.
   if (l1.status === "rejected" && l1.reason instanceof PortalIdentityMismatchError) throw l1.reason
   if (info.status === "rejected") throw new NodeUnreachableError(info.reason)
@@ -198,6 +207,9 @@ function shownL1Rpc(config: WebWalletConfig): string {
   }
 }
 
+const isCorrupt = (e: unknown): boolean =>
+  e instanceof SqliteCorruptionError || (e instanceof AggregateError && e.errors.some(isCorrupt))
+
 /** Titles name the endpoint at fault — the node, or the L1 RPC — so the user knows which to change. */
 export function describeBootError(e: unknown): BootError {
   if (e instanceof NodeIdentityMismatchError) {
@@ -259,6 +271,16 @@ export function describeBootError(e: unknown): BootError {
       message: "Check the URL and your connection, then retry.",
     }
   }
+  if (isCorrupt(e)) {
+    return {
+      kind: "corrupt",
+      title: "zk.money's data on this browser is damaged",
+      message:
+        "The wallet cannot read its database here, and retrying does not repair it. To use zk.money on this browser again, clear its wallet data.",
+    }
+  }
+  const outOfMemory = outOfMemoryCopy(e)
+  if (outOfMemory) return { kind: "other", title: outOfMemory.title, message: outOfMemory.message }
   return {
     kind: "other",
     title: "zk.money failed to start",
@@ -284,7 +306,11 @@ export function reportBootFailure(
   // The inline copy names no cause; devtools keeps the transport error.
   if (e instanceof NodeUnreachableError) console.error(e.message, e.cause)
   // The identity refusals render in place with their exits.
-  if (kind === "other") showReportableError(e, "pxe:boot", { title })
+  if (kind === "other")
+    showReportableError(e, "pxe:boot", {
+      title,
+      retry: { label: "Reload page", run: () => void reloadPage() },
+    })
 }
 
 /** The store the active tab opened for the PXE, or none in demo mode, which boots no PXE. */
@@ -352,32 +378,73 @@ export function PxeBootProvider({
   )
 }
 
+const mountedSplashes: { inShell: boolean }[] = []
+let bootScreenShown = false
+let splashWatch: number | undefined
+let splashLeaving: ReturnType<typeof setTimeout> | undefined
+
+/** The splash's fade in index.html. */
+const SPLASH_FADE_MS = 200
+/** Longest the splash waits, with no copy mounted, for the next screen to show anything. */
+const SPLASH_MAX_WAIT_MS = 3_000
+
+const VISUALLY_HIDDEN = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  overflow: "hidden",
+  clipPath: "inset(50%)",
+  whiteSpace: "nowrap",
+} as const
+
+function showSplash(): void {
+  cancelAnimationFrame(splashWatch ?? 0)
+  clearTimeout(splashLeaving)
+  delete document.body.dataset.bootLeaving
+  // Until the first screen, every wait is the boot screen; after it, a shell's wait keeps the shell.
+  const full = !bootScreenShown || mountedSplashes.some((copy) => !copy.inShell)
+  document.body.dataset.booting = full ? "full" : "shell"
+}
+
 /**
- * The wait before any screen exists. Several gates can show it in turn on one cold load, so it
- * owns its surface and fills the viewport itself: identical in each, on the same background the
- * document already paints, which is what makes the hand-offs read as one spinner rather than
- * several on moving ground. `inShell` is the same wait inside a mounted shell, whose canvas is
- * already on screen: it fills the content column and paints no surface of its own.
+ * The last copy has gone, but the next stage may still be a render or a redirect away from showing
+ * anything. The splash stays until the page has text to show, then fades.
+ */
+function releaseSplash(): void {
+  const since = performance.now()
+  const watch = () => {
+    const root = document.getElementById("root")
+    const shown = (root?.innerText ?? root?.textContent ?? "").trim() !== ""
+    if (!shown && performance.now() - since < SPLASH_MAX_WAIT_MS) {
+      splashWatch = requestAnimationFrame(watch)
+      return
+    }
+    bootScreenShown = true
+    document.body.dataset.bootLeaving = ""
+    splashLeaving = setTimeout(() => {
+      delete document.body.dataset.booting
+      delete document.body.dataset.bootLeaving
+    }, SPLASH_FADE_MS)
+  }
+  splashWatch = requestAnimationFrame(watch)
+}
+
+/**
+ * The wait before any screen exists. It draws nothing itself: while any copy is mounted, the document
+ * keeps up the boot screen index.html paints before any script runs. That one element spins from
+ * first paint to the first screen, so a hand-off between gates never restarts or moves it.
+ * `inShell` is a wait inside a mounted shell, which after the first screen keeps the shell in view.
  */
 export function BootSplash({ inShell = false }: { inShell?: boolean }) {
-  return (
-    <div
-      style={{
-        flex: 1,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 16,
-        // In the shell the outlet is a plain block, so `flex: 1` gives no height: pin the spinner to
-        // the viewport centre instead, where the full-page splash before it sat.
-        ...(inShell
-          ? { position: "fixed", inset: 0, pointerEvents: "none" }
-          : { minHeight: "100dvh", background: "var(--surface-dark)" }),
-      }}
-    >
-      <Spinner size={28} />
-      <span style={{ color: "var(--text-secondary)" }}>Loading zk.money…</span>
-    </div>
-  )
+  useLayoutEffect(() => {
+    const copy = { inShell }
+    mountedSplashes.push(copy)
+    showSplash()
+    return () => {
+      mountedSplashes.splice(mountedSplashes.indexOf(copy), 1)
+      if (mountedSplashes.length > 0) showSplash()
+      else releaseSplash()
+    }
+  }, [inShell])
+  return <span style={VISUALLY_HIDDEN}>Loading zk.money…</span>
 }

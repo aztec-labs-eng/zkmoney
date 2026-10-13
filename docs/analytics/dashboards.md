@@ -159,8 +159,9 @@ streams out of the denominator. A new wallet is first seen at `wallet_entered`: 
 Every passkey action in the launch campaign and the web wallet ends in at most one
 `passkey_ceremony` event: ceremony, outcome and reason, provider, whether a credential was created,
 route, request count (`prompts`), attempt number, last request duration (`elapsed`), on laptop
-creations the phone-route check (`phone_reach`), device class, and OS and browser families with
-majors. The values are the closed list in
+creations the phone-route check (`phone_reach`), on assertions where the passkey was made as its
+user handle claims (`made_on`, sent once the fronts write that claim), device class, and OS and
+browser families with majors. The values are the closed list in
 `packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
 
 This data comes from two collection methods, and `platform` tells them apart. A passkey step that the

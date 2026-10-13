@@ -10,6 +10,9 @@ cd packages/tooling/sandbox-env
 # Deploy/configure the local oxide stack, the sandbox manifest and the generated env files
 pnpm oxide:sandbox:deploy
 
+# Deploy Sky savings beside it: the profile's sUSDS asset
+pnpm oxide:sandbox:deploy-sky
+
 # Deploy the whole Obsidion contract graph on top of it (funding included)
 pnpm deploy:contracts
 
@@ -23,6 +26,10 @@ pnpm oxide:sandbox:roll-portal
 ## The Oxide stack
 
 `pnpm oxide:sandbox:deploy` deploys and configures the Oxide-owned contracts. It writes the sandbox manifest to `packages/backend/config-service/generated/oxide/sandbox.json` (which config-service serves), a `.env.sandbox` beside each service that reads one, and the local Oxide `Registry` resolver record mobile uses before account-service registration. If every `OXIDE_SANDBOX_*` output env var is already supplied, it skips deployment and only writes config from those addresses.
+
+## Sky savings
+
+`pnpm oxide:sandbox:deploy-sky` deploys Sky savings beside the DAI deployment, laid out as staging's: mock USDS, DaiUsds and sUSDS, an sUSDS portal with zk-sUSDS and its Broadcaster, the `SkyWithdrawalExecutor` and the `SkyEscrowFactory`. It adds a `sky` entry ahead of the DAI entry, names the factory on the DAI entry, and writes `mock-oxide-tee/.env.sky.sandbox` for Sky's own enclave, which the launcher starts and registers on 5072. `sandbox-up` runs it after the oxide deploy and lists the deployment as the profile's sUSDS asset; the relayer serves both entries.
 
 ## The Obsidion contracts
 

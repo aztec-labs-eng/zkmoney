@@ -7,6 +7,9 @@
 
 set -uo pipefail
 
+# Pins every init below to the committed .terraform.lock.hcl, including any added later.
+export TF_CLI_ARGS_init=-lockfile=readonly
+
 ROOT="${1:?root required}"
 ENV="${2:?environment required}"
 PR="${3:?pr number required}"

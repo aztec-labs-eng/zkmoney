@@ -119,7 +119,7 @@ module "app_tier" {
   # The profile store is the boot source for profile-backed workloads.
   enable_config_service = true
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
-  # docs/deploy-runbook.md Part 3.
+  # iac/docs/web-wallet-hosting.md.
   enable_web_wallet = true
   # This checked-in per-tier switch is the launch control. Changing one entry to false does not
   # itself open the site while its KVS key remains; the launch operator removes that key only after

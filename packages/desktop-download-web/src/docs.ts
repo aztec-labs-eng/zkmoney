@@ -1,3 +1,4 @@
+import docsCliMd from "../content/cli.md?raw"
 import docsDepositMd from "../content/deposit.md?raw"
 import docsDesktopMd from "../content/desktop.md?raw"
 import docsFaqJson from "../content/faq.json?raw"
@@ -12,6 +13,8 @@ import docsPrivacyPolicyMd from "../content/privacy-policy.md?raw"
 import docsReceiveAndSendMd from "../content/receive-and-send.md?raw"
 import docsRunAnEnclaveMd from "../content/run-an-enclave.md?raw"
 import docsRunARelayerMd from "../content/run-a-relayer.md?raw"
+import docsSavingsMd from "../content/savings.md?raw"
+import docsSettingsMd from "../content/settings.md?raw"
 import docsTermsMd from "../content/terms.md?raw"
 import docsTrustMd from "../content/trust.md?raw"
 import docsExitMd from "../content/exit.md?raw"
@@ -85,6 +88,16 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       markdown: docsWithdrawMd,
       nav: { group: "Using zk.money", label: "Withdraw" },
     },
+    "/docs/savings": {
+      title: "Savings — zk.money",
+      markdown: docsSavingsMd,
+      nav: { group: "Using zk.money", label: "Savings" },
+    },
+    "/docs/settings": {
+      title: "Settings — zk.money",
+      markdown: docsSettingsMd,
+      nav: { group: "Using zk.money", label: "Settings" },
+    },
     "/docs/limits": {
       title: "Limits — zk.money",
       markdown: docsLimitsMd,
@@ -134,6 +147,11 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       title: "How to run a relayer — zk.money",
       markdown: docsRunARelayerMd,
       nav: { group: "Run zk.money locally", label: "How to run a relayer" },
+    },
+    "/docs/cli": {
+      title: "zkmoney CLI — zk.money",
+      markdown: docsCliMd,
+      nav: { group: "Run zk.money locally", label: "zkmoney CLI" },
     },
     // Top level, not under /docs: the Privacy Policy's own text sends readers to
     // docs.zk.money/terms, and a later move to zk.money/terms needs no path change.

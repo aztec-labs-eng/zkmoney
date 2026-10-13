@@ -1,162 +1,150 @@
 # iac/scripts
 
-Out-of-band bootstrap scripts. Things that aren't worth being declared infrastructure but need to
-run _somewhere_ during the lifecycle.
+Operator scripts for the jobs Terraform does not do: running Terraform per tier, creating state buckets, writing secrets, bootstrapping databases, and working with KMS signing keys. Run them from the repository root.
+
+| Script | Does | When | Needs |
+| --- | --- | --- | --- |
+| [`tf.sh`](#tfsh) | Runs Terraform for one tier of an app root | Any local plan or apply | `terraform`, SSO login |
+| [`lock-providers.sh`](#lock-providerssh) | Regenerates every root's `.terraform.lock.hcl` | Moving a provider version | `terraform` |
+| [`bootstrap-tfstate.sh`](#bootstrap-tfstatesh) | Creates a Terraform state bucket | Once per account | `aws` |
+| [`seed-secrets.sh`](#seed-secretssh) | Writes SSM secrets from the manifest | Bring-up, adding or rotating a secret | `aws`, `jq`, `openssl`, `cast` |
+| [`validate-secrets.sh`](#validate-secretssh) | Fails if a required secret is missing | Before a deploy (CI runs it too) | `aws`, `jq` |
+| [`rds-bootstrap.sh`](#rds-bootstrapsh) | Creates per-service databases and logins, writes `DATABASE_URL` | Bring-up, adding a DB-backed service | Runs on the bastion |
+| [`cloud-console-reader-secret.sh`](#cloud-console-reader-secretsh) | Creates or rotates the console's read-only login and stores it | Enabling or rotating the cloud-console reader | `aws`, `jq`, `openssl`, `psql`, `python3` |
+| `cloud-console-reader.sh` | Creates the read-only login in one transaction | Called by the script above | `psql` |
+| [`kms-eoa-address.mjs`](#kms-eoa-addressmjs) | Prints the Ethereum address of a KMS key | After creating a signing key | `node`, `aws` |
+| [`kms-eoa-send.mjs`](#kms-eoa-sendmjs) | Sends Sepolia ETH from a KMS key, as a signing test | Proving a key can sign | `node`, `aws` |
+| `kms-eth.mjs` | Library: a viem account backed by KMS | Imported by other scripts | |
+| [`kms-import-material.sh`](#kms-import-materialsh), [`kms-import-hex.sh`](#kms-import-hexsh) | Import your own key into a BYOK KMS key | Only for keys created with `byok = true` | `aws`, `jq`, `node`, `openssl` |
+| `lambda-stub.zip` | Placeholder Lambda code | Default for a new svc proxy Lambda; the publish script ships the real code | |
 
 ## tf.sh
 
-Per-environment terraform wrapper for the iac roots (`dns`, `launch-campaign`, `zkmoney-app`):
-keeps each environment's local terraform data in its own `TF_DATA_DIR` (`.terraform-<env>`,
-gitignored) so environments stay initialized side by side, injects that environment's backend
-bucket/key on `init`, appends `-var environment=<env>` to the commands that take it, and defaults
-`AWS_PROFILE` to `zkmoney-<env>` when unset. Local convenience only; CI uses its own scripts.
+```text
+iac/scripts/tf.sh <dev|staging|prod> <launch-campaign|zkmoney-app> <terraform args...>
+```
+
+- Picks the state bucket and key, and passes them on `init`.
+- Runs `init` with `-lockfile=readonly`. `init -upgrade` is the one exception; run [`lock-providers.sh`](#lock-providerssh) after it and commit the locks.
+- Keeps each tier's local data in `.terraform-<env>` (gitignored), so all tiers stay initialized side by side.
+- Sets `AWS_PROFILE=zkmoney-<env>` unless you set one.
+- Adds `-var environment=<env>` to `plan`, `apply`, `destroy`, `refresh`, `import` and `console`.
 
 ```sh
-./iac/scripts/tf.sh staging launch-campaign init   # once per env per root
-./iac/scripts/tf.sh staging launch-campaign apply
+iac/scripts/tf.sh staging zkmoney-app init
+iac/scripts/tf.sh staging zkmoney-app plan
+iac/scripts/tf.sh prod launch-campaign output -raw site_url
+iac/scripts/tf.sh dev zkmoney-app state list
 ```
 
-Tip: the per-env data dirs each download their own provider copies; set `plugin_cache_dir` in
-`~/.terraformrc` once to share a single download between them:
+Account roots are not supported; use plain `terraform` there. CI does not use this script (it uses `.github/scripts/tf-plan.sh` and `tf-apply.sh`).
 
-```hcl
-plugin_cache_dir = "$HOME/.terraform.d/plugin-cache"
+## lock-providers.sh
+
+```sh
+iac/scripts/lock-providers.sh            # re-record checksums, keep the pinned versions
+iac/scripts/lock-providers.sh --upgrade  # move to the newest versions the constraints allow
 ```
+
+Rewrites the `.terraform.lock.hcl` of all five roots. Needs the registry, not AWS credentials. Commit what it writes. CI's `tf-check.sh` inits every root against its lock, so a missing or stale lock fails the PR.
+
+Locks record `linux_amd64` and `darwin_arm64`. The `zh:` checksums already cover every platform; `darwin_arm64` is there so an operator's own `init` does not rewrite the tracked file.
+
+## bootstrap-tfstate.sh
+
+```text
+iac/scripts/bootstrap-tfstate.sh <bucket-name> [region] [--account <id>]
+```
+
+Creates the bucket with public access blocked, encryption, versioning and owner-enforced objects. Idempotent. `--account` aborts if your credentials are for another account. Region defaults to `eu-west-2`.
+
+```sh
+AWS_PROFILE=zkmoney-dev iac/scripts/bootstrap-tfstate.sh zkmoney-tfstate-dev eu-west-2 --account 537528034684
+```
+
+## seed-secrets.sh
+
+```text
+iac/scripts/seed-secrets.sh <env> [--rotate <path>]
+```
+
+Walks [`iac/secrets/manifest.json`](../secrets/README.md) for the tier. Generates keys and passwords, prompts for the rest, and skips values that are already set. `--rotate <path>` replaces exactly one value. Region and SSM prefix come from `targets/<env>.json`. Generated values are also written to a `0600` backup file; store it safely, then delete it.
+
+```sh
+iac/scripts/seed-secrets.sh staging
+iac/scripts/seed-secrets.sh staging --rotate zkmoney-api/METRICS_KEY
+```
+
+## validate-secrets.sh
+
+```text
+TIER=<env> [AWS_REGION=...] iac/scripts/validate-secrets.sh
+```
+
+Fails if any required manifest key is missing, empty or `REPLACE`, or a mirror differs from its source. `DATABASE_URL` is reported as deferred until `rds-bootstrap.sh` writes it. Also runs the metrics policy check. Deploys run it in `prepare`.
 
 ## rds-bootstrap.sh
 
-One-shot, idempotent provisioner for per-service Postgres databases and roles. Declared here
-(not in Terraform) so we don't run the `postgresql` provider through a tunnel — run on the
-bastion instead.
+Creates one database and login per service, the `zkmoney_reporting` group role, and writes `/obsidion/<tier>/<service>/DATABASE_URL`. It runs on the bastion so Terraform never needs a network path to RDS.
 
-### Prereqs
+| Service | Database |
+| --- | --- |
+| `account-service` | `account_service` |
+| `zkmoney-api` | `zkmoney_api` |
 
-- the app-tier foundation (`modules/app-tier/modules/core`) applied (RDS exists, master credentials in Secrets Manager — RDS-managed and
-  untouchable; bastion in the private subnet).
-- The bastion's SG is permitted ingress to RDS on 5432 (set up at the env root via
-  `aws_security_group_rule`).
-- Per-service path prefixes provisioned in SSM Parameter Store via the `service-secret` module.
-  The script writes a `DATABASE_URL` SecureString parameter directly under each service's path.
+Inputs: `TIER`, `AWS_REGION`, `RDS_MASTER_SECRET_ARN`, `RDS_ENDPOINT`, `RDS_PORT` (default 5432). Steps: [Stand up a tier](../docs/stand-up-a-tier.md#6-create-the-service-databases).
 
-### Run from the bastion
-
-```sh
-# Get the bastion ID and connect via SSM Session Manager
-aws ssm start-session --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw bastion_instance_id)
-
-# Inside the session
-export TIER=staging
-export AWS_REGION=eu-west-2
-export RDS_MASTER_SECRET_ARN=$(aws secretsmanager list-secrets \
-  --filters Key=name,Values=rds!cluster Key=tag-key,Values=env Key=tag-value,Values=staging \
-  --query 'SecretList[0].ARN' --output text)
-export RDS_ENDPOINT=<from terraform output rds_endpoint>
-export RDS_PORT=5432
-
-bash /tmp/rds-bootstrap.sh
-```
-
-Or use SSM SendCommand from CI. Either way, the script:
-
-1. Reads master credentials from Secrets Manager (RDS-managed; can't be moved to Parameter Store).
-2. For each service in its `SERVICES` array:
-   - Creates the database if missing.
-   - Creates the LOGIN role + a freshly generated password if the role is missing.
-   - Grants `CONNECT` and full `public` schema rights on the database to the role.
-   - Writes `DATABASE_URL` as a SecureString parameter at
-     `/obsidion/<tier>/<service>/DATABASE_URL`.
-3. Skips work that's already done (idempotent).
-
-Passwords are only generated on first creation. Re-running does not rotate.
-
-### Adding a new DB-backed service
-
-Edit the `SERVICES` array at the top of the script. Append `"<dashed-slug>:<postgres_underscored>"`.
-Re-run.
-
-### Drift
-
-Not tracked. The script is the source of truth. If someone manually drops a role, you find out when
-the service can't connect. Mitigation: read the script before reasoning about who has access.
-
-## cloud-console-reader.sh
-
-Creates the restricted read-only login a console uses to read error reports from one zkmoney-api
-database, and records the database's verified environment. Run it once per database after the
-zkmoney-api migrations.
-[docs/cloud-console-read-contract.md](../../docs/cloud-console-read-contract.md#provisioning-a-reader)
-lists the required administrator privileges, inputs and database-wide effects.
+- Idempotent. Passwords are generated only when a login is first created; re-runs never rotate.
+- To add a service, append `"<service-name>:<db_name>"` to `SERVICES` and re-run.
+- Not tracked as state: if someone drops a role by hand, you find out when the service cannot connect.
 
 ## cloud-console-reader-secret.sh
 
-Creates or rotates one tier's cloud-console reader login with `cloud-console-reader.sh` and writes its credential to SSM, holding an SSM rotation lock for the reader role. Run it from a workstation through the bastion port forward, with the operator's own AWS and Postgres administrator credentials. [The module README](../modules/app-tier/modules/cloud-console-reader/README.md) describes the inputs, rotation and stale-lock recovery.
+```text
+iac/scripts/cloud-console-reader-secret.sh [--rotate]
+```
+
+Generates a password, runs `cloud-console-reader.sh`, and writes the credential to SSM encrypted with the reader key, under a rotation lock. Inputs, rotation and stale-lock recovery: [cloud-console-reader module](../modules/app-tier/modules/cloud-console-reader/README.md#write-or-rotate-the-credential).
+
+`cloud-console-reader.sh` exits `0` when committed, `3` when it refused before starting `psql`, and `4` or anything else when the outcome is unknown.
 
 ## kms-eoa-address.mjs
 
-Derives the Ethereum address of a KMS-backed EOA from its `kms-signing-key` ARN. Run after
-`terraform apply` to find out:
+```sh
+node iac/scripts/kms-eoa-address.mjs "$(iac/scripts/tf.sh staging zkmoney-app output -raw domain_owner_alias)"
+```
 
-- which address to fund with ETH (so the relayer can pay gas)
-- which address to register on-chain (so the ENS resolver recognizes the gateway's CCIP-Read
-  signature)
-
-KMS doesn't give you an EOA; it gives you a keypair. The address is just
-`keccak256(uncompressed_pubkey)[-20:]`. This script does the math.
-
-### Usage
-
-This was used for the retired bridge-relayer L1 EOA and ens-gateway CCIP-Read signer. Keep the helper for historical key audits; no live service in this branch should require those outputs.
-
-Prints the 0x-prefixed Ethereum address to stdout. Requires `aws` CLI on PATH and standard AWS
-credential resolution (profile / env / SSO / IMDS). Imports `keccak256` from `viem` (already in the
-workspace).
-
-## kms-eth.mjs
-
-Library, not a CLI. Turns a `kms-signing-key` into a viem account: signs the tx digest via
-`aws kms sign`, parses the DER signature, normalizes s per EIP-2, and recovers `yParity` by matching
-the derived address. Exports `createKmsAccount`, `deriveKmsAddress`, `resolveRegion`. Used by
-`kms-eoa-send.mjs`; import it if you need a KMS-backed account elsewhere.
-
-Handles: legacy / EIP-2930 / EIP-1559 transactions, EIP-4844 blob txs (signs the body without
-sidecars), EIP-7702 authorizations (`signAuthorization`), and EIP-191 / EIP-712 message signing.
-`aws kms sign` calls retry with exponential backoff on throttling and transient KMS faults;
-non-retryable errors (AccessDenied, KMSInvalidState) fail fast.
+Prints the `0x` address of a secp256k1 KMS key: `keccak256(public key)[-20:]`. Use it to authorize account-service's domain owner on the `Registry`. Region comes from the ARN, else `AWS_REGION`, else `eu-west-2`.
 
 ## kms-eoa-send.mjs
 
-End-to-end signing test: send ETH from a KMS-backed EOA on **Sepolia**. Proves the key can sign and
-broadcast a real transaction.
-
 ```sh
-# AWS-generated key (usable right after apply)
-SEPOLIA_RPC_URL=https://… \
-node iac/scripts/kms-eoa-send.mjs \
-  "$(TF_DATA_DIR=.terraform-prod terraform -chdir=iac/zkmoney-app output -raw eoa_key_arn)" 0xRecipient 0.001
-
-# BYOK key — import material FIRST (else KMSInvalidStateException)
-SEPOLIA_RPC_URL=https://… \
-node iac/scripts/kms-eoa-send.mjs \
-  "$(TF_DATA_DIR=.terraform-prod terraform -chdir=iac/zkmoney-app output -raw byok_eoa_key_arn)" 0xRecipient 0.001
+SEPOLIA_RPC_URL=https://... node iac/scripts/kms-eoa-send.mjs \
+  "$(iac/scripts/tf.sh staging zkmoney-app output -raw domain_owner_key_arn)" 0x<recipient> 0.001
 ```
 
-`SEPOLIA_RPC_URL` defaults to a public node; override for a paid endpoint. The script refuses to
-send if the RPC's chainId isn't Sepolia (these are prod keys) and if the balance can't cover the
-transfer. tx hash goes to stdout, progress to stderr.
+Sends ETH on Sepolia to prove a key can sign. It refuses any chain other than Sepolia and checks the balance first. Prints the transaction hash.
 
-## Moving KMS signing off a laptop — before you rely on it
+## kms-import-material.sh
 
-These scripts work under an operator's admin credentials. A running service needs more:
+```sh
+iac/scripts/kms-import-material.sh --key-id alias/<key-alias> --priv-pem ./key.pem [--region eu-west-2]
+```
 
-- **Grant `kms:Sign` to the runtime principal.** The `kms-signing-key` policy is account-root only
-  (per-service `kms:Sign` is granted out-of-band by design). A task/Lambda role that isn't granted
-  `kms:Sign` + `kms:GetPublicKey` on the key fails **every** signature with AccessDenied. Grant it
-  via a key grant or an IAM policy on the role.
-- **Manage nonces.** `kms-eoa-send.mjs` fetches the nonce per call, which is fine sequentially.
-  Concurrent sends from one EOA collide (`nonce too low` / replacement-underpriced) — a real signer
-  needs a nonce allocator (single-flight, or a tracked counter).
-- **Single-region key.** Both keys are eu-west-2 only; a regional KMS outage stops signing. Use a
-  KMS Multi-Region key if signing must survive one.
-- **BYOK material lifecycle.** A BYOK key whose imported material is deleted reverts to
-  `PendingImport` and can't sign until re-imported from the offline PEM. AWS-generated keys can't
-  hit this.
+Imports a PKCS#8 secp256k1 private key into a KMS key created with `byok = true`, then prints its address. Back up the PEM offline first: if the imported material is ever deleted, the key cannot sign until you import it again. No current key uses BYOK; the domain-owner keys are AWS-generated.
+
+## kms-import-hex.sh
+
+```sh
+iac/scripts/kms-import-hex.sh [--key-id <alias|id|arn>] [--region <region>]
+```
+
+Same as above for a raw hex key (the form `cast wallet new` prints), read from a hidden prompt or stdin. Without `--key-id` it targets prod's domain-owner alias.
+
+## Signing from a service with KMS
+
+The scripts run with your admin credentials. A service needs more:
+
+- **Grant `kms:Sign` and `kms:GetPublicKey`** to its task role. The key policy grants only the account root. account-service's grant is in `iac/modules/app-tier/account-service.tf`.
+- **Manage nonces.** Concurrent sends from one address collide. A real signer needs a nonce allocator.
+- **Plan for a regional outage.** Keys are `eu-west-2` only. Use a multi-region key if signing must survive one.

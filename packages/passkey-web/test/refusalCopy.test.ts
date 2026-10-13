@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import * as errors from "../src/policy/passkeyErrors.js"
 import { MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../src/policy/passkeyCapabilities.js"
 import {
+  EXTENSION_ADVICE_COPY,
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
   IN_APP_UP_FRONT_COPY,
@@ -194,6 +195,34 @@ describe("copy", () => {
     // The key-only sheet names the one kind of key that works, and no manager it cannot use.
     expect(PHONE_STEPS_COPY.noPhone.models).toMatch(/YubiKey 5/)
     expect(PHONE_STEPS_COPY.noPhone.models).not.toMatch(/manager|iCloud|Google|1Password/i)
+  })
+
+  it("tells a laptop with a password manager's extension not to save there, on this computer only", () => {
+    const { extension } = PHONE_STEPS_COPY
+    expect(extension).toBe(
+      "If a password manager pops up on this computer, don't save the passkey there. Choose " +
+        "another device or hardware key if it offers one.",
+    )
+    // A password manager on the phone is accepted, so the line names this computer's.
+    expect(extension).toMatch(/password manager.*this computer/)
+    // "If": a manager that leaves the request to the browser shows nothing.
+    expect(extension).toMatch(/^If /)
+    // Closing a manager's window can end the whole sign-up.
+    expect(extension).not.toMatch(/close/i)
+    expect(PHONE_HELP_COPY.extensionTitle).not.toMatch(/phone|bluetooth/i)
+  })
+
+  it("the card's row says where not to save, and its tooltip names what offers to", () => {
+    const { label, extension, refused } = PHONE_STEPS_COPY.thisComputer
+    expect(label).toBe("Don't save the passkey on this computer")
+    expect(extension[0]).toMatch(/Bitwarden/)
+    // A password manager on the phone is accepted, so every one named is this computer's.
+    for (const line of extension) {
+      if (/password manager/i.test(line)) expect(line).toMatch(/this computer/)
+    }
+    // Closing a manager's window can end the whole sign-up, so the tooltip never asks for it.
+    expect(extension.join(" ")).not.toMatch(/\bclose (it|the pop-up)\b/i)
+    expect(refused).toMatch(/this computer/)
   })
 
   it("the up-front in-app card names the problem and names no step", () => {
@@ -407,5 +436,17 @@ describe("copy", () => {
       anchor: "leftover-passkey",
     })
     expect(LEFTOVER_PASSKEY_COPY.anchor).not.toMatch(/[#/]/)
+  })
+
+  it("the extension advice says what an extension may have withheld, and how to let the system offer 1Password instead", () => {
+    expect(EXTENSION_ADVICE_COPY).toBe(
+      "If your password manager's extension answered, it did so without the key material " +
+        "zk.money needs. If you use 1Password, turn it on in System Settings > General > " +
+        "AutoFill & Passwords (on Windows, in Settings > Accounts > Passkeys), then dismiss the " +
+        "extension's pop-up so your browser's own prompt offers 1Password. That setting needs " +
+        "macOS 14 or later, or an up-to-date Windows 11.",
+    )
+    // Advice, not a verdict: the check cannot say which surface answered, so neither does the line.
+    expect(EXTENSION_ADVICE_COPY).not.toMatch(/refused|can't be used|isn't supported/i)
   })
 })
