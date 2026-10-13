@@ -378,7 +378,24 @@ export function PxeBootProvider({
   )
 }
 
-let mountedSplashes = 0
+/** What the boot screen says it is doing, in the order a cold load reaches each step. */
+export const BOOT_STEPS = {
+  app: "Loading zk.money…",
+  wallet: "Opening your wallet…",
+  network: "Connecting to the network…",
+  unlock: "Unlocking your wallet…",
+  account: "Checking your account…",
+} as const
+
+const mountedSplashes: { step: string; inShell: boolean }[] = []
+let bootScreenShown = false
+let splashWatch: number | undefined
+let splashLeaving: ReturnType<typeof setTimeout> | undefined
+
+/** The splash's fade in index.html. */
+const SPLASH_FADE_MS = 200
+/** Longest the splash waits, with no copy mounted, for the next screen to show anything. */
+const SPLASH_MAX_WAIT_MS = 3_000
 
 const VISUALLY_HIDDEN = {
   position: "absolute",
@@ -389,31 +406,68 @@ const VISUALLY_HIDDEN = {
   whiteSpace: "nowrap",
 } as const
 
+function showSplash(): void {
+  cancelAnimationFrame(splashWatch ?? 0)
+  clearTimeout(splashLeaving)
+  delete document.body.dataset.bootLeaving
+  // Until the first screen, every wait is the boot screen; after it, a shell's wait keeps the shell.
+  const full = !bootScreenShown || mountedSplashes.some((copy) => !copy.inShell)
+  document.body.dataset.booting = full ? "full" : "shell"
+  const step = document.getElementById("boot-splash-step")
+  if (step) step.textContent = mountedSplashes[mountedSplashes.length - 1].step
+}
+
 /**
- * The wait before any screen exists. Several gates show it in turn on one cold load, so it draws no
- * spinner of its own: while any copy is mounted, the document keeps up the splash index.html paints
- * before any script runs. That one element spins from first paint to the first screen, so a hand-off
- * between gates never restarts or moves it. `inShell` is the same wait inside a mounted shell, whose
- * canvas is already on screen, so it paints no surface.
+ * The last copy has gone, but the next stage may still be a render or a redirect away from showing
+ * anything. The splash stays until the page has text to show, then fades.
  */
-export function BootSplash({ inShell = false }: { inShell?: boolean }) {
-  // A hand-off unmounts one gate's copy before it mounts the next in the same commit; the flag drops
-  // only after the commit, so the splash never hides, which would restart its animation.
-  useLayoutEffect(() => {
-    if (mountedSplashes++ === 0) document.body.dataset.booting = ""
-    return () => {
-      mountedSplashes--
-      queueMicrotask(() => {
-        if (mountedSplashes === 0) delete document.body.dataset.booting
-      })
+function releaseSplash(): void {
+  const since = performance.now()
+  const watch = () => {
+    const root = document.getElementById("root")
+    const shown = (root?.innerText ?? root?.textContent ?? "").trim() !== ""
+    if (!shown && performance.now() - since < SPLASH_MAX_WAIT_MS) {
+      splashWatch = requestAnimationFrame(watch)
+      return
     }
-  }, [])
+    bootScreenShown = true
+    document.body.dataset.bootLeaving = ""
+    splashLeaving = setTimeout(() => {
+      delete document.body.dataset.booting
+      delete document.body.dataset.bootLeaving
+    }, SPLASH_FADE_MS)
+  }
+  splashWatch = requestAnimationFrame(watch)
+}
+
+/**
+ * A wait that names its step. It draws nothing itself: while any copy is mounted, the document keeps
+ * up the boot screen index.html paints before any script runs, and shows the newest copy's step. That
+ * one element spins from first paint to the first screen, so a hand-off between gates never restarts
+ * or moves it. `inShell` is a wait inside a mounted shell, which after the first screen keeps the
+ * shell in view.
+ */
+export function BootSplash({
+  inShell = false,
+  step = "app",
+}: {
+  inShell?: boolean
+  step?: keyof typeof BOOT_STEPS
+}) {
+  const label = BOOT_STEPS[step]
+  useLayoutEffect(() => {
+    const copy = { step: label, inShell }
+    mountedSplashes.push(copy)
+    showSplash()
+    return () => {
+      mountedSplashes.splice(mountedSplashes.indexOf(copy), 1)
+      if (mountedSplashes.length > 0) showSplash()
+      else releaseSplash()
+    }
+  }, [label, inShell])
   return (
-    <div
-      role="status"
-      style={inShell ? undefined : { minHeight: "100dvh", background: "var(--surface-dark)" }}
-    >
-      <span style={VISUALLY_HIDDEN}>Loading zk.money…</span>
+    <div role="status">
+      <span style={VISUALLY_HIDDEN}>{label}</span>
     </div>
   )
 }

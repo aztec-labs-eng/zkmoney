@@ -31,14 +31,15 @@
     <link rel="preload" as="font" type="font/ttf" href="/fonts/Sen-VariableFont.ttf" crossorigin />
     <style>
       /* The brand font is declared here, not only in the design system's fonts.css: that arrives
-         with the JS bundle, so the boot screen painted before it in a fallback face. Served from
-         public/ because a path outside this package resolves at build but not in dev. */
+         with the JS bundle, so the boot screen painted before it in a fallback face. Blocking, not
+         swapping, so the boot screen never shows a fallback face first. Served from public/ because
+         a path outside this package resolves at build but not in dev. */
       @font-face {
         font-family: "Sen";
         src: url("/fonts/Sen-VariableFont.ttf") format("truetype-variations");
         font-weight: 400 800;
         font-style: normal;
-        font-display: swap;
+        font-display: block;
       }
       /* Page chrome outside the app column; the design system owns everything inside. */
       html,
@@ -64,25 +65,40 @@
         pointer-events: none;
         z-index: -1;
       }
-      /* The boot spinner. It paints before any script runs, shows while #root is empty or the app
-         shows a BootSplash (body[data-booting]), and stays one element through every boot stage. */
+      /* The boot screen. It paints before any script runs, shows while #root is empty or the app
+         shows a BootSplash (body[data-booting], whose step it names), and stays one element through
+         every boot stage. "shell" drops its surface over a shell already on screen; bootLeaving
+         fades it without unrendering it, so a stage that follows keeps it spinning. Its own layer
+         and containment keep the spin off the main thread the boot keeps busy. */
       #boot-splash {
         display: none;
-      }
-      #root:empty ~ #boot-splash,
-      body[data-booting] #boot-splash {
         position: fixed;
         inset: 0;
-        display: flex;
+        z-index: 2147483647;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         gap: 16px;
         color: #bfc2d7;
+        /* Dark as an image over #tint's colour, which Safari's toolbar tint reads from it. */
+        background: linear-gradient(#070707, #070707) #49087e;
         pointer-events: none;
+        contain: strict;
+        transition: opacity 200ms ease-out;
+      }
+      #root:empty ~ #boot-splash,
+      body[data-booting] #boot-splash {
+        display: flex;
+      }
+      body[data-booting="shell"] #boot-splash {
+        background: none;
+      }
+      body[data-boot-leaving] #boot-splash {
+        opacity: 0;
       }
       #boot-splash svg {
         animation: boot-splash-spin 1.4s linear infinite;
+        will-change: transform;
       }
       @keyframes boot-splash-spin {
         to {
@@ -106,7 +122,7 @@
           stroke-dasharray="61.93 15.48"
         />
       </svg>
-      <span>Loading zk.money…</span>
+      <span id="boot-splash-step">Loading zk.money…</span>
     </div>
     <script type="module" src="/src/boot.tsx"></script>
   </body>

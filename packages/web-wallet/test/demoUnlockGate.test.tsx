@@ -69,6 +69,6 @@ describe("UnlockGate", () => {
     window.history.replaceState({}, "", "/")
     const text = await render()
     expect(text).not.toContain("wallet surface")
-    expect(text).toContain("Loading zk.money")
+    expect(text).toContain("Unlocking your wallet")
   })
 })

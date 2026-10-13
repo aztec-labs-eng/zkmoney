@@ -248,7 +248,7 @@ export function BootHold() {
   const ready = useBootReady()
   if (bootStatus === "error")
     return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen />
-  if (!ready) return <BootSplash />
+  if (!ready) return <BootSplash step="network" />
   return <Outlet />
 }
 
@@ -375,7 +375,7 @@ export function NameGate() {
 export function SponsoredRailGate() {
   const gate = useSponsoredRailGate()
   // A registered account spends a few seconds checking on every cold load, so it reads as loading.
-  if (gate === "checking") return <BootSplash inShell />
+  if (gate === "checking") return <BootSplash inShell step="account" />
   if (gate !== "open") return <NameRequiredScreen pending={gate === "pending"} />
   return <Outlet />
 }
@@ -426,7 +426,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
       setConfigReady(true)
     })
   }, [services])
-  if (!configReady) return null
+  if (!configReady) return <BootSplash step="network" />
   return (
     // No reconnect on load: a session reads no wallet until the user connects.
     <WagmiProvider config={wagmiConfig()} reconnectOnMount={false}>
