@@ -100,6 +100,7 @@ vi.mock("../src/features/migration/migrationFee", async (importOriginal) => ({
 }))
 
 const { showReportableError } = await import("../src/errors/errorModal")
+const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const { getOperationStore, runOperation } = await import("../src/features/operations/operations")
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
@@ -299,6 +300,46 @@ describe("MigrationDetectionMount — metadata resume", () => {
     await act(async () => button.click())
     expect(h.runMetadata).toHaveBeenCalledTimes(2)
     await act(async () => finish())
+  })
+
+  it("offers a saved migration on a fresh mount and runs it only on a click", async () => {
+    withTokenService()
+    const record = { plan: "signed-plan", phase: "awaitingMessages" }
+    const read = webStorage.getItem.bind(webStorage)
+    const saved = vi
+      .spyOn(webStorage, "getItem")
+      .mockImplementation(async (key) =>
+        key === "migration-test" ? JSON.stringify(record) : read(key),
+      )
+    try {
+      const controller = {
+        load: async () => {},
+        getSnapshot: () => record,
+        subscribe: () => () => {},
+      }
+      h.metadataSession.mockResolvedValue({
+        controller,
+        service: { needsMigration: async () => false },
+      })
+      h.runMetadata.mockResolvedValue(record)
+      const current = {
+        ...incomplete.tuple,
+        updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+      }
+      h.probe.mockResolvedValue({
+        current,
+        historic: [{ ...incomplete.tuple, portal: "0x" + "02".repeat(20) }],
+        residuals: [],
+        pendingWithdrawals: 0,
+      })
+      await render()
+      expect(button("Continue migration")).toBeDefined()
+      expect(h.runMetadata).not.toHaveBeenCalled()
+      await act(async () => button("Continue migration")!.click())
+      expect(h.runMetadata).toHaveBeenCalledTimes(1)
+    } finally {
+      saved.mockRestore()
+    }
   })
 })
 
