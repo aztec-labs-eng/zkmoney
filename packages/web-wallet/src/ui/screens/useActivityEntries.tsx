@@ -571,7 +571,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const paylinkDeps = usePaylinkDeps()
   const feed = useMemo(getActivityFeed, [])
   const registrationDeposit = useRegistrationDepositEntry()
-  const { hydrated: depositsHydrated } = useCachedRecords(
+  const { records: depositRecords, hydrated: depositsHydrated } = useCachedRecords(
     useMemo(() => SIPADepositStore.get(webStorage), []),
   )
   const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
@@ -1205,7 +1205,8 @@ export function useActivityEntries(): ActivityEntriesState {
     savingsHydrated,
     savingsLedger: ledger,
     arriving: arrivingFunds({
-      deposits: items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
+      // The store, not the feed: the feed hides a deposit behind the burn from this wallet that paid it.
+      deposits: depositRecords,
       burns: withdrawalRecords,
       moves: savingsMoves,
       sharePrice: savingsSharePrice,

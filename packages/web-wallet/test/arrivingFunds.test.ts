@@ -46,6 +46,21 @@ const move = (patch: Partial<SavingsMoveRecord>): SavingsMoveRecord =>
     ...patch,
   } as SavingsMoveRecord)
 
+/** A move's burn: 800 DAI, its source cut and release tip, and the escrow's tip. */
+const moveBurn = (phase: WithdrawalPhase = "l2_mined"): WithdrawalRecord =>
+  ({
+    localId: "w1",
+    amount: "800",
+    rawAmount: (800n * E18).toString(),
+    fpcFundingCut: ((5n * E18) / 100n).toString(),
+    relayerTip: (E18 / 10n).toString(),
+    skyMove: { direction: "in", relayerTip: (E18 / 2n).toString() },
+    tokenSymbol: "DAI",
+    phase,
+    startTime: 1_000,
+  } as WithdrawalRecord)
+const mined = [moveBurn()]
+
 const claim = (status: Transaction["status"], action: string = PaylinkActionEnum.CLAIM) =>
   ({ action, status, token: { amount: 25, decimals: 18 } } as unknown as Transaction)
 
@@ -74,33 +89,56 @@ describe("arrivingFunds", () => {
 
   it("counts a move into Savings at its quote, then at the shares it landed, priced", () => {
     const quoted = (79_937n * E18) / 100n
-    expect(arrivingFunds({ ...none, moves: [move({})] })).toEqual({ main: 0n, savings: quoted })
+    expect(arrivingFunds({ ...none, burns: mined, moves: [move({})] })).toEqual({
+      main: 0n,
+      savings: quoted,
+    })
     const landed = move({
       deposit: { inboxIndex: "1", amount: (760n * E18).toString(), claimed: false },
     })
+    const price = (105n * E18) / 100n
     expect(
-      arrivingFunds({ ...none, moves: [landed], sharePrice: (105n * E18) / 100n }).savings,
+      arrivingFunds({ ...none, burns: mined, moves: [landed], sharePrice: price }).savings,
     ).toBe(798n * E18)
-    expect(arrivingFunds({ ...none, moves: [landed] }).savings).toBe(quoted)
+    expect(arrivingFunds({ ...none, burns: mined, moves: [landed] }).savings).toBe(quoted)
   })
 
   it("counts a move back to Main at its quote, then at what it deposited", () => {
     const out = move({ direction: "out", net: (500n * E18).toString() })
-    expect(arrivingFunds({ ...none, moves: [out] })).toEqual({ main: 500n * E18, savings: 0n })
+    expect(arrivingFunds({ ...none, burns: mined, moves: [out] })).toEqual({
+      main: 500n * E18,
+      savings: 0n,
+    })
     const landed = {
       ...out,
       deposit: { inboxIndex: "2", amount: (499n * E18).toString(), claimed: false },
     }
-    expect(arrivingFunds({ ...none, moves: [landed] }).main).toBe(499n * E18)
+    expect(arrivingFunds({ ...none, burns: mined, moves: [landed] }).main).toBe(499n * E18)
+  })
+
+  it("counts nothing while a burn is still proving, as its source still holds the funds", () => {
+    const proving = [moveBurn("submitting")]
+    expect(arrivingFunds({ ...none, burns: proving, moves: [move({})] }).savings).toBe(0n)
+    expect(arrivingFunds({ ...none, moves: [move({})] }).savings).toBe(0n)
+    expect(arrivingFunds({ ...none, burns: [migration("submitting")] }).main).toBe(0n)
+  })
+
+  it("counts a move rebuilt without a quote from what its burn left for the escrow", () => {
+    // 800 burned, less the 0.05 source cut, the 0.1 release tip and the 0.5 escrow tip.
+    const rebuilt = move({ net: undefined })
+    expect(arrivingFunds({ ...none, burns: mined, moves: [rebuilt] }).savings).toBe(
+      (79_935n * E18) / 100n,
+    )
   })
 
   it("stops counting a move once it is claimed, recovered, or its burn failed", () => {
     const claimed = move({ deposit: { inboxIndex: "1", amount: "1", claimed: true } })
     const recovered = move({ recovered: { to: `0x${"ab".repeat(20)}`, txHashes: [] } })
-    const failedBurn = { localId: "w1", phase: "failed", startTime: 1_000 } as WithdrawalRecord
-    expect(arrivingFunds({ ...none, moves: [claimed] }).savings).toBe(0n)
-    expect(arrivingFunds({ ...none, moves: [recovered] }).savings).toBe(0n)
-    expect(arrivingFunds({ ...none, moves: [move({})], burns: [failedBurn] }).savings).toBe(0n)
+    expect(arrivingFunds({ ...none, burns: mined, moves: [claimed] }).savings).toBe(0n)
+    expect(arrivingFunds({ ...none, burns: mined, moves: [recovered] }).savings).toBe(0n)
+    expect(arrivingFunds({ ...none, burns: [moveBurn("failed")], moves: [move({})] }).savings).toBe(
+      0n,
+    )
   })
 
   it("counts a link claim while its transaction is pending, and no send", () => {
