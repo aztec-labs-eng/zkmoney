@@ -210,7 +210,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   const gateDeps = { testMode: config.IS_TEST_MODE, verifiers: credentialVerifiers }
 
   // The domain signer needs the chain clock even on this domain-only service (see
-  // DomainService.chainNow); it is the sole remaining consumer of an L1 client.
+  // DomainService.chainNow).
   const publicClient = config.l1RpcUrl
     ? createL1PublicClient(config.l1RpcUrl, config.chainId)
     : null

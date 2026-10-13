@@ -42,7 +42,7 @@ import {
   useSavingsEstimate,
 } from "../../features/savings/savingsEstimate"
 import { RequestsUnavailableNotice } from "../../features/requests/RequestsUnavailableNotice"
-import { usdAtomicFloor, usdBalance } from "../format"
+import { usdAtomicFloor } from "../format"
 import { useHideBalances } from "../prefs"
 import { BalanceSkeleton } from "../Skeletons"
 import { customEndpointsLabel } from "../EndpointsModal"
@@ -252,23 +252,25 @@ export function HomeScreen() {
   const onSavings = account === "savings"
   const apy = savings.position?.apy
   const apyLabel = apy === undefined ? undefined : `${apyPercent(apy)} APY`
-  const mainText = hideBal ? HIDDEN : usdBalance(walletBalance)
-  // The last read value; the ticking figures carry it to now in their own components.
-  const estimate = useSavingsEstimate(savings.position, false)
-  const savingsValueText = estimate.value === undefined ? undefined : usdAtomicFloor(estimate.value)
-  const totalValue =
-    estimate.value !== undefined && balanceKnown
-      ? parseUnits(walletBalance, DEFAULT_DECIMALS) + estimate.value
-      : undefined
   const {
     entries,
     savingsEntries,
     savingsHydrated,
     savingsLedger,
+    arriving,
     hydrated,
     requestsUnavailable,
     detailModals,
   } = useActivityEntries()
+  // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
+  const mainShown = parseUnits(walletBalance, DEFAULT_DECIMALS) + arriving.main
+  const mainText = hideBal ? HIDDEN : usdAtomicFloor(mainShown)
+  // The last read value; the ticking figures carry it to now in their own components.
+  const estimate = useSavingsEstimate(savings.position, false)
+  const savingsShown = estimate.value === undefined ? undefined : estimate.value + arriving.savings
+  const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
+  const totalValue =
+    savingsShown !== undefined && balanceKnown ? mainShown + savingsShown : undefined
   const savingsText = hideBal ? HIDDEN : savingsValueText ?? "—"
   // What the shares held now have earned: their value (ticking when it ticks) less what they cost.
   // Shown once the position's value is read, while there is a position or a counted move.
@@ -462,7 +464,7 @@ export function HomeScreen() {
             aria-busy={syncing}
           >
             {onSavings && !hideBal && savingsValueText !== undefined ? (
-              <TickingUsd position={savings.position} at={(value) => value} />
+              <TickingUsd position={savings.position} at={(value) => value + arriving.savings} />
             ) : (
               balanceText
             )}

@@ -1,6 +1,6 @@
 # accounts/prod
 
-Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC, delegations to other accounts, the prod CI role, the Slack alert channel, and mail DNS.
+Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC, delegations to other accounts, the prod CI role, alert delivery to Slack and Grafana OnCall, log forwarding to Sentinel, and mail DNS.
 
 ## At a glance
 
@@ -12,7 +12,7 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 | DNSSEC | KSK `zk-money-ksk`, KMS key `alias/dnssec/zk-money` (`us-east-1`); DS published at the `.money` registry by `aws_route53domains_delegation_signer_record` |
 | Delegations | `staging` (staging account, with its DS record), `preview` (staging account), `oxide` (Oxide's account). The `dev` delegation is not in Terraform |
 | State | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` (note: not the app tier's `obsidion-tfstate-prod`) |
-| Applied by | A workstation only. CI runs `fmt` and `validate` |
+| Applied by | A workstation only. CI runs `fmt` only: `validate` needs the private Sentinel module (see [Sentinel log forwarding](#sentinel-log-forwarding)) |
 
 | Role | Can do | Trusted for | Wired as |
 | --- | --- | --- | --- |
@@ -35,10 +35,11 @@ Service records (`wallet.`, `account.`, `api.`, `cdn.`, `addresses.`, `*.`, `lau
 
 ## Apply
 
-The Slack identifiers are required so an apply can never silently remove the alert integration. They are ids, not secrets.
+The Slack identifiers and the OnCall URL are required so an apply can never silently remove an alert destination. The Slack values are ids, not secrets. The OnCall URL is a secret: read it from the prompt, not the command line.
 
 ```sh
 terraform -chdir=iac/accounts/prod init
+read -rs 'TF_VAR_oncall_sns_endpoint?OnCall SNS URL: ' && export TF_VAR_oncall_sns_endpoint
 terraform -chdir=iac/accounts/prod plan -input=false \
   -var 'slack_alerts_workspace_id=<T...>' \
   -var 'slack_alerts_channel_id=<C... or G...>' \
@@ -58,19 +59,38 @@ After apply, set `deploy_oidc_role_arn` as secret `AWS_DEPLOY_ROLE_PROD` (env `p
 3. Plan, check that only those records change, and apply.
 4. Check: `dig NS <child>.zk.money +short`.
 
-## Slack alerts
+## Alerts
 
-Prod alarms go to Slack through Amazon Q Developer in chat applications.
+Prod alarms go to Slack through Amazon Q Developer in chat applications, and page on-call through Grafana OnCall.
 
 | Resource | Name |
 | --- | --- |
 | SNS topic, `eu-west-2` | `obsidion-prod-alerts-eu-west-2` (app tier regional alarms) |
 | SNS topic, `us-east-1` | `obsidion-prod-alerts-us-east-1` (CloudFront and campaign alarms) |
 | Chat configuration | `obsidion-prod-alerts`, one Slack channel |
+| SNS subscriptions | HTTPS, one per topic, to the Grafana OnCall Amazon SNS integration (`oncall.tf`) |
 
 Both topics are KMS-encrypted (`iac/modules/lib/alert-topic`). No Slack webhook or token is stored in Terraform. Channel members must authorize individually before Amazon Q can run AWS actions for them.
 
+The OnCall URL is on the Amazon SNS integration's page in Grafana OnCall. Anyone holding it can page on-call. It lives in the encrypted Terraform state, never in code. OnCall confirms each subscription itself; the apply fails if it does not.
+
 First-time setup: a Slack workspace admin authorizes Amazon Q against the prod account and invites `@Amazon Q` to the channel. Record the workspace id (`T...`) and channel id (`C...` public, `G...` private).
+
+## Sentinel log forwarding
+
+`sentinel.tf` ships prod CloudWatch logs to Sentinel (log source `zkmoney`) through the `sentinel_log_stream` module from the private `aztec-labs-eng/chainalert-sentinel` repo, so `init` needs GitHub read access to it.
+
+| Resource | Name |
+| --- | --- |
+| Firehose stream, `eu-west-2` | `obsidion-prod-sentinel-logs`, pinned as the source's ARN in Sentinel |
+| Subscription filters | `/ecs/obsidion-prod-account-service`, `/ecs/obsidion-prod-zkmoney-api`, `/ecs/obsidion-prod-oidc-jwk-cron`, `/oxide/tee/oxide-tee-sky-prod-flt-sky-v1/router` |
+| Failed-batch bucket | `obsidion-prod-sentinel-logs-backup-478111025638` |
+| Access key | Secrets Manager `sentinel/log-stream/zkmoney/access-key`, `{"api_key": "<key>"}` |
+| Ingest URL | SSM `/sentinel/log-stream/zkmoney/ingest-url` |
+
+Firehose reads the access key from the secret at delivery time, so the key is not in Terraform state. To rotate it, rotate the key in Sentinel, then `put-secret-value` with the new one. Firehose picks it up within 10 minutes and Sentinel accepts the previous key until the next rotation, so nothing is applied.
+
+A log group only reaches Sentinel from the moment its subscription filter exists, and only from `eu-west-2`.
 
 ## Mailgun
 

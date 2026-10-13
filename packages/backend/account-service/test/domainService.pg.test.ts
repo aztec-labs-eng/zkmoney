@@ -400,6 +400,26 @@ describe("DomainService — name policy gate (blocklist + global reservation)", 
   })
 })
 
+describe("DomainService — on-chain registration gate", () => {
+  const registered = { status: 409, options: { details: { reason: "name_registered" } } }
+  const unavailable = { status: 503, options: { retryAfterSec: 15 } }
+  it.each([
+    ["a registered name", async (nameHash: Hex) => nameHash === NAME_HASH, registered],
+    ["any name when the read fails", () => Promise.reject(new Error("rpc down")), unavailable],
+    ["any name without a registry reader", undefined, unavailable],
+  ])("refuses %s before any store call or signature", async (_, nameRegistered, refusal) => {
+    const { service, signer, ...store } = makeService(undefined, undefined, {
+      nameRegistered,
+      config: TERMS_CONFIG,
+    })
+    const input = { keyId: "d", nameHash: NAME_HASH, userAddress: USER, grantToken: "t" }
+    await expect(service.signName(input)).rejects.toMatchObject(refusal)
+    for (const spy of [...Object.values(store), signer.signTypedData]) {
+      expect(spy).not.toHaveBeenCalled()
+    }
+  })
+})
+
 describe("DomainService — availability probe (unauthenticated, read-only)", () => {
   it("reports available / reserved / blocked, issuing nothing", async () => {
     for (const status of ["available", "reserved", "blocked"] as const) {

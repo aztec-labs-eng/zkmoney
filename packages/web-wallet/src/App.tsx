@@ -417,7 +417,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
       setConfigReady(true)
     })
   }, [services])
-  if (!configReady) return null
+  if (!configReady) return <BootSplash />
   return (
     // No reconnect on load: a session reads no wallet until the user connects.
     <WagmiProvider config={wagmiConfig()} reconnectOnMount={false}>

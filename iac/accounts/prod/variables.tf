@@ -43,3 +43,15 @@ variable "slack_alerts_channel_id" {
     error_message = "slack_alerts_channel_id must be a Slack public or private channel ID beginning with C or G."
   }
 }
+
+variable "oncall_sns_endpoint" {
+  description = "Grafana OnCall Amazon SNS integration URL that pages on production alerts. The URL is the credential: never commit it. Supply it on every plan/apply."
+  type        = string
+  sensitive   = true
+  nullable    = false
+
+  validation {
+    condition     = startswith(var.oncall_sns_endpoint, "https://")
+    error_message = "oncall_sns_endpoint must be an https:// URL."
+  }
+}

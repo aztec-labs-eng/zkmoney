@@ -18,6 +18,7 @@ import {
 import {
   buildSavingsMove,
   createOxideTeeSignerSource,
+  expectedSavingsNet,
   quoteSavingsMove,
   readSkyFactoryPortals,
   readSavingsPosition,
@@ -249,17 +250,14 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
 
   // The last quote given for each move: what its review showed.
   const reviewed = new Map<string, SavingsQuote>()
+  const quoteDeps = async () => ({
+    client,
+    deployments: await deployments(),
+    factory: await factory(),
+    cutOf: (portal: Address) => fpcFundingCut(client, portal),
+  })
   const quote = async (direction: SavingsDirection, amount: bigint) => {
-    const result = await quoteSavingsMove(
-      {
-        client,
-        deployments: await deployments(),
-        factory: await factory(),
-        cutOf: (portal) => fpcFundingCut(client, portal),
-      },
-      direction,
-      amount,
-    )
+    const result = await quoteSavingsMove(await quoteDeps(), direction, amount)
     reviewed.set(`${direction}:${amount}`, result)
     return result
   }
@@ -431,6 +429,12 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
             txHash,
           ),
         masterSecret,
+        expectedNet: async (move, burn) =>
+          expectedSavingsNet(await quoteDeps(), move.direction, BigInt(move.amount), {
+            escrowTip: BigInt(burn.skyMove!.relayerTip),
+            ...(burn.fpcFundingCut !== undefined ? { sourceCut: BigInt(burn.fpcFundingCut) } : {}),
+            ...(burn.relayerTip !== undefined ? { releaseTip: BigInt(burn.relayerTip) } : {}),
+          }),
         recipient: deps.account.getAddress(),
         main: destination(main, async () => deps.tokenService),
         savings: destination(savings, savingsToken),

@@ -62,7 +62,7 @@ import {
   usertagFor,
   type RememberedAccount,
 } from "../../platform/auth/WebPasskeyIdentityMap"
-import { resolveTagViaRegistry } from "../contacts/registryResolution"
+import { resolveSignInTag } from "../contacts/registryResolution"
 import { peekClaimStash } from "../paylink/claimStash"
 import { hasConnectStash } from "../contacts/connectReceive"
 import {
@@ -622,7 +622,7 @@ export function EnterAppScreen() {
     }
     const gen = resolveGen.current
     setResolving(true)
-    void lookupPasskeyByTag(tag, { resolveTag: resolveTagViaRegistry }).then(
+    void lookupPasskeyByTag(tag, { resolveTag: resolveSignInTag }).then(
       (read) => {
         if (gen !== resolveGen.current) return
         if (read.kind !== "notFound") setResolving(false)

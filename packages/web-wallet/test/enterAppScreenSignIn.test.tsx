@@ -50,8 +50,8 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 }))
 vi.mock("../src/config/oxideTuple", () => ({ getOxideTuple: h.getOxideTuple }))
 vi.mock("../src/features/contacts/registryResolution", () => ({
-  resolveTagViaRegistry: vi.fn(),
-  resolveTagForCommit: vi.fn(),
+  resolveSignInTag: vi.fn(),
+  resolveSignInTagForCommit: vi.fn(),
 }))
 vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")

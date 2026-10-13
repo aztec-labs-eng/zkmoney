@@ -62,6 +62,11 @@ function scanRange(current: ScanRange, pass: ScanRange): ScanRange {
   })
 }
 
+export interface SavingsSettlePassDeps extends SavingsMoveSettleDeps {
+  /** What a quote-less move should land; see `expectedSavingsNet`. */
+  expectedNet?: (move: SavingsMoveRecord, burn: WithdrawalRecord) => Promise<bigint>
+}
+
 /** The pass running on each store, so a caller during a pass joins it. */
 const passes = new WeakMap<SavingsMoveStorage, Promise<void>>()
 
@@ -72,7 +77,7 @@ const passes = new WeakMap<SavingsMoveStorage, Promise<void>>()
  */
 export function settleSavingsMoves(
   store: SavingsMoveStorage,
-  deps: SavingsMoveSettleDeps,
+  deps: SavingsSettlePassDeps,
   withdrawals: WithdrawalRecord[] = [],
   /** A found deposit the claim refused; the next pass tries again. */
   onClaimError: (move: SavingsMoveRecord, error: unknown) => void = () => {},
@@ -89,13 +94,26 @@ export function settleSavingsMoves(
 
 async function settlePass(
   store: SavingsMoveStorage,
-  deps: SavingsMoveSettleDeps,
+  deps: SavingsSettlePassDeps,
   withdrawals: WithdrawalRecord[],
   onClaimError: (move: SavingsMoveRecord, error: unknown) => void,
   now: () => number,
 ): Promise<void> {
   await store.load()
   await adoptSavingsMoves(store, withdrawals)
+  // A move adopted from a rescan has no quote: what it should land is priced from its burn. A read
+  // that fails is tried again next pass.
+  if (deps.expectedNet)
+    for (const record of store.list()) {
+      const priced = record.net !== undefined || record.expectedNet !== undefined
+      if (priced || record.deposit || !isSavingsMovePending(record)) continue
+      const burn = withdrawals.find((w) => w.localId === record.withdrawalLocalId)
+      if (!burn?.skyMove || burn.phase === "failed") continue
+      const expectedNet = await deps.expectedNet(record, burn).catch(() => undefined)
+      const current = store.get(record.withdrawalLocalId)
+      if (expectedNet !== undefined && current)
+        await store.put({ ...current, expectedNet: expectedNet.toString() })
+    }
   // A rebuilt burn whose block time could not be read carries the rebuild's clock, which is after
   // the deposit: the search's floor must come from the destination instead.
   const startedAtOf = (record: SavingsMoveRecord) =>

@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   activityReads: 0,
   savingsEntries: [] as { id: string; ts: number; node: ReactNode }[],
   growing: false,
+  arriving: { main: 0n, savings: 0n },
   savingsLedger: undefined as
     | {
         basis: bigint
@@ -220,6 +221,7 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
       savingsEntries: state.savingsEntries,
       savingsHydrated: true,
       savingsLedger: state.savingsLedger,
+      arriving: state.arriving,
       hydrated: true,
     }
   },
@@ -517,6 +519,22 @@ describe("Savings earnings", () => {
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$50.00 earned")
     expect(host.querySelector(".ww-home__earned b")?.hasAttribute("data-positive")).toBe(true)
+  })
+
+  it("counts funds on their way where they land, and keeps them out of the earnings", async () => {
+    state.savings = funded
+    state.savingsLedger = ledger(950n * WAD, 2)
+    state.arriving = { main: 25n * WAD, savings: (79_937n * WAD) / 100n }
+    try {
+      await renderHome(true, "/savings")
+      act(() => host.querySelector<HTMLButtonElement>('[aria-label="Select account"]')!.click())
+      const figures = [...host.querySelectorAll(".ww-account-switcher__menu strong")]
+      expect(figures.map((f) => f.textContent)).toEqual(["$25.00", "$1,799.37"])
+      expect(host.querySelector(".ww-account-switcher__total b")?.textContent).toBe("$1,824.37")
+      expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$50.00 earned")
+    } finally {
+      state.arriving = { main: 0n, savings: 0n }
+    }
   })
 
   it("shows a tiny gain as +$0.00, and zero once everything has moved out", async () => {
