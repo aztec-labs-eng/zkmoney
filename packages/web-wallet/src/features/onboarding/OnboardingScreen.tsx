@@ -808,6 +808,10 @@ export function OnboardingScreen({
   }
   /** Keeps the drawn tag: the passkey and the claim run under it. */
   const keepDrawnTag = () => {
+    // Back from the terms sheet can return here after an own pick.
+    setDrawn(true)
+    setOwnTag(false)
+    setHandle(normalizeTag(draftTag ?? "") ?? "")
     // An in-app browser holds at the terms sheet, which explains why no passkey can start.
     if (inAppHold) setStep("terms")
     else {
