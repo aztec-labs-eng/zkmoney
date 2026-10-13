@@ -27,7 +27,11 @@ pub contract ZkMoneyAccount {
     use alpha_lib::notes::BoolNote;
     use alpha_lib::payloads::AppPayload;
 
-    use crate::authwit::load_alpha_webauthn_witness;
+    use revocable_signers::{
+        compute_signer_change_hash, RevocableSigners, SIGNER_OP_ADD, SIGNER_OP_REMOVE,
+    };
+
+    use crate::authwit::{AlphaWebauthnWitness, load_alpha_webauthn_witness};
     use crate::webauthn::verify_webauthn_p256;
 
     global empty_hashes: [Field; INTENT_HASHES_LEN] = [0; INTENT_HASHES_LEN];
@@ -35,6 +39,7 @@ pub contract ZkMoneyAccount {
     #[storage]
     struct Storage<Context> {
         intents_hashes: Map<Field, SinglePrivateImmutable<BoolNote, Context>, Context>,
+        signers: RevocableSigners<Context>,
     }
 
     ////////////////////////////////////////////////////////////////
@@ -44,7 +49,10 @@ pub contract ZkMoneyAccount {
     #[external("private")]
     #[allow_phase_change]
     fn entrypoint(app_payload: AppPayload, fee_method: u8) {
-        assert(validate(self.context, app_payload.hash()), "entrypoint validation failed");
+        assert(
+            validate(self.storage, self.context, app_payload.hash()),
+            "entrypoint validation failed",
+        );
         execute_calls(
             self.storage,
             self.context,
@@ -63,7 +71,10 @@ pub contract ZkMoneyAccount {
         intent_hashes: [Field; INTENT_HASHES_LEN],
     ) {
         let inner_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
-        assert(validate(self.context, inner_hash), "entrypoint_with_intent validation failed");
+        assert(
+            validate(self.storage, self.context, inner_hash),
+            "entrypoint_with_intent validation failed",
+        );
         execute_calls(
             self.storage,
             self.context,
@@ -105,12 +116,30 @@ pub contract ZkMoneyAccount {
     ////////////////////// Validation methods //////////////////////
     ////////////////////////////////////////////////////////////////
 
-    /// The passkey is committed into the address: the instance's `immutables_hash` is the
-    /// commitment of the one key that may sign, so the witness key is checked against it before
-    /// the signature is verified. The challenge is the authwit outer hash: `inner_hash` bound to
-    /// this account, chain id and rollup version.
+    /// The witness key must be the key committed into the address (the instance's
+    /// `immutables_hash`) or an added signer whose note was live at the anchor block. The challenge
+    /// is the authwit outer hash: `inner_hash` bound to this account, chain id and rollup version.
     #[contract_library_method]
-    fn validate(context: &mut PrivateContext, inner_hash: Field) -> bool {
+    fn validate(
+        storage: Storage<&mut PrivateContext>,
+        context: &mut PrivateContext,
+        inner_hash: Field,
+    ) -> bool {
+        let outer_hash = compute_signed_message_hash(context, inner_hash);
+        let witness = unsafe { load_alpha_webauthn_witness(outer_hash) };
+
+        let instance = get_contract_instance(context.this_address());
+        storage.signers.assert_authorized(
+            compute_key_commitment(witness.pub_key_x, witness.pub_key_y),
+            instance.immutables_hash,
+        );
+
+        verify_witness(witness, outer_hash)
+    }
+
+    /// As `validate`, but only the committed key is accepted.
+    #[contract_library_method]
+    fn validate_committed(context: &mut PrivateContext, inner_hash: Field) -> bool {
         let outer_hash = compute_signed_message_hash(context, inner_hash);
         let witness = unsafe { load_alpha_webauthn_witness(outer_hash) };
 
@@ -120,6 +149,11 @@ pub contract ZkMoneyAccount {
             "key does not match the account's committed key",
         );
 
+        verify_witness(witness, outer_hash)
+    }
+
+    #[contract_library_method]
+    fn verify_witness(witness: AlphaWebauthnWitness, outer_hash: Field) -> bool {
         verify_webauthn_p256(
             witness.pub_key_x,
             witness.pub_key_y,
@@ -153,6 +187,9 @@ pub contract ZkMoneyAccount {
     /// is emitted on the consumer side. Skipping that path would make
     /// `storage.intents_hashes` reusable across transactions and is a
     /// behavior-breaking change vs. this SDK's witness-less authwit design.
+    ///
+    /// The signer that stored the intent is not checked here, so a stored intent outlives the
+    /// removal of the signer that authorized it.
     #[external("private")]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
@@ -169,12 +206,40 @@ pub contract ZkMoneyAccount {
     #[external("private")]
     fn authorize_intents(intent_hashes: [Field; INTENT_HASHES_LEN]) {
         let inner_hash = compute_intents_only_signature_hash(intent_hashes);
-        assert(validate(self.context, inner_hash), "authorize_intents validation failed");
+        assert(
+            validate(self.storage, self.context, inner_hash),
+            "authorize_intents validation failed",
+        );
 
         let intents_hash = compute_intents_hash(intent_hashes);
         let bool_note = BoolNote { boolean: true };
         self.storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
             MessageDelivery::onchain_unconstrained(),
         );
+    }
+
+    ////////////////////////////////////////////////////////////////
+    /////////////////////// Signer management //////////////////////
+    ////////////////////////////////////////////////////////////////
+
+    /// Adds a signer. Authorized by the committed key's signature over this exact change, so an
+    /// added signer cannot add another. Not gated on msg_sender, like `authorize_intents`.
+    #[external("private")]
+    fn add_signer(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) {
+        let key_commitment = compute_key_commitment(pub_key_x, pub_key_y);
+        let inner_hash = compute_signer_change_hash(SIGNER_OP_ADD, key_commitment);
+        assert(validate_committed(self.context, inner_hash), "add_signer validation failed");
+
+        self.storage.signers.add(key_commitment).deliver(MessageDelivery::onchain_unconstrained());
+    }
+
+    /// Removes a signer. The removed key's signatures stay valid for transactions anchored before
+    /// the removal, until those transactions expire.
+    #[external("private")]
+    fn remove_signer(key_commitment: Field) {
+        let inner_hash = compute_signer_change_hash(SIGNER_OP_REMOVE, key_commitment);
+        assert(validate_committed(self.context, inner_hash), "remove_signer validation failed");
+
+        self.storage.signers.remove(key_commitment);
     }
 }
