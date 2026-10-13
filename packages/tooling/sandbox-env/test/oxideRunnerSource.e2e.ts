@@ -39,6 +39,7 @@ import {
   sourcePortalSigner,
   spawnRunnerSource,
   startRunnerSource,
+  stopRunnerSource,
 } from "./oxideRunner.js"
 
 const ARTIFACTS = process.env.OXIDE_RUNNER_ARTIFACTS
@@ -63,9 +64,7 @@ class PasskeyAccountWallet extends ObsidionWalletTest {
 describe.runIf(ARTIFACTS)("oxide v5 runner as a migration source", () => {
   let source: RunnerSource | undefined
 
-  afterAll(async () => {
-    await source?.runner.shutdown(RUNNER_CALL).catch(() => source?.runner.kill())
-  })
+  afterAll(() => stopRunnerSource(source))
 
   it("refunds a wallet user's frozen v5 notes on L1", { timeout: 30 * 60_000 }, async () => {
     source = await spawnRunnerSource(ARTIFACTS!)

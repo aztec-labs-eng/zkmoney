@@ -11,17 +11,19 @@ import { setupAdditionalPXE } from "../../../../sdk/test/utils/helper.js"
 import type { OxideTokenSandbox } from "../../../../sdk/test/utils/oxideTokenSandbox.js"
 import {
   RUNNER_CALL,
-  type RunnerSource,
   cutOverRunnerSource,
   hostTeeSigner,
   sourcePortalSigner,
   spawnRunnerSource,
   startRunnerSource,
+  stopRunnerSource,
 } from "../../../../tooling/sandbox-env/test/oxideRunner.js"
 import { FROZEN_NOTES } from "./frozenSource"
 import type { SourceChain } from "./liveSource"
 
 const L1_RPC_URL = "http://localhost:8545"
+
+export { stopRunnerSource }
 
 /**
  * The oxide v5 release as the source, run by its own source runner on the sandbox's anvil: its rollup, reached through
@@ -115,8 +117,4 @@ export async function prepareRunnerFrozenSource(
     signer: sourcePortalSigner(signer, start),
     notes,
   }
-}
-
-export async function stopRunnerSource(runner: RunnerSource | undefined) {
-  await runner?.runner.shutdown(RUNNER_CALL).catch(() => runner.runner.kill())
 }

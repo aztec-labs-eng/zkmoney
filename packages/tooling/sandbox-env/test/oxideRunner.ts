@@ -35,12 +35,20 @@ const REGISTRY_ABI = parseAbi([
   "function owner() view returns (address)",
   "function addRollup(address rollup)",
 ])
+const TOKEN_ABI = parseAbi([
+  "event MinterAdded(address indexed minter)",
+  "function owner() view returns (address)",
+  "function minters(address minter) view returns (bool)",
+  "function removeMinter(address minter)",
+])
 
 export interface RunnerSource {
   runner: RunnerClient
   source: PinnedSource
   logFile: string
   homeDir: string
+  /** Removes each minter of the host's token that the runner added. `startRunnerSource` sets it. */
+  revokeMinters?: () => Promise<void>
 }
 
 async function pinnedSource(): Promise<PinnedSource> {
@@ -85,10 +93,10 @@ const FEED_SLOTS = [0n, 1n, 2n].map((slot) => numberToHex(slot, { size: 32 }))
 /**
  * Starts the source with one portal on `underlying`, and registers `signer`'s public keys on it. The runner installs
  * its own ETH/USD stub at the feed address that relayers read, so the host's feed comes back after `start`, also
- * when `start` fails.
+ * when `start` fails. The runner also makes its L1 account a minter of `underlying`. `stopRunnerSource` removes it.
  */
 export async function startRunnerSource(
-  { runner, source }: RunnerSource,
+  runnerSource: RunnerSource,
   {
     l1RpcUrl,
     underlying,
@@ -107,6 +115,9 @@ export async function startRunnerSource(
   const slots = await Promise.all(
     FEED_SLOTS.map((slot) => l1.getStorageAt({ address: feed, slot })),
   )
+  const { runner, source } = runnerSource
+  const startBlock = await l1.getBlockNumber()
+  runnerSource.revokeMinters = () => revokeMintersAddedAfter(l1RpcUrl, underlying, startBlock)
   try {
     return await runner.call(
       "start",
@@ -138,6 +149,56 @@ export async function startRunnerSource(
           value: slots[i] ?? numberToHex(0, { size: 32 }),
         })
     }
+  }
+}
+
+/** Removes each minter of `token` that was added after `block`, as the token's owner on anvil. */
+async function revokeMintersAddedAfter(l1RpcUrl: string, token: Address, block: bigint) {
+  const transport = http(l1RpcUrl)
+  const l1 = createWalletClient({ chain: foundry, transport }).extend(publicActions)
+  const anvil = createTestClient({ mode: "anvil", chain: foundry, transport })
+  const added = await l1.getContractEvents({
+    address: token,
+    abi: TOKEN_ABI,
+    eventName: "MinterAdded",
+    fromBlock: block + 1n,
+  })
+  const owner = await l1.readContract({ address: token, abi: TOKEN_ABI, functionName: "owner" })
+  await anvil.impersonateAccount({ address: owner })
+  try {
+    for (const { args } of added) {
+      const wasMinter = await l1.readContract({
+        address: token,
+        abi: TOKEN_ABI,
+        functionName: "minters",
+        args: [args.minter!],
+        blockNumber: block,
+      })
+      if (wasMinter) continue
+      const hash = await l1.writeContract({
+        account: owner,
+        address: token,
+        abi: TOKEN_ABI,
+        functionName: "removeMinter",
+        args: [args.minter!],
+      })
+      const { status } = await l1.waitForTransactionReceipt({ hash })
+      if (status !== "success") throw new Error(`removeMinter(${args.minter}) reverted in ${hash}`)
+    }
+  } finally {
+    await anvil.stopImpersonatingAccount({ address: owner })
+  }
+}
+
+/** Shuts the runner down, or kills it and rethrows when shutdown fails. Then removes the minters it added. */
+export async function stopRunnerSource(runnerSource: RunnerSource | undefined) {
+  try {
+    await runnerSource?.runner.shutdown(RUNNER_CALL).catch(async (error) => {
+      await runnerSource.runner.kill()
+      throw error
+    })
+  } finally {
+    await runnerSource?.revokeMinters?.()
   }
 }
 
