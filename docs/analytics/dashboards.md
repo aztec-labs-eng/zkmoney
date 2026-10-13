@@ -264,8 +264,8 @@ Caveats:
   passkey was made (`credential_created = yes`), so each is an orphan passkey the user was told
   about; a rise in `apple_below_floor` on one macOS major is a floor being hit, not a defect. The
   event carries the major version only (`os_major`), which tells macOS 15 from 26 but not which
-  side of a floor a Mac is on; sign-in and unlock rows carry neither the patch version nor where
-  the passkey was made.
+  side of a floor a Mac is on; sign-in and unlock rows carry no patch version either, and say
+  where the passkey was made only through `made_on`, described above.
 - **Provider is reported only on creation.** Assertions carry no AAGUID, so sign-in, unlock and
   approval events report `unknown`.
 - **`not_reported` readings are hypotheses.** An all-zero AAGUID names no provider (security keys
