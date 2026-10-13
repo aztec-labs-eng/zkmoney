@@ -27,6 +27,7 @@
     "@obsidion/web-wallet"
   ],
   "excludedTestDependencies": {
+    "@obsidion/front-core": ["@obsidion/sandbox-env"],
     "@obsidion/sdk": ["@obsidion/account-service", "@obsidion/e2e-harness"],
     "@obsidion/web-wallet": ["@obsidion/e2e-harness", "@obsidion/zkmoney-api"]
   },
