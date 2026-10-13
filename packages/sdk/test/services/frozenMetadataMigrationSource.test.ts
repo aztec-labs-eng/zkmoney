@@ -1,4 +1,13 @@
 import { describe, expect, it, vi } from "vitest"
+
+vi.mock("../../src/services/sipaIntents.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/services/sipaIntents.js")>()),
+  readDepositSIPAImplementation: vi.fn(async () => "0x0000000000000000000000000000000000000002"),
+}))
+vi.mock("../../src/services/metadataMigration.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/services/metadataMigration.js")>()),
+  readQuotedDepositFee: vi.fn(async () => TIP),
+}))
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
@@ -63,6 +72,27 @@ describe("frozen migration batch selection and restart", () => {
     await f.make().restore(prepared.id, f.recipient)
     expect(f.runtime.build).toHaveBeenLastCalledWith(["large"], f.recipient, TIP)
     expect(f.saved.get(prepared.id)?.sourceSelection).toEqual(["large"])
+  })
+
+  it("takes a remainder too small to refund alone into the batch before it", async () => {
+    const f = fixture()
+    const notes = (...ids: Array<"small" | "medium" | "large">) =>
+      vi.mocked(f.runtime.candidates).mockResolvedValue({
+        maxBatchSize: 2,
+        notes: ids.map((id) => ({
+          id,
+          amount: String({ small: TIP, medium: 8n * TIP, large: 20n * TIP }[id]),
+        })),
+      })
+    notes("small")
+    await expect(f.make().prepare(f.recipient, 1n)).rejects.toThrow("No single frozen batch")
+    notes("small", "large")
+    expect((await f.make().prepare(f.recipient, 15n * TIP)).netAmount).toBe(20n * TIP)
+    expect(f.runtime.build).toHaveBeenLastCalledWith(["large", "small"], f.recipient, TIP)
+    // A remainder that covers its own refund and deposit fee stays for an ordinary deposit.
+    notes("medium", "large")
+    await f.make().prepare(f.recipient, 15n * TIP)
+    expect(f.runtime.build).toHaveBeenLastCalledWith(["large"], f.recipient, TIP)
   })
 
   it("rejects insufficient batches before generating a proof", async () => {

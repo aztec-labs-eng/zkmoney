@@ -129,17 +129,28 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     )
     const selection: string[] = []
     let amount = 0n
-    for (const note of notes.slice(0, candidates.maxBatchSize)) {
+    const take = (note: (typeof notes)[number]) => {
       if (BigInt(note.amount) <= 0n || selection.includes(note.id))
         throw new Error("Invalid frozen-source note")
       selection.push(note.id)
       amount += BigInt(note.amount)
+    }
+    for (const note of notes.slice(0, candidates.maxBatchSize)) {
+      take(note)
       if (amount >= minimumNetAmount + tip) break
     }
     if (amount < minimumNetAmount + tip)
       throw new Error(
         "No single frozen batch covers source execution and a positive destination deposit",
       )
+    // Avoid leaving a remainder which cannot cover its own refund and ordinary deposit.
+    const rest = notes.slice(selection.length)
+    if (
+      rest.length &&
+      selection.length + rest.length <= candidates.maxBatchSize &&
+      rest.reduce((sum, note) => sum + BigInt(note.amount), 0n) <= (await this.ordinaryFee()) + tip
+    )
+      rest.forEach(take)
     const id = this.proofKey(recipient, selection, String(tip))
     const built = await o.runtime.build(selection, recipient, tip)
     if (built.amount !== amount)
