@@ -1,4 +1,3 @@
-import { getWebBroadcasterArtifact } from "../../config/classArtifacts"
 /**
  * Session wiring for historic residual detection: read the manifest's retired entries the profile
  * reaches, bind the unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`.
@@ -12,23 +11,17 @@ import {
   AppNotificationStore,
   type CheckSpent,
   deploymentScanRange,
-  deriveRefundableSipaSources,
-  deriveStealthKey,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
-  setupSipaDiscovery,
   TransactionStorage,
   WithdrawalStorage,
-  deriveBootstrapKey,
 } from "@obsidion/front-core"
 import {
-  fetchSipaEvents,
-  frozenNotesBalance,
+  frozenSourceSummary,
   IntraRollupMigrationService,
   isSipaDepositClaimed,
   type ObsidionAccount,
   type ObsidionWallet,
-  predictAccountAddress,
 } from "@obsidion/sdk"
 import { erc20Abi, type Address } from "viem"
 import { getConfig } from "../../config/env"
@@ -37,6 +30,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { historicChain } from "./historicTokenContext"
+import { sourceSipaSources } from "./sourceSipaSources"
 import {
   countPendingWithdrawals,
   probeHistoricResiduals,
@@ -96,7 +90,6 @@ export async function probeAccountResiduals(
     console.info("[migration] wallet locked — probe skipped")
     return null
   }
-  const stealthPublicKey = deriveStealthKey(msk).publicKey
   const recipient = account.getAddress()
   const depositMetadata = await (
     await account.makeDepositSpendMetadataResolver()
@@ -113,47 +106,24 @@ export async function probeAccountResiduals(
     historic,
     rows: await transactions.getTransactions(),
     nowSec: chainSec,
-    frozenNotes: async (tuple) =>
-      frozenNotesBalance({ client: publicClient, ...(await chainFor(tuple)), tuple }),
+    frozenSource: async (tuple, depositDescriptors) =>
+      frozenSourceSummary({
+        client: publicClient,
+        ...(await chainFor(tuple)),
+        tuple,
+        depositDescriptors,
+      }),
     sipaDiscovery: {
       scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
-      sources: async (tuple) => {
-        const chain = await chainFor(tuple)
-        // Registers the senders the historic token's `SIPA` events are tagged with.
-        await setupSipaDiscovery({
-          artifactFor: (address) => getWebBroadcasterArtifact(chain.wallet, address),
-          pxe: chain.wallet.pxe as never,
-          node: chain.wallet.node as never,
+      sources: async (tuple) =>
+        sourceSipaSources({
+          chain: await chainFor(tuple),
+          tuple,
+          current,
           publicClient,
-          tuple,
-          network: config.network,
-          resolverFallbackTuple: current,
+          masterSecret: msk,
           scanHead,
-        })
-        const events = await fetchSipaEvents(
-          chain.wallet,
-          AztecAddress.fromStringUnsafe(tuple.l2Token),
-          recipient as never,
-        )
-        return deriveRefundableSipaSources({
-          events: events.map((event) => ({
-            messageSecret: event.sharedSecretSalt.toString(),
-            resweepable: event.resweepable,
-          })),
-          recipientL2Address: recipient.toString(),
-          stealthPublicKey,
-          tuple,
-          // An account-protocol deployment commits its SIPAs to the owner's L1 account.
-          recoveryAccount:
-            tuple.sipaRecoveryProtocol === "account" && tuple.accountFactory
-              ? await predictAccountAddress(
-                  publicClient,
-                  tuple.accountFactory as Address,
-                  deriveBootstrapKey(msk).address,
-                )
-              : undefined,
-        })
-      },
+        }),
       balance: (tuple, sipaAddress) =>
         publicClient.readContract({
           address: tuple.token as Address,

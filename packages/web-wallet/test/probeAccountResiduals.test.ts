@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
   derive: vi.fn(),
   setupSipaDiscovery: vi.fn(),
   fetchSipaEvents: vi.fn(),
-  frozenNotesBalance: vi.fn(),
+  frozenSourceSummary: vi.fn(),
   historicChain: vi.fn(),
   isSipaDepositClaimed: vi.fn(),
   serviceDeps: [] as unknown[],
@@ -35,7 +35,7 @@ vi.mock("@obsidion/sdk", () => ({
   IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
   getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: h.fetchSipaEvents,
-  frozenNotesBalance: h.frozenNotesBalance,
+  frozenSourceSummary: h.frozenSourceSummary,
   isSipaDepositClaimed: h.isSipaDepositClaimed,
 }))
 vi.mock("../src/config/env", () => ({
@@ -106,15 +106,18 @@ describe("probeAccountResiduals — frozen sources", () => {
     expect(result?.residuals).toEqual([incomplete])
   })
 
-  it("reads a frozen source's refundable notes through the account", async () => {
+  it("reads a frozen source's refundable notes and deposits through the account", async () => {
     h.latestChainSeconds.mockResolvedValue(1234)
     h.detect.mockResolvedValue({ current, historic: [tuple] })
     h.probe.mockResolvedValue([])
-    h.frozenNotesBalance.mockResolvedValue(9n)
+    h.frozenSourceSummary.mockResolvedValue({ notes: 9n, deposits: 1 })
     await probeAccountResiduals(wallet, account)
-    await expect(h.probe.mock.calls[0]![0].frozenNotes(tuple)).resolves.toBe(9n)
-    expect(h.frozenNotesBalance).toHaveBeenCalledWith(
-      expect.objectContaining({ wallet, account, tuple }),
+    const depositDescriptors = async () => []
+    await expect(
+      h.probe.mock.calls[0]![0].frozenSource(tuple, depositDescriptors),
+    ).resolves.toEqual({ notes: 9n, deposits: 1 })
+    expect(h.frozenSourceSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ wallet, account, tuple, depositDescriptors }),
     )
   })
 
@@ -209,9 +212,19 @@ describe("probeAccountResiduals — historic SIPA derivation", () => {
     expect(recipient.toString()).toBe("0xacct")
     const args = h.derive.mock.calls[0]![0]
     expect(args.tuple).toBe(tuple)
-    expect(args.events).toEqual([{ messageSecret: "0x05", resweepable: true }])
+    expect(args.events).toEqual([{ messageSecret: "0x05", resweepable: true, intentHash: "0x00" }])
     // The tuple names the generation. The derivation must have no way to reach past it for a live
     // factory read, which could answer for a different portal than these events were selected under.
     expect(args).not.toHaveProperty("readSipaImplementation")
+  })
+
+  it("registers the deployment's ClaimFPC, which tags the broadcasts it sponsored", async () => {
+    const fpc = `0x${"0f".repeat(32)}`
+    h.latestChainSeconds.mockResolvedValue(1234)
+    h.detect.mockResolvedValue({ current, historic: [{ ...tuple, fpcBeneficiary: fpc }] })
+    h.probe.mockResolvedValue([])
+    await probeAccountResiduals(wallet, account)
+    await h.probe.mock.calls[0]![0].sipaDiscovery.sources({ ...tuple, fpcBeneficiary: fpc })
+    expect(h.setupSipaDiscovery.mock.calls[0]![0].sponsorFpc.toString()).toBe(fpc)
   })
 })

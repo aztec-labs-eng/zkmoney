@@ -206,12 +206,72 @@ export function MigrationDetectionMount() {
     )
   }, [obsidionWallet, checkSpent, scanRevision])
 
-  const migratable = residuals.find((r) => r.balance > 0n)
-  const source = resumeSource ?? migratable?.tuple
   // A destination with the metadata-update SIPA settles every source through it.
   const metadataFlow = !!current?.updateMetadataSIPAImplementation
-  const scanFailed = residuals.some((r) => r.incomplete)
-  const amount = migratable ? usd(Number(formatUnits(migratable.balance, DEFAULT_DECIMALS))) : ""
+  // A frozen source moves through the metadata flow, and only what one refund batch can afford.
+  const [movable, setMovable] = useState<ReadonlyMap<string, boolean>>(new Map())
+  const [movableFailed, setMovableFailed] = useState(false)
+  useEffect(() => {
+    const frozen = residuals.filter((r) => r.frozen && (r.balance > 0n || r.sweptDeposits > 0))
+    if (
+      !frozen.length ||
+      !metadataFlow ||
+      !obsidionWallet ||
+      !obsidionAccount ||
+      !current ||
+      !tokenService ||
+      !contractService
+    ) {
+      setMovable(new Map())
+      setMovableFailed(false)
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      const next = new Map<string, boolean>()
+      let failed = false
+      for (const r of frozen) {
+        try {
+          const session = await createWebMetadataMigration({
+            wallet: obsidionWallet,
+            account: obsidionAccount,
+            contractService,
+            toTokenService: tokenService,
+            historic: r.tuple,
+            current,
+          })
+          next.set(r.tuple.portal.toLowerCase(), await session.service.movable())
+        } catch (error) {
+          failed = true
+          console.warn(`[migration] movable check failed for ${r.tuple.portal}:`, error)
+        }
+      }
+      if (cancelled) return
+      setMovable(next)
+      setMovableFailed(failed)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [residuals, metadataFlow, obsidionWallet, obsidionAccount, current, tokenService, contractService])
+  // Without the metadata flow nothing moves a frozen source.
+  const movableState = (r: HistoricResidualSummary) =>
+    !r.frozen
+      ? r.balance > 0n
+      : metadataFlow
+        ? movable.get(r.tuple.portal.toLowerCase())
+        : false
+  const migratable = residuals.find((r) => movableState(r) === true)
+  // A frozen source still being checked is neither offered nor written off yet.
+  const checkingMovable = residuals.some(
+    (r) => r.frozen && (r.balance > 0n || r.sweptDeposits > 0) && movableState(r) === undefined,
+  )
+  const source = resumeSource ?? migratable?.tuple
+  const scanFailed = residuals.some((r) => r.incomplete) || movableFailed
+  const amount =
+    migratable && migratable.balance > 0n
+      ? usd(Number(formatUnits(migratable.balance, DEFAULT_DECIMALS)))
+      : ""
   // Read per deployment pair; a failed read shows no fee and blocks nothing.
   const fee = useQuery({
     queryKey: ["migration-fee", migratable?.tuple.portal, current?.portal],
@@ -233,10 +293,13 @@ export function MigrationDetectionMount() {
 
   // Residuals with nothing to do right now (a deposit in transit, a paylink still in its claim
   // window) are a notification, not a boot modal: the modal asks only for an action.
-  const notes = residuals.flatMap(residualNotes)
+  const notes = residuals.flatMap((r) => {
+    const stuck = r.frozen && movableState(r) === false
+    return residualNotes(r, !stuck ? undefined : metadataFlow ? "small" : "frozen")
+  })
   const description = notes.join(" · ")
   useEffect(() => {
-    if (migratable || !description) return
+    if (migratable || checkingMovable || !description) return
     void (async () => {
       const store = AppNotificationStore.get(webStorage)
       await store.load()
@@ -255,9 +318,9 @@ export function MigrationDetectionMount() {
         target: { type: "migration.residuals" },
       })
     })().catch(console.warn)
-  }, [migratable, description])
+  }, [migratable, checkingMovable, description])
   // A complete scan with nothing left retires the row.
-  const nothingLeft = scanned && !scanFailed && notes.length === 0
+  const nothingLeft = scanned && !scanFailed && !checkingMovable && notes.length === 0
   useEffect(() => {
     if (!nothingLeft) return
     void AppNotificationStore.get(webStorage).dismiss(RESIDUALS_NOTIFICATION_ID).catch(console.warn)
@@ -408,7 +471,9 @@ export function MigrationDetectionMount() {
             </GradientText>
             <p className="ww-migration__lead">
               {migratable
-                ? `${amount} sits on a retired version of the network. Move it now. ` +
+                ? (amount
+                    ? `${amount} sits on a retired version of the network. Move it now. `
+                    : "Your funds sit on a retired version of the network. Move them now. ") +
                   "One tap, your keys stay the same."
                 : source
                   ? "Update your wallet registration for this version. With no old funds, you " +
@@ -417,7 +482,7 @@ export function MigrationDetectionMount() {
             </p>
             {migratable && (
               <div className="ww-pay__summary">
-                <ConfirmationSheetDetailRow label="Amount" value={amount} />
+                {amount && <ConfirmationSheetDetailRow label="Amount" value={amount} />}
                 {!metadataFlow && !fee.isError && (
                   <>
                     <ConfirmationSheetDetailRow
@@ -501,9 +566,16 @@ export function MigrationDetectionMount() {
   )
 }
 
-/** What a residual that needs no action right now amounts to, in a few words each. */
-function residualNotes(r: HistoricResidualSummary): string[] {
+/**
+ * What a residual that needs no action right now amounts to, in a few words each. A frozen balance
+ * stays when no refund batch can afford it, or when the destination cannot take a frozen source.
+ */
+function residualNotes(r: HistoricResidualSummary, stranded?: "small" | "frozen"): string[] {
   const notes: string[] = []
+  if (stranded && r.balance > 0n) {
+    const amount = usd(Number(formatUnits(r.balance, DEFAULT_DECIMALS)))
+    notes.push(stranded === "small" ? `${amount} too small to move` : `${amount} on a frozen version`)
+  }
   if (r.sweptDeposits > 0) notes.push(`${r.sweptDeposits} unclaimed deposit(s)`)
   if (r.inTransitDeposits > 0) notes.push(`${r.inTransitDeposits} deposit(s) in transit`)
   if (r.paylinkEscrows > 0) notes.push(`${r.paylinkEscrows} open paylink(s)`)
