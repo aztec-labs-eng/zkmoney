@@ -245,7 +245,11 @@ The source is the oxide v5 release, run by its own source runner on the sandbox'
    gh release download migration-sources -R aztec-labs-eng/oxide -D ~/oxide-runner-artifacts \
      -p "$(jq -r '.sources[0].artifact.file' packages/tooling/sandbox-env/oxide-runner-sources.json)"
    ```
-2. [A] Bring the stack up (§2), then run the test, about 1 min. The first run also unpacks the 2.3 GB artifact into `$TMPDIR/oxide-runner-artifacts/`:
+2. [A] Compile the refund circuits. `sandbox:up` leaves stubs, and the refund refuses a stub:
+   ```shell
+   pnpm --filter @obsidion/oxide-build build:refund-circuits
+   ```
+3. [A] Bring the stack up (§2), then run the test, about 1 min. The first run also unpacks the 2.3 GB artifact into `$TMPDIR/oxide-runner-artifacts/`:
    ```shell
    OXIDE_RUNNER_ARTIFACTS=file://$HOME/oxide-runner-artifacts/ \
      pnpm --filter @obsidion/sandbox-env test:e2e:runner-source

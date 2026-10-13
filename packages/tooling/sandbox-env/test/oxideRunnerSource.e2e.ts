@@ -154,7 +154,9 @@ describe.runIf(ARTIFACTS)("oxide v5 runner as a migration source", () => {
 
     // The user's wallet on the source rollup, the node a cutover leaves behind.
     const node = createAztecNodeClient(start.nodeUrl!)
-    const wallet = await PasskeyAccountWallet.create(node, { dataDirectory: join(homeDir, "pxe") })
+    // ObsidionWalletTest.create returns the base class, so wrap its PXE in the passkey wallet.
+    const { pxe } = await ObsidionWalletTest.create(node, { dataDirectory: join(homeDir, "pxe") })
+    const wallet = new PasskeyAccountWallet(pxe, node)
     ContractService.resetInstance()
     ContractService.getInstance(
       new NodeContractServiceStorage(Network.SANDBOX),
