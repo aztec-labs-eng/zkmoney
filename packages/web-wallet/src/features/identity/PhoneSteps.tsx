@@ -308,6 +308,7 @@ export function PhoneSteps({
   details,
   disabled,
   loading,
+  busy,
   tag,
 }: {
   /**
@@ -331,6 +332,8 @@ export function PhoneSteps({
   disabled?: boolean
   /** The browser has not yet said which variants it allows: the heading and a waiting button only. */
   loading?: boolean
+  /** The chosen route is running: the loading layout under this label. */
+  busy?: string
   /** Bare tag the passkey is for, shown under the heading. */
   tag?: string
 }) {
@@ -402,7 +405,7 @@ export function PhoneSteps({
   }
 
   const classes = "ww-invite-spinner ww-phone-steps ww-phone-steps--create"
-  if (loading) {
+  if (loading || busy) {
     return (
       <div ref={root} className={classes} data-testid="phone-steps" data-variant="loading">
         <span className="ww-phone-steps__badge">
@@ -414,7 +417,7 @@ export function PhoneSteps({
         </div>
         {details}
         <PrimaryGradientButton
-          title="Checking this browser…"
+          title={busy ?? "Checking this browser…"}
           testId="phone-steps-loading"
           className="ww-phone-steps__primary"
           isLoading

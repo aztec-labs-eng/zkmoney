@@ -2599,24 +2599,26 @@ export function OnboardingScreen({
     autoContinueRef.current = false
     if (passkeysSupported()) continueSignup()
   }, [step])
+  const busyLabel =
+    createBusyPhase === "claim"
+      ? fromPaylink
+        ? "Using your paylink…"
+        : "Preparing deposit address…"
+      : resumingTicket
+      ? "Confirming with your passkey…"
+      : gateState.kind === "probing"
+      ? "Checking this browser…"
+      : "Creating your passkey…"
+  // A drawn tag's passkey sheet stays up, its button spinning, until Home opens on the account.
+  const draftBusy = !!draftTag && termsBusy && gateState.kind !== "awaiting-action"
   // Cancel closes the sheet; a link's signup keeps its own way back.
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
       <GateStep state={gateState} details={ticketSplit} tag={handle} />
+    ) : draftBusy ? (
+      <PhoneSteps reach="unknown" busy={busyLabel} tag={handle} onChoose={() => {}} />
     ) : termsBusy || inAppWait ? (
-      <OnboardingSpinnerBody
-        label={
-          createBusyPhase === "claim"
-            ? fromPaylink
-              ? "Using your paylink…"
-              : "Preparing deposit address…"
-            : resumingTicket
-            ? "Confirming with your passkey…"
-            : gateState.kind === "probing"
-            ? "Checking this browser…"
-            : "Creating your passkey…"
-        }
-      />
+      <OnboardingSpinnerBody label={busyLabel} />
     ) : (refusalRow && !refusalKeepsActions) || inAppCard ? null : ticketSheet ? (
       // A refusal or the in-app card leaves only what the card itself offers.
       <PhoneSteps
@@ -2721,7 +2723,7 @@ export function OnboardingScreen({
             tag={handle}
             // The passkey prompt carries its own heading.
             title={
-              termsBusy && gateState.kind === "awaiting-action"
+              (termsBusy && gateState.kind === "awaiting-action") || draftBusy
                 ? undefined
                 : draftTag
                 ? "Create account for"
@@ -2730,6 +2732,14 @@ export function OnboardingScreen({
                 : "Get instant access"
             }
             onClose={termsDismissible ? closeToInvite : termsBusy ? closeBusySheet : undefined}
+            onBack={
+              draftTag && termsDismissible
+                ? () => {
+                    closeToInvite()
+                    setPicking(true)
+                  }
+                : undefined
+            }
             // One thing at a time, as on the pending step: the terms stand aside while the passkey
             // runs, and come back under the deposit address the claim returns.
             payment={

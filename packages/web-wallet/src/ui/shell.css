@@ -2332,6 +2332,12 @@
   right: 20px;
   margin: 0;
 }
+.ww-modal__back {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 1;
+}
 .ww-modal--narrow {
   width: min(320px, calc(100vw - 32px));
 }

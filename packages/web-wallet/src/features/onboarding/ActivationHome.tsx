@@ -395,9 +395,6 @@ function TagWelcomeModal(props: {
           props.onDeposit()
         }}
       />
-      <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={props.onClose}>
-        Later
-      </button>
     </Modal>
   )
 }
