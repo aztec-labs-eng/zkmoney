@@ -1160,9 +1160,7 @@
   border-radius: 20px;
   color: #fff;
   box-shadow: 0 18px 40px -24px rgba(160, 0, 255, 0.7);
-  transition:
-    transform 200ms ease,
-    box-shadow 200ms ease;
+  transition: transform 200ms ease, box-shadow 200ms ease;
 }
 .ww-activation__deposit .zkm-hero-card {
   display: flex;
@@ -1170,8 +1168,7 @@
   width: 100%;
   min-height: 188px;
   border-radius: inherit;
-  background:
-    url("../assets/home/paylink-coins.webp") right -28px bottom -18px / 172px no-repeat,
+  background: url("../assets/home/paylink-coins.webp") right -28px bottom -18px / 172px no-repeat,
     radial-gradient(90% 120% at 0% 0%, rgba(160, 0, 255, 0.7) 0%, rgba(160, 0, 255, 0) 70%),
     linear-gradient(135deg, #2a0b5c 0%, #1c1a5e 55%, #0a4a8f 100%);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
@@ -1328,9 +1325,7 @@
   background: rgba(255, 255, 255, 0.45);
 }
 .ww-activation__step--next .zkm-step-row__bullet {
-  box-shadow:
-    inset 0 0 0 2px var(--purple-400),
-    0 0 0 4px rgba(173, 51, 255, 0.18);
+  box-shadow: inset 0 0 0 2px var(--purple-400), 0 0 0 4px rgba(173, 51, 255, 0.18);
 }
 .ww-activation__step--busy .zkm-step-row__bullet {
   box-sizing: border-box;
@@ -5263,6 +5258,25 @@
 .ww-withdraw__tag[data-tone="error"] {
   --tone-rgb: 254, 112, 139;
 }
+/* A quiet footnote: no box, centered, small. */
+.ww-withdraw__warning[data-tone="info"] {
+  --tone-rgb: 255, 255, 255;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 11px;
+  text-align: center;
+}
+.ww-withdraw__warning[data-tone="info"] .ww-withdraw__warning-head {
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ww-withdraw__warning[data-tone="info"] .ww-withdraw__warning-chevron {
+  margin-left: 0;
+}
 .ww-withdraw__warning p {
   margin: 0;
 }
@@ -5504,9 +5518,9 @@ details[open] .ww-withdraw__warning-chevron {
 }
 
 /* The other routes: links under the card, so the common answer stays the obvious one. Padded to a
-   44px target, since a sheet with three routes stacks two of them. */
+   32px target, since a sheet with three routes stacks two of them. */
 .zkm-btn-reset.ww-phone-steps__alt {
-  min-height: 44px;
+  min-height: 24px;
   padding: 0 8px;
   font-size: 14px;
   font-weight: 500;
@@ -5517,7 +5531,40 @@ details[open] .ww-withdraw__warning-chevron {
   cursor: pointer;
 }
 .ww-phone-steps__alt + .ww-phone-steps__alt {
-  margin-top: -24px;
+  margin-top: -20px;
+}
+/* The local variant's alternatives: equal-weight outlined pills side by side, wrapping on a narrow
+   sheet, so Continue stays the one filled button. */
+.ww-phone-steps__alts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+.ww-phone-steps__alts .zkm-btn-reset.ww-phone-steps__alt {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+}
+.ww-phone-steps__alts .zkm-btn-reset.ww-phone-steps__alt:not(:disabled):hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+}
+.ww-phone-steps__alts .ww-phone-steps__alt + .ww-phone-steps__alt {
+  margin-top: 0;
 }
 .zkm-btn-reset.ww-phone-steps__alt:disabled {
   opacity: 0.4;
@@ -5546,9 +5593,11 @@ details[open] .ww-withdraw__warning-chevron {
    label and docs link under it, the links to the other variants, the terms. */
 .ww-phone-steps--create {
   gap: 20px;
+  padding-top: 0;
 }
 .ww-phone-steps--create .ww-phone-steps__hero-title {
-  font-size: 20px;
+  font-size: 24px;
+  letter-spacing: 0.3px;
 }
 .ww-phone-steps__badge {
   display: flex;
@@ -5565,13 +5614,9 @@ details[open] .ww-withdraw__warning-chevron {
   align-items: center;
   gap: 12px;
 }
-.ww-phone-steps__sub {
-  margin: 0;
+.ww-tag-pill.ww-tag-pill--sm {
+  padding: 4px 12px;
   font-size: 14px;
-  line-height: normal;
-  text-align: center;
-  text-wrap: balance;
-  color: var(--text-secondary);
 }
 /* The local variant: what to do with an extension's pop-up, under the button, and the reason box
    below; the line wraps at phone width without pushing the button down. */
@@ -5595,8 +5640,24 @@ details[open] .ww-withdraw__warning-chevron {
   line-height: 1.4;
   color: var(--text-primary);
 }
-.ww-phone-steps[data-variant="local"] .ww-phone-steps__facts {
+/* Footnotes over the legal line, at its size. */
+.ww-phone-steps > .ww-phone-steps__facts {
   justify-content: center;
+  margin-bottom: -8px;
+}
+.ww-phone-steps > .ww-phone-steps__facts,
+.ww-phone-steps > .ww-phone-steps__facts .zkm-btn-reset.ww-phone-steps__tiprow-label {
+  font-size: 11px;
+}
+/* Mirrors the close button in the opposite corner. */
+.ww-phone-steps__back {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 1;
+}
+.ww-phone-steps__back button:disabled {
+  opacity: 0.4;
 }
 .ww-phone-steps__preview {
   box-sizing: border-box;
@@ -5803,34 +5864,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__note > svg {
   flex: none;
   margin-top: 1px;
-}
-/* The gold box on a sign-up step: what losing the passkey, or the key, means. */
-.ww-passkey-warn {
-  box-sizing: border-box;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 12px 16px;
-  border: 1px solid rgba(238, 208, 78, 0.35);
-  border-radius: 12px;
-  background: rgba(238, 208, 78, 0.07);
-  text-align: left;
-}
-.ww-passkey-warn > svg {
-  flex: none;
-  margin-top: 1px;
-}
-.ww-passkey-warn__body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.ww-passkey-warn__body p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-primary);
 }
 .ww-phone-steps__legal {
   margin: 4px 0 0;
@@ -7675,8 +7708,7 @@ details[open] .ww-withdraw__warning-chevron {
     min-height: 480px;
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 24px;
-    background:
-      radial-gradient(circle at 50% 45%, rgba(238, 208, 78, 0.18), transparent 60%),
+    background: radial-gradient(circle at 50% 45%, rgba(238, 208, 78, 0.18), transparent 60%),
       rgba(255, 255, 255, 0.03);
     perspective: 900px;
   }
@@ -7692,23 +7724,26 @@ details[open] .ww-withdraw__warning-chevron {
   overflow: hidden;
   border-radius: 20px;
   color: #2b1d00;
-  background:
-    radial-gradient(120% 60% at 20% 0%, rgba(255, 255, 255, 0.55), transparent 60%),
+  background: radial-gradient(120% 60% at 20% 0%, rgba(255, 255, 255, 0.55), transparent 60%),
     linear-gradient(155deg, #fbe58a 0%, #e9be4c 38%, #c9922a 62%, #f2d572 100%);
-  box-shadow:
-    0 30px 60px -20px rgba(238, 208, 78, 0.35),
-    0 12px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 30px 60px -20px rgba(238, 208, 78, 0.35), 0 12px 24px rgba(0, 0, 0, 0.45);
   transform: rotateY(-8deg) rotateZ(2deg);
-  mask:
-    radial-gradient(circle 14px at 0 var(--cut), transparent 98%, #000) left / 51% 100% no-repeat,
-    radial-gradient(circle 14px at 100% var(--cut), transparent 98%, #000) right / 51% 100% no-repeat;
+  mask: radial-gradient(circle 14px at 0 var(--cut), transparent 98%, #000) left / 51% 100%
+      no-repeat,
+    radial-gradient(circle 14px at 100% var(--cut), transparent 98%, #000) right / 51% 100%
+      no-repeat;
   animation: ww-ticket-in 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 .ww-golden-ticket::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.55) 50%, transparent 65%);
+  background: linear-gradient(
+    105deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 65%
+  );
   transform: translateX(-100%);
   animation: ww-ticket-shine 1400ms 500ms ease-out both;
   pointer-events: none;

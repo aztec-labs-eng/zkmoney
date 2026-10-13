@@ -173,8 +173,8 @@ export type StepsHero = { glyph: "phone" | "security-key"; title: string }
  */
 export type StepsRoute = { hint: PasskeyHint; label: string }
 
-const SECURITY_KEY_INSTEAD = "Have a security key? Use it instead"
-const USE_PHONE_INSTEAD = "Use my phone instead"
+const USE_SECURITY_KEY = "Use a security key"
+const USE_PHONE = "Use my phone"
 
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
@@ -193,8 +193,7 @@ export const PHONE_STEPS_COPY = {
   ],
   continueLabel: "Continue",
   /** The laptop sign-up sheet: what to do with the browser's QR code. */
-  title: "Scan QR code to save the key on your phone",
-  subtitle: "This creates your account. One-time setup, about 20 seconds.",
+  title: "Scan QR code to create the passkey on your phone",
   /**
    * Under a variant's button, beside the docs link: a label whose tooltip lists the managers and
    * key a creation admits. A refused manager is named by its refusal, so the tooltip names none.
@@ -224,7 +223,7 @@ export const PHONE_STEPS_COPY = {
     "another device or hardware key if it offers one.",
   routes: [
     { hint: "hybrid", label: "Show QR Code" },
-    { hint: "security-key", label: SECURITY_KEY_INSTEAD },
+    { hint: "security-key", label: USE_SECURITY_KEY },
   ] as readonly StepsRoute[],
   cancelLabel: "Cancel",
   /**
@@ -238,19 +237,16 @@ export const PHONE_STEPS_COPY = {
       "Tap below, then follow your browser's prompts.",
     ],
     title: "Create account with your security key",
-    subtitle: "One-time setup. About 20 seconds.",
+    /** Heads the collapsed note and models lines. */
+    detailsLabel: "About security keys",
     note:
       "Your security key keeps the only copy of your passkey. A second key can't be added as a " +
       "backup, and there is no account recovery: lose the key, lose the wallet.",
     /** The allowlist admits the Yubico family, but one model is verified end to end. */
-    models:
-      "YubiKey 5 series keys are supported today (tested with a YubiKey 5 NFC). Another key may " +
-      "fail only after it has saved a passkey, which you'd then need to remove yourself.",
+    models: "YubiKey 5 series keys are supported today",
     /** Back to the phone variant; offered only where a phone route exists. */
-    back: USE_PHONE_INSTEAD,
-    routes: [
-      { hint: "security-key", label: "Create account with my security key" },
-    ] as readonly StepsRoute[],
+    back: USE_PHONE,
+    routes: [{ hint: "security-key", label: "Use security key" }] as readonly StepsRoute[],
     caption:
       "This computer can't reach a phone, so a security key is the only passkey it can use, and a " +
       "key keeps the only copy of what it holds. If a phone holds your passkey, open zk.money on a " +
@@ -264,13 +260,13 @@ export const PHONE_STEPS_COPY = {
     title: "Create your passkey",
     routes: [
       { hint: "client-device", label: "Continue" },
-      { hint: "hybrid", label: USE_PHONE_INSTEAD },
-      { hint: "security-key", label: SECURITY_KEY_INSTEAD },
+      { hint: "hybrid", label: USE_PHONE },
+      { hint: "security-key", label: USE_SECURITY_KEY },
     ] as readonly StepsRoute[],
     /** Back from the phone or key variant to this one. */
     back: "Back",
     /** On the phone variant, where this laptop could have created on its own manager. */
-    switchToLocal: "Save it on this computer instead",
+    switchToLocal: "Use this computer",
     /** Every control leading to this computer on a row with 1Password alone. */
     switchToOnePassword: "Have 1Password?",
     /** Above this computer's button where no extension answers; see `localNoteFor`. */
@@ -406,7 +402,7 @@ export const PHONE_HELP_COPY = {
   extensionTitle: "That didn't finish",
   tryAgain: "Try again",
   phoneLink: "Sign up on your phone instead",
-  securityKey: SECURITY_KEY_INSTEAD,
+  securityKey: USE_SECURITY_KEY,
   link: {
     title: "Sign up on your phone",
     body: "Scan this code with your phone's camera to open zk.money there.",

@@ -136,8 +136,18 @@ vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Spinner: () => null,
-  TopNavIconButton: ({ onClick, ariaLabel }: { onClick?: () => void; ariaLabel?: string }) => (
-    <button aria-label={ariaLabel} onClick={onClick}>
+  TopNavIconButton: ({
+    onClick,
+    ariaLabel,
+    testId,
+    disabled,
+  }: {
+    onClick?: () => void
+    ariaLabel?: string
+    testId?: string
+    disabled?: boolean
+  }) => (
+    <button aria-label={ariaLabel} data-testid={testId} disabled={disabled} onClick={onClick}>
       x
     </button>
   ),
@@ -910,13 +920,13 @@ describe("signup create on this computer — passkey telemetry", () => {
     expect(events()[1]).toMatchObject({ outcome: "succeeded", attempt: "2" })
   })
 
-  it("a closed prompt on the phone route keeps today's error line, not the sheet", async () => {
+  it("a closed prompt on the phone route goes back to the phone variant, with no error", async () => {
     closedCreate()
     await toLocalSheet()
     await press(() => byTestId("phone-steps-phone"))
     await continueAtSteps()
-    expect(container.querySelector(".ww-invite-modal-error")).not.toBeNull()
-    expect(byTestId("phone-steps")).toBeNull()
+    expect(container.querySelector(".ww-invite-modal-error")).toBeNull()
+    expect(variant()).toBe("phone")
     expect(byTestId("create-refused")).toBeNull()
   })
 
@@ -953,7 +963,7 @@ describe("signup create on this computer — passkey telemetry", () => {
       expect(byTestId("passkey-phone")).toBeNull()
       await press(() => byTestId("create-retry"))
       expect(variant()).toBe("key")
-      expect(byTestId("phone-steps-back")!.textContent).toBe("Back")
+      expect(byTestId("phone-steps-back")!.getAttribute("aria-label")).toBe("Back")
       await press(() => byTestId("phone-steps-back"))
       expect(variant()).toBe("local")
     },

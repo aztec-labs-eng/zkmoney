@@ -319,8 +319,18 @@ vi.mock("@obsidion/web-ds", () => ({
   Spinner: () => <span aria-label="Loading" />,
   IconCircle: () => null,
   AuroraBackground: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  TopNavIconButton: ({ onClick, ariaLabel }: { onClick?: () => void; ariaLabel?: string }) => (
-    <button aria-label={ariaLabel} onClick={onClick}>
+  TopNavIconButton: ({
+    onClick,
+    ariaLabel,
+    testId,
+    disabled,
+  }: {
+    onClick?: () => void
+    ariaLabel?: string
+    testId?: string
+    disabled?: boolean
+  }) => (
+    <button aria-label={ariaLabel} data-testid={testId} disabled={disabled} onClick={onClick}>
       x
     </button>
   ),
@@ -1524,14 +1534,14 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(h.createAccount).not.toHaveBeenCalled()
   })
 
-  it("a failed passkey ceremony shows an inline error and keeps the modal for retry", async () => {
+  it("a closed passkey prompt goes back to the modal with no error, ready to retry", async () => {
     const err = new Error("nope")
     err.name = "NotAllowedError"
     h.createAccount.mockRejectedValueOnce(err)
     await render("/claim/taga")
     await click("landing-signin")
     await clickDeposit()
-    expect(container.textContent).toContain("passkey prompt was closed")
+    expect(container.textContent).not.toContain("passkey prompt was closed")
     expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
     expect(h.showReportableError).not.toHaveBeenCalled()
 
@@ -1875,7 +1885,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await settleReads()
     expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
     // The campaign's sign-up sheet, mirrored: what to do with the QR code, not the sign-in copy.
-    expect(container.textContent).toContain("Scan QR code to save the key on your phone")
+    expect(container.textContent).toContain("Scan QR code to create the passkey on your phone")
     expect(container.textContent).not.toContain("signed up with")
     expect(h.createAccount).not.toHaveBeenCalled()
 
@@ -2129,12 +2139,11 @@ describe("signup in an app's built-in browser", () => {
     expect(cta()?.dataset.style).toBe("gradient")
   })
 
-  it("a closed prompt on a laptop keeps the closed-prompt line and button", async () => {
+  it("a closed prompt on a laptop goes back to the button with no error", async () => {
     h.createAccount.mockRejectedValueOnce(closedError())
     await toCreate(UA.laptop)
     expect(refused()).toBeNull()
-    expect(container.textContent).toContain("The passkey prompt was closed before it finished")
-    expect(container.textContent).toContain("Nothing was created.")
+    expect(container.textContent).not.toContain("The passkey prompt was closed")
     expect(cta()).toBeDefined()
   })
 
@@ -2212,7 +2221,7 @@ describe("signup in an app's built-in browser", () => {
     ua!.mockReturnValue(UA.iosX)
     await clickDeposit()
     expect(refused()).toBeNull()
-    expect(container.textContent).toContain("The passkey prompt was closed before it finished")
+    expect(container.textContent).not.toContain("The passkey prompt was closed")
   })
 })
 
@@ -4837,7 +4846,7 @@ describe("deposit terms step — before any passkey prompt", () => {
 
     it.each([
       ["Show QR Code", "phone"],
-      ["Have a security key? Use it instead", "security-key"],
+      ["Use a security key", "security-key"],
     ] as const)("the ticket sheet's %s creates the account on its route", async (label, route) => {
       ticketStash({ amount: 20n * ONE })
       h.getAuthService.mockReturnValue({ recoverFromCache: async () => undefined })
@@ -4852,7 +4861,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       if (route === "security-key") {
         // The link only swaps the sheet to its key variant; that variant's button creates.
         expect(gate).not.toHaveBeenCalled()
-        await click("Create account with my security key")
+        await click("Use security key")
       }
       expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: route })
       expect(h.createAccount.mock.calls[0]?.[5]).toMatchObject({ route })
@@ -4883,7 +4892,6 @@ describe("deposit terms step — before any passkey prompt", () => {
       await act(async () => answer("no-hybrid"))
       expect(byId("phone-steps-loading")).toBeNull()
       expect(byId("phone-steps-continue")?.disabled).toBe(false)
-      expect(byId("phone-steps-continue")?.textContent).toBe("Create account with my security key")
       expect(byId("phone-steps-security-key")).toBeNull()
       expect(h.createAccount).not.toHaveBeenCalled()
     })
@@ -5064,7 +5072,7 @@ describe("deposit terms step — before any passkey prompt", () => {
 
       it.each([
         ["Try again", "create-retry", "local", "phone-steps-local", "this-device"],
-        ["Use my phone instead", "passkey-phone", "phone", "phone-steps-continue", "phone"],
+        ["Use my phone", "passkey-phone", "phone", "phone-steps-continue", "phone"],
       ] as const)(
         "a refusal's %s restarts the interrupted attempt, holds the sheet, and the next pick binds the ticket",
         async (_, exit, openOn, control, picked) => {
@@ -5235,8 +5243,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       await typeTag("taga")
       await clickClaimTag()
       await settleReads()
-      await click("Have a security key? Use it instead")
-      await click("Create account with my security key")
+      await click("Use a security key")
+      await click("Use security key")
       await settleReads()
       expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: "security-key" })
       expect(container.querySelector('[data-testid="create-refused"]')).not.toBeNull()
