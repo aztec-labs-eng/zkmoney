@@ -1,9 +1,16 @@
-import { useState, type ComponentProps, type ReactNode } from "react"
+import { useRef, useState, type ComponentProps, type ReactNode } from "react"
+import { flushSync } from "react-dom"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import { OnboardingCard } from "../OnboardingCard"
 import { nameIsUnavailable, useNameAvailability, type RouteNameGrant } from "../nameAvailability"
-import { GoldenTicketArt, GoldenTicketHead, ticketClaimLabel } from "./GoldenTicketHead"
+import {
+  GoldenTicketArt,
+  GoldenTicketHead,
+  GoldenTicketIntro,
+  ticketClaimLabel,
+  ticketIntroShows,
+} from "./GoldenTicketHead"
 import { SignupStepper } from "./SignupStepper"
 import { TagAvailabilityNotes, type InviteNotice } from "./TagAvailabilityNotes"
 
@@ -50,6 +57,9 @@ export function ChooseTagStep({
   onClose: () => void
 }) {
   const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
+  // The phone intro covers the form: it stays out of reach until the intro is opened.
+  const [covered, setCovered] = useState(ticketIntroShows)
+  const field = useRef<HTMLInputElement>(null)
   const valid = normalizeTag(typed) !== null
   const grantToken = grant?.handle === normalizeTag(typed) ? grant.token : undefined
   const {
@@ -75,6 +85,7 @@ export function ChooseTagStep({
     >
       <form
         className="ww-ticket-step__layout"
+        inert={covered}
         onSubmit={(e) => {
           e.preventDefault()
           submit()
@@ -91,8 +102,9 @@ export function ChooseTagStep({
                 aria-label="Your tag"
                 placeholder="tag"
                 value={typed}
-                autoFocus={!initialHandle}
-                data-autofocus
+                ref={field}
+                autoFocus={!initialHandle && !covered}
+                data-autofocus={!covered || undefined}
                 onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
                 disabled={busy}
               />
@@ -148,6 +160,13 @@ export function ChooseTagStep({
         </div>
         <GoldenTicketArt {...ticket} tag={valid ? typed : ""} />
       </form>
+      <GoldenTicketIntro
+        {...ticket}
+        onGone={() => {
+          flushSync(() => setCovered(false))
+          field.current?.focus()
+        }}
+      />
     </OnboardingCard>
   )
 }

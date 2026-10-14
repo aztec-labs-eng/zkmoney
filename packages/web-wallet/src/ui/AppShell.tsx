@@ -4,7 +4,7 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { ShareTagModal } from "../features/contacts/ShareTagModal"
 import { AnalyticsConsentPrompt } from "../features/onboarding/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "../features/onboarding/openRegistration"
-import { PickTagChip, useTagUnpicked } from "../features/onboarding/tagPick"
+import { useTagUnpicked } from "../features/onboarding/tagPick"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
 import { logout } from "../features/identity/logout"
@@ -128,7 +128,7 @@ export function SidebarLayout({
   const location = useLocation()
   const identity = loadWalletIdentity()
   const awaitingActivation = useRegistrationDepositOwed()
-  // An unpicked drawn tag is never shown: the chip stands in for the account and its share.
+  // An unpicked drawn tag is never shown: no account button and no share.
   const unpicked = useTagUnpicked()
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
@@ -351,21 +351,16 @@ export function SidebarLayout({
     </nav>
   )
 
-  const account = unpicked ? (
-    <PickTagChip />
-  ) : (
-    identity &&
-    !phone && (
-      <button
-        type="button"
-        className="zkm-btn-reset ww-account"
-        aria-label={`Account settings, ${identityLabel}`}
-        onClick={() => navigate("/settings")}
-      >
-        <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
-        {identityMeta}
-      </button>
-    )
+  const account = !unpicked && identity && !phone && (
+    <button
+      type="button"
+      className="zkm-btn-reset ww-account"
+      aria-label={`Account settings, ${identityLabel}`}
+      onClick={() => navigate("/settings")}
+    >
+      <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
+      {identityMeta}
+    </button>
   )
 
   const tabBar = phone && unlocked && !pageHeader && (

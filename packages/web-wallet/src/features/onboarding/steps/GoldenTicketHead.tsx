@@ -1,5 +1,6 @@
-import type { ComponentProps } from "react"
+import { useEffect, useState, type ComponentProps } from "react"
 import { floorToCents } from "../../../ui/format"
+import { deviceStorage } from "../../../platform/storage/rollupStorage"
 
 /** `25.00`: a ticket amount floored to cents, so it never shows more than the link pays. */
 export function ticketAmountFigure(amount: bigint, decimals: number): string {
@@ -67,35 +68,105 @@ export function GoldenTicketHead({
   )
 }
 
+type TicketProps = ComponentProps<typeof GoldenTicketHead> & { tag: string }
+
 /** The ticket itself, beside the form on a wide screen: what the link pays and the tag it names. */
-export function GoldenTicketArt({
-  amount,
-  tokenDecimals,
-  tokenSymbol,
-  tag,
-}: ComponentProps<typeof GoldenTicketHead> & { tag: string }) {
+export function GoldenTicketArt(props: TicketProps) {
   return (
     <div className="ww-ticket-step__art" data-testid="ticket-art" aria-hidden>
-      <div className="ww-golden-ticket">
-        <div className="ww-golden-ticket__top">
-          <span className="ww-golden-ticket__kicker">Golden ticket</span>
-          <span className="ww-golden-ticket__admit">Admit one</span>
-        </div>
-        <div className="ww-golden-ticket__body">
-          <span className="ww-golden-ticket__label">@sender sent you</span>
-          <span className="ww-golden-ticket__amount">
-            {amount === undefined ? "…" : ticketAmountFigure(amount, tokenDecimals)}
-            <small>{tokenSymbol}</small>
-          </span>
-        </div>
-        <div className="ww-golden-ticket__stub">
-          <span className="ww-golden-ticket__label">Your name</span>
-          <span className={`ww-golden-ticket__tag${tag ? "" : " ww-golden-ticket__tag--empty"}`}>
-            @{tag || "yourname"}
-            <small>.zk.money</small>
-          </span>
-          <span className="ww-golden-ticket__stamp">Free</span>
-        </div>
+      <GoldenTicket {...props} />
+    </div>
+  )
+}
+
+const INTRO_SEEN_KEY = "webwallet.ticket-intro-seen"
+const INTRO_MS = 2800
+
+const matches = (query: string) => typeof matchMedia === "function" && matchMedia(query).matches
+
+function introSeen(): boolean {
+  try {
+    return deviceStorage.getItem(INTRO_SEEN_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A narrow screen has no room for the art, so the ticket opens the step once per browser and leaves
+ * on its own or on a tap.
+ */
+/** Whether the intro opens over the form: on a phone, once per device. */
+export const ticketIntroShows = () => matches("(max-width: 959px)") && !introSeen()
+
+/** Covers the form until opened; `onGone` hands focus back to it. */
+export function GoldenTicketIntro({
+  onGone,
+  ...props
+}: Omit<TicketProps, "tag"> & { onGone: () => void }) {
+  const [state, setState] = useState<"shown" | "leaving" | "gone">(() =>
+    ticketIntroShows() ? "shown" : "gone",
+  )
+  const gone = () => {
+    setState("gone")
+    onGone()
+  }
+  const open = () => {
+    if (matches("(prefers-reduced-motion: reduce)")) gone()
+    else setState((now) => (now === "shown" ? "leaving" : now))
+  }
+  useEffect(() => {
+    if (state !== "shown") return
+    try {
+      deviceStorage.setItem(INTRO_SEEN_KEY, "1")
+    } catch {
+      // Unsaved: the intro shows again next time.
+    }
+    const timer = setTimeout(open, INTRO_MS)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, while shown
+  }, [state])
+  if (state === "gone") return null
+  return (
+    <button
+      type="button"
+      className="zkm-btn-reset ww-ticket-intro"
+      data-leaving={state === "leaving" || undefined}
+      aria-label="Open your golden ticket"
+      // The dialog's first focus lands here while the form behind is inert.
+      data-autofocus
+      onClick={open}
+      onAnimationEnd={(e) => {
+        if (e.target === e.currentTarget && state === "leaving") gone()
+      }}
+    >
+      <GoldenTicket {...props} tag="" />
+      <span className="ww-ticket-intro__hint">Tap to open your ticket</span>
+    </button>
+  )
+}
+
+function GoldenTicket({ amount, tokenDecimals, tokenSymbol, tag }: TicketProps) {
+  return (
+    <div className="ww-golden-ticket">
+      <div className="ww-golden-ticket__top">
+        <span className="ww-golden-ticket__kicker">Golden ticket</span>
+        <span className="ww-golden-ticket__admit">Admit one</span>
+      </div>
+      <div className="ww-golden-ticket__body">
+        <span className="ww-golden-ticket__label">@sender sent you</span>
+        <span className="ww-golden-ticket__amount">
+          {amount === undefined ? "…" : ticketAmountFigure(amount, tokenDecimals)}
+          <small>{tokenSymbol}</small>
+        </span>
+      </div>
+      <div className="ww-golden-ticket__stub">
+        <span className="ww-golden-ticket__label">Your name</span>
+        <span className={`ww-golden-ticket__tag${tag ? "" : " ww-golden-ticket__tag--empty"}`}>
+          @{tag || "yourname"}
+          <small>.zk.money</small>
+        </span>
+        <span className="ww-golden-ticket__stamp">Free</span>
       </div>
     </div>
   )
