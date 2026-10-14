@@ -76,8 +76,9 @@ import type { SourceChain } from "./metadataMigration/liveSource"
  * registry, the latter with an installed passkey and a new address, stealth key and resolver operator. Each funds
  * the SIPA externally. `live-source` funds it by withdrawing from a second live portal on the same rollup, then
  * recovers the remainder through an ordinary DepositSIPA. `frozen-source` freezes that portal once its two notes and
- * an unspent deposit are proven, spends the deposit on L2 after the freeze, and funds the SIPA with real refunds: the
- * notes in the bootstrap, the deposit as a remainder. `frozen-deposits` freezes a portal holding only two deposits.
+ * an unspent deposit are proven, and before a checkpoint absorbs one more deposit; it spends the first deposit on L2
+ * after the freeze, and funds the SIPA with real refunds: the notes in the bootstrap, each deposit as a remainder, the
+ * unprocessed one through the L1 Inbox. `frozen-deposits` freezes a portal holding only deposits.
  *
  * Needs `aztec start --local-network` and the sandbox relayer runtime with its test signer (`pnpm build:test` in
  * packages/tooling/sandbox-env/oxide-relayer); run via `pnpm test:e2e:metadata-settlement`, with
@@ -498,7 +499,7 @@ describe("funded metadata migration through the real relayer", () => {
             tuple: frozenSource.tuple,
             depositDescriptors: async () => frozenSource.descriptors,
           }),
-        ).toEqual({ notes: 0n, deposits: 0 })
+        ).toEqual({ notes: 0n, deposits: 0, waiting: 0 })
       }
     }
     expect(controller.getSnapshot()).toMatchObject({ phase: "done", allowance: "registered" })
