@@ -1067,14 +1067,17 @@ export async function deployLocalOxideSandbox(params: {
   // are per-generation: they can only be built once the portal exists. `bless` admits them to the
   // shared factory. Each also pins its own sweep fee — the registration one registers a name on the
   // way through, so it charges more than a plain deposit.
-  const { depositSIPAImplementation, registrationSIPAImplementation } =
-    await deploySIPAImplementations(walletClient, publicClient, {
-      sipaFactory: shared.sipaFactory as Address,
-      portal: portalContract.address.toString() as Address,
-      nameRegistry: shared.registry as Address,
-      depositFee: BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE))),
-      registrationFee: registrationSweepFee(),
-    })
+  const {
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
+    updateMetadataSIPAImplementation,
+  } = await deploySIPAImplementations(walletClient, publicClient, {
+    sipaFactory: shared.sipaFactory as Address,
+    portal: portalContract.address.toString() as Address,
+    nameRegistry: shared.registry as Address,
+    depositFee: BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE))),
+    registrationFee: registrationSweepFee(),
+  })
   const priceFeed = await deployMockPriceFeed(extendedClient)
   await etchRelayerPriceFeed(publicClient, priceFeed)
   // The subsidies stay unconfigured and unfunded on sandbox, so they pay nothing (the relayer runs
@@ -1164,6 +1167,7 @@ export async function deployLocalOxideSandbox(params: {
     withdrawalSubsidy: withdrawalSubsidy.toString(),
     proverSubsidy: proverSubsidy.toString(),
     plainWithdrawalExecutor: plainWithdrawalExecutor.toString(),
+    updateMetadataSIPAImplementation,
     operationExecutor: operationExecutor.toString(),
     // Relayer manifest requires fpcFunder; sandbox portal uses a zero funder (see portal deploy above).
     fpcFunder: ZERO_L1,

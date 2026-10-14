@@ -1,0 +1,230 @@
+import { createHash } from "node:crypto"
+import { EthAddress } from "@aztec/aztec.js/addresses"
+import { createExtendedL1Client } from "@aztec/ethereum/client"
+import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
+import {
+  claimName,
+  deployAccount,
+  deployDepositSubsidy,
+  deployOperationExecutor,
+  encodeAddAuthKey,
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
+  setUserRecord,
+  signDomainAuth,
+  updateRegistrationController,
+  type UserRecordArg,
+} from "@oxide/l1-contracts"
+import type { MetadataDestination } from "@obsidion/sdk"
+import { createWalletClient, http, toHex, type Address, type Hex } from "viem"
+import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts"
+import { foundry } from "viem/chains"
+import { p256 } from "@noble/curves/p256"
+import { signMetadataConsent } from "../../../src/oxide/metadataConsent"
+import {
+  setupOxideTokenSandbox,
+  type OxideTokenSandbox,
+} from "../../../../sdk/test/utils/oxideTokenSandbox.js"
+
+export const METADATA_DOMAIN_KEY = `0x${"22".repeat(32)}` as Hex
+/** Chainlink's mainnet ETH/USD feed address, where the relayer's price oracle reads. */
+const ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
+const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
+
+/** The harness with a registration controller, NamePortal and account factory, gated by the test domain owner. */
+export function setupMigrationSandbox(): Promise<OxideTokenSandbox> {
+  const domainOwner = privateKeyToAccount(METADATA_DOMAIN_KEY).address
+  return setupOxideTokenSandbox({
+    registration: {
+      domainOwner,
+      feeBeneficiary: domainOwner,
+      registrationMin: 0n,
+      registrationFee: 5n * 10n ** 17n,
+    },
+  })
+}
+
+function l1Client(sandbox: OxideTokenSandbox) {
+  return createExtendedL1Client([L1_URL], sandbox.oxideStack.relayerPrivateKey, foundry)
+}
+
+/**
+ * A named OxideAccount, registered the way Oxide's own migration fixture does: the domain owner briefly acts as the
+ * registration controller, claims the name and writes the record, and hands the controller back.
+ */
+export async function registerMigrationIdentity(
+  sandbox: OxideTokenSandbox,
+  args: { bootstrapKey: Hex; nameHash: Hex; record?: UserRecordArg },
+) {
+  const { publicClient, relayerWallet, l1Deployment: d } = sandbox.oxideStack
+  const bootstrap = privateKeyToAccount(args.bootstrapKey)
+  const domainOwner = privateKeyToAccount(METADATA_DOMAIN_KEY)
+  await publicClient.request({
+    method: "anvil_setBalance" as never,
+    params: [domainOwner.address, toHex(10n ** 20n)] as never,
+  })
+  const owner = (
+    await deployAccount(relayerWallet, publicClient, d.accountFactory!, bootstrap.address, {
+      waitForReceipt: true,
+    } as never)
+  ).account
+  const asDomainOwner = createWalletClient({
+    account: domainOwner,
+    chain: foundry,
+    transport: http(L1_URL),
+  })
+  await updateRegistrationController(relayerWallet, publicClient, d.nameRegistry, domainOwner.address)
+  await claimName(
+    asDomainOwner,
+    publicClient,
+    d.nameRegistry,
+    args.nameHash,
+    owner,
+    await signDomainAuth(domainOwner, {
+      chainId: BigInt(foundry.id),
+      nameRegistry: d.nameRegistry,
+      nameHash: args.nameHash,
+      userAddress: owner,
+      nonce: BigInt(args.nameHash),
+      deadline: 9_999_999_999n,
+    }),
+  )
+  if (args.record)
+    await setUserRecord(asDomainOwner, publicClient, d.accountMetadataRegistry, owner, args.record)
+  await updateRegistrationController(
+    relayerWallet,
+    publicClient,
+    d.nameRegistry,
+    d.registrationController!,
+  )
+  return { owner, bootstrap }
+}
+
+/**
+ * The destination's sweep path: a deposit subsidy and an operation executor for the harness portal. The relayer
+ * prices gas off a $1 ETH feed, as the sandbox stub does, so its profit policy accepts the sweep fee.
+ */
+export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
+  const { publicClient, relayerWallet, l1Deployment: d } = sandbox.oxideStack
+  const client = l1Client(sandbox)
+  const feed = await deployL1Contract(client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
+    8,
+    10n ** 8n,
+  ])
+  await publicClient.request({
+    method: "anvil_setCode" as never,
+    params: [ETH_USD_FEED, await publicClient.getCode({ address: feed.address.toString() })] as never,
+  })
+  for (const [slot, value] of [
+    [0n, 8n],
+    [1n, 10n ** 8n],
+  ] as const) {
+    await publicClient.request({
+      method: "anvil_setStorageAt" as never,
+      params: [ETH_USD_FEED, toHex(slot, { size: 32 }), toHex(value, { size: 32 })] as never,
+    })
+  }
+  const depositSubsidy = await deployDepositSubsidy(
+    client,
+    EthAddress.fromString(relayerWallet.account!.address),
+    EthAddress.fromString(d.tokenPortal),
+    feed.address,
+    EthAddress.fromString(d.sipaFactory),
+  )
+  const operationExecutor = await deployOperationExecutor(client)
+  return {
+    depositSubsidy: depositSubsidy.toString() as Address,
+    operationExecutor: operationExecutor.toString() as Address,
+  }
+}
+
+export function migrationDestination(
+  sandbox: OxideTokenSandbox,
+  sweep: Awaited<ReturnType<typeof deployMigrationSweep>>,
+): MetadataDestination {
+  const d = sandbox.oxideStack.l1Deployment
+  return {
+    chainId: BigInt(foundry.id),
+    rollupVersion: sandbox.rollupVersion,
+    nameRegistry: d.nameRegistry,
+    metadataRegistry: d.accountMetadataRegistry,
+    controller: d.registrationController!,
+    factory: d.sipaFactory,
+    portal: d.tokenPortal,
+    implementation: d.updateMetadataSIPAImplementation,
+    namePortal: d.namePortal!,
+    token: d.testToken,
+    ...sweep,
+  }
+}
+
+const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest()
+
+/**
+ * Metadata consent from the account's bootstrap key, or from a P-256 key the fixture installs on the account. Either
+ * way the signature passes the deployed account's real ERC-1271 check.
+ */
+export async function metadataConsent(
+  sandbox: OxideTokenSandbox,
+  owner: Address,
+  bootstrap: PrivateKeyAccount,
+  authority: "bootstrap" | "passkey",
+) {
+  const { publicClient: client, relayerWallet: wallet } = sandbox.oxideStack
+  const scalar = 987654321n
+  const point = p256.ProjectivePoint.BASE.multiply(scalar).toAffine()
+  const publicKey = { qx: toHex(point.x, { size: 32 }), qy: toHex(point.y, { size: 32 }) }
+  if (authority === "passkey") {
+    await client.request({ method: "anvil_impersonateAccount" as never, params: [owner] as never })
+    try {
+      await client.request({
+        method: "anvil_setBalance" as never,
+        params: [owner, toHex(10n ** 18n)] as never,
+      })
+      const hash = await wallet.sendTransaction({
+        account: owner,
+        chain: wallet.chain,
+        to: owner,
+        data: encodeAddAuthKey(publicKey, "0x"),
+      })
+      if ((await client.waitForTransactionReceipt({ hash })).status !== "success")
+        throw new Error("Fixture passkey installation failed")
+    } finally {
+      await client.request({
+        method: "anvil_stopImpersonatingAccount" as never,
+        params: [owner] as never,
+      })
+    }
+  }
+  const passkey = {
+    publicKey,
+    signChallenge: async (challenge: Hex) => {
+      const clientDataJSON = JSON.stringify({
+        type: "webauthn.get",
+        challenge: Buffer.from(challenge.slice(2), "hex").toString("base64url"),
+        origin: "https://wallet.example",
+      })
+      const authenticatorData = Buffer.concat([
+        sha(Buffer.from("wallet.example")),
+        Buffer.from([5, 0, 0, 0, 1]),
+      ])
+      const signature = p256
+        .sign(sha(Buffer.concat([authenticatorData, sha(Buffer.from(clientDataJSON))])), scalar)
+        .toCompactHex()
+      return {
+        signature: `0x${signature}` as Hex,
+        webauthn: {
+          authenticatorData: toHex(authenticatorData),
+          clientDataJSON,
+          challengeIndex: clientDataJSON.indexOf('"challenge"'),
+          typeIndex: clientDataJSON.indexOf('"type"'),
+        },
+      }
+    },
+  }
+  return (digest: Hex) =>
+    signMetadataConsent(
+      { client, owner, bootstrap, ...(authority === "passkey" ? { passkey } : {}) },
+      digest,
+    )
+}
