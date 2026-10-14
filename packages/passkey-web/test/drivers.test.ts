@@ -260,7 +260,10 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     const windowsChrome: Local = { managers: ["gpm", "1password"] }
     const silent = { prfAtCreate: false, prfAtAssert: false }
     // 1Password's Windows app in the Windows passkey window: its id, and no key material.
-    const app = local({ manager: "1password", aaguid: ONEPASSWORD_AAGUID, ...silent }, windowsChrome)
+    const app = local(
+      { manager: "1password", aaguid: ONEPASSWORD_AAGUID, ...silent },
+      windowsChrome,
+    )
     await expect(app.run).rejects.toMatchObject({ name: "NoPrfError", manager: "1password" })
     expect(app.ceremony.asserts).toHaveLength(1)
     const other = local({ manager: "gpm", aaguid: GPM_AAGUID, ...silent }, windowsChrome)
@@ -1766,6 +1769,45 @@ describe("runPasskeyAssertion", () => {
     expect(candidatesFrom(raw).second).toBeDefined()
     expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
     expect(ceremony.assertRequests[0]!.hints).toBeUndefined()
+  })
+
+  describe("steered to the phone", () => {
+    async function steered(fake: FakeCeremonyOptions, localAllowed: boolean) {
+      const ceremony = new FakePasskeyCeremony(fake)
+      const created = await ceremony.create({
+        rpId: "localhost",
+        rpName: "zk.money",
+        userName: "@alice",
+        prfFirstSalt: new Uint8Array(32),
+      })
+      const result = runPasskeyAssertion(ceremony, {
+        posture: "laptop",
+        rpId: "localhost",
+        challenge: CHALLENGE,
+        credentialIds: [created.credentialId],
+        transports: ["internal", "hybrid"],
+        localAllowed,
+        steerToPhone: true,
+      })
+      return { ceremony, result }
+    }
+
+    it("sends the cross-device hints and drops this device's transport", async () => {
+      const { ceremony, result } = await steered({ route: "cross-device" }, true)
+      await result
+      expect(ceremony.assertRequests[0]!.hints).toEqual(["hybrid", "security-key"])
+      expect(ceremony.assertRequests[0]!.transports).toEqual(["hybrid"])
+    })
+
+    it("still admits this device's answer where the local route is allowed", async () => {
+      const { result } = await steered({ route: "local" }, true)
+      expect((await result).authenticatorAttachment).toBe("platform")
+    })
+
+    it("refuses this device's answer where it is not", async () => {
+      const { result } = await steered({ route: "local" }, false)
+      await expect(result).rejects.toThrow(named("PhoneRequiredError"))
+    })
   })
 
   it("waits for the observer before checking the route", async () => {

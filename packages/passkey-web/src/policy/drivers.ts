@@ -359,6 +359,9 @@ export type PasskeyAssertionOptions = {
   /** Admit the laptop's own passkey: open the sheet on this device, send no transport restriction,
    *  and let a `platform` answer through the route check. Default false keeps today's rule. */
   localAllowed?: boolean
+  /** Steer the sheet to another device (the cross-device hints and transports) whatever
+   *  `localAllowed` lets through the route check. */
+  steerToPhone?: boolean
   /** The credentials are a hardware key's, as far as the consumer knows: a security key is named
    *  beside the local route, so the sheet keeps that row and a manager's extension stands aside. */
   securityKey?: boolean
@@ -376,17 +379,13 @@ export async function runPasskeyAssertion(
   ceremony: PasskeyCeremony,
   options: PasskeyAssertionOptions,
 ): Promise<PasskeyAssertResult> {
+  const steersLocal = options.localAllowed && !options.steerToPhone
   const reported = await ceremony.assert({
     rpId: options.rpId,
     challenge: options.challenge,
     credentialIds: options.credentialIds,
-    transports: offerableTransports(options.posture, options.transports, options.localAllowed),
-    hints: signInHintsFor(
-      options.posture,
-      options.laptopHints,
-      options.localAllowed,
-      options.securityKey,
-    ),
+    transports: offerableTransports(options.posture, options.transports, steersLocal),
+    hints: signInHintsFor(options.posture, options.laptopHints, steersLocal, options.securityKey),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(await prfSalts()),
   })

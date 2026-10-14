@@ -109,6 +109,8 @@ export type RecoverPasskeyRequest = {
   discover?: boolean
   signal?: AbortSignal
   own?: PasskeyRequestScope
+  /** Steer a laptop's prompt to the phone; see `assertForRecovery`. */
+  phone?: boolean
 }
 
 /** Which device answered and its class, kept beside a recovery result the plain result drops. */
@@ -321,13 +323,18 @@ export class WebAlphaAuthService implements AlphaAuthService {
     backupEligible?: boolean
   }): PasskeyAnswer | undefined {
     if (this.answeredLocally(evidence.authenticatorAttachment)) {
-      return this.trustsAttachmentLabel() && !this.misreportsCrossDevice() ? "local" : undefined
+      return this.labelTrusted() ? "local" : undefined
     }
     const elsewhere =
       this.posture() === "laptop" &&
       evidence.authenticatorAttachment === "cross-platform" &&
       evidence.backupEligible === true
     return elsewhere ? "remote" : undefined
+  }
+
+  /** Whether this browser's label for which device answered can be believed. */
+  private labelTrusted(): boolean {
+    return this.trustsAttachmentLabel() && !this.misreportsCrossDevice()
   }
 
   /**
@@ -446,7 +453,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * `platform` or a cross-device answer is accepted either way, and the anchors settle it.
    * `securityKey` names a hardware key in the hints, so the sheet keeps that row and a password
    * manager's extension stands aside; for anything else the extension may answer. `signal` can end
-   * it.
+   * it. `phone` steers the sheet to another device, and refuses this computer's answer only where
+   * the browser's label for it can be believed: elsewhere a phone's answer may carry that label.
    */
   private async assertForRecovery(
     posture: DevicePosture,
@@ -456,8 +464,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
     securityKey = false,
     signal?: AbortSignal,
     own?: PasskeyRequestScope,
+    phone = false,
   ): Promise<PasskeyAssertResult> {
-    const localAllowed = posture === "laptop"
+    const localAllowed = posture === "laptop" && !(phone && this.labelTrusted())
     return runPasskeyAssertion(this.asking(own), {
       posture,
       rpId: this.rpId,
@@ -467,6 +476,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       laptopHints: this.signInHints(),
       misreportsCrossDevice: this.misreportsCrossDevice(),
       localAllowed,
+      steerToPhone: phone,
       securityKey,
       ...(signal ? { signal } : {}),
       observe: async ({ result }) => {
@@ -942,7 +952,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   async unlock(
     deriveAddress: (msk: Fr, pubkeyHex: string) => Promise<string>,
-    options?: { signal?: AbortSignal; own?: PasskeyRequestScope },
+    options?: { signal?: AbortSignal; own?: PasskeyRequestScope; phone?: boolean },
   ): Promise<void> {
     await this.restoreFromCache()
     if (this.msk) return
@@ -952,12 +962,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // flight only while its owner's signal is still live; an owner that has gone away starts its own.
     // The shared ceremony is the flight owner's, so its attempt is the one the requests are
     // reported as.
-    const { signal, own } = options ?? {}
+    const { signal, own, phone } = options ?? {}
     const current = this.unlocking
     if (current && !current.signal?.aborted) return current.promise
     const flight: UnlockFlight = {
       signal,
-      promise: this.runUnlock(deriveAddress, signal, own).finally(() => {
+      promise: this.runUnlock(deriveAddress, signal, own, phone).finally(() => {
         if (this.unlocking === flight) this.unlocking = undefined
       }),
     }
@@ -969,6 +979,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     deriveAddress: (msk: Fr, pubkeyHex: string) => Promise<string>,
     signal?: AbortSignal,
     own?: PasskeyRequestScope,
+    phone?: boolean,
   ): Promise<void> {
     const storageId = getActiveStorageId()
     const credentialId = getActiveCredentialId()
@@ -977,7 +988,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (!storageId || !credentialId || !record?.l2Address) throw new NoPasskeySessionError()
     const stillOwns = () => this.epoch === epoch && !signal?.aborted
     signal?.throwIfAborted()
-    const recovered = await this.recoverPasskey({ credentialId, signal, ...(own ? { own } : {}) })
+    const recovered = await this.recoverPasskey({
+      credentialId,
+      signal,
+      ...(own ? { own } : {}),
+      ...(phone ? { phone } : {}),
+    })
     let msk: Fr
     try {
       msk = await selectRecoveredMsk(recovered, (candidate) =>
@@ -1060,6 +1076,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       rootId ? await this.knownSecurityKey(rootId) : false,
       asked?.signal,
       asked?.own,
+      asked?.phone,
     )
     const record = await this.rootRecord(assertion.credentialId)
     // The sheet was held to the recorded credential; an answer from any other is not the session's.
@@ -1131,6 +1148,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     pubkeyHex: string
     signal?: AbortSignal
     own?: PasskeyRequestScope
+    phone?: boolean
   }): Promise<WebRecoverResult> {
     const posture = this.posture()
     // What this browser recorded about reaching the authenticator steers the sheet, as in
@@ -1144,6 +1162,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       await this.knownSecurityKey(hint.credentialId),
       hint.signal,
       hint.own,
+      hint.phone,
     )
     const record = await this.rootRecord(assertion.credentialId)
     let candidates: RecoverPasskeyResult["candidates"]

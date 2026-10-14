@@ -3424,6 +3424,142 @@ describe("WebAlphaAuthService.unlock — verdicts and flights", () => {
   })
 })
 
+describe("WebAlphaAuthService steered to the phone", () => {
+  /**
+   * A laptop whose browser's label for which device answered is or is not believed, holding a
+   * passkey made on a phone whose copy on this computer answers every sign-in.
+   */
+  const steering = async (trusted: boolean, fake: FakeCeremonyOptions = {}) => {
+    const made = laptop({ trustsAttachmentLabel: trusted, ...fake })
+    const created = await made.service.createPasskey("@alice")
+    await record(made.service, created, "0xacct")
+    made.ceremony.opts.route = "local"
+    return { ...made, created }
+  }
+
+  it("a trusted browser refuses this computer's answer and names the cross-device routes", async () => {
+    const { service, ceremony, created } = await steering(true)
+    service.clear()
+    await expect(
+      service.recoverPasskey({ credentialId: created.credentialId, phone: true }),
+    ).rejects.toThrow(PhoneRequiredError)
+    expect(ceremony.assertRequests.at(-1)!.hints).toEqual(["hybrid", "security-key"])
+  })
+
+  it("an untrusted browser steers the same way but leaves this computer's answer to the anchors", async () => {
+    const { service, ceremony, created } = await steering(false)
+    service.clear()
+    const recovered = await service.recoverPasskey({
+      credentialId: created.credentialId,
+      phone: true,
+    })
+    expect(recovered.observed?.attachment).toBe("platform")
+    expect(ceremony.assertRequests.at(-1)!.hints).toEqual(["hybrid", "security-key"])
+  })
+
+  it("a pinned passkey drops this computer's transport, and a fresh browser names the cross-device set", async () => {
+    const { service, ceremony } = laptop({ trustsAttachmentLabel: true })
+    const created = await service.createPasskey("@alice")
+    await service.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      prfSlot: created.prfSlot,
+      isMskRoot: true,
+      transports: ["internal", "hybrid"],
+    })
+    await service.adoptKnownPasskey({
+      credentialId: created.credentialId,
+      pubkeyHex: created.pubkey,
+      phone: true,
+    })
+    expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["hybrid"])
+
+    const fresh = new WebAlphaAuthService({
+      storage: new MemoryStorage(),
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+      trustsAttachmentLabel: () => true,
+      misreportsCrossDevice: () => false,
+    })
+    await fresh.adoptKnownPasskey({
+      credentialId: created.credentialId,
+      pubkeyHex: created.pubkey,
+      phone: true,
+    })
+    expect(ceremony.assertRequests.at(-1)!.transports).toEqual([
+      "hybrid",
+      "usb",
+      "nfc",
+      "ble",
+      "smart-card",
+    ])
+  })
+
+  it("a phone ignores the flag", async () => {
+    const { service, ceremony } = phone()
+    const created = await service.createPasskey("@alice")
+    await record(service, created, "0xacct")
+    service.clear()
+    await service.recoverPasskey({ credentialId: created.credentialId, phone: true })
+    expect(ceremony.assertRequests.at(-1)!.hints).toBeUndefined()
+  })
+
+  it("unlock with the phone commits the key this computer's copy got wrong", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const ceremony = new FakePasskeyCeremony({
+        route: "cross-device",
+        routeFromRequest: true,
+        divergent: true,
+      })
+      const service = new WebAlphaAuthService({
+        storage: new MemoryStorage(),
+        rpId: "localhost",
+        ceremony,
+        posture: () => "laptop",
+        trustsAttachmentLabel: () => true,
+        misreportsCrossDevice: () => false,
+      })
+      const created = await service.createPasskey("@alice")
+      await record(service, created, "0xacct")
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      service.clear()
+      const local = await service.unlock(deriveFor(created, "0xacct")).catch((e) => e)
+      expect((local as { verdict?: string }).verdict).toBe("wrong-key")
+      await service.unlock(deriveFor(created, "0xacct"), { phone: true })
+      expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
+    } finally {
+      restore()
+    }
+  })
+
+  it("a wrong key over the phone commits nothing", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, created } = await steering(false, { divergent: true })
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      service.clear()
+      const before = { id: getActiveStorageId(), cache: readCachedMsk() }
+      const err = await service
+        .unlock(deriveFor(created, "0xacct"), { phone: true })
+        .catch((e) => e)
+      expect(err).toBeInstanceOf(StoredAddressMismatchError)
+      expect(await service.getSecretKey()).toBeUndefined()
+      expect({ id: getActiveStorageId(), cache: readCachedMsk() }).toEqual(before)
+    } finally {
+      restore()
+    }
+  })
+})
+
 describe("WebAlphaAuthService attempt scope", () => {
   /** A scope that records what was asked through it, as the tracker's does for one attempt. */
   const scoping = () => {

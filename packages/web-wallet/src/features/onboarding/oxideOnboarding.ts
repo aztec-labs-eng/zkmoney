@@ -334,13 +334,15 @@ export interface PasskeyHints {
 
 /**
  * Which passkey a ceremony asks for: a known credential or the open chooser. `discover` runs a
- * discoverable ceremony (no credential pinned); `chooser` bypasses the cache so no saved key answers.
+ * discoverable ceremony (no credential pinned); `chooser` bypasses the cache so no saved key answers;
+ * `phone` steers a laptop's prompt to the phone and bypasses the cache the same way.
  */
 export type CeremonyRequest = {
   credentialId?: string
   pubkeyHex?: string
   discover?: boolean
   chooser?: boolean
+  phone?: boolean
 }
 
 /**
@@ -360,8 +362,9 @@ export async function resolveKeySource(
   options?: { restore?: boolean },
 ): Promise<KeySource> {
   const request: CeremonyRequest = { ...hints }
-  // The chooser is the user asking for a different passkey: no cached source may answer for them.
-  if (request.chooser) return { kind: "ceremony-required", request }
+  // The chooser and the phone are the user asking for another passkey or device: no cached source
+  // may answer for them.
+  if (request.chooser || request.phone) return { kind: "ceremony-required", request }
   const service = getAuthService()
   const cached = await service.recoverFromCache(
     options?.restore === false ? { restore: false } : undefined,
@@ -381,7 +384,11 @@ async function ceremonyFor(
   signal: AbortSignal | undefined,
   own?: PasskeyRequestScope,
 ): Promise<BeginRecoveryResult> {
-  const cancel = { ...(signal ? { signal } : {}), ...(own ? { own } : {}) }
+  const cancel = {
+    ...(signal ? { signal } : {}),
+    ...(own ? { own } : {}),
+    ...(request.phone ? { phone: true } : {}),
+  }
   if (request.discover) return getAuthService().beginRecovery({ discover: true, ...cancel })
   return request.credentialId && request.pubkeyHex
     ? await getAuthService().adoptKnownPasskey({
@@ -577,12 +584,18 @@ async function keysFor(
 function signInRequest(options: {
   chooser?: boolean
   hints?: PasskeyCredentialCandidate
+  phone?: boolean
 }): CeremonyRequest | undefined {
+  const phone = options.phone ? { phone: true } : {}
   if (options.hints) {
-    return { credentialId: options.hints.credentialId, pubkeyHex: options.hints.pubkeyHex }
+    return {
+      credentialId: options.hints.credentialId,
+      pubkeyHex: options.hints.pubkeyHex,
+      ...phone,
+    }
   }
   if (options.chooser || currentDevicePosture() === "laptop") {
-    return { discover: true, ...(options.chooser ? { chooser: true } : {}) }
+    return { discover: true, ...(options.chooser ? { chooser: true } : {}), ...phone }
   }
   return undefined
 }
@@ -597,6 +610,7 @@ function signInRequest(options: {
 async function enterKeyMaterial(options: {
   gate: CeremonyGate
   chooser?: boolean
+  phone?: boolean
   hints?: PasskeyCredentialCandidate
   signal?: AbortSignal
   cacheOnly?: boolean
@@ -1097,6 +1111,8 @@ export async function enterWithPasskey(
     grantToken?: string
     gate: CeremonyGate
     chooser?: boolean
+    /** Steer a laptop's prompt to the phone, the wrong-key card's way on. */
+    phone?: boolean
     hints?: PasskeyCredentialCandidate
     strictTag?: boolean
     signal?: AbortSignal
