@@ -67,10 +67,11 @@ afterAll(async () => {
       const analytics = backend
         .analyticsExports()
         .filter((event) => event.environment === environment)
+      // onboarding_started is kept for the hourly job, not sent live, so it is not among these.
       expect(analytics.map((event) => event.event).sort()).toEqual([
         "campaign_landing_view",
-        "onboarding_started",
         "paylink_funnel",
+        "send_submitted",
       ])
       expect(
         analytics.find((event) => event.event === "campaign_landing_view")!.properties,

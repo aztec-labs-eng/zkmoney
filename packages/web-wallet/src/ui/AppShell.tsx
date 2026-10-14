@@ -2,13 +2,12 @@ import { GradientInitialAvatar, Icon, ZkMoneyRoot } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { ShareTagModal } from "../features/contacts/ShareTagModal"
-import { RegistrationDepositPrompt } from "../features/onboarding/RegistrationDepositPrompt"
+import { AnalyticsConsentPrompt } from "../features/onboarding/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "../features/onboarding/openRegistration"
-import { openActivationPrompt } from "../features/onboarding/activationPrompt"
+import { useTagUnpicked } from "../features/onboarding/tagPick"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
 import { logout } from "../features/identity/logout"
-import { hasWalletEntry } from "../features/identity/admission"
 import { isLogoutBlockedByRegistration } from "../features/onboarding/webRegistration"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
@@ -75,7 +74,7 @@ const NAV_TABS: NavItem[] = NAV_PHONE.filter(
 /** Savings shows only once its deployment is known. */
 const navItems = (items: NavItem[], savings: boolean) =>
   items.filter((item) => item.path !== "/savings" || savings)
-/** Routes that move money: with a name still waiting for its deposit they raise the activation sheet. */
+/** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
 const ACTIVATION_GATED = new Set(["/deposit", "/send", "/receive", "/withdraw"])
 
 function activePath(pathname: string): string {
@@ -129,6 +128,8 @@ export function SidebarLayout({
   const location = useLocation()
   const identity = loadWalletIdentity()
   const awaitingActivation = useRegistrationDepositOwed()
+  // An unpicked drawn tag is never shown: no account button and no share.
+  const unpicked = useTagUnpicked()
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
@@ -154,7 +155,6 @@ export function SidebarLayout({
     !!identity?.handle &&
     !identity.pending &&
     !!loadOnboardedIdentity() &&
-    hasWalletEntry() &&
     getDesktopL1Bridge() === null
   const scanShare = useScanShare({
     routeKey: location.key,
@@ -172,7 +172,6 @@ export function SidebarLayout({
         currentIdentity.pending ||
         currentIdentity.address !== identity?.address ||
         currentIdentity.handle !== identity.handle ||
-        !hasWalletEntry() ||
         !(await getAuthService().getSecretKey())
       ) {
         return { kind: "error", message: "Unlock your registered wallet to scan a code." }
@@ -234,8 +233,7 @@ export function SidebarLayout({
 
   const go = (item: NavItem) => {
     setOpen(false)
-    if (awaitingActivation && ACTIVATION_GATED.has(item.path)) openActivationPrompt()
-    else navigate(item.path)
+    navigate(awaitingActivation && ACTIVATION_GATED.has(item.path) ? "/deposit" : item.path)
   }
 
   const navButton = (item: NavItem) => (
@@ -275,7 +273,7 @@ export function SidebarLayout({
   )
 
   // Phone menu head: the identity pill carries Share @tag and the one-tap way home.
-  const drawerAccount = phone && unlocked && identity && (
+  const drawerAccount = phone && unlocked && identity && !unpicked && (
     <div className="ww-sidebar__account">
       <button
         type="button"
@@ -304,7 +302,7 @@ export function SidebarLayout({
       <div className="ww-sidebar__head">
         {drawerAccount || <BrandLockup />}
         <div className="ww-sidebar__head-actions">
-          {!drawerAccount && (
+          {!drawerAccount && !unpicked && (
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--brand"
@@ -353,7 +351,7 @@ export function SidebarLayout({
     </nav>
   )
 
-  const account = identity && !phone && (
+  const account = !unpicked && identity && !phone && (
     <button
       type="button"
       className="zkm-btn-reset ww-account"
@@ -399,7 +397,6 @@ export function SidebarLayout({
           .join(" ")}
       >
         <div className="ww-shell__glow" aria-hidden />
-        <RegistrationDepositPrompt />
         {phone
           ? open && <MobileMenu onClose={() => setOpen(false)}>{navigation}</MobileMenu>
           : navigation}
@@ -411,7 +408,7 @@ export function SidebarLayout({
                   {(!phone || unlocked) && <TagSearchBar placeholder={phone ? "tag" : undefined} />}
                   <div className="ww-topbar__actions">
                     {unlocked && <NotificationsBell />}
-                    {!phone && (
+                    {!phone && !unpicked && (
                       <button
                         type="button"
                         className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
@@ -444,6 +441,7 @@ export function SidebarLayout({
           </div>
         </main>
         {tabBar}
+        {unlocked && <AnalyticsConsentPrompt />}
         {logoutPrompt === "blocked" && (
           <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
         )}

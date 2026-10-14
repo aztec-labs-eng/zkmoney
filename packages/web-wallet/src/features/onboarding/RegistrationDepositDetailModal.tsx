@@ -361,7 +361,6 @@ function PayAtAddress({
     <div style={{ marginTop: 16 }}>
       <DepositAddressRow
         address={address}
-        kind={pay.kind}
         overLimit={overLimit}
         capacityHold={hold}
         capacityWarning={capacityWarning}

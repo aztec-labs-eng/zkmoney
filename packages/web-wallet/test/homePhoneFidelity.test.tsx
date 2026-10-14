@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   fresh: false as boolean | undefined,
   navigate: vi.fn(),
   claimFragment: null as string | null,
+  inviteCode: "k7q2m9x" as string | undefined,
   clearClaimStash: vi.fn(),
   endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
   savings: { available: false, position: null as unknown, hydrated: false, moves: [] as unknown[] },
@@ -105,15 +106,19 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
 vi.mock("../src/features/onboarding/LostRegistrationNoticeCard", () => ({
   LostRegistrationNoticeCard: () => <div>Recover registration</div>,
 }))
-vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
-  RegistrationDepositPrompt: () => null,
-}))
 vi.mock("../src/features/onboarding/openRegistration", () => ({
+  useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => false,
 }))
 vi.mock("../src/features/onboarding/SecureNameNoticeCard", () => ({
-  SecureNameNoticeCard: () => <div>Secure name</div>,
   RegisterNameCard: () => <div>Register name</div>,
+}))
+vi.mock("../src/features/onboarding/ActivationHome", () => ({
+  ActivationHome: () => <div>Activation home</div>,
+}))
+vi.mock("../src/features/invite/useInvite", () => ({
+  inviteLink: (code: string) => `invite.zk.money/${code}`,
+  useInvite: () => ({ code: state.inviteCode, credited: false }),
 }))
 vi.mock("../src/features/contacts/ShareTagModal", () => ({ ShareTagModal: () => null }))
 // The Move sheet has its own suite; its import graph reads front-core constants this mock lacks.
@@ -232,6 +237,7 @@ beforeEach(() => {
   root = createRoot(host)
   vi.clearAllMocks()
   state.claimFragment = null
+  state.inviteCode = "k7q2m9x"
   state.fresh = false
   state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
   state.savings = { available: false, position: null, hydrated: false, moves: [] }
@@ -282,7 +288,7 @@ describe("phone Home rail alternatives", () => {
         expect(state.navigate).toHaveBeenLastCalledWith(`/${action.toLowerCase()}`)
       }
       expect(host.textContent).toContain("Recover registration")
-      expect(host.textContent).toContain("Secure name")
+      expect(host.textContent).toContain("Activation home")
       expect(host.textContent).toContain("Register name")
       expect(host.textContent!.indexOf("Incoming request")).toBeLessThan(
         host.textContent!.indexOf("Deposit funds"),
@@ -309,13 +315,20 @@ describe("phone Home rail alternatives", () => {
         ;[...host.querySelectorAll("button")].find((b) => b.textContent === label)!.click()
       })
     await renderHome(false)
+    expect(host.textContent).toContain("invite.zk.money/k7q2m9x")
     await press("Copy link")
-    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/@alice")
+    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/k7q2m9x")
     expect(host.textContent).toContain("Copied!")
 
     await press("Share")
     expect(writeText).toHaveBeenCalledTimes(2)
     expect(host.textContent).toContain("Link copied!")
+  })
+
+  it("hides the invite card until the invite code arrives", async () => {
+    state.inviteCode = undefined
+    await renderHome(false)
+    expect(host.textContent).not.toContain("Invite friends")
   })
 
   it.each([true, false])(

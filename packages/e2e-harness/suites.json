@@ -61,6 +61,18 @@
     "phase": "ordinary"
   },
   {
+    "id": "onboarding-laptop-creation",
+    "runner": "playwright",
+    "path": "onboarding/laptop-creation.spec.ts",
+    "phase": "ordinary"
+  },
+  {
+    "id": "onboarding-drawn-tag",
+    "runner": "playwright",
+    "path": "onboarding/drawn-tag.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "onboarding-earned-tag",
     "runner": "playwright",
     "path": "onboarding/earned-tag.spec.ts",

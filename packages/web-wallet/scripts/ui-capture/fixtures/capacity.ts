@@ -49,7 +49,7 @@ document.addEventListener(
   true,
 )
 
-/** `?originCapacity=empty|short`: the original portal's amount, below a registration's 4.9 DAI credit; otherwise 700 DAI. */
+/** `?originCapacity=empty|short`: the original portal's amount, below a registration's 4.4 DAI credit; otherwise 700 DAI. */
 function originAvailable(): bigint {
   const value = new URLSearchParams(location.search).get("originCapacity")
   if (value === null) return 700n * DAI

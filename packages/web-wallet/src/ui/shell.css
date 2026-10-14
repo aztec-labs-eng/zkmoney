@@ -342,6 +342,7 @@
   flex: 0 1 346px;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 16px;
 }
 .ww-shell .ww-account {
@@ -401,6 +402,12 @@
   border-radius: var(--radius-16);
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+.ww-home > .ww-activation {
+  flex: 1 1 434px;
+  /* .ww-home aligns to the start, and a size container has no content width to shrink to. */
+  align-self: stretch;
+  margin-bottom: 0;
 }
 .ww-home__rail {
   flex: 0 1 346px;
@@ -470,12 +477,14 @@
 .ww-home__balance-value--syncing {
   width: fit-content;
   color: transparent;
-  background-image:
-    linear-gradient(90deg, transparent 0%, var(--text-primary) 50%, transparent 100%),
+  background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--text-primary) 50%,
+      transparent 100%
+    ),
     linear-gradient(rgba(253, 253, 253, 0.55), rgba(253, 253, 253, 0.55));
-  background-size:
-    55% 100%,
-    100% 100%;
+  background-size: 55% 100%, 100% 100%;
   background-repeat: no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
@@ -805,16 +814,6 @@
   z-index: 1;
   margin: 0;
 }
-/* Doubled class: plain `.ww-modal` declares the generic 440px later in this file and would
-   otherwise win on source order. */
-.ww-modal.ww-reg-sheet--wallet {
-  --modal-pad-y: 24px;
-  --modal-pad-x: 24px;
-  --sheet-pad-bottom: var(--modal-pad-y);
-  width: min(500px, calc(100vw - 32px));
-  border: 1px solid #303030;
-  border-radius: 24px;
-}
 .ww-reg-sheet__card {
   display: flex;
   flex-direction: column;
@@ -1058,6 +1057,15 @@
   transform: translateY(-50%);
   z-index: 1;
 }
+/* The deposit panel is narrower than Home: a smaller coin lane. */
+.ww-shell .ww-banner--activate.ww-deposit__claiming {
+  padding-right: 200px;
+}
+.ww-shell .ww-deposit__claiming img {
+  right: 40px;
+  top: -24px;
+  width: 170px;
+}
 /* The art is decoration: below 640 the copy gets the width, up to the pinned chevron's lane. */
 @media (max-width: 640px) {
   .ww-shell .ww-banner--activate {
@@ -1065,6 +1073,875 @@
   }
   .ww-shell .ww-banner--activate img {
     display: none;
+  }
+}
+.ww-activation {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  /* A size container takes no width from its content: in a shrink-wrapping parent it must claim it. */
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  container-type: inline-size;
+  margin-bottom: 32px;
+  padding: 24px;
+  border-radius: 20px;
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  animation: ww-activation-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes ww-activation-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.ww-activation__head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ww-activation__title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ww-activation__welcome {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.ww-activation__status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.ww-activation__progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.ww-activation__segment {
+  width: 28px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.12);
+}
+.ww-activation__segment[data-done] {
+  background: var(--gradient-brand);
+  box-shadow: 0 0 12px rgba(160, 0, 255, 0.45);
+}
+.ww-activation__count {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.ww-activation__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* A step beside the past-user banner; the hero takes the rest of the row. */
+.ww-activation__pair {
+  display: flex;
+  gap: 8px;
+}
+.ww-activation__pair[data-banner-first] {
+  flex-direction: row-reverse;
+}
+.ww-activation__pair > .ww-activation__hero,
+.ww-activation__pair > .ww-activation__step {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 720px) {
+  .ww-activation__pair,
+  .ww-activation__pair[data-banner-first] {
+    flex-direction: column;
+  }
+}
+
+.ww-past-user {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 252px;
+  min-height: 184px;
+  padding: 24px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgba(253, 253, 253, 0.12), 0 18px 40px -24px rgba(160, 0, 255, 0.7);
+  color: #fff;
+  transition: transform 200ms ease, box-shadow 200ms ease;
+}
+@media (max-width: 720px) {
+  .ww-past-user {
+    width: 100%;
+  }
+}
+.ww-past-user__art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right bottom;
+  pointer-events: none;
+}
+.ww-past-user > :not(.ww-past-user__art) {
+  position: relative;
+}
+.ww-past-user > b {
+  max-width: 154px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.ww-past-user > span {
+  max-width: 149px;
+  font-size: 11px;
+  line-height: 1.3;
+  opacity: 0.75;
+}
+.zkm-btn-reset.ww-past-user__verify {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  margin-top: 8px;
+  padding: 0 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ww-activation__hero {
+  position: relative;
+  display: flex;
+  border-radius: 20px;
+  color: #fff;
+  box-shadow: 0 18px 40px -24px rgba(160, 0, 255, 0.7);
+  transition: transform 200ms ease, box-shadow 200ms ease;
+}
+.ww-activation__hero .zkm-hero-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 188px;
+  border-radius: inherit;
+  background: url("../assets/home/paylink-coins.webp") right -28px bottom -18px / 172px no-repeat,
+    radial-gradient(90% 120% at 0% 0%, rgba(160, 0, 255, 0.7) 0%, rgba(160, 0, 255, 0) 70%),
+    linear-gradient(135deg, #2a0b5c 0%, #1c1a5e 55%, #0a4a8f 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.ww-activation__hero .zkm-hero-card__body,
+.ww-activation__hero .zkm-hero-card__footer {
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 20px 136px 0 20px;
+  text-align: left;
+  background: none;
+}
+.ww-activation__hero .zkm-hero-card__title {
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+.ww-activation__hero .zkm-hero-card__subtitle {
+  color: rgba(255, 255, 255, 0.75);
+}
+.ww-activation__hero .zkm-hero-card__footer {
+  margin-top: auto;
+  padding-bottom: 20px;
+}
+.ww-activation__eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.7);
+}
+.ww-activation__hero .ww-activation__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: var(--radius-full);
+  background: #fff;
+  color: #120a24;
+  font-size: 13px;
+  font-weight: 700;
+}
+.ww-activation__ctas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* The drawn tag as the step's subject, with its re-roll inside. */
+.ww-activation__tag-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  font-size: 16px;
+  color: rgba(255, 255, 255, 0.6);
+}
+.ww-activation__tag-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ww-activation__tag-name b {
+  font-weight: 700;
+  color: #fff;
+}
+/* Only the button keeps the tag: the card holds other controls. */
+.ww-activation__hero .ww-activation__cta--local::after {
+  content: none;
+}
+.ww-activation__hero .ww-activation__link {
+  position: relative;
+  z-index: 1;
+  padding: 8px 4px;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(255, 255, 255, 0.35);
+}
+@media (hover: hover) {
+  .ww-activation__hero .ww-activation__link:hover {
+    color: #fff;
+    text-decoration-color: currentColor;
+  }
+}
+.ww-activation__link:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+/* Above the main CTA's card-wide hit area. */
+.ww-activation__hero .ww-activation__alt {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+.ww-activation__hero .ww-activation__reroll {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  transition: background 200ms ease, color 200ms ease;
+}
+.ww-activation__reroll svg {
+  transition: transform 300ms ease;
+}
+.ww-activation__reroll:disabled {
+  cursor: progress;
+  overflow: hidden;
+}
+.ww-activation__reroll:disabled::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  animation: ww-reroll-shimmer 1s ease-in-out infinite;
+}
+@keyframes ww-reroll-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.ww-tag-swap {
+  display: inline-block;
+  animation: ww-tag-swap 400ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes ww-tag-swap {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(4px);
+  }
+}
+.ww-activation__reroll:disabled svg {
+  animation: zkm-spin 0.8s linear infinite;
+}
+@media (hover: hover) {
+  .ww-activation__reroll:not(:disabled):hover {
+    background: rgba(255, 255, 255, 0.22);
+    color: #fff;
+  }
+  .ww-activation__reroll:not(:disabled):hover svg {
+    transform: rotate(180deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-activation__reroll svg,
+  .ww-activation__reroll:disabled svg,
+  .ww-activation__reroll:disabled::after,
+  .ww-tag-swap {
+    transition: none;
+    animation: none;
+  }
+}
+.ww-activation__reroll:focus-visible,
+.ww-activation__alt:focus-visible,
+.ww-activation__reroll:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 3px;
+}
+.ww-activation__cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+}
+.ww-activation__cta:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 3px;
+}
+.ww-activation__cta,
+.ww-activation__alt {
+  transition: background 200ms ease, color 200ms ease;
+}
+.ww-activation__cta svg {
+  transition: transform 200ms ease, width 200ms ease, opacity 200ms ease, margin 200ms ease;
+}
+/* The arrow marks the option under the pointer. */
+.ww-activation__alt svg {
+  width: 0;
+  margin-left: -6px;
+  opacity: 0;
+  transition: width 200ms ease, opacity 200ms ease, margin 200ms ease, transform 200ms ease;
+}
+.ww-activation__note {
+  display: block;
+  margin-top: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+}
+@media (hover: hover) {
+  /* Only a card that is one big button lifts. */
+  .ww-activation__hero:not(:has(.ww-activation__cta--local)):hover {
+    transform: translateY(-2px);
+    box-shadow: 0 24px 48px -20px rgba(160, 0, 255, 0.8);
+  }
+  .ww-past-user:not([data-verified]) {
+    cursor: pointer;
+  }
+  .ww-past-user:not([data-verified]):hover {
+    transform: translateY(-2px);
+    box-shadow: inset 0 0 0 1px rgba(253, 253, 253, 0.12), 0 24px 48px -20px rgba(160, 0, 255, 0.8);
+  }
+  .ww-activation__hero:not(:has(.ww-activation__cta--local)):hover .ww-activation__cta svg,
+  .ww-activation__cta--local:hover svg {
+    transform: translateX(3px);
+  }
+  .ww-activation__hero .ww-activation__alt:hover {
+    background: #fff;
+    color: #120a24;
+  }
+  .ww-activation__alt:hover svg {
+    width: 14px;
+    margin-left: 0;
+    opacity: 1;
+    transform: translateX(3px);
+  }
+  .ww-activation__hero .ww-activation__ctas:has(.ww-activation__alt:hover) .ww-activation__cta {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+  }
+  .ww-activation__ctas:has(.ww-activation__alt:hover) .ww-activation__cta svg {
+    width: 0;
+    margin-left: -6px;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-activation__hero,
+  .ww-past-user,
+  .ww-activation__cta,
+  .ww-activation__alt,
+  .ww-activation__cta svg,
+  .ww-activation__alt svg {
+    transition: none;
+  }
+}
+.ww-activation__step {
+  display: flex;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-12);
+  background: rgba(255, 255, 255, 0.04);
+}
+.ww-activation__step > svg {
+  flex: none;
+}
+.ww-activation__step > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-activation__step b {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-activation__step[data-step-done="false"] {
+  opacity: 0.7;
+}
+.ww-pick-tag__icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: -12px;
+  border-radius: 50%;
+  background: var(--gradient-brand);
+}
+.ww-pick-tag__option > span:nth-child(2) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ww-pick-tag__option small {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.zkm-btn-reset.ww-pick-tag__option {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.zkm-btn-reset.ww-pick-tag__option[aria-checked="true"] {
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1.5px var(--purple-500);
+}
+.ww-pick-tag__option > b {
+  padding: 2px 10px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+}
+.ww-pick-tag__option[aria-checked="true"] > b {
+  background: var(--gradient-brand);
+}
+.ww-pick-tag__price {
+  flex: none;
+  margin-left: 8px;
+  padding: 2px 10px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ww-pick-tag__price[data-free] {
+  background: var(--gradient-brand);
+}
+/* The foot belongs to the button above it, not another 40px row. */
+.ww-pick-tag .ww-invite-modal-foot {
+  margin-top: -24px;
+}
+.ww-pick-tag .ww-deposit__link {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* Past-user verification sheet and its results. */
+.ww-modal.ww-verify {
+  position: relative;
+  width: min(500px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 24px 24px;
+  border-radius: 24px;
+  background: #212121;
+  box-shadow: inset 0 0 0 1px #303030, 0 0 40px 33px rgba(0, 0, 0, 0.15);
+  overflow-wrap: anywhere;
+}
+.ww-modal.ww-verify > * {
+  width: min(368px, 100%);
+}
+.ww-modal.ww-verify--result {
+  gap: 12px;
+  padding: 40px 24px;
+  text-align: center;
+}
+.ww-modal.ww-verify--result > * {
+  width: auto;
+}
+.ww-modal.ww-verify--result > .zkm-primary-btn {
+  width: min(368px, 100%);
+}
+.ww-modal.ww-verify--result > button {
+  margin-top: 12px;
+}
+.ww-modal.ww-verify > .ww-verify__close {
+  position: absolute;
+  top: 22px;
+  right: 22px;
+  z-index: 2;
+  width: auto;
+}
+.ww-modal.ww-verify > .ww-verify__privacy {
+  width: calc(100% + 48px);
+  min-height: 74px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -24px 24px;
+  padding: 10px 66px;
+  box-sizing: border-box;
+  background: #29312d;
+}
+.ww-verify__privacy svg {
+  flex: none;
+}
+.ww-verify__privacy p {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: left;
+  color: var(--accent-green);
+}
+.ww-modal.ww-verify > .ww-verify__art {
+  width: 239px;
+  height: 168px;
+  margin-bottom: 12px;
+}
+.ww-modal.ww-verify > .ww-verify__badge {
+  width: 141px;
+  height: 141px;
+}
+.ww-verify__lede,
+.ww-verify__body {
+  margin: 8px 0 32px;
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.ww-modal.ww-verify--result > .ww-verify__body {
+  width: min(310px, 100%);
+  margin: 12px 0;
+  line-height: 1.5;
+}
+.ww-verify__connect {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  transition: background-color 0.15s ease;
+}
+.ww-verify__connect:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+}
+.zkm-btn-reset.ww-verify__connect-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+.ww-verify__connect-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--gradient-brand);
+}
+.ww-verify__connect-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ww-verify__connect-text b {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.ww-verify__connect-text span {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-modal.ww-verify > .ww-verify__or {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin: 12px 0;
+}
+.ww-verify__or hr {
+  flex: 1;
+  margin: 0;
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ww-verify__or span {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ww-verify-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+}
+.ww-verify-field__label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.ww-verify-field__input {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-verify-field__input[data-error] {
+  border-color: var(--accent-pink);
+  background: rgba(254, 112, 139, 0.05);
+}
+.ww-verify-field__input input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+.ww-verify-field__input input::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.5;
+}
+.zkm-btn-reset.ww-verify-field__edit {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  text-align: left;
+  cursor: text;
+}
+.ww-verify-addr {
+  font-size: 11px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+.ww-verify-addr > span {
+  color: var(--text-secondary);
+}
+.zkm-btn-reset.ww-verify-field__paste {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.zkm-btn-reset.ww-verify-field__paste:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+}
+.zkm-btn-reset.ww-verify-field__clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+}
+.ww-verify-field__error {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--accent-pink);
+}
+.ww-verify-field__eligible {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  padding: 12px 16px;
+  border: 1px solid #7de0b0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.ww-verify-field__eligible b {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--text-primary);
+}
+.ww-verify-field__eligible span {
+  font-size: 13px;
+  line-height: 18px;
+  color: #7de0b0;
+}
+.ww-modal.ww-verify > .ww-verify__sign {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 24px;
+}
+.ww-verify__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 11px;
+  line-height: 14px;
+  text-align: left;
+  color: var(--text-secondary);
+}
+.ww-verify__note svg {
+  flex: none;
+}
+.ww-modal.ww-verify .ww-invite__error {
+  margin: 12px 0 0;
+}
+.zkm-btn-reset.ww-verify__link {
+  width: auto;
+  margin-top: 24px;
+  padding: 4px 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.ww-modal.ww-verify--result > .ww-verify__link {
+  margin-top: 0;
+}
+.zkm-btn-reset.ww-verify__pill {
+  width: auto;
+  padding: 8px 24px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.zkm-btn-reset.ww-verify__pill:hover {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+@media (max-width: 640px) {
+  .ww-activation__welcome {
+    font-size: 24px;
+  }
+}
+/* Sized by the column, not the viewport: beside the sidebar a wide window still leaves a narrow one. */
+@container (max-width: 560px) {
+  .ww-shell .ww-activation .ww-banner--activate {
+    min-height: 0;
+    padding-right: 48px;
+  }
+  .ww-shell .ww-activation .ww-banner--activate img {
+    display: none;
+  }
+}
+@container (max-width: 420px) {
+  .ww-activation__status {
+    flex-wrap: wrap;
+  }
+  .ww-activation__status > span:nth-child(2) {
+    white-space: nowrap;
+  }
+  .ww-activation__segment {
+    width: 20px;
+  }
+  .ww-shell .ww-activation .ww-banner--activate .ww-banner__title {
+    font-size: 18px;
+  }
+  .ww-shell .ww-activation .ww-banner--activate .ww-banner__body {
+    font-size: 13px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-activation {
+    animation: none;
   }
 }
 .ww-shell .ww-banner--row img {
@@ -1547,6 +2424,10 @@
     flex-direction: column;
     gap: 24px;
   }
+  /* In the column the desktop basis would be a height. */
+  .ww-home > .ww-activation {
+    flex: none;
+  }
   .ww-home__wallet {
     padding: 0;
     gap: 24px;
@@ -1725,6 +2606,17 @@
   pointer-events: none;
 }
 
+/* The landing frame's field: the group's blur bounds placed on the 1280×832 frame, at half opacity. */
+.ww-invite__gradient--landing {
+  position: absolute;
+  left: -39.5%;
+  top: 18.6%;
+  width: 185.5%;
+  height: 159%;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 .ww-invite__topbar {
   position: relative;
   z-index: 1;
@@ -1736,6 +2628,7 @@
 
 .ww-invite__topbar-end {
   display: inline-flex;
+  margin-left: auto;
   align-items: center;
   gap: 12px;
 }
@@ -1882,10 +2775,178 @@
 }
 
 .ww-invite-cancel {
-  margin-top: 12px;
+  margin-top: 20px;
   padding: 10px 8px;
   color: var(--text-secondary);
   font-size: 13px;
+}
+
+/* ── Fresh-start landing: feature cards beside the form (desktop only) ───────── */
+
+.ww-landing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  /* Keeps the pinned legal links clear of the form. */
+  padding-block: 40px;
+}
+.ww-landing-cards {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .ww-landing-cards {
+    display: block;
+    position: relative;
+    flex: none;
+    width: 489px;
+    height: 577px;
+    /* Room for the indicator, which sits outside the box. */
+    margin-right: 60px;
+  }
+  .ww-landing {
+    justify-content: flex-start;
+    padding-left: 2vw;
+    box-sizing: border-box;
+  }
+  /* Centered in the space the cards leave. */
+  .ww-landing__form {
+    margin-inline: auto;
+    width: 435px;
+    align-items: flex-start;
+    text-align: left;
+  }
+  .ww-landing__form .ww-invite__footer {
+    align-self: center;
+  }
+}
+
+/* Pinned to the page bottom, centered under the form. */
+.ww-landing__legal {
+  position: absolute;
+  bottom: 24px;
+  align-self: center;
+  display: flex;
+  gap: 26px;
+}
+.ww-landing__legal a {
+  color: #bfc2d7;
+  font-size: 11px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.ww-landing__legal a:hover {
+  color: var(--text-primary);
+}
+
+.ww-landing-card {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  padding: 24px 50px;
+  box-sizing: border-box;
+  border: 1px solid rgba(253, 253, 253, 0.12);
+  border-radius: 32px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 4px 12px -2px rgba(255, 255, 255, 0.1);
+  transition: transform 700ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+.ww-landing-card img {
+  max-width: 100%;
+  height: auto;
+}
+.ww-landing-card__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.ww-landing-card__eyebrow {
+  color: #bfc2d7;
+  font-size: 15.4px;
+  font-weight: 700;
+  letter-spacing: 0.125em;
+}
+.ww-landing-card__title {
+  color: #fdfdfd;
+  font-family: var(--font-display);
+  font-size: 40px;
+  font-weight: 600;
+}
+.ww-landing-card__body {
+  max-width: 366px;
+  color: #bfc2d7;
+  font-size: 16.7px;
+  line-height: 1.3;
+}
+.ww-landing-card__caption {
+  color: #bfc2d7;
+  font-size: 12px;
+  text-align: center;
+  white-space: pre-line;
+}
+
+.ww-landing-cards__nav {
+  position: absolute;
+  left: calc(100% + 36px);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.zkm-btn-reset.ww-landing-cards__arrow {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+}
+.ww-landing-cards__seg {
+  position: relative;
+  width: 8px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(253, 253, 253, 0.25);
+  transition: height 200ms ease-out;
+}
+.ww-landing-cards__seg.is-active {
+  height: 60px;
+}
+/* The fill is the hold timer: its animationend advances the card. */
+.ww-landing-cards__fill {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 0;
+  border-radius: 999px;
+  background: #fdfdfd;
+  animation: ww-landing-fill 5s linear forwards;
+}
+@keyframes ww-landing-fill {
+  to {
+    height: 100%;
+  }
+}
+
+/* No fill animation means no auto-advance; the arrows still work. */
+@media (prefers-reduced-motion: reduce) {
+  .ww-landing-card,
+  .ww-landing-cards__seg {
+    transition: none;
+  }
+  .ww-landing-cards__fill {
+    animation: none;
+  }
 }
 
 /* Educational header bleeding to the modal edges above a spinner. */
@@ -1966,6 +3027,12 @@
   top: 20px;
   right: 20px;
   margin: 0;
+}
+.ww-modal__back {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 1;
 }
 .ww-modal--narrow {
   width: min(320px, calc(100vw - 32px));
@@ -2412,16 +3479,6 @@
   color: var(--text-secondary);
   font-size: 15px;
   line-height: 1.4;
-  text-align: center;
-}
-
-/* ── Hand-off setup spinner ────────────────────────────────────────────────── */
-
-.ww-entering {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: min(467px, 100%);
   text-align: center;
 }
 
@@ -3291,9 +4348,7 @@
 }
 /* Stacked request cards hold bare inputs, so the card carries the focus ring. */
 .ww-request-card:focus-within {
-  box-shadow:
-    inset 0 0 0 1px var(--purple-400),
-    0 0 22.4px rgba(0, 0, 0, 0.05);
+  box-shadow: inset 0 0 0 1px var(--purple-400), 0 0 22.4px rgba(0, 0, 0, 0.05);
 }
 .ww-chat__foot {
   display: flex;
@@ -3640,6 +4695,11 @@
   top: 24px;
   right: 24px;
 }
+.ww-deposit-warning__back {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+}
 .ww-deposit-warning__icon {
   width: 64px;
   height: 64px;
@@ -3728,6 +4788,20 @@
   font-weight: 600;
   color: var(--text-primary);
 }
+.ww-deposit__ask {
+  align-self: flex-start;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.ww-deposit__ask strong {
+  color: var(--text-primary);
+}
+.ww-deposit-sheet__head .ww-deposit__ask {
+  align-self: center;
+  text-align: center;
+}
 .ww-deposit__coins {
   display: flex;
   flex-direction: column;
@@ -3766,6 +4840,150 @@
   font-size: 12px;
   font-weight: 400;
   color: var(--text-secondary);
+}
+.ww-deposit__tag {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--accent-gold);
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.ww-deposit__tag b {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-deposit__tag .ww-deposit__link {
+  margin-left: auto;
+}
+.ww-choose-name__name {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+.ww-choose-name__name > p {
+  margin: 0;
+  padding-left: 4px;
+}
+.ww-choose-name__field {
+  width: 100%;
+}
+.ww-choose-name__ok,
+.ww-choose-name__label {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ww-choose-name__ok {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-green);
+}
+.ww-choose-name__label {
+  color: var(--text-secondary);
+}
+.ww-deposit__confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+.ww-deposit__confirm p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.ww-choose-name__routes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+.ww-choose-name__routes .ww-choose-name__label {
+  margin-bottom: 4px;
+}
+/* Beats `.zkm-btn-reset { padding }`. */
+.zkm-btn-reset.ww-choose-name__route {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border-radius: var(--radius-12);
+  background: rgba(160, 0, 255, 0.08);
+  box-shadow: inset 0 0 0 1px var(--purple-500);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--text-primary);
+  transition: background 0.15s, box-shadow 0.15s;
+}
+.ww-choose-name__route > b {
+  margin-left: auto;
+  font-size: 14px;
+}
+.ww-choose-name__dot {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 5px var(--purple-500);
+  transition: box-shadow 0.15s;
+}
+.ww-choose-name__steps {
+  display: flex;
+  flex-direction: column;
+  flex-basis: 100%;
+  gap: 10px;
+  padding-left: 30px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.ww-choose-name__steps > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ww-choose-name__steps > span > :first-child {
+  flex: none;
+}
+.zkm-btn-reset.ww-choose-name__connect {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+  padding: 6px 8px 6px 12px;
+  font-size: 13px;
+}
+.ww-choose-name__connect:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ww-choose-name__pending {
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--text-secondary);
+  opacity: 0.6;
+}
+.ww-choose-name__steps small {
+  color: var(--text-secondary);
+}
+.ww-choose-name__steps [role="alert"] {
+  color: var(--accent-pink);
 }
 .ww-deposit__network {
   display: flex;
@@ -4081,7 +5299,8 @@
   background: var(--accent-green);
   box-shadow: 0 0 0 3px rgba(86, 231, 157, 0.25);
 }
-.ww-deposit-sheet__status--spotted .ww-deposit-sheet__dot {
+.ww-deposit-sheet__status--spotted .ww-deposit-sheet__dot,
+.ww-deposit-sheet__live .ww-deposit-sheet__dot {
   margin-top: 0;
 }
 .ww-deposit-sheet__status-text {
@@ -4800,6 +6019,25 @@
 .ww-withdraw__tag[data-tone="error"] {
   --tone-rgb: 254, 112, 139;
 }
+/* A quiet footnote: no box, centered, small. */
+.ww-withdraw__warning[data-tone="info"] {
+  --tone-rgb: 255, 255, 255;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 11px;
+  text-align: center;
+}
+.ww-withdraw__warning[data-tone="info"] .ww-withdraw__warning-head {
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ww-withdraw__warning[data-tone="info"] .ww-withdraw__warning-chevron {
+  margin-left: 0;
+}
 .ww-withdraw__warning p {
   margin: 0;
 }
@@ -4968,11 +6206,6 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-secondary);
   word-break: break-all;
 }
-.ww-fresh__back {
-  position: absolute;
-  top: 24px;
-  left: 24px;
-}
 .ww-logout {
   display: flex;
   flex-direction: column;
@@ -5040,8 +6273,11 @@ details[open] .ww-withdraw__warning-chevron {
   margin-right: 7px;
 }
 
-/* The second route: a link under the card, so the common answer stays the obvious one. */
+/* The other routes: links under the card, so the common answer stays the obvious one. Padded to a
+   32px target, since a sheet with three routes stacks two of them. */
 .zkm-btn-reset.ww-phone-steps__alt {
+  min-height: 24px;
+  padding: 0 8px;
   font-size: 14px;
   font-weight: 500;
   line-height: normal;
@@ -5049,6 +6285,42 @@ details[open] .ww-withdraw__warning-chevron {
   text-decoration: underline;
   color: var(--text-primary);
   cursor: pointer;
+}
+.ww-phone-steps__alt + .ww-phone-steps__alt {
+  margin-top: -20px;
+}
+/* The local variant's alternatives: equal-weight outlined pills side by side, wrapping on a narrow
+   sheet, so Continue stays the one filled button. */
+.ww-phone-steps__alts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+.ww-phone-steps__alts .zkm-btn-reset.ww-phone-steps__alt {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+}
+.ww-phone-steps__alts .zkm-btn-reset.ww-phone-steps__alt:not(:disabled):hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+}
+.ww-phone-steps__alts .ww-phone-steps__alt + .ww-phone-steps__alt {
+  margin-top: 0;
 }
 .zkm-btn-reset.ww-phone-steps__alt:disabled {
   opacity: 0.4;
@@ -5073,13 +6345,15 @@ details[open] .ww-withdraw__warning-chevron {
 }
 
 /* The creation sheet mirrors the campaign's sign-up sheet: a key badge, the title and its promise,
-   the blurred QR preview that is the button and the reason for the phone on one card, the key
-   link, the terms. */
+   the variant's button (the blurred QR preview on the phone variant) with the supported-passkeys
+   label and docs link under it, the links to the other variants, the terms. */
 .ww-phone-steps--create {
   gap: 20px;
+  padding-top: 0;
 }
 .ww-phone-steps--create .ww-phone-steps__hero-title {
-  font-size: 20px;
+  font-size: 24px;
+  letter-spacing: 0.3px;
 }
 .ww-phone-steps__badge {
   display: flex;
@@ -5096,13 +6370,50 @@ details[open] .ww-withdraw__warning-chevron {
   align-items: center;
   gap: 12px;
 }
-.ww-phone-steps__sub {
-  margin: 0;
+.ww-tag-pill.ww-tag-pill--sm {
+  padding: 4px 12px;
   font-size: 14px;
-  line-height: normal;
+}
+/* The local variant: what to do with an extension's pop-up, under the button, and the reason box
+   below; the line wraps at phone width without pushing the button down. */
+.ww-phone-steps__managers {
+  margin: -8px 0 0;
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.4;
   text-align: center;
-  text-wrap: balance;
   color: var(--text-secondary);
+}
+.ww-phone-steps__unfinished {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(238, 208, 78, 0.35);
+  border-radius: 12px;
+  background: rgba(238, 208, 78, 0.07);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+/* Footnotes over the legal line, at its size. */
+.ww-phone-steps > .ww-phone-steps__facts {
+  justify-content: center;
+  margin-bottom: -8px;
+}
+.ww-phone-steps > .ww-phone-steps__facts,
+.ww-phone-steps > .ww-phone-steps__facts .zkm-btn-reset.ww-phone-steps__tiprow-label {
+  font-size: 11px;
+}
+/* Mirrors the close button in the opposite corner. */
+.ww-phone-steps__back {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 1;
+}
+.ww-phone-steps__back button:disabled {
+  opacity: 0.4;
 }
 .ww-phone-steps__preview {
   box-sizing: border-box;
@@ -5181,47 +6492,28 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__show:disabled .ww-phone-steps__pill {
   opacity: 0.4;
 }
-.ww-phone-steps__why {
+/* Under a variant's button: the supported-passkeys label and the docs link, one row. The row is the
+   tip's anchor, so a press opens it above the row, over the blurred preview. */
+.ww-phone-steps__facts {
   position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px 16px;
-  border: 1px solid rgba(86, 231, 157, 0.25);
-  border-radius: 12px;
-  background: rgba(86, 231, 157, 0.05);
-}
-.ww-phone-steps__why-title {
-  margin: 0;
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.5;
-  color: var(--accent-green);
-}
-.ww-phone-steps__why-title > svg {
-  flex: none;
-}
-.ww-phone-steps__why-body {
-  margin: 0;
+  column-gap: 12px;
+  row-gap: 4px;
   font-size: 12px;
   line-height: 1.3;
+}
+.ww-phone-steps__docs {
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ww-phone-steps__docs:hover {
   color: var(--text-primary);
 }
-.ww-phone-steps__why-body a {
-  color: inherit;
-  text-decoration: underline;
-}
-/* The rows under the reason: which passkeys work, and what losing one means. Hover or keyboard focus
-   opens a row's tooltip above the card, over the blurred preview; a laptop's sheet, so touch is not
-   catered for. */
 .ww-phone-steps__tiprow {
-  align-self: flex-start;
-}
-.ww-phone-steps__why-body + .ww-phone-steps__tiprow {
-  margin-top: 6px;
+  display: inline-flex;
 }
 .zkm-btn-reset.ww-phone-steps__tiprow-label {
   display: inline-flex;
@@ -5234,19 +6526,15 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-secondary);
   text-decoration: underline dotted;
   text-underline-offset: 3px;
-  cursor: help;
+  cursor: pointer;
 }
 .ww-phone-steps__tiprow-label > svg {
   flex: none;
 }
 .ww-phone-steps__tiprow-label:hover,
-.ww-phone-steps__tiprow-label:focus-visible {
+.ww-phone-steps__tiprow-label:focus-visible,
+.ww-phone-steps__tiprow-label[aria-expanded="true"] {
   color: var(--text-primary);
-}
-.zkm-btn-reset.ww-phone-steps__tiprow-label--gold,
-.ww-phone-steps__tiprow-label--gold:hover,
-.ww-phone-steps__tiprow-label--gold:focus-visible {
-  color: var(--accent-gold);
 }
 .ww-phone-steps__tiprow-label:focus-visible {
   outline: 2px solid #fff;
@@ -5260,28 +6548,42 @@ details[open] .ww-withdraw__warning-chevron {
   width: 300px;
   /* Never wider than the card, which a narrow sheet would otherwise clip it against. */
   max-width: 100%;
-  padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
-  background: #0d0d0d;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  padding: 12px 14px;
+  /* The card's green, darkened to an opaque surface, so the tip reads as part of the card. */
+  border: 1px solid rgba(86, 231, 157, 0.3);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #1c2621 0%, #141a17 100%);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 1.45;
   color: var(--text-primary);
-  /* Hides with a delay, so the pointer can cross the card from the label to the popup; over the
-     popup the row still counts as hovered. */
   visibility: hidden;
-  transition: visibility 0s linear 350ms;
 }
 .ww-phone-steps__tip strong {
   display: block;
-  margin-bottom: 4px;
-  font-weight: 600;
-  color: #fff;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-green);
 }
 .ww-phone-steps__tip ul {
-  margin: 0 0 6px;
-  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.ww-phone-steps__tip li {
+  position: relative;
+  padding-left: 18px;
+}
+.ww-phone-steps__tip li::before {
+  content: "✓";
+  position: absolute;
+  left: 1px;
+  font-weight: 700;
+  color: var(--accent-green);
 }
 .ww-phone-steps__tip p {
   margin: 0;
@@ -5290,17 +6592,22 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__tip p + p {
   margin-top: 6px;
 }
-@media (hover: hover) {
-  .ww-phone-steps__tiprow:hover .ww-phone-steps__tip {
-    visibility: visible;
-    transition-delay: 0s;
+.ww-phone-steps__tiprow[data-open] .ww-phone-steps__tip {
+  visibility: visible;
+  animation: ww-phone-steps-tip-in 140ms ease-out;
+}
+@keyframes ww-phone-steps-tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
   }
 }
-.ww-phone-steps__tiprow-label:focus-visible + .ww-phone-steps__tip {
-  visibility: visible;
-  transition-delay: 0s;
+@media (prefers-reduced-motion: reduce) {
+  .ww-phone-steps__tiprow[data-open] .ww-phone-steps__tip {
+    animation: none;
+  }
 }
-/* A sentence to act on in the browser's prompt: plain text, so it reads without hover or focus. */
+/* A sentence to act on in the browser's prompt: plain text, so it reads without a press. */
 .ww-phone-steps__note {
   margin: 0;
   display: flex;
@@ -5313,34 +6620,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__note > svg {
   flex: none;
   margin-top: 1px;
-}
-/* The gold box on a sign-up step: what losing the passkey, or the key, means. */
-.ww-passkey-warn {
-  box-sizing: border-box;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 12px 16px;
-  border: 1px solid rgba(238, 208, 78, 0.35);
-  border-radius: 12px;
-  background: rgba(238, 208, 78, 0.07);
-  text-align: left;
-}
-.ww-passkey-warn > svg {
-  flex: none;
-  margin-top: 1px;
-}
-.ww-passkey-warn__body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.ww-passkey-warn__body p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-primary);
 }
 .ww-phone-steps__legal {
   margin: 4px 0 0;
@@ -7093,6 +8372,302 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-signup-step .ww-invite-facts {
   margin-top: 0;
+}
+.ww-ticket-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.ww-ticket-head__badge {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(238, 208, 78, 0.15);
+  color: var(--accent-gold);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+.ww-ticket-head__title {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.ww-ticket-payment {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid rgba(238, 208, 78, 0.35);
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(238, 208, 78, 0.16), rgba(238, 208, 78, 0.04));
+  text-align: left;
+}
+.ww-ticket-payment__label {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.ww-ticket-payment__amount {
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.ww-ticket-payment__symbol {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+.ww-ticket-rows {
+  margin: 16px 0;
+}
+.ww-ticket-rows .ww-deposit-terms {
+  gap: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-ticket-rows .ww-deposit-terms > * {
+  height: auto;
+  padding: 12px 16px;
+}
+.ww-ticket-rows .ww-deposit-terms > * + * {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ww-ticket-step__art {
+  display: none;
+}
+@media (min-width: 960px) {
+  .ww-modal--create.ww-ticket-step {
+    width: min(960px, calc(100vw - 64px));
+  }
+  .ww-signup-step form.ww-ticket-step__layout {
+    display: grid;
+    grid-template-columns: minmax(0, 372px) minmax(0, 1fr);
+    gap: 48px;
+  }
+  /* The ticket on the right carries the payment. */
+  .ww-ticket-head .ww-ticket-payment,
+  .ww-ticket-head__badge {
+    display: none;
+  }
+  .ww-ticket-step__art {
+    display: grid;
+    place-items: center;
+    min-height: 480px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 24px;
+    background: radial-gradient(circle at 50% 45%, rgba(238, 208, 78, 0.18), transparent 60%),
+      rgba(255, 255, 255, 0.03);
+    perspective: 900px;
+  }
+}
+.ww-ticket-intro {
+  display: none;
+}
+@media (max-width: 959px) {
+  .ww-ticket-intro {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    background: radial-gradient(circle at 50% 45%, rgba(238, 208, 78, 0.22), transparent 60%),
+      rgba(10, 6, 20, 0.96);
+    perspective: 900px;
+    animation: ww-ticket-intro-in 300ms ease-out both;
+  }
+  .ww-ticket-intro[data-leaving] {
+    animation: ww-ticket-intro-out 450ms 150ms ease-in both;
+  }
+  .ww-ticket-intro[data-leaving] .ww-golden-ticket {
+    animation: ww-ticket-open 500ms cubic-bezier(0.5, 0, 0.75, 0) both;
+  }
+  .ww-ticket-intro .ww-golden-ticket::after {
+    animation: ww-ticket-shine 1400ms 500ms ease-out infinite;
+  }
+  .ww-ticket-intro__hint {
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 14px;
+    font-weight: 600;
+    animation: ww-ticket-hint 1600ms 900ms ease-in-out infinite both;
+  }
+}
+@keyframes ww-ticket-intro-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ww-ticket-intro-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ww-ticket-open {
+  to {
+    opacity: 0;
+    transform: translateY(-40px) scale(1.25) rotateY(25deg) rotateZ(-6deg);
+  }
+}
+@keyframes ww-ticket-hint {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+/* Notches at the tear line come from the mask, so the ticket shows whatever is behind it. */
+.ww-golden-ticket {
+  --cut: 292px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 288px;
+  height: 420px;
+  overflow: hidden;
+  border-radius: 20px;
+  color: #2b1d00;
+  background: radial-gradient(120% 60% at 20% 0%, rgba(255, 255, 255, 0.55), transparent 60%),
+    linear-gradient(155deg, #fbe58a 0%, #e9be4c 38%, #c9922a 62%, #f2d572 100%);
+  box-shadow: 0 30px 60px -20px rgba(238, 208, 78, 0.35), 0 12px 24px rgba(0, 0, 0, 0.45);
+  transform: rotateY(-8deg) rotateZ(2deg);
+  mask: radial-gradient(circle 14px at 0 var(--cut), transparent 98%, #000) left / 51% 100%
+      no-repeat,
+    radial-gradient(circle 14px at 100% var(--cut), transparent 98%, #000) right / 51% 100%
+      no-repeat;
+  animation: ww-ticket-in 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.ww-golden-ticket::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 65%
+  );
+  transform: translateX(-100%);
+  animation: ww-ticket-shine 1400ms 500ms ease-out both;
+  pointer-events: none;
+}
+@keyframes ww-ticket-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px) rotateX(12deg) rotateY(-18deg) rotateZ(-2deg);
+  }
+}
+@keyframes ww-ticket-shine {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-golden-ticket,
+  .ww-golden-ticket::after,
+  .ww-ticket-intro,
+  .ww-ticket-intro .ww-golden-ticket::after,
+  .ww-ticket-intro__hint {
+    animation: none;
+  }
+}
+.ww-golden-ticket__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 22px 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+}
+.ww-golden-ticket__admit {
+  padding: 3px 8px;
+  border: 1px solid rgba(43, 29, 0, 0.45);
+  border-radius: 999px;
+  font-size: 9px;
+}
+.ww-golden-ticket__body {
+  display: flex;
+  flex: 0 0 calc(var(--cut) - 40px);
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 22px;
+}
+.ww-golden-ticket__label {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+.ww-golden-ticket__amount {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-size: 56px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -1.5px;
+}
+.ww-golden-ticket__amount small {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0;
+  opacity: 0.65;
+}
+.ww-golden-ticket__stub {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 22px;
+  border-top: 2px dashed rgba(43, 29, 0, 0.35);
+}
+.ww-golden-ticket__tag {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ww-golden-ticket__tag small {
+  font-size: 14px;
+  font-weight: 600;
+  opacity: 0.6;
+}
+.ww-golden-ticket__tag--empty {
+  opacity: 0.4;
+}
+.ww-golden-ticket__stamp {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  padding: 2px 10px;
+  border: 2px solid #1d7a4a;
+  border-radius: 6px;
+  color: #1d7a4a;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  transform: rotate(-8deg);
 }
 .ww-claim-review {
   display: flex;

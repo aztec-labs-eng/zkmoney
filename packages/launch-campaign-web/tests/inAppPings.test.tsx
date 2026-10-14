@@ -52,7 +52,9 @@ const UA = {
   androidWebView:
     "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36",
   androidChrome:
-    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.71 Mobile Safari/537.36",
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
+  androidChromeStale:
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
   iosSafari:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
 }
@@ -155,6 +157,78 @@ describe("the in-app browser card's counts", () => {
     ])
   })
 
+  it("counts a phone's Chrome far behind stable up front, as a web view", async () => {
+    await open(UA.androidChromeStale)
+    expect(sent).toEqual([["campaign_in_app_shown", { when: "up_front", in_app: "android_other" }]])
+  })
+
+  it("counts a WebView brand in the Client Hints up front, on a current Chrome", async () => {
+    Object.defineProperty(navigator, "userAgentData", {
+      value: { mobile: true, brands: [{ brand: "Android WebView", version: "154" }] },
+      configurable: true,
+    })
+    try {
+      await open(UA.androidChrome)
+      expect(sent).toEqual([
+        ["campaign_in_app_shown", { when: "up_front", in_app: "android_other" }],
+      ])
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
+  })
+
+  it("counts a stale Chrome that names itself only after its failure, as after_miss", async () => {
+    Object.defineProperty(navigator, "userAgentData", {
+      value: { mobile: true, brands: [{ brand: "Google Chrome", version: "138" }] },
+      configurable: true,
+    })
+    account.select.mockRejectedValueOnce(
+      new DOMException("Error connecting to Web Authentication service.", "NotSupportedError"),
+    )
+    try {
+      await open(UA.androidChromeStale)
+      expect(container.querySelector('[data-testid="in-app-notice"]')).toBeNull()
+      expect(sent).toEqual([])
+      await signUp()
+      expect(sent).toEqual([
+        ["campaign_in_app_shown", { when: "after_miss", in_app: "android_other" }],
+      ])
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
+  })
+
+  it("sends nothing from a current Chrome that names itself", async () => {
+    Object.defineProperty(navigator, "userAgentData", {
+      value: { mobile: true, brands: [{ brand: "Google Chrome", version: "154" }] },
+      configurable: true,
+    })
+    try {
+      await open(UA.androidChrome)
+      expect(container.querySelector('[data-testid="in-app-notice"]')).toBeNull()
+      expect(container.querySelector("input")).not.toBeNull()
+      expect(sent).toEqual([])
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
+  })
+
+  it("counts the Play Store tap on the card with the update line, whose address stays marked", async () => {
+    await open(UA.androidChromeStale)
+    expect(window.location.search).toBe("?via=in_app_card&in_app=android_other")
+    container.addEventListener("click", (e) => e.preventDefault(), { once: true })
+    await act(async () =>
+      container.querySelector<HTMLElement>('[data-testid="update-chrome-maybe"]')?.click(),
+    )
+    expect(sent).toEqual([
+      ["campaign_in_app_shown", { when: "up_front", in_app: "android_other" }],
+      [
+        "campaign_in_app_exit",
+        { when: "up_front", in_app: "android_other", control: "update_link" },
+      ],
+    ])
+  })
+
   it("counts a browser the rule missed only after its failure, as after_miss", async () => {
     account.select.mockRejectedValueOnce(
       new DOMException("Error connecting to Web Authentication service.", "NotSupportedError"),
@@ -214,6 +288,22 @@ describe("an arrival from the card's link", () => {
   it("leaves the landing view unmarked when the link opens in an app's browser again", async () => {
     await land("/?via=in_app_card&in_app=ios_x", UA.iosX)
     expect(landings).toEqual([{ source: "direct", page: "landing" }])
+  })
+
+  it("marks the landing view in a stale Chrome that names itself, which gets no card", async () => {
+    Object.defineProperty(navigator, "userAgentData", {
+      value: { mobile: true, brands: [{ brand: "Google Chrome", version: "138" }] },
+      configurable: true,
+    })
+    try {
+      await land("/?via=in_app_card&in_app=android_x", UA.androidChromeStale)
+      expect(window.location.search).toBe("")
+      expect(landings).toEqual([
+        { source: "direct", page: "landing", via: "in_app_card", in_app: "android_x" },
+      ])
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
   })
 })
 

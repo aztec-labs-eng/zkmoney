@@ -14,6 +14,9 @@ locals {
   # sets Host to it (AllViewerExceptHostHeader), which API Gateway requires.
   api_origin_domain = local.api_domain != null ? local.api_domain : trimprefix(aws_apigatewayv2_api.api.api_endpoint, "https://")
   site_host         = local.site_domain != null ? local.site_domain : aws_cloudfront_distribution.frontend.domain_name
+  campaign_closed   = lookup(var.campaign_closed, var.environment, false)
+  # /api/* keeps the site function in every state: the wallet still calls the campaign API.
+  site_page_function_arn = local.campaign_closed ? aws_cloudfront_function.closed_redirect[0].arn : aws_cloudfront_function.frontend_viewer_request.arn
 }
 
 resource "aws_s3_bucket" "frontend" {
@@ -177,6 +180,16 @@ resource "aws_cloudfront_function" "frontend_viewer_response" {
   code    = file("${path.module}/function/viewer-response.js")
 }
 
+resource "aws_cloudfront_function" "closed_redirect" {
+  count   = local.campaign_closed ? 1 : 0
+  name    = "${local.frontend_name}-closed-redirect"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code = templatefile("${path.module}/function/closed-redirect.js.tftpl", {
+    wallet_url = "https://wallet.${local.zone_names[var.environment]}"
+  })
+}
+
 data "aws_cloudfront_cache_policy" "disabled" {
   name = "Managed-CachingDisabled"
 }
@@ -258,7 +271,7 @@ resource "aws_cloudfront_distribution" "frontend" {
 
     function_association {
       event_type   = "viewer-request"
-      function_arn = aws_cloudfront_function.frontend_viewer_request.arn
+      function_arn = local.site_page_function_arn
     }
 
     function_association {
@@ -278,7 +291,7 @@ resource "aws_cloudfront_distribution" "frontend" {
 
     function_association {
       event_type   = "viewer-request"
-      function_arn = aws_cloudfront_function.frontend_viewer_request.arn
+      function_arn = local.site_page_function_arn
     }
   }
 
@@ -310,7 +323,7 @@ resource "aws_cloudfront_distribution" "frontend" {
 
     function_association {
       event_type   = "viewer-request"
-      function_arn = aws_cloudfront_function.frontend_viewer_request.arn
+      function_arn = local.site_page_function_arn
     }
   }
 

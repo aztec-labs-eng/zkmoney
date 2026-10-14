@@ -89,6 +89,26 @@ A successful login sets a one-year `__Host-basic-auth` cookie. Writing a new val
 
 4. Remove `CAMPAIGN_ORIGIN_SECRET_PREVIOUS`, push secrets again, and clear the cache again.
 
+## Close the campaign
+
+`campaign_closed` ([`variables.tf`](../launch-campaign/variables.tf)) closes one tier. It creates the `launch-campaign-frontend-<env>-closed-redirect` function and puts it on the site's page behaviors and on the invite host. Every page then answers `302` to `https://wallet.<zone>/`, and an invite link carries its code or `@<tag>` as `?invite=`. `/api/*` keeps the site function, because the wallet still calls the campaign API. The bucket, API, Lambdas, RDS and WAF do not change.
+
+The apply workflows pass only `-var environment`, so the switch is the variable's default. To close a tier:
+
+1. Make sure that the tier's wallet is live: `curl -sI https://wallet.<zone>/` answers `200`.
+2. Set the tier to `true` in the `campaign_closed` default, in a PR.
+3. Run `scripts/deployctl infra plan --target <env> --root launch-campaign --pr <number>`, with the PR from step 2: the campaign root only plans through a PR's plan comment. Expect one function to create and the site and invite distributions to update in place. Stop if the plan destroys anything.
+4. Merge and deploy. Each tier applies through `campaign-infra.yml`: staging on the push to `next`, dev through the branch deploy, prod from a release tag.
+5. After the distributions deploy, check both hosts:
+
+```shell
+curl -sI https://launch.<zone>/ | grep -i '^location'          # https://wallet.<zone>/
+curl -sI https://invite.<zone>/k7mv2xq | grep -i '^location'   # https://wallet.<zone>/?invite=k7mv2xq
+curl -sI https://invite.<zone>/@alice | grep -i '^location'    # https://wallet.<zone>/?invite=@alice
+```
+
+Rollback: set the tier back to `false` and apply. The distributions return to the campaign functions before Terraform deletes the redirect function. Browsers do not cache a `302`.
+
 ## Bring up an environment
 
 One time per environment. The [dev campaign cutover](../../docs/deploy-dev-campaign.md) covers dev's move off Neon and Vercel.

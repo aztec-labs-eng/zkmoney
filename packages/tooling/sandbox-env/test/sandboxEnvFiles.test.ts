@@ -59,8 +59,8 @@ describe("accountServiceSandboxEnv", () => {
 
   const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
   const terms = (earnedMin: bigint) => ({
-    min: dai(9.5),
-    fee: dai(5),
+    min: dai(3.9),
+    fee: dai(5.5),
     ask: REGISTRATION_ASK_DEPOSIT_TOTAL.standard,
     earnedMin,
     sweepFee: dai(0.5),
@@ -72,8 +72,8 @@ describe("accountServiceSandboxEnv", () => {
     expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_ENTITLEMENTS_TOKEN")
 
     const env = accountServiceSandboxEnv({ ...values, registrationTerms: terms(dai(4.4)) })
-    expect(env.ACCOUNT_REGISTRATION_MIN).toBe(String(dai(9.5)))
-    expect(env.ACCOUNT_REGISTRATION_FEE).toBe(String(dai(5)))
+    expect(env.ACCOUNT_REGISTRATION_MIN).toBe(String(dai(3.9)))
+    expect(env.ACCOUNT_REGISTRATION_FEE).toBe(String(dai(5.5)))
     // Both earned amounts come from the deployment, never from what a wallet asks for.
     expect(env.ACCOUNT_REGISTRATION_EARNED_MIN).toBe(String(dai(4.4)))
     expect(env.ACCOUNT_REGISTRATION_EARNED_FEE).toBe(String(dai(0.5)))

@@ -25,6 +25,7 @@ import {
 } from "../deposit/sipaGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
+import { useNameClaimedOnL1 } from "../onboarding/openRegistration"
 import { createAndStoreRequestLink } from "../requests/requestLinkCreation"
 import { parseRequestAmount } from "./receiveView"
 import { useUserFlowActive } from "../provingGate"
@@ -53,7 +54,10 @@ export function RequestPaylinkModal({
   onCreated: (minted: MintedRequestLink) => void
 }) {
   const identity = loadWalletIdentity()
-  const claiming = useTagPresentationPending()
+  // A link names the tag as payee, so it waits until the tag can no longer be lost: claimed on L1.
+  const tagPending = useTagPresentationPending()
+  const claimedOnL1 = useNameClaimedOnL1()
+  const claiming = tagPending && !claimedOnL1
   const { rollupAddress, obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const { tokenService } = useAssetContext()

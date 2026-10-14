@@ -9,8 +9,8 @@ const LOCK_NAME = "webwallet.passkey-identity-map"
 /** Every mutation of the map runs under one lock, so two tabs cannot erase each other's writes. */
 const withMapLock = <T>(fn: () => Promise<T>) => withWebLock(LOCK_NAME, fn)
 
-/** The record as a reader sees it. */
-export type StoredRecoveryMetadata = RecoveryMetadata
+/** The record as a reader sees it. `userHandle` is the passkey's `user.id`, base64url, from its creation. */
+export type StoredRecoveryMetadata = RecoveryMetadata & { userHandle?: string }
 
 /** Where a synced passkey answered a laptop's prompt from: a phone over QR, or this computer. */
 export type PasskeyAnswer = "remote" | "local"
@@ -77,6 +77,12 @@ export function answerRecordFor(credentialId: string): AnswerRecord | undefined 
 export function usertagFor(rpId: string, credentialId: string): string | undefined {
   const entry = readMap()?.entries[credentialId]
   return entry?.rpId === rpId ? entry.usertag : undefined
+}
+
+/** The handle this credential was created under on this browser; the key a rename needs. */
+export function userHandleFor(rpId: string, credentialId: string): string | undefined {
+  const entry = readMap()?.entries[credentialId]
+  return entry?.rpId === rpId ? entry.userHandle : undefined
 }
 
 /** A remembered account for the sign-in screen: a root record that names the tag it claimed. */
@@ -159,7 +165,7 @@ export class WebPasskeyIdentityMap {
   }
 
   /** `stillOwns` is asked under the lock, before the write: a caller whose operation ended writes nothing. */
-  async upsert(meta: RecoveryMetadata, stillOwns?: () => boolean): Promise<void> {
+  async upsert(meta: StoredRecoveryMetadata, stillOwns?: () => boolean): Promise<void> {
     await withMapLock(async () => {
       if (stillOwns && !stillOwns()) return
       const map = await this.load()

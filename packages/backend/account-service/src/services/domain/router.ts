@@ -4,6 +4,8 @@
  *   GET  /domain/available  - open; global availability probe (available / reserved / blocked)
  *                             plus blocklist flag; issues nothing before the passkey ceremony
  *   POST /domain/available  - open; same probe plus read-only validation of a name grant
+ *   POST /domain/draw       - open; a random free name with the grant that prices it, for a
+ *                             wallet entering with no passkey yet
  *   GET  /domain/account    - open; the OxideAccount predicted for a bootstrap EOA — the subject a
  *                             reservation must bind so the wallet's later sign replays it
  *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline}, quoted
@@ -79,6 +81,13 @@ const AccountSchema = z.object({
   bootstrap: z.string().regex(ADDRESS, "bootstrap must be a 0x 20-byte address"),
 })
 
+const DrawSchema = z.object({
+  ensDomain: z
+    .string()
+    .max(253)
+    .regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, "ensDomain must be a lowercase dotted domain"),
+})
+
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
 
@@ -122,7 +131,10 @@ const EntitlementSchema = z.object({
 export function createDomainRouter(
   service: DomainService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
-  limiters: Pick<AccountServiceLimiters, "onboardingGated" | "onboardingRequests" | "availability">,
+  limiters: Pick<
+    AccountServiceLimiters,
+    "onboardingGated" | "onboardingRequests" | "availability" | "draw"
+  >,
   entitlementsToken: string,
   goldenTicket?: GoldenTicketDeps,
 ): Router {
@@ -261,6 +273,14 @@ export function createDomainRouter(
       }
     },
   )
+
+  router.post("/draw", limiters.draw, validateRequest(DrawSchema), async (req, res) => {
+    try {
+      res.json(await service.drawName(req.body.ensDomain))
+    } catch (err) {
+      respondHttpError(res, err, "domain/draw")
+    }
+  })
 
   router.get("/account", validateRequest(AccountSchema, "query"), (req, res) => {
     try {
