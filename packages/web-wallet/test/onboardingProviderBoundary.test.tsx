@@ -200,7 +200,12 @@ const render = (path: string, element: ReactNode) =>
     )
   })
 
-const wizardShown = () => container.querySelector("input[placeholder]") !== null
+// The wizard's first surface: the tag field, or the one button a visitor with nothing here gets.
+const wizardShown = () =>
+  container.querySelector("input[placeholder]") !== null ||
+  Array.from(container.querySelectorAll("button")).some(
+    (b) => b.textContent === "Create your wallet",
+  )
 const crash = () => container.querySelector('[data-testid="crash"]')?.textContent ?? null
 
 describe("the signup wizard outside the asset layer", () => {
