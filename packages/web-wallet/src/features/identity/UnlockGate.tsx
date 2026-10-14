@@ -112,12 +112,13 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         const verdict = mismatchVerdictOf(e)
         if (verdict) {
           fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
-          const macPhone = verdict === "wrong-key" && currentMacCopyMayBeWrong(observedOf(e))
+          const mac = currentMacCopyMayBeWrong(observedOf(e))
           setRefusal({
             name: STORED_ADDRESS_MISMATCH,
             message: "",
             verdict,
-            ...(macPhone ? { macPhone } : {}),
+            ...(mac ? { macUpdate: true } : {}),
+            ...(mac && verdict === "wrong-key" ? { macPhone: true } : {}),
           })
           return
         }

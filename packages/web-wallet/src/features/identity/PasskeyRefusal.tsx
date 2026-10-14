@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { type ReactNode, useEffect, useState } from "react"
 import type { SignInRoute } from "@obsidion/core/types"
 import {
   APPLE_FLOOR_COPY,
@@ -12,8 +12,13 @@ import {
   isNoCredentialError,
   isPasskeyCancelled,
   LEFTOVER_PASSKEY_COPY,
+  MAC_UPDATE_COPY,
   MAC_WRONG_KEY_COPY,
   MISMATCH_COPY,
+  type MacUpdateAdvice,
+  currentUserAgentInfo,
+  currentUserAgentInfoSync,
+  macUpdateAdviceFor,
   PHONE_STEPS_COPY,
   type PhoneReach,
   type RefusalRow,
@@ -52,6 +57,47 @@ export type RouteRefusal = RefusalState & {
   reach?: PhoneReach
   /** A sign-in miss that may be this Mac's own copy returning the wrong key: the phone leads. */
   macPhone?: boolean
+  /** A sign-in miss the Apple bug may explain, so the card suggests a macOS update. */
+  macUpdate?: boolean
+}
+
+/** How long the update line waits for the macOS version before taking the wording that needs none. */
+const MAC_VERSION_WAIT_MS = 1_000
+
+/** The update line, worded by the macOS version Client Hints report; a late answer still counts. */
+function MacUpdateLine() {
+  const [advice, setAdvice] = useState<MacUpdateAdvice>()
+  useEffect(() => {
+    let live = true
+    let answered = false
+    const fromUserAgent = () => macUpdateAdviceFor(currentUserAgentInfoSync())
+    const wait = setTimeout(() => {
+      if (live && !answered) setAdvice(fromUserAgent())
+    }, MAC_VERSION_WAIT_MS)
+    currentUserAgentInfo().then(
+      (ua) => {
+        answered = true
+        if (live) setAdvice(macUpdateAdviceFor(ua))
+      },
+      () => {
+        answered = true
+        if (live) setAdvice(fromUserAgent())
+      },
+    )
+    return () => {
+      live = false
+      clearTimeout(wait)
+    }
+  }, [])
+  if (!advice) return null
+  return (
+    <p
+      className="ww-paylink-summary__caption ww-passkey-refusal__message"
+      data-testid="passkey-mac-update"
+    >
+      {MAC_UPDATE_COPY[advice]}
+    </p>
+  )
 }
 
 /** The line under a refusal that left a passkey behind: where it is and how to delete it. */
@@ -315,6 +361,7 @@ export function PasskeyRefusal({
       <p role="alert" className="ww-paylink-summary__caption ww-passkey-refusal__message">
         {row.message ?? error.message}
       </p>
+      {error.macUpdate && <MacUpdateLine />}
       {error.belowMacFloor && <AppleFloorLine />}
       {error.safariAdvice && (
         <p

@@ -6,7 +6,11 @@ import {
   MAC_FLOORS_ADMITTED,
 } from "./laptopCreation.js"
 import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "./passkeyCapabilities.js"
-import { IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
+import {
+  type UserAgentInfo,
+  IOS_PASSKEY_FLOOR,
+  macosSyncedCopyReadsRight,
+} from "./userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
   "This browser doesn't support passkeys, or the browser features the wallet needs with them. " +
@@ -442,6 +446,23 @@ export const MISMATCH_COPY: Readonly<Record<"wrong-key" | "not-reproduced", Refu
       "That passkey didn't open your wallet this time. Try again, or open it with your phone or a " +
       "security key.",
   },
+}
+
+const MAC_UPDATE_FIXED = "later versions fixed this on the Macs we tested."
+
+/** Under a Mac sign-in card the Apple bug may explain: an update is worth a try, never a promise. */
+export const MAC_UPDATE_COPY = {
+  below: `Updating macOS is worth a try: ${MAC_UPDATE_FIXED}`,
+  unknown: `If this Mac isn't on the latest macOS, updating it is worth a try: ${MAC_UPDATE_FIXED}`,
+} as const
+
+export type MacUpdateAdvice = keyof typeof MAC_UPDATE_COPY
+
+/** Which update line a Mac gets: none where the reported macOS already reads its synced copy right. */
+export function macUpdateAdviceFor(ua: UserAgentInfo): MacUpdateAdvice | undefined {
+  if (ua.osFamily !== "macos") return undefined
+  if (!ua.osVersionFromHints) return "unknown"
+  return macosSyncedCopyReadsRight(ua.osVersionReported) ? undefined : "below"
 }
 
 /** The certain wrong key on a Mac, whose card leads with the phone. */

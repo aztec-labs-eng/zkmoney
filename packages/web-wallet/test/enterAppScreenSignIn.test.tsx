@@ -1504,6 +1504,27 @@ describe("the pinned sign-in", () => {
       expect(byTestId("enter-retry")).not.toBeNull()
     })
 
+    it("a key mismatch suggests a macOS update for this computer's answer, not another device's", async () => {
+      const update = () => byTestId("passkey-mac-update")
+      for (const [attachment, shown] of [
+        ["platform", true],
+        ["cross-platform", false],
+      ] as const) {
+        onMac()
+        resolvedLookup("alice", true)
+        await arrive("/enter?handle=alice")
+        h.enterWithPasskey.mockResolvedValueOnce({
+          ...localCopyMiss(),
+          observed: { credentialId: CANDIDATE.credentialId, attachment },
+        })
+        await click("sign-in-login")
+        expect(refused()?.dataset.reason).toBe("PasskeyKeyMismatchError")
+        expect(update() !== null).toBe(shown)
+        act(() => root.unmount())
+        root = createRoot(container)
+      }
+    })
+
     it("Show passkeys from that card runs the chooser without the phone", async () => {
       onMac()
       await reachFound()

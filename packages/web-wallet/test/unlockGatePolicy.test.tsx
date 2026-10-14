@@ -305,6 +305,8 @@ describe("UnlockGate", () => {
   })
 
   describe("on a Mac", () => {
+    const ZERO_ID = "00000000-0000-0000-0000-000000000000"
+    const GPM_ID = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"
     const MAC_CHROME =
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
       "Chrome/155.0.0.0 Safari/537.36"
@@ -380,6 +382,30 @@ describe("UnlockGate", () => {
       expect(byTestId("unlock-phone")).not.toBeNull()
       expect(container.textContent).toContain("wrong key")
     })
+
+    it.each([
+      ["this computer's answer with no record id", { attachment: "platform" }, true],
+      ["a zero record id", { attachment: "platform", recordAaguid: ZERO_ID }, true],
+      ["another device's answer", { attachment: "cross-platform" }, false],
+      ["a Google Password Manager record", { attachment: "platform", recordAaguid: GPM_ID }, false],
+    ] as const)(
+      "a not-reproduced mismatch from %s: update line %s",
+      async (_n, observed, shown) => {
+        const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+        h.wallet = new FakeWallet()
+        h.unlock.mockRejectedValueOnce(
+          Object.assign(new StoredAddressMismatchError(), {
+            verdict: "not-reproduced",
+            observed: { credentialId: "cred", ...observed },
+          }),
+        )
+        await render()
+        await tapUnlock()
+        expect(byTestId("unlock-retry")).not.toBeNull()
+        expect(byTestId("passkey-mac-update") !== null).toBe(shown)
+        expect(byTestId("unlock-phone")).toBeNull()
+      },
+    )
 
     it("an answer from another device on a trusted browser keeps today's card", async () => {
       const { StoredAddressMismatchError } = await import("@obsidion/front-core")

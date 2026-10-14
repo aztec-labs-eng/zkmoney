@@ -172,6 +172,96 @@ describe("PasskeyRefusal", () => {
   })
 })
 
+describe("PasskeyRefusal's macOS update line", () => {
+  const MAC_CHROME =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
+    "Chrome/155.0.0.0 Safari/537.36"
+  const MAC_SAFARI =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+    "Version/26.4 Safari/605.1.15"
+  const userAgent = Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent")!
+  /** The browser's user agent, and Client Hints answering with `platformVersion`. */
+  const browser = (ua: string, platformVersion?: () => Promise<{ platformVersion: string }>) => {
+    Object.defineProperty(navigator, "userAgent", { value: ua, configurable: true })
+    Object.defineProperty(navigator, "userAgentData", {
+      value: platformVersion
+        ? { platform: "macOS", brands: [], getHighEntropyValues: platformVersion }
+        : undefined,
+      configurable: true,
+    })
+  }
+  afterEach(() => {
+    Object.defineProperty(navigator, "userAgent", userAgent)
+    delete (navigator as { userAgentData?: unknown }).userAgentData
+    vi.useRealTimers()
+  })
+  const wrongKey = (macUpdate: boolean): RouteRefusal => ({
+    name: "StoredAddressMismatchError",
+    message: "",
+    verdict: "wrong-key",
+    ...(macUpdate ? { macUpdate } : {}),
+  })
+  const line = () => container.querySelector('[data-testid="passkey-mac-update"]')?.textContent
+  const show = (error: RouteRefusal) =>
+    act(async () => root.render(<PasskeyRefusal error={error} verdict={error.verdict} />))
+
+  it("words the line by the reported macOS, and gives none past the floors", async () => {
+    browser(MAC_CHROME, async () => ({ platformVersion: "26.2.0" }))
+    await show(wrongKey(true))
+    expect(line()).toBe(errors.MAC_UPDATE_COPY.below)
+
+    act(() => root.unmount())
+    root = createRoot(container)
+    browser(MAC_CHROME, async () => ({ platformVersion: "26.4.1" }))
+    await show(wrongKey(true))
+    expect(line()).toBeUndefined()
+  })
+
+  it("Safari, which reports no version, gets the conditional line", async () => {
+    browser(MAC_SAFARI)
+    await show(wrongKey(true))
+    expect(line()).toBe(errors.MAC_UPDATE_COPY.unknown)
+  })
+
+  it("a card the screen did not mark shows no line", async () => {
+    browser(MAC_CHROME, async () => ({ platformVersion: "26.2.0" }))
+    await show(wrongKey(false))
+    expect(line()).toBeUndefined()
+  })
+
+  it("hints that never answer leave the conditional line; a late answer still counts", async () => {
+    vi.useFakeTimers()
+    let answer!: (v: { platformVersion: string }) => void
+    browser(MAC_CHROME, () => new Promise((resolve) => (answer = resolve)))
+    await show(wrongKey(true))
+    expect(line()).toBeUndefined()
+    await act(async () => vi.advanceTimersByTime(1_000))
+    expect(line()).toBe(errors.MAC_UPDATE_COPY.unknown)
+    await act(async () => answer({ platformVersion: "15.6.1" }))
+    expect(line()).toBe(errors.MAC_UPDATE_COPY.below)
+  })
+
+  it("a late answer past the floors takes the line away", async () => {
+    vi.useFakeTimers()
+    let answer!: (v: { platformVersion: string }) => void
+    browser(MAC_CHROME, () => new Promise((resolve) => (answer = resolve)))
+    await show(wrongKey(true))
+    await act(async () => vi.advanceTimersByTime(1_000))
+    expect(line()).toBe(errors.MAC_UPDATE_COPY.unknown)
+    await act(async () => answer({ platformVersion: "26.6.2" }))
+    expect(line()).toBeUndefined()
+  })
+
+  it("a card swapped for one without the line before the answer shows none", async () => {
+    let answer!: (v: { platformVersion: string }) => void
+    browser(MAC_CHROME, () => new Promise((resolve) => (answer = resolve)))
+    await show(wrongKey(true))
+    await show(wrongKey(false))
+    await act(async () => answer({ platformVersion: "15.6.1" }))
+    expect(line()).toBeUndefined()
+  })
+})
+
 describe("PasskeyRefusal after a creation on this computer", () => {
   const phoneExit = () =>
     container.querySelector<HTMLButtonElement>('[data-testid="passkey-phone"]')

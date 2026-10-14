@@ -4,6 +4,7 @@ import * as errors from "../src/policy/passkeyErrors.js"
 import {
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
+  MAC_UPDATE_COPY,
   MAC_WRONG_KEY_COPY,
   MISMATCH_COPY,
   PHONE_STEPS_COPY,
@@ -12,11 +13,13 @@ import {
   UPDATE_CHROME_COPY,
   extensionLineFor,
   localNoteFor,
+  macUpdateAdviceFor,
   refusalFor,
   repeatedRefusalLineFor,
   stepsCopyFor,
   supportedFor,
 } from "../src/policy/refusalCopy.js"
+import { parseUserAgent } from "../src/policy/userAgentInfo.js"
 
 const POLICY_ERRORS = [
   errors.PhoneRequiredError,
@@ -195,6 +198,42 @@ describe("copy selection", () => {
     ).not.toContain("Google Password Manager")
     expect(supportedFor({ local: false, chromeTip: "apple" })).toBe(PHONE_STEPS_COPY.supported)
     expect(supportedFor()).toBe(PHONE_STEPS_COPY.supported)
+  })
+})
+
+describe("macUpdateAdviceFor", () => {
+  const hinted = (platform: string, platformVersion: string) =>
+    parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/155.0.0.0 Safari/537.36",
+      userAgentData: { platform, platformVersion },
+    })
+
+  it("words the line by what the browser reports, and gives none past the floors", () => {
+    const safari = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+        "Version/26.4 Safari/605.1.15",
+    })
+    expect(macUpdateAdviceFor(safari)).toBe("unknown")
+    expect(macUpdateAdviceFor(hinted("macOS", "26.2.0"))).toBe("below")
+    expect(macUpdateAdviceFor(hinted("macOS", "14.6"))).toBe("below")
+    expect(macUpdateAdviceFor(hinted("macOS", "26.4.1"))).toBeUndefined()
+    expect(macUpdateAdviceFor(hinted("macOS", "15.7.5"))).toBeUndefined()
+    const windows = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/155.0.0.0 Safari/537.36",
+    })
+    expect(macUpdateAdviceFor(windows)).toBeUndefined()
+  })
+
+  it("never promises", () => {
+    for (const line of Object.values(MAC_UPDATE_COPY)) {
+      expect(line).toContain("worth a try")
+      expect(line).not.toMatch(/\bwill\b|\bfixes\b/)
+    }
   })
 })
 

@@ -179,9 +179,12 @@ function extensionAdviceFor(e: {
   return extensionAnswersPasskeys("get") ? "use" : "install"
 }
 
-/** A card for a miss that may be this Mac's own copy returning the wrong key leads with the phone. */
-const macPhoneFor = (observed: Observation | undefined): Partial<Refusal> =>
-  currentMacCopyMayBeWrong(observed) ? { macPhone: true } : {}
+/**
+ * A card for a miss that may be this Mac's own copy returning the wrong key suggests a macOS
+ * update and, where `lead`, leads with the phone.
+ */
+const macHelpFor = (observed: Observation | undefined, lead = false): Partial<Refusal> =>
+  currentMacCopyMayBeWrong(observed) ? { macUpdate: true, ...(lead ? { macPhone: true } : {}) } : {}
 
 /** The card for a record this browser holds that the passkey no longer reproduces. */
 function mismatchRefusal(e: unknown): Refusal {
@@ -190,7 +193,7 @@ function mismatchRefusal(e: unknown): Refusal {
     name: STORED_ADDRESS_MISMATCH,
     message: "",
     verdict,
-    ...(verdict === "wrong-key" ? macPhoneFor(observedOf(e)) : {}),
+    ...macHelpFor(observedOf(e), verdict === "wrong-key"),
   }
 }
 
@@ -636,7 +639,9 @@ export function EnterAppScreen() {
     const card = missDiagnosisCard(diagnosis, tag)
     if (!card) return false
     fireEvent("action_failed", { action: entry.action, code: BY_TAG_FAILURE_CODES[diagnosis] })
-    setRefusal(card)
+    setRefusal(
+      diagnosis === "NOT_REPRODUCED_HERE" ? { ...card, ...macHelpFor(result.observed) } : card,
+    )
     return true
   }
 
@@ -789,7 +794,7 @@ export function EnterAppScreen() {
             name: STORED_ADDRESS_MISMATCH,
             message: "",
             verdict: result.verdict,
-            ...(result.verdict === "wrong-key" ? macPhoneFor(result.observed) : {}),
+            ...macHelpFor(result.observed, result.verdict === "wrong-key"),
           })
           return
         }
@@ -806,7 +811,7 @@ export function EnterAppScreen() {
             name: STORED_ADDRESS_MISMATCH,
             message: "",
             verdict: "wrong-key",
-            ...macPhoneFor(result.observed),
+            ...macHelpFor(result.observed, true),
           })
           return
         }
@@ -816,6 +821,7 @@ export function EnterAppScreen() {
             diagnosis === "REGISTRY_UNANCHORED"
               ? `Your passkey reproduces @${entry.tag}'s account, but its record couldn't be confirmed. Try again.`
               : `This passkey's key doesn't reproduce @${entry.tag}'s account. Go back and check the tag, or choose Show passkeys and pick your phone (scan the QR code with it) or your security key in the browser's prompt.`,
+          ...(diagnosis === "PASSKEY_KEY_MISMATCH" ? macHelpFor(result.observed) : {}),
         })
         return
       }
@@ -828,7 +834,7 @@ export function EnterAppScreen() {
         setRefusal({ name: "error", message: NETWORK_MESSAGE })
         return
       }
-      refuse(new NoWalletForPasskeyError(), entry.action, macPhoneFor(result.observed))
+      refuse(new NoWalletForPasskeyError(), entry.action, macHelpFor(result.observed, true))
     } else if (result.reason === "confirm") {
       claimRef.current = result.claim
       accountRef.current = result.account

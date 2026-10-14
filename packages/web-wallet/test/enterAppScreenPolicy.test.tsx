@@ -792,6 +792,7 @@ describe("EnterAppScreen miss diagnosis", () => {
       expect(refused()?.dataset.reason).toBe("NoWalletForPasskeyError")
       expect(byTestId("enter-phone")).not.toBeNull()
       expect(byTestId("enter-show-passkeys")).not.toBeNull()
+      expect(byTestId("passkey-mac-update")).not.toBeNull()
 
       gatedEntry({ entered: false, reason: "unknown", observed: PLATFORM })
       await click("enter-phone")
@@ -807,6 +808,7 @@ describe("EnterAppScreen miss diagnosis", () => {
       expect(phoneOf(3)).toBeUndefined()
       expect(refused()?.dataset.reason).toBe("NoWalletForPasskeyError")
       expect(byTestId("enter-phone")).toBeNull()
+      expect(byTestId("passkey-mac-update")).toBeNull()
     })
 
     it("a record from another manager keeps today's no-wallet card", async () => {
