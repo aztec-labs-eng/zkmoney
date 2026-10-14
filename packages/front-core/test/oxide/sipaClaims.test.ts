@@ -38,7 +38,9 @@ const perSipa =
 // The composition's collaborators are all unit-tested in their own modules
 // (sdk reads, front-core crypto); here they are mocked so the test pins the
 // ORCHESTRATION: sequencing, store patches, dedup, and failure isolation.
-vi.mock("@obsidion/sdk", () => ({
+vi.mock("@obsidion/sdk", async () => ({
+  isAlreadyClaimedDepositError: (await import("../../../sdk/src/services/depositReceipt.js"))
+    .isAlreadyClaimedDepositError,
   fetchSipaEvents: mocks.fetchSipaEvents,
   readSweepEvents: mocks.readSweepEvents,
   readSweepEventsMany: vi.fn((client: unknown, windows: ScanWindow[], toBlock: bigint) =>

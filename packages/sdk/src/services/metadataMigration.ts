@@ -69,7 +69,7 @@ export function metadataDestination(tuple: OxideEnvTuple): MetadataDestination {
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-async function readDestinationState(
+export async function readMetadataDestinationState(
   client: PublicClient,
   destination: MetadataDestination,
   owner: Address,
@@ -129,7 +129,7 @@ export async function prepareMetadataUpdate(args: {
   ) {
     throw new Error("Migration requires an FPC, a deposit recipient, and a recovery commitment")
   }
-  const expectedStateHash = await readDestinationState(client, destination, owner)
+  const expectedStateHash = await readMetadataDestinationState(client, destination, owner)
   const intent: MetadataUpdateIntent = {
     owner,
     metadataRegistry: destination.metadataRegistry,
@@ -191,7 +191,11 @@ export async function assertMetadataUpdateFresh(
   client: PublicClient,
   prepared: PreparedMetadataUpdate,
 ): Promise<void> {
-  const state = await readDestinationState(client, prepared.destination, prepared.intent.owner)
+  const state = await readMetadataDestinationState(
+    client,
+    prepared.destination,
+    prepared.intent.owner,
+  )
   if (!same(state, prepared.intent.expectedStateHash)) {
     throw new Error("Destination metadata changed; prepare migration again before broadcasting")
   }
