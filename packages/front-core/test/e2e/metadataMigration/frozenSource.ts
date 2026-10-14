@@ -1,15 +1,20 @@
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
+import { InboxContract } from "@aztec/ethereum/contracts"
 import type { Hex } from "viem"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
 import type { ObsidionAccount } from "../../../../sdk/src/obsidion/alpha/account/ObsidionAccount.js"
 import { ObsidionWalletTest } from "../../../../sdk/src/obsidion/ObsidionWalletTest.js"
-import { readRefundableFrozenNotes } from "../../../../sdk/src/services/FrozenRefundMigrationRuntime.js"
+import {
+  readRefundableFrozenDeposits,
+  readRefundableFrozenNotes,
+} from "../../../../sdk/src/services/FrozenRefundMigrationRuntime.js"
 import { isSipaDepositClaimed } from "../../../../sdk/src/services/sipaClaim.js"
 import {
   l1DepositAndClaimPrivateBalance,
+  l1PortalDeposit,
   type OxideTokenSandbox,
 } from "../../../../sdk/test/utils/oxideTokenSandbox.js"
 import { SoftwareWebauthnKey } from "../../../../sdk/test/utils/softwareWebauthn.js"
@@ -52,12 +57,18 @@ export const SPENT_AFTER_FREEZE = 10n * 10n ** 18n
 /** The second deposit of a source holding only deposits; the live fixture's 50-token deposit is the first. */
 export const SECOND_DEPOSIT = 20n * 10n ** 18n
 
+/** A deposit whose message the freeze archive never absorbed: the portal refunds it from the L1 Inbox. */
+export const UNPROCESSED_DEPOSIT = 5n * 10n ** 18n
+
+/** Anvil's default finality lag; the refund classifier reads an unprocessed deposit only once it is final. */
+const FINALITY_BLOCKS = 64
+
 export type FrozenFunds = "notes" | "deposits"
 
 /**
- * The live-source portal, frozen by its owner once its funds are in a proven block, and the refund inputs of every
- * deposit it ever took. `notes`: a self-transfer turns the funding deposit into two notes (a deposit stays a deposit
- * until its first spend), and a second deposit stays unspent until after the freeze. `deposits`: two unspent deposits.
+ * The live-source portal, frozen by its owner, and the refund inputs of every deposit it ever took. `notes` holds two
+ * notes and a deposit spent only after the freeze; `deposits` holds two unspent deposits. Both add a deposit the freeze
+ * leaves unprocessed.
  */
 export async function prepareFrozenMetadataSource(
   sandbox: OxideTokenSandbox,
@@ -104,7 +115,47 @@ export async function prepareFrozenMetadataSource(
     nodeDebug(chain.nodeUrl),
     Number(await chain.node.getBlockNumber()),
   )
-  await source.portal.freeze()
+  // One block closes the unprocessed deposit's Inbox tree, which fixes its root, and the freeze comes before a
+  // checkpoint absorbs it.
+  const unprocessed = await l1PortalDeposit({
+    oxideStack: source.stack,
+    recipient: user.getAddress(),
+    amount: UNPROCESSED_DEPOSIT,
+    sharedSecretFr: Fr.random(),
+  })
+  descriptors.push(unprocessed)
+  const { publicClient } = source.stack
+  const inbox = new InboxContract(publicClient as never, await source.portal.getInbox())
+  const block = BigInt(unprocessed.l1BlockNumber)
+  const tree = BigInt(
+    (await inbox.getMessageSentEvents(block, block)).find((log) =>
+      log.args.leaf.equals(Fr.fromString(unprocessed.messageKey)),
+    )!.args.checkpointNumber,
+  )
+  for (let mined = 0; (await inbox.getState()).treeInProgress <= tree; mined++) {
+    if (mined === 10) throw new Error(`Inbox tree ${tree} did not close`)
+    await nodeDebug(chain.nodeUrl).mineBlock()
+  }
+  // The block that closed the tree does not absorb it. Proving it first keeps freeze()'s gas estimate valid.
+  await waitForProvenBlock(
+    chain.node,
+    nodeDebug(chain.nodeUrl),
+    Number(await chain.node.getBlockNumber()),
+  )
+  await source.portal.freeze({ waitForReceipt: true })
+  await (publicClient as never as { request(args: unknown): Promise<unknown> }).request({
+    method: "anvil_mine",
+    params: [`0x${FINALITY_BLOCKS.toString(16)}`],
+  })
+  const [classified] = await readRefundableFrozenDeposits({
+    portal: source.portal,
+    inbox,
+    node: chain.node,
+    depositMetadata: await (await user.makeDepositSpendMetadataResolver())(user.getAddress()),
+    descriptors: [unprocessed],
+  })
+  if (classified?.kind !== "unprocessed-deposit" || classified.waits)
+    throw new Error(`The freeze left the deposit ${classified?.kind ?? "unrefundable"}`)
   if (funds === "notes") {
     // Spending more than the notes hold consumes the deposit, after the freeze archive.
     await send(FROZEN_NOTES[0] + FROZEN_NOTES[1] + SPENT_AFTER_FREEZE / 2n)
@@ -137,6 +188,9 @@ export async function prepareFrozenMetadataSource(
     ...source,
     notes,
     descriptors,
-    total: source.total + (funds === "notes" ? SPENT_AFTER_FREEZE : SECOND_DEPOSIT),
+    total:
+      source.total +
+      (funds === "notes" ? SPENT_AFTER_FREEZE : SECOND_DEPOSIT) +
+      UNPROCESSED_DEPOSIT,
   }
 }

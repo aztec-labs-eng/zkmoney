@@ -578,6 +578,9 @@ function residualNotes(r: HistoricResidualSummary, stranded?: "small" | "frozen"
   }
   if (r.sweptDeposits > 0) notes.push(`${r.sweptDeposits} unclaimed deposit(s)`)
   if (r.inTransitDeposits > 0) notes.push(`${r.inTransitDeposits} deposit(s) in transit`)
+  if (r.waitingDeposits > 0) {
+    notes.push(`${r.waitingDeposits} deposit(s) waiting on the old network`)
+  }
   if (r.paylinkEscrows > 0) notes.push(`${r.paylinkEscrows} open paylink(s)`)
   if (r.lockedPaylinks.length > 0) {
     notes.push(

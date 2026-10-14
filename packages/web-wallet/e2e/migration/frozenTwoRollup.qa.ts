@@ -7,7 +7,7 @@ import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test, type Page } from "@playwright/test"
-import { createPublicClient, http, parseAbiItem, type Address } from "viem"
+import { createPublicClient, http, parseAbiItem, type Address, type PublicClient } from "viem"
 import {
   addVirtualAuthenticator,
   assertionCount,
@@ -17,7 +17,7 @@ import {
   signInPrompt,
   unlockIfLocked,
 } from "../support/browser"
-import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
+import { CHAIN_READ_POLL, mineBlocks, pacedMiner } from "../support/chain"
 import { fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import { navigateTo, pollBalance } from "../support/wallet"
@@ -37,6 +37,9 @@ const HISTORIC_MANIFEST = resolve(
 )
 /** `IExecutor.Flow.FrozenDepositRefund`. */
 const FROZEN_DEPOSIT_REFUND = 2
+/** `IExecutor.Flow.UnprocessedDepositRefund`. */
+const UNPROCESSED_DEPOSIT_REFUND = 3
+const SWEEP_EVENT = parseAbiItem("event Sweep(uint256 index, uint256 amount)")
 
 test.use({ actionTimeout: 120_000 })
 
@@ -53,6 +56,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
       console.log(`[browser:${msg.type()}] ${text.slice(0, 400)}`)
   })
   const authenticator = await addVirtualAuthenticator(context, page)
+  const l1 = createPublicClient({ transport: http(L1_RPC) })
   const children: ChildProcess[] = []
   try {
     // Runbook §6b steps 2–3: onboard, fund, and spend through a $20 link so the change is a note.
@@ -91,13 +95,25 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
     run("fund-sipa", `pnpm oxide:sandbox:fund-sipa --tag ${handle} --amount 10`, {
       AZTEC_NODE_URL: SOURCE_NODE,
     })
-    const fundedSipa = readFileSync(logPath("fund-sipa.log"), "utf8").match(
-      /sipa:\s+(0x[0-9a-fA-F]{40})/,
-    )?.[1] as Address
-    expect(fundedSipa).toBeTruthy()
+    const fundedSipa = sipaFunded("fund-sipa")
     stamp(`unspent deposit swept on A from ${fundedSipa}`)
+    // Runbook §6c step 2: a second deposit swept after A's last block, frozen unprocessed below. It
+    // goes in before the cutover, which moves the tag and the resolver's SIPA watcher to B.
+    const fundedAt = await l1.getBlockNumber()
+    run(
+      "fund-sipa-unprocessed",
+      `pnpm oxide:sandbox:fund-sipa --tag ${handle} --amount 10 --skipBlockAdvance`,
+      { AZTEC_NODE_URL: SOURCE_NODE },
+    )
+    const unprocessedSweep = await waitForSweep(
+      l1,
+      sipaFunded("fund-sipa-unprocessed"),
+      fundedAt,
+      stamp,
+    )
+    stamp(`second deposit swept on A in L1 tx ${unprocessedSweep.transactionHash}`)
 
-    // Runbook §6c steps 2–5, as an operator runs them.
+    // Runbook §6c steps 3–6, as an operator runs them.
     children.push(
       spawnLogged("destination", resolve(SANDBOX_ENV_DIR, "scripts/destinationRollup.sh"), [], {}),
     )
@@ -117,8 +133,15 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
     expect(Object.keys(profile.versions).length).toBe(2)
     expect(profile.versions[profile.current].nodeUrl).toBe(DESTINATION_NODE)
     stamp(`rolled to ${portalB} on rollup 2`)
-    run("freeze-portal", "pnpm oxide:sandbox:freeze-portal", { AZTEC_NODE_URL: SOURCE_NODE })
-    stamp("froze A")
+    run(
+      "freeze-portal",
+      `pnpm oxide:sandbox:freeze-portal --unprocessed-after ${unprocessedSweep.transactionHash}`,
+      { AZTEC_NODE_URL: SOURCE_NODE },
+    )
+    expect(readFileSync(logPath("freeze-portal.log"), "utf8")).toMatch(
+      /is unprocessed at the freeze archive/,
+    )
+    stamp("froze A with the second deposit unprocessed")
     children.push(
       spawnLogged("drive-blocks", "pnpm", ["sandbox:drive-blocks"], {
         AZTEC_NODE_URL: DESTINATION_NODE,
@@ -189,30 +212,30 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
     )
 
     await navigateTo(page, "Home")
-    // The notes, about $80, and the $10 deposit, less the tips and fees.
-    await pollBalance(page, 1_200_000).toBeGreaterThan(69)
+    // The notes, about $80, and the two $10 deposits, less the tips and fees.
+    await pollBalance(page, 1_200_000).toBeGreaterThan(79)
     stamp("balance on B")
     const portalA = JSON.parse(readFileSync(HISTORIC_MANIFEST, "utf8")).deployments[0]
       .portal as Address
-    const l1 = createPublicClient({ transport: http(L1_RPC) })
-    const [sweep] = await l1.getLogs({
-      address: fundedSipa,
-      event: parseAbiItem("event Sweep(uint256 index, uint256 amount)"),
-      fromBlock: 0n,
-    })
-    const depositRefunds = await l1.getLogs({
-      address: portalA,
-      event: parseAbiItem(
-        "event WithdrawalOrRefund(uint8 indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount)",
-      ),
-      args: { flow: FROZEN_DEPOSIT_REFUND },
-      fromBlock: 0n,
-    })
-    stamp(
-      `deposit refunds on A: ${depositRefunds.map((log) => log.args.executionAmount).join(", ")}`,
-    )
-    // The portal refunds the deposit's credited amount, which the SIPA's sweep logged.
-    expect(depositRefunds.map((log) => log.args.executionAmount)).toContain(sweep!.args.amount)
+    const [sweep] = await sweeps(l1, fundedSipa)
+    const refunds = async (flow: number) =>
+      (
+        await l1.getLogs({
+          address: portalA,
+          event: parseAbiItem(
+            "event WithdrawalOrRefund(uint8 indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount)",
+          ),
+          args: { flow },
+          fromBlock: 0n,
+        })
+      ).map((log) => log.args.executionAmount)
+    const frozenRefunds = await refunds(FROZEN_DEPOSIT_REFUND)
+    const unprocessedRefunds = await refunds(UNPROCESSED_DEPOSIT_REFUND)
+    stamp(`frozen-deposit refunds on A: ${frozenRefunds.join(", ")}`)
+    stamp(`unprocessed-deposit refunds on A: ${unprocessedRefunds.join(", ")}`)
+    // The portal refunds each deposit's credited amount, which its sweep logged.
+    expect(frozenRefunds).toContain(sweep!.args.amount)
+    expect(unprocessedRefunds).toEqual([unprocessedSweep.args.amount])
 
     await page.reload()
     await unlockIfLocked(page, page.getByRole("button", { name: "Notifications" }), 240_000)
@@ -222,7 +245,9 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
     const notices = JSON.stringify(
       await readAccountStorage(page, "@obsidion/app-notifications/records"),
     )
-    expect(notices).not.toMatch(/unclaimed deposit|too small to move|on a frozen version/)
+    expect(notices).not.toMatch(
+      /unclaimed deposit|too small to move|waiting on the old network|on a frozen version/,
+    )
     stamp("no prompt after reload")
   } finally {
     for (const child of children) {
@@ -236,6 +261,39 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
     }
   }
 })
+
+function sipaFunded(run: string): Address {
+  const sipa = readFileSync(logPath(`${run}.log`), "utf8").match(/sipa:\s+(0x[0-9a-fA-F]{40})/)?.[1]
+  if (!sipa) throw new Error(`${run} printed no SIPA address`)
+  return sipa as Address
+}
+
+async function sweeps(l1: PublicClient, sipa: Address, fromBlock = 0n) {
+  return l1.getLogs({ address: sipa, event: SWEEP_EVENT, fromBlock })
+}
+
+/**
+ * Waits for the relayer to sweep the SIPA after `after`. An L2 block mined after the sweep could
+ * start absorbing it, so a block is mined only while the sweep is still missing.
+ */
+async function waitForSweep(
+  l1: PublicClient,
+  sipa: Address,
+  after: bigint,
+  stamp: (msg: string) => void,
+) {
+  const end = Date.now() + 300_000
+  for (let polls = 1; Date.now() < end; polls++) {
+    const [found] = await sweeps(l1, sipa, after + 1n)
+    if (found) return found
+    if (polls % 6 === 0) {
+      stamp("no sweep yet; mining an L2 block on A")
+      await mineBlocks(1)
+    }
+    await new Promise((done) => setTimeout(done, 5_000))
+  }
+  throw new Error(`${sipa} was not swept after L1 block ${after}`)
+}
 
 /** A sign-in that could not read the passkey's key from L1 asks for it again; a user taps on. */
 async function approveAgainIfAsked(
