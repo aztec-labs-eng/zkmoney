@@ -148,7 +148,11 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
       }),
     )
 
-    // The user comes back to the wallet, which now boots rollup 2 with no session there.
+    // The user comes back to the wallet, which now boots rollup 2 with no session there. Its wallet
+    // database asks about analytics again once the account signs in.
+    await page.addLocatorHandler(page.getByRole("heading", { name: "Help improve zk.money" }), () =>
+      page.getByRole("button", { name: "No thanks" }).click(),
+    )
     await page.goto("/")
     const modal = page.getByTestId("migration-detected-modal")
     const logIn = page.getByRole("button", { name: "Log in" })
