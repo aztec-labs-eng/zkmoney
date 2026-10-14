@@ -2,7 +2,7 @@ import type { SipaOrigin } from "@obsidion/front-core"
 import type { SipaPortalTerms } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { DEMO_L1_TOKEN, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
-import { DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT } from "../../../src/dev/fakeL1Rpc"
+import { DEMO_DEPOSIT_FEE, DEMO_TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
 
 /** The origin capture deposits derive from; the observer fixture maps its implementation to the demo portal. */
 export const DEMO_ORIGIN: SipaOrigin = {
@@ -52,6 +52,6 @@ export async function captureSipaPortalTerms(): Promise<SipaPortalTerms> {
     portal: (origin ? ORIGIN_PORTAL : DEMO_OXIDE_TUPLE.portal) as Address,
     token: DEMO_L1_TOKEN,
     depositFee: DEMO_DEPOSIT_FEE,
-    fpcFundingCut: DEMO_FPC_FUNDING_CUT,
+    txAmountCap: DEMO_TX_AMOUNT_CAP,
   }
 }

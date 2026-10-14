@@ -33,6 +33,7 @@ import {
 import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
+import { useTxAmountCap } from "../../features/token/useTxAmountCap"
 
 /** The sheet's badge per phase; the word is front-core's `DEPOSIT_PHASE_COPY`. */
 const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {
@@ -72,6 +73,7 @@ export function DepositDetailModal({
   onClose: () => void
 }) {
   const config = getConfig()
+  const txAmountCap = useTxAmountCap()
   const amounts = depositAmounts(record)
   // A deposit that never credits L2 was charged no fee and receives nothing.
   const showBreakdown = !neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n
@@ -211,7 +213,7 @@ export function DepositDetailModal({
       </div>
 
       {record.phase === "recoverable" && (
-        <p className="ww-sheet__note">{unsweepableCopy(record)}</p>
+        <p className="ww-sheet__note">{unsweepableCopy(record, txAmountCap)}</p>
       )}
       {exit && (
         <PrimaryGradientButton

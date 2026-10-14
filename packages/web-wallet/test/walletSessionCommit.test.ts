@@ -1,4 +1,4 @@
-import type { Fr } from "@aztec/aztec.js/fields"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { describe, expect, it } from "vitest"
 import { signOut } from "../src/features/identity/signOut"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"

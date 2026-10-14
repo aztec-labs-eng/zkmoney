@@ -104,7 +104,7 @@ async function migrateFlow(
     // The historic portal: the tracker polls its spent bit, not the live one's.
     currentDeployment(params.historic),
     // Only prices the rows; a failed read leaves them without a fee rather than a wrong one.
-    loadMigrationFee(params.historic, params.current).catch(() => undefined),
+    loadMigrationFee(params.current).catch(() => undefined),
   ])
 
   // Before any record exists: a refused or failed publish ends the move with nothing burned.

@@ -4,21 +4,21 @@
  * OxideAccountFactory shapes) plus deploy-and-fund of the FPC itself.
  */
 
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { ContractArtifact } from "@aztec/aztec.js/abi"
-import { Fr } from "@aztec/aztec.js/fields"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
-import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { createEthereumChain } from "@aztec/ethereum/chain"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { FunctionSelector, loadContractArtifact } from "@aztec/stdlib/abi"
-import { InboxAbi } from "@aztec/l1-artifacts/InboxAbi"
-import { computeSecretHash } from "@aztec/stdlib/hash"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { computeSaltedInitializationHash, type ContractInstance } from "@aztec/stdlib/contract"
-import { createLogger } from "@aztec/foundation/log"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { ContractArtifact } from "@aztec-labs/aztec.js/abi"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { L1FeeJuicePortalManager } from "@aztec-labs/aztec.js/ethereum"
+import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
+import { createEthereumChain } from "@aztec-labs/ethereum/chain"
+import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
+import { FunctionSelector, loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import { InboxAbi } from "@aztec-foundation/l1-artifacts/InboxAbi"
+import { computeSecretHash } from "@aztec-labs/stdlib/hash"
+import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import { computeSaltedInitializationHash, type ContractInstance } from "@aztec-labs/stdlib/contract"
+import { createLogger } from "@aztec-labs/foundation/log"
+import { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { sharedStack } from "@obsidion/e2e-harness/suite-client"
 import {
   concatHex,
@@ -31,7 +31,7 @@ import {
 } from "viem"
 import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1-contracts"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { ClaimFPCContract } from "@obsidion/contracts"
 import { waitForBridgeMessage } from "./helper.js"
 import { claimFpcPasswordHash } from "../../src/feePaymentMethod/claimFpcRefuel.js"
@@ -575,10 +575,7 @@ export async function setupClaimFPC(
       params: [hdAccount.address, `0x${(10n ** 20n).toString(16)}`],
     } as never)
   const portalManager = await L1FeeJuicePortalManager.new(node, l1Client, createLogger("FeeJuice"))
-  const feeJuiceContract = FeeJuiceContract.at(
-    (await node.getProtocolContractAddresses()).feeJuice,
-    wallet,
-  )
+  const feeJuiceContract = FeeJuiceContract.withWallet(wallet)
   const bridgeResult = await portalManager.bridgeTokensPublic(fpcAddress, FEE_JUICE_AMOUNT, true)
   // Sandbox mines only on txs, so a fixed empty-tx count races the inbox lag —
   // this helper keeps nudging blocks until the message is ready.

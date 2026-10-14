@@ -18,10 +18,8 @@ import {
   type RegistryTagResolution,
   type RequestInlinePacket,
 } from "@obsidion/front-core"
-import { quotedDepositFee } from "@obsidion/core/constants"
 import { readDepositFee, resolveSipaAddress } from "@obsidion/sdk"
 import { requireTupleField } from "../../config/oxideTuple"
-import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "./eip681"
 
 export interface AccountlessResolveResult {
@@ -56,15 +54,14 @@ export async function resolveAccountlessRequest(
 ): Promise<AccountlessResolveResult> {
   const token = requireTupleField(deps.tuple, "token") as Address
   // The payee is a deposit SIPA either way — embedded or CCIP-resolved — so the amount this URI
-  // asks for is priced off what its sweep costs: this portal's sweep fee and its cut.
+  // asks for is priced off what its sweep costs: this portal's sweep fee.
   const implementation = await depositSipaImplementation(
     deps.publicClient,
     requireTupleField(deps.tuple, "sipaFactory") as Address,
     requireTupleField(deps.tuple, "portal") as Address,
   )
-  const [relayerFee, cut, decimals] = await Promise.all([
+  const [feeAtomic, decimals] = await Promise.all([
     readDepositFee(deps.publicClient, implementation),
-    fpcFundingCut(deps.publicClient, requireTupleField(deps.tuple, "portal") as Address),
     deps.publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
   ])
   // The URI asks for the link's amount in this token's base units, so a link that scales it
@@ -72,7 +69,6 @@ export async function resolveAccountlessRequest(
   // as 6, as the codec defines.
   const declared = packet.tokenDecimals ?? 6
   if (declared !== decimals) throw new RequestDecimalsMismatchError(declared, decimals)
-  const feeAtomic = quotedDepositFee(relayerFee, cut)
 
   const pin = await pinRequester(packet, deps)
   let sipaAddress = packet.sipaAddress as Address | undefined

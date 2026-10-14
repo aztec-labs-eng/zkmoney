@@ -5,15 +5,15 @@
  * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
-import { NO_FROM, BaseAccount } from "@aztec/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/aztec.js/fields"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { FunctionCall, type ContractArtifact } from "@aztec/stdlib/abi"
-import { ExecutionPayload, type TxHash } from "@aztec/stdlib/tx"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
+import { NO_FROM, BaseAccount } from "@aztec-labs/aztec.js/account"
+import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import { FunctionCall, type ContractArtifact } from "@aztec-labs/stdlib/abi"
+import { ExecutionPayload, type TxHash } from "@aztec-labs/stdlib/tx"
+import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import { keccak256, toBytes, type Hex } from "viem"
 import {
   TestTokenContract,
@@ -25,7 +25,7 @@ import {
   claimFpcOverheadGas,
   getHardcodedArtifact,
 } from "@obsidion/contracts"
-import type { PXE } from "@aztec/pxe/server"
+import type { PXE } from "@aztec-labs/pxe/server"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
 import { GOOGLE_CLIENT_ID, restoreFetch } from "../../utils/index.js"
@@ -250,7 +250,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         vfpc.fpcAddress,
       )
       const account = Contract.at(holder.getAddress(), accountArtifact, wallet)
-      const accountCall = account.methods.authorize_intents(padIntentHashes([intentHash]))
+      const accountCall = account.methods.authorize_intents!(padIntentHashes([intentHash]))
       const payload = await buildClaimSponsorPayload({
         fpcAddress: vfpc.fpcAddress,
         fpcArtifact: vfpc.fpcArtifact,

@@ -10,8 +10,8 @@
 // v4-canonical build the platform registers the v4 blob (registerGenerationArtifact,
 // under "sipaBroadcaster"); here we pick it by canonical stack, else the v5 default.
 
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import type { ContractArtifact } from "@aztec/stdlib/abi"
+import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { getBroadcasterArtifact } from "@obsidion/sdk"
 import { canonicalGenerationStack, getRegisteredGenerationArtifact } from "src/core"
 

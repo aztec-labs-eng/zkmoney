@@ -19,7 +19,7 @@ import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import { bytesToHex, getAddress, hexToBytes } from "viem"
 import { normalize } from "viem/ens"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 
 /** The connect format version this build mints. Coupled with the chain segment. */
 export const CONNECT_FORMAT_VERSION = "1.0"

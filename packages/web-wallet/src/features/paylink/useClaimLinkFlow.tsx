@@ -12,7 +12,7 @@ import {
 import { getConfig } from "../../config/env"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { useDepositSkim, useSweepDeductions } from "../onboarding/registrationTerms"
+import { useDepositSkim } from "../onboarding/registrationTerms"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
 import { useRegistrationPublishStalled } from "../onboarding/webRegistration"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
@@ -220,7 +220,6 @@ export function useClaimLinkFlow(
   }, [fragment, claimDeps, continuation === null])
   const navigate = useNavigate()
   const config = getConfig()
-  const deductions = useSweepDeductions(config, undefined, continuation !== null)
   const sweepFee = useDepositSkim(config, continuation !== null)
   const [beat, setBeat] = useState<ClaimBeat>()
   const [l1Open, setL1Open] = useState(false)
@@ -518,10 +517,6 @@ export function useClaimLinkFlow(
     node: obsidionWallet?.node,
     noteAmount: paylinkAmount,
     schedule: reviewSchedule,
-    cuts:
-      deductions === undefined
-        ? undefined
-        : { withdrawalCut: deductions.fpcCut, depositCut: deductions.fpcCut },
     initialSpeed: reviewTerms?.speed,
     onCommit: (tip, speed) => {
       if (reviewRecord)
@@ -567,12 +562,11 @@ export function useClaimLinkFlow(
       // a claim runs on in the background, its status the review's word.
       <ClaimReviewStep
         quote={
-          deductions === undefined || !reviewSchedule || proverTip === undefined
+          !reviewSchedule || proverTip === undefined
             ? undefined
             : paylinkSignupQuote({
                 ...(paylinkAmount !== undefined ? { paylink: paylinkAmount } : {}),
                 schedule: reviewSchedule,
-                cuts: { withdrawalCut: deductions.fpcCut, depositCut: deductions.fpcCut },
                 sweepFee,
                 proverTip,
               })

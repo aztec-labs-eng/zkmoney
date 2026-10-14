@@ -46,7 +46,7 @@ import {
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
   PUBLIC_TX_L2_GAS_OVERHEAD,
-} from "@aztec/constants"
+} from "@aztec-labs/constants"
 import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
 import { SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH } from "./claimFpcOverhead.js"
 import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"

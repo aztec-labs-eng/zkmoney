@@ -12,7 +12,7 @@
  * deployment-coupled input proving the hash actually moves when that input does.
  */
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,

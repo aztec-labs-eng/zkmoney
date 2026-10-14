@@ -3,7 +3,7 @@
  * `/enter` over the session's own key: no ceremony, the record anchors, and the Registry decides
  * between a named account and a nameless one.
  */
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { RecoverPasskeyResult } from "@obsidion/sdk"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { getContractAddress, type Address } from "viem"
@@ -167,9 +167,9 @@ describe("enterWithPasskey from the session's key", () => {
       op.abort()
       return { toString: () => ADDR }
     })
-    await expect(
-      reusePasskeyAccount(wallet, ADDR, undefined, gate, op.signal),
-    ).rejects.toSatisfy(isGateCancelled)
+    await expect(reusePasskeyAccount(wallet, ADDR, undefined, gate, op.signal)).rejects.toSatisfy(
+      isGateCancelled,
+    )
     expect(gate).toHaveBeenCalledTimes(1)
     expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
     expect(h.commitSecret).not.toHaveBeenCalled()
@@ -237,7 +237,11 @@ describe("enterWithPasskey from the session's key", () => {
     h.recoverFromCache.mockResolvedValue(undefined)
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })
+    await enterWithPasskey(wallet, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+    })
     expect(h.beginRecovery).toHaveBeenCalledWith(expect.objectContaining({ discover: true }))
   })
 
@@ -247,7 +251,11 @@ describe("enterWithPasskey from the session's key", () => {
     h.rootCredentialId.mockResolvedValue("root-a")
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })
+    await enterWithPasskey(wallet, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+    })
     // The record is never pinned from the screen: the browser's own chooser lists whatever holds
     // the passkey, and the anchors decide.
     expect(h.beginRecovery).toHaveBeenCalledWith(expect.objectContaining({ discover: true }))
@@ -261,7 +269,11 @@ describe("enterWithPasskey from the session's key", () => {
     h.recoverFromCache.mockResolvedValue(undefined)
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })
+    await enterWithPasskey(wallet, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+    })
     expect(h.beginRecovery).toHaveBeenCalledWith(
       expect.objectContaining({ credentialId: undefined }),
     )
@@ -292,21 +304,24 @@ describe("enterWithPasskey as the arrival probe", () => {
   it.each([
     ["laptop", LAPTOP],
     ["phone", PHONE],
-  ])("with no held key on a %s it reports ceremony-required before any gate or prompt", async (_p, ua) => {
-    vi.stubGlobal("navigator", { userAgent: ua })
-    h.recoverFromCache.mockResolvedValue(undefined)
-    const result = await enterWithPasskey(wallet, config, undefined, {
-      contractService: {} as never,
-      gate,
-      tiers: [],
-      cacheOnly: true,
-    })
-    expect(result).toEqual({ entered: false, reason: "ceremony-required" })
-    expect(gate).not.toHaveBeenCalled()
-    expect(h.beginRecovery).not.toHaveBeenCalled()
-    expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
-    expect(h.commitSecret).not.toHaveBeenCalled()
-  })
+  ])(
+    "with no held key on a %s it reports ceremony-required before any gate or prompt",
+    async (_p, ua) => {
+      vi.stubGlobal("navigator", { userAgent: ua })
+      h.recoverFromCache.mockResolvedValue(undefined)
+      const result = await enterWithPasskey(wallet, config, undefined, {
+        contractService: {} as never,
+        gate,
+        tiers: [],
+        cacheOnly: true,
+      })
+      expect(result).toEqual({ entered: false, reason: "ceremony-required" })
+      expect(gate).not.toHaveBeenCalled()
+      expect(h.beginRecovery).not.toHaveBeenCalled()
+      expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
+      expect(h.commitSecret).not.toHaveBeenCalled()
+    },
+  )
 
   it("the key source is resolved once: a source that answers first and not again still never reaches the gate", async () => {
     vi.stubGlobal("navigator", { userAgent: LAPTOP })
@@ -327,7 +342,12 @@ describe("enterWithPasskey as the arrival probe", () => {
   it("restoreCache:false asks the cache for the key in memory only; a miss runs the ceremony", async () => {
     vi.stubGlobal("navigator", { userAgent: LAPTOP })
     h.readNameOf.mockResolvedValue(nameless)
-    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [], restoreCache: false })
+    await enterWithPasskey(wallet, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+      restoreCache: false,
+    })
     expect(h.recoverFromCache).toHaveBeenCalledWith({ restore: false })
     expect(gate).not.toHaveBeenCalled()
 
@@ -335,7 +355,12 @@ describe("enterWithPasskey as the arrival probe", () => {
     h.recoverFromCache.mockResolvedValue(undefined)
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(nameless)
-    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [], restoreCache: false })
+    await enterWithPasskey(wallet, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+      restoreCache: false,
+    })
     expect(h.recoverFromCache).toHaveBeenCalledWith({ restore: false })
     expect(gate).toHaveBeenCalledTimes(1)
     expect(h.beginRecovery).toHaveBeenCalledTimes(1)
@@ -344,14 +369,24 @@ describe("enterWithPasskey as the arrival probe", () => {
   it("a failure before the commit is untagged; one after it carries the commit", async () => {
     h.readNameOf.mockRejectedValueOnce(new Error("rpc down"))
     await expect(
-      enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [], cacheOnly: true }),
+      enterWithPasskey(wallet, config, undefined, {
+        contractService: {} as never,
+        gate,
+        tiers: [],
+        cacheOnly: true,
+      }),
     ).rejects.not.toHaveProperty("committed")
     expect(h.commitSecret).not.toHaveBeenCalled()
 
     h.readNameOf.mockResolvedValue(nameless)
     h.addWebauthnAccount.mockRejectedValueOnce(new Error("disk full"))
     await expect(
-      enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [], cacheOnly: true }),
+      enterWithPasskey(wallet, config, undefined, {
+        contractService: {} as never,
+        gate,
+        tiers: [],
+        cacheOnly: true,
+      }),
     ).rejects.toMatchObject({ message: "disk full", committed: true })
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
   })

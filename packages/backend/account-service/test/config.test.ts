@@ -311,13 +311,11 @@ describe("loadConfig — the ticket schedule must register", () => {
 })
 
 describe("loadConfig — golden ticket", () => {
-  // Boot prices the burn at a zero portal cut and no prover tip; with no minimum that is the fee,
-  // the bridge remainder and the relayer tip.
+  // Boot prices the burn with no prover tip; with no minimum that is the fee, the bridge remainder
+  // and the relayer tip.
   const SLICE = goldenTicketQuote(
     { fee: REGISTRATION_SWEEP_FEE, min: 0n },
     {
-      withdrawalCut: 0n,
-      depositCut: 0n,
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
       relayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: 0n,
@@ -469,7 +467,7 @@ describe("loadConfig — golden ticket", () => {
     expect(() => loadConfig(withTicketProfile())).toThrow(
       new RegExp(
         `ACCOUNT_GOLDEN_TICKET_THRESHOLD=${SLICE} must exceed the registration burn ${SLICE} ` +
-          `at a zero portal cut \\(ticket fee ${REGISTRATION_SWEEP_FEE}, ticket min 0`,
+          `\\(ticket fee ${REGISTRATION_SWEEP_FEE}, ticket min 0`,
       ),
     )
     // Half a token is below the 0.61 the ticket schedule burns.

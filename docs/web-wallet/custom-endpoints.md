@@ -47,7 +47,7 @@ The Ethereum RPC is the trust anchor for the check above and for every L1 read t
 
 Every Ethereum RPC the wallet runs on must also serve `eth_simulateV1` with a state override, because swap withdrawals price the relayer's tip that way, as oxide's relayer does (see [withdrawals](../bridge/withdrawals.md)). Each source is checked where it enters, with one probe (`assertL1RpcSimulates` in `@obsidion/core/oxide`).
 
-The enclave URL is routing, not trust. Before encrypting anything to an enclave, the wallet fetches its attestation and requires that enclave's keys to be bound on the L1 portal with an approved PCR0 (`FleetSigner.connect`), so a fake enclave gets nothing and a relay sees only ciphertext. A self-hosted enclave must be registered on L1 the same way and must answer with permissive CORS headers, because the browser dials it directly.
+The enclave URL is routing, not trust. Before encrypting anything to an enclave, the wallet fetches its attestation and requires that enclave's keys to match its registration on the L1 `TeeRegistry` the portal is bound to (`FleetSigner.connect`), and the registry admits only enclaves that run its PCR0, so a fake enclave gets nothing and a relay sees only ciphertext. A self-hosted enclave must be registered on that `TeeRegistry` the same way and must answer with permissive CORS headers, because the browser dials it directly.
 
 ## Reporting
 

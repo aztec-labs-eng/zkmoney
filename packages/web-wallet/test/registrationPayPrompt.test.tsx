@@ -107,6 +107,7 @@ function fundingStore() {
       rateAtomicPerSecond: DAI,
       globalLimitAtomic: 50_000n * DAI,
       availableAtomic: 1_000n * DAI,
+      txAmountCapAtomic: 10_000n * DAI,
     }),
     policy: { maxHeadAgeMs: Infinity },
     visibility: { isVisible: () => true, onResume: () => () => {} },

@@ -21,7 +21,7 @@ Each step names the terminal it runs in:
 | Tool | Why | Check |
 | --- | --- | --- |
 | Foundry (`anvil`, `cast`) | L1 with the P256 precompile at `0x100`; onboarding reverts `AA23` without it | `anvil --version` |
-| Aztec CLI at the repo's pin | the node, `aztec-nargo` and `@aztec/builder` must match | `node -p "require('./packages/tooling/sandbox-env/package.json').dependencies['@aztec/aztec.js']"` |
+| Aztec CLI at the repo's pin | the node, `aztec-nargo` and `@aztec-labs/builder` must match | `node -p "require('./packages/tooling/sandbox-env/package.json').dependencies['@aztec-labs/aztec.js']"` |
 | Docker | postgres for account-service and zkmoney-api; redis for the resolver's rate limiter, which fails closed | `docker ps` |
 | `jq` | reading the manifest and profile | `jq --version` |
 

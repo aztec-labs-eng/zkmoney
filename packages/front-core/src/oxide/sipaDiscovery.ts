@@ -18,9 +18,9 @@
  * Shared by every wallet front end; the platform supplies the collaborators.
  */
 
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import type { ContractArtifact } from "@aztec/stdlib/abi"
-import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import type { PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {

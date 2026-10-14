@@ -1,8 +1,8 @@
 /** Reconstruct SIPA identities from `SIPA` events within the same rollup/deployment version. */
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { keccak256 } from "@aztec/foundation/crypto/keccak"
-import { EthAddress } from "@aztec/foundation/eth-address"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"

@@ -1,6 +1,6 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { ContractService, Network } from "@obsidion/sdk"
-import type { AztecNode } from "@aztec/aztec.js/node"
+import { Network, TokenService } from "@obsidion/sdk"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react"
 import {
   AccountProvider,
@@ -114,6 +114,7 @@ import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
 import { OperationsMount } from "./features/operations/OperationsMount"
 import { BroadcastsMount } from "./features/broadcasts/BroadcastsMount"
+import { oxideTokenImmutablesOf } from "./features/token/oxideToken"
 
 /** What the active tab hands the app once it may run the wallet. */
 export interface ActiveTabBoot {
@@ -133,6 +134,7 @@ export interface ActiveTabBoot {
 function createAppServices(node: AztecNode) {
   const config = getConfig()
   const storageAdapter = webStorage
+  TokenService.setImmutablesSource(oxideTokenImmutablesOf)
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
@@ -165,17 +167,6 @@ function createAppServices(node: AztecNode) {
         l1RpcUrl: config.l1RpcUrl,
         l1Chain: config.l1Chain,
         transformEnclaveUrl: (url) => (config.enclaveUrl ? `${config.enclaveUrl}/rpc` : url),
-        // The pinned enclave must be approved on the active token before it is handed to the
-        // services. Same node the PXE boots against; the token resolves once the contract
-        // service is up, so the connect skips until then.
-        getNode: () => node,
-        getTokenAddress: async () => {
-          try {
-            return await ContractService.getInstance().getContractAddress("oxideToken")
-          } catch {
-            return undefined // getInstance throws before the provider constructs the singleton
-          }
-        },
       }),
     },
     node,

@@ -44,8 +44,8 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   getConfig: () => ({ network: "sandbox" }),
 }))
 
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { REGISTRATION_MESSAGE_SECRET } from "@obsidion/sdk"
 import { claimSponsorContext } from "../src/features/onboarding/claimSponsorship"
 import { registrationGateWitness } from "../src/features/onboarding/registrationRail"
@@ -105,9 +105,11 @@ const witnessDeps = (identity: unknown, tuple: { namePortal: string } = CURRENT_
   } as never)
 
 /** The unlocked wallet's key material; `buildOxideAccountBinding` runs for real over it. */
-const keys = (user: AztecAddress) => ({ account: { getAddress: () => user }, secretKey: new Fr(0xb00751n) } as never)
+const keys = (user: AztecAddress) =>
+  ({ account: { getAddress: () => user }, secretKey: new Fr(0xb00751n) } as never)
 
-const witnessFor = (user: AztecAddress) => registrationGateWitness(witnessDeps(IDENTITY), keys(user))
+const witnessFor = (user: AztecAddress) =>
+  registrationGateWitness(witnessDeps(IDENTITY), keys(user))
 
 describe("the registration message a sponsored subscribe rides on", () => {
   beforeEach(() => {
@@ -130,7 +132,10 @@ describe("the registration message a sponsored subscribe rides on", () => {
 
   it("waits while no published generation holds a name for this wallet's key", async () => {
     // Nothing to attest yet, so there is no message to look for.
-    const found = await registrationGateWitness(witnessDeps(undefined), keys(AztecAddress.fromNumberUnsafe(10)))
+    const found = await registrationGateWitness(
+      witnessDeps(undefined),
+      keys(AztecAddress.fromNumberUnsafe(10)),
+    )
 
     expect(found).toEqual({ pending: "message" })
     expect(findRegistrationMessage).not.toHaveBeenCalled()
@@ -258,7 +263,9 @@ describe("the registration message a sponsored subscribe rides on", () => {
     )
     if (!("gate" in found)) throw new Error(`expected a witness, got ${JSON.stringify(found)}`)
 
-    expect(findRegistrationMessage.mock.calls[0][2].namePortal.toString()).toBe(HISTORIC_TUPLE.namePortal)
+    expect(findRegistrationMessage.mock.calls[0][2].namePortal.toString()).toBe(
+      HISTORIC_TUPLE.namePortal,
+    )
     expect(findRegistrationMessage.mock.calls[0][2].fpc.toString()).toBe(FPC.toString())
     expect(findRegistrationMessage.mock.calls[0][2].owner.toString()).toBe(OXIDE_ACCOUNT)
   })

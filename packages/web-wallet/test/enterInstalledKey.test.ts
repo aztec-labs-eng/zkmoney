@@ -5,7 +5,7 @@
  * account installed is the credential's own, so the sign-in takes one assertion and adopts that
  * key; a nameless account is not read, and the second assertion recovers the same one.
  */
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -355,7 +355,10 @@ describe("a sign-in anchored only by the master key adopts the credential's real
 
     it("without the flag a local answer is admitted too, and anchored from the local slot", async () => {
       // The flag only corrects a mislabel; it no longer gates whether this Mac's own copy may answer.
-      const { created, wallet, recorded, createObsidionAccount } = await laptopSignIn("local", false)
+      const { created, wallet, recorded, createObsidionAccount } = await laptopSignIn(
+        "local",
+        false,
+      )
       const result = await signIn(wallet, masterKeyOnly(created.secretKey))
       expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
       await committedTheAccount(created, createObsidionAccount)

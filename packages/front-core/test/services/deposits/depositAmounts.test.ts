@@ -82,17 +82,4 @@ describe("depositAmounts", () => {
       Number(a.netDisplay).toFixed(2),
     )
   })
-
-  it("reads the fee as the whole deduction and sums nothing onto it", () => {
-    // A record from a deployment that skims 0.25 carries a 0.5 fee; the cut stamped beside it is
-    // already inside that figure.
-    const record = { amount: "100", fee: "500000000000000000", fpcFundingCut: FEE }
-    const a = depositAmounts(record)
-    expect(a.feeAtomic).toBe(500000000000000000n)
-    expect(a.feeDisplay).toBe("0.5")
-    expect(a.netAtomic).toBe(99500000000000000000n)
-
-    const claimed = depositAmounts({ ...record, amount: "99.5", netAmount: "99500000000000000000" })
-    expect(claimed.grossAtomic).toBe(100000000000000000000n)
-  })
 })

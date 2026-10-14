@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { ProvingStage, provingProgress, type ProvingProgressEvent } from "@obsidion/proving-progress"
-import type { PXE } from "@aztec/pxe/client/lazy"
+import {
+  ProvingStage,
+  provingProgress,
+  type ProvingProgressEvent,
+} from "@obsidion/proving-progress"
+import type { PXE } from "@aztec-labs/pxe/client/lazy"
 import {
   PerfBucketAccumulator,
   proveTxWithProgress,
@@ -49,7 +53,9 @@ describe("proveTxWithProgress", () => {
         throw new Error("simulation reverted")
       },
     }
-    await expect(proveTxWithProgress(stubPxe, {} as any, { scopes: [] })).rejects.toThrow("simulation reverted")
+    await expect(proveTxWithProgress(stubPxe, {} as any, { scopes: [] })).rejects.toThrow(
+      "simulation reverted",
+    )
   })
 
   it("emits reset when pxe.proveTx fails so UI clears stranded stage state", async () => {
@@ -62,7 +68,9 @@ describe("proveTxWithProgress", () => {
         throw new Error("circuit failed")
       },
     }
-    await expect(proveTxWithProgress(stubPxe, {} as any, { scopes: [] })).rejects.toThrow("circuit failed")
+    await expect(proveTxWithProgress(stubPxe, {} as any, { scopes: [] })).rejects.toThrow(
+      "circuit failed",
+    )
     expect(resetCount).toBe(1)
   })
 

@@ -71,8 +71,6 @@ export interface DepositTerms {
   fee?: bigint
   /** The relayer's sweep fee, paid out of the schedule fee. Unknown until the deployment is read. */
   sweepFee?: bigint
-  /** Portal funding deduction, unknown until the deployed contract is read. */
-  fpcCut?: bigint
   tokenSymbol: string
   tokenDecimals: number
   /** The schedule this registration is quoted on. */
@@ -85,12 +83,11 @@ export interface DepositTerms {
 }
 
 /** What the total covers; each part is unknown until its inputs are read. */
-export function depositTermsSplit({ total, fee, sweepFee, fpcCut }: DepositTerms): {
+export function depositTermsSplit({ total, fee, sweepFee }: DepositTerms): {
   price?: bigint
   funding?: bigint
   opening?: bigint
 } {
-  const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
   return {
     // The tag price is what the fee carries above the sweep.
     price:
@@ -99,10 +96,9 @@ export function depositTermsSplit({ total, fee, sweepFee, fpcCut }: DepositTerms
         : fee > sweepFee
         ? fee - sweepFee
         : 0n,
-    // The relayer's sweep fee funds the network like the portal's cut, on every schedule: one figure.
-    funding: sweepFee === undefined || fpcCut === undefined ? undefined : sweepFee + fpcCut,
-    opening:
-      spent === undefined || total === undefined ? undefined : total > spent ? total - spent : 0n,
+    // The relayer's sweep fee funds the network on every schedule.
+    funding: sweepFee,
+    opening: fee === undefined || total === undefined ? undefined : total > fee ? total - fee : 0n,
   }
 }
 

@@ -2,7 +2,7 @@
  * The line that tells a laptop user this computer's copy of the passkey may answer: who sees it,
  * how its three showings are counted, and where the working beat puts it.
  */
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

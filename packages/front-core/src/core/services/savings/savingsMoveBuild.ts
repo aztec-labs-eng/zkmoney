@@ -1,5 +1,5 @@
-import { EthAddress, type AztecAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { EthAddress, type AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { WithdrawalOptions } from "@obsidion/sdk"
 import { buildSkyEscrowWithdrawal } from "@oxide/experiments/sky/withdraw_escrow.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
@@ -63,7 +63,7 @@ export async function buildSavingsMove(
     amount: quote.amount,
     withdrawalRelayerTip: quote.releaseTip,
     proverTip: 0n,
-    fpcFundingCut: quote.sourceCut,
+    portal: EthAddress.fromString(tupleField(source, "portal")),
     route: savingsRoute(quote.direction),
     recipientCommitment,
     recoveryAccount: EthAddress.fromString(deps.recoveryAccount),

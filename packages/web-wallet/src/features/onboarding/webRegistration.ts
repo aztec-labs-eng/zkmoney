@@ -204,7 +204,6 @@ export async function buildWebDetectionDeps(
         requireTupleField(tuple, "portal") as `0x${string}`,
       ),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
-      portal: requireTupleField(tuple, "portal") as `0x${string}`,
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.
       registrationController: await scheduleSource(config, publicClient as never),

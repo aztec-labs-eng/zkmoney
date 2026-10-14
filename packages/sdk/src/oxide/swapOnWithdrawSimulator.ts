@@ -177,9 +177,9 @@ export class SwapOnWithdrawSimulator {
   ) {}
 
   async simulate(args: SwapSimulationArgs): Promise<SwapSimulation> {
-    const { withdrawalRelayerTip, proverTip, fpcFundingCut } = args.deductions
+    const { withdrawalRelayerTip, proverTip } = args.deductions
     const daiForGas = args.daiForGas ?? 0n
-    const escrowFunding = args.amount - withdrawalRelayerTip - proverTip - fpcFundingCut
+    const escrowFunding = args.amount - withdrawalRelayerTip - proverTip
     if (escrowFunding <= daiForGas) {
       throw new RangeError(
         `swap-on-withdraw: the amount does not cover the withdrawal fees${

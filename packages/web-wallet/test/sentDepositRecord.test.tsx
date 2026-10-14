@@ -18,6 +18,9 @@ vi.mock("../src/lib/explorer", () => ({
     `https://etherscan.invalid/address/${address}`,
   l2TxUrl: () => undefined,
 }))
+vi.mock("../src/features/token/useTxAmountCap", () => ({
+  useTxAmountCap: () => 5166n * 10n ** 18n,
+}))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
@@ -41,18 +44,18 @@ const FUNDING_TX = `0x${"e6".repeat(32)}` as Hash
 const SWEEP_TX = `0x${"5e".repeat(32)}` as Hash
 const WALLET = `0x${"a1".repeat(20)}` as Hex
 
-/** 0.25 relayer sweep fee + 0.10 portal funding cut, base units. */
+/** The 0.25 relayer sweep fee. */
 const FACTS = {
-  fee: "0.35",
+  fee: "0.25",
   token: `0x${"bb".repeat(20)}` as Address,
   sweepFeeAtomic: 250_000_000_000_000_000n,
-  fpcFundingCutAtomic: 100_000_000_000_000_000n,
+  txAmountCap: 5166n * 10n ** 18n,
 }
 
 const SENT = {
   address: SIPA,
   txHash: FUNDING_TX,
-  amount: "100.35",
+  amount: "100.25",
   tokenSymbol: "DAI",
   walletName: "Rainbow",
   walletAddress: WALLET,
@@ -79,8 +82,7 @@ describe("sentDepositRecord", () => {
     const merged = sentDepositRecord(SENT, placeholder(), L1_CHAIN_ID, FACTS)!
 
     expect(merged.amount).toBe(SENT.amount)
-    expect(merged.fee).toBe("350000000000000000")
-    expect(merged.fpcFundingCut).toBe(FACTS.fpcFundingCutAtomic.toString())
+    expect(merged.fee).toBe("250000000000000000")
     expect(merged.fundingTxHash).toBe(FUNDING_TX)
     expect(merged.walletName).toBe(SENT.walletName)
   })
@@ -212,8 +214,8 @@ describe("DepositDetailModal on a just-sent deposit", () => {
       root.render(<DepositDetailModal record={merged} onClose={vi.fn()} />)
     })
 
-    expect(valueOf("Sent")).toBe(usdFigure("100.35"))
-    expect(valueOf("Fee")).toBe(usdFigure("0.35"))
+    expect(valueOf("Sent")).toBe(usdFigure("100.25"))
+    expect(valueOf("Fee")).toBe(usdFigure("0.25"))
     expect(valueOf("Received")).toBe(usdFigure("100"))
     expect(valueOf("Tx hash")).not.toBe("--")
   })

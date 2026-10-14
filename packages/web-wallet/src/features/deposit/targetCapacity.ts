@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { formatUnits, type Address } from "viem"
-import { readSipaPortalTerms, SOURCE_OPERATION_CAP, type SipaPortalTerms } from "@obsidion/sdk"
+import { readSipaPortalTerms, type SipaPortalTerms } from "@obsidion/sdk"
 import {
   evaluateCapacityEligibility,
   portalCapacityKey,
@@ -177,7 +177,6 @@ export function targetEligibility(
   return evaluateCapacityEligibility({
     state,
     required,
-    operationCap: SOURCE_OPERATION_CAP,
     now: Date.now(),
     staleAfterMs: store.policy.staleAfterMs,
   })
@@ -185,7 +184,7 @@ export function targetEligibility(
 
 /**
  * What the portal would credit for a registration ask sent to a recorded SIPA: the ask less the
- * record's signed registration fee and its portal's funding cut. Unknown until both are read.
+ * record's signed registration fee. Unknown until it is read.
  */
 export function registrationRequiredCredit(
   capacity: TargetCapacity,

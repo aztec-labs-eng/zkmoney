@@ -10,7 +10,7 @@ import {
   type Hex,
   toFunctionSelector,
 } from "viem"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   NameClaimStore,
   SIPADepositStore,
@@ -65,7 +65,7 @@ const h = vi.hoisted(() => ({
   balance: vi.fn(),
   receipt: vi.fn(),
   metadataRegistry: vi.fn(),
-  cut: vi.fn(),
+  cap: vi.fn(),
   /** The controller's immutable schedule, counted: the sweep reads it exactly once. */
   schedule: vi.fn(async () => PAID),
   config: {} as WebWalletConfig,
@@ -102,10 +102,10 @@ vi.mock("@obsidion/sdk", async (original) => ({
   ContractService: { getInstance: () => ({}) },
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ peekAuthService: () => undefined }))
-// The sandbox portal's cut. The earned quote is refused without one, so every restart here needs it.
-vi.mock("../src/features/fees/fpcFundingCut", () => ({
-  fpcFundingCut: () => h.cut(),
-  currentFpcFundingCut: () => h.cut(),
+// The portal's per-transaction cap. The manual sweep signs nothing without it.
+vi.mock("../src/features/token/oxideToken", async (original) => ({
+  ...(await original<object>()),
+  txAmountCap: () => h.cap(),
 }))
 vi.mock("../src/config/env", async (original) => ({
   ...(await original<object>()),
@@ -113,7 +113,11 @@ vi.mock("../src/config/env", async (original) => ({
 }))
 vi.mock("../src/config/oxideTuple", async (original) => ({
   ...(await original<object>()),
-  oxideEnvFor: async () => ({ tuple: {}, env: ENV, publicClient: { readContract: h.balance } }),
+  oxideEnvFor: async () => ({
+    tuple: { portal: PORTAL },
+    env: ENV,
+    publicClient: { readContract: h.balance },
+  }),
   l1PublicClient: () => ({ readContract: h.balance, getTransactionReceipt: h.receipt }),
 }))
 vi.mock("../src/features/onboarding/registrationTerms", async (original) => ({
@@ -264,7 +268,7 @@ beforeEach(async () => {
   h.redeem.mockReset().mockResolvedValue({ status: "created" })
   h.registeredOwner.mockReset().mockResolvedValue(zeroAddress)
   h.heldName.mockReset().mockResolvedValue(`0x${"00".repeat(32)}`)
-  h.cut.mockResolvedValue(0n)
+  h.cap.mockReset().mockResolvedValue(10_000n * DAI)
   h.metadataRegistry.mockResolvedValue(OWNER)
   h.balance.mockResolvedValue(0n)
   h.receipt.mockResolvedValue(transfer(REFUND))
@@ -424,7 +428,7 @@ describe("refund then restart the earned registration", () => {
         portal: PORTAL,
         token: TOKEN,
         depositFee: DAI / 10n,
-        fpcFundingCut: 0n,
+        txAmountCap: 10_000n * DAI,
       }))
       const read = vi.fn(async (key: PortalCapacityKey) => ({
         ...key,
@@ -434,6 +438,7 @@ describe("refund then restart the earned registration", () => {
         rateAtomicPerSecond: 0n,
         globalLimitAtomic: 2_583n * DAI,
         availableAtomic,
+        txAmountCapAtomic: 10_000n * DAI,
       }))
       const registry = createPortalCapacityRegistry({
         read,
@@ -946,16 +951,10 @@ describe("refund then restart the earned registration", () => {
       feeWaived: true,
     })
   })
-  // The sweep credits an opening balance over the portal's cut, so a deposit that clears fee plus
-  // minimum can still fall short of the floor the sweep enforces.
-  it.each([
-    ["the portal's cut lifts the floor above it", RANDOM_ASK, "does not yet cover"],
-    ["the portal's cut is unread, so the floor is unknown", undefined, "Try again"],
-  ])("signs nothing for a deposit while %s", async (_, cut, refusal) => {
+  it("signs nothing for a deposit while the portal's cap is unread", async () => {
     const replacement = await fundedReplacement()
-    if (cut === undefined) h.cut.mockRejectedValue(new Error("rpc down"))
-    else h.cut.mockResolvedValue(cut)
-    await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow(refusal)
+    h.cap.mockRejectedValue(new Error("rpc down"))
+    await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow("Try again")
     expect(h.send).not.toHaveBeenCalled()
   })
   // The SIPA swaps a stable into DAI at up to 1% loss before the controller floors it, so a stable
@@ -978,24 +977,6 @@ describe("refund then restart the earned registration", () => {
       expect.anything(),
       expect.objectContaining({ manifest: expect.objectContaining({ token: USDC }) }),
     )
-  })
-  it("refuses the restart while the portal's cut is unread, rather than losing the refund's entry", async () => {
-    h.cut.mockRejectedValue(new Error("rpc down"))
-
-    await expect(restart()).rejects.toThrow("Try again")
-
-    // Nothing was replaced, so the retry still has the refund to price an entry from.
-    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
-    expect(h.broadcast).not.toHaveBeenCalled()
-
-    h.cut.mockResolvedValue(0n)
-    const result = await restart()
-    expect(result.kind).toBe("pending")
-    expect(getPendingStore().get(OWNER)?.refundedEntry).toEqual({
-      sipaAddress: OLD,
-      recoveryTxHash: HASH,
-      amount: String(REFUND),
-    })
   })
   it.each(["not refunded", "standard quote", "same address"])(
     "preserves the old record when %s",

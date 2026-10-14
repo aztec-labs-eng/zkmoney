@@ -20,22 +20,22 @@ function client(values: Record<string, unknown>) {
 }
 
 describe("readSipaPortalTerms", () => {
-  it("reads the portal, token and fee off the implementation and the cut off that portal", async () => {
+  it("reads the portal, token and fee off the implementation and the cap off that portal", async () => {
     const { client: c, readContract } = client({
       [`${implementation}.PORTAL`]: portal,
       [`${implementation}.DEPOSIT_FEE`]: 5n,
       [`${implementation}.UNDERLYING`]: token,
-      [`${portal}.FPC_FUNDING_CUT`]: 2n,
+      [`${portal}.TX_AMOUNT_CAP`]: 2n,
     })
 
     await expect(readSipaPortalTerms(c, implementation)).resolves.toEqual({
       portal,
       token,
       depositFee: 5n,
-      fpcFundingCut: 2n,
+      txAmountCap: 2n,
     })
-    const cut = readContract.mock.calls.find(([call]) => call.functionName === "FPC_FUNDING_CUT")
-    expect(cut?.[0].address).toBe(portal)
+    const cap = readContract.mock.calls.find(([call]) => call.functionName === "TX_AMOUNT_CAP")
+    expect(cap?.[0].address).toBe(portal)
   })
 
   it("rejects when a read fails", async () => {
@@ -43,7 +43,7 @@ describe("readSipaPortalTerms", () => {
       [`${implementation}.PORTAL`]: portal,
       [`${implementation}.DEPOSIT_FEE`]: 5n,
       [`${implementation}.UNDERLYING`]: new Error("rpc down"),
-      [`${portal}.FPC_FUNDING_CUT`]: 2n,
+      [`${portal}.TX_AMOUNT_CAP`]: 2n,
     })
     await expect(readSipaPortalTerms(c, implementation)).rejects.toThrow("rpc down")
   })

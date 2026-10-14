@@ -49,6 +49,7 @@ export {
   canRecoverSwap,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
+  isEscrowBurn,
   isWithdrawalDelayed,
 } from "./WithdrawalTrackingService"
 export type {

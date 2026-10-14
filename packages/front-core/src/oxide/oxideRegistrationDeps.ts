@@ -6,9 +6,9 @@ import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contract
  */
 
 import { type Address, type Hex, type PublicClient } from "viem"
-import { Fr } from "@aztec/foundation/curves/bn254"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   type AuthKeyEntry,
   type R1PublicKeyArg,
@@ -39,7 +39,6 @@ import {
   SipaSelfResolver,
   fetchSipaResolverOperators,
   readDepositFee,
-  readFpcFundingCut,
   readRegistrationSIPAImplementation,
   readSweepEvents,
   resolverSelectionPolicy,
@@ -325,9 +324,9 @@ const REGISTRATION_IMMUTABLES_ABI = [
 
 /**
  * L1 deposit/sweep reads for the detection tick. The `floor` is the bar a registration sweep
- * accepts: the schedule (the signed terms when held, else the immutable one read from the chain)
- * priced against the portal's funding cut, so a deposit the sweep would refuse never reads funded.
- * The schedule, the portal's cut and the implementation's sweep fee are each read once and cached;
+ * accepts: the schedule (the signed terms when held, else the immutable one read from the chain),
+ * so a deposit the sweep would refuse never reads funded.
+ * The schedule and the implementation's sweep fee are each read once and cached;
  * a failed read drops its cache, and until it lands the floor stays unknown. The floor is a
  * progress signal — the Registry read is the authoritative confirmation.
  */
@@ -337,8 +336,6 @@ export function createRegistrationDepositReader(deps: {
   registrationImplementation: Address
   /** NameRegistry. Deployments older than the RegistrationController keep the schedule immutables here. */
   registry: Address
-  /** OxidePortal, for the funding cut the floor is priced against. */
-  portal: Address
   /** The blessed RegistrationController, which holds the schedule immutables on deployments that
    *  have one. */
   registrationController?: Address
@@ -381,15 +378,6 @@ export function createRegistrationDepositReader(deps: {
         return undefined
       },
     ))
-  let fundingCut: Promise<bigint | undefined> | undefined
-  const portalFundingCut = () =>
-    (fundingCut ??= readFpcFundingCut(deps.publicClient, deps.portal).catch((err) => {
-      fundingCut = undefined
-      logger.warn("portal funding cut read failed; the floor stays unknown", {
-        error: String(err),
-      })
-      return undefined
-    }))
   let sweepFee: Promise<bigint | undefined> | undefined
   const implementationSweepFee = () =>
     (sweepFee ??= readDepositFee(deps.publicClient, deps.registrationImplementation).catch(
@@ -411,16 +399,15 @@ export function createRegistrationDepositReader(deps: {
       (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
     floor: async (token, account) => {
       const terms = deps.termsFor?.(account)
-      const [schedule, cut, sweep] = await Promise.all([
+      const [schedule, sweep] = await Promise.all([
         terms
           ? Promise.resolve({ min: terms.minDeposit, fee: terms.fee })
           : registrationImmutables(),
-        portalFundingCut(),
         implementationSweepFee(),
       ])
-      if (schedule === undefined || cut === undefined || sweep === undefined) return undefined
+      if (schedule === undefined || sweep === undefined) return undefined
       if (schedule.fee < sweep) return null
-      return registrationFloor(schedule, cut)
+      return registrationFloor(schedule)
     },
     scheduleFee: () =>
       registrationImmutables().then((schedule) => {

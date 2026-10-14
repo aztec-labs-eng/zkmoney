@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useRef, useState } from "react"
-import type { AztecNode } from "@aztec/aztec.js/node"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { PAYLINK_CANCEL_MARGIN_SECONDS } from "@obsidion/core/constants"
 import { isPaylinkWindowNotOpenRevert, isPaylinkWindowRevert } from "@obsidion/front-core"
 import type { LinkStatus, PaymentLink } from "./types"

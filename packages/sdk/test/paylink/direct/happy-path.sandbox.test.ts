@@ -25,20 +25,20 @@ import {
   setupAdditionalPXE,
   waitForPaylinkDepositMined,
   getChainTimestamp,
-} from "../../utils"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
-import { BaseAccount } from "@aztec/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { PaylinkService } from "../../../src/services/PaylinkService"
-import { AztecNode } from "@aztec/aztec.js/node"
-import { TxHash } from "@aztec/stdlib/tx"
-import { Fr } from "@aztec/aztec.js/fields"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
-import { ContractArtifact } from "@aztec/aztec.js/abi"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
+} from "../../utils/index.js"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import { BaseAccount } from "@aztec-labs/aztec.js/account"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { PaylinkService } from "../../../src/services/PaylinkService.js"
+import { AztecNode } from "@aztec-labs/aztec.js/node"
+import { TxHash } from "@aztec-labs/stdlib/tx"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
+import { ContractArtifact } from "@aztec-labs/aztec.js/abi"
+import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
@@ -281,8 +281,10 @@ describe("PaylinkDirect: deposit flows", () => {
 
     const balanceBefore = await tokenService.getBalance(senderAccount)
 
-    const refundResult = await paylinkService.refundPaylink(paylinkParams, { profile, memo: REFUND_MEMO },
-    )
+    const refundResult = await paylinkService.refundPaylink(paylinkParams, {
+      profile,
+      memo: REFUND_MEMO,
+    })
     await refundResult.txHash
     await refundResult.txPromise
 
@@ -352,10 +354,7 @@ describe("PaylinkDirect: deposit flows", () => {
     await claimResult.txPromise
 
     // The claim spent the escrow's single nullifier; the still-open refund window cannot reopen it.
-    await expectRejects(() =>
-      paylinkService.refundPaylink(paylinkParams, { profile },
-      ),
-    )
+    await expectRejects(() => paylinkService.refundPaylink(paylinkParams, { profile }))
   })
 
   // =============================================
@@ -383,10 +382,7 @@ describe("PaylinkDirect: deposit flows", () => {
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    await expectRejects(() =>
-      paylinkService.refundPaylink(paylinkParams, { profile },
-      ),
-    )
+    await expectRejects(() => paylinkService.refundPaylink(paylinkParams, { profile }))
   })
 
   // =============================================
@@ -425,8 +421,10 @@ describe("PaylinkDirect: deposit flows", () => {
 
     const balanceBefore = await tokenService.getBalance(senderAccount)
 
-    const refundResult = await paylinkService.refundPaylink(paylinkParams, { profile, memo: REFUND_MEMO },
-    )
+    const refundResult = await paylinkService.refundPaylink(paylinkParams, {
+      profile,
+      memo: REFUND_MEMO,
+    })
     await refundResult.txHash
     await refundResult.txPromise
 

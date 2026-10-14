@@ -4,9 +4,9 @@
  * Run: pnpm --dir packages/sdk test:paylink-relayer
  */
 import { expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { TxHash } from "@aztec/stdlib/tx"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { TxHash } from "@aztec-labs/stdlib/tx"
 import { createPublicClient, fallback, http, keccak256, toBytes } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
@@ -16,9 +16,8 @@ import {
   TokenService,
   PaylinkService,
   loadTeeSigner,
+  fetchWithdrawalIds,
   planSwapOnWithdraw,
-  readFpcFundingCut,
-  readPortalWithdrawalState,
   SwapOnWithdrawSimulator,
 } from "../../src/index.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -40,7 +39,6 @@ import {
 } from "../utils/claimFpcFixture.js"
 import { liveSwapSandbox } from "../utils/liveSwapSandbox.js"
 import { quoteFundedSandboxSwap } from "../utils/quoteFundedSandboxSwap.js"
-import { fetchPublishedWithdrawals } from "@oxide/oxide-client/published_withdrawal.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 
 it("account holder claims a direct paylink as USDC through the running relayer", async () => {
@@ -91,11 +89,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     const l1Recipient =
       (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
       privateKeyToAccount(generatePrivateKey()).address
-    const deductions = {
-      withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-      proverTip: 0n,
-      fpcFundingCut: await readFpcFundingCut(client, portal),
-    }
+    const deductions = { withdrawalRelayerTip: WITHDRAW_RELAYER_TIP, proverTip: 0n }
     const { amount, quote } = await quoteFundedSandboxSwap(
       new SwapOnWithdrawSimulator(client, {
         swapEscrowFactoryV2: factory,
@@ -144,24 +138,13 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       EthAddress.fromString(plan.escrow),
       {
         proverTip: deductions.proverTip,
-        withdrawal: {
-          tuple,
-          portal: await readPortalWithdrawalState(client, portal),
-          swap: { ...plan, l1: client },
-        },
+        withdrawal: { tuple, swap: { ...plan, l1: client } },
       },
       recipient.sponsor,
     )
-    const { withdrawals: published } = await fetchPublishedWithdrawals(
-      node,
-      TxHash.fromString(sent.txHash),
-      tokenAddress,
-    )
-    expect(published).toHaveLength(1)
-    expect(published[0]!.recipient.toString().toLowerCase()).toBe(plan.escrow.toLowerCase())
-    expect(published[0]!.amount).toBe(amount)
-    expect(published[0]!.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
-    expect(published[0]!.proverTip).toBe(0n)
+    expect(
+      await fetchWithdrawalIds(node, TxHash.fromString(sent.txHash), tokenAddress),
+    ).toHaveLength(1)
     const effect = await node.getTxEffect(TxHash.fromString(sent.txHash))
     expect(
       effect!.data.publicLogs.some((log) => log.contractAddress.equals(broadcasterAddress)),

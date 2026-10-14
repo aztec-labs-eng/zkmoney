@@ -8,15 +8,15 @@
  * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
-import { NO_FROM, BaseAccount } from "@aztec/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/aztec.js/fields"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { FunctionCall, type ContractArtifact } from "@aztec/stdlib/abi"
-import { ExecutionPayload, type TxHash } from "@aztec/stdlib/tx"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
+import { NO_FROM, BaseAccount } from "@aztec-labs/aztec.js/account"
+import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import { FunctionCall, type ContractArtifact } from "@aztec-labs/stdlib/abi"
+import { ExecutionPayload, type TxHash } from "@aztec-labs/stdlib/tx"
+import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import { keccak256, toBytes, type Hex } from "viem"
 import {
   TestTokenContract,
@@ -28,7 +28,7 @@ import {
   claimFpcOverheadGas,
   getHardcodedArtifact,
 } from "@obsidion/contracts"
-import type { PXE } from "@aztec/pxe/server"
+import type { PXE } from "@aztec-labs/pxe/server"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
 import { GOOGLE_CLIENT_ID, restoreFetch } from "../../utils/index.js"
@@ -266,9 +266,9 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         1,
       )
       const authorizeCall = (
-        await Contract.at(account.getAddress(), accountArtifact, wallet)
-          .methods.authorize_intents(padIntentHashes([intentHash]))
-          .request()
+        await Contract.at(account.getAddress(), accountArtifact, wallet).methods.authorize_intents!(
+          padIntentHashes([intentHash]),
+        ).request()
       ).calls[0]!
       const payload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
@@ -739,7 +739,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       await wallet.registerSender(instance.address)
 
       const escrow = Contract.at(instance.address, paylinkArtifact, wallet)
-      const depositCall = (await escrow.methods.deposit(...depositArgs).request()).calls[0]!
+      const depositCall = (await escrow.methods.deposit!(...depositArgs).request()).calls[0]!
 
       // The escrow pulls the funding from the user (deposit's explicit `sender`): the token sees
       // from=user, msg_sender=escrow, and consumes the user's collapsed authwit. Nonce 0 -- the
@@ -794,7 +794,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           from: user.getAddress(),
         })
       ).result
-      const claimInteraction = escrow.methods.claim(
+      const claimInteraction = escrow.methods.claim!(
         user.getAddress(),
         Fr.random(),
         emptyTransferMeta(),
@@ -808,9 +808,9 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         await intentsAuthWitHash(user, [claimIntentHash]),
       )
       const claimAuthCall = (
-        await accountContract.methods
-          .authorize_intents(padIntentHashes([claimIntentHash]))
-          .request()
+        await accountContract.methods.authorize_intents!(
+          padIntentHashes([claimIntentHash]),
+        ).request()
       ).calls[0]!
       const claimPayload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
@@ -928,7 +928,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         user: user.getAddress(),
         innerCalls: [
           await buildAuthorizeIntentsCall(pullIntent),
-          (await escrow.methods.deposit(...depositArgs).request()).calls[0]!,
+          (await escrow.methods.deposit!(...depositArgs).request()).calls[0]!,
         ],
         classWitnesses: [accountWitness, emailWitness],
         intentHashes: [pullIntent],
@@ -956,7 +956,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       const [, emailHash, , audHash, iat, jwkId, hIss] = zkProof.public_inputs.map((hex) =>
         Fr.fromHexString(hex),
       )
-      const claimInteraction = escrow.methods.claim(
+      const claimInteraction = escrow.methods.claim!(
         zkProof.vkey,
         zkProof.proof,
         emailHash,

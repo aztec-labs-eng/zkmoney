@@ -16,22 +16,22 @@
  * then 32-byte big-endian arguments — sha256-compressed to a field. `registration.nr` mirrors it,
  * and the pinned cross-language vector in both test suites is what keeps the two in step.
  */
-import { Fr } from "@aztec/aztec.js/fields"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
-import type { EthAddress } from "@aztec/foundation/eth-address"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { isL1ToL2MessageReady, waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import { InboxContract } from "@aztec/ethereum/contracts"
-import type { ViemClient } from "@aztec/ethereum/types"
-import { keccak256 } from "@aztec/foundation/crypto/keccak"
-import { sha256ToField } from "@aztec/foundation/crypto/sha256"
-import { computeSecretHash } from "@aztec/stdlib/hash"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { EthAddress } from "@aztec-labs/foundation/eth-address"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { isL1ToL2MessageReady, waitForL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
+import { InboxContract } from "@aztec-labs/ethereum/contracts"
+import type { ViemClient } from "@aztec-labs/ethereum/types"
+import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
+import { sha256ToField } from "@aztec-labs/foundation/crypto/sha256"
+import { computeSecretHash } from "@aztec-labs/stdlib/hash"
 import {
   getNonNullifiedL1ToL2MessageWitness,
   L1Actor,
   L1ToL2Message,
   L2Actor,
-} from "@aztec/stdlib/messaging"
+} from "@aztec-labs/stdlib/messaging"
 import type { Hex, PublicClient } from "viem"
 
 /** The L2-side handler signature the portal's message content commits to. */
@@ -86,26 +86,25 @@ export interface RegistrationMessage {
 export type RegistrationMessageNode = Pick<
   AztecNode,
   | "getBlockData"
-  | "getL1ToL2MessageCheckpoint"
+  | "getL1ToL2MessageIndex"
   | "getL1ToL2MessageMembershipWitness"
   | "findLeavesIndexes"
 >
 
-/** Minimal Inbox surface — `InboxContract` at the portal's `INBOX()` satisfies it; tests pass fakes. */
-export interface InboxMessageSource {
+/** The Inbox slice the scan reads; `InboxContract` satisfies it, tests pass fakes. */
+export interface RegistrationInbox {
   client: { getBlockNumber(): Promise<bigint | number> }
-  getMessageSentEvents(fromBlock: bigint, toBlock: bigint): Promise<InboxMessageSentLog[]>
+  getMessageSentEvents(
+    fromBlock: bigint,
+    toBlock: bigint,
+  ): Promise<{ args: { index: bigint; leaf: Fr } }[]>
 }
 
-export interface InboxMessageSentLog {
-  args: { index: bigint; checkpointNumber: bigint | number; leaf?: unknown; hash?: unknown }
-}
-
-/** The canonical Inbox reader over an L1 client; `InboxMessageSource` is the slice the scan needs. */
+/** The canonical Inbox reader over an L1 client. */
 export function registrationInbox(
   client: PublicClient,
   inbox: EthAddress | Hex,
-): InboxMessageSource {
+): RegistrationInbox {
   return new InboxContract(client as unknown as ViemClient, inbox)
 }
 
@@ -132,7 +131,7 @@ export interface FindRegistrationMessageOptions {
  * a spent one.
  */
 export async function findRegistrationMessage(
-  inbox: InboxMessageSource,
+  inbox: RegistrationInbox,
   node: RegistrationMessageNode,
   target: RegistrationMessageTarget,
   opts: FindRegistrationMessageOptions = {},
@@ -152,11 +151,8 @@ export async function findRegistrationMessage(
       Number(b.args.index - a.args.index),
     )
     for (const log of logs) {
-      const leaf = log.args.leaf ?? log.args.hash
-      if (leaf === undefined) continue
-      const actual = typeof leaf === "string" ? Fr.fromString(leaf) : (leaf as Fr)
       const expected = leafFor(log.args.index)
-      if (!actual.equals(expected)) continue
+      if (!log.args.leaf.equals(expected)) continue
       return {
         leafIndex: log.args.index,
         messageHash: expected,
@@ -178,7 +174,7 @@ export async function registrationMessageStatus(
   fpc: AztecAddress,
   messageHash: Fr,
 ): Promise<RegistrationMessageStatus> {
-  const aztecNode = node as AztecNode
+  const aztecNode = node as unknown as AztecNode
   if (!(await isL1ToL2MessageReady(aztecNode, messageHash))) return "pending"
   try {
     await getNonNullifiedL1ToL2MessageWitness(
@@ -199,5 +195,5 @@ export function waitForRegistrationMessage(
   messageHash: Fr,
   opts: { timeoutSeconds: number },
 ): Promise<boolean> {
-  return waitForL1ToL2MessageReady(node as AztecNode, messageHash, opts)
+  return waitForL1ToL2MessageReady(node, messageHash, opts)
 }

@@ -44,10 +44,10 @@ describe("resolveSipaAddress", () => {
     expect(resolved.toLowerCase()).toBe(SIPA.toLowerCase())
 
     expect(calls).toHaveLength(1)
-    expect(calls[0].address).toBe(REGISTRY)
+    expect(calls[0]!.address).toBe(REGISTRY)
     // name travels DNS-packet-encoded; the payload is the ENS addr(node) call
-    expect(calls[0].args[0]).toBe(ALICE_PACKET)
-    expect(String(calls[0].args[1]).startsWith(ADDR_SELECTOR)).toBe(true)
+    expect(calls[0]!.args[0]).toBe(ALICE_PACKET)
+    expect(String(calls[0]!.args[1]).startsWith(ADDR_SELECTOR)).toBe(true)
   })
 
   it("throws on a zero-address result instead of handing it to the send path", async () => {

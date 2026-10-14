@@ -1,5 +1,5 @@
 import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
-import { EthAddress } from "@aztec/foundation/eth-address"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 /**
  * SIPA intent builders — the wallet-side wrappers over the vendored intent codec.
  *
@@ -12,9 +12,9 @@ import { EthAddress } from "@aztec/foundation/eth-address"
  * for the L2 broadcast.
  */
 
-import type { AztecAddress } from "@aztec/aztec.js/addresses"
-import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
-import type { Fr } from "@aztec/aztec.js/fields"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   encodeDepositIntentData,
   buildSipaDeployAndSweepOperation,
@@ -226,7 +226,11 @@ export async function assertSubsidySweepsSipa(
 ): Promise<void> {
   const { depositSubsidy, deployArgs } = params
   const [portal, sipaFactory, rollupVersion] = await Promise.all([
-    publicClient.readContract({ address: depositSubsidy, abi: DepositSubsidyAbi, functionName: "PORTAL" }),
+    publicClient.readContract({
+      address: depositSubsidy,
+      abi: DepositSubsidyAbi,
+      functionName: "PORTAL",
+    }),
     publicClient.readContract({
       address: depositSubsidy,
       abi: DepositSubsidyAbi,
@@ -239,7 +243,9 @@ export async function assertSubsidySweepsSipa(
     }),
   ])
   const refuse = (reason: string) => {
-    throw new Error(`Deposit subsidy ${depositSubsidy} would not sweep SIPA ${params.sipa}: ${reason}`)
+    throw new Error(
+      `Deposit subsidy ${depositSubsidy} would not sweep SIPA ${params.sipa}: ${reason}`,
+    )
   }
   if (!sameAddress(portal, params.portal)) refuse(`it serves portal ${portal}`)
   if (!sameAddress(sipaFactory, params.sipaFactory)) refuse(`it deploys through ${sipaFactory}`)
