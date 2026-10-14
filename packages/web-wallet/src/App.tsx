@@ -47,7 +47,6 @@ import { walletResumeExtras } from "./features/onboarding/registrationResume"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
-import { ActivationHome } from "./features/onboarding/ActivationHome"
 import {
   useNameClaimPending,
   useRegistrationDepositOwed,
@@ -305,10 +304,12 @@ function DraftHome({ tag }: { tag: string }) {
 function WalletGate() {
   const location = useLocation()
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
+  const claimPending = useNameClaimPending()
   if (!loadOnboardedIdentity() && draft) return <DraftHome tag={draft} />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
-  // away from /connect. The stash is consume-once, so this fires at most one redirect.
-  if (location.pathname !== "/connect" && hasConnectStash()) {
+  // away from /connect. The stash is consume-once, so this fires at most one redirect. While the
+  // name claim is pending, /connect goes back to Home, so the replay waits for the claim.
+  if (!claimPending && location.pathname !== "/connect" && hasConnectStash()) {
     return <Navigate to="/connect" replace />
   }
   return (
@@ -345,15 +346,14 @@ export function NameGate() {
 }
 
 /**
- * Until the tag is claimed on L1 these routes show Home's activation progress instead.
- * `depositOpen` keeps the deposit screen reachable while the registration still owes its deposit.
+ * Until the tag is claimed on L1 these routes go to Home, which shows the activation progress with
+ * its listeners mounted. `depositOpen` keeps the deposit screen reachable while the registration
+ * still owes its deposit.
  */
 function ClaimPendingGate({ depositOpen = false }: { depositOpen?: boolean }) {
   const pending = useNameClaimPending()
   const owed = useRegistrationDepositOwed()
-  // Paid: Home holds the progress, so the deposit screen does not reappear once the claim lands.
-  if (pending && depositOpen && !owed) return <Navigate to="/" replace />
-  if (pending && !(depositOpen && owed)) return <ActivationHome />
+  if (pending && !(depositOpen && owed)) return <Navigate to="/" replace />
   return <Outlet />
 }
 

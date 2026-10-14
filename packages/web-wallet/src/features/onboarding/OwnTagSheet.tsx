@@ -110,6 +110,7 @@ export function OwnTagSheet(props: {
             type="button"
             className="zkm-btn-reset ww-invite__link"
             data-testid="own-tag-verify"
+            disabled={busy}
             onClick={props.onVerify}
           >
             Verify for free
@@ -119,7 +120,12 @@ export function OwnTagSheet(props: {
       {props.onLogIn && (
         <p className="ww-invite-modal-foot">
           Already have an account?{" "}
-          <button type="button" className="zkm-btn-reset ww-invite__link" onClick={props.onLogIn}>
+          <button
+            type="button"
+            className="zkm-btn-reset ww-invite__link"
+            disabled={busy}
+            onClick={props.onLogIn}
+          >
             Sign in
           </button>
         </p>

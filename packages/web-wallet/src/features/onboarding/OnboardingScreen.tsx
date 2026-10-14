@@ -1534,6 +1534,8 @@ export function OnboardingScreen({
     if (!(err instanceof NameTakenError)) return false
     setModalBusy(false)
     markAttempts("superseded")
+    // The name is gone: the draft reopens the choice, with the refusal, for the account kept.
+    setChosenTag(undefined)
     steerToInvite({ kind: "error", message: claimErrorMessage(err) })
     return true
   }
@@ -3113,6 +3115,7 @@ export function OnboardingScreen({
         <ActivationDraft
           drawn={draftTag}
           chosen={chosenTag}
+          notice={inviteNotice}
           onKeep={keepDrawnTag}
           onChooseOwn={() => setPickingName(true)}
           onCreate={createChosenAccount}

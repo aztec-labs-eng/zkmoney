@@ -75,6 +75,11 @@ vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
     fpcFundingCutAtomic: 100_000_000_000_000_000n,
   }),
 }))
+// The portal's funding cut is a chain read; jsdom has no L1, and the floor needs it.
+vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/registrationTerms")>()),
+  useSweepDeductions: () => ({ fpcCut: 100_000_000_000_000_000n }),
+}))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // No WagmiProvider in the test tree; the gate under test never touches the L1 wallet. `connect`
 // raises the picker the way RainbowKit's does, in the same render as the click.
@@ -529,7 +534,15 @@ describe("DepositScreen — claiming gate", () => {
 
   it("keeps a registration address short of its floor waiting instead of spotting it", async () => {
     await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
-    await saveRegistrationTerms({ account: ACCOUNT, tag: "alice", deadline: 0, feeWaived: true })
+    // Floor: 0.5 fee + max(4.5 minimum, 0.1 cut + 1 wei) = 5 TEST, within the earned ask.
+    await saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "alice",
+      deadline: 0,
+      fee: String(5n * 10n ** 17n),
+      minDeposit: String(45n * 10n ** 17n),
+      feeWaived: true,
+    })
     vi.useFakeTimers()
     try {
       await render()
@@ -540,6 +553,10 @@ describe("DepositScreen — claiming gate", () => {
       expect(readL1TokenBalance).toHaveBeenCalled()
       expect(container.textContent).not.toContain("spotted")
       expect(fireEvent).not.toHaveBeenCalledWith("deposit_funded", expect.anything())
+      // At the floor the sweep accepts it, so the screen spots it.
+      readL1TokenBalance.mockResolvedValue(5n * 10n ** 18n)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(fireEvent).toHaveBeenCalledWith("deposit_funded", expect.anything())
     } finally {
       readL1TokenBalance.mockResolvedValue(0n)
       vi.useRealTimers()

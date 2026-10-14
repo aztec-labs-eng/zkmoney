@@ -78,6 +78,7 @@ export function VerifyPastUserModal(props: {
   const { obsidionWallet } = useAztecContext()
   const [address, setAddress] = useState<string>(state.account ?? "")
   const [lookup, setLookup] = useState<LookupState>({ kind: "idle" })
+  const [attempt, setAttempt] = useState(0)
   const [claiming, setClaiming] = useState(false)
   const [claimError, setClaimError] = useState<string>()
   const lookupSeq = useRef(0)
@@ -108,7 +109,7 @@ export function VerifyPastUserModal(props: {
       }
     }, 350)
     return () => clearTimeout(timer)
-  }, [address])
+  }, [address, attempt])
 
   const same = (account: string | null) => account?.toLowerCase() === address.toLowerCase()
 
@@ -322,6 +323,7 @@ export function VerifyPastUserModal(props: {
         state={lookup}
         connected={same(wallet.account)}
         onAddress={setAddress}
+        onRetry={() => setAttempt((n) => n + 1)}
       />
       {state.error && (
         <p className="ww-invite__error" role="alert">

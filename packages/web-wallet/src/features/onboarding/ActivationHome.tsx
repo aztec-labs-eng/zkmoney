@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react"
+import type { InviteNotice } from "./steps/TagAvailabilityNotes"
 import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { depositOwed, useAccountContext, useAztecContext } from "@obsidion/front-core"
@@ -49,6 +50,7 @@ import { VerifyPastUserModal } from "./VerifyPastUserModal"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
 const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag, 18))
+const PAID_TAG_DEPOSIT = usdFigure(formatUnits(REGISTRATION_ASK_DEPOSIT_TOTAL.standard, 18))
 const TITLES: Record<ActivationStep["id"], string> = {
   tag: "Your zk.money tag",
   passkey: "Create your passkey",
@@ -423,6 +425,8 @@ export function ActivationDraft(props: {
   drawn: string
   /** The tag picked; the passkey step is next. */
   chosen?: string
+  /** Why the last pick was refused, shown over the choice it reopens. */
+  notice?: InviteNotice
   onKeep: () => void
   onChooseOwn: () => void
   onCreate: () => void
@@ -432,6 +436,11 @@ export function ActivationDraft(props: {
   // Verified and not yet spent: the own tag is free.
   const verified = usePastUserVerified()
   const free = verified !== undefined && verified.tag === undefined
+  // A chosen name is paid unless it is the drawn one kept, or this past user's proof earned it.
+  const earned =
+    free ||
+    props.chosen === props.drawn ||
+    (verified !== undefined && verified.tag === props.chosen)
   const steps = activationSteps({
     confirmed: props.chosen !== undefined,
     account: false,
@@ -445,34 +454,41 @@ export function ActivationDraft(props: {
       detail={{
         tag: props.chosen ? `Get paid at @${props.chosen}.zk.money.` : TAG_PITCH,
         passkey: PASSKEY_PITCH,
-        deposit: depositPitch(RANDOM_TAG_DEPOSIT),
+        deposit: depositPitch(props.chosen && !earned ? PAID_TAG_DEPOSIT : RANDOM_TAG_DEPOSIT),
       }}
       current={
-        props.chosen ? (
-          <PasskeyHero tag={props.chosen} onCreate={props.onCreate} />
-        ) : !TAG_CHOICE ? (
-          // Only a verified past user picks a tag; everyone else keeps the drawn one.
-          <WithPastUser banner={<PastUserBanner verified={verified !== undefined} />}>
-            <PasskeyHero
-              tag={props.drawn}
-              onCreate={() => {
-                props.onKeep()
-                props.onCreate()
-              }}
-              onChooseOwn={free ? props.onChooseOwn : undefined}
-            />
-          </WithPastUser>
-        ) : (
-          <WithPastUser banner={<PastUserBanner verified={free} />}>
-            <DrawnTagHero
-              tag={props.drawn}
-              free={free}
-              onKeep={props.onKeep}
-              onChooseOwn={props.onChooseOwn}
-              onReroll={props.onReroll}
-            />
-          </WithPastUser>
-        )
+        <>
+          {props.notice?.kind === "error" && (
+            <p className="ww-invite__error" role="alert">
+              {props.notice.message}
+            </p>
+          )}
+          {props.chosen ? (
+            <PasskeyHero tag={props.chosen} onCreate={props.onCreate} />
+          ) : !TAG_CHOICE ? (
+            // Only a verified past user picks a tag; everyone else keeps the drawn one.
+            <WithPastUser banner={<PastUserBanner verified={verified !== undefined} />}>
+              <PasskeyHero
+                tag={props.drawn}
+                onCreate={() => {
+                  props.onKeep()
+                  props.onCreate()
+                }}
+                onChooseOwn={free ? props.onChooseOwn : undefined}
+              />
+            </WithPastUser>
+          ) : (
+            <WithPastUser banner={<PastUserBanner verified={free} />}>
+              <DrawnTagHero
+                tag={props.drawn}
+                free={free}
+                onKeep={props.onKeep}
+                onChooseOwn={props.onChooseOwn}
+                onReroll={props.onReroll}
+              />
+            </WithPastUser>
+          )}
+        </>
       }
     >
       {verifying && (
@@ -580,7 +596,10 @@ export function ActivationHome() {
                       navigate("/deposit")
                     }}
                   >
-                    Deposit {total}
+                    Deposit{" "}
+                    {ask?.total !== undefined && ask.remaining !== undefined
+                      ? formatDepositDue(ask.remaining, decimals).replace(/\.00$/, "")
+                      : total}
                     <Icon name="arrow-right" size={14} />
                   </button>
                 }

@@ -607,14 +607,19 @@ export function DepositScreen() {
       })
       setFunded(next)
       // The scanner moves the record on; back on its per-tick lane, the row shows within a tick.
-      if (registrationAddress) void noteRegistrationDepositSeen(registrationAddress.address, next)
+      if (registrationAddress)
+        void noteRegistrationDepositSeen(registrationAddress.address, next, token.decimals)
       else if (deposit) void gateway.wakeDeposit(deposit.address)
     },
     [token.decimals, deposit, gateway, registrationAddress],
   )
+  // The ask is priced in the settlement token; any stablecoin funds it one to one, in its own units.
+  const settledToToken = (settled: bigint) =>
+    (settled * 10n ** BigInt(token.decimals)) / 10n ** BigInt(settlement.decimals)
   // A registration address short of its floor is not funded: the sweep refuses it, so it waits.
   const registrationFloorRef = useRef<bigint | undefined>(undefined)
-  registrationFloorRef.current = registrationAsk?.floor
+  registrationFloorRef.current =
+    registrationAsk?.floor === undefined ? undefined : settledToToken(registrationAsk.floor)
   const recordRead = useCallback(
     (next: bigint) => {
       setReadError(false)
@@ -737,11 +742,28 @@ export function DepositScreen() {
   // A swapped coin's credit is set by the swap rate, so no figure is promised for it.
   // A registration's sweep takes its fee and the funding cut, not the plain deposit fee.
   const registrationSpent = registrationAddress ? registrationAsk?.spent : undefined
+  // Priced in the settlement token, which a stablecoin matches one to one.
   const depositFee = registrationAddress
     ? registrationSpent !== undefined
-      ? formatUnits(registrationSpent, token.decimals)
+      ? formatUnits(registrationSpent, settlement.decimals)
       : undefined
     : fee
+  // The least the funding sheet may credit, in the picked coin: the floor less what the sweep
+  // takes (the sheet adds that fee to what it sends) and less what the address already holds in
+  // this very coin, since the sweep floors each coin on its own.
+  const registrationMinimum =
+    registrationAddress && registrationAsk?.floor !== undefined && registrationSpent !== undefined
+      ? formatUnits(
+          settledToToken(
+            (() => {
+              const held = token.symbol === settlement.symbol ? registrationAsk.seen : 0n
+              const owed = registrationAsk.floor - registrationSpent - held
+              return owed > 0n ? owed : 0n
+            })(),
+          ),
+          token.decimals,
+        )
+      : undefined
   const arriving =
     !swap && funded != null && depositFee != null
       ? usdFigureGrouped(
@@ -755,7 +777,8 @@ export function DepositScreen() {
         type="button"
         className="zkm-btn-reset ww-deposit__link"
         data-testid="deposit-connect-link"
-        disabled={fee == null || (claiming && !registrationAddress)}
+        // An unconfirmed tag has no broadcast queued to sweep what arrives, so nothing may be sent yet.
+        disabled={fee == null || (claiming && !registrationAddress) || (owed && !tagConfirmed)}
         onClick={() => {
           if (!canFund) {
             setFundOnConnect(true)
@@ -1008,6 +1031,7 @@ export function DepositScreen() {
           token={token}
           fee={depositFee}
           registration={!!registrationAddress}
+          minimum={registrationMinimum}
           valuation={manifestToken && depositValuation(token, manifestToken, l1ChainId)}
           onClose={() => setFundOpen(false)}
           onSent={(next) => {
