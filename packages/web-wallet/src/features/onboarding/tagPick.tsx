@@ -1,11 +1,10 @@
 import { useSyncExternalStore } from "react"
-import { useNavigate } from "react-router-dom"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { drawnOfferTag, subscribeDrawnOffer } from "./nameGrant"
 import { openRegistration, useRegistrationTagChangeable } from "./openRegistration"
 import { registrationRouteFor } from "./registrationFunnel"
 
-// The tag picker opens from Home's step and from the top bar's chip; Home owns the modal.
+// The tag picker opens from Home's step; Home owns the modal.
 let picking = false
 const pickListeners = new Set<() => void>()
 export function setPicking(open: boolean): void {
@@ -30,29 +29,6 @@ export function useTagUnpicked(): boolean {
   // An own tag is picked though still changeable: it waits on activation, open to the past-user claim.
   const own = tag !== undefined && ["paid", "past_user"].includes(registrationRouteFor(tag) ?? "")
   return (changeable && !own) || (draft !== undefined && !loadOnboardedIdentity())
-}
-
-/** The top bar's stand-in for the account button while the tag is unpicked. */
-export function PickTagChip() {
-  const navigate = useNavigate()
-  return (
-    <button
-      type="button"
-      className="zkm-btn-reset ww-account ww-account--pick"
-      data-testid="pick-tag-chip"
-      onClick={() => {
-        navigate("/")
-        setPicking(true)
-      }}
-    >
-      <span className="ww-account__pick-icon" aria-hidden>
-        ?
-      </span>
-      <span className="ww-account__pick">
-        <b>Pick your tag</b>
-      </span>
-    </button>
-  )
 }
 
 // A random tag kept at signup is revealed once, on the first Home after its passkey.
