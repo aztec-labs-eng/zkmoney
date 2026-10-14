@@ -17,7 +17,7 @@ export default defineConfig({
     // Raw-JSON ESM imports inside @aztec-labs/accounts need vite's transform (same as sdk's config).
     server: {
       deps: {
-        inline: [/@aztec\/accounts/],
+        inline: [/@aztec-labs\/accounts/],
       },
     },
   },
