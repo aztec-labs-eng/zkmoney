@@ -375,6 +375,17 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     // The proof runtime has no transaction submission API; all three sends use the destination.
     expect(f.wallet.sendTx).toHaveBeenCalledTimes(3)
   })
+  it("proves only the recovery refund when the destination record is already current", async () => {
+    const f = fixture()
+    f.state.hash = userRecordStateHash(f.options.record)
+    chain.recurring = true
+    await f.controller.advance(true)
+    expect(f.controller.getSnapshot()?.error).toBeUndefined()
+    expect(f.controller.getSnapshot()?.phase).toBe("recovering")
+    expect(f.runtime.build).toHaveBeenCalledTimes(1)
+    expect(f.sends).toHaveLength(1)
+  })
+
   it("rejects a destination node mismatch before consent or source proving", async () => {
     const f = fixture()
     f.wallet.node.getNodeInfo.mockResolvedValue({ rollupVersion: 50001 } as never)

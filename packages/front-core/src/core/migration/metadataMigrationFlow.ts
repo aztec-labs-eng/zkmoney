@@ -49,8 +49,11 @@ export interface MetadataMigrationSteps {
   /** Live source: withdraw to the prepared SIPA. Frozen/external: observe funding only. */
   fund(plan: string): Promise<void>
   subscribe(plan: string, onTxHash: (txHash: string) => Promise<void>): Promise<void>
-  /** Only ordinary DepositSIPAs, and only after recurring sponsorship is established. */
-  recoverRemaining(plan: string): Promise<void>
+  /**
+   * Only ordinary DepositSIPAs, and only after recurring sponsorship is established. `published` is
+   * false when the destination record was already current, so no bootstrap carried a first deposit.
+   */
+  recoverRemaining(plan: string, published: boolean): Promise<void>
 }
 
 export function newMetadataMigration(id: string, binding: string): MetadataMigrationRecord {
@@ -114,7 +117,7 @@ export async function advanceMetadataMigration(
       await save({ phase: "done", error: undefined })
     } else if (observed.recurringSponsorship && observed.metadataSettled) {
       await save({ phase: "recovering", error: undefined })
-      await steps.recoverRemaining(plan)
+      await steps.recoverRemaining(plan, !!record.bootstrapTx)
     } else if (observed.messagesReady) {
       if (record.subscriptionTx && observed.subscriptionStatus !== "dropped") {
         if (observed.subscriptionStatus === "reverted") {
