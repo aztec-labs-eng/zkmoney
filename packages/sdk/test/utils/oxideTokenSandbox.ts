@@ -18,6 +18,7 @@ import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
 import { L1_CHAIN_ID, L1_RPC_URL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { FrozenDepositDescriptor } from "@obsidion/core/types"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import { LocalEnclave } from "@oxide/oxide-client/local_enclave.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
@@ -46,7 +47,6 @@ import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.j
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import {
   awaitTeeRegistrationMessage,
-  registeredLocalSigner,
   registerTeeSigner,
   type TeeRegistration,
 } from "./tee/registerTeeSigner.js"
@@ -194,7 +194,7 @@ export function linkSandboxTeeSigner(
   })
   return {
     localTeeSigner,
-    teeSigner: registeredLocalSigner(localTeeSigner, stack.teeRegistration.leafIndex),
+    teeSigner: new LocalEnclave(localTeeSigner, stack.teeRegistration.leafIndex),
   }
 }
 

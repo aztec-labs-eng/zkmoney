@@ -218,8 +218,9 @@ export async function buildSponsoredTeeOperation(
 
   // Simulation shape: [auth?, ...ops, ...tail] with only the seed capsule — the wallet's single
   // internal sim is both the gas source and the effects feed the TEE attests over.
+  const seedCapsule = buildSeedCapsule(tokenContract.address)
   const { payload, innerCalls } = await assembleSponsored(
-    [buildSeedCapsule(tokenContract.address)],
+    [seedCapsule],
     simulationFinalizationData(declared),
   )
 
@@ -229,6 +230,7 @@ export async function buildSponsoredTeeOperation(
       tokenContract,
       signer: args.signer,
       simResult,
+      seedCapsule,
       declared,
       resolveSpendMetadata: args.resolveSpendMetadata,
       resolveDepositSpendMetadata: args.resolveDepositSpendMetadata,

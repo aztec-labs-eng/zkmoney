@@ -2,7 +2,7 @@
  * Assertions around a burn to L1: that it made a withdrawal the enclave actually signed, plus
  * balance helpers for the escrow and the creator.
  */
-import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
@@ -18,6 +18,7 @@ import { buildWithdrawalOperationDigest } from "@oxide/tee-enclave/digest.js"
 import { k1NoteSignatureToRS } from "@oxide/tee-enclave/signer.js"
 import { verifyEcdsa } from "@oxide/tee-enclave/libsecp256k1_signer.js"
 
+import { FinalizationRequestSource } from "@oxide/oxide-client/finalization_request_source.js"
 import type { VerifiedWithdrawalInTx } from "@oxide/oxide-client/withdrawal_in_tx.js"
 
 import { recoverBurnWithdrawals } from "../../src/oxide/burnWithdrawals.js"
@@ -50,7 +51,10 @@ export type L1ClaimWithdrawal = {
   signedByEnclave: boolean
 }
 
-type ClaimSandbox = Pick<OxideTokenSandbox, "wallet" | "node" | "portalDomain" | "localTeeSigner">
+type ClaimSandbox = Pick<
+  OxideTokenSandbox,
+  "wallet" | "node" | "portalDomain" | "localTeeSigner" | "withdrawal"
+>
 
 /**
  * `owner`'s withdrawals of a direct `withdraw` burn, recovered from the tx's recovery events.
@@ -69,17 +73,21 @@ export async function readL1Claim(
 
 /**
  * The withdrawals of a paylink `claim_to_l1` burn. A paylink escrow emits no recovery events, so they
- * come from the finalization requests the burn tx broadcasts. Needs oxide-client to export a reader of
- * a tx's verified finalization requests, the relayer's `FinalizationRequestSource.requestsFor`.
+ * come from the finalization requests the burn tx broadcasts.
  */
 export async function readL1ClaimRequests(
-  _sandbox: ClaimSandbox,
+  sandbox: ClaimSandbox,
   txHash: TxHash,
 ): Promise<L1ClaimWithdrawal[]> {
-  throw new Error(
-    `Reading the finalization requests of ${txHash} needs an oxide-client export of the relayer's ` +
-      "FinalizationRequestSource.requestsFor.",
+  const { node, portalDomain, withdrawal } = sandbox
+  const broadcaster = withdrawal.tuple?.l2Broadcaster
+  if (!broadcaster) throw new Error("The sandbox withdrawal tuple names no L2 broadcaster")
+  const source = new FinalizationRequestSource(
+    node,
+    portalDomain,
+    AztecAddress.fromStringUnsafe(broadcaster),
   )
+  return describeWithdrawals(sandbox, txHash, await source.requestsFor(txHash))
 }
 
 /**

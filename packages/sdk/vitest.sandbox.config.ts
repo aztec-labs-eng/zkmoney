@@ -29,7 +29,7 @@ export default defineConfig({
     poolOptions: { forks: { singleFork: true } },
     fileParallelism: false,
     sequence: { sequencer: DurationShardSequencer },
-    server: { deps: { inline: [/@aztec\/accounts/] } },
+    server: { deps: { inline: [/@aztec-labs\/accounts/] } },
     onConsoleLog() {
       return process.env.HIDE_CONSOLE_LOGS !== "true"
     },
