@@ -87,6 +87,8 @@ import {
   type EnterResult,
 } from "./oxideOnboarding"
 import { boundNameGrantOwner, reservedNameHashes } from "./recoveryProbes"
+import { confirmRegistrationTag } from "./openRegistration"
+import { getPendingStore } from "./webRegistration"
 import { probeNameAvailability } from "./nameAvailability"
 import { saveRegistrationTerms } from "./registrationTerms"
 import { InvitationChrome } from "./InvitationChrome"
@@ -497,6 +499,9 @@ export function EnterAppScreen() {
         ticket: null,
       }),
     )
+    // The reservation is the tag the signup settled on; this browser just never saw it confirmed.
+    const record = getPendingStore().get(outcome.oxideAccount)
+    if (record) confirmRegistrationTag(record)
     if (!live()) return
     setObsidionAccount(result.account)
     await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)
