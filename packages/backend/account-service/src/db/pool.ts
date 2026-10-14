@@ -29,8 +29,7 @@ export const STATEMENT_TIMEOUT_MS = 5_000
 const LIMITER_POOL_MAX = 5
 const LEDGER_POOL_MAX = 10
 
-function poolConfig(max: number): pg.PoolConfig {
-  const connectionString = process.env.DATABASE_URL
+function poolConfig(max: number, connectionString = process.env.DATABASE_URL): pg.PoolConfig {
   const base = {
     max,
     connectionTimeoutMillis: ACQUIRE_TIMEOUT_MS,
@@ -59,8 +58,8 @@ function poolConfig(max: number): pg.PoolConfig {
 }
 
 /** The ledger pool: the claim ledger and the name-policy tables. */
-export function createPool(): pg.Pool {
-  return new Pool(poolConfig(LEDGER_POOL_MAX))
+export function createPool(connectionString?: string): pg.Pool {
+  return new Pool(poolConfig(LEDGER_POOL_MAX, connectionString))
 }
 
 /** The limiter pool, isolated from the ledgers so its volume cannot queue ahead of them. */
