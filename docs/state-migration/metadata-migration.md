@@ -2,11 +2,11 @@
 title: Metadata Migration
 ---
 
-Metadata migration runs in `packages/web-wallet`. Shared migration orchestration and persistence belong in `@obsidion/front-core`, contract interaction belongs in `@obsidion/sdk`, and browser signing, storage wiring, and UI belong in `web-wallet`.
-
-`updateMetadataSIPAImplementation` is optional in manifest parsing; preparing a metadata migration requires it and rejects a destination whose factory does not serve that implementation for the destination portal and intent 3.
+# Metadata migration
 
 A metadata migration moves a registered account onto a new Oxide deployment: it writes the account's record to the destination's metadata registry and moves the account's funds off the retired source portal. The destination must publish `updateMetadataSIPAImplementation`, an optional manifest field, from a factory that serves it.
+
+sdk owns contract interaction, front-core owns the durable flow and its persistence, and web-wallet supplies browser signing, storage, locking and the migration dialog.
 
 ## Metadata update
 
@@ -22,10 +22,23 @@ The registered account authorizes the update with a signature its contract verif
 
 The first destination transaction is sponsored by the destination's ClaimFPC, through the account's registered rail or, failing that, its one-time NameClaim rail. An identity that already spent its NameClaim allowance on that FPC is refused; a metadata update does not renew it. The transaction carries the source's first refund when there is one, the SIPA's notification to the account, and the SIPA's deploy-and-sweep operation, which the relayer runs through the destination's deposit subsidy once the SIPA holds funds. Preparing checks every binding and signature and sends nothing.
 
-These local sandbox measurements fit the ClaimFPC caps of 16,000 DA and 2,250,000 L2 gas. The refund calldata carries representative proof-sized bytes; it is not an executable source refund proof. The fixture deploys its own ClaimFPC with the open (`BY_ANY`) policy that production rails use, so the batch is bounded by those gas caps, not by a list of calls. This fixture establishes transaction fit and persistent discovery, not refund settlement or the complete migration.
+## Durable flow
 
-## Durable browser flow
+The migration is a saved state machine that takes at most one transaction step per pass: publish the bootstrap, fund the SIPA, wait for the deposit and the registration attestation, activate recurring sponsorship, then recover the remaining source funds. Each transaction hash is saved before submission and chain state is reconciled on every pass, so a restart never resends a transaction whose outcome is unknown. A plan that was never submitted is prepared again after a stale-state error. After publication, a changed destination registry or controller stops the flow before funding or sponsorship activation. A migration starts only from the user's action and runs under a per-account cross-tab lock.
 
-`MetadataMigrationService` owns contract reads and transaction construction in the SDK. `MetadataMigrationController` and `runMetadataMigration` in front-core persist the signed plan and each transaction hash before RPC submission, reconcile actual chain state on resume, and pause after the current step. The browser supplies account-scoped storage, a cross-tab lock, active-passkey signing, and the migration dialog. An unknown transaction is retained without a fresh broadcast; an unpublished stale plan can be prepared again. A changed destination registry or controller stops funding and sponsorship activation.
+## Sources
 
-Live sources use sponsored withdrawals that settle into the source's plain withdrawal executor; the exit pays `WITHDRAW_RELAYER_TIP` and the source portal's funding cut. Remaining funds leave through an ordinary DepositSIPA under recurring sponsorship. A frozen source portal is rejected: it needs a refund adapter, which this flow does not include.
+The source funds the SIPA with a first batch, then moves the rest into ordinary DepositSIPAs under recurring sponsorship, one batch at a time. A source portal must escrow the destination's underlying asset; nothing is converted. The migration completes when the destination has received every batch and the source has nothing left.
+
+- **No source funds:** the user funds the SIPA from L1.
+- **Live portal:** a sponsored private withdrawal into the SIPA through the source's plain withdrawal executor. Each exit pays the relayer tip and the source portal's funding cut. A live source must share the destination's rollup.
+
+A frozen source portal is rejected.
+
+## Detection
+
+When the pinned deployment publishes `updateMetadataSIPAImplementation`, the wallet moves every source through this flow; otherwise it keeps the intra-rollup migration. At boot it probes each retired deployment on the active rollup for residual funds and offers to continue an unfinished saved migration. With no retired deployment, an account whose destination record is outdated is offered an externally funded migration.
+
+## Tests
+
+`pnpm test:e2e:metadata-bootstrap` in `packages/front-core` runs against `aztec start --local-network` and Oxide's relayer, after `pnpm build-contracts` and `pnpm build:test` in `packages/tooling/sandbox-env/oxide-relayer`.
