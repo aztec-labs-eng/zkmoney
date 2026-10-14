@@ -156,6 +156,8 @@ import {
 } from "../../src/services/paylink/paylinkKeys.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
+import { authorizeSponsoredBatch } from "../../src/services/claimSponsor.js"
+import { Contract } from "@aztec/aztec.js/contracts"
 import { plainUserPayload, type WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
 
 function paylinkKeyMaterial() {
@@ -363,6 +365,58 @@ describe("sponsored paylink dispatch — tag sender", () => {
     expect(registerEscrowTagSecret).toHaveBeenCalledWith(
       expect.objectContaining({ escrow: INSTANCE_ADDR, secret: TAG_SECRET }),
     )
+  })
+
+  it("a voucher claim burning a registration slice lets the escrow pay it, with no account call", async () => {
+    const { service, sendTx } = makeService()
+    const claimWithWithdrawal = vi.fn(() => ({ __fake: "claimWithWithdrawalInteraction" }))
+    const defaultAt = vi.mocked(Contract.at).getMockImplementation()!
+    vi.mocked(Contract.at).mockImplementation(
+      () =>
+        ({
+          address: INSTANCE_ADDR,
+          methods: {
+            claim: claimSpy,
+            claim_with_withdrawal: claimWithWithdrawal,
+            sync_note: syncNoteSpy,
+          },
+        } as never),
+    )
+    const sipa = EthAddress.fromString(`0x${"44".repeat(20)}`)
+
+    try {
+      await service.claimSponsoredPaylink(linkParams, sponsor, {
+        operationId: "op-ticket",
+        voucher: {
+          railId: sponsor.railId,
+          withdraw: { l1Recipient: sipa, amount: 7n, proverTip: 2n, withdrawal },
+        },
+      })
+    } finally {
+      vi.mocked(Contract.at).mockImplementation(defaultAt)
+    }
+
+    expect(claimWithWithdrawal).toHaveBeenCalledWith(
+      USER_ADDR,
+      7n,
+      EXECUTOR,
+      getUserPayloadHash(plainUserPayload(sipa)),
+      2n,
+      [],
+    )
+    expect(claimSpy).not.toHaveBeenCalled()
+    expect(authorizeSponsoredBatch).not.toHaveBeenCalled()
+    const args = vi.mocked(buildSponsoredTeeOperation).mock.calls[0]![1]
+    expect(args.user).toBe(INSTANCE_ADDR)
+    expect(args.intentsAccount).toBeUndefined()
+    expect(args.operations).toEqual([
+      expect.objectContaining({
+        kind: "outerCall",
+        withdrawals: [expect.objectContaining({ executor: EXECUTOR, amount: 7n, proverTip: 2n })],
+      }),
+    ])
+    expect(args.expectedWithdrawalAmount).toBe(7n)
+    expect((sendTx.mock.calls[0]![1] as any).sendMessagesAs).toBe(USER_ADDR)
   })
 
   it("claimSponsoredPaylinkToL1 requires a proof for an email link", async () => {
