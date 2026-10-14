@@ -50,7 +50,7 @@ import { VerifyPastUserModal } from "./VerifyPastUserModal"
 // A drawn tag is free, so its deposit is the earned-tag total.
 const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag, 18))
 const TITLES: Record<ActivationStep["id"], string> = {
-  tag: "Pick your tag",
+  tag: "Your zk.money tag",
   passkey: "Create your passkey",
   deposit: "Activate your account",
 }
@@ -94,8 +94,6 @@ function ActivationSteps(props: {
   testId: string
   /** Named in the welcome once it is the user's. */
   tag?: string
-  /** Beside the welcome. */
-  headAction?: ReactNode
   steps: ActivationStep[]
   detail: Record<ActivationStep["id"], string>
   /** Replaces a done row's title. */
@@ -122,7 +120,6 @@ function ActivationSteps(props: {
               "Welcome"
             )}
           </h2>
-          {props.headAction}
         </div>
         <div className="ww-activation__status">
           <span>{lede(props.steps)}</span>
@@ -190,7 +187,7 @@ function TagHero({ onPick }: { onPick: () => void }) {
           data-testid="activation-pick-tag"
           onClick={onPick}
         >
-          Pick your tag
+          Your zk.money tag
           <Icon name="arrow-right" size={14} />
         </button>
       }
@@ -198,37 +195,48 @@ function TagHero({ onPick }: { onPick: () => void }) {
   )
 }
 
-/** The drawn tag, kept in one click, or swapped for one of the visitor's own. */
+/**
+ * The drawn tag as the card's subject, re-rolled in place; one button keeps it and a quieter link
+ * swaps it for one of the visitor's own.
+ */
 function DrawnTagHero(props: {
   tag: string
   free: boolean
   onKeep: () => void
   onChooseOwn: () => void
+  onReroll: () => Promise<void>
 }) {
   return (
     <StepHero
       step="tag"
       title={TITLES.tag}
-      body={<>Get a random tag for free, or choose your own.</>}
+      body={
+        <span className="ww-activation__tag-chip">
+          <span key={props.tag} className="ww-activation__tag-name ww-tag-swap">
+            <b>@{props.tag}</b>.zk.money
+          </span>
+          <RerollTag tag={props.tag} onReroll={props.onReroll} />
+        </span>
+      }
       cta={
         <span className="ww-activation__ctas">
           <button
             type="button"
-            className="zkm-btn-reset ww-activation__cta"
+            className="zkm-btn-reset ww-activation__cta ww-activation__cta--local"
             data-testid="activation-keep-tag"
+            aria-label={`Keep @${props.tag}`}
             onClick={props.onKeep}
           >
-            Keep @{props.tag}
+            Keep this tag
             <Icon name="arrow-right" size={14} />
           </button>
           <button
             type="button"
-            className="zkm-btn-reset ww-activation__alt"
+            className="zkm-btn-reset ww-activation__link"
             data-testid="activation-choose-own"
             onClick={props.onChooseOwn}
           >
-            {props.free ? "Choose my own for free" : `Choose my own · ${PAY_PRICE}`}
-            <Icon name="arrow-right" size={14} />
+            {props.free ? "Choose your own for free" : `Choose your own · ${PAY_PRICE}`}
           </button>
         </span>
       }
@@ -245,14 +253,14 @@ function RerollTag(props: { tag: string; onReroll: () => Promise<void> }) {
       className="zkm-btn-reset ww-activation__reroll"
       data-testid="activation-reroll-tag"
       aria-label={`Swap @${props.tag} for another random tag`}
+      title="Another random tag"
       disabled={busy}
       onClick={() => {
         setBusy(true)
         void props.onReroll().finally(() => setBusy(false))
       }}
     >
-      <Icon name="refresh" size={12} />
-      New tag
+      <Icon name="refresh" size={16} />
     </button>
   )
 }
@@ -289,7 +297,7 @@ function PasskeyHero(props: { tag: string; onCreate: () => void; onChooseOwn?: (
               data-testid="activation-choose-own"
               onClick={props.onChooseOwn}
             >
-              Choose my own tag
+              Choose your own tag
               <Icon name="arrow-right" size={14} />
             </button>
           )}
@@ -356,7 +364,7 @@ function PickTagModal(props: {
     <Modal
       variant="bare"
       className="ww-deposit-warning ww-deposit-sheet ww-pick-tag"
-      label="Pick your tag"
+      label="Your zk.money tag"
       onClose={props.onClose}
     >
       <div className="ww-deposit-warning__close">
@@ -366,9 +374,9 @@ function PickTagModal(props: {
         <Icon name="user-search" size={32} color="#fff" />
       </span>
       <GradientText size={24} weight={700}>
-        Pick your tag
+        Your zk.money tag
       </GradientText>
-      <div className="ww-choose-name__routes" role="radiogroup" aria-label="Pick your tag">
+      <div className="ww-choose-name__routes" role="radiogroup" aria-label="Your zk.money tag">
         <button
           type="button"
           role="radio"
@@ -433,7 +441,6 @@ export function ActivationDraft(props: {
     <ActivationSteps
       testId="activation-draft"
       tag={props.chosen ?? (TAG_CHOICE ? undefined : props.drawn)}
-      headAction={!props.chosen && <RerollTag tag={props.drawn} onReroll={props.onReroll} />}
       steps={steps}
       detail={{
         tag: props.chosen ? `Get paid at @${props.chosen}.zk.money.` : TAG_PITCH,
@@ -462,6 +469,7 @@ export function ActivationDraft(props: {
               free={free}
               onKeep={props.onKeep}
               onChooseOwn={props.onChooseOwn}
+              onReroll={props.onReroll}
             />
           </WithPastUser>
         )

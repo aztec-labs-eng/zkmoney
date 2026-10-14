@@ -3612,8 +3612,8 @@ describe("the wallet owns signup", () => {
     })
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      expect(container.textContent).toContain("Keep @brisk-otter")
-      if (TAG_CHOICE) await click("Keep @brisk-otter")
+      expect(container.textContent).toContain("@brisk-otter.zk.money")
+      if (TAG_CHOICE) await click("Keep this tag")
       expect(container.textContent).toContain("Welcome, @brisk-otter")
       expect(h.createAccount).not.toHaveBeenCalled()
       await click("Create passkey")
@@ -3634,7 +3634,7 @@ describe("the wallet owns signup", () => {
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
       expect(document.body.textContent).toContain("Used the old zk.money?")
-      expect(button("Choose my own tag")).toBeUndefined()
+      expect(button("Choose your own tag")).toBeUndefined()
     })
     act(() => root.unmount())
     root = createRoot(container)
@@ -3645,7 +3645,7 @@ describe("the wallet owns signup", () => {
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
       expect(document.body.textContent).toContain("Verified as past zk.money user")
-      await click("Choose my own tag")
+      await click("Choose your own tag")
       await settleReads()
       expect(
         document.querySelector("dialog[aria-label='Choose your zk.money @tag']"),
@@ -3663,7 +3663,7 @@ describe("the wallet owns signup", () => {
       })
       await withStubbedAssign(async () => {
         await render("/claim", DraftHome)
-        await click("Choose my own · $5")
+        await click("Choose your own · $5")
         await settleReads()
         expect(
           document.querySelector("dialog[aria-label='Choose your zk.money @tag']"),

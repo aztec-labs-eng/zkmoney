@@ -1294,7 +1294,59 @@
 .ww-activation__ctas {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+/* The drawn tag as the step's subject, with its re-roll inside. */
+.ww-activation__tag-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  font-size: 16px;
+  color: rgba(255, 255, 255, 0.6);
+}
+.ww-activation__tag-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ww-activation__tag-name b {
+  font-weight: 700;
+  color: #fff;
+}
+/* Only the button keeps the tag: the card holds other controls. */
+.ww-activation__hero .ww-activation__cta--local::after {
+  content: none;
+}
+.ww-activation__hero .ww-activation__link {
+  position: relative;
+  z-index: 1;
+  padding: 8px 4px;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(255, 255, 255, 0.35);
+}
+@media (hover: hover) {
+  .ww-activation__hero .ww-activation__link:hover {
+    color: #fff;
+    text-decoration-color: currentColor;
+  }
+}
+.ww-activation__link:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 3px;
+  border-radius: 6px;
 }
 /* Above the main CTA's card-wide hit area. */
 .ww-activation__hero .ww-activation__alt {
@@ -1310,18 +1362,17 @@
   font-size: 13px;
   font-weight: 700;
 }
-.ww-activation__head .ww-activation__reroll {
+.ww-activation__hero .ww-activation__reroll {
   position: relative;
+  z-index: 1;
   flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.12);
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 12px;
-  font-weight: 600;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
   transition: background 200ms ease, color 200ms ease;
 }
 .ww-activation__reroll svg {
@@ -1379,7 +1430,8 @@
   }
 }
 .ww-activation__reroll:focus-visible,
-.ww-activation__alt:focus-visible {
+.ww-activation__alt:focus-visible,
+.ww-activation__reroll:focus-visible {
   outline: 2px solid var(--blue-400);
   outline-offset: 3px;
 }
@@ -1414,7 +1466,8 @@
   color: rgba(255, 255, 255, 0.6);
 }
 @media (hover: hover) {
-  .ww-activation__hero:hover {
+  /* Only a card that is one big button lifts. */
+  .ww-activation__hero:not(:has(.ww-activation__cta--local)):hover {
     transform: translateY(-2px);
     box-shadow: 0 24px 48px -20px rgba(160, 0, 255, 0.8);
   }
@@ -1425,7 +1478,8 @@
     transform: translateY(-2px);
     box-shadow: inset 0 0 0 1px rgba(253, 253, 253, 0.12), 0 24px 48px -20px rgba(160, 0, 255, 0.8);
   }
-  .ww-activation__hero:hover .ww-activation__cta svg {
+  .ww-activation__hero:not(:has(.ww-activation__cta--local)):hover .ww-activation__cta svg,
+  .ww-activation__cta--local:hover svg {
     transform: translateX(3px);
   }
   .ww-activation__hero .ww-activation__alt:hover {
