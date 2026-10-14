@@ -19,7 +19,11 @@ import {
   type PaylinkPayoutMeta,
 } from "./transferMeta.js"
 import type { ContractService } from "@obsidion/contracts"
-import { paylinkEscrowInstance } from "./paylink/paylinkEscrow.js"
+import {
+  escrowInstancesForKnownClasses,
+  paylinkEscrowInstance,
+  paylinkTypeOf,
+} from "./paylink/paylinkEscrow.js"
 
 /** One decoded `Transfer` event addressed to the scanned account. */
 export interface ScannedTransferEvent {
@@ -39,7 +43,9 @@ export interface ScannedTransferEvent {
   paylinkPayout?: PaylinkPayoutMeta
 }
 
-type EscrowVerifier = Pick<ContractService, "getArtifactForContract"> | undefined
+type EscrowVerifier =
+  | Pick<ContractService, "getArtifactForContract" | "getKnownClassIds">
+  | undefined
 
 export interface WalletSyncSnapshot {
   events: ScannedTransferEvent[]
@@ -163,7 +169,7 @@ async function decodeEvents(
   return Promise.all(events.map(decodeEvent).map((e) => verifyPayout(e, contractService)))
 }
 
-/** Keeps the payout lane only when its keys derive the event's `from`. */
+/** Keeps the payout lane only when its keys derive the event's `from`, under any known class. */
 async function verifyPayout(
   event: ScannedTransferEvent,
   contractService: EscrowVerifier,
@@ -173,13 +179,13 @@ async function verifyPayout(
   const { paylinkPayout: _, ...plain } = event
   if (!contractService) return plain
   try {
-    const escrow = await paylinkEscrowInstance(
+    const escrows = await escrowInstancesForKnownClasses(
       contractService,
-      lane.flavor,
-      lane.secret,
-      lane.fallbackKeyHash,
+      paylinkTypeOf(lane.flavor),
+      await paylinkEscrowInstance(contractService, lane.flavor, lane.secret, lane.fallbackKeyHash),
     )
-    return escrow.address.equals(AztecAddress.fromStringUnsafe(event.from)) ? event : plain
+    const payer = AztecAddress.fromStringUnsafe(event.from)
+    return escrows.some((escrow) => escrow.address.equals(payer)) ? event : plain
   } catch {
     return plain
   }

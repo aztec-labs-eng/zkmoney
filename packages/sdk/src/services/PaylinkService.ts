@@ -73,7 +73,6 @@ import {
 import { preparePaylinkClaimSubmit } from "./paylink/paylinkClaimSubmit.js"
 import {
   assertLinkChain,
-  assertLinkClass,
   encodePaylinkInline,
   decodePaylinkInline,
 } from "./paylink/paylinkInlineCodec.js"
@@ -87,13 +86,18 @@ import {
   registerEscrowTagSecret,
   registerPaylinkContractWithKeys,
   deriveDeterministicPaylinkKeys,
-  derivePaylinkKeys,
   findPaylinkKeysForDay,
   MAX_PAYLINK_NONCES_PER_DAY,
   type PaylinkKeyMaterial,
 } from "./paylink/paylinkKeys.js"
 import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNoteData.js"
-import { paylinkEscrowInstance, paylinkTypeOf } from "./paylink/paylinkEscrow.js"
+import {
+  escrowInstancesForClasses,
+  escrowInstancesForKnownClasses,
+  linkEscrow,
+  paylinkEscrowInstance,
+  paylinkTypeOf,
+} from "./paylink/paylinkEscrow.js"
 import {
   findDepositTxHash,
   findEscrowDepositTx,
@@ -399,8 +403,7 @@ export class PaylinkService extends ServiceBase {
    * is what a resync reads. The lane's secret and fallback key must derive the escrow the transfer
    * funded, and one of the lane's day's nonce slots under this master secret must derive that same
    * secret and key. So a stray or forged lane never yields a link, and only the creator gets the
-   * fallback secret back; an escrow of a retired class derives a different address and is left to
-   * the migration path.
+   * fallback secret back. The escrow may be of any class the flavor has had; the link carries it.
    */
   public async recoverPaylinkFromTransfer(
     event: ScannedTransferEvent,
@@ -409,13 +412,20 @@ export class PaylinkService extends ServiceBase {
     const lane = event.paylinkCreated
     if (!lane) return null
     const paylinkType = paylinkTypeOf(lane.flavor)
-    const instance = await paylinkEscrowInstance(
-      this.contractService,
-      lane.flavor,
-      lane.secret,
-      lane.fallbackKeyHash,
-    )
-    if (!instance.address.equals(AztecAddress.fromStringUnsafe(event.to))) return null
+    const funded = AztecAddress.fromStringUnsafe(event.to)
+    const instance = (
+      await escrowInstancesForKnownClasses(
+        this.contractService,
+        paylinkType,
+        await paylinkEscrowInstance(
+          this.contractService,
+          lane.flavor,
+          lane.secret,
+          lane.fallbackKeyHash,
+        ),
+      )
+    ).find((candidate) => candidate.address.equals(funded))
+    if (!instance) return null
     const keys = await findPaylinkKeysForDay(masterSecret, lane.day, lane.secret, paylinkType)
     if (!keys?.fallbackKeyHash.equals(lane.fallbackKeyHash)) return null
     return {
@@ -594,8 +604,9 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * The link's escrow in this PXE: keys derived from the secret, the instance they address, its
-   * tag source and its funding tx. Refuses a link made against another class or chain. Idempotent.
+   * The link's escrow in this PXE: keys derived from the secret, the instance they address under
+   * the link's class, its tag source and its funding tx. Refuses a class this deployment never
+   * reviewed, or another chain. Idempotent.
    */
   public async reconstructPaylinkContract(params: PaylinkParams): Promise<{
     contract: ContractBase
@@ -604,17 +615,7 @@ export class PaylinkService extends ServiceBase {
     /** Undefined until the deposit is mined; the spend then anchors on the note's creation tx. */
     depositTxHash?: TxHash
   }> {
-    const paylinkType = params.paylinkType as ContractName
-    const artifact = await this.contractService.getArtifactForContract(paylinkType)
-    const keys = await derivePaylinkKeys({
-      secretKey: params.secret,
-      fallbackKeyHash: params.fallbackKeyHash,
-    })
-    const instance = await getContractInstanceFromInstantiationParams(artifact, {
-      salt: new Fr(0n),
-      publicKeys: keys.publicKeys,
-    })
-    assertLinkClass(params, instance)
+    const { artifact, keys, instance } = await linkEscrow(this.contractService, params)
     assertLinkChain(params, await linkChainInfo(this.wallet))
 
     await registerPaylinkContractWithKeys({
@@ -870,6 +871,7 @@ export class PaylinkService extends ServiceBase {
     masterSecret: Fr,
   ): Promise<PaylinkKeyMaterial> {
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    const classIds = await this.contractService.getKnownClassIds(paylinkType)
     const day = epochDay(Math.floor(Date.now() / 1000))
     for (let n = 0; n < MAX_PAYLINK_NONCES_PER_DAY; n++) {
       const keys = await deriveDeterministicPaylinkKeys(masterSecret, day, n, paylinkType)
@@ -877,28 +879,33 @@ export class PaylinkService extends ServiceBase {
         salt: new Fr(0n),
         publicKeys: keys.publicKeys,
       })
-      if (await this.escrowSlotTaken(instance)) continue
+      if (await this.escrowSlotTaken(await escrowInstancesForClasses(instance, classIds))) continue
       return keys
     }
     throw new Error(`no free paylink nonce for day ${day} — daily creation cap reached`)
   }
 
   /**
-   * Whether a candidate escrow address is already used: registered in this PXE (a create pending or
-   * mined from this device) or initialized on chain (any device).
-   * This is a race so assumption is two devices will not allocate the same slot at the same time.
-   * If so ¯\_(ツ)_/¯.
+   * Whether a slot is already used under any class: one of its escrows is registered in this PXE (a
+   * create pending or mined from this device) or initialized on chain (any device). Keys ignore the
+   * class, so an escrow of another class at the same slot shares the new link's secret, and its
+   * holder could claim both. Two devices allocating one slot at the same moment is not covered.
    */
-  private async escrowSlotTaken(instance: ContractInstanceWithAddress): Promise<boolean> {
-    if (await this.wallet.pxe.getContractInstance(instance.address)) return true
-    const initNullifier = await computeSiloedPrivateInitializationNullifier(
-      instance.address,
-      instance.initializationHash,
+  private async escrowSlotTaken(escrows: ContractInstanceWithAddress[]): Promise<boolean> {
+    for (const escrow of escrows) {
+      if (await this.wallet.pxe.getContractInstance(escrow.address)) return true
+    }
+    const initNullifiers = await Promise.all(
+      escrows.map((escrow) =>
+        computeSiloedPrivateInitializationNullifier(escrow.address, escrow.initializationHash),
+      ),
     )
-    const [leaf] = await this.wallet.node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [
-      initNullifier,
-    ])
-    return leaf?.data !== undefined
+    const leaves = await this.wallet.node.findLeavesIndexes(
+      "latest",
+      MerkleTreeId.NULLIFIER_TREE,
+      initNullifiers,
+    )
+    return leaves.some((leaf) => leaf?.data !== undefined)
   }
 
   // For a paylink escrow contract, if we dont want to deploy the contract,
@@ -938,10 +945,8 @@ export class PaylinkService extends ServiceBase {
    * binary compiles. `getConfiguredClassId` throws when the document omits the entry — a profile
    * cannot skip the check by leaving it out; only a local-ledger service (the deploy tooling,
    * which states no class ids) skips.
-   * Every path that derives an escrow instance to fund must call this. A creation path that skips
-   * it can fund a counterfactual address of the old class after the deployment rolls, and the link
-   * carries no class id — so a recipient on a current build reconstructs a different address and
-   * the funds are unreachable.
+   * Every path that derives an escrow instance to fund must call this, so a new link never uses a
+   * class the deployment has moved off.
    */
   private assertEscrowClass(escrowtype: ContractName, instance: { currentContractClassId: Fr }) {
     const servedClassId = this.contractService.getConfiguredClassId(escrowtype)
@@ -953,21 +958,9 @@ export class PaylinkService extends ServiceBase {
     )
   }
 
-  /** The escrow a link addresses under this build's artifact. Nothing touches the PXE. */
+  /** The escrow a link addresses under the link's class. Nothing touches the PXE. */
   public async getContractAddress(params: PaylinkParams): Promise<AztecAddress> {
-    const artifact = await this.contractService.getArtifactForContract(
-      params.paylinkType as ContractName,
-    )
-    const keys = await derivePaylinkKeys({
-      secretKey: params.secret,
-      fallbackKeyHash: params.fallbackKeyHash,
-    })
-    const instance = await getContractInstanceFromInstantiationParams(artifact, {
-      salt: new Fr(0n),
-      publicKeys: keys.publicKeys,
-    })
-    assertLinkClass(params, instance)
-    return instance.address
+    return (await linkEscrow(this.contractService, params)).instance.address
   }
 
   /**
@@ -1048,6 +1041,7 @@ export class PaylinkService extends ServiceBase {
       const hits = await scanPaylinkEscrows({
         node: this.wallet.node,
         artifact,
+        classIds: await this.contractService.getKnownClassIds(paylinkType),
         flavor: paylinkType,
         masterSecret,
         fromDay,

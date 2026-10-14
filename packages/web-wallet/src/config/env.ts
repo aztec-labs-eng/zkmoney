@@ -2,7 +2,7 @@ import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { Network, createClassArtifactResolver } from "@obsidion/sdk"
 import { campaignOriginFrom } from "./campaignOrigin"
 import {
-  createArtifactPinResolver,
+  createArtifactCatalog,
   resolveWalletProfile,
   type ConfigProfileErrorCode,
   type ConfigVersion,
@@ -560,16 +560,14 @@ export async function resolveBootConfig(
     boot,
     input.readEndpointOverrides ?? readEndpointOverrides,
   )
-  const resolveClassArtifact = createClassArtifactResolver(
-    createArtifactPinResolver({
-      profileUrl,
-      profileId: boot.profile.profileId,
-      versionId: boot.versionId,
-      expectedSha256: boot.version.artifactManifestSha256,
-      fetchImpl: input.fetchImpl,
-    }),
-    input.fetchImpl,
-  )
+  const artifacts = createArtifactCatalog({
+    profileUrl,
+    profileId: boot.profile.profileId,
+    versionId: boot.versionId,
+    expectedSha256: boot.version.artifactManifestSha256,
+    fetchImpl: input.fetchImpl,
+  })
+  const resolveClassArtifact = createClassArtifactResolver(artifacts.resolvePin, input.fetchImpl)
   setWebClassArtifactResolver(resolveClassArtifact)
   return seed(request, input.fetchImpl, {
     config: merged,
@@ -577,6 +575,7 @@ export async function resolveBootConfig(
       source: "profile",
       config: boot.snapshot,
       resolveClassArtifact,
+      listClassIds: artifacts.classIds,
       // The same pointer `getConfig()` now serves, so ContractService and every other oxide
       // consumer read one value.
       oxideEnvProfile: merged.oxideProfile,

@@ -59,6 +59,7 @@ export class OxideTupleUnresolvedError extends Error {}
 export class ContractService {
   /** Test-injected artifact substitutions (overrideArtifact); consulted on every resolution path. */
   private artifactOverrides = new Map<ContractName, ContractArtifact>()
+  private knownClassIds = new Map<ContractName, Promise<string[]>>()
   private node: AztecNode
   private pxe: PXE
   private network: Network
@@ -644,6 +645,39 @@ export class ContractService {
     if ((await getContractClassFromArtifact(artifact)).id.toString() !== classId)
       throw new Error(`Historical artifact differs from class ${classId}`)
     return artifact
+  }
+
+  /** {@link artifactForClass}, for an instance this service holds nothing for, such as a paylink escrow. */
+  public getArtifactForClass(
+    classId: string,
+    contractName: ContractName,
+  ): Promise<ContractArtifact> {
+    return this.artifactForClass(classId, contractName)
+  }
+
+  /**
+   * Every class `contractName` has had here, lowercased: the bundled class, the configured one, and
+   * each class the reviewed artifact manifest holds under the artifact's name. Addresses that differ
+   * only by class, like paylink escrows, need all of them.
+   */
+  public getKnownClassIds(contractName: ContractName): Promise<string[]> {
+    let known = this.knownClassIds.get(contractName)
+    if (!known) {
+      known = this.listKnownClassIds(contractName)
+      this.knownClassIds.set(contractName, known)
+      known.catch(() => this.knownClassIds.delete(contractName))
+    }
+    return known
+  }
+
+  private async listKnownClassIds(contractName: ContractName): Promise<string[]> {
+    const bundled = await getHardcodedArtifact(contractName, this.options)
+    const ids = [
+      (await getContractClassFromArtifact(bundled)).id.toString(),
+      this.config?.contracts[contractName]?.classId,
+      ...((await this.options.listClassIds?.(bundled.name)) ?? []),
+    ]
+    return [...new Set(ids.filter((id): id is string => !!id).map((id) => id.toLowerCase()))]
   }
 
   /**
