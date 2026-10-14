@@ -78,8 +78,13 @@ export type PasskeyCreationOptions = {
    * Create on the laptop's own password manager: ask for this device and admit only a `platform`
    * answer from one of `managers`. Absent, a laptop is sent to a phone or a key as always. The
    * value comes from `laptopCreationFor`, probed once for the attempt the sheet showed.
+   * `appleKeyAtCreation` says an Apple answer must bring its key with the creation.
    */
-  localCreation?: { managers: readonly LocalManager[]; appleWithdrawn?: boolean }
+  localCreation?: {
+    managers: readonly LocalManager[]
+    appleWithdrawn?: boolean
+    appleKeyAtCreation?: boolean
+  }
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
   extraProviders?: readonly string[]
   /** The challenge the chained assertion signs; asked for only when creation left a gap. */
@@ -210,6 +215,19 @@ export async function runPasskeyCreation(
       // The follow-up names the credential but not the device, and a corrected answer's passkey may
       // already have synced to this one, so nothing can keep the follow-up on the phone.
       if (corrected) throw new IncompleteCreationError()
+      // Likewise on this computer's route where the label can't be trusted, or for Apple where the
+      // row says so: a phone may have made the passkey, and the copy just synced here could answer
+      // with this Mac's wrong key.
+      const labelUntrusted = !options.attachmentLabelTrusted || options.misreportsCrossDevice
+      const apple = localManagerFor(created.aaguid) === "apple"
+      const appleNeedsKey = apple && options.localCreation?.appleKeyAtCreation === true
+      if (localManagers && !securityKey && (labelUntrusted || appleNeedsKey)) {
+        if (!apple) throw new IncompleteCreationError("unverified")
+        throw new LaptopPasskeyRefusedError(
+          "apple",
+          localManagers.filter((m) => m !== "apple"),
+        )
+      }
       // Some providers only return PRF on an assertion, some evaluate one salt at creation, and
       // some responses carry no readable flags. The assertion has to stand on its own: nothing
       // from the create result is kept.

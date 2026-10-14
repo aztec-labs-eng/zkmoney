@@ -3,6 +3,7 @@ import { TRUSTED_CHROMIUM, trustsAttachmentLabel } from "./passkeyCapabilities.j
 import {
   type UserAgentInfo,
   MACOS_SYNCED_COPY_FLOORS,
+  atLeast,
   currentUserAgentInfo,
   macosGivesApplePrf,
 } from "./userAgentInfo.js"
@@ -14,9 +15,11 @@ import {
  * the manager that answered against it.
  *
  * Apple Passwords returns no key material before macOS 15. A Mac's own new passkey reads right on
- * that Mac and on iPhones, so on Chromium, whose Client Hints carry the version, Apple is admitted
- * from macOS 15; elsewhere an Apple answer is refused after creation. Google Password Manager
- * lives in Chrome. 1Password needs
+ * that Mac and on iPhones, so Chromium, whose Client Hints carry the version, admits Apple from
+ * macOS 15. Safari and Firefox cannot report the version: they admit Apple from the browser version
+ * that labels the answer truthfully (Safari 26.4) or names its provider (Firefox 153), and an
+ * Apple answer there that brings no key is refused after creation. Google Password Manager lives
+ * in Chrome. 1Password needs
  * only a browser whose attachment label is trusted: its extension and the macOS passkey sheet
  * both answer under its id with key material, while its Windows app returns none and is refused
  * after creation. The sheet decides where it opens; the row only says what is admitted.
@@ -28,6 +31,7 @@ export type Row =
   | "macChrome"
   | "macEdgeBrave"
   | "macSafari"
+  | "macFirefox"
   | "windowsChrome"
   | "windowsEdgeBrave"
   | "linuxChrome"
@@ -72,11 +76,23 @@ export const WITHDRAWN: Withdrawn = {
   macChrome: [],
   macEdgeBrave: [],
   macSafari: [],
+  macFirefox: [],
   windowsChrome: [],
   windowsEdgeBrave: [],
   linuxChrome: [],
   linuxEdgeBrave: [],
 }
+
+/** The first Firefox that reports the provider's id for a passkey made on a Mac; older ones zero it. */
+export const MAC_FIREFOX_PROVIDER_ID_FLOOR = "153"
+
+/**
+ * Whether an Apple answer on this row must bring its key with the creation, never on a follow-up:
+ * Safari and Firefox can't say which macOS they run on, and Safari's label was measured on one Mac,
+ * so a phone's passkey passed off as this Mac's could be read back from this Mac's wrong copy.
+ */
+export const appleKeyAtCreation = (creation: LocalCreation): boolean =>
+  creation.row === "macSafari" || creation.row === "macFirefox"
 
 const PHONE: LaptopCreation = { local: false, chromeTip: false }
 
@@ -136,10 +152,14 @@ export function laptopCreationFor(
   }
   if (!hinted) {
     const appleTip = admits("macChrome", "apple") ? "apple" : undefined
-    // Safari cannot report the macOS version, so Apple Passwords stays off its row; 1Password
-    // needs only the trusted label Safari 26.4 and later report.
     if (ua.osFamily === "macos" && ua.browserFamily === "safari" && trustsAttachmentLabel(ua)) {
-      return row("macos", "macSafari", ["1password"], withdrawn, appleTip)
+      return row("macos", "macSafari", ["apple", "1password"], withdrawn, appleTip)
+    }
+    const firefoxNamesProvider =
+      ua.browserFamily === "firefox" &&
+      atLeast(ua.browserVersionReported, MAC_FIREFOX_PROVIDER_ID_FLOOR)
+    if (ua.osFamily === "macos" && firefoxNamesProvider) {
+      return row("macos", "macFirefox", ["apple"], withdrawn, appleTip)
     }
     const macWebKitOrGecko =
       ua.osFamily === "macos" && (ua.browserFamily === "safari" || ua.browserFamily === "firefox")

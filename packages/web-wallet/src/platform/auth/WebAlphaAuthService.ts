@@ -23,6 +23,7 @@ import {
   type PrfCandidates,
   RotatedCredentialError,
   type UserAgentInfo,
+  appleKeyAtCreation,
   bytesToBase64Url,
   candidatePubkeys,
   candidatesFrom,
@@ -777,7 +778,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
     }
     const localCreation =
       opts?.route === "this-device" && creation?.local
-        ? { managers: creation.managers, appleWithdrawn: creation.withdrawn.includes("apple") }
+        ? {
+            managers: creation.managers,
+            appleWithdrawn: creation.withdrawn.includes("apple"),
+            appleKeyAtCreation: appleKeyAtCreation(creation),
+          }
         : undefined
     // The screen's attempt rides on the status callback front-core hands over; see
     // `passkeyAttemptScope`.

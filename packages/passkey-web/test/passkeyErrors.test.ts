@@ -91,6 +91,13 @@ describe("the laptop's own route refusals", () => {
     expect(other.message).toContain("your new passkey")
     expect(other.name).toBe(mislabelled.name)
   })
+
+  it("sends an unverified creation to the phone without naming a browser", () => {
+    const unverified = new IncompleteCreationError("unverified")
+    expect(unverified.message).toContain("Use your phone")
+    expect(unverified.message).not.toMatch(/Safari|Chrome|Firefox/)
+    expect(unverified.message).not.toMatch(/try again/i)
+  })
 })
 
 describe("isExtensionPasskeyError", () => {

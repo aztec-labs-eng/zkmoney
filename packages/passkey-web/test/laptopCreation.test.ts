@@ -96,14 +96,29 @@ const macEdgeBrave = (
   withdrawn,
   ...(chromeTip ? { chromeTip } : {}),
 })
-const macSafari = (chromeTip?: "apple"): LaptopCreation => ({
+const macSafari = (
+  managers: LocalManager[] = ["apple", "1password"],
+  withdrawn: LocalManager[] = [],
+  chromeTip?: "apple",
+): LaptopCreation => ({
   local: true,
   os: "macos",
   row: "macSafari",
-  managers: ["1password"],
-  withdrawn: [],
+  managers,
+  withdrawn,
   ...(chromeTip ? { chromeTip } : {}),
 })
+const macFirefox: LaptopCreation = {
+  local: true,
+  os: "macos",
+  row: "macFirefox",
+  managers: ["apple"],
+  withdrawn: [],
+}
+const firefox = (version: string) =>
+  parseUserAgent({
+    userAgent: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:${version}) Gecko/20100101 Firefox/${version}`,
+  })
 /** The other-Chromium row of Windows or Linux: 1Password alone, Chrome tipped while it has GPM. */
 const onePasswordOn = (
   os: "windows" | "linux",
@@ -168,17 +183,28 @@ describe("laptopCreationFor", () => {
     }
   })
 
-  it("offers Safari 26.4 and later 1Password alone, with the Apple Chrome tip", () => {
+  it("offers Safari 26.4 and later Apple Passwords and 1Password", () => {
     for (const version of ["26.4", "26.4.1", "26.5", "27.0"]) {
-      expect(laptopCreationFor(safari(version))).toEqual(macSafari("apple"))
+      expect(laptopCreationFor(safari(version))).toEqual(macSafari())
     }
   })
 
-  it("keeps Safari below 26.4 and Firefox on a Mac on phone creation with the Apple Chrome tip", () => {
-    for (const version of ["26.0", "26.3", "18.6", "17.6"]) {
-      expect(laptopCreationFor(safari(version))).toEqual(tipsApple)
+  it("offers Firefox 153 and later on a Mac Apple Passwords alone", () => {
+    for (const version of ["153.0", "155.0", "160.1"]) {
+      expect(laptopCreationFor(firefox(version))).toEqual(macFirefox)
     }
-    expect(laptopCreationFor(parseUserAgent({ userAgent: MAC_FIREFOX_UA }))).toEqual(tipsApple)
+  })
+
+  it("keeps Safari below 26.4 and Firefox below 153 on a Mac on phone creation", () => {
+    for (const version of ["26.0", "26.3", "18.6", "17.6"]) {
+      expect(laptopCreationFor(safari(version))).toMatchObject({ local: false })
+    }
+    for (const version of ["139.0", "152.0"]) {
+      expect(laptopCreationFor(firefox(version))).toMatchObject({ local: false })
+    }
+    expect(laptopCreationFor(parseUserAgent({ userAgent: MAC_FIREFOX_UA }))).toMatchObject({
+      local: false,
+    })
   })
 
   it("offers Windows Chrome Google Password Manager and 1Password on any Windows", () => {
@@ -281,6 +307,7 @@ describe("laptopCreationFor", () => {
       macChrome: [],
       macEdgeBrave: [],
       macSafari: [],
+      macFirefox: [],
       windowsChrome: [],
       windowsEdgeBrave: [],
       linuxChrome: [],
@@ -382,9 +409,9 @@ describe("laptopCreationFor", () => {
       expect(
         laptopCreationFor(linux(brave), withdrawing({ linuxEdgeBrave: ["1password"] })),
       ).toEqual(tipsChrome)
-      expect(laptopCreationFor(safari(), withdrawing({ macSafari: ["1password"] }))).toEqual(
-        tipsApple,
-      )
+      expect(
+        laptopCreationFor(safari(), withdrawing({ macSafari: ["apple", "1password"] })),
+      ).toEqual(tipsApple)
       expect(
         laptopCreationFor(mac("14.6", edge), withdrawing({ macEdgeBrave: ["1password"] })),
       ).toEqual(tipsChrome)
@@ -395,11 +422,20 @@ describe("laptopCreationFor", () => {
     })
 
     it("drops the Apple Chrome tip while Apple is withdrawn from Mac Chrome", () => {
-      const noApple = withdrawing({ macChrome: ["apple"], macSafari: ["1password"] })
+      const noApple = withdrawing({ macChrome: ["apple"], macSafari: ["apple", "1password"] })
       expect(laptopCreationFor(safari(), noApple)).toEqual(phone)
       expect(laptopCreationFor(safari("26.0"), withdrawing({ macChrome: ["apple"] }))).toEqual(
         phone,
       )
+    })
+
+    it("turns Safari back to 1Password alone, and Firefox back to the phone, once Apple is withdrawn", () => {
+      expect(laptopCreationFor(safari(), withdrawing({ macSafari: ["apple"] }))).toEqual(
+        macSafari(["1password"], ["apple"], "apple"),
+      )
+      expect(
+        laptopCreationFor(firefox("155.0"), withdrawing({ macFirefox: ["apple"] })),
+      ).toMatchObject({ local: false })
     })
 
     it("ships with nothing withdrawn", () => {
@@ -407,6 +443,7 @@ describe("laptopCreationFor", () => {
         macChrome: [],
         macEdgeBrave: [],
         macSafari: [],
+        macFirefox: [],
         windowsChrome: [],
         windowsEdgeBrave: [],
         linuxChrome: [],
@@ -460,6 +497,6 @@ describe("currentLaptopCreation", () => {
 
   it("offers Safari its row from the user-agent string alone", async () => {
     vi.stubGlobal("navigator", { userAgent: MAC_SAFARI_UA })
-    expect(await currentLaptopCreation("laptop")).toEqual(macSafari("apple"))
+    expect(await currentLaptopCreation("laptop")).toEqual(macSafari())
   })
 })

@@ -174,18 +174,22 @@ export class SecurityKeyNoPrfError extends PasskeyPolicyError {
 /**
  * A creation that could not be finished from what came back: a laptop creation the browser
  * mislabelled, without key material or a backup flag, that is not followed up (`mislabelled`),
- * or a follow-up answered by a different passkey than the one just made (`other-credential`);
- * see the creation driver. Its own refusal: the provider is fine, so neither `NoPrfError` nor
- * `PhoneUnreachableError` tells the truth.
+ * a follow-up answered by a different passkey than the one just made (`other-credential`), or
+ * one on this computer's route, without key material, in a browser whose label for where the
+ * answer came from can't be trusted (`unverified`); see the creation driver. Its own refusal: the
+ * provider is fine, so neither `NoPrfError` nor `PhoneUnreachableError` tells the truth.
  */
 export class IncompleteCreationError extends PasskeyPolicyError {
-  constructor(readonly kind: "mislabelled" | "other-credential" = "mislabelled") {
+  constructor(readonly kind: "mislabelled" | "other-credential" | "unverified" = "mislabelled") {
     super(
       kind === "mislabelled"
         ? "This browser didn't return everything the wallet needs from your phone. Update Safari " +
             "or use Chrome, then try again."
+        : kind === "unverified"
+        ? "This browser didn't return the key the wallet needs with your new passkey. Use your " +
+          "phone to create it instead."
         : "This browser didn't return everything the wallet needs from your new passkey. Try " +
-            "again, or use your phone.",
+          "again, or use your phone.",
     )
     this.name = "IncompleteCreationError"
   }

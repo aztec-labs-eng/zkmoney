@@ -992,8 +992,15 @@ describe("WebAlphaAuthService.createPasskey", () => {
       managers: ["gpm"],
       withdrawn: [],
     }
+    /** Windows Chrome, whose label for which device answered is trusted. */
     const held = (opts: FakeCeremonyOptions = {}) => {
-      const made = makeService({ posture: "laptop", route: "local", aaguid: GPM_AAGUID, ...opts })
+      const made = makeService({
+        posture: "laptop",
+        route: "local",
+        aaguid: GPM_AAGUID,
+        trustsAttachmentLabel: true,
+        ...opts,
+      })
       made.service.useLaptopCreation(WINDOWS)
       return made
     }
