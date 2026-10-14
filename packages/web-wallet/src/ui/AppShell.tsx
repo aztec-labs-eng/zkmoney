@@ -148,8 +148,14 @@ export function SidebarLayout({
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
   const savings = useSavingsAvailable()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
-  const scannerAvailable = enablePhoneScan && phone && unlocked && !!identity?.handle && !identity.pending &&
-    !!loadOnboardedIdentity() && getDesktopL1Bridge() === null
+  const scannerAvailable =
+    enablePhoneScan &&
+    phone &&
+    unlocked &&
+    !!identity?.handle &&
+    !identity.pending &&
+    !!loadOnboardedIdentity() &&
+    getDesktopL1Bridge() === null
   const scanShare = useScanShare({
     routeKey: location.key,
     identityKey: identity?.address,
@@ -161,8 +167,13 @@ export function SidebarLayout({
     },
     resolve: async (payload) => {
       const currentIdentity = loadOnboardedIdentity()
-      if (!currentIdentity?.handle || currentIdentity.pending || currentIdentity.address !== identity?.address ||
-        currentIdentity.handle !== identity.handle || !(await getAuthService().getSecretKey())) {
+      if (
+        !currentIdentity?.handle ||
+        currentIdentity.pending ||
+        currentIdentity.address !== identity?.address ||
+        currentIdentity.handle !== identity.handle ||
+        !(await getAuthService().getSecretKey())
+      ) {
         return { kind: "error", message: "Unlock your registered wallet to scan a code." }
       }
       return scanPayload(payload, {
@@ -342,16 +353,19 @@ export function SidebarLayout({
 
   const account = unpicked ? (
     <PickTagChip />
-  ) : identity && !phone && (
-    <button
-      type="button"
-      className="zkm-btn-reset ww-account"
-      aria-label={`Account settings, ${identityLabel}`}
-      onClick={() => navigate("/settings")}
-    >
-      <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
-      {identityMeta}
-    </button>
+  ) : (
+    identity &&
+    !phone && (
+      <button
+        type="button"
+        className="zkm-btn-reset ww-account"
+        aria-label={`Account settings, ${identityLabel}`}
+        onClick={() => navigate("/settings")}
+      >
+        <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
+        {identityMeta}
+      </button>
+    )
   )
 
   const tabBar = phone && unlocked && !pageHeader && (

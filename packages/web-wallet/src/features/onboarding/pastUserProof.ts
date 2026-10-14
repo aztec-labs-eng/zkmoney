@@ -62,6 +62,14 @@ function lowS(signature: Hex): number[] {
   return [...hexToBytes(r), ...field(value > SECP256K1_N / 2n ? SECP256K1_N - value : value)]
 }
 
+const leafOf = (api: BarretenbergSync, address: Hex) =>
+  bytesToHex(api.poseidon2Hash({ inputs: [field(PAST_USER), field(address)] }).hash)
+
+/** Whether `address` is on the past-user list, checked without a signature. */
+export async function isPastUserAddress(address: Hex, leaves: Uint8Array): Promise<boolean> {
+  return indexOf(leaves, leafOf(await BarretenbergSync.initSingleton(), address)) >= 0
+}
+
 export async function pastUserInputs(req: {
   signature: Hex
   owner: Hex
@@ -71,7 +79,7 @@ export async function pastUserInputs(req: {
   const hash: Hash = (left, right) => api.poseidon2Hash({ inputs: [left, right] }).hash
   const messageHash = hashMessage(ELIGIBILITY_SIGN_MESSAGE)
   const address = await recoverAddress({ hash: messageHash, signature: req.signature })
-  const index = indexOf(req.leaves, bytesToHex(hash(field(PAST_USER), field(address))))
+  const index = indexOf(req.leaves, leafOf(api, address))
   console.log(`[past-user] leaf index ${index}`, import.meta.env.DEV ? address : "")
   if (index < 0) throw new NotPastUserError("not a past zk.money user")
   const { root, siblings } = merklePath(req.leaves, index, hash)

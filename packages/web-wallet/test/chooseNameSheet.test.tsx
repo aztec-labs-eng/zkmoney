@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   status: "",
   invite: { credited: false } as { code?: string; credited: boolean },
   sign: vi.fn(async () => "0x5151"),
+  lookup: vi.fn(async () => true),
   claimPastUser: vi.fn(async () => {}),
   AlreadyUsed: class extends Error {},
   fire: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("../src/lib/analytics", () => ({ fireOnboardingEvent: h.fire }))
 vi.mock("../src/features/onboarding/registrationFunnel", () => ({
   rememberRegistrationRoute: h.remember,
 }))
+const OLD = `0x3f${"00".repeat(17)}a91c`
 const [account, wallet] = [{ getAddress: () => "0xaztec" }, {}]
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
@@ -29,11 +31,12 @@ vi.mock("../src/features/invite/useInvite", async (importOriginal) => ({
 }))
 vi.mock("../src/features/onboarding/chooseOwnName", () => ({ chooseOwnName: h.choose }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
-  useL1Wallet: () => ({ account: `0x3f${"00".repeat(17)}a91c`, connect: vi.fn() }),
+  useL1Wallet: () => ({ account: OLD, connect: vi.fn() }),
   isWalletRejection: () => false,
 }))
 vi.mock("../src/features/onboarding/pastUserProver", () => ({
   signPastUserMessage: h.sign,
+  lookupPastUser: h.lookup,
   NotPastUserError: class extends Error {},
 }))
 vi.mock("../src/features/onboarding/pastUserClaim", () => ({
@@ -89,8 +92,12 @@ describe("ChooseNameSheet", () => {
     })
   }
 
+  // The check outlives the sheet, so each test verifies a different account.
+  let accounts = 0
   beforeEach(() => {
     vi.clearAllMocks()
+    const owner = `0xaztec${++accounts}`
+    account.getAddress = () => owner
     sessionStorage.clear()
     h.status = "available"
     h.invite = { credited: false }
@@ -186,62 +193,79 @@ describe("ChooseNameSheet", () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  const pickPastUser = async () => {
-    await act(async () =>
+  const settle = (ms = 0) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+  const pickPastUser = () =>
+    act(async () =>
       [...document.querySelectorAll<HTMLElement>("[role='radio']")]
         .find((r) => r.textContent?.startsWith("Used zk.money before"))!
         .click(),
     )
-    expect(h.sign).not.toHaveBeenCalled()
+  const verify = async () => {
+    await pickPastUser()
+    expect(text()).toContain("Verify your old wallet")
     await act(async () =>
-      [...document.querySelectorAll("button")]
-        .find((b) => b.textContent?.startsWith("Use 0x3f00"))!
-        .click(),
+      document.querySelector<HTMLElement>("[data-testid='past-user-connect']")!.click(),
     )
+    // The address check waits out typing before it runs.
+    await settle(400)
+    expect(h.lookup).toHaveBeenCalledWith(OLD)
+    expect(text()).toContain("Eligible past zk.money user")
+    expect(h.sign).not.toHaveBeenCalled()
+    await act(async () => button("Sign to verify").click())
+    await settle()
   }
 
-  it("confirms a past user in three steps, then claims the name for free", async () => {
+  it("verifies a past user in the modal, then claims the name for free", async () => {
     await open()
-    await pickPastUser()
-    expect(h.sign).toHaveBeenCalledWith(`0x3f${"00".repeat(17)}a91c`)
+    await verify()
+    expect(h.sign).toHaveBeenCalledWith(OLD)
     expect(h.claimPastUser).toHaveBeenCalledWith(account, "0x5151")
-    expect(text()).toContain("Wallet connected0x3f00…a91cMessage signedPast user confirmed")
+    expect(text()).toContain("Welcome back")
+    await act(async () => button("Choose my tag").click())
+    expect(text()).not.toContain("Welcome back")
     await act(async () => button("Claim @river for free").click())
     expect(h.choose).toHaveBeenCalledWith("river", account, wallet, true)
     expect(h.fire).toHaveBeenCalledWith("name_route_chosen", { route: "past_user" })
     expect(h.remember).toHaveBeenCalledWith("river", "past_user")
   })
 
-  it("remembers a finished check after the sheet is closed", async () => {
+  it("remembers a passed check after the sheet is closed", async () => {
     await open()
-    await pickPastUser()
+    await verify()
+    await act(async () => button("Choose my tag").click())
     await act(async () => root.unmount())
     root = createRoot(container)
     h.sign.mockClear()
     await open()
-    await act(async () =>
-      [...document.querySelectorAll<HTMLElement>("[role='radio']")]
-        .find((r) => r.textContent?.startsWith("Used zk.money before"))!
-        .click(),
-    )
+    await pickPastUser()
+    expect(text()).not.toContain("Verify your old wallet")
     expect(h.sign).not.toHaveBeenCalled()
-    expect(text()).toContain("Wallet connected0x3f00…a91cMessage signedPast user confirmed")
     expect(button("Claim @river for free").disabled).toBe(false)
   })
 
-  it("offers Try again beside the step that failed", async () => {
-    h.sign.mockRejectedValueOnce(new Error("rejected"))
-    await open()
-    await pickPastUser()
-    expect(button("Try again").parentElement!.textContent).toMatch(/^Sign the message/)
-  })
-
-  it("keeps the free claim closed when the old address was already used", async () => {
+  it("says so when the old address was already used, and keeps the free claim closed", async () => {
     h.claimPastUser.mockRejectedValueOnce(new h.AlreadyUsed())
     await open()
-    await pickPastUser()
-    expect(text()).toContain("This address was already used")
-    expect(button("Try again").parentElement!.textContent).toMatch(/^Checking privately/)
-    expect(button("Claim @river for free").disabled).toBe(true)
+    await verify()
+    expect(text()).toContain("This address has already been claimed")
+    await act(async () => button("Try another address").click())
+    expect(text()).toContain("Verify your old wallet")
+    // The modal's close, over the sheet's own.
+    await act(async () =>
+      [...document.querySelectorAll<HTMLElement>("[aria-label='Close']")].at(-1)!.click(),
+    )
+    expect(text()).not.toContain("Verify your old wallet")
+    expect(button("Verify to claim for free")).toBeDefined()
+    expect(h.choose).not.toHaveBeenCalled()
+  })
+
+  it("keeps the sheet open to sign again when the check fails", async () => {
+    h.sign.mockRejectedValueOnce(new Error("rejected"))
+    await open()
+    await verify()
+    expect(text()).toContain("The check did not finish. Try again.")
+    await act(async () => button("Sign to verify").click())
+    await settle()
+    expect(text()).toContain("Welcome back")
   })
 })

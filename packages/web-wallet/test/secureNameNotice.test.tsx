@@ -66,6 +66,11 @@ vi.mock("../src/config/oxideTuple", () => ({
         : h.balance,
   }),
 }))
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  useAccountContext: () => ({ obsidionAccount: null }),
+  useAztecContext: () => ({ obsidionWallet: null }),
+}))
 vi.mock("@obsidion/web-ds", () => ({
   ActivityListRow: ({ amount, onClick }: { amount?: string; onClick: () => void }) => (
     <button onClick={onClick}>
@@ -87,6 +92,7 @@ vi.mock("@obsidion/web-ds", () => ({
   TopNavIconButton: () => null,
   Icon: () => null,
   Spinner: () => null,
+  GradientSpinner: () => null,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
     <button onClick={onClick}>{title}</button>
   ),
@@ -695,9 +701,7 @@ describe("ActivationHome", () => {
     )
     expect(document.body.textContent).not.toContain("taga")
     await act(async () =>
-      [...document.querySelectorAll("button")]
-        .find((b) => b.textContent === "Continue")!
-        .click(),
+      [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(),
     )
     expect(container.querySelector('[data-testid="activation-deposit"]')).not.toBeNull()
     expect(steps()).toEqual(["You’re a cypherpunk:true", "Pick your tag:true"])
