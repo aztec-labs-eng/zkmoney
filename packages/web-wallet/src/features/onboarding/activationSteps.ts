@@ -7,9 +7,8 @@ export interface ActivationStep {
   busy?: boolean
 }
 
-// ponytail: the tag pick is hidden and signup keeps the drawn tag; true brings back the tag step,
-// the own-tag pick and the past-user offer.
-export const TAG_CHOICE = false
+// The tag step: keep the drawn tag or pay for an own one. False hides it and signup keeps the drawn tag.
+export const TAG_CHOICE = true
 
 const ORDER: ActivationStepId[] = TAG_CHOICE
   ? ["tag", "passkey", "deposit"]

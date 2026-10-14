@@ -3612,7 +3612,8 @@ describe("the wallet owns signup", () => {
     })
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      expect(container.textContent).toContain("Welcome")
+      expect(container.textContent).toContain("Keep @brisk-otter")
+      if (TAG_CHOICE) await click("Keep @brisk-otter")
       expect(container.textContent).toContain("Welcome, @brisk-otter")
       expect(h.createAccount).not.toHaveBeenCalled()
       await click("Create passkey")
@@ -3632,7 +3633,7 @@ describe("the wallet owns signup", () => {
   it.skipIf(TAG_CHOICE)("offers its own tag only to a verified past user", async () => {
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      expect(document.body.textContent).toContain("Used zk.money before?")
+      expect(document.body.textContent).toContain("Used the old zk.money?")
       expect(button("Choose my own tag")).toBeUndefined()
     })
     act(() => root.unmount())
@@ -3662,7 +3663,7 @@ describe("the wallet owns signup", () => {
       })
       await withStubbedAssign(async () => {
         await render("/claim", DraftHome)
-        await click("Choose my own")
+        await click("Choose my own · $5")
         await settleReads()
         expect(
           document.querySelector("dialog[aria-label='Choose your zk.money @tag']"),

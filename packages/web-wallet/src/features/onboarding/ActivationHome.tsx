@@ -55,7 +55,7 @@ const TITLES: Record<ActivationStep["id"], string> = {
   deposit: "Activate your account",
 }
 const TAG_PITCH = "Get paid at @tag.zk.money."
-const PASSKEY_PITCH = "No password. Syncs across your devices, your tag can be changed later."
+const PASSKEY_PITCH = "No password. Syncs across your devices."
 const depositPitch = (amount: string) => `Deposit ${amount} or more.`
 
 function StepsProgress({ steps }: { steps: ActivationStep[] }) {
@@ -209,7 +209,7 @@ function DrawnTagHero(props: {
     <StepHero
       step="tag"
       title={TITLES.tag}
-      body={`We picked @${props.tag}.zk.money for you. Keep it for free, or choose your own.`}
+      body={<>Get a random tag for free, or choose your own.</>}
       cta={
         <span className="ww-activation__ctas">
           <button
@@ -227,7 +227,8 @@ function DrawnTagHero(props: {
             data-testid="activation-choose-own"
             onClick={props.onChooseOwn}
           >
-            {props.free ? "Choose my own for free" : "Choose my own"}
+            {props.free ? "Choose my own for free" : `Choose my own · ${PAY_PRICE}`}
+            <Icon name="arrow-right" size={14} />
           </button>
         </span>
       }
@@ -289,6 +290,7 @@ function PasskeyHero(props: { tag: string; onCreate: () => void; onChooseOwn?: (
               onClick={props.onChooseOwn}
             >
               Choose my own tag
+              <Icon name="arrow-right" size={14} />
             </button>
           )}
         </span>
@@ -313,7 +315,7 @@ function PastUserBanner(props: { verified: boolean }) {
         src={props.verified ? pastUserVerifiedArt : pastUserArt}
         alt=""
       />
-      <b>{props.verified ? "Verified as past zk.money user" : "Used zk.money before?"}</b>
+      <b>{props.verified ? "Verified as past zk.money user" : "Used the old zk.money?"}</b>
       <span>
         {props.verified
           ? "Welcome back old friend, activate your account to continue."
@@ -431,9 +433,7 @@ export function ActivationDraft(props: {
     <ActivationSteps
       testId="activation-draft"
       tag={props.chosen ?? (TAG_CHOICE ? undefined : props.drawn)}
-      headAction={
-        !props.chosen && !TAG_CHOICE && <RerollTag tag={props.drawn} onReroll={props.onReroll} />
-      }
+      headAction={!props.chosen && <RerollTag tag={props.drawn} onReroll={props.onReroll} />}
       steps={steps}
       detail={{
         tag: props.chosen ? `Get paid at @${props.chosen}.zk.money.` : TAG_PITCH,

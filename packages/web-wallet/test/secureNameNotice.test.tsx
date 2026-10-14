@@ -681,8 +681,9 @@ describe("ActivationHome", () => {
   it("shows the progress and the steps done, and asks for the deposit", async () => {
     await renderHome(Date.now() + 3 * DAY)
     expect(container.textContent).toContain("One more step to use private payments.")
-    expect(container.textContent).toContain("1/2")
-    expect(steps()).toEqual(["Create your passkey:true"])
+    expect(container.textContent).toContain("2/3")
+    expect(container.textContent).toContain("Get paid at @taga.zk.money.")
+    expect(steps()).toEqual(["Pick your tag:true", "Create your passkey:true"])
     expect(notice("secure-name-notice")).toBeUndefined()
     expect(container.textContent).toContain("Reserved until")
     await act(async () =>
@@ -691,29 +692,33 @@ describe("ActivationHome", () => {
     expect(h.navigate).toHaveBeenCalledWith("/deposit")
   })
 
-  it("asks for the deposit with no tag pick, and its deposit keeps the drawn tag", async () => {
+  it("asks for a tag pick before the deposit without naming the drawn tag, and a random tag locks it", async () => {
     await renderHome(Date.now() + 3 * DAY, { broadcast: false })
-    expect(container.querySelector('[data-testid="activation-pick-tag"]')).toBeNull()
-    expect(steps()).toEqual(["Create your passkey:true"])
-    expect(registrationTagConfirmed(record({ broadcast: false }))).toBe(false)
+    expect(container.querySelector('[data-testid="activation-deposit"]')).toBeNull()
+    expect(steps()).toEqual(["Create your passkey:true", "Activate your account:false"])
     await act(async () =>
-      container.querySelector<HTMLButtonElement>('[data-testid="activation-deposit"]')!.click(),
+      container.querySelector<HTMLButtonElement>('[data-testid="activation-pick-tag"]')!.click(),
     )
+    expect(document.body.textContent).not.toContain("taga")
+    await act(async () =>
+      [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(),
+    )
+    expect(container.querySelector('[data-testid="activation-deposit"]')).not.toBeNull()
+    expect(steps()).toEqual(["Pick your tag:true", "Create your passkey:true"])
     expect(registrationTagConfirmed(record({ broadcast: false }))).toBe(true)
-    expect(h.navigate).toHaveBeenCalledWith("/deposit")
   })
 
   it("keeps the notice for a deposit the deposit card cannot take", async () => {
     await renderHome(Date.now() - 60_000)
     expect(container.querySelector('[data-testid="activation-deposit"]')).toBeNull()
     expect(notice("secure-name-notice")).toContain("Refresh your deposit")
-    expect(steps()).toHaveLength(1)
+    expect(steps()).toHaveLength(2)
   })
 
   it("counts a deposit on its way as done and steps aside for a lost name", async () => {
     await act(() => seedRegistrationRail(record(), { phase: "sweeping" }))
     await renderHome(Date.now() + 3 * DAY)
-    expect(steps().map((step) => step.endsWith(":true"))).toEqual([true])
+    expect(steps().map((step) => step.endsWith(":true"))).toEqual([true, true])
     expect(container.textContent).toContain("Almost there. Your account is activating.")
 
     await renderHome(Date.now() + 3 * DAY, { phase: "failed_terminal" })
