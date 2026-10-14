@@ -4,7 +4,7 @@ import {
   type UserAgentInfo,
   MACOS_SYNCED_COPY_FLOORS,
   currentUserAgentInfo,
-  macosSyncedCopyReadsRight,
+  macosGivesApplePrf,
 } from "./userAgentInfo.js"
 
 /**
@@ -13,10 +13,10 @@ import {
  * attempt before the steps sheet opens; the sheet shows the answer and the creation driver checks
  * the manager that answered against it.
  *
- * Apple Passwords needs the macOS version, which only Client Hints carry (Safari and Firefox
- * freeze theirs), and is admitted only where a Mac is known to read its own synced passkey
- * correctly: macOS 15.7.5 or a later macOS 15, or 26.4.1 or later. Outside those ranges an Apple
- * answer is refused after creation. Google Password Manager lives in Chrome. 1Password needs
+ * Apple Passwords returns no key material before macOS 15. A Mac's own new passkey reads right on
+ * that Mac and on iPhones, so on Chromium, whose Client Hints carry the version, Apple is admitted
+ * from macOS 15; elsewhere an Apple answer is refused after creation. Google Password Manager
+ * lives in Chrome. 1Password needs
  * only a browser whose attachment label is trusted: its extension and the macOS passkey sheet
  * both answer under its id with key material, while its Windows app returns none and is refused
  * after creation. The sheet decides where it opens; the row only says what is admitted.
@@ -80,8 +80,7 @@ export const WITHDRAWN: Withdrawn = {
 
 const PHONE: LaptopCreation = { local: false, chromeTip: false }
 
-const appleAdmitted = (ua: UserAgentInfo): boolean =>
-  macosSyncedCopyReadsRight(ua.osVersionReported)
+const appleAdmitted = (ua: UserAgentInfo): boolean => macosGivesApplePrf(ua.osVersionReported)
 
 /**
  * A row after withdrawals. The tip is kept only on a row left with 1Password alone, and on the
