@@ -18,7 +18,7 @@ import {
   ensureContractRegisteredInPXE,
   getHardcodedArtifact,
 } from "@obsidion/contracts"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP, emptyTransferMeta } from "@obsidion/core/constants"
 import {
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
@@ -311,10 +311,21 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         })
 
       // The escrow refuses a split that leaves either side empty, and the token a prover tip above
-      // the slice. Each fails in simulation, so the voucher is still there for the real claim.
-      await expect(split(0n)).rejects.toThrow(/withdrawal required/)
-      await expect(split(PAYLINK_AMOUNT)).rejects.toThrow(/withdrawal must leave a payout/)
-      await expect(split(SLICE, SLICE + 1n)).rejects.toThrow(/prover tip exceeds amount/)
+      // the slice. The SDK's payout plan refuses the first and last itself, so these simulate the
+      // escrow call directly, as the creator.
+      const { contract: escrow } = await paylinkService.reconstructPaylinkContract(params)
+      const direct = (withdrawal: bigint, proverTip = 0n) =>
+        escrow.methods.claim_with_withdrawal!(
+          fresh.getAddress(),
+          withdrawal,
+          L1_RECIPIENT,
+          Fr.ZERO,
+          proverTip,
+          emptyTransferMeta(),
+        ).simulate({ from: user.getAddress(), additionalScopes: [escrow.address] })
+      await expect(direct(0n)).rejects.toThrow(/withdrawal required/)
+      await expect(direct(PAYLINK_AMOUNT)).rejects.toThrow(/withdrawal must leave a payout/)
+      await expect(direct(SLICE, SLICE + 1n)).rejects.toThrow(/prover tip exceeds amount/)
 
       const txHash = await withRecordedSends(
         holder,
@@ -336,7 +347,8 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       )
       expect(await usesOf(holder, params)).toBe(0)
 
-      // The escrow is spent, not just its voucher: a payout on the creator's own subscription fails.
+      // The escrow is spent, not just its voucher: its nullifier is out and a payout on the creator's
+      // own subscription finds no balance left.
       expect(await svc.isPaylinkClaimed(params)).toBe(true)
       await expect(
         paylinkService.claimSponsoredPaylinkToL1(
@@ -345,7 +357,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           { proverTip: 0n, withdrawal: sandbox.withdrawal },
           sponsorOn(openRail),
         ),
-      ).rejects.toThrow()
+      ).rejects.toThrow(/Balance too low/)
     },
     TIMEOUT * 3,
   )
