@@ -256,7 +256,11 @@ Caveats:
   whose steer was suppressed (the e2e build). Every value names the device class, OS family and
   route the creating page asked for, never which authenticator answered, and nothing verifies it.
   It rides the row's own channel: the wallet's enter and unlock rows carry it only with consent,
-  while onboarding, hand-off and campaign rows carry it identifier-free.
+  while onboarding, hand-off and campaign rows carry it identifier-free. It is also the watch for a
+  passkey made on a Mac that later reads wrong: `sign_in` and `unlock` rows refused as
+  `passkey_mismatch` or `no_wallet_for_passkey` with `made_on = mac_local`. The signal is partial,
+  for the reasons above, and does not separate that case from the known bug with a passkey made on
+  an iPhone.
 - **Three refusal reasons belong to a laptop creating on its own manager.** `apple_below_floor` is
   an Apple Passwords answer where the policy does not admit it (a Mac whose reported macOS is
   outside the admitted ranges, 15.7.5 or a later macOS 15 or 26.4.1 or later, or a Windows row),

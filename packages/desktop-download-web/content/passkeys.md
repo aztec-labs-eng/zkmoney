@@ -189,8 +189,11 @@ can give the wrong secret key. This is an Apple bug. Macs updated to 15.7.5 or a
 to 26.4.1 or later, read it right in our tests; 26.4.0 was not tested, so zk.money does not create a
 wallet passkey in that Mac's Apple Passwords; the macOS 15 result rests on a small number of Macs.
 zk.money refuses the wrong secret key, so nothing is lost, and may say "This computer is
-returning the wrong key". Choose **Show passkeys** and use your iPhone (scan the QR code) or a
-security key, or update macOS.
+returning the wrong key". Choose **Use my phone** and scan the QR code with your iPhone. After that
+you stay signed in until you sign out or this browser clears its data (Safari clears a site's data
+after about a week without a visit). Updating macOS is worth a try: later versions fixed this on
+the Macs we tested. To use a security key or another passkey, choose **Show passkeys**, or **Use a
+different passkey** on the unlock screen.
 
 ### <span id="no-wallet-found"></span>"No wallet for this passkey"
 
@@ -198,6 +201,9 @@ The passkey you used did not open a wallet zk.money can find.
 
 - You may have picked a different passkey. Choose **Show passkeys** and pick another, or type your
   tag on the sign-in screen so zk.money asks for the passkey that tag uses.
+- On a Mac, this computer's copy of your passkey may be giving the wrong secret key (see
+  [Your Mac's passkey does not open your wallet](#mac-wrong-key)). Choose **Use my phone**, and
+  updating macOS is worth a try.
 - Until your tag is active, a different browser may not find your wallet. Sign in on the browser you
   signed up on.
 - A passkey left by a refused sign-up opens nothing. Choose **Show passkeys** and pick another, and
