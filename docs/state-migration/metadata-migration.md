@@ -12,15 +12,14 @@ The wallet derives the destination `UserRecord` from its own keys: destination a
 
 The update executes when its update-metadata SIPA is funded and swept. Funding must exceed the SIPA's deposit fee plus the destination portal's funding cut, and the rest is deposited to the account. The SIPA's deposit and the metadata update execute in one public L1 transaction, so they are linkable.
 
-The focused adapter tests exercise absent and existing destination state, signature digest binding, changes during signing, pre-broadcast state changes, missing factory support, installed passkey selection, and cancellation.
+## Consent
 
-`prepareMigrationBootstrap` prepares one ClaimFPC transaction with an optional source refund operation, the metadata SIPA's event, and its deploy-and-sweep operation through the destination's deposit subsidy. It verifies that the recipient, metadata address, deposit secret and FPC agree, that the deposit subsidy would deploy the same SIPA, and checks the identity's on-chain subscription nullifier before using the bootstrap rail. An already subscribed account may use its registered rail instead. Preparing never submits a transaction.
+The registered account authorizes the update with a signature its contract verifies (ERC-1271) before the plan is saved. An account with no installed passkey signs with the wallet's bootstrap key. Otherwise one of its installed passkeys signs, and a cancelled or unavailable passkey never falls back to the bootstrap key.
 
-Run `pnpm test:e2e:metadata-bootstrap` from `packages/front-core` against `aztec start --local-network`, after `pnpm build-contracts` and `pnpm build:test` in `packages/tooling/sandbox-env/oxide-relayer`. The fixture registers OxideAccount identities the way Oxide's own migration fixture does, verifies bootstrap/passkey metadata consent through ERC-1271, and submits the real ClaimFPC batch. Oxide's relayer, started through `runRelayer` in its own runtime, discovers both broadcast operations through the node and retains them across a restart in SQLite. The wallet never seeds that store or sends a payload to the relayer.
+## Bootstrap transaction
 
-| L1 consent | Metadata bytes / tier | Refund calldata bytes / tier | Top-level calls | DA gas | L2 gas |
-| --- | --- | --- | --- | --- | --- |
-| Bootstrap | 932 / 2K | 9,988 / 16K | 3 | 1,504 | 699,549 |
-| Installed passkey | 1,316 / 2K | 9,988 / 16K | 3 | 1,504 | 699,549 |
+The first destination transaction is sponsored by the destination's ClaimFPC, through the account's registered rail or, failing that, its one-time NameClaim rail. An identity that already spent its NameClaim allowance on that FPC is refused; a metadata update does not renew it. The transaction carries the source's first refund when there is one, the SIPA's notification to the account, and the SIPA's deploy-and-sweep operation, which the relayer runs through the destination's deposit subsidy once the SIPA holds funds. Preparing checks every binding and signature and sends nothing.
 
-These local sandbox measurements fit the ClaimFPC caps of 16,000 DA and 2,250,000 L2 gas. The refund calldata carries representative proof-sized bytes; it is not an executable source refund proof. The fixture deploys its own ClaimFPC with the open (`BY_ANY`) policy that production rails use, so the batch is bounded by those gas caps, not by a list of calls. This fixture establishes transaction fit and persistent discovery, not refund settlement or the complete migration.
+## Tests
+
+`pnpm test:e2e:metadata-bootstrap` in `packages/front-core` runs against `aztec start --local-network` and Oxide's relayer, after `pnpm build-contracts` and `pnpm build:test` in `packages/tooling/sandbox-env/oxide-relayer`.
