@@ -1,6 +1,6 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
-import { AZTEC_NODE_URL, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
 import type { ObsidionAccount } from "../../../../sdk/src/obsidion/alpha/account/ObsidionAccount.js"
@@ -8,7 +8,7 @@ import { ObsidionWalletTest } from "../../../../sdk/src/obsidion/ObsidionWalletT
 import { readRefundableFrozenNotes } from "../../../../sdk/src/services/FrozenNotesMigrationRuntime.js"
 import type { OxideTokenSandbox } from "../../../../sdk/test/utils/oxideTokenSandbox.js"
 import { SoftwareWebauthnKey } from "../../../../sdk/test/utils/softwareWebauthn.js"
-import { prepareLiveMetadataSource } from "./liveSource"
+import { destinationChain, prepareLiveMetadataSource, type SourceChain } from "./liveSource"
 
 /** The production account class over the sandbox wallet's PXE; the test class verifies only K256 keys. */
 class PasskeyAccountWallet extends ObsidionWalletTest {
@@ -17,14 +17,25 @@ class PasskeyAccountWallet extends ObsidionWalletTest {
   }
 }
 
-/** A frozen refund is authorized by the account's passkey, so the migrating user is a P-256 account. */
-export async function createPasskeyUser(sandbox: OxideTokenSandbox): Promise<ObsidionAccount> {
-  const user = await new PasskeyAccountWallet(
-    sandbox.wallet.pxe,
-    sandbox.node,
-  ).createObsidionAccount(Fr.random(), new SoftwareWebauthnKey().provider())
-  await sandbox.wallet.setAccounts([user], "alpha")
-  return user
+/**
+ * A frozen refund is authorized by the account's passkey, so the migrating user is a P-256 account: one key and
+ * secret, so one address, registered in each chain's wallet.
+ */
+export async function createPasskeyUsers(
+  chains: Array<Pick<SourceChain, "wallet" | "node">>,
+): Promise<ObsidionAccount[]> {
+  const secret = Fr.random()
+  const key = new SoftwareWebauthnKey()
+  return Promise.all(
+    chains.map(async ({ wallet, node }) => {
+      const user = await new PasskeyAccountWallet(wallet.pxe, node).createObsidionAccount(
+        secret,
+        key.provider(),
+      )
+      await wallet.setAccounts([user], "alpha")
+      return user
+    }),
+  )
 }
 
 /** Two notes the refund batches can tell apart: the first covers the metadata fee, the second is left over. */
@@ -37,8 +48,9 @@ export const FROZEN_NOTES = [30n * 10n ** 18n, 20n * 10n ** 18n] as const
 export async function prepareFrozenMetadataSource(
   sandbox: OxideTokenSandbox,
   user: ObsidionAccount,
+  chain: SourceChain = destinationChain(sandbox),
 ) {
-  const source = await prepareLiveMetadataSource(sandbox, user)
+  const source = await prepareLiveMetadataSource(sandbox, user, chain)
   const sent = await source.tokenService.sendToken(user.getAddress(), FROZEN_NOTES[0].toString(), {
     userAccount: user,
     useRawAmount: true,
@@ -46,13 +58,13 @@ export async function prepareFrozenMetadataSource(
     resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
   })
   const { txHash } = await sent.txPromise
-  const receipt = await sandbox.node.getTxReceipt(new TxHash(Fr.fromString(txHash)))
-  await waitForProvenBlock(sandbox.node, nodeDebug(AZTEC_NODE_URL), Number(receipt.blockNumber))
+  const receipt = await chain.node.getTxReceipt(new TxHash(Fr.fromString(txHash)))
+  await waitForProvenBlock(chain.node, nodeDebug(chain.nodeUrl), Number(receipt.blockNumber))
   await source.portal.freeze()
   const notes = await readRefundableFrozenNotes({
     portal: source.portal,
     token: await source.tokenService.getTokenContract(),
-    node: sandbox.node,
+    node: chain.node,
     owner: user.getAddress(),
     resolveSpendMetadata: await user.makeSpendMetadataResolver(),
   })

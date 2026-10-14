@@ -168,6 +168,8 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   l1ChainId: bigint
   teeSigner: LocalTeeSigner
   tokenContract: OxideTokenContract
+  /** Admin API of `wallet`'s node, when it is not the default sandbox node. */
+  adminUrl?: string
 }): Promise<void> {
   const { oxideStack, wallet, feePaymentMethod, claimSender } = params
   const portalAddr = params.oxideStack.l1Deployment.tokenPortal as Address
@@ -212,6 +214,7 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   await waitForSandboxL1ToL2Message(wallet, claimSender, event.messageKey, {
     timeoutSeconds: MESSAGE_WAIT_SECONDS,
     feePaymentMethod,
+    adminUrl: params.adminUrl,
   })
 
   // The Deposit capsule is written under the recipient's scope, so the store simulation

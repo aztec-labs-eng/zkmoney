@@ -3,6 +3,7 @@ import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { NO_FROM } from "@aztec/aztec.js/account"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/sdk"
@@ -38,6 +39,7 @@ import {
 } from "../../../sdk/src/services/migrationDeposit.js"
 import { waitForSandboxL1ToL2Message } from "../../../sdk/src/utils/helper.js"
 import { mintTestTokens } from "../../../sdk/test/utils/tee/oxidePortalHarness.js"
+import { setupAdditionalPXE } from "../../../sdk/test/utils/helper.js"
 import type { OxideTokenSandbox } from "../../../sdk/test/utils/oxideTokenSandbox.js"
 import {
   byAnyEntry,
@@ -62,7 +64,8 @@ import {
 import { MigrationRelayer } from "./metadataMigration/migrationRelayer"
 import { replaceMetadataRegistry } from "./metadataMigration/registry"
 import { prepareLiveMetadataSource } from "./metadataMigration/liveSource"
-import { createPasskeyUser, FROZEN_NOTES, prepareFrozenMetadataSource } from "./metadataMigration/frozenSource"
+import { createPasskeyUsers, FROZEN_NOTES, prepareFrozenMetadataSource } from "./metadataMigration/frozenSource"
+import type { SourceChain } from "./metadataMigration/liveSource"
 
 /**
  * Funded metadata migration through the wallet's durable controller and Oxide's relayer: the bootstrap broadcast,
@@ -78,11 +81,15 @@ import { createPasskeyUser, FROZEN_NOTES, prepareFrozenMetadataSource } from "./
  * Needs `aztec start --local-network` and the sandbox relayer runtime with its test signer (`pnpm build:test` in
  * packages/tooling/sandbox-env/oxide-relayer); run via `pnpm test:e2e:metadata-settlement`, with
  * `METADATA_LIVE_SOURCE=1` for the live-source case, or with `METADATA_FROZEN_SOURCE=1` for the frozen-source case
- * after `pnpm --filter @obsidion/oxide-build build:refund-circuits`.
+ * after `pnpm --filter @obsidion/oxide-build build:refund-circuits`. `two-rollup-frozen` puts that frozen portal on
+ * another rollup: set `METADATA_SOURCE_NODE_URL` to the source rollup's node, and `AZTEC_NODE_URL` and
+ * `AZTEC_NODE_ADMIN_URL` to the destination's, two local networks on one anvil (`destinationRollup.sh` in sandbox-env).
  */
 
-const MODES =
-  process.env.METADATA_FROZEN_SOURCE === "1"
+const SOURCE_NODE_URL = process.env.METADATA_SOURCE_NODE_URL
+const MODES = SOURCE_NODE_URL
+  ? (["two-rollup-frozen"] as const)
+  : process.env.METADATA_FROZEN_SOURCE === "1"
     ? (["frozen-source"] as const)
     : process.env.METADATA_LIVE_SOURCE === "1"
       ? (["live-source"] as const)
@@ -98,6 +105,15 @@ const readFpcFundingCut = (client: OxideTokenSandbox["oxideStack"]["publicClient
     functionName: "FPC_FUNDING_CUT",
   }) as Promise<bigint>
 
+/** The frozen source's rollup, read through its own test wallet: another node on the same L1. */
+async function sourceRollupChain(nodeUrl: string): Promise<SourceChain> {
+  const node = createAztecNodeClient(nodeUrl)
+  const { rollupVersion } = await node.getNodeInfo()
+  const chain = await setupAdditionalPXE(node, `pxe-source-${Date.now()}`)
+  const adminUrl = process.env.METADATA_SOURCE_ADMIN_URL ?? "http://localhost:8880"
+  return { ...chain, node, nodeUrl, adminUrl, rollupVersion: BigInt(rollupVersion) }
+}
+
 async function until<T>(read: () => Promise<T | undefined>, timeout = 180_000): Promise<T> {
   const end = Date.now() + timeout
   while (Date.now() < end) {
@@ -112,6 +128,7 @@ describe("funded metadata migration through the real relayer", () => {
   let sandbox: OxideTokenSandbox
   let sweep: Awaited<ReturnType<typeof deployMigrationSweep>>
   let relayer: MigrationRelayer | undefined
+  let sourceWallet: SourceChain["wallet"] | undefined
   beforeAll(async () => {
     sandbox = await setupMigrationSandbox()
     sweep = await deployMigrationSweep(sandbox)
@@ -119,6 +136,8 @@ describe("funded metadata migration through the real relayer", () => {
   afterEach(async () => {
     await relayer?.stop()
     relayer = undefined
+    await sourceWallet?.stop()
+    sourceWallet = undefined
   })
   afterAll(async () => {
     await sandbox?.wallet.stop()
@@ -128,10 +147,12 @@ describe("funded metadata migration through the real relayer", () => {
     const { wallet, accounts, sponsoredFeePaymentMethod, oxideStack } = sandbox
     const { publicClient, relayerWallet, l1Deployment: d } = oxideStack
     const admin = accounts[0]!
-    const user =
-      mode === "frozen-source"
-        ? await createPasskeyUser(sandbox)
-        : await wallet.createObsidionAccount(Fr.random(), new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer()))
+    const sourceChain = mode === "two-rollup-frozen" ? await sourceRollupChain(SOURCE_NODE_URL!) : undefined
+    sourceWallet = sourceChain?.wallet
+    const [user, sourceUser] =
+      mode === "frozen-source" || sourceChain
+        ? await createPasskeyUsers(sourceChain ? [sandbox, sourceChain] : [sandbox])
+        : [await wallet.createObsidionAccount(Fr.random(), new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer()))]
     const broadcasterAddress = sandbox.withdrawal.tuple!.l2Broadcaster!
     const broadcaster = BroadcasterContract.at(
       AztecAddress.fromStringUnsafe(broadcasterAddress),
@@ -241,7 +262,10 @@ describe("funded metadata migration through the real relayer", () => {
       return new Map(await Promise.all(ids.map(async (id) => [id, (await batches.get(id))!] as const)))
     }
     const liveSource = mode === "live-source" ? await prepareLiveMetadataSource(sandbox, user) : undefined
-    const frozenSource = mode === "frozen-source" ? await prepareFrozenMetadataSource(sandbox, user) : undefined
+    const frozenSource =
+      mode === "frozen-source" || sourceChain
+        ? await prepareFrozenMetadataSource(sandbox, sourceUser ?? user, sourceChain)
+        : undefined
     const sourceFunds = liveSource ?? frozenSource
     const sourceBalance = () =>
       publicClient.readContract({
@@ -292,7 +316,11 @@ describe("funded metadata migration through the real relayer", () => {
     // Each wallet restart rebuilds the source, service and controller from storage alone.
     const session = async () => {
       const source: MetadataMigrationSource | undefined = frozenSource
-        ? await createLocalMetadataMigrationSource({ ...sourceOptions!, teeSigner: frozenSource.signer })
+        ? await createLocalMetadataMigrationSource({
+            ...sourceOptions!,
+            teeSigner: frozenSource.signer,
+            sourceChain: sourceChain && { wallet: sourceChain.wallet, account: sourceUser! },
+          })
         : sourceOptions && new LiveMetadataMigrationSource(sourceOptions)
       const service = new MetadataMigrationService({
         ...context,
@@ -452,7 +480,12 @@ describe("funded metadata migration through the real relayer", () => {
           expect(await frozenSource.portal.isRefundNullifierSpent(Fr.fromString(id))).toBe(true)
         // A restarted wallet sees nothing left to migrate.
         expect(
-          await frozenNotesBalance({ client: publicClient, wallet, account: user, tuple: frozenSource.tuple }),
+          await frozenNotesBalance({
+            client: publicClient,
+            wallet: sourceChain?.wallet ?? wallet,
+            account: sourceUser ?? user,
+            tuple: frozenSource.tuple,
+          }),
         ).toBe(0n)
       }
     }
