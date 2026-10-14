@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process"
 import { appendFileSync } from "node:fs"
 
 const KEEP_LABEL = "preview-keep"
-const USAGE = "Usage: cleanup-previews.mjs <wallet|campaign> [handle] [--prod-backed]"
+const USAGE = "Usage: cleanup-previews.mjs [handle] [--prod-backed]"
 
 function usage(message) {
   console.error(`${message}\n${USAGE}`)
@@ -23,21 +23,17 @@ for (const argument of process.argv.slice(2)) {
   else positional.push(argument)
 }
 
-const [app, handle, ...extra] = positional
-if (!app || !["wallet", "campaign"].includes(app)) usage("app must be wallet or campaign")
+const [handle, ...extra] = positional
 if (extra.length) usage("too many arguments")
 
-const handleSource =
-  app === "wallet" ? "wallet-pr-([0-9]+)" : prodBacked ? "launch-pr-([0-9]+)" : "pr-([0-9]+)"
+const handleSource = "wallet-pr-([0-9]+)"
 const handlePattern = new RegExp(`^${handleSource}$`)
 if (handle && !handlePattern.test(handle)) usage(`invalid preview handle: ${handle}`)
 
 const fact = prodBacked
   ? "/obsidion/staging/facts/web-wallet/prod-preview/bucket"
-  : app === "wallet"
-    ? "/obsidion/staging/facts/web-wallet/bucket"
-    : "/launch-campaign/staging/facts/frontend/bucket"
-const root = prodBacked && app === "campaign" ? "campaign/previews/" : "previews/"
+  : "/obsidion/staging/facts/web-wallet/bucket"
+const root = "previews/"
 
 function json(command, args, stderr = "inherit") {
   return JSON.parse(

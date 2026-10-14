@@ -1,5 +1,29 @@
 const ZONE = "${zone}"
 const TAG = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/
+// The closed campaign's hosts send every page to the wallet. An invite link's code, or its tag behind
+// "@", goes along as ?invite=.
+const CAMPAIGN_HOSTS = ["launch", "invite"]
+const INVITE_CODE = /^\/([bcdfghjkmnpqrstvwxz23456789]{7})$/
+const INVITE_TAG = /^\/(?:@|%40)([a-z0-9][a-z0-9-]{1,28}[a-z0-9])$/i
+
+function found(location) {
+  return {
+    statusCode: 302,
+    statusDescription: "Found",
+    headers: {
+      location: { value: location },
+      "cache-control": { value: "no-store" },
+    },
+  }
+}
+
+function inviteFrom(uri) {
+  const path = uri.startsWith("/invite/") ? uri.slice("/invite".length) : uri
+  const code = INVITE_CODE.exec(path)
+  if (code) return code[1]
+  const tag = INVITE_TAG.exec(path)
+  return tag ? "@" + tag[1] : ""
+}
 
 function handler(event) {
   const request = event.request
@@ -7,16 +31,14 @@ function handler(event) {
   const suffix = "." + ZONE
   const tag = host && host.endsWith(suffix) ? host.slice(0, -suffix.length) : ""
 
+  if (CAMPAIGN_HOSTS.includes(tag)) {
+    const invite = inviteFrom(request.uri)
+    return found("https://wallet." + ZONE + "/" + (invite ? "?invite=" + invite : ""))
+  }
+
   if (request.uri !== "/" || (request.method !== "GET" && request.method !== "HEAD") || !TAG.test(tag)) {
     return { statusCode: 404, statusDescription: "Not Found" }
   }
 
-  return {
-    statusCode: 302,
-    statusDescription: "Found",
-    headers: {
-      location: { value: "https://invite." + ZONE + "/@" + tag },
-      "cache-control": { value: "no-store" },
-    },
-  }
+  return found("https://invite." + ZONE + "/@" + tag)
 }
