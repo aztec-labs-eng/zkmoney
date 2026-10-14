@@ -58,7 +58,6 @@ import {
 import { GateStep, PasskeyWarn, PhoneSteps } from "../identity/PhoneSteps"
 import { signOut } from "../identity/signOut"
 import {
-  PHONE_STEPS_COPY,
   currentDevicePosture,
   currentOpenInBrowserHref,
   inAppBrowserRefusal,
@@ -2491,6 +2490,7 @@ export function OnboardingScreen({
     <>
       {inAppCard && (
         <InAppBrowserNotice
+          mode={walletInAppUpFront(config.rpId)!}
           reportContext="onboarding"
           testId="create-in-app-notice"
           exits={
@@ -2681,7 +2681,7 @@ export function OnboardingScreen({
         {/* A laptop reads this on its sheet; a phone has no sheet, so it reads it with its button. */}
         {currentDevicePosture() === "phone" && (
           <PasskeyWarn testId="passkey-loss-notice">
-            <p>{PHONE_STEPS_COPY.loss.line}</p>
+            <p>There is no account recovery. Lose your passkey, lose the wallet.</p>
           </PasskeyWarn>
         )}
         <PrimaryGradientButton

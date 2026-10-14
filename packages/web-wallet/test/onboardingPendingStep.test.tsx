@@ -9,11 +9,13 @@ import { AccountStorage, PendingRegistrationStore, SIPADepositStore } from "@obs
 import {
   beginTicketSignupAccount,
   completeTicketSignupAccount,
+  isTicketSignupCreating,
   loadTicketSignupAccount,
   loadTicketSignupAttempt,
   restartTicketSignupAccount,
   saveTicketSignupAccount,
 } from "../src/features/paylink/ticketSignupAccount"
+import type { GateOptions, SheetVariant } from "../src/features/identity/ceremonyGate"
 import { setActiveCredentialId, setActiveStorageId } from "../src/platform/storage/activeStorage"
 import { askedTotal } from "../src/features/onboarding/registrationAsk"
 import {
@@ -26,7 +28,7 @@ import { CHAIN_READ_RETRY_MS } from "../src/features/onboarding/registrationTerm
 import { REGISTRATIONS_PAUSED_NOTICE } from "../src/features/onboarding/onboardingErrorCopy"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Hex } from "viem"
-import type { PasskeyRequestScope } from "@obsidion/passkey-web"
+import type { LaptopCreation, PasskeyRequestScope, PhoneReach } from "@obsidion/passkey-web"
 import {
   type HeldRequest,
   pageHide,
@@ -85,7 +87,7 @@ const h = vi.hoisted(() => ({
   gateHook: () => ({
     gate: async (_options?: unknown) => ({
       signal: new AbortController().signal,
-      reach: "unknown" as const,
+      reach: "unknown" as PhoneReach,
     }),
     state: { kind: "idle" },
     cancel: () => {},
@@ -311,8 +313,18 @@ vi.mock("@obsidion/web-ds", () => ({
   Spinner: () => <span aria-label="Loading" />,
   IconCircle: () => null,
   AuroraBackground: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  TopNavIconButton: ({ onClick, ariaLabel }: { onClick?: () => void; ariaLabel?: string }) => (
-    <button aria-label={ariaLabel} onClick={onClick}>
+  TopNavIconButton: ({
+    onClick,
+    ariaLabel,
+    testId,
+    disabled,
+  }: {
+    onClick?: () => void
+    ariaLabel?: string
+    testId?: string
+    disabled?: boolean
+  }) => (
+    <button aria-label={ariaLabel} data-testid={testId} disabled={disabled} onClick={onClick}>
       x
     </button>
   ),
@@ -496,7 +508,11 @@ const { NameTakenError, PasskeyMismatchError } = await import(
   "../src/features/onboarding/oxideOnboarding"
 )
 // Bound before a test resets modules, so it is the class the screen's refusal check knows.
-const { PhoneRequiredError: ScreenPhoneRequiredError } = await import("@obsidion/passkey-web")
+const {
+  PhoneRequiredError: ScreenPhoneRequiredError,
+  LaptopPasskeyRefusedError: ScreenLaptopRefusedError,
+  markPasskeyWritten,
+} = await import("@obsidion/passkey-web")
 const realOxideOnboarding = await vi.importActual<
   typeof import("../src/features/onboarding/oxideOnboarding")
 >("../src/features/onboarding/oxideOnboarding")
@@ -1665,14 +1681,14 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(h.createAccount).not.toHaveBeenCalled()
   })
 
-  it("a failed passkey ceremony shows an inline error and keeps the modal for retry", async () => {
+  it("a closed passkey prompt goes back to the modal with no error, ready to retry", async () => {
     const err = new Error("nope")
     err.name = "NotAllowedError"
     h.createAccount.mockRejectedValueOnce(err)
     await render("/claim/taga")
     await click("landing-signin")
     await clickDeposit()
-    expect(container.textContent).toContain("passkey prompt was closed")
+    expect(container.textContent).not.toContain("passkey prompt was closed")
     expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
     expect(h.showReportableError).not.toHaveBeenCalled()
 
@@ -2016,7 +2032,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await settleReads()
     expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
     // The campaign's sign-up sheet, mirrored: what to do with the QR code, not the sign-in copy.
-    expect(container.textContent).toContain("Scan QR code to save the key on your phone")
+    expect(container.textContent).toContain("Scan QR code to create the passkey on your phone")
     expect(container.textContent).not.toContain("signed up with")
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(container.querySelector('button[aria-label="Close"]')).toBeNull()
@@ -2079,6 +2095,9 @@ describe("signup in an app's built-in browser", () => {
     // Chrome itself: a browser the in-app rule misses, so a request runs and can fail there.
     androidChrome:
       "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
+    // A Chrome below the floor, which is let through only where its brands name Google Chrome.
+    androidChromeStale:
+      "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
     iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
     laptop:
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
@@ -2290,6 +2309,28 @@ describe("signup in an app's built-in browser", () => {
     expect(events("registration_terms_accepted")).toHaveLength(1)
   })
 
+  it("a stale Chrome that names itself opens on the button, and its refused create shows the card after", async () => {
+    Object.defineProperty(navigator, "userAgentData", {
+      value: { brands: [{ brand: "Google Chrome", version: "138" }] },
+      configurable: true,
+    })
+    h.createAccount.mockRejectedValueOnce(unsupported())
+    try {
+      await toSheet(UA.androidChromeStale)
+      expect(notice()).toBeNull()
+      expect(cta()).toBeDefined()
+      await clickDeposit()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(notice()).toBeNull()
+      expect(refused()?.dataset.reason).toBe("NotSupportedError")
+      expect(container.querySelector('[data-testid="open-in-browser-link"]')).not.toBeNull()
+      expect(container.querySelector('[data-testid="create-retry"]')).toBeNull()
+      expect(cta()).toBeDefined()
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
+  })
+
   it("a not-supported failure after the passkey was written links the cleanup entry beside the way out", async () => {
     const { markPasskeyWritten } = await import("@obsidion/passkey-web")
     h.createAccount.mockRejectedValueOnce(markPasskeyWritten(unsupported()))
@@ -2322,12 +2363,11 @@ describe("signup in an app's built-in browser", () => {
     expect(cta()?.dataset.style).toBe("gradient")
   })
 
-  it("a closed prompt on a laptop keeps the closed-prompt line and button", async () => {
+  it("a closed prompt on a laptop goes back to the button with no error", async () => {
     h.createAccount.mockRejectedValueOnce(closedError())
     await toCreate(UA.laptop)
     expect(refused()).toBeNull()
-    expect(container.textContent).toContain("The passkey prompt was closed before it finished")
-    expect(container.textContent).toContain("Nothing was created.")
+    expect(container.textContent).not.toContain("The passkey prompt was closed")
     expect(cta()).toBeDefined()
   })
 
@@ -2405,7 +2445,7 @@ describe("signup in an app's built-in browser", () => {
     ua!.mockReturnValue(UA.iosX)
     await clickDeposit()
     expect(refused()).toBeNull()
-    expect(container.textContent).toContain("The passkey prompt was closed before it finished")
+    expect(container.textContent).not.toContain("The passkey prompt was closed")
   })
 })
 
@@ -4939,7 +4979,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       await render("/claim")
       if (container.querySelector('input[aria-label="Your tag"]')) {
         await typeTag("taga")
-        await click("Claim tag")
+        await clickClaimTag()
+        await settleReads()
         expectWelcomeStep()
       }
       expect(container.textContent).not.toContain("Deposit")
@@ -5388,6 +5429,56 @@ describe("deposit terms step — before any passkey prompt", () => {
       }
     })
 
+    it("in a stale Chrome that names itself, the tag step starts the passkey with no card, and a refused create shows the way out after", async () => {
+      const startUrl = window.location.href
+      const ua = vi
+        .spyOn(navigator, "userAgent", "get")
+        .mockReturnValue(
+          "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
+        )
+      Object.defineProperty(navigator, "userAgentData", {
+        value: { brands: [{ brand: "Google Chrome", version: "138" }] },
+        configurable: true,
+      })
+      window.history.replaceState(null, "", "/link#paylink-frag")
+      try {
+        h.hasRootBreadcrumb = false
+        ticketStash()
+        await render("/claim")
+        await typeTag("taga")
+        let rejectCreate!: (error: unknown) => void
+        h.createAccount.mockImplementationOnce(
+          () =>
+            new Promise((_resolve, reject) => {
+              rejectCreate = reject
+            }),
+        )
+        await clickClaimTag()
+        await settleReads()
+        // The request is out, with no card in its place.
+        expect(h.createAccount).toHaveBeenCalledTimes(1)
+        expect(container.querySelector('[data-testid="create-in-app-notice"]')).toBeNull()
+        expect(container.querySelector('[data-testid="create-refused"]')).toBeNull()
+
+        await act(async () =>
+          rejectCreate(
+            new DOMException("Error connecting to Web Authentication service", "NotSupportedError"),
+          ),
+        )
+        await settleReads()
+        expect(container.querySelector('[data-testid="create-in-app-notice"]')).toBeNull()
+        const card = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
+        expect(card?.dataset.reason).toBe("NotSupportedError")
+        const escape = container.querySelector<HTMLElement>('[data-testid="open-in-browser"]')
+        expect(escape?.dataset.escape).toBe("hint")
+        expect(button("Create another passkey")).toBeTruthy()
+      } finally {
+        delete (navigator as { userAgentData?: unknown }).userAgentData
+        ua.mockRestore()
+        window.history.replaceState(null, "", startUrl)
+      }
+    })
+
     it("an interrupted creation cannot silently create again on reopening", async () => {
       ticketStash()
       await beginTicketSignupAccount("localhost", "id:paylink-frag", "taga")
@@ -5569,7 +5660,7 @@ describe("deposit terms step — before any passkey prompt", () => {
 
     it.each([
       ["Show QR Code", "phone"],
-      ["Have a security key? Use it instead", "security-key"],
+      ["Use a security key", "security-key"],
     ] as const)("the ticket sheet's %s creates the account on its route", async (label, route) => {
       ticketStash({ amount: 20n * ONE })
       h.getAuthService.mockReturnValue({ recoverFromCache: async () => undefined })
@@ -5584,13 +5675,13 @@ describe("deposit terms step — before any passkey prompt", () => {
       if (route === "security-key") {
         // The link only swaps the sheet to its key variant; that variant's button creates.
         expect(gate).not.toHaveBeenCalled()
-        await click("Create account with my security key")
+        await click("Use security key")
       }
       expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: route })
       expect(h.createAccount.mock.calls[0]?.[5]).toMatchObject({ route })
     })
 
-    it("the ticket sheet holds both routes until the browser says whether it reaches a phone", async () => {
+    it("the ticket sheet shows no route until the browser says what it reaches and allows", async () => {
       ticketStash({ amount: 20n * ONE })
       let answer!: (reach: string) => void
       h.getAuthService.mockReturnValue({
@@ -5601,23 +5692,347 @@ describe("deposit terms step — before any passkey prompt", () => {
       await typeTag("taga")
       await click("Claim tag")
       await settleReads()
-      const phone = () =>
-        container.querySelector<HTMLButtonElement>('[data-testid="phone-steps-continue"]')!
-      const key = () =>
-        container.querySelector<HTMLButtonElement>('[data-testid="phone-steps-security-key"]')
-      expect(phone().disabled).toBe(true)
-      expect(key()?.disabled).toBe(true)
-      // A laptop reads the loss line on the sheet itself, never as a second notice above it.
+      const byId = (id: string) =>
+        container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)
+      // Nothing to pick yet: a waiting button where the routes will be, so no variant is shown
+      // only to be swapped once the browser answers.
+      expect(byId("phone-steps-loading")).not.toBeNull()
+      expect(byId("phone-steps-continue")).toBeNull()
+      expect(byId("phone-steps-local")).toBeNull()
+      expect(byId("phone-steps-security-key")).toBeNull()
+      // Nothing warns above the sheet.
       expect(container.querySelector('[data-testid="passkey-loss-notice"]')).toBeNull()
       // A browser that reaches no phone is offered its key alone, never a phone it cannot use.
       await act(async () => answer("no-hybrid"))
-      expect(phone().disabled).toBe(false)
-      expect(phone().textContent).toBe("Create account with my security key")
-      expect(key()).toBeNull()
+      expect(byId("phone-steps-loading")).toBeNull()
+      expect(byId("phone-steps-continue")?.disabled).toBe(false)
+      expect(byId("phone-steps-security-key")).toBeNull()
       expect(h.createAccount).not.toHaveBeenCalled()
     })
 
-    it("a phone's own card warns of loss, then starts the creation with no pick of its own", async () => {
+    describe("on a laptop allowed to create on its own password manager", () => {
+      const MAC: LaptopCreation = {
+        local: true,
+        os: "macos",
+        row: "macChrome",
+        managers: ["apple", "gpm"],
+        withdrawn: [],
+      }
+      const byId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+      const clickId = (id: string) =>
+        act(async () => {
+          const target = byId(id)
+          if (!target) throw new Error(`no control "${id}"`)
+          target.click()
+        })
+      const ATTEMPT = ["localhost", "id:paylink-frag"] as const
+      const BOUND = { credentialId: "new-ticket-passkey", l2Address: L2_ADDRESS, tag: "taga" }
+      const useLaptopCreation = vi.fn()
+      /**
+       * A gate as the real one behaves on this laptop: a sheet's pick resolves at once, a call with
+       * no pick (or a way back to the sheet) holds until the sheet's control proceeds. `atTap` is
+       * what its own probe answers; a pick that row no longer allows holds the sheet on the phone.
+       */
+      const laptopGate = (atTap: LaptopCreation = MAC, reach: PhoneReach = "unknown") => {
+        const signal = new AbortController().signal
+        let held: GateOptions | undefined
+        let proceedHeld!: (route?: SignInRoute, from?: SheetVariant) => void
+        type Opened = {
+          signal: AbortSignal
+          reach: PhoneReach
+          creation: LaptopCreation
+          route?: SignInRoute
+          from?: SheetVariant
+        }
+        const gate = vi.fn((options?: unknown): Promise<Opened> => {
+          const o = options as GateOptions | undefined
+          const allowed = o?.unheld !== "this-device" || atTap.local
+          if (o?.unheld && !o.openOn && allowed) {
+            return Promise.resolve({
+              signal,
+              reach,
+              creation: atTap,
+              route: o.unheld,
+              from: o.from,
+            })
+          }
+          held = allowed ? o : { ...o, openOn: "phone" }
+          return new Promise((resolve) => {
+            proceedHeld = (route, from) => {
+              held = undefined
+              resolve({ signal, reach, creation: atTap, route, from })
+            }
+          })
+        })
+        h.gateHook = () => ({
+          gate,
+          state: held
+            ? {
+                kind: "awaiting-action",
+                prompt: "phone-steps",
+                reach: "ok",
+                creation: atTap,
+                openOn: held.openOn,
+                from: held.from,
+                unfinished: held.unfinished,
+                proceed: (route?: SignInRoute, from?: SheetVariant) => proceedHeld(route, from),
+              }
+            : { kind: "idle" },
+          cancel: () => {},
+          dismiss: () => {},
+        })
+        return gate
+      }
+      /** The ticket sheet drawn for `drawn`, over a gate whose probe at the tap answers `atTap`. */
+      const toSheet = async (
+        drawn: LaptopCreation = MAC,
+        atTap: LaptopCreation = drawn,
+        reach?: PhoneReach,
+      ) => {
+        useLaptopCreation.mockClear()
+        h.getAuthService.mockReturnValue({
+          recoverFromCache: async () => undefined,
+          probePhoneReach: async () => "ok",
+          probeLaptopCreation: async () => drawn,
+          useLaptopCreation,
+        })
+        pendingClaim(TICKET_CLAIM)
+        const gate = laptopGate(atTap, reach)
+        await render("/claim")
+        await typeTag("taga")
+        await clickClaimTag()
+        await settleReads()
+        return gate
+      }
+      const toLocalSheet = async (reach?: PhoneReach) => {
+        const gate = await toSheet(MAC, MAC, reach)
+        expect(byId("phone-steps")?.dataset.variant).toBe("local")
+        return gate
+      }
+      const apple = () => markPasskeyWritten(new ScreenLaptopRefusedError("apple", ["gpm"]))
+      const route = (call: number) =>
+        (h.createAccount.mock.calls[call]?.[5] as { route?: string } | undefined)?.route
+
+      it("creates on this computer from the ticket sheet, and binds the ticket to the account", async () => {
+        ticketStash({ amount: 20n * ONE })
+        const gate = await toLocalSheet()
+        await clickId("phone-steps-local")
+        await settleReads()
+        expect(gate.mock.calls[0]?.[0]).toMatchObject({
+          purpose: "create",
+          unheld: "this-device",
+          from: "local",
+        })
+        expect(useLaptopCreation).toHaveBeenCalledWith(MAC)
+        expect(route(0)).toBe("this-device")
+        expect(loadTicketSignupAccount(...ATTEMPT)).toEqual(BOUND)
+      })
+
+      describe("on a row with 1Password alone, which opens on the phone where no extension answers", () => {
+        const ONEPASSWORD_ONLY: LaptopCreation = {
+          local: true,
+          os: "windows",
+          row: "windowsEdgeBrave",
+          managers: ["1password"],
+          withdrawn: [],
+          chromeTip: "gpm",
+        }
+        const PHONE_ONLY: LaptopCreation = { local: false, chromeTip: "gpm" }
+
+        it("Have 1Password? shows this computer, whose tap hands the row to the auth service", async () => {
+          ticketStash({ amount: 20n * ONE })
+          const gate = await toSheet(ONEPASSWORD_ONLY)
+          expect(byId("phone-steps")?.dataset.variant).toBe("phone")
+          expect(byId("phone-steps-switch-local")?.textContent).toBe("Have 1Password?")
+          await clickId("phone-steps-switch-local")
+          expect(byId("phone-steps")?.dataset.variant).toBe("local")
+          await clickId("phone-steps-local")
+          await settleReads()
+          expect(gate.mock.calls[0]?.[0]).toMatchObject({
+            purpose: "create",
+            unheld: "this-device",
+            from: "local",
+          })
+          expect(useLaptopCreation).toHaveBeenCalledWith(ONEPASSWORD_ONLY)
+          expect(route(0)).toBe("this-device")
+        })
+
+        it("a row no longer offered at the tap holds the sheet on the phone, and creates nothing on this computer", async () => {
+          ticketStash({ amount: 20n * ONE })
+          await toSheet(ONEPASSWORD_ONLY, PHONE_ONLY)
+          await clickId("phone-steps-switch-local")
+          expect(byId("phone-steps")?.dataset.variant).toBe("local")
+          await clickId("phone-steps-local")
+          await settleReads()
+          expect(h.createAccount).not.toHaveBeenCalled()
+          expect(byId("phone-steps")?.dataset.variant).toBe("phone")
+          expect(byId("phone-steps-local")).toBeNull()
+          await clickId("phone-steps-continue")
+          await settleReads()
+          expect(h.createAccount).toHaveBeenCalledTimes(1)
+          expect(route(0)).toBe("phone")
+          expect(useLaptopCreation).not.toHaveBeenCalledWith(ONEPASSWORD_ONLY)
+        })
+
+        it("a row newly offered changes nothing for a phone pick", async () => {
+          ticketStash({ amount: 20n * ONE })
+          const gate = await toSheet(PHONE_ONLY, ONEPASSWORD_ONLY)
+          expect(byId("phone-steps")?.dataset.variant).toBe("phone")
+          expect(byId("phone-steps-local")).toBeNull()
+          await clickId("phone-steps-continue")
+          await settleReads()
+          expect(pickOf(gate.mock.calls[0]?.[0])).toBe("phone")
+          expect(h.createAccount).toHaveBeenCalledTimes(1)
+          expect(route(0)).toBe("phone")
+          expect(loadTicketSignupAccount(...ATTEMPT)).toEqual(BOUND)
+        })
+      })
+
+      it.each([
+        ["Try again", "create-retry", "local", "phone-steps-local", "this-device"],
+        ["Use my phone", "passkey-phone", "phone", "phone-steps-continue", "phone"],
+      ] as const)(
+        "a refusal's %s restarts the interrupted attempt, holds the sheet, and the next pick binds the ticket",
+        async (_, exit, openOn, control, picked) => {
+          ticketStash({ amount: 20n * ONE })
+          h.createAccount.mockRejectedValueOnce(apple())
+          const gate = await toLocalSheet()
+          await clickId("phone-steps-local")
+          await settleReads()
+          const refused = loadTicketSignupAttempt(...ATTEMPT)
+          expect(isTicketSignupCreating(refused)).toBe(true)
+          expect(byId("create-refused")?.dataset.reason).toBe("LaptopPasskeyRefusedError")
+          expect(byId("passkey-leftover")).not.toBeNull()
+          await clickId(exit)
+          await settleReads()
+          // The attempt the prompt interrupted is gone before the sheet re-opens.
+          expect(loadTicketSignupAttempt(...ATTEMPT)).toBeNull()
+          expect(gate.mock.calls[1]?.[0]).toMatchObject({ purpose: "create", openOn })
+          expect(pickOf(gate.mock.calls[1]?.[0])).toBeUndefined()
+          expect(byId("create-refused")).toBeNull()
+          expect(byId("phone-steps")?.dataset.variant).toBe(openOn)
+          await clickId(control)
+          await settleReads()
+          expect(h.createAccount).toHaveBeenCalledTimes(2)
+          expect(route(1)).toBe(picked)
+          expect(loadTicketSignupAccount(...ATTEMPT)).toEqual(BOUND)
+        },
+      )
+
+      it("an Apple refusal quiets the sheet's own button, so the phone is the one bright action", async () => {
+        ticketStash({ amount: 20n * ONE })
+        h.createAccount.mockRejectedValueOnce(apple())
+        await toLocalSheet()
+        await clickId("phone-steps-local")
+        await settleReads()
+        expect(byId("passkey-phone")).not.toBeNull()
+        expect(byId("create-retry")).not.toBeNull()
+        expect(button("Create another passkey")?.dataset.style).toBe("dark")
+      })
+
+      it.each([
+        [
+          "a manager that did not name itself",
+          () => markPasskeyWritten(new ScreenLaptopRefusedError("unnamed", ["gpm"])),
+          undefined,
+          true,
+        ],
+        ["Apple Passwords with no phone in reach", apple, "no-hybrid", false],
+      ] as const)(
+        "a refusal of %s leaves the sheet's own button bright",
+        async (_, refusal, reach, phoneOffered) => {
+          ticketStash({ amount: 20n * ONE })
+          h.createAccount.mockRejectedValueOnce(refusal())
+          await toLocalSheet(reach)
+          await clickId("phone-steps-local")
+          await settleReads()
+          expect(byId("create-refused")).not.toBeNull()
+          expect(byId("passkey-phone") !== null).toBe(phoneOffered)
+          expect(button("Create another passkey")?.dataset.style).toBe("gradient")
+        },
+      )
+
+      it("a refused phone attempt's Try again re-opens the sheet on the phone, with no phone exit", async () => {
+        ticketStash({ amount: 20n * ONE })
+        h.createAccount.mockRejectedValueOnce(
+          markPasskeyWritten(new ScreenPhoneRequiredError({ ceremony: "create" })),
+        )
+        const gate = await toLocalSheet()
+        await clickId("phone-steps-phone")
+        await clickId("phone-steps-continue")
+        await settleReads()
+        expect(route(0)).toBe("phone")
+        expect(byId("create-refused")).not.toBeNull()
+        expect(byId("passkey-phone")).toBeNull()
+        await clickId("create-retry")
+        await settleReads()
+        expect(gate.mock.calls[1]?.[0]).toMatchObject({ openOn: "phone" })
+        expect(byId("phone-steps")?.dataset.variant).toBe("phone")
+      })
+
+      it.each([
+        ["this computer", ["phone-steps-local"], "this-device"],
+        ["the phone", ["phone-steps-phone", "phone-steps-continue"], "phone"],
+      ] as const)(
+        "a prompt closed with nothing made re-opens the sheet, and the next pick (%s) restarts the attempt before binding",
+        async (_, controls, picked) => {
+          ticketStash({ amount: 20n * ONE })
+          h.createAccount.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+          const gate = await toLocalSheet()
+          await clickId("phone-steps-local")
+          await settleReads()
+          // No card, no error line: the sheet again, saying the setup didn't finish, while the
+          // interrupted attempt stays saved until the next pick replaces it.
+          expect(byId("create-refused")).toBeNull()
+          expect(container.querySelector(".ww-invite-modal-error")).toBeNull()
+          expect(gate.mock.calls[1]?.[0]).toMatchObject({ openOn: "local", unfinished: true })
+          expect(byId("phone-steps-unfinished")).not.toBeNull()
+          expect(isTicketSignupCreating(loadTicketSignupAttempt(...ATTEMPT))).toBe(true)
+          for (const control of controls) await clickId(control)
+          await settleReads()
+          expect(h.createAccount).toHaveBeenCalledTimes(2)
+          expect(route(1)).toBe(picked)
+          expect(loadTicketSignupAccount(...ATTEMPT)).toEqual(BOUND)
+        },
+      )
+
+      it("a pick after a closed prompt refuses to restart an attempt another tab replaced", async () => {
+        ticketStash({ amount: 20n * ONE })
+        h.createAccount.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+        await toLocalSheet()
+        await clickId("phone-steps-local")
+        await settleReads()
+        const closed = loadTicketSignupAttempt(...ATTEMPT)
+        if (!isTicketSignupCreating(closed)) throw new Error("expected the interrupted attempt")
+        restartTicketSignupAccount(...ATTEMPT, closed.attemptId)
+        const other = await beginTicketSignupAccount(...ATTEMPT, "taga")
+        await clickId("phone-steps-local")
+        await settleReads()
+        expect(h.createAccount).toHaveBeenCalledTimes(1)
+        expect(container.textContent).toContain("restarted in another tab")
+        expect(loadTicketSignupAttempt(...ATTEMPT)).toEqual(other)
+      })
+
+      it("a refusal's Try again refuses to restart an attempt another tab replaced", async () => {
+        ticketStash({ amount: 20n * ONE })
+        h.createAccount.mockRejectedValueOnce(apple())
+        await toLocalSheet()
+        await clickId("phone-steps-local")
+        await settleReads()
+        const refused = loadTicketSignupAttempt(...ATTEMPT)
+        if (!isTicketSignupCreating(refused)) throw new Error("expected the refused attempt")
+        restartTicketSignupAccount(...ATTEMPT, refused.attemptId)
+        const other = await beginTicketSignupAccount(...ATTEMPT, "taga")
+        await clickId("create-retry")
+        await settleReads()
+        expect(h.createAccount).toHaveBeenCalledTimes(1)
+        expect(byId("create-refused")).toBeNull()
+        expect(container.textContent).toContain("restarted in another tab")
+        expect(loadTicketSignupAttempt(...ATTEMPT)).toEqual(other)
+      })
+    })
+
+    it("a phone's own card carries no warning, and starts the creation with no pick of its own", async () => {
       const ua = vi
         .spyOn(navigator, "userAgent", "get")
         .mockReturnValue(
@@ -5678,8 +6093,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       await typeTag("taga")
       await click("Claim tag")
       await settleReads()
-      await click("Have a security key? Use it instead")
-      await click("Create account with my security key")
+      await click("Use a security key")
+      await click("Use security key")
       await settleReads()
       expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: "security-key" })
       expect(container.querySelector('[data-testid="create-refused"]')).not.toBeNull()
@@ -6568,18 +6983,18 @@ describe("deposit terms step — before any passkey prompt", () => {
   })
 })
 
-describe("the loss line on an ordinary sign-up", () => {
+describe("no loss line on an ordinary sign-up", () => {
   const PHONE_UA =
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1"
   const notices = () => container.querySelectorAll('[data-testid="passkey-loss-notice"]').length
 
-  it("a phone reads it on the terms sheet before Deposit, which then starts the creation", async () => {
+  it("a phone's terms sheet carries no warning before Deposit, which then starts the creation", async () => {
     const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(PHONE_UA)
     try {
       await render("/claim/taga")
       await click("landing-signin")
-      expect(notices()).toBe(1)
-      expect(container.textContent).toContain("Lose your passkey, lose the wallet.")
+      expect(notices()).toBe(0)
+      expect(container.textContent).not.toMatch(/lose your passkey|account recovery/i)
       expect(h.createAccount).not.toHaveBeenCalled()
       await clickDeposit()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
@@ -6588,7 +7003,7 @@ describe("the loss line on an ordinary sign-up", () => {
     }
   })
 
-  it("a laptop has no notice on the terms sheet: its creation sheet carries the line", async () => {
+  it("a laptop's terms sheet carries none either", async () => {
     await render("/claim/taga")
     await click("landing-signin")
     expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)

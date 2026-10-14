@@ -106,6 +106,8 @@ export async function onboard(
     /** Funds the revealed address; the default sends the deployment's standard total. */
     fund?: (depositAddress: string) => Promise<void>
     posture?: "laptop" | "phone"
+    /** A laptop's pick on its sheet; the default takes the phone route. */
+    route?: "local"
   },
 ): Promise<string> {
   await page.goto(`/claim/${handle}`)
@@ -118,7 +120,11 @@ export async function onboard(
   // the pending step reveals the registration deposit address. A laptop holds at the phone steps
   // first; a phone's own passkey opens at once.
   await page.getByRole("button", { name: /^Deposit/ }).click()
-  if (opts?.posture !== "phone") await continuePastPhoneSteps(page)
+  if (opts?.posture !== "phone") {
+    if (opts?.route === "local")
+      await page.getByTestId("phone-steps-local").click({ timeout: 60_000 })
+    else await continuePastPhoneSteps(page)
+  }
   const depositAddress = await revealedDepositAddress(page)
   // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
   // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
@@ -126,19 +132,9 @@ export async function onboard(
     .poll(async () => (await pendingRegistrationRecord(page))?.broadcast, { timeout: 180_000 })
     .toBe(true)
   await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
-  // The deposit covers the quote, so entry is instant — before the relayer's sweep. "All set!" is
-  // deliberately transient (1.4s), so synchronize on the consent prompt it hands to — the last gate
-  // before Home. Decline by default so other specs send nothing.
-  await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible({
-    timeout: 180_000,
-  })
-  await page
-    .getByRole("button", {
-      name: (opts?.consent ?? "decline") === "grant" ? "Share anonymous data" : "No thanks",
-    })
-    .click()
-  // Home's balance label: the word, or the account pill where the profile lists a savings asset.
-  await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: flowTimeout })
+  // The deposit covers the quote, so entry is instant — before the relayer's sweep. Home's balance
+  // label: the word, or the account pill where the profile lists a savings asset.
+  await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: 180_000 })
   const address = (
     JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as { address: string }
   ).address
@@ -156,6 +152,16 @@ export async function onboard(
   // lock. A reload before it would ask for the name on the next plain /enter.
   await expect.poll(() => passkeyNameHint(page), { timeout: 30_000 }).toBe(handle)
   expect(await hasCachedNameClaim(page, address, 120_000)).toBe(true)
+  // Onboarding ends at the confirmed tag, and the wallet then asks once about usage analytics.
+  // Decline by default so other specs send no usage events.
+  await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible({
+    timeout: flowTimeout,
+  })
+  await page
+    .getByRole("button", {
+      name: (opts?.consent ?? "decline") === "grant" ? "Share anonymous data" : "No thanks",
+    })
+    .click()
   return address
 }
 

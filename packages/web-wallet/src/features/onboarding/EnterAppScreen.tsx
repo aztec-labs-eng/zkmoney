@@ -19,15 +19,13 @@ import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import {
   NoWalletForPasskeyError,
   currentDevicePosture,
-  currentUserAgentInfo,
   currentUserAgentInfoSync,
+  type ExtensionAdvice,
   extensionAnswersPasskeys,
   inAppBrowserRefusal,
   isPasskeyPolicyError,
   type PasskeyAttemptHandle,
   type PasskeyClassification,
-  systemProviderPossible,
-  type UserAgentInfo,
 } from "@obsidion/passkey-web"
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
@@ -62,7 +60,7 @@ import {
 import { GateStep } from "../identity/PhoneSteps"
 import { oweCampaignClaimNotice } from "../identity/campaignClaimNotice"
 import { saveWalletIdentity } from "../identity/walletIdentity"
-import { mismatchVerdictOf } from "../../platform/auth/WebAlphaAuthService"
+import { mismatchVerdictOf, type Observation } from "../../platform/auth/WebAlphaAuthService"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
   listUsertagCandidates,
@@ -167,12 +165,19 @@ const NO_RETRY = new Set<string>([
 ])
 
 /**
- * A sign-in refused for want of key material, on a system where 1Password can be the passkey
- * provider, while an extension answers the page's sign-ins gets the extension advice. The check
- * cannot say the extension answered this request, so the line is advice beside the refusal.
+ * A Windows sign-in refused for want of key material, where this computer answered, gets the
+ * 1Password advice: its Windows app returns none, its browser extension does. A sign-in cannot
+ * name what answered, so the line is advice beside the refusal; its wording follows whether an
+ * extension answers the page's sign-ins.
  */
-const extensionAdviceFor = (e: { name: string }, browser: UserAgentInfo): boolean =>
-  e.name === "NoPrfError" && systemProviderPossible(browser) && extensionAnswersPasskeys("get")
+function extensionAdviceFor(e: {
+  name: string
+  observed?: Observation
+}): ExtensionAdvice | undefined {
+  if (e.name !== "NoPrfError" || e.observed?.attachment !== "platform") return undefined
+  if (currentUserAgentInfoSync().osFamily !== "windows") return undefined
+  return extensionAnswersPasskeys("get") ? "use" : "install"
+}
 
 /** The card each tag-diagnosis verdict shows. The chain marks no root, so it never asserts divergence. */
 function missDiagnosisCard(diagnosis: MissDiagnosis, tag: string): Refusal | undefined {
@@ -382,21 +387,10 @@ export function EnterAppScreen() {
     [cancelGate],
   )
 
-  // The OS version the extension advice turns on comes from Client Hints; the user-agent string's
-  // claims stand until they answer.
-  const browser = useRef(currentUserAgentInfoSync())
-  useEffect(() => {
-    void currentUserAgentInfo().then((info) => (browser.current = info))
-  }, [])
-
   // A refusal is not an error to report, but it is a failed entry for the funnel.
   const refuse = (e: Error, action: Entry["action"] = "enter") => {
     fireEvent("action_failed", { action, code: failureCode(e) })
-    setRefusal({
-      name: e.name,
-      message: e.message,
-      extensionAdvice: extensionAdviceFor(e, browser.current),
-    })
+    setRefusal({ name: e.name, message: e.message, extensionAdvice: extensionAdviceFor(e) })
   }
   const failByTag = (outcome: keyof typeof BY_TAG_FAILURE_CODES) =>
     fireEvent("action_failed", { action: "enter:by-tag", code: BY_TAG_FAILURE_CODES[outcome] })
@@ -1303,11 +1297,13 @@ export function EnterAppScreen() {
   // An app's built-in browser is told before the first prompt, in place of the screen. The
   // remembered-account rows are not the test: a nameless account, or one the screen hides, is
   // still a passkey that worked here.
-  if (start && !confirming && walletInAppUpFront(config.rpId)) {
+  const inAppMode = start && !confirming ? walletInAppUpFront(config.rpId) : undefined
+  if (inAppMode) {
     return (
       <InvitationChrome>
         <div className="ww-passkey-sheet">
           <InAppBrowserNotice
+            mode={inAppMode}
             reportContext="enter"
             testId="enter-in-app-notice"
             exits={pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
