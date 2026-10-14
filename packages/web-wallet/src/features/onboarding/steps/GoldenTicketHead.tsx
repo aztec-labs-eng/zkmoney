@@ -96,12 +96,23 @@ function introSeen(): boolean {
  * A narrow screen has no room for the art, so the ticket opens the step once per browser and leaves
  * on its own or on a tap.
  */
-export function GoldenTicketIntro(props: Omit<TicketProps, "tag">) {
+/** Whether the intro opens over the form: on a phone, once per device. */
+export const ticketIntroShows = () => matches("(max-width: 959px)") && !introSeen()
+
+/** Covers the form until opened; `onGone` hands focus back to it. */
+export function GoldenTicketIntro({
+  onGone,
+  ...props
+}: Omit<TicketProps, "tag"> & { onGone: () => void }) {
   const [state, setState] = useState<"shown" | "leaving" | "gone">(() =>
-    matches("(max-width: 959px)") && !introSeen() ? "shown" : "gone",
+    ticketIntroShows() ? "shown" : "gone",
   )
+  const gone = () => {
+    setState("gone")
+    onGone()
+  }
   const open = () => {
-    if (matches("(prefers-reduced-motion: reduce)")) setState("gone")
+    if (matches("(prefers-reduced-motion: reduce)")) gone()
     else setState((now) => (now === "shown" ? "leaving" : now))
   }
   useEffect(() => {
@@ -122,9 +133,11 @@ export function GoldenTicketIntro(props: Omit<TicketProps, "tag">) {
       className="zkm-btn-reset ww-ticket-intro"
       data-leaving={state === "leaving" || undefined}
       aria-label="Open your golden ticket"
+      // The dialog's first focus lands here while the form behind is inert.
+      data-autofocus
       onClick={open}
       onAnimationEnd={(e) => {
-        if (e.target === e.currentTarget && state === "leaving") setState("gone")
+        if (e.target === e.currentTarget && state === "leaving") gone()
       }}
     >
       <GoldenTicket {...props} tag="" />

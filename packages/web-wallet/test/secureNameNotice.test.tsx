@@ -683,7 +683,7 @@ describe("ActivationHome", () => {
     expect(container.textContent).toContain("One more step to use private payments.")
     expect(container.textContent).toContain("2/3")
     expect(container.textContent).toContain("Get paid at @taga.zk.money.")
-    expect(steps()).toEqual(["Pick your tag:true", "Create your passkey:true"])
+    expect(steps()).toEqual(["Your zk.money tag:true", "Create your passkey:true"])
     expect(notice("secure-name-notice")).toBeUndefined()
     expect(container.textContent).toContain("Reserved until")
     await act(async () =>
@@ -704,7 +704,7 @@ describe("ActivationHome", () => {
       [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(),
     )
     expect(container.querySelector('[data-testid="activation-deposit"]')).not.toBeNull()
-    expect(steps()).toEqual(["Pick your tag:true", "Create your passkey:true"])
+    expect(steps()).toEqual(["Your zk.money tag:true", "Create your passkey:true"])
     expect(registrationTagConfirmed(record({ broadcast: false }))).toBe(true)
   })
 

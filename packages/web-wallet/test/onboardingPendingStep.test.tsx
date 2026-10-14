@@ -3630,6 +3630,32 @@ describe("the wallet owns signup", () => {
     })
   })
 
+  it.skipIf(!TAG_CHOICE)("ignores a draw that lands after the tag is kept", async () => {
+    sessionStorage.setItem("obsidion.drawn-offer", "brisk-otter")
+    sessionStorage.setItem("obsidion.name-grant", "draw-token")
+    let land!: (draw: Awaited<ReturnType<typeof h.drawTag>>) => void
+    h.drawTag.mockImplementationOnce(() => new Promise((resolve) => (land = resolve)))
+    await withStubbedAssign(async () => {
+      await render("/claim", DraftHome)
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>('[data-testid="activation-reroll-tag"]')!.click(),
+      )
+      await click("Keep this tag")
+      await act(async () =>
+        land({
+          tag: "late-lynx",
+          nameHash: `0x${"e1".repeat(32)}`,
+          grantToken: "late-token",
+          expiresAt: 0,
+        }),
+      )
+      await settleReads()
+      expect(sessionStorage.getItem("obsidion.drawn-offer")).toBe("brisk-otter")
+      expect(sessionStorage.getItem("obsidion.name-grant")).toBe("draw-token")
+      expect(container.textContent).toContain("Welcome, @brisk-otter")
+    })
+  })
+
   it.skipIf(TAG_CHOICE)("offers its own tag only to a verified past user", async () => {
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
@@ -3685,6 +3711,11 @@ describe("the wallet owns signup", () => {
         )
         await settleReads()
         expect(h.createAccount).not.toHaveBeenCalled()
+        // A reload at the passkey step keeps the pick and its price.
+        act(() => root.unmount())
+        root = createRoot(container)
+        await render("/claim", DraftHome)
+        expect(container.textContent).toContain("Welcome, @river")
         await click("Create passkey")
         await settleReads()
         expect(h.createAccount).toHaveBeenCalledTimes(1)

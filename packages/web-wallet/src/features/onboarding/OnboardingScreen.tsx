@@ -157,7 +157,7 @@ import {
 } from "./webRegistration"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { ActivationDraft } from "./ActivationHome"
-import { saveTagDraft } from "./tagPick"
+import { loadChosenTag, saveChosenTag, saveTagDraft, type ChosenTag } from "./tagPick"
 import { OwnTagSheet } from "./OwnTagSheet"
 import { confirmRegistrationTag, useRegistrationStage } from "./openRegistration"
 import { InvitationChrome } from "./InvitationChrome"
@@ -459,18 +459,30 @@ export function OnboardingScreen({
       !hasRouteGrant &&
       !loadWalletIdentity(),
   )
+  // A tag settled on before a reload: a kept draw or a past user's pick is still the drawn offer.
+  const [restored] = useState(() => {
+    const chosen = draftTag ? loadChosenTag() : undefined
+    return chosen && (chosen.route === "paid" || chosen.tag === draftTag) ? chosen : undefined
+  })
   // This signup's tag was drawn: the claim must come back at the free price.
-  const [drawn, setDrawn] = useState(Boolean(draftTag))
+  const [drawn, setDrawn] = useState(restored ? restored.route !== "paid" : Boolean(draftTag))
   // The drawn tag waiting on keep-or-choose: the passkey is named after the tag the visitor settles on.
   // How the visitor got a tag of their own instead of the drawn one: paid, or a past user's grant.
-  const [ownTag, setOwnTag] = useState(false)
+  const [ownTag, setOwnTag] = useState(restored?.route === "paid")
   // The own tag came free through a past user's grant, so it claims like a kept drawn tag.
-  const [pastUserTag, setPastUserTag] = useState(false)
+  const [pastUserTag, setPastUserTag] = useState(restored?.route === "past_user")
   const pastUserVerified = usePastUserVerified()
   const verifying = useVerifyOpen()
   const [pickingName, setPickingName] = useState(false)
   // The tag the visitor settled on; Home's passkey step creates the account under it.
-  const [chosenTag, setChosenTag] = useState<string>()
+  const [chosenTag, setChosenTagState] = useState(restored?.tag)
+  // Bumped by every draw and every settled choice, so a draw that lands late changes nothing.
+  const drawGen = useRef(0)
+  const setChosenTag = (chosen: ChosenTag | undefined) => {
+    drawGen.current++
+    saveChosenTag(chosen)
+    setChosenTagState(chosen?.tag)
+  }
   const [drawnReady, setDrawnReady] = useState(false)
   const [step, setStepState] = useState<Step>(
     () =>
@@ -486,7 +498,13 @@ export function OnboardingScreen({
   // The field's text, so "" rather than null when nothing usable was handed in.
   const [handle, setHandle] = useState(
     normalizeTag(
-      draftTag ?? mock?.handle ?? routeHandle ?? openRecord?.tag ?? ticketAttempt?.tag ?? "",
+      restored?.tag ??
+        draftTag ??
+        mock?.handle ??
+        routeHandle ??
+        openRecord?.tag ??
+        ticketAttempt?.tag ??
+        "",
     ) ?? "",
   )
   const [inviteBusy, setInviteBusy] = useState(false)
@@ -822,8 +840,10 @@ export function OnboardingScreen({
   }
   /** Swaps the drawn tag for another draw; the shown tag stays if the draw fails. */
   const rerollDrawnTag = async () => {
+    const gen = ++drawGen.current
     try {
       const { tag, grantToken } = await drawTag()
+      if (gen !== drawGen.current) return
       fireOnboardingEvent("onboarding_tag_drawn")
       stashDrawnGrant(tag, grantToken)
       setDrawnOfferTag(tag)
@@ -837,9 +857,10 @@ export function OnboardingScreen({
     setDrawn(true)
     setOwnTag(false)
     // A past user's pick became the draft, so a reload keeps it free.
-    setPastUserTag(draftTag !== undefined && loadPastUserVerified()?.tag === draftTag)
+    const pastUser = draftTag !== undefined && loadPastUserVerified()?.tag === draftTag
+    setPastUserTag(pastUser)
     setHandle(normalizeTag(draftTag ?? "") ?? "")
-    setChosenTag(draftTag)
+    setChosenTag(draftTag ? { tag: draftTag, route: pastUser ? "past_user" : "random" } : undefined)
   }
 
   /** Home's passkey step: the passkey and the claim run under the chosen tag. */
@@ -877,7 +898,7 @@ export function OnboardingScreen({
     setOwnTag(!free)
     setPastUserTag(free)
     setHandle(name)
-    setChosenTag(name)
+    setChosenTag({ tag: name, route: free ? "past_user" : "paid" })
   }
 
   // Runs from the render that holds the drawn tag, so the claim reads it.
@@ -963,6 +984,7 @@ export function OnboardingScreen({
       // The account is entered: Home stops hosting the signup and opens on it.
       if (draftTag && loadOnboardedIdentity()) setDrawnOfferTag(undefined)
       saveTagDraft("")
+      saveChosenTag(undefined)
     } catch (err) {
       if (gen !== opGen.current || isGateCancelled(err)) return
       // Its own scope ended it, as when the screen left: whatever it threw, nothing failed.
