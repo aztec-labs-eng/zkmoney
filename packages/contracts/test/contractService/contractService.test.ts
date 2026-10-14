@@ -420,4 +420,22 @@ describe("ContractService.getKnownClassIds", () => {
     ])
     expect(listClassIds).toHaveBeenCalledWith(bundled.name)
   })
+
+  it("resolves and lists an override's class, so a link made under it reopens", async () => {
+    const { service: bundledOnly } = buildService({})
+    const email = await bundledOnly.getArtifactForContract(DEFAULT_CONTRACTS.paylinkEmail)
+    const overrideClass = (await getContractClassFromArtifact(email)).id.toString()
+    ContractService.resetInstance()
+
+    const { service } = buildService({})
+    expect(await service.getKnownClassIds(DEFAULT_CONTRACTS.paylinkDirect)).not.toContain(
+      overrideClass,
+    )
+    service.overrideArtifact(DEFAULT_CONTRACTS.paylinkDirect, email)
+
+    expect(await service.getArtifactForClass(overrideClass, DEFAULT_CONTRACTS.paylinkDirect)).toBe(
+      email,
+    )
+    expect(await service.getKnownClassIds(DEFAULT_CONTRACTS.paylinkDirect)).toContain(overrideClass)
+  })
 })

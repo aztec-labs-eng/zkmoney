@@ -635,6 +635,9 @@ export class ContractService {
     contractName?: ContractName,
   ): Promise<ContractArtifact> {
     if (contractName) {
+      const override = this.artifactOverrides.get(contractName)
+      if (override && (await getContractClassFromArtifact(override)).id.toString() === classId)
+        return override
       const bundled = await getHardcodedArtifact(contractName, this.options)
       if ((await getContractClassFromArtifact(bundled)).id.toString() === classId) return bundled
     }
@@ -671,8 +674,10 @@ export class ContractService {
   }
 
   private async listKnownClassIds(contractName: ContractName): Promise<string[]> {
+    const override = this.artifactOverrides.get(contractName)
     const bundled = await getHardcodedArtifact(contractName, this.options)
     const ids = [
+      ...(override ? [(await getContractClassFromArtifact(override)).id.toString()] : []),
       (await getContractClassFromArtifact(bundled)).id.toString(),
       this.config?.contracts[contractName]?.classId,
       ...((await this.options.listClassIds?.(bundled.name)) ?? []),
@@ -722,6 +727,7 @@ export class ContractService {
    */
   public overrideArtifact(contract: ContractName, artifact: ContractArtifact): void {
     this.artifactOverrides.set(contract, artifact)
+    this.knownClassIds.delete(contract)
     this.storage.setArtifactCache(contract, Promise.resolve(artifact))
   }
 
