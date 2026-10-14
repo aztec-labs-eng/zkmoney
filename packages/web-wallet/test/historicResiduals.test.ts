@@ -117,11 +117,12 @@ describe("probeHistoricResiduals", () => {
     expect(summary!.hasResiduals).toBe(true)
   })
 
-  it("a failing balance probe never hides the paylink residuals", async () => {
+  it("reads a failing balance probe as incomplete, never hiding the paylink residuals", async () => {
     createMock.mockRejectedValue(new Error("pxe down"))
     const rows = [payRow({ tokenAddress: HISTORIC_L2_TOKEN })]
     const [summary] = await probeHistoricResiduals(deps({ rows }))
     expect(summary!.balance).toBe(0n)
+    expect(summary!.incomplete).toBe(true)
     expect(summary!.paylinkEscrows).toBe(1)
     expect(summary!.hasResiduals).toBe(true)
   })

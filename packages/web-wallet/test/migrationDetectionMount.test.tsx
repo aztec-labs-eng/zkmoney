@@ -108,6 +108,9 @@ const residualsRow = () => notes.store.get("migration:residuals")
 const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
   "../src/features/migration/MigrationDetectionMount"
 )
+const { openMigrationDialog, useRegistrationMigrationNeeded } = await import(
+  "../src/features/migration/migrationDialog"
+)
 
 const incomplete: HistoricResidualSummary = {
   tuple: { portal: "0x" + "01".repeat(20), l2Token: "0x" + "01".repeat(32) } as never,
@@ -312,6 +315,130 @@ describe("MigrationDetectionMount — frozen sources", () => {
     probe(frozen({ sweptDeposits: 1 }))
     await render()
     expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+  })
+})
+
+describe("MigrationDetectionMount — registration with nothing to move", () => {
+  const current = {
+    ...incomplete.tuple,
+    portal: "0x" + "02".repeat(20),
+    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+  }
+  const live = (over: Partial<HistoricResidualSummary>): HistoricResidualSummary => ({
+    ...incomplete,
+    incomplete: false,
+    ...over,
+  })
+  const needsMigration = vi.fn(async () => true)
+  const movable = vi.fn(async () => false)
+  const sessionFor = vi.fn()
+  beforeEach(() => {
+    withTokenService()
+    needsMigration.mockResolvedValue(true)
+    movable.mockResolvedValue(false)
+    h.metadataSession.mockImplementation(async ({ historic }) => {
+      sessionFor(historic.portal)
+      return {
+        controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+        service: { movable, needsMigration },
+      }
+    })
+  })
+  const probe = (...residuals: HistoricResidualSummary[]) =>
+    h.probe.mockResolvedValue({
+      current,
+      historic: [incomplete.tuple],
+      residuals,
+      pendingWithdrawals: 0,
+    })
+  const registrationPrompt = () =>
+    detectedModal()?.textContent?.includes("Update your wallet registration")
+  let flag: () => boolean
+  function Flag() {
+    const needed = useRegistrationMigrationNeeded()
+    flag = () => needed
+    return null
+  }
+  async function renderWithFlag() {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <MigrationDetectionMount />
+          <Flag />
+        </QueryClientProvider>,
+      )
+    })
+  }
+
+  it("asks for the registration update when the retired version holds nothing", async () => {
+    probe()
+    await renderWithFlag()
+    expect(registrationPrompt()).toBe(true)
+    expect(button("Migrate")).toBeDefined()
+    expect(sessionFor).toHaveBeenCalledWith(current.portal)
+    expect(flag()).toBe(true)
+  })
+
+  it("asks for it when a live balance can't pay its own exit", async () => {
+    probe(live({ balance: 10n ** 17n }))
+    await render()
+    expect(movable).toHaveBeenCalledTimes(1)
+    expect(registrationPrompt()).toBe(true)
+    expect(residualsRow()).toMatchObject({ description: "$0.10 too small to move" })
+  })
+
+  it("never reads a failed probe or movability check as nothing to move", async () => {
+    probe(incomplete)
+    await render()
+    expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+    probe(live({ balance: 10n ** 17n }))
+    movable.mockRejectedValue(new Error("source node down"))
+    await act(async () => retryButton()!.click())
+    expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+    expect(needsMigration).not.toHaveBeenCalled()
+  })
+
+  it("waits for a retry's own movability before asking", async () => {
+    probe(incomplete, live({ balance: 10n ** 17n }))
+    await render()
+    expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+    let settle!: (movable: boolean) => void
+    movable.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
+    probe(live({ balance: 85n * 10n ** 18n }))
+    await act(async () => retryButton()!.click())
+    expect(needsMigration).not.toHaveBeenCalled()
+    expect(registrationPrompt()).toBeFalsy()
+    await act(async () => settle(true))
+    expect(detectedModal()?.textContent).toContain("Move your funds")
+  })
+
+  it("asks once a retry completes the inventory", async () => {
+    probe(incomplete)
+    await render()
+    expect(needsMigration).not.toHaveBeenCalled()
+    probe()
+    await act(async () => retryButton()!.click())
+    expect(registrationPrompt()).toBe(true)
+  })
+
+  it("moves a movable source rather than starting the registration-only session", async () => {
+    movable.mockResolvedValue(true)
+    probe(live({ balance: 85n * 10n ** 18n }))
+    await render()
+    expect(detectedModal()?.textContent).toContain("Move your funds")
+    await act(async () => button("Move funds")!.click())
+    expect(needsMigration).not.toHaveBeenCalled()
+    expect(sessionFor).not.toHaveBeenCalledWith(current.portal)
+    expect(h.runMetadata).toHaveBeenCalledTimes(1)
+  })
+
+  it("reopens on request after Later", async () => {
+    probe()
+    await render()
+    await act(async () => button("Later")!.click())
+    expect(detectedModal()).toBeNull()
+    await act(async () => openMigrationDialog())
+    expect(registrationPrompt()).toBe(true)
   })
 })
 
