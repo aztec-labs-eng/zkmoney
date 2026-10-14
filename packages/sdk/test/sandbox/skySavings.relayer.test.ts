@@ -46,11 +46,13 @@ import {
   nameClaimGate,
 } from "../utils/claimFpcFixture.js"
 import { liveSkySandbox } from "../utils/liveSkySandbox.js"
+import { shareStackTokenImmutables } from "../utils/oxideTokenSandbox.js"
 
 const FUNDED = 20n * 10n ** 18n
 
 it("moves DAI into Sky savings and back through the running relayer", async () => {
   const { dai, sky, factory, sUsds, client, balance } = await liveSkySandbox()
+  shareStackTokenImmutables(client, dai, sky)
   const { wallet, node, accounts, sponsoredFeePaymentMethod } = await setupTest()
   try {
     const signerClient = createPublicClient({
