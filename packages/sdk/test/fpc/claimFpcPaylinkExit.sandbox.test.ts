@@ -300,7 +300,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
 
       const txHash = await withRecordedSends(
         holder,
-        "sponsor[authorize_intents,paylink_direct.claim,oxide_token.withdraw,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+        "sponsor[paylink_direct.claim_with_withdrawal,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
         () =>
           svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
             voucher: {

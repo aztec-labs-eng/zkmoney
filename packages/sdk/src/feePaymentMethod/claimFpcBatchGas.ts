@@ -80,6 +80,7 @@ const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFp
   refund: "mPaylinkClaim",
   // The email flavor is selected from the proof-bearing arguments below.
   claim_to_l1: "mPaylinkClaimToL1",
+  claim_with_withdrawal: "mPaylinkClaimWithWithdrawal",
 }
 
 /**
