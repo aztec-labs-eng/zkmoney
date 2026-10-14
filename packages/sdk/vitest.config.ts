@@ -35,7 +35,7 @@ export default defineConfig({
     pool: "forks",
     poolOptions: { forks: { singleFork: true } },
     fileParallelism: false,
-    server: { deps: { inline: [/@aztec\/accounts/] } },
+    server: { deps: { inline: [/@aztec-labs\/accounts/] } },
     onConsoleLog() {
       return process.env.HIDE_CONSOLE_LOGS !== "true"
     },

@@ -20,11 +20,9 @@ import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import { createLogger, type Logger } from "@aztec-labs/foundation/log"
 
 import type { TeeRegistryContract } from "@oxide/l1-contracts"
-import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { decodeAttestationTbs } from "@oxide/oxide-lib/attestation/attestation_tbs.js"
 import { getCertStagingEntries } from "@oxide/oxide-lib/attestation/cabundle.js"
 import type { EnclaveIdentity } from "@oxide/oxide-lib/types.js"
-import type { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 
 import { Network, type NetworkType } from "../../../src/index.js"
 import {
@@ -143,21 +141,5 @@ export async function awaitTeeRegistrationMessage(args: {
   }
   throw new Error(
     `TEE registration message ${registration.messageKey} not in the L1->L2 tree after ${timeoutSeconds}s`,
-  )
-}
-
-/**
- * The in-process `signer` as the `RegisteredTeeSigner` the wallet signs with: its outputs carry
- * the key and the `TeeRegistry` leaf the enclave registered at. Oxide implements this only in its
- * end-to-end test utils (`LocalEnclave`, end-to-end/src/test_utils/tee/local_enclave.ts); it needs
- * a public export before the sandbox suites can sign.
- */
-export function registeredLocalSigner(
-  signer: LocalTeeSigner,
-  registrationLeafIndex: bigint,
-): RegisteredTeeSigner {
-  throw new Error(
-    `No RegisteredTeeSigner for the local TEE ${signer.ethAddress} (leaf ${registrationLeafIndex}): ` +
-      "it needs oxide to export LocalEnclave from a public @oxide/* subpath.",
   )
 }

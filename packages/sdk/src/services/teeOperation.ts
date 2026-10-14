@@ -299,6 +299,8 @@ export async function signTeeBatch(args: {
   tokenContract: Contract
   signer: RegisteredTeeSigner
   simResult: Parameters<PayloadFinalizer>[0]
+  /** The simulation's seed capsule; the same seed reproduces the notes the TEE signs. */
+  seedCapsule: Capsule
   declared: WithdrawOperation[]
   resolveSpendMetadata?: SpendMetadataResolver
   resolveDepositSpendMetadata?: DepositSpendMetadataResolver
@@ -340,7 +342,7 @@ export async function signTeeBatch(args: {
 
   const anchorBlockHash = await anchorBlockHeader.hash()
   const capsules = [
-    buildSeedCapsule(tokenContract.address),
+    args.seedCapsule,
     buildStrictModeCapsule(tokenContract.address),
     ...(await buildNoteSignatureCapsules(tokenContract.address, collected, signOutput.signatures)),
   ]
@@ -479,10 +481,8 @@ export async function buildTeeOperation(
   // 1. Simulation shape: only the deterministic-randomness seed capsule, and finalization data of
   // its final size. The wallet simulates this shape exactly once inside `sendTx`; that pass is its
   // authwit/gas source AND the offchain-effects feed the TEE attests over.
-  const simBatchCalls = await batchCalls(
-    [buildSeedCapsule(tokenContract.address)],
-    simulationFinalizationData(declared),
-  )
+  const seedCapsule = buildSeedCapsule(tokenContract.address)
+  const simBatchCalls = await batchCalls([seedCapsule], simulationFinalizationData(declared))
   // + publish_da + the fee call.
   if (simBatchCalls.length + 2 > ACCOUNT_MAX_CALLS) {
     throw new Error(
@@ -502,6 +502,7 @@ export async function buildTeeOperation(
       tokenContract,
       signer,
       simResult,
+      seedCapsule,
       declared,
       resolveSpendMetadata: args.resolveSpendMetadata,
       resolveDepositSpendMetadata: args.resolveDepositSpendMetadata,
