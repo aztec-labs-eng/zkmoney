@@ -67,11 +67,15 @@ const dollars = (units: bigint) => {
   return whole.includes(".") ? `$${Number(whole).toFixed(2)}` : `$${whole}`
 }
 
-/** The deposit asked for as a dollar figure. Null when this build asks for no deposit. */
+/**
+ * The deposit asked for as a dollar figure, rounded up to the cent so it never reads below the
+ * amount asked. Null when this build asks for no deposit.
+ */
 export function depositDollars(kind: RegistrationKind = "standard"): string | null {
   const total = askedTotal(kind)
   if (total <= 0n) return null
-  return dollars(total)
+  const cent = 10n ** BigInt(REGISTRATION_TOKEN_DECIMALS - 2)
+  return dollars(((total + cent - 1n) / cent) * cent)
 }
 
 /** The deposit asked for, with the fee token's symbol. Null when this build asks for no deposit. */
