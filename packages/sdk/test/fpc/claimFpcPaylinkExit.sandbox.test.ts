@@ -297,22 +297,29 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       )
       // What a registration SIPA needs: the sweep fee plus the relayer tip the executor pays.
       const SLICE = 5n * 10n ** 17n + WITHDRAW_RELAYER_TIP
+      const split = (amount: bigint, proverTip = 0n) =>
+        svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
+          voucher: {
+            railId: voucherRail.railId,
+            withdraw: {
+              l1Recipient: L1_RECIPIENT,
+              amount,
+              proverTip,
+              withdrawal: sandbox.withdrawal,
+            },
+          },
+        })
+
+      // The escrow refuses a split that leaves either side empty, and the token a prover tip above
+      // the slice. Each fails in simulation, so the voucher is still there for the real claim.
+      await expect(split(0n)).rejects.toThrow(/withdrawal required/)
+      await expect(split(PAYLINK_AMOUNT)).rejects.toThrow(/withdrawal must leave a payout/)
+      await expect(split(SLICE, SLICE + 1n)).rejects.toThrow(/prover tip exceeds amount/)
 
       const txHash = await withRecordedSends(
         holder,
         "sponsor[paylink_direct.claim_with_withdrawal,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
-        () =>
-          svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
-            voucher: {
-              railId: voucherRail.railId,
-              withdraw: {
-                l1Recipient: L1_RECIPIENT,
-                amount: SLICE,
-                proverTip: 0n,
-                withdrawal: sandbox.withdrawal,
-              },
-            },
-          }),
+        () => split(SLICE),
       )
 
       expect(await freshTokens.getBalance()).toBe(PAYLINK_AMOUNT - SLICE)
@@ -328,6 +335,17 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         L1_RECIPIENT.toString().toLowerCase(),
       )
       expect(await usesOf(holder, params)).toBe(0)
+
+      // The escrow is spent, not just its voucher: a payout on the creator's own subscription fails.
+      expect(await svc.isPaylinkClaimed(params)).toBe(true)
+      await expect(
+        paylinkService.claimSponsoredPaylinkToL1(
+          params,
+          L1_RECIPIENT,
+          { proverTip: 0n, withdrawal: sandbox.withdrawal },
+          sponsorOn(openRail),
+        ),
+      ).rejects.toThrow()
     },
     TIMEOUT * 3,
   )

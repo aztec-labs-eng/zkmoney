@@ -38,10 +38,12 @@ flow). Prerequisite reading: [`paylinks.md`](./paylinks.md) for the escrow lifec
    registration SIPA.
 5. Review the claim (11118:54014): the payment, its memo, the tag price waived, the network fee
    (with the prover tip when the review commits one) and what opens the wallet, priced from the note
-   the witness read. Claim runs one
+   the witness read. For a direct link whose escrow class has `claim_with_withdrawal`, Claim runs one
    voucher batch of three calls: the escrow claims, sending the slice to the SIPA and the rest to the
    account, the Broadcaster publishes the withdrawal's release operation, and the token publishes the
-   batch's DA. The account signs nothing, so the claim needs no passkey assertion. An email link proves its
+   batch's DA. The account signs nothing, so there is no passkey assertion. An email link, or a direct
+   link of an earlier escrow class, claims with the five-call batch in §4.1, which the account
+   authorizes with one passkey assertion. An email link proves its
    claimer-bound zkJWT here. The stash is cleared and the wallet opens. Close enters the wallet with
    the payment unclaimed; Home leads back to the claim.
 6. The withdrawal is proven and finalized on L1, the relayer sweeps the SIPA and `register` runs
