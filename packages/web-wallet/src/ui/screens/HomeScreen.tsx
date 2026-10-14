@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react"
+import { useEffect, useLayoutEffect, useState, useRef } from "react"
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -112,6 +112,13 @@ function QuickActions() {
     ...QUICK_SLIDES.filter((slide) => slide.id !== "fresh" || fresh),
   ]
   const paged = slides.length > 1
+  // Savings and the fresh-address slide arrive after first paint, ahead of the paylink slide the
+  // row snapped to; Chromium then re-snaps to that same slide, which is now the last. Lead with
+  // the first slide whenever the set changes.
+  const slideSet = slides.map((slide) => slide.id).join()
+  useLayoutEffect(() => {
+    if (row.current) row.current.scrollLeft = 0
+  }, [slideSet])
   const scrollRow = (views: number) =>
     row.current?.scrollBy({ left: views * row.current.clientWidth, behavior: "smooth" })
 
