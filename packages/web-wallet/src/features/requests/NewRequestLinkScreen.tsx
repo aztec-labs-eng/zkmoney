@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom"
 import { reloadPage } from "../../platform/storage/walletStorage"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   formatExpiryDuration,
   RequestLinkMintError,
@@ -166,16 +166,16 @@ export function NewRequestLinkScreen() {
   const createTitle = awaitingActivation
     ? "Activate account"
     : claiming
-      ? "Tag still registering…"
+    ? "Tag still registering…"
     : otherFlow
-      ? "Another transaction in progress…"
+    ? "Another transaction in progress…"
     : busy
-      ? (STAGE_LABEL[stage ?? "resolving"] ?? "Creating request link")
-      : ready
-        ? "Create request link"
-        : showRetry
-          ? "Retry connection"
-          : "Connecting…"
+    ? STAGE_LABEL[stage ?? "resolving"] ?? "Creating request link"
+    : ready
+    ? "Create request link"
+    : showRetry
+    ? "Retry connection"
+    : "Connecting…"
 
   return (
     <div className="ww-flow">
@@ -277,8 +277,8 @@ export function NewRequestLinkScreen() {
                 awaitingActivation
                   ? navigate("/deposit")
                   : showRetry
-                    ? void reloadPage()
-                    : void create()
+                  ? void reloadPage()
+                  : void create()
               }
             />
           </div>

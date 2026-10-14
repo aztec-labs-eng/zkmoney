@@ -52,6 +52,7 @@ import { formatPublicLimit } from "../limits/publicLimit"
 import type { AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay } from "./requestLink"
 import ethIcon from "../../assets/deposit/ethereum.webp"
+import { useTxAmountCap } from "../token/useTxAmountCap"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
@@ -72,6 +73,7 @@ export function ExternalWalletPayModal({
   result: AccountlessResolveResult
   onClose: () => void
 }) {
+  const txAmountCap = useTxAmountCap()
   const config = getConfig()
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
@@ -95,8 +97,9 @@ export function ExternalWalletPayModal({
           decimals,
           requestedAtomic: packet.amountAtomic,
           feeAtomic: result.feeAtomic,
+          txAmountCap,
         }
-      : { kind: "open-request", decimals, feeAtomic: result.feeAtomic }
+      : { kind: "open-request", decimals, feeAtomic: result.feeAtomic, txAmountCap }
   const valuation = depositTokenValuation({
     chainId: config.l1ChainId,
     portalToken: result.token,
@@ -181,7 +184,12 @@ export function ExternalWalletPayModal({
 
   return (
     <>
-      <Modal variant="bare" label="Pay with an Ethereum wallet" className="ww-deposit-warning ww-reqpay" onClose={onClose}>
+      <Modal
+        variant="bare"
+        label="Pay with an Ethereum wallet"
+        className="ww-deposit-warning ww-reqpay"
+        onClose={onClose}
+      >
         <div className="ww-deposit-warning__close">
           <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
         </div>

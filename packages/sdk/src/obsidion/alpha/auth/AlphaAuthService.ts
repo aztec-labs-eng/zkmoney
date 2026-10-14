@@ -1,4 +1,4 @@
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PrfSlot, SignInRoute } from "@obsidion/core/types"
 import { AlphaAuthProvider } from "./AlphaAuthProvider.js"
 

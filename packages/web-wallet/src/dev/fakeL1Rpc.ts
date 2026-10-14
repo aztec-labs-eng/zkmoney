@@ -12,19 +12,24 @@ import { encodeAbiParameters, toFunctionSelector, type Address, type Hex } from 
 /** The demo's L1 EOA — connected wallet, transaction sender, recovery destination and tip target. */
 export const DEMO_L1_ACCOUNT = "0x7c4a1b9d2ef3a5b60c81de4f72a93b5c6d0e8f14" as Hex
 
-/** What `balanceOf` reports for a deposit address: clears the fee and the cut below by enough that
- *  both exits' balance guards pass. */
+/** What `balanceOf` reports for a deposit address: clears the fee below by enough that both exits'
+ *  balance guards pass. */
 export const DEMO_SIPA_BALANCE = 2_500_000_000_000_000_000n
 
 /** The implementation's `depositFee()` — the relayer's sweep fee, at the deployed figure. */
 export const DEMO_DEPOSIT_FEE = 250_000_000_000_000_000n
 
-/** The portal's `FPC_FUNDING_CUT()`, at the figure every oxide deployment profile carries. Skimmed
- *  beside the sweep fee, so a deposit has to clear both to be sweepable. */
-export const DEMO_FPC_FUNDING_CUT = 100_000_000_000_000_000n
+/** The portal's `TX_AMOUNT_CAP()`: the most one sweep may deposit. */
+export const DEMO_TX_AMOUNT_CAP = 5166n * 10n ** 18n
 
 /** What `SIPAFactory.{deposit,registration}ImplementationFor` answers; only its shape matters here. */
 const DEMO_SIPA_IMPLEMENTATION = 0x5117a0000000000000000000000000000000119en
+
+/** The deposit token: the portal's underlying. */
+export const DEMO_L1_TOKEN = "0xb0de1000000000000000000000000000000b01d0" as Address
+
+/** The TEE registry the portal states; a placeholder nothing dials. */
+const DEMO_TEE_REGISTRY = "0x7ee0000000000000000000000000000000007ee0" as Address
 
 /**
  * The rollup identity `OxidePortal` states in the demo. The version is the figure
@@ -49,7 +54,10 @@ const BLOCK_TIME_MS = 2_000
 
 const SELECTOR = {
   depositFee: toFunctionSelector("depositFee()"),
-  fpcFundingCut: toFunctionSelector("FPC_FUNDING_CUT()"),
+  txAmountCap: toFunctionSelector("TX_AMOUNT_CAP()"),
+  underlying: toFunctionSelector("UNDERLYING()"),
+  teeRegistry: toFunctionSelector("TEE_REGISTRY()"),
+  name: toFunctionSelector("name()"),
   implementationFor: toFunctionSelector("implementationFor(address,uint8)"),
   predictSIPA: toFunctionSelector("predictSIPA(address,bytes32,address,uint256,bool)"),
   isWithdrawalSpent: toFunctionSelector("$isWithdrawalSpent(bytes32)"),
@@ -121,7 +129,17 @@ function contractRead(data?: Hex, to?: string): Hex {
     if (selector === SELECTOR.balanceOf) return word(token.balance)
   }
   if (selector === SELECTOR.depositFee) return word(DEMO_DEPOSIT_FEE)
-  if (selector === SELECTOR.fpcFundingCut) return word(DEMO_FPC_FUNDING_CUT)
+  if (selector === SELECTOR.txAmountCap) return word(DEMO_TX_AMOUNT_CAP)
+  // The token immutables read the portal's underlying and TEE registry, and the underlying's name.
+  if (selector === SELECTOR.underlying) {
+    return encodeAbiParameters([{ type: "address" }], [DEMO_L1_TOKEN])
+  }
+  if (selector === SELECTOR.teeRegistry) {
+    return encodeAbiParameters([{ type: "address" }], [DEMO_TEE_REGISTRY])
+  }
+  if (selector === SELECTOR.name) {
+    return encodeAbiParameters([{ type: "string" }], [DEMO_TOKEN_SYMBOL])
+  }
   // The demo serves one implementation for every intent, so the intent argument is not read.
   if (selector === SELECTOR.implementationFor) return word(DEMO_SIPA_IMPLEMENTATION)
   if (selector === SELECTOR.decimals) return word(BigInt(DEMO_TOKEN_DECIMALS))

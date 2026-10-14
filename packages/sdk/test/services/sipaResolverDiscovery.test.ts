@@ -26,6 +26,7 @@ const L2_STALE = "0x1e3946ea94b923f81e234eae1f8428873771588422e4f1002e6cea39162a
 const PORTAL_LIVE = "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF"
 const PORTAL_STALE = "0xe49aBA0d10B72b11bd39a2E204f4d3aA9C466f78"
 const ZERO = "0x0000000000000000000000000000000000000000"
+const RESOLVER_KEY = { x: 1n, y: 2n }
 
 /** resolverOperators(owner) tuple as the AccountMetadataRegistry ABI returns it (positional). */
 const RECORDS: Record<string, [unknown, string, string, string]> = {
@@ -97,7 +98,7 @@ describe("fetchSipaResolverOperators", () => {
       // The self-resolve ECDH counterparty; the FPC pins these limbs in its config.
       resolverPublicKey: { x: 1n, y: 2n },
     })
-    expect(records[1].owner).toBe(OWNER_STALE)
+    expect(records[1]!.owner).toBe(OWNER_STALE)
   })
 
   it("drops an address that has a log but no record (empty url sentinel)", async () => {
@@ -143,14 +144,16 @@ describe("selectManifestResolverOperator", () => {
       l2Address: L2_STALE,
       url: "https://gw.stale/{sender}/{data}.json",
       oxidePortal: PORTAL_STALE,
+      resolverPublicKey: RESOLVER_KEY,
     },
     {
       owner: OWNER_LIVE,
       l2Address: L2_LIVE,
       url: "https://gw.live/{sender}/{data}.json",
       oxidePortal: PORTAL_LIVE,
+      resolverPublicKey: RESOLVER_KEY,
     },
-  ] as SipaResolverOperatorRecord[]
+  ]
 
   it("picks the record matching the manifest portal, skipping stale ones", () => {
     const chosen = selectManifestResolverOperator(records, { portal: PORTAL_LIVE })
@@ -191,7 +194,8 @@ describe("selectManifestResolverOperator", () => {
       l2Address: L2_STALE,
       url: "https://gw.live/{sender}/{data}.json",
       oxidePortal: PORTAL_LIVE,
-    } as SipaResolverOperatorRecord
+      resolverPublicKey: RESOLVER_KEY,
+    }
     const chosen = selectManifestResolverOperator([squatter, ...records], {
       portal: PORTAL_LIVE,
       preferredOwner: OWNER_LIVE.toLowerCase(),
@@ -212,14 +216,16 @@ describe("selectManifestResolverOperator — failOnAmbiguousMatch (mainnet fail-
       l2Address: L2_LIVE,
       url: "https://gw.live/{sender}/{data}.json",
       oxidePortal: PORTAL_LIVE,
+      resolverPublicKey: RESOLVER_KEY,
     },
     {
       owner: "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0",
       l2Address: L2_STALE,
       url: "https://gw.live/{sender}/{data}.json",
       oxidePortal: PORTAL_LIVE,
+      resolverPublicKey: RESOLVER_KEY,
     },
-  ] as SipaResolverOperatorRecord[]
+  ]
 
   it("fails closed on multiple manifest-matching candidates with no preferred owner", () => {
     expect(() =>

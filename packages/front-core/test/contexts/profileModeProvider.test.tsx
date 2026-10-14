@@ -143,9 +143,9 @@ vi.mock("src/core", async () => {
 })
 
 vi.mock("../../src/core/migration/generationRegistry", async () => {
-  const actual = await vi.importActual<typeof import("../../src/core/migration/generationRegistry")>(
-    "../../src/core/migration/generationRegistry",
-  )
+  const actual = await vi.importActual<
+    typeof import("../../src/core/migration/generationRegistry")
+  >("../../src/core/migration/generationRegistry")
   return actual
 })
 
@@ -161,7 +161,7 @@ vi.mock("../../src/contexts/useStorageContext", () => ({
   useStorageContext: () => storageContextValue,
 }))
 
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS, Network } from "@obsidion/sdk"
 import {
   ContractServiceProvider,
@@ -331,5 +331,4 @@ describe("profile mode construction", () => {
     expect(recordReads()).toHaveLength(0)
     expect(recordWrites()).toHaveLength(0)
   })
-
 })

@@ -1,8 +1,8 @@
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import type { Buffer32 } from "@aztec/foundation/buffer"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
+import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import type { Buffer32 } from "@aztec-labs/foundation/buffer"
 import {
   deployNamePortal,
   deployNameRegistryStack,
@@ -11,22 +11,29 @@ import {
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
-  deployOxidePortal,
   deployPlainWithdrawalExecutor,
+  deployPortalFactory,
+  deployTeeRegistry,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
   deploySIPAImplementations,
   deployRegistrationController,
   deployUnprocessedDepositRefundVerifier,
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
-  OxidePortalAbi,
   TestERC20Abi,
   TestERC20Bytecode,
   type OxidePortalContract,
+  type PortalFactoryContract,
+  type TeeRegistryContract,
 } from "@oxide/l1-contracts"
+import { hashPcr0 } from "@oxide/oxide-lib/attestation/pcr0.js"
 import type { P256PublicKey } from "@oxide/oxide-lib/encryption.js"
+import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
 import {
+  erc20Abi,
   getContract,
   type Address,
   type Chain,
@@ -41,6 +48,8 @@ import { deployTestCertManager } from "./deploy_test_cert_manager.js"
 const ONE_ETH = 10n ** 18n
 const CAPS_RATE = ONE_ETH
 const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
+/** Each harness portal's default `TX_AMOUNT_CAP()`, and its token's `maxNoteAmount`. */
+export const HARNESS_TX_AMOUNT_CAP = 5166n * ONE_ETH
 /** The sweep fees the two intent implementations pin — oxide's own defaults, so a harness sweep
  *  costs what a deployed one does. */
 export const HARNESS_DEPOSIT_FEE = DEPOSIT_SWEEP_FEE
@@ -104,19 +113,19 @@ export type RegistrationDeployOpts = {
   feeBeneficiary: Address
   registrationMin: bigint
   registrationFee: bigint
-  /**
-   * The portal's `FPC_FUNDING_CUT`, skimmed off every deposit and withdrawal. Zero by default so
-   * amounts arrive whole; a suite that prices the cut sets it, and the deployer receives it.
-   */
-  fpcFundingCut?: bigint
 }
 
 /** The portal's shared deposit bucket (`Caps`): its refill rate per second and its ceiling, in
- *  token base units. Both are immutable once the portal is deployed. */
+ *  token base units, and its per-operation cap. All are immutable once the portal is deployed. */
 export type PortalCapsOpts = {
   rate: bigint
   globalLimit: bigint
+  /** Default {@link HARNESS_TX_AMOUNT_CAP}. */
+  txAmountCap?: bigint
 }
+
+/** Publishes the L2 token the immutables commit to and returns its address. */
+export type PublishL2Token = (immutables: OxideTokenImmutables) => Promise<AztecAddress>
 
 export interface DeploymentResultWithNitro {
   tokenPortal: Address
@@ -146,6 +155,12 @@ export interface DeploymentResultWithNitro {
   registrationSIPAImplementation: Address
   updateMetadataSIPAImplementation: Address
   portal: OxidePortalContract
+  /** The L2 token the portal is bound to, and the immutables it was published with. */
+  l2Token: AztecAddress
+  immutables: OxideTokenImmutables
+  /** Every enclave the portal's token trusts registers here. */
+  teeRegistry: TeeRegistryContract
+  portalFactory: PortalFactoryContract
   nitroValidatorAddress: Address
   certManagerAddress: Address
   frozenNotesRefundVerifierAddress: Address
@@ -172,10 +187,13 @@ export async function deploySandboxOxidePortalStack(
     registration?: RegistrationDeployOpts
     // Deposit bucket for suites that exercise capacity; omitted, the bucket is effectively unlimited.
     caps?: PortalCapsOpts
+    // A fresh test token's name and symbol; default "BOLD". The L2 token takes the underlying's.
+    tokenName?: string
+    tokenSymbol?: string
+    publishL2Token: PublishL2Token
   },
 ): Promise<DeploymentResultWithNitro> {
   const account = walletClient.account!
-  const owner = EthAddress.fromString(account.address)
 
   let testToken: Address
   if (options.existingTestToken) {
@@ -186,7 +204,7 @@ export async function deploySandboxOxidePortalStack(
       chain: walletClient.chain!,
       abi: TestERC20Abi,
       bytecode: TestERC20Bytecode,
-      args: ["BOLD", "BOLD", account.address],
+      args: [options.tokenName ?? "BOLD", options.tokenSymbol ?? "BOLD", account.address],
     })
     const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
     testToken = tokenReceipt.contractAddress!
@@ -206,8 +224,16 @@ export async function deploySandboxOxidePortalStack(
     options.l1Chain,
   )
 
+  const owner = EthAddress.fromString(extendedClient.account.address)
   const certManagerEth = await deployTestCertManager(extendedClient, fixture.rootArgs)
   const nitroValidatorEth = await deployNitroValidator(extendedClient, certManagerEth)
+  const teeRegistry = await deployTeeRegistry(extendedClient, {
+    pcr0Hash: hashPcr0(fixture.summary.pcr0),
+    certManager: certManagerEth,
+    nitroValidator: nitroValidatorEth,
+    registry: aztec.registry,
+    rollupVersion: aztec.rollupVersion,
+  })
   // Without `registration` opts nothing here resolves or REGISTERS a name, so the verifier /
   // factory slots take the owner address (the constructor only rejects a zero factory) and no
   // payment policy exists. With them, deploy a real register()-capable stack over a fresh
@@ -270,17 +296,9 @@ export async function deploySandboxOxidePortalStack(
   const frozenDepositVerifierEth = await deployFrozenDepositRefundVerifier(extendedClient)
   const unprocessedDepositVerifierEth = await deployUnprocessedDepositRefundVerifier(extendedClient)
 
-  const portal = await deployOxidePortal(extendedClient, {
+  const portalFactory = await deployPortalFactory(extendedClient, {
     owner,
-    // The portal skims a cut of deposits/withdrawals to an L1 FPCFunder that tops up the ClaimFPC.
-    // A zero cut keeps deposited amounts whole, which is what most balance assertions here expect,
-    // and leaves the funder inert -- the payout is guarded on `cut > 0`. A suite that sets a cut
-    // has it paid to the deployer.
-    fpcFunder: reg?.fpcFundingCut ? owner : EthAddress.ZERO,
-    fpcFundingCut: reg?.fpcFundingCut ?? 0n,
-    certManager: certManagerEth,
-    nitroValidator: nitroValidatorEth,
-    underlying: EthAddress.fromString(testToken),
+    teeRegistry: teeRegistry.address,
     registry: aztec.registry,
     rollupVersion: aztec.rollupVersion,
     verifiers: {
@@ -288,8 +306,31 @@ export async function deploySandboxOxidePortalStack(
       frozenDeposit: frozenDepositVerifierEth,
       unprocessedDeposit: unprocessedDepositVerifierEth,
     },
+  })
+  const portalArgs = {
+    underlying: EthAddress.fromString(testToken),
+    txAmountCap: options.caps?.txAmountCap ?? HARNESS_TX_AMOUNT_CAP,
     rate: options.caps?.rate ?? CAPS_RATE,
     globalLimit: options.caps?.globalLimit ?? CAPS_GLOBAL_LIMIT,
+  }
+  // The token's metadata is the underlying's: a wallet reads the immutables back off the portal.
+  const underlying = { address: testToken, abi: erc20Abi } as const
+  const [name, symbol, decimals] = await Promise.all([
+    publicClient.readContract({ ...underlying, functionName: "name" }),
+    publicClient.readContract({ ...underlying, functionName: "symbol" }),
+    publicClient.readContract({ ...underlying, functionName: "decimals" }),
+  ])
+  const immutables: OxideTokenImmutables = {
+    portal: await portalFactory.predictPortalAddress(portalArgs),
+    teeRegistry: teeRegistry.address,
+    name,
+    symbol,
+    decimals,
+    maxNoteAmount: portalArgs.txAmountCap,
+  }
+  const l2Token = await options.publishL2Token(immutables)
+  const { portal } = await portalFactory.deployPortal(portalArgs, l2Token, {
+    waitForReceipt: true,
   })
 
   const {
@@ -303,9 +344,18 @@ export async function deploySandboxOxidePortalStack(
     depositFee: HARNESS_DEPOSIT_FEE,
     registrationFee: HARNESS_REGISTRATION_FEE,
   })
-  const plainWithdrawalExecutor = await deployPlainWithdrawalExecutor(
+  // The executor's own subsidy prices its payout off an ETH/USD feed: 8 decimals, $3000.
+  const { address: priceFeed } = await deployL1Contract(
+    extendedClient,
+    MockV3AggregatorAbi,
+    MockV3AggregatorBytecode,
+    [8, 3000_00000000n],
+  )
+  const { executor: plainWithdrawalExecutor } = await deployPlainWithdrawalExecutor(
     extendedClient,
     portal.address,
+    owner,
+    priceFeed,
   )
 
   return {
@@ -324,6 +374,10 @@ export async function deploySandboxOxidePortalStack(
     registrationSIPAImplementation,
     updateMetadataSIPAImplementation,
     portal,
+    l2Token,
+    immutables,
+    teeRegistry,
+    portalFactory,
     nitroValidatorAddress: nitroValidatorEth.toString() as Address,
     certManagerAddress: certManagerEth.toString() as Address,
     frozenNotesRefundVerifierAddress: frozenNotesVerifierEth.toString() as Address,
@@ -331,24 +385,6 @@ export async function deploySandboxOxidePortalStack(
     unprocessedDepositRefundVerifierAddress: unprocessedDepositVerifierEth.toString() as Address,
     fixture,
   }
-}
-
-export async function initializePortal(
-  walletClient: WalletClient,
-  publicClient: PublicClient,
-  portalAddress: Address,
-  l2BridgeAddress: AztecAddress,
-): Promise<void> {
-  const portal = getContract({
-    address: portalAddress,
-    abi: OxidePortalAbi,
-    client: { public: publicClient, wallet: walletClient },
-  })
-  const hash = await portal.write.initialize([l2BridgeAddress.toString()], {
-    account: walletClient.account!,
-    chain: walletClient.chain!,
-  })
-  await publicClient.waitForTransactionReceipt({ hash })
 }
 
 export async function mintTestTokens(

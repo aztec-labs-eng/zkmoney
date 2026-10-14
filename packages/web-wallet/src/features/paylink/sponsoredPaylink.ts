@@ -8,10 +8,10 @@ import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
  * funding-deposit redemption, and the amount/link formatting. Screens build
  * `PaylinkService` from the shared front-core contexts and call these helpers.
  */
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxHash } from "@aztec/stdlib/tx"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { TxHash } from "@aztec-labs/stdlib/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { paylinkIdentity } from "@obsidion/front-core"
@@ -36,7 +36,7 @@ import {
   type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
-  type TeeSigner,
+  type RegisteredTeeSigner,
   type TokenService,
   type WithdrawalOptions,
 } from "@obsidion/sdk"
@@ -78,7 +78,6 @@ import {
   signedSchedule,
 } from "../onboarding/registrationTerms"
 import { recordBurnDuration } from "../withdraw/burnTiming"
-import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
@@ -93,7 +92,7 @@ import {
 import { holdSigningFlow } from "../../lib/passkeyTelemetry"
 import { getConfig } from "../../config/env"
 import { emailLockedLinksEnabled } from "../../config/features"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
@@ -113,7 +112,6 @@ import {
   ensureWithdrawalTracker,
   getWithdrawalStore,
   planSwapLeg,
-  publishedBurn,
   runBurn,
   swapRecordFields,
   withdrawalOptions,
@@ -123,6 +121,7 @@ import {
 } from "../withdraw/withdrawGateway"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
+import { txAmountCap } from "../token/oxideToken"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
@@ -139,7 +138,7 @@ export interface SponsoredPaylinkDeps {
   account: ObsidionAccount
   tokenService: TokenService
   contractService: ContractService
-  teeSigner: TeeSigner
+  teeSigner: RegisteredTeeSigner
   /** Active network's rollup address (hydrated by AztecContext at boot) — a `paylinkPh` input. */
   rollupAddress: string
 }
@@ -850,11 +849,9 @@ export interface RegistrationSlice {
   amount: bigint
   relayerTip: bigint
   proverTip: bigint
-  /** The portal's cut, priced on both legs. */
-  fundingCut: bigint
   /** What the SIPA holds once the portal releases the burn. */
   target: bigint
-  /** How the burn settles; its release broadcast rides the claim batch. */
+  /** How the burn settles; its finalization request rides the claim batch. */
   withdrawal: WithdrawalOptions
 }
 
@@ -894,8 +891,8 @@ export async function claimRail(
 /**
  * The golden ticket's second half: when this account's registration still waits for its deposit,
  * the claim batch also burns the ticket quote to the registration SIPA, so the link pays for the
- * tag. The quote is `goldenTicketCoverage` off the signed schedule, the portal's live cut on both
- * legs and the prover tip the review committed, none when it committed nothing. Undefined leaves an
+ * tag. The quote is `goldenTicketCoverage` off the signed schedule and the prover tip the review
+ * committed, none when it committed nothing. Undefined leaves an
  * ordinary claim as it was; a required burn that cannot be priced or covered refuses the claim, as
  * does one the SIPA cannot take yet: lapsed terms need a renewal and an unpublished address its
  * broadcast before a burn to it is swept, and the burn is the irreversible half.
@@ -956,19 +953,8 @@ export async function registrationSlice(
       "unpriced",
       `the portal's ${what} could not be read: ${err instanceof Error ? err.message : String(err)}`,
     )
-  let cut: bigint
-  try {
-    cut = await fpcFundingCut(l1PublicClient(config), requireTupleField(tuple, "portal") as Address)
-  } catch (err) {
-    throw unpriced("funding cut", err)
-  }
   const proverTip = committedProverTip(terms)
-  const coverage = goldenTicketCoverage(
-    noteAmount,
-    schedule,
-    { withdrawalCut: cut, depositCut: cut },
-    proverTip,
-  )
+  const coverage = goldenTicketCoverage(noteAmount, schedule, proverTip)
   if (!coverage.covers) {
     throw new RegistrationFundingError(
       "uncovered",
@@ -977,7 +963,7 @@ export async function registrationSlice(
   }
   let withdrawal: WithdrawalOptions
   try {
-    withdrawal = await withdrawalOptions(tuple)
+    withdrawal = withdrawalOptions(tuple)
   } catch (err) {
     throw unpriced("withdrawal state", err)
   }
@@ -986,7 +972,6 @@ export async function registrationSlice(
     amount: coverage.burn,
     relayerTip: WITHDRAW_RELAYER_TIP,
     proverTip,
-    fundingCut: cut,
     target: coverage.sipaTarget,
     withdrawal,
   }
@@ -1023,7 +1008,6 @@ async function seedRegistrationBurn(
     rawAmount: slice.amount.toString(),
     relayerTip: slice.relayerTip.toString(),
     ...(slice.proverTip ? { proverTip: slice.proverTip.toString() } : {}),
-    fpcFundingCut: slice.fundingCut.toString(),
     tokenSymbol: token.symbol,
     phase: "submitting",
     startTime,
@@ -1034,9 +1018,7 @@ async function seedRegistrationBurn(
   const arm = (record: WithdrawalRecord) =>
     ensureWithdrawalTracker(deps.wallet)
       .then((tracker) => tracker?.watch(record))
-      .catch((e) =>
-        console.warn("registration burn: watcher arm failed, resumed on next load", e),
-      )
+      .catch((e) => console.warn("registration burn: watcher arm failed, resumed on next load", e))
   return {
     /** Whether the burn's hash stamp persisted. */
     saved: () => submission.saved(),
@@ -1070,20 +1052,17 @@ async function seedRegistrationBurn(
       const durationMs = Date.now() - startTime
       await submission.stop()
       try {
-        const [published, receipt] = await Promise.all([
-          publishedBurn(deps.wallet.node, txHash, tuple).catch(() => undefined),
-          Promise.resolve()
-            .then(() => deps.wallet.node.getTxReceipt(TxHash.fromString(txHash)))
-            .catch(() => undefined),
-        ])
+        const receipt = await deps.wallet.node
+          .getTxReceipt(TxHash.fromString(txHash))
+          .catch(() => undefined)
         const record =
           receipt?.blockNumber !== undefined
             ? await store.markMined(
                 localId,
                 txHash,
                 receipt.blockNumber,
-                (published?.amount ?? slice.amount).toString(),
-                (published?.relayerTip ?? slice.relayerTip).toString(),
+                slice.amount.toString(),
+                slice.relayerTip.toString(),
               )
             : await store.patch(localId, { phase: "submitting", l2TxHash: txHash as Hex })
         if (receipt?.blockNumber !== undefined) void recordBurnDuration(durationMs)
@@ -1199,13 +1178,17 @@ async function claimLinkToL1Flow(
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
   const svc = service(deps)
   // The burn spends the escrow note and the fee comes off it. A note that cannot clear the fee
-  // would revert, or leave the recipient nothing — refuse up front, and take the mined burn's
-  // figures as the truth below. The whole note is the withdrawal the limit counts.
+  // would revert, or leave the recipient nothing — refuse up front. The whole note is the
+  // withdrawal the limit counts.
   const amount = note.amount
   const decimals = tokenDecimalsForNetwork(network)
-  assertWithinWithdrawalLimit(amount, "link", decimals)
-  const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
-  const fee = WITHDRAW_RELAYER_TIP + cut + proverTip
+  assertWithinWithdrawalLimit(
+    amount,
+    await txAmountCap(l1PublicClient(getConfig()), tuple.portal as Address),
+    "link",
+    decimals,
+  )
+  const fee = WITHDRAW_RELAYER_TIP + proverTip
   if (amount <= fee) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
@@ -1221,7 +1204,7 @@ async function claimLinkToL1Flow(
     planned ??
     (await planLinkClaimSwap(deps, fragment, amount, recipient, receiveAsset, quote, proverTip))
   assertPaylinkSwapSource(swap, tuple)
-  const withdrawal = await withdrawalOptions(tuple, swap)
+  const withdrawal = withdrawalOptions(tuple, swap)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
@@ -1245,7 +1228,6 @@ async function claimLinkToL1Flow(
       rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       ...(proverTip ? { proverTip: proverTip.toString() } : {}),
-      fpcFundingCut: cut.toString(),
       tokenSymbol: token.symbol,
       phase: "submitting",
       startTime: Date.now(),
@@ -1264,15 +1246,11 @@ async function claimLinkToL1Flow(
         { operationId: op.operationId, zkProof },
       )
     },
-    minedFigures: async (burn) => {
-      const published = await publishedBurn(deps.wallet.node, burn.txHash, tuple)
-      return (
-        published && {
-          amount: published.amount.toString(),
-          relayerTip: published.relayerTip.toString(),
-        }
-      )
-    },
+    // The batch refuses to sign unless the burn spends the whole note.
+    minedFigures: async () => ({
+      amount: amount.toString(),
+      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+    }),
   })
   // A burn left to the chain reports once the tracker marks its record mined.
   void reportPaylinkClaims(getWithdrawalStore().list(), webStorage)

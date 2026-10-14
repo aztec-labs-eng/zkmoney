@@ -5,7 +5,7 @@
 // (stack, name) and fall back to the canonical/v5 artifact when none is
 // registered.
 
-import type { NoirCompiledContract } from "@aztec/stdlib/noir"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 
 const artifacts = new Map<string, Map<string, NoirCompiledContract>>()
 

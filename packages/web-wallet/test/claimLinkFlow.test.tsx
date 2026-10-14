@@ -35,13 +35,8 @@ vi.mock("@obsidion/front-core", async () => {
   const { GOLDEN_TICKET_BRIDGE_REMAINDER, goldenTicketQuote, WITHDRAW_RELAYER_TIP } = await import(
     "@obsidion/core/constants"
   )
-  const goldenTicketBurn = (
-    schedule: { fee: bigint; min: bigint },
-    cuts: { withdrawalCut: bigint; depositCut: bigint },
-    proverTip: bigint,
-  ) =>
+  const goldenTicketBurn = (schedule: { fee: bigint; min: bigint }, proverTip: bigint) =>
     goldenTicketQuote(schedule, {
-      ...cuts,
       relayerTip: WITHDRAW_RELAYER_TIP,
       proverTip,
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
@@ -51,10 +46,9 @@ vi.mock("@obsidion/front-core", async () => {
     goldenTicketCoverage: (
       noteAmount: bigint,
       schedule: { fee: bigint; min: bigint },
-      cuts: { withdrawalCut: bigint; depositCut: bigint },
       proverTip: bigint,
     ) => {
-      const quote = goldenTicketBurn(schedule, cuts, proverTip)
+      const quote = goldenTicketBurn(schedule, proverTip)
       const immediate = noteAmount - quote.burn
       return {
         ...quote,
@@ -183,7 +177,6 @@ vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
 const commitTip = vi.fn((_account: string, _tag: string, _tip: bigint) => {})
 vi.mock("../src/features/onboarding/registrationTerms", () => ({
   useDepositSkim: () => 5n,
-  useSweepDeductions: () => ({ skim: 0n, fpcCut: 10n }),
   commitRegistrationProverTip: (account: string, tag: string, tip: bigint) =>
     commitTip(account, tag, tip),
   useRegistrationTerms: () => null,
@@ -909,9 +902,8 @@ describe("useClaimLinkFlow", () => {
       await remount()
       expect(review()).not.toBeNull()
       expect(container.textContent).toContain("Pizza dinner")
-      // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
-      // relayer + 1 prover)
-      expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n - 20n}`)
+      // 20 - (0.5 fee + 0.01 remainder + 0.1 relayer + 1 prover)
+      expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n}`)
       expect(container.textContent).toContain(`proving ${10n ** 18n}`)
       // The tip on screen is the one the claim burns.
       expect(commitTip).toHaveBeenCalledWith("0xacct", "taga", 10n ** 18n)
@@ -935,9 +927,8 @@ describe("useClaimLinkFlow", () => {
         reviewTip.value = 0n
         await asked()
         await settle()
-        // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
-        // relayer)
-        expect(container.textContent).toContain(`receive ${19_390_000_000_000_000_000n - 20n}`)
+        // 20 - (0.5 fee + 0.01 remainder + 0.1 relayer)
+        expect(container.textContent).toContain(`receive ${19_390_000_000_000_000_000n}`)
         expect(container.textContent).toContain("proving 0")
         expect(commitTip).toHaveBeenCalledWith("0xacct", "taga", 0n)
         reviewTip.value = undefined
@@ -1071,7 +1062,7 @@ describe("useClaimLinkFlow", () => {
       decodeLink.mockReturnValue({ ...emailLink, amount: "20", memo: "From the link" })
       await render()
       expect(container.textContent).toContain("From the link")
-      expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n - 20n}`)
+      expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n}`)
     })
 
     it("a link this account's signup did not leave claims the ordinary way", async () => {

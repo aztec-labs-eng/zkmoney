@@ -24,18 +24,24 @@ const bridge = vi.hoisted(() => ({
 
 vi.mock("../src/features/deposit/l1Wallet", () => l1Clients)
 vi.mock("../src/platform/desktopBridge", () => bridge)
+vi.mock("../src/config/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/env")>()),
+  getConfig: () => ({ l1ChainId: 11155111 }),
+  l1Transport: () => () => ({ request: async () => null }),
+}))
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
+  getOxideTuple: async () => ({
+    portal: `0x${"cc".repeat(20)}`,
+    l2Token: `0x${"0b".repeat(32)}`,
+    plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+  }),
+}))
 
 const { WithdrawFinalizationError } = await import("@obsidion/sdk")
-const { finalizeChannel, selfFinalizeWithdrawal } = await import(
+const { finalizeChannel, selfFinalize, selfFinalizeWithdrawal } = await import(
   "../src/features/withdraw/selfFinalize"
 )
-
-const PORTAL_CONTEXT = {
-  l1Portal: PORTAL,
-  l2Portal: `0x${"0b".repeat(32)}`,
-  rollupVersion: 1n,
-  l1ChainId: 11155111n,
-}
 
 const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   localId: "wdraw_1",
@@ -66,7 +72,7 @@ describe("selfFinalizeWithdrawal", () => {
     } = {},
   ) => ({
     channel,
-    portalContext: PORTAL_CONTEXT,
+    portal: PORTAL,
     l1: {} as never,
     store: store as never,
     isSpent: vi.fn(over.isSpent ?? (async () => over.spent ?? false)),
@@ -186,6 +192,16 @@ describe("selfFinalizeWithdrawal", () => {
       },
     })
     await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(/still finalizable/)
+  })
+})
+
+describe("selfFinalize", () => {
+  // A link's burn has no recovery events to build the calldata from.
+  it("leaves a paylink claim's burn to the relayer, before asking for the wallet", async () => {
+    await expect(selfFinalize(record({ source: "paylink" }), null)).rejects.toThrow(
+      "A relayer releases a link's withdrawal.",
+    )
+    await expect(selfFinalize(record(), null)).rejects.toThrow(/Unlock your wallet/)
   })
 })
 

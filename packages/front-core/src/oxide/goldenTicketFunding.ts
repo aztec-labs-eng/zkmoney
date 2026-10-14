@@ -12,24 +12,12 @@ import {
 } from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 
-/**
- * The portal's cut on each leg of the round trip, read live. Both are the portal's
- * `FPC_FUNDING_CUT` today; they are priced apart so each leg is funded on its own.
- */
-export interface GoldenTicketCuts {
-  withdrawalCut: bigint
-  depositCut: bigint
-}
-
-/** The burn for one signed schedule at the live cuts, with the relayer tip and remainder. */
+/** The burn for one signed schedule, with the relayer tip and remainder. */
 export function goldenTicketBurn(
   schedule: RegistrationSchedule,
-  cuts: GoldenTicketCuts,
   proverTip: bigint,
 ): GoldenTicketQuote {
   return goldenTicketQuote(schedule, {
-    withdrawalCut: cuts.withdrawalCut,
-    depositCut: cuts.depositCut,
     relayerTip: WITHDRAW_RELAYER_TIP,
     proverTip,
     bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
@@ -46,14 +34,13 @@ export interface GoldenTicketCoverage extends GoldenTicketQuote {
   covers: boolean
 }
 
-/** Whether, and how, one note funds a ticket registration on this schedule at these cuts. */
+/** Whether, and how, one note funds a ticket registration on this schedule. */
 export function goldenTicketCoverage(
   noteAmount: bigint,
   schedule: RegistrationSchedule,
-  cuts: GoldenTicketCuts,
   proverTip: bigint,
 ): GoldenTicketCoverage {
-  const quote = goldenTicketBurn(schedule, cuts, proverTip)
+  const quote = goldenTicketBurn(schedule, proverTip)
   const immediate = noteAmount - quote.burn
   return {
     ...quote,

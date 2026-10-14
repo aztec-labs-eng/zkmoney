@@ -1,8 +1,8 @@
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   type ContractInstanceWithAddress,
   getContractInstanceFromInstantiationParams,
-} from "@aztec/stdlib/contract"
+} from "@aztec-labs/stdlib/contract"
 import { type ContractService, DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
 import { derivePaylinkKeys } from "./paylinkKeys.js"
 

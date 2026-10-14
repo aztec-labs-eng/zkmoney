@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { DepositSubsidyAbi, MULTICALL3_ADDRESS, SipaIntent } from "@oxide/l1-contracts"
 import {
   decodeL1OperationCalldata,
@@ -215,7 +215,9 @@ describe("assertSubsidySweepsSipa", () => {
       predictSIPA: target.sipa,
       ...chain,
     }
-    const readContract = vi.fn(async ({ functionName }: { functionName: string }) => answers[functionName])
+    const readContract = vi.fn(
+      async ({ functionName }: { functionName: string; args?: unknown[] }) => answers[functionName],
+    )
     return { client: { readContract } as unknown as PublicClient, readContract }
   }
 
@@ -223,7 +225,7 @@ describe("assertSubsidySweepsSipa", () => {
     const { client, readContract } = l1()
     await expect(assertSubsidySweepsSipa(client, target)).resolves.toBeUndefined()
     const predict = readContract.mock.calls.find(([call]) => call.functionName === "predictSIPA")
-    expect((predict![0] as { args: unknown[] }).args).toEqual([
+    expect(predict![0].args).toEqual([
       target.deployArgs.implementation,
       keccak256(intentData),
       target.deployArgs.recoveryCommitment,

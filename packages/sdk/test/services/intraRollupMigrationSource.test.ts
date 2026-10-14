@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { IntraRollupMigrationDeps } from "../../src/services/IntraRollupMigrationService.js"
 import type { WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
 
@@ -61,7 +61,7 @@ describe("migration withdrawal source", () => {
         ),
       )
       const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
-        functionName === "ROLLUP_VERSION" ? 5n : functionName === "FPC_FUNDING_CUT" ? 5n : false,
+        functionName === "ROLLUP_VERSION" ? 5n : false,
       )
       const broadcastSipa = vi.fn(async () => {})
       // The node reports a different rollup version than the destination tuple carries.
@@ -102,6 +102,7 @@ describe("migration withdrawal source", () => {
           amount: 20n,
           nonceForDay: () => 0,
           broadcastSipa,
+          resolveSpendMetadata: vi.fn(),
           ...(sponsored ? { sponsor: async () => ({} as never) } : {}),
         }),
       ).rejects.toBe(accepted)
@@ -112,13 +113,8 @@ describe("migration withdrawal source", () => {
       expect(exit).toHaveBeenCalledOnce()
       const { withdrawal } = exit.mock.calls[0]![0]
       expect(withdrawal.tuple).toBe(source)
-      // The destination portal confirms the version; the relayer-tip check reads the source.
-      expect(withdrawal.portal).toEqual({ fpcFundingCut: 5n, frozen: false })
-      expect(readContract.mock.calls.map(([call]) => (call as any).address)).toEqual([
-        live.portal,
-        source.portal,
-        source.portal,
-      ])
+      // The destination portal confirms the version; the source portal is not read.
+      expect(readContract.mock.calls.map(([call]) => (call as any).address)).toEqual([live.portal])
       expect(getArtifactForInstance.mock.calls[0]![0]).toEqual(
         AztecAddress.fromStringUnsafe(source.l2Broadcaster),
       )
@@ -143,6 +139,7 @@ describe("migration withdrawal source", () => {
         amount: 20n,
         nonceForDay: () => 0,
         broadcastSipa,
+        resolveSpendMetadata: vi.fn(),
       }),
     ).rejects.toThrow(/manifest says rollupVersion 5.*says 6/)
     expect(broadcastSipa).not.toHaveBeenCalled()

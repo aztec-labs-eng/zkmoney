@@ -71,8 +71,8 @@ vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
   loadDepositDisplayFacts: async () => ({
     fee: "0.25",
     token: MANIFEST_TOKEN,
-    sweepFeeAtomic: 150_000_000_000_000_000n,
-    fpcFundingCutAtomic: 100_000_000_000_000_000n,
+    sweepFeeAtomic: 250_000_000_000_000_000n,
+    txAmountCap: 5166n * 10n ** 18n,
   }),
 }))
 // The portal's funding cut is a chain read; jsdom has no L1, and the floor needs it.

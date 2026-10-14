@@ -2,7 +2,7 @@
  * The wallet-bound half of a detection tick, and what tells whether a registration's broadcast
  * mined. Detection itself stays credential-free; these arm only once the wallet is unlocked.
  */
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Address } from "viem"
 import { fetchSipaEvents, type ObsidionWallet } from "@obsidion/sdk"
 import {

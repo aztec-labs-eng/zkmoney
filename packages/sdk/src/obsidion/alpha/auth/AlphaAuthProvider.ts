@@ -1,6 +1,6 @@
-import { AuthWitnessProvider } from "@aztec/entrypoints/interfaces"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AuthWitness } from "@aztec/stdlib/auth-witness"
+import { AuthWitnessProvider } from "@aztec-labs/entrypoints/interfaces"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
 
 /**
  * Auth provider interface for alpha (non-module) accounts.

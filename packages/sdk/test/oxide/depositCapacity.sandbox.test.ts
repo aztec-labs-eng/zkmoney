@@ -15,10 +15,10 @@
  * deployed SIPA.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { BaseAccount } from "@aztec/aztec.js/account"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { BaseAccount } from "@aztec-labs/aztec.js/account"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import {
   createPublicClient,
   erc20Abi,
@@ -35,7 +35,6 @@ import { OxidePortalAbi } from "@oxide/l1-contracts"
 import { L1_CHAIN_ID, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   SipaSelfResolver,
-  TX_AMOUNT_CAP,
   buildSipaSweepCall,
   classifyPortalCapError,
   epochDay,
@@ -309,10 +308,11 @@ describe("deposit capacity: zero-rate portal, exact boundaries", () => {
       expect(await fx.availableAt(empty.receipt.blockNumber)).toBe(0n)
 
       // Above the per-operation cap, which the portal checks before the bucket.
-      await fx.fundCredit(deployed.sipaAddress, TX_AMOUNT_CAP + 1n, fee)
+      const txAmountCap = await sandbox.oxideStack.l1Deployment.portal.getTxAmountCap()
+      await fx.fundCredit(deployed.sipaAddress, txAmountCap + 1n, fee)
       const operation = await fx.failSweep(deployed)
       expect(classifyPortalCapError(operation.err)).toBe("tx-limit")
-      expect(await fx.balanceOf(deployed.sipaAddress)).toBe(TX_AMOUNT_CAP + 1n + fee)
+      expect(await fx.balanceOf(deployed.sipaAddress)).toBe(txAmountCap + 1n + fee)
     },
     TIMEOUT,
   )
@@ -339,6 +339,7 @@ describe("deposit capacity: zero-rate portal, exact boundaries", () => {
       await finalizePaylinkWithdrawal(
         sandbox,
         settled.txHash as Hex,
+        spender.getAddress(),
         recipient,
         amount - WITHDRAW_RELAYER_TIP,
       )

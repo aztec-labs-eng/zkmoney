@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
-import { TxStatus } from "@aztec/stdlib/tx"
+import { TxStatus } from "@aztec-labs/stdlib/tx"
 
 const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
@@ -15,8 +15,7 @@ const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 // The claimer's Oxide account, as the stubbed account factory predicts it.
 const ACCOUNT = `0x${"ac".repeat(20)}` as Address
-// What the stubbed portal reads back as FPC_FUNDING_CUT — half the fee on every route.
-const CUT = 250_000_000_000_000_000n
+const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 const SWAP_TUPLE = {
   l2Token: `0x${"11".repeat(32)}`,
   swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
@@ -26,8 +25,6 @@ const SWAP_TUPLE = {
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2Broadcaster: `0x${"1b".repeat(32)}`,
 }
-// What the stubbed portal answers the sdk's pre-burn relayer-tip check with.
-const PORTAL_STATE = { fpcFundingCut: CUT, frozen: false }
 
 const link = () => ({
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
@@ -45,9 +42,9 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   getConfig: () => ({ l1ChainId: 11155111, network: "sandbox" }),
   l1Transport: () => ({}),
 }))
-// The portal alone resolves no withdrawal wiring, so the chain watcher is skipped, and it is what
-// every route's FPC-cut read needs; swap tests override the tuple. A swap also asks the account
-// factory for the claimer's account, which recovers the escrow.
+// The portal alone resolves no withdrawal wiring, so the chain watcher is skipped; swap tests
+// override the tuple. A swap asks the account factory for the claimer's account, which recovers
+// the escrow.
 const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}`, l2Token: SWAP_TUPLE.l2Token }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
@@ -55,9 +52,10 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: async () => mockTuple(),
   l1PublicClient: () => ({
     readContract: async ({ functionName }: { functionName: string }) =>
-      functionName === "$frozen" ? false : functionName === "predictAccountAddress" ? ACCOUNT : CUT,
+      functionName === "predictAccountAddress" ? ACCOUNT : undefined,
   }),
 }))
+vi.mock("../src/features/token/oxideToken", () => ({ txAmountCap: async () => TX_AMOUNT_CAP }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
@@ -98,14 +96,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     amount: escrowAmount,
     tokenAddress: { toString: () => SWAP_TUPLE.l2Token },
   }),
-}))
-
-// The burn's own published figures, which the post-mine reconciliation prefers over the caller's.
-type Published = { amount: bigint; relayerTip: bigint; proverTip: bigint }
-const publishedBurn = vi.fn<() => Promise<Published | undefined>>(async () => undefined)
-vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/withdraw/withdrawGateway")>()),
-  publishedBurn: () => publishedBurn(),
 }))
 
 const recordBurnDuration = vi.hoisted(() => vi.fn(async (_ms: number) => {}))
@@ -149,7 +139,6 @@ describe("claimLinkToL1", () => {
     claimToL1.mockClear()
     recordBurnDuration.mockClear()
     firePaylinkEvent.mockClear()
-    publishedBurn.mockResolvedValue(undefined)
   })
 
   it("reports the claimed link once its burn mines, whether directly or after a receipt timeout", async () => {
@@ -189,18 +178,14 @@ describe("claimLinkToL1", () => {
     expect(record.phase).toBe("l2_mined")
     expect(record.swapOutput).toBeUndefined()
     expect(record.swapEscrow).toBeUndefined()
-    // Both halves of the fee are on the record, and the display amount is net of them.
+    // The fee is on the record, and the display amount is net of it.
     expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
-    expect(record.fpcFundingCut).toBe(CUT.toString())
     expect(record.proverTip).toBeUndefined()
-    expect(record.amount).toBe(formatUnits(escrowAmount - WITHDRAW_RELAYER_TIP - CUT, 18))
+    expect(record.amount).toBe(formatUnits(escrowAmount - WITHDRAW_RELAYER_TIP, 18))
     const { recipient, opts } = burnArgs()
     expect(recipient).toBe(RECIPIENT.toLowerCase())
     // The sdk builds the release broadcast and the meta; the flow passes where the burn settles.
-    expect(opts).toEqual({
-      proverTip: 0n,
-      withdrawal: { tuple: PORTAL_ONLY, portal: PORTAL_STATE },
-    })
+    expect(opts).toEqual({ proverTip: 0n, withdrawal: { tuple: PORTAL_ONLY } })
   })
 
   it("burns the chosen prover tip, records it, and nets it off the amount", async () => {
@@ -220,14 +205,14 @@ describe("claimLinkToL1", () => {
     )
     expect(burnArgs().opts.proverTip).toBe(tip)
     expect(record.proverTip).toBe(tip.toString())
-    expect(record.amount).toBe(formatUnits(escrowAmount - WITHDRAW_RELAYER_TIP - CUT - tip, 18))
+    expect(record.amount).toBe(formatUnits(escrowAmount - WITHDRAW_RELAYER_TIP - tip, 18))
     expect(recordBurnDuration).toHaveBeenCalledTimes(1)
     expect(recordBurnDuration.mock.calls[0]![0]).toBeGreaterThanOrEqual(0)
   })
 
   it("refuses a link the fee and the tip would consume, before any record exists", async () => {
     const tip = parseUnits("0.5", 18)
-    escrowAmount = WITHDRAW_RELAYER_TIP + CUT + tip
+    escrowAmount = WITHDRAW_RELAYER_TIP + tip
     await expect(
       claimLinkToL1(
         deps(),
@@ -349,25 +334,6 @@ describe("claimLinkToL1", () => {
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 
-  it("stores nothing owed when the burn published less than the fee", async () => {
-    const published = parseUnits("0.2", 18)
-    publishedBurn.mockResolvedValue({
-      amount: published,
-      relayerTip: WITHDRAW_RELAYER_TIP,
-      proverTip: 0n,
-    })
-
-    const record = await claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn())
-
-    const stored = getWithdrawalStore()
-      .list()
-      .find((r) => r.localId === record.localId)!
-    // The portal's cut takes the whole 0.2, leaving nothing for the tip or the recipient — and a
-    // record can never carry a negative amount.
-    expect(stored.rawAmount).toBe(published.toString())
-    expect(stored.amount).toBe("0")
-  })
-
   it("burns to the planned escrow with the broadcast riding the same tx on a swap", async () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
     const record = await claimLinkToL1(
@@ -390,7 +356,6 @@ describe("claimLinkToL1", () => {
     // The claimer's own account recovers the escrow, not the link's destination.
     expect(opts.withdrawal).toEqual({
       tuple: SWAP_TUPLE,
-      portal: PORTAL_STATE,
       swap: expect.objectContaining({
         escrowArgs: expect.objectContaining({ relayerTip: RELAYER_TIP }),
         recovery: expect.objectContaining({ account: ACCOUNT }),
@@ -402,7 +367,6 @@ describe("claimLinkToL1", () => {
     expect(stored?.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(stored?.swapRecoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(stored?.swapRelayerTip).toBe(RELAYER_TIP.toString())
-    expect(stored?.fpcFundingCut).toBe(CUT.toString()) // the stubbed portal read
     expect(stored?.swapEstimatedOut).toBe(parseUnits("119", 6).toString())
     expect(stored?.swapOutputDecimals).toBe(6)
     expect(stored?.phase).toBe("l2_mined")
@@ -441,7 +405,6 @@ describe("claimLinkToL1", () => {
     expect(recipient).toBe(escrow)
     expect(opts.withdrawal).toEqual({
       tuple: PORTAL_ONLY,
-      portal: PORTAL_STATE,
       swap: expect.objectContaining({
         escrowArgs: expect.objectContaining({ relayerTip: RELAYER_TIP }),
       }),
@@ -452,7 +415,7 @@ describe("claimLinkToL1", () => {
 
   it("refuses a link that leaves the escrow nothing to swap, before any record exists", async () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
-    escrowAmount = WITHDRAW_RELAYER_TIP + CUT + RELAYER_TIP
+    escrowAmount = WITHDRAW_RELAYER_TIP + RELAYER_TIP
     await expect(
       claimLinkToL1(
         deps(),
@@ -473,7 +436,7 @@ describe("claimLinkToL1", () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
     const tip = parseUnits("0.5", 18)
     // Enough for the swap without the tip; the tip leaves the escrow nothing.
-    escrowAmount = WITHDRAW_RELAYER_TIP + CUT + RELAYER_TIP + tip
+    escrowAmount = WITHDRAW_RELAYER_TIP + RELAYER_TIP + tip
     await expect(
       claimLinkToL1(
         deps(),

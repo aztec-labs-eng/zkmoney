@@ -9,7 +9,6 @@ import { parseUnits } from "viem"
  * and `deposit-expired` one whose reservation deadline has passed with no deposit — see OnboardingScreen's `mockRecord`/`freshClaim` seeding;
  * `&min=<tokens>&fee=<tokens>` set the schedule the previews quote, its minimum and its fee
  * (18 decimals, with a default per kind below);
- * `&cut=<tokens>` sets the portal's funding cut;
  * `&token=DAI|USDC|USDT` picks the deposit token and
  * `&received=<tokens>` seeds a deposit already at the address.
  * `import.meta.env.DEV` is a build-time literal — production drops this.
@@ -54,8 +53,6 @@ export function mockOnboarding(): {
   /** The schedule the previews quote: its minimum and its fee, in base units. */
   min: bigint
   fee: bigint
-  /** The portal's funding cut, in base units: what the opening balance loses on arrival. */
-  cut: bigint
   /** The deposit token. A token other than the settlement one adds the panel's note about the
    *  opening balance. */
   tokenSymbol: string
@@ -74,7 +71,6 @@ export function mockOnboarding(): {
     handle: q.get("handle") ?? "honktheg00se",
     min: parseUnits(q.get("min") ?? (earned ? "4.4" : "3.9"), 18),
     fee: parseUnits(q.get("fee") ?? (earned ? "0.5" : "5.5"), 18),
-    cut: parseUnits(q.get("cut") ?? "0.1", 18),
     tokenSymbol: (TOKENS as readonly string[]).includes(token) ? token : "DAI",
     received: received === null ? undefined : parseUnits(received, 18),
   }

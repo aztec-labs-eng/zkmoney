@@ -1,15 +1,10 @@
 /**
  * What moving funds to a new version costs, and what the new balance receives. The exit pays the
- * relayer tip and the old portal's funding cut on release; the arrival pays the new deployment's
- * deposit fee and funding cut as the relayer sweeps it in. A deposit subsidy may credit part of it
- * back, so the net is an estimate.
+ * relayer tip on release; the arrival pays the new deployment's deposit fee as the relayer sweeps
+ * it in. A deposit subsidy may credit part of it back, so the net is an estimate.
  */
 import { formatUnits, type Address } from "viem"
-import {
-  DEFAULT_DECIMALS,
-  quotedDepositFee,
-  WITHDRAW_RELAYER_TIP,
-} from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   depositSipaImplementation,
@@ -19,32 +14,21 @@ import {
 import { readDepositFee } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { fpcFundingCut } from "../fees/fpcFundingCut"
 
 /** The fee fields a migration's withdrawal record carries, base units as strings. */
-export type MigrationFeeFields = Required<
-  Pick<WithdrawalRecord, "relayerTip" | "fpcFundingCut" | "arrivalFee">
->
+export type MigrationFeeFields = Required<Pick<WithdrawalRecord, "relayerTip" | "arrivalFee">>
 
-/** Read off both deployments: the old portal's cut, and the new one's deposit fee and cut. */
-export async function loadMigrationFee(
-  historic: OxideEnvTuple,
-  current: OxideEnvTuple,
-): Promise<MigrationFeeFields> {
+/** Read off the new deployment: its deposit fee. */
+export async function loadMigrationFee(current: OxideEnvTuple): Promise<MigrationFeeFields> {
   const publicClient = l1PublicClient(getConfig())
-  const [exitCut, depositFee, arrivalCut] = await Promise.all([
-    fpcFundingCut(publicClient, requireTupleField(historic, "portal") as Address),
-    depositSipaImplementation(
-      publicClient,
-      requireTupleField(current, "sipaFactory") as Address,
-      requireTupleField(current, "portal") as Address,
-    ).then((implementation) => readDepositFee(publicClient, implementation)),
-    fpcFundingCut(publicClient, requireTupleField(current, "portal") as Address),
-  ])
+  const implementation = await depositSipaImplementation(
+    publicClient,
+    requireTupleField(current, "sipaFactory") as Address,
+    requireTupleField(current, "portal") as Address,
+  )
   return {
     relayerTip: WITHDRAW_RELAYER_TIP.toString(),
-    fpcFundingCut: exitCut.toString(),
-    arrivalFee: quotedDepositFee(depositFee, arrivalCut).toString(),
+    arrivalFee: (await readDepositFee(publicClient, implementation)).toString(),
   }
 }
 

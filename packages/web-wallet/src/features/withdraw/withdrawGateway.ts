@@ -11,9 +11,8 @@
  * originates no contract call. Boot is memoized per page load and re-armed by
  * `useWithdrawals` whenever a wallet is available.
  */
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { TxHash } from "@aztec/stdlib/tx"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
 import { createPublicClient, formatUnits, parseUnits } from "viem"
@@ -21,13 +20,11 @@ import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants
 import {
   ContractService,
   createWithdrawEventSource,
-  fetchWithdrawalsWithIds,
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
   nextOperationId,
   planSwapOnWithdraw,
   predictAccountAddress,
-  readPortalWithdrawalState,
   type ObsidionAccount,
   type ObsidionWallet,
   type SwapEscrowArgs,
@@ -58,11 +55,11 @@ import {
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { currentTxAmountCap, portalDomain } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import { currentFpcFundingCut, fpcFundingCut } from "../fees/fpcFundingCut"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
@@ -95,31 +92,8 @@ export async function currentDeployment(
 ): Promise<WithdrawalDeployment | undefined> {
   const config = getConfig()
   const tuple = source ?? (await getOxideTuple(config))
-  const wiring = resolveWithdrawalWiring(tuple, BigInt(config.l1ChainId))
-  return wiring ? { portal: wiring.portal, l2Token: tuple.l2Token } : undefined
-}
-
-/**
- * The withdrawal a burn tx published, read from its tx effect — the authoritative amount and tip,
- * as opposed to whatever the caller believed it was burning. Undefined off the oxide rails.
- */
-export async function publishedBurn(
-  node: ObsidionWallet["node"],
-  l2TxHash: string,
-  source?: OxideEnvTuple,
-) {
-  const config = getConfig()
-  const wiring = resolveWithdrawalWiring(
-    source ?? (await getOxideTuple(config)),
-    BigInt(config.l1ChainId),
-  )
-  if (!wiring) return undefined
-  const { withdrawals } = await fetchWithdrawalsWithIds(
-    node,
-    TxHash.fromString(l2TxHash),
-    wiring.portalContext,
-  )
-  return withdrawals[0]
+  const wiring = resolveWithdrawalWiring(tuple)
+  return wiring ? { portal: wiring.portal, l2Token: wiring.l2Token } : undefined
 }
 
 /**
@@ -134,7 +108,7 @@ export function ensureWithdrawalTracker(
     const boot = (async () => {
       const config = getConfig()
       const tuple = await getOxideTuple(config)
-      const wiring = resolveWithdrawalWiring(tuple, BigInt(config.l1ChainId))
+      const wiring = resolveWithdrawalWiring(tuple)
       if (!wiring) return null
       const publicClient = l1Client() as unknown as ConstructorParameters<
         typeof L1WithdrawalFinalizationReader
@@ -148,7 +122,7 @@ export function ensureWithdrawalTracker(
         store: getWithdrawalStore(),
         node: wallet.node,
         finalizationReader: readerFor(wiring),
-        portalContext: wiring.portalContext,
+        deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
         // A burn on a since-retired deployment finalizes on ITS portal, not the live one.
         readerForDeployment: readerFor,
         // The swap leg watches the escrow itself; the factory comes off each record.
@@ -167,7 +141,7 @@ export function ensureWithdrawalTracker(
   return trackerBoot
 }
 
-/** A token whose `Withdraw` events the rescan rebuilds burns from. */
+/** A token whose recovery events the rescan rebuilds burns from. */
 export interface RescanToken {
   tokenService: Pick<TokenService, "fetchTokenInformation">
   /** The deployment the token belongs to, stamped on its rebuilt records; Main's live one when absent. */
@@ -181,7 +155,7 @@ const rescans = new Map<string, Promise<WithdrawalRecord[]>>()
 
 /**
  * Once per page load and token: rebuild the records this browser lost from the account's own
- * `Withdraw` events on every token it holds, Savings' included, and arm the watcher for them.
+ * recovery events on every token it holds, Savings' included, and arm the watcher for them.
  * Reading the events syncs PXE first, so a fresh device gets its whole history. Tokens run one at a
  * time; a token missing from an earlier call is scanned when a later call names it. Resolves to the
  * records created.
@@ -214,24 +188,26 @@ async function rescanToken(
   const identity = loadWalletIdentity()
   if (!identity) return []
   const token = await tokenService.fetchTokenInformation()
+  const deployment = tuple ?? (await getOxideTuple(getConfig()))
+  const wiring = resolveWithdrawalWiring(deployment)
+  if (!wiring) return []
   const rebuilt = await rebuildWithdrawals({
     source: createWithdrawEventSource({
       wallet,
-      tokenAddress: token.address,
+      portal: await portalDomain(deployment.portal as Address),
       accountAddress: identity.address,
+      plainWithdrawalExecutor: wiring.plainWithdrawalExecutor,
     }),
     store: getWithdrawalStore(),
     tokenSymbol: token.symbol,
     deployment: tuple
       ? { portal: tuple.portal as Hex, l2Token: tuple.l2Token }
       : await currentDeployment(),
-    report: ({ tokenSymbol, events, unknown, created, savingsMoves }) =>
+    report: ({ tokenSymbol, events, unknown, created }) =>
       console.info(
         `[withdrawGateway] rescan ${
           label ?? tokenSymbol
-        }: ${events} Withdraw events, ${unknown} unknown, ${
-          created.length
-        } rebuilt (${savingsMoves} Savings moves)`,
+        }: ${events} withdrawals, ${unknown} unknown, ${created.length} rebuilt`,
       ),
   })
   if (rebuilt.length === 0) return rebuilt
@@ -434,7 +410,6 @@ export async function planSwapLeg(
   const tuple = source ?? (await getOxideTuple(getConfig()))
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
-  const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
   const nonce = Fr.random().toString() as Hex
   const { account, secret } = recoverer ?? (await ownSwapRecoverer(tuple))
   const plan = planSwapOnWithdraw({
@@ -444,7 +419,6 @@ export async function planSwapLeg(
     amount,
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     proverTip,
-    fpcFundingCut: cut,
     relayerTip: commit.relayerTip,
     daiForGas,
     recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
@@ -459,18 +433,10 @@ export async function planSwapLeg(
   }
 }
 
-/**
- * How a burn from `tuple` settles: the deployment, its portal's state for the sdk's relayer-tip
- * check, and the swap leg the burn pays. Read before the record exists, so an unreadable portal
- * aborts with nothing persisted.
- */
-export async function withdrawalOptions(
-  tuple: OxideEnvTuple,
-  swap?: SwapLeg,
-): Promise<WithdrawalOptions> {
+/** How a burn from `tuple` settles: the deployment, and the swap leg the burn pays. */
+export function withdrawalOptions(tuple: OxideEnvTuple, swap?: SwapLeg): WithdrawalOptions {
   const l1 = l1PublicClient(getConfig())
-  const portal = await readPortalWithdrawalState(l1, requireTupleField(tuple, "portal") as Address)
-  return { tuple, portal, ...(swap ? { swap: { ...swap.plan, l1 } } : {}) }
+  return { tuple, ...(swap ? { swap: { ...swap.plan, l1 } } : {}) }
 }
 
 /** What a swap leg writes on the record before its burn is sent, plus the confirm-time quote for the detail sheet. */
@@ -521,7 +487,7 @@ async function submitSponsoredWithdrawalFlow(
 ): Promise<WithdrawalRecord> {
   onStage("building")
   const amount = parseUnits(amountDisplay, DEFAULT_DECIMALS)
-  assertWithinWithdrawalLimit(amount)
+  assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
   const ctx = await burnContext(deps, recipient)
   const swap = await planSwapLeg(
     deps.wallet,
@@ -580,7 +546,7 @@ async function sponsoredExit(tuple: OxideEnvTuple, input: SponsoredBurnInput) {
   return {
     l1Recipient: EthAddress.fromString(withdrawalRecipients(seed).release),
     amount: seed.rawAmount ?? amount.toString(),
-    withdrawal: { ...(await withdrawalOptions(tuple, swap)), ...input.options },
+    withdrawal: { ...withdrawalOptions(tuple, swap), ...input.options },
     proverTip: input.proverTip,
   }
 }
@@ -597,7 +563,6 @@ export async function runSponsoredBurn(
   onStage: (stage: WithdrawStage) => void,
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
   const { recipient, recipientAlias, amount, swap, swapCommit } = input
-  const fpcFundingCut = await currentFpcFundingCut()
   const exit = await sponsoredExit(tuple, input)
 
   const { record, result } = await runBurn({
@@ -611,7 +576,6 @@ export async function runSponsoredBurn(
       rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       ...(exit.proverTip ? { proverTip: exit.proverTip.toString() } : {}),
-      fpcFundingCut: fpcFundingCut.toString(),
       tokenSymbol,
       phase: "submitting",
       startTime: Date.now(),

@@ -3,7 +3,7 @@
  * move burns into a Sky escrow through `runBurn`; Main's relayer releases and runs the escrow; the
  * settle pass claims its deposit on the destination token. Nothing here calls a contract itself.
  */
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -13,7 +13,7 @@ import {
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
-  type TeeSigner,
+  type RegisteredTeeSigner,
 } from "@obsidion/sdk"
 import {
   buildSavingsMove,
@@ -54,7 +54,6 @@ import {
 import { createExternalState } from "../../lib/externalState"
 import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { fpcFundingCut } from "../fees/fpcFundingCut"
 import {
   assertWithinWithdrawalLimit,
   sharesBurnLimitProblem,
@@ -73,6 +72,7 @@ import {
 } from "../withdraw/withdrawGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
 import { SavingsQuoteChangedError } from "./quoteChanged"
+import { txAmountCap } from "../token/oxideToken"
 
 const SAVINGS_ASSET = "sUSDS"
 
@@ -180,10 +180,7 @@ export function moveSummary(
 }
 
 /** The Savings deployment's co-signer, which a burn out of Savings and its release need. */
-export async function connectSavingsSigner(
-  wallet: ObsidionWallet,
-  savings: OxideEnvTuple,
-): Promise<TeeSigner> {
+export async function connectSavingsSigner(savings: OxideEnvTuple): Promise<RegisteredTeeSigner> {
   const config = getConfig()
   const signer = await createOxideTeeSignerSource({
     l1RpcUrl: config.l1RpcUrl,
@@ -191,8 +188,6 @@ export async function connectSavingsSigner(
     // Savings' own TEE: Main's enclave cannot sign for the Savings portal.
     transformEnclaveUrl: (url) =>
       config.savingsEnclaveUrl ? `${config.savingsEnclaveUrl}/rpc` : url,
-    getNode: () => wallet.node,
-    getTokenAddress: async () => AztecAddress.fromStringUnsafe(savings.l2Token),
     getTuple: () => savings,
   }).load()
   if (!signer) throw new Error("The Savings co-signer isn't reachable. Try again in a moment.")
@@ -201,9 +196,8 @@ export async function connectSavingsSigner(
 
 /** What finalizing a move out's burn by hand runs on: the Savings deployment and its co-signer. */
 export async function savingsFinalizeDeployment(
-  wallet: ObsidionWallet,
   burn: Pick<WithdrawalRecord, "deployment">,
-): Promise<{ tuple: OxideEnvTuple; signer: TeeSigner }> {
+): Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }> {
   const config = getConfig()
   const current = await getSavingsTuple(config)
   // The burn's own deployment, which an older move keeps after Savings moves to a new portal.
@@ -213,7 +207,7 @@ export async function savingsFinalizeDeployment(
       ? await getPortalTuple(config, portal)
       : current
   if (!tuple) throw new Error("Savings isn't available on this network.")
-  return { tuple, signer: await connectSavingsSigner(wallet, tuple) }
+  return { tuple, signer: await connectSavingsSigner(tuple) }
 }
 
 export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): SavingsSource {
@@ -235,9 +229,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
   })
   // Reads and claims need no co-signer; only a burn out of Savings does, so it connects then, and
   // a failed connect is tried again on the next move out.
-  const savingsSigner = once(async () =>
-    connectSavingsSigner(deps.wallet, (await deployments()).savings),
-  )
+  const savingsSigner = once(async () => connectSavingsSigner((await deployments()).savings))
   const vault = once<Address>(async () =>
     readSavingsVault(client, tupleField((await deployments()).savings, "portal")),
   )
@@ -265,7 +257,6 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     client,
     deployments: await deployments(),
     factory: await factory(),
-    cutOf: (portal: Address) => fpcFundingCut(client, portal),
   })
   const quote = async (direction: SavingsDirection, amount: bigint) => {
     const result = await quoteSavingsMove(await quoteDeps(), direction, amount)
@@ -284,8 +275,10 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     const source = direction === "in" ? main : savings
     const sourceToken = direction === "in" ? deps.tokenService : await savingsToken()
     if (direction === "out") sourceToken.setTeeSigner(await savingsSigner())
-    if (direction === "in") assertWithinWithdrawalLimit(amount)
-    else if (sharesBurnLimitProblem(amount)) throw new Error(withdrawalLimitRefusal("protocol"))
+    const cap = await txAmountCap(client, source.portal as Address)
+    if (direction === "in") assertWithinWithdrawalLimit(amount, cap)
+    else if (sharesBurnLimitProblem(amount, cap))
+      throw new Error(withdrawalLimitRefusal("protocol"))
     if ((await sourceToken.getBalance()) < amount) throw new Error("Balance not enough")
     const confirmed = reviewed.get(`${direction}:${amount}`)
     const priced = await quote(direction, amount)
@@ -309,7 +302,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       priced,
     )
     const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-    const options = await withdrawalOptions(source)
+    const options = withdrawalOptions(source)
     const token = await sourceToken.fetchTokenInformation()
     // The escrow's deposit lands after the burn, so its search starts here; the burn's meta carries
     // it too, so a move rebuilt from the burn keeps it.
@@ -339,7 +332,6 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         amount: formatUnits(amount, DEFAULT_DECIMALS),
         rawAmount: amount.toString(),
         relayerTip: priced.releaseTip.toString(),
-        fpcFundingCut: priced.sourceCut.toString(),
         tokenSymbol: token.symbol,
         phase: "submitting",
         startTime: Date.now(),
@@ -443,7 +435,6 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         expectedNet: async (move, burn) =>
           expectedSavingsNet(await quoteDeps(), move.direction, BigInt(move.amount), {
             escrowTip: BigInt(burn.skyMove!.relayerTip),
-            ...(burn.fpcFundingCut !== undefined ? { sourceCut: BigInt(burn.fpcFundingCut) } : {}),
             ...(burn.relayerTip !== undefined ? { releaseTip: BigInt(burn.relayerTip) } : {}),
           }),
         recipient: deps.account.getAddress(),

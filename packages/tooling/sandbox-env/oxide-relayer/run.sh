@@ -14,7 +14,7 @@
 # vendor/oxide/yarn-project under ./runtime (gitignored). Building it
 # in-place inside vendor/oxide does not work: the wallet's pnpm install
 # plants node_modules inside the vendored packages, so an in-tree yarn build
-# mixes two copies of @aztec/foundation (pnpm's and yarn's) and `instanceof
+# mixes two copies of @aztec-labs/foundation (pnpm's and yarn's) and `instanceof
 # EthAddress` checks fail at runtime ("address.replace is not a function" in
 # OxidePortalContract). One module realm per process — hence the copy. This
 # directory is deliberately NOT a pnpm workspace member for the same reason.

@@ -1,7 +1,7 @@
 import { QueueStatus } from "@obsidion/sdk"
 import type { OriginalFlowKind } from "@obsidion/proving-progress"
 import { TokenAction, TokenInTxService, PaylinkAction } from "./tokens"
-import type { TxStatus } from "@aztec/stdlib/tx"
+import type { TxStatus } from "@aztec-labs/stdlib/tx"
 
 // TransactionType discriminates the storage shape. This alias is consumed
 // by the optional `TransactionQueueItem.type` field; it is not a persisted

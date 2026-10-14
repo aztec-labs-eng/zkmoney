@@ -102,7 +102,7 @@ const escrowed: Partial<WithdrawalRecord> = {
   swapRelayerTip: (10n ** 16n).toString(),
 }
 /** A recorded quote: a leg that swapped says what arrives, a failed one does not. */
-const quoted = { relayerTip: "0", fpcFundingCut: "0", swapEstimatedOut: "5", swapOutputDecimals: 1 }
+const quoted = { relayerTip: "0", swapEstimatedOut: "5", swapOutputDecimals: 1 }
 /** A leg that failed before its burn was sent. */
 const unsent = { l2TxHash: undefined }
 

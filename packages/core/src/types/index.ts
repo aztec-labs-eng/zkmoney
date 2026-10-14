@@ -4,12 +4,12 @@
 // any @obsidion workspace package, or @aztec/* runtime entry points.
 // All @aztec/* references are type-only.
 
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
-import type { ContractArtifact } from "@aztec/stdlib/abi"
-import type { Fr } from "@aztec/aztec.js/fields"
-import type { TxReceipt } from "@aztec/stdlib/tx"
-import type { FieldLike } from "@aztec/aztec.js/abi"
-import type { TxSendResultImmediate } from "@aztec/aztec.js/contracts"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
+import type { TxReceipt } from "@aztec-labs/stdlib/tx"
+import type { FieldLike } from "@aztec-labs/aztec.js/abi"
+import type { TxSendResultImmediate } from "@aztec-labs/aztec.js/contracts"
 import type { DEFAULT_CONTRACTS_NAME, SWAP_ON_WITHDRAW_OUTPUTS } from "../constants/index.js"
 // ── Network ──────────────────────────────────────────────────────────
 

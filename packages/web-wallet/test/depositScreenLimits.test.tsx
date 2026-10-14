@@ -110,10 +110,10 @@ const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
 import { seedBootConfig } from "./seedBootConfig"
 
 const FACTS = {
-  fee: "0.35",
+  fee: "0.25",
   token: MANIFEST_TOKEN,
   sweepFeeAtomic: 250_000_000_000_000_000n,
-  fpcFundingCutAtomic: 100_000_000_000_000_000n,
+  txAmountCap: 5166n * 10n ** 18n,
 }
 
 describe("DepositScreen limits in the address sheet", () => {
@@ -203,8 +203,8 @@ describe("DepositScreen limits in the address sheet", () => {
     const details = await openLimit()
     expect(details.textContent).toContain("counts 1 TEST as $1")
     expect(maxSend(details)).toBe("2,500 TEST")
-    // Net of the current fee: 0.25 sweep fee + 0.1 funding cut.
-    expect(maxCredit(details)).toBe("2,499.65 TEST")
+    // Net of the current 0.25 sweep fee.
+    expect(maxCredit(details)).toBe("2,499.75 TEST")
   })
 
   it("puts the limits right under the QR code, and hands focus back to the drawer", async () => {
@@ -306,9 +306,9 @@ describe("DepositScreen limits in the address sheet", () => {
       loadDepositFacts()
       await render()
       await openSheet()
-      expect(limits()?.textContent).toBe("Limits and feesUp to $500.35 right now")
+      expect(limits()?.textContent).toBe("Limits and feesUp to $500.25 right now")
       await openDrawer()
-      expect(limitNow()).toBe("$500.35 incl. fees")
+      expect(limitNow()).toBe("$500.25 incl. fees")
     })
 
     it("copies at once while capacity is zero; the note states the reason", async () => {

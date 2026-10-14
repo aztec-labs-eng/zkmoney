@@ -138,6 +138,7 @@ describe("capacityFacts", () => {
     rateAtomicPerSecond: 5n,
     globalLimitAtomic: 50_000n * 10n ** 18n,
     availableAtomic: 1_234_567n * 10n ** 15n,
+    txAmountCapAtomic: 5166n * 10n ** 18n,
   } as Extract<PortalCapacityState, { status: "fresh" }>["snapshot"]
 
   it("maps a read with its values and the funding panel's figure", () => {

@@ -31,17 +31,16 @@ flow). Prerequisite reading: [`paylinks.md`](./paylinks.md) for the escrow lifec
    server checks the name.
 3. Create a passkey, from the welcome step that explains what the passkey does and how it is backed
    up (11118:53767). Inside `claimTag` the wallet reads the link's note, prices the registration
-   slice from the advertised schedule and the live portal cut, and spends the ticket only when the
-   note covers it; then it requests the NameClaim, which comes back on the reduced schedule with
-   `reduced: true`.
+   slice from the advertised schedule, and spends the ticket only when the note covers it; then it
+   requests the NameClaim, which comes back on the reduced schedule with `reduced: true`.
 4. The SIPA broadcast lands. The signup holds the welcome step until the relayer can see the
    registration SIPA.
 5. Review the claim (11118:54014): the payment, its memo, the tag price waived, the network fee
    (with the prover tip when the review commits one) and what opens the wallet, priced from the note
    the witness read. Claim runs one
    voucher batch of five calls: the account authorizes the two intents, the escrow claims, the token
-   withdraws the slice to the SIPA, the Broadcaster publishes the withdrawal's release operation, and
-   the token publishes the batch's DA. The account's address commits to its
+   withdraws the slice to the SIPA, the Broadcaster publishes the withdrawal's finalization request,
+   and the token publishes the batch's DA. The account's address commits to its
    passkey, so it authorizes with that key and needs no setup call. An email link proves its
    claimer-bound zkJWT here. The stash is cleared and the wallet opens. Close enters the wallet with
    the payment unclaimed; Home leads back to the claim.
@@ -58,21 +57,21 @@ Steps 1 to 3 were already true for any signup; the ticket, the hold in step 4 an
 can lower both figures for an entitled subject but a fee below the floor reverts with
 `RegistrationController__FeeBelowRelayerFee`, so the cheapest registration is a SIPA holding 0.5
 token that all goes to the relayer. The balance check beside it is `balance >= minDeposit + fee`.
-Two further strict checks sit behind the sweep: the SIPA sweeps only a balance above the fee, and
-the portal credits only what exceeds its FPC funding cut. A SIPA holding exactly the floor therefore never
-registers.
+A further strict check sits behind the sweep: the SIPA sweeps only a balance above the fee, so the
+portal is always deposited a positive amount. With `minDeposit = 0`, a SIPA holding exactly the fee
+therefore never registers.
 
 The ticket schedule is `fee = 0.5` (the sweep fee) and `minDeposit = 0` (`ACCOUNT_GOLDEN_TICKET_FEE` / `ACCOUNT_GOLDEN_TICKET_MIN`, those by default). It is not the earned schedule a campaign entitlement buys (`ACCOUNT_REGISTRATION_EARNED_FEE` / `_MIN`: the sweep fee plus a positive opening balance, 4.9 in total, asked for as 5): both come out of the one `ACCOUNT_FREE_WAIVER_MAX` cap, and the standard schedule (`fee 5.5`, `min 3.9`, asked for as 10) applies after it. The signed terms carry `ticket` beside `reduced`, and the wallet stores the ticket binding (`paylinkFunded`, the secret-free `paylinkId`, `paylinkBlocked`) with the terms: a reduced flag alone is an earned tag whose deposit is asked for, never a ticket whose burn is taken from the link. "Waived" means the signed fee equals the live sweep fee; a fee above it is shown as the tag's price.
 
 ## 3. The burn
 
-The link's note pays two portal cuts: `OxidePortal` takes `FPC_FUNDING_CUT` off the withdrawal that funds the SIPA (after the prover tip, before the executor pays the relayer tip) and again off the return deposit the sweep bridges back. `goldenTicketQuote` in `@obsidion/core/constants` prices it from the signed schedule and both cuts; front-core's `goldenTicketCoverage` adds the relayer tip, the prover tip it is given and the note:
+The link's note pays for the withdrawal that funds the SIPA and for the registration; the portal takes no cut on either the withdrawal or the return deposit the sweep bridges back. `goldenTicketQuote` in `@obsidion/core/constants` prices it from the signed schedule; front-core's `goldenTicketCoverage` adds the relayer tip, the prover tip it is given and the note:
 
 ```
-floor      = registrationFloor({ fee, min }, depositCut)           // fee + max(min, depositCut + 1 wei)
-sipaTarget = max(floor, fee + depositCut + bridgeRemainder)
-burn       = sipaTarget + withdrawalCut + relayerTip + proverTip     // proverTip: 0, or the committed tip
-returned   = sipaTarget - fee - depositCut
+floor      = registrationFloor({ fee, min })                       // fee + max(min, 1 wei)
+sipaTarget = max(floor, fee + bridgeRemainder)
+burn       = sipaTarget + relayerTip + proverTip                    // proverTip: 0, or the committed tip
+returned   = sipaTarget - fee
 immediate  = noteAmount - burn                                      // must be positive
 eventual   = immediate + returned
 ```
@@ -80,23 +79,21 @@ eventual   = immediate + returned
 | Part               | Amount                                                       | Goes to                                                        |
 | ------------------ | ------------------------------------------------------------ | -------------------------------------------------------------- |
 | Signed fee         | 0.5 (the sweep fee)                                          | Oxide's relayer, on sweep                                      |
-| Return-deposit cut | `FPC_FUNDING_CUT`, read on chain                             | The FPC funder, when the sweep deposits the remainder          |
-| Bridge remainder   | 0.01 (`GOLDEN_TICKET_BRIDGE_REMAINDER`), or what a minimum above the cut leaves | The recipient, as the L2 deposit the sweep bridges |
-| Withdrawal cut     | `FPC_FUNDING_CUT`, read on chain                             | The FPC funder, when the withdrawal is finalized               |
+| Bridge remainder   | 0.01 (`GOLDEN_TICKET_BRIDGE_REMAINDER`), or the signed minimum when that is larger | The recipient, as the L2 deposit the sweep bridges |
 | Relayer tip        | 0.1 (`WITHDRAW_RELAYER_TIP`)                                 | The relayer that releases the withdrawal, paid by the plain withdrawal executor |
 | Prover tip         | 0, or the tip the review committed (`proverTip` in the terms) | Whichever prover proves the partial epoch, deducted at finalization |
 
-With a 0.1 cut on each leg and no prover tip the burn is 0.81: the SIPA receives 0.61 after the relayer tip and the first cut, the sweep pays 0.5 to the relayer, the portal takes 0.1 more and 0.01 comes back to L2. A 3 DAI link leaves 2.19 in the wallet at once and 2.20 once the return lands; a committed prover tip comes out of both. A signed minimum above the cut moves the SIPA target to `fee + min` and is funded once, never on top of the cut: at `min = 1` the burn is 1.70 and 0.90 returns. On the sandbox harness the cut is set to 0.1 for the ticket fixture and 0 elsewhere; at 0 the burn is 0.61.
+With no prover tip the burn is 0.61: the SIPA receives 0.51 after the relayer tip, the sweep pays 0.5 to the relayer and 0.01 comes back to L2. A 3 DAI link leaves 2.39 in the wallet at once and 2.40 once the return lands; a committed prover tip comes out of both. A signed minimum above the remainder moves the SIPA target to `fee + min` and is funded once, never on top of the remainder: at `min = 1` the burn is 1.60 and 1.00 returns.
 
 The prover tip buys an earlier partial-epoch proof, so the release lands sooner (see [Withdrawals](../bridge/withdrawals.md)). Registration does not need it, so every eligibility check prices the burn with none: the pre-redemption check (`linkCoversTicketBurn`) and the account-service's boot check, and gas never fails a link. The tip is fixed inside the burn's proof and paid whether or not the proof comes early. Each surface that shows the split also shows the Speed row the withdrawals use (`useRegistrationSpeed` over the withdraw feature's `useSpeedChoice` and `SpeedRow`), starting on Faster rather than Standard, and commits the chosen speed with its tip: the offered tip when Faster is chosen, `fasterIsWorthIt` holds and the note still covers the burn with it; otherwise, and when the quote fails or has not answered within 15 seconds, 0. A tip that would not help shows Faster as chosen and closed; a note that cannot spare it falls back to Standard. Before the terms are signed the commit lives in the ticket marker; `saveRegistrationTerms` then stores it as the terms' `proverTip` and `speed`, which renewals carry forward, and a later surface starts from that speed. The claim batch burns that value (0 when none was committed), so the tip on screen is the tip burned and a reload between the review and the claim does not quote again. Home's own claim of a direct link has no review of its own and burns what the pre-passkey split committed; the activation sheet shows the committed tip and hands off to the review, which quotes again from the committed speed. The split folds the tip into the network fee, so a zero tip adds nothing there. The claim records the burn's confirm-to-mined time (`recordBurnDuration`), so the device's landing window learns from registrations too.
 
-Every price a ticket surface shows or acts on needs the live cut and, for the tag row, the live sweep fee: an unread cut prices nothing, so the pre-redemption check, the review's Claim and the pending step's claim all wait for it rather than assuming zero. A note equal to the burn is refused. The wallet prices the burn three times: from the schedule `/domain/info` advertises before the ticket is spent, with no prover tip; from the signed terms at the review, with the tip it commits; and again from the stored terms, their committed tip and the live cut as the claim batch is built (`registrationSlice`), which refuses a registration no ticket bought, a blocked binding, missing terms, an unread cut or a note that does not cover.
+The burn is priced from the schedule and the wallet's constants alone; a ticket surface's tag row also needs the live sweep fee. A note equal to the burn is refused. The wallet prices the burn three times: from the schedule `/domain/info` advertises before the ticket is spent, with no prover tip; from the signed terms at the review, with the tip it commits; and again from the stored terms and their committed tip as the claim batch is built (`registrationSlice`), which refuses a registration no ticket bought, a blocked binding, lapsed terms, an unpublished address, missing terms, an unknown note amount or a note that does not cover.
 
 ## 4. Components
 
 ### 4.1 The claim batch
 
-`claimSponsoredPaylink(params, sponsor, { voucher: { withdraw }, withdraw })` runs `[account.authorize_intents, escrow.claim, token.withdraw, broadcaster.broadcast_l1_operation_2k, token.publish_da]` on the voucher rail with the escrow as the ClaimFPC user. That is five calls, which is `MAX_SPONSORED_CALLS`, so the batch is full. The burn settles into the plain withdrawal executor with the SIPA as the payload's recipient, and the broadcast is its release operation (see [Withdrawals](../bridge/withdrawals.md)). The recipient's account contributes the first call, authorizing both intents under one passkey signature: its address commits to that key, so it can sign before it is initialized and the batch needs no setup call. The rail's policy is open (a single `ByAny`
+`claimSponsoredPaylink(params, sponsor, { voucher: { withdraw }, withdraw })` runs `[account.authorize_intents, escrow.claim, token.withdraw, broadcaster.broadcast_l1_operation_2k, token.publish_da]` on the voucher rail with the escrow as the ClaimFPC user. That is five calls, which is `MAX_SPONSORED_CALLS`, so the batch is full. The burn settles into the plain withdrawal executor with the SIPA as the payload's recipient, and the broadcast is its finalization request (see [Withdrawals](../bridge/withdrawals.md)). The token emits the burn's recovery data itself, from the batch's capsules, so it adds no call. The recipient's account contributes the first call, authorizing both intents under one passkey signature: its address commits to that key, so it can sign before it is initialized and the batch needs no setup call. The rail's policy is open (a single `ByAny`
 entry), so no policy leaf changes. The claim's note is spent in the same transaction and oxide's
 collector squashes it as transient, so the TEE attests the escrow spend and the burn. `withdraw` may
 also ride a non-voucher claim, though a paylink signup always has a voucher because the account is
@@ -140,7 +137,7 @@ returns the ABI inputs, the public inputs, the unique note hash, the nullifier a
 amount. The wallet gates on the returned amount and the slice before proving in the browser with the
 same bb.js machinery zkJWT uses.
 
-`PXE.debug.getNotes` is the one note-preimage read the pinned `@aztec/pxe` exposes, on a public
+`PXE.debug.getNotes` is the one note-preimage read the pinned `@aztec-labs/pxe` exposes, on a public
 field. Upstream marks it debug-only because a note layout is a contract's implementation detail;
 here the escrow and its `PaylinkNote` are wallet-owned. The read runs inside the PXE serial job
 queue with a real job id, behind the block sync and the escrow's own `sync_state`, so overlapping
@@ -148,7 +145,7 @@ wallet work serializes with it. `NotesFilter` and `NoteDao` type the call, so a 
 repin fails `pnpm build`; the sandbox test pins the accessor and recomputes the unique note hash
 from the ABI inputs alone. A note the PXE does not hold, a missing header, or a note without a
 witness under the chosen block throws `GoldenTicketWitnessError` (`retryable`), before anything is
-redeemed. The `@aztec/*` repin owner keeps the read building at every bump; the escrow owner
+redeemed. The `@aztec-labs/*` repin owner keeps the read building at every bump; the escrow owner
 replaces it with an escrow utility returning the note, randomness, nonce and unique hash at the next
 paylink escrow redeploy, since a new utility changes the class id and therefore every escrow address
 and the circuit's class-id inputs.
@@ -243,8 +240,8 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   NameClaim are then keyed by the same subject.
 - **Order.** Ticket before the NameClaim inside `claimTag`, because the terms decide the SIPA's fee,
   so the intent hash and therefore the SIPA address the burn must target. Before the ticket is spent
-  the wallet reads the note, prices the burn (`goldenTicketCoverage` with the advertised schedule,
-  the live portal cut on both legs and no prover tip) and refuses a note that does not cover it.
+  the wallet reads the note, prices the burn (`goldenTicketCoverage` with the advertised schedule
+  and no prover tip) and refuses a note that does not cover it.
 - **Waived means the server said so.** `signedTermsWaiveTag` reads the signed terms' `reduced` flag;
   a server without the flag is read by its fee, which every reduced schedule sets below the tag
   price. An unpriced 0/0 quote is refused rather than treated as free. A paylink funds a
@@ -295,9 +292,11 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   account that has no rail yet, and it is required when the claim funds the registration.
 - **Activity.** The burn shows as `@tag · Registration`. The claim seeds the burn's withdrawal
   record before the batch signs and marks it mined after (`seedRegistrationBurn`), so the activation
-  surfaces read `submitted` from it at once, it is in the activity feed without a reload, and its
-  manual finalization is offered like any other exit; a batch that did not go out fails or drops
-  the record, and one broadcast without a receipt keeps its hash for the tracker. The record carries
+  surfaces read `submitted` from it at once and it is in the activity feed without a reload; a batch
+  that did not go out fails or drops the record, and one broadcast without a receipt keeps its hash
+  for the tracker. The burn spends from the recipient's account, so the recipient can release it by
+  hand if no relayer does (see
+  [Withdrawals](../bridge/withdrawals.md#relayed-release-and-self-finalization)). The record carries
   `intent: "registration"`: the link page's cash-out read (`useLinkWithdrawal`) skips it, so the
   visitor's signup stays on screen while the claim runs. The SIPA deposit record it funded is hidden
   from the feed while it needs nothing from the user; a failed or recoverable deposit, or one whose
@@ -310,11 +309,11 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
 
 Provers are independent and prove what pays; the prover tip the review commits is the lever for a
 partial-epoch proof, and without one, or without a taker, the withdrawal waits for the epoch proof. Oxide's relayer releases the
-withdrawal from the broadcast the batch carried: the portal keeps the prover tip and its cut, and the
+withdrawal from the finalization request the batch carried: the portal keeps the prover tip, and the
 executor pays the relayer tip and sends the rest to the SIPA. The relayer deploys and sweeps the SIPA, `register` runs, `NamePortal.notify`
 fires and the registered rail opens on the watch the wallet already runs. The remainder's L1→L2
-message settles a couple of L2 blocks later; until the wallet claims it the hidden deposit record
-sits at `pendingClaim`.
+message is consumable once an L2 block takes it in; until the wallet claims it the hidden deposit
+record sits at `pendingClaim`.
 
 ## 6. Security and privacy
 
@@ -325,9 +324,9 @@ sits at `pendingClaim`.
 | Lift a proof and redeem it under another key     | `owner` is a public input checked against the gated subject; the reduced NameClaim is signed only for the subject's own predicted account                                                  |
 | Forge a note or use a non-paylink note           | Membership under a recent root, siloed to an address whose class is a paylink class, in-circuit                                                                                            |
 | Server learns who paid whom                      | It sees root, threshold, token, class ids, owner and a nullifier that never appears on chain                                                                                               |
-| Waiver farming                                   | Threshold in-circuit, one waiver per escrow, per-subject rate limits, and every attempt still pays the relayer 0.5, both portal cuts and the tips                                                                         |
+| Waiver farming                                   | Threshold in-circuit, one waiver per escrow, per-subject rate limits, and every attempt still pays the relayer 0.5 and the tips                                                                                          |
 | Email link forwarded; forwarder takes the waiver | Accepted: the prize is a waived tag price on a registration that still costs 0.5; the funds stay behind the zkJWT                                                                          |
-| Observer links the claim to the tag              | Accepted: the burn's L1 recipient is the registration SIPA and is public in the L2 log. Which paylink was claimed stays hidden. A sponsored controller entry point would remove this later |
+| Observer links the claim to the tag              | Accepted: the claim's own transaction broadcasts the burn's finalization request, which names the registration SIPA as the L1 recipient. Which paylink was claimed stays hidden. A sponsored controller entry point would remove this later |
 
 ## 7. Operating it
 
@@ -362,13 +361,12 @@ sits at `pendingClaim`.
   version the service boots on has a `nodeUrl` the service can reach and `paylinkDirect` and
   `paylinkEmail` entries, and that its oxide deployment has a non-zero `l2Token`.
 - **Threshold.** 3 token on the sandbox (`OXIDE_SANDBOX_GOLDEN_TICKET_THRESHOLD`). Boot fails unless
-  it exceeds the burn `goldenTicketQuote` prices at a zero cut and no prover tip (0.61 with the default schedule; the
-  portal cut is read on chain by the wallet, not by the service). Boot also fails when tickets are
-  configured without a RegistrationController or with `ACCOUNT_FREE_WAIVER_MAX=0`. The wallet checks
-  the actual note against the burn at the live cut on both legs before spending the ticket, and again
-  before the burn.
+  it exceeds the burn `goldenTicketQuote` prices with no prover tip (0.61 with the default schedule).
+  Boot also fails when tickets are configured without a RegistrationController or with
+  `ACCOUNT_FREE_WAIVER_MAX=0`. The wallet checks the actual note against the burn before spending
+  the ticket, and again before the burn.
 - **Cost per recipient.** One voucher use from the creator, 0.5 to the relayer, 0.1 to the
-  withdrawal's relayer, the committed prover tip if any, the portal's cut twice, and 0.01 back. Our marginal cost is zero.
+  withdrawal's relayer, the committed prover tip if any, and 0.01 back. Our marginal cost is zero.
 
 ## 8. Alternatives considered
 

@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { createPublicClient, formatUnits, type PublicClient } from "viem"
-import type { AztecNode } from "@aztec/aztec.js/node"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { decodeRequestInline, normalizeTag, type RequestInlinePacket } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { getConfig, l1Transport } from "../../config/env"

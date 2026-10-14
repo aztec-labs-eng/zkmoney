@@ -62,7 +62,7 @@ for (const funding of FUNDING) {
         // The signed schedule's own floor stays strictly under the earned deposit, which is the
         // headroom a swapped stablecoin spends on the way in.
         const ask = REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag
-        const floor = await signedRegistrationFloor(terms)
+        const floor = signedRegistrationFloor(terms)
         expect(floor).toBeLessThan(ask)
         await expect(page.getByText("Network funding", { exact: true })).toBeVisible()
         await fundSipaAddress(depositAddress, funding.pick(floor, ask))

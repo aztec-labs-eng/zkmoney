@@ -65,7 +65,7 @@ const SIPA = `0x${"5a".repeat(20)}` as const
 const withdrawals = getWithdrawalStore()
 const deposits = SIPADepositStore.get(webStorage)
 
-/** 85 gross, 0.1 tip, 0.05 old-portal cut, 0.3 arrival fee: 84.55 reaches the new balance. */
+/** 85 gross, 0.1 tip, 0.3 arrival fee: 84.6 reaches the new balance. */
 function burn(phase: WithdrawalPhase, endTime?: number): WithdrawalRecord {
   return {
     localId: "m1",
@@ -76,7 +76,6 @@ function burn(phase: WithdrawalPhase, endTime?: number): WithdrawalRecord {
     amount: "85",
     rawAmount: (85n * 10n ** 18n).toString(),
     relayerTip: (10n ** 17n).toString(),
-    fpcFundingCut: (5n * 10n ** 16n).toString(),
     arrivalFee: (3n * 10n ** 17n).toString(),
     tokenSymbol: "DAI",
     phase,
@@ -152,7 +151,7 @@ const stamps = () =>
   [...container.querySelectorAll('[data-testid="row"]')].map((r) => r.getAttribute("data-time"))
 
 describe("arriving funds", () => {
-  const net = (8455n * 10n ** 18n) / 100n
+  const net = (846n * 10n ** 18n) / 10n
   const arriving = async () => {
     await act(async () => {
       root.render(
@@ -175,8 +174,8 @@ describe("arriving funds", () => {
 
   it("counts a swept deposit the feed hides behind the burn from this wallet that paid it", async () => {
     await withdrawals.create({ ...burn("l2_mined"), intent: "registration" })
-    await arrival({ phase: "pendingClaim", amount: "84.55", netAmount: net.toString() })
-    expect((await rows()).some((row) => row.includes("+$84.55"))).toBe(false)
+    await arrival({ phase: "pendingClaim", amount: "84.6", netAmount: net.toString() })
+    expect((await rows()).some((row) => row.includes("+$84.60"))).toBe(false)
     expect(await arriving()).toBe(net.toString())
   })
 })
@@ -189,7 +188,7 @@ describe("migration activity rows", () => {
     // The arrival sits directly above its exit and reads as what it brings. Nothing has reached the
     // address yet, so it offers no exit and never reads as stuck, however long the burn takes.
     expect(shown).toEqual([
-      "Migration | Arriving on new network | +$84.55 | Pending",
+      "Migration | Arriving on new network | +$84.60 | Pending",
       expect.stringMatching(/^Migration \| Leaving old network/),
     ])
     const [arrivalStamp, exitStamp] = stamps()

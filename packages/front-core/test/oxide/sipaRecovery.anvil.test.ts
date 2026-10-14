@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { readFileSync } from "node:fs"
-import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { deployMulticall3 } from "@aztec/ethereum/contracts"
-import { startAnvil } from "@aztec/ethereum/test"
-import { createLogger } from "@aztec/foundation/log"
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/foundation/eth-address"
+import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
+import { deployMulticall3 } from "@aztec-labs/ethereum/contracts"
+import { startAnvil } from "@aztec-labs/ethereum/test"
+import { createLogger } from "@aztec-labs/foundation/log"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import {
   createPublicClient,

@@ -134,16 +134,16 @@ describe("classifyPortalCapError", () => {
   })
 
   it("leaves other portal and SIPA reverts unclassified", () => {
-    const fundingCut = encodeErrorResult({
+    const unknownDeposit = encodeErrorResult({
       abi: OxidePortalAbi,
-      errorName: "OxidePortal__AmountNotAboveFpcFundingCut",
+      errorName: "OxidePortal__UnknownDepositMessage",
     })
     const belowFee = encodeErrorResult({
       abi: ErrorsAbi,
       errorName: "SIPA__SweepBelowDepositFee",
       args: [1n, 2n],
     })
-    expect(classifyPortalCapError(fundingCut)).toBeUndefined()
+    expect(classifyPortalCapError(unknownDeposit)).toBeUndefined()
     expect(classifyPortalCapError(belowFee)).toBeUndefined()
   })
 

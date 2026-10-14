@@ -3,8 +3,8 @@ import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { appendFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   createPublicClient,
   createWalletClient,

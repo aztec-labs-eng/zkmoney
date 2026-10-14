@@ -192,8 +192,6 @@ vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) =
   ...(await importOriginal<typeof import("../src/features/onboarding/registrationTerms")>()),
   // A disabled read never lands, as in the real hooks.
   useDepositSkim: (_config: unknown, enabled = true) => (enabled ? h.skim : undefined),
-  useSweepDeductions: (_config: unknown, _token: unknown, enabled = true) =>
-    enabled ? { skim: h.skim, fpcCut: 250_000_000_000_000_000n } : undefined,
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
@@ -3152,12 +3150,12 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     const text = container.textContent!
     expect(text).toContain("Tag priceWaived")
     expect(termsValue("network-fee")).toBeUndefined()
-    expect(termsValue("network-funding")).toBe(usd(75n * 10n ** 16n))
-    expect(termsValue("opening-balance")).toBe(usd(425n * 10n ** 16n))
+    expect(termsValue("network-funding")).toBe(usd(5n * 10n ** 17n))
+    expect(termsValue("opening-balance")).toBe(usd(45n * 10n ** 17n))
     expect(termsValue("total")).toBe(ask("earned_tag"))
     expect(summary()).toContain(
       `Send at least ${ask("earned_tag")} to activate your account. The tag is free, and ${usd(
-        75n * 10n ** 16n,
+        5n * 10n ** 17n,
       )} is network funding.`,
     )
     // The ask, never the signed floor.

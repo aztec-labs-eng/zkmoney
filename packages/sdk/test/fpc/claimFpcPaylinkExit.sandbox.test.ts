@@ -6,12 +6,12 @@
  * Prerequisites: pnpm sandbox:up (aztec local network, anvil, the enclave).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { Fr } from "@aztec/aztec.js/fields"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxHash } from "@aztec/stdlib/tx"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { TxHash } from "@aztec-labs/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
 import {
   DEFAULT_CONTRACTS,
@@ -68,8 +68,7 @@ import {
 } from "../utils/claimFpcFixture.js"
 import { withRecordedSends } from "../utils/claimFpcGasRecorder.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
-import { readPublishedL1Claim } from "../utils/paylinkL1Claim.js"
-import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js"
+import { readL1ClaimRequests } from "../utils/paylinkL1Claim.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const PAYLINK_AMOUNT = 10n ** 18n
@@ -124,7 +123,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     // not a shipped shape, so not recorded.
     const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
     const authorizeCall = (
-      await accountContract.methods.authorize_intents(padIntentHashes([])).request()
+      await accountContract.methods.authorize_intents!(padIntentHashes([])).request()
     ).calls[0]!
     const payload = await buildClaimSubscribePayload({
       fpcAddress: fpc.fpcAddress,
@@ -243,12 +242,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         flavor:
           "sponsor[paylink_direct.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
       })
-      const published = await readPublishedL1Claim(
-        sandbox.node,
-        TxHash.fromString(result.txHash),
-        tokenAddress,
-        sandbox.teeSigner,
-      )
+      const published = await readL1ClaimRequests(sandbox, TxHash.fromString(result.txHash))
       expect(published).toHaveLength(1)
       const withdrawal = published[0]!
       expect(withdrawal.recipient.toString().toLowerCase()).toBe(
@@ -316,12 +310,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       )
 
       expect(await freshTokens.getBalance()).toBe(PAYLINK_AMOUNT - SLICE)
-      const published = await readPublishedL1Claim(
-        sandbox.node,
-        TxHash.fromString(txHash),
-        tokenAddress,
-        sandbox.teeSigner,
-      )
+      const published = await readL1ClaimRequests(sandbox, TxHash.fromString(txHash))
       expect(published).toHaveLength(1)
       expect(published[0]!.amount).toBe(SLICE)
       expect(published[0]!.recipient.toString().toLowerCase()).toBe(
@@ -406,7 +395,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     })
     emailFixture = await generateZkJwtFixtureForCaller(caller.toString(), { persist: false })
     const registryServer = new OidcKeyRegistryServer(
-      sandbox.wallet,
+      sandbox.wallet as never,
       sandbox.accounts[0]!,
       Fr.random().toString(),
       sandbox.contractService,
@@ -443,12 +432,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       flavor:
         "sponsor[paylink_email.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
     })
-    const [published] = await readPublishedL1Claim(
-      sandbox.node,
-      TxHash.fromString(result.txHash),
-      tokenAddress,
-      sandbox.teeSigner,
-    )
+    const [published] = await readL1ClaimRequests(sandbox, TxHash.fromString(result.txHash))
     expect(published!.recipient.equals(L1_RECIPIENT)).toBe(true)
     expect(published!.signedByEnclave).toBe(true)
     expect(await usesOf(holder, params)).toBe(0)
@@ -467,25 +451,11 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           { zkProof },
         ),
     )
-    const [registeredWithdrawal] = await readPublishedL1Claim(
-      sandbox.node,
+    const [registeredWithdrawal] = await readL1ClaimRequests(
+      sandbox,
       TxHash.fromString(burn.txHash),
-      tokenAddress,
-      sandbox.teeSigner,
     )
     expect(registeredWithdrawal!.recipient.equals(L1_RECIPIENT)).toBe(true)
-    await finalizePaylinkWithdrawal(
-      sandbox,
-      result.txHash as Hex,
-      L1_RECIPIENT.toString(),
-      PAYLINK_AMOUNT - WITHDRAW_RELAYER_TIP,
-    )
-    await finalizePaylinkWithdrawal(
-      sandbox,
-      burn.txHash as Hex,
-      L1_RECIPIENT.toString(),
-      PAYLINK_AMOUNT - WITHDRAW_RELAYER_TIP,
-    )
   }, 1_200_000)
 
   afterAll(() => restoreFetch())

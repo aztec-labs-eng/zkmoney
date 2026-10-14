@@ -24,6 +24,7 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "./withdrawGateway"
+import { currentTxAmountCap } from "../token/oxideToken"
 
 /** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
 export interface FreshQuote extends SwapCommit {
@@ -74,7 +75,7 @@ export async function submitFreshAddressWithdrawal(
   const operation = { operationId: nextOperationId("withdraw"), flow: "withdraw" as const, summary }
   const { record } = await runOperation(operation, async (op) => {
     onStage("building")
-    assertWithinWithdrawalLimit(amount)
+    assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
     const ctx = await burnContext(deps, recipient)
     const { proverTip = 0n } = quote
     const swap = await planSwapLeg(

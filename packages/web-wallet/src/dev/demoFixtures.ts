@@ -7,8 +7,8 @@
  * fail-closes on. That makes the Recover button in the `recovery` scenario a genuine end-to-end
  * run against the fake wallet, not a mocked one.
  */
-import { quotedDepositFee, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { Fr, Point } from "@aztec/aztec.js/fields"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { Fr, Point } from "@aztec-labs/aztec.js/fields"
 import { deriveRecoveryAddress, encodePaylinkInline } from "@obsidion/sdk"
 import { deriveStealthKey, isSettledSipaPhase } from "@obsidion/front-core"
 import type {
@@ -23,7 +23,8 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
 import { STUCK_SWEEP_MS } from "../features/deposit/sipaRecovery"
-import { DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT } from "./fakeL1Rpc"
+import { DEMO_DEPOSIT_FEE, DEMO_L1_TOKEN } from "./fakeL1Rpc"
+export { DEMO_L1_TOKEN }
 
 /** Master secret every demo key derives from. Under the BN254 modulus, and public by design. */
 export const DEMO_MSK_HEX = `0x${"2a".repeat(32)}`
@@ -41,7 +42,6 @@ export const DEMO_COMPLETE_ADDRESS = `0x${"ab".repeat(288)}`
 
 /** L2 oxide token — the address TokenStorage and BalanceStorage agree on. */
 export const DEMO_L2_TOKEN = `0x${"5c".repeat(32)}`
-export const DEMO_L1_TOKEN = "0xb0de1000000000000000000000000000000b01d0" as Address
 
 /** The L1 account that paid the funded demo deposits — the deposit sheet's Funder. */
 export const DEMO_L1_FUNDER = "0xf0de1000000000000000000000000000000fd0e1" as Address
@@ -110,7 +110,6 @@ interface DepositSpec {
   ageMs: number
   netAmount?: string
   fee?: string
-  fpcFundingCut?: string
   /** The sweep's inbox leaf index. Stamped with the net the moment the sweep log is read. */
   inboxIndex?: string
   /** Set only on the self-initiated deposits — a third-party sender's transfer is unknown. */
@@ -143,7 +142,6 @@ function depositFrom(spec: DepositSpec, now: number): SIPADepositRecord {
     tokenAddress: DEMO_L1_TOKEN,
     netAmount: spec.netAmount,
     fee: spec.fee,
-    fpcFundingCut: spec.fpcFundingCut,
     inboxIndex: spec.inboxIndex,
     fundingTxHash: spec.fundingTxHash,
     // The funding-transfer scan reads the sender and the hash off the same log, so a fixture that
@@ -161,13 +159,11 @@ function depositFrom(spec: DepositSpec, now: number): SIPADepositRecord {
 }
 
 /**
- * What a deposit costs in the demo: 0.35 DAI in all, with `DEMO_CUT` naming the portal's share of
- * it. Every funded fixture carries both, because the sync stamps them with the gross the moment it
- * reads L1 — and both come off the fake chain's own reads, so the seeded records and the Deposit
- * screen quote the same floor.
+ * What a deposit costs in the demo: 0.25 DAI. Every funded fixture carries it, because the sync
+ * stamps it with the gross the moment it reads L1 — and it comes off the fake chain's own read, so
+ * the seeded records and the Deposit screen quote the same floor.
  */
-const DEMO_FEE = quotedDepositFee(DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT).toString()
-const DEMO_CUT = DEMO_FPC_FUNDING_CUT.toString()
+const DEMO_FEE = DEMO_DEPOSIT_FEE.toString()
 
 /**
  * Every branch of the two exits, in order: recovery alone under the fee floor, recovery alone over
@@ -183,16 +179,14 @@ export function recoveryDeposits(now: number): SIPADepositRecord[] {
       amount: "0.2",
       ageMs: 3 * HOUR,
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
     },
     // Above the fee, so the copy reads the cap rather than the floor.
     {
       seed: "d8",
       phase: "recoverable" as const,
-      amount: "4200",
+      amount: "8400",
       ageMs: 90 * MINUTE,
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
     },
     {
       seed: "d2",
@@ -200,7 +194,6 @@ export function recoveryDeposits(now: number): SIPADepositRecord[] {
       amount: "18",
       ageMs: STUCK_SWEEP_MS + 20 * MINUTE,
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
     },
     // Clearly inside the STUCK_SWEEP_MS window: seeded AT the threshold it reads stuck by the
     // time anything evaluates it (the check is >= against a later Date.now()).
@@ -210,7 +203,6 @@ export function recoveryDeposits(now: number): SIPADepositRecord[] {
       amount: "42",
       ageMs: 2 * MINUTE,
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
     },
     {
       seed: "d4",
@@ -219,18 +211,16 @@ export function recoveryDeposits(now: number): SIPADepositRecord[] {
       ageMs: 2 * DAY,
       // Under the fee floor, which is what made it recoverable before it was recovered.
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
       recoveryTxHash: hash("4e"),
     },
     {
       seed: "d5",
       phase: "claimed" as const,
       // amount is the net: the sweep write overwrites the gross with formatUnits(net).
-      amount: "249.65",
+      amount: "249.75",
       ageMs: 5 * DAY,
-      netAmount: atomic("249.65"),
+      netAmount: atomic("249.75"),
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
       sweepTxHash: hash("7b"),
     },
     {
@@ -239,7 +229,6 @@ export function recoveryDeposits(now: number): SIPADepositRecord[] {
       amount: "31",
       ageMs: STUCK_SWEEP_MS + 2 * HOUR,
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
       sweepTxHash: hash("8c"),
     },
   ].map((spec) => depositFrom(spec, now))
@@ -497,8 +486,8 @@ export function demoTransactions(now: number): Transaction[] {
 }
 
 /**
- * One record per phase. Every record carries `rawAmount`, `relayerTip` and `fpcFundingCut`,
- * written at the seed because all three are fixed when the burn is built; post-mine records add
+ * One record per phase. Every record carries `rawAmount` and `relayerTip`, written at the seed
+ * because both are fixed when the burn is built; post-mine records add
  * `l2TxHash` and `blockNumber`, which `markMined` writes with them. `withdrawalId` joins them from
  * `awaiting_proven` on: the tracker derives it at the top of a tick and cannot advance a record
  * past `l2_mined` without one.
@@ -507,10 +496,8 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
   const base = {
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     recipientProvenance: "saved-recipient" as const,
-    // The portal skims the cut from the burn and the executor pays the tip out of the rest, so the
-    // fee row renders on every record.
+    // The executor pays the tip out of the burn, so the fee row renders on every record.
     relayerTip: WITHDRAW_RELAYER_TIP.toString(),
-    fpcFundingCut: DEMO_CUT,
   }
   return [
     {
@@ -811,11 +798,10 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
       seed: "e1",
       phase: "claimed" as const,
       // amount is the net: the sweep write overwrites the gross with formatUnits(net).
-      amount: "399.65",
+      amount: "399.75",
       ageMs: 8 * HOUR,
-      netAmount: atomic("399.65"),
+      netAmount: atomic("399.75"),
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
       fundingTxHash: hash("e6"),
       sweepTxHash: hash("e7"),
       claimTxHash: hash("e8"),
@@ -826,7 +812,6 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
       amount: "95",
       ageMs: 3 * MINUTE,
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
     },
     // Funds for the "Concert ticket" request link: hidden as a deposit row, shown on that row.
     {
@@ -835,18 +820,16 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
       amount: "25",
       ageMs: 2 * MINUTE,
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
     },
     // Sweep log read, L1->L2 message not yet settled. The claim scan writes the net into both
     // `amount` and `netAmount` here, so the gross 75 the row shows is the net plus the stamped fee.
     {
       seed: "e3",
       phase: "pendingClaim" as const,
-      amount: "74.65",
+      amount: "74.75",
       ageMs: 2 * MINUTE,
-      netAmount: atomic("74.65"),
+      netAmount: atomic("74.75"),
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
       inboxIndex: "12",
       sweepTxHash: hash("eb"),
     },
@@ -856,16 +839,14 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
       amount: "0.2",
       ageMs: 5 * HOUR,
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
     },
     // Above the fee: unsweepable for the per-transaction cap instead of the floor.
     {
       seed: "e9",
       phase: "recoverable" as const,
-      amount: "4200",
+      amount: "8400",
       ageMs: 90 * MINUTE,
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
     },
     {
       seed: "e5",
@@ -873,7 +854,6 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
       amount: "18",
       ageMs: STUCK_SWEEP_MS + 20 * MINUTE,
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
       fundingTxHash: hash("ea"),
     },
     {
@@ -882,7 +862,6 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
       amount: "0.3",
       ageMs: 2 * DAY,
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
       recoveryTxHash: hash("e9"),
     },
     // Address published, never paid — the feed hides it.

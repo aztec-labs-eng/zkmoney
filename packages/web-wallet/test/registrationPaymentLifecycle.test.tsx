@@ -97,6 +97,7 @@ function fundingStore() {
         rateAtomicPerSecond: DAI,
         globalLimitAtomic: 50_000n * DAI,
         availableAtomic: bucket.availableAtomic,
+        txAmountCapAtomic: 10_000n * DAI,
       }
     },
     policy: { maxHeadAgeMs: Infinity },

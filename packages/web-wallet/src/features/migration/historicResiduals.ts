@@ -15,10 +15,10 @@
  * on its own (a retired broadcaster class this build cannot simulate would nag every boot), but
  * when the modal is open for another reason it shows the failure and offers a retry.
  */
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import { TokenService, type ObsidionWallet } from "@obsidion/sdk"
-import type { Account } from "@aztec/aztec.js/account"
+import type { Account } from "@aztec-labs/aztec.js/account"
 import {
   createRefundDepositL1Reads,
   scanRefundableDeposits,

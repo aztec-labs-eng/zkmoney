@@ -25,11 +25,11 @@
  *     identical events downstream.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM, BaseAccount } from "@aztec/aztec.js/account"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { ExecutionPayload } from "@aztec/stdlib/tx"
+import { NO_FROM, BaseAccount } from "@aztec-labs/aztec.js/account"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
 import {
   buildSipaDeployAndSweepOperation,
@@ -510,11 +510,13 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       // Both receipts are asserted: `waitForTransactionReceipt` resolves on a REVERTED tx too, and
       // a sweep sent to an address that never got its clone is a no-op call that also succeeds — so
       // without these, every L1-side failure lands as an unexplained "no Sweep events".
+      const { sipaArgs } = resolved
+      if ("recoveryAddress" in sipaArgs) throw new Error("Resolved a legacy-protocol SIPA")
       const deployHash = await relayerWallet.sendTransaction({
         account: relayerWallet.account!,
         chain: relayerWallet.chain,
         to: sipaFactory,
-        data: encodeDeploySIPA(resolved.sipaArgs),
+        data: encodeDeploySIPA(sipaArgs),
       })
       const deployReceipt = await publicClient.waitForTransactionReceipt({ hash: deployHash })
       expect(deployReceipt.status).toBe("success")

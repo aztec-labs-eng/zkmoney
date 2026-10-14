@@ -7,7 +7,7 @@
 #   1. `aztec-nargo compile` writes target/<circuit>.json. @oxide/refund-proof imports the
 #      refund circuits from there.
 #   2. `aztec-bb write_vk` writes the EVM-targeted Honk vk to target/keys/vk.
-#   3. The @aztec/bb.js `bb` in vendor/oxide/l1-contracts writes a Solidity verifier from the vk.
+#   3. The @aztec-foundation/bb.js `bb` in vendor/oxide/l1-contracts writes a Solidity verifier from the vk.
 #      The script compares it with the verifier in vendor/oxide/l1-contracts/src/ that the L1
 #      contracts use: OxidePortal for the refund proofs, the Resolver module for the resolver
 #      proofs. A difference fails the build.

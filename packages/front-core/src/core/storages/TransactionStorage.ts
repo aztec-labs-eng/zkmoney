@@ -2,7 +2,7 @@ import { QueueStatus, TokenActionEnum, createNode } from "@obsidion/sdk"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { getActiveGenerationNode } from "../activeGenerationNode.js"
 import { getNodeApiKey } from "../nodeApiKey.js"
-import { TxHash, TxStatus } from "@aztec/stdlib/tx"
+import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import { assert } from "ts-essentials"
 import {
   Transaction,

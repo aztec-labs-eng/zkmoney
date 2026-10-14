@@ -23,8 +23,8 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/foundation/eth-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   buildDepositIntent,
@@ -33,7 +33,6 @@ import {
   readDepositSIPAImplementation,
   readSipaFundingStatus,
   SELF_BROADCAST_RESWEEPABLE,
-  TX_AMOUNT_CAP,
   type PortalCapErrorKind,
   type SipaSweepDeployArgs,
   type SipaFundingStatus,
@@ -53,7 +52,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { fpcFundingCut } from "../fees/fpcFundingCut"
+import { txAmountCap } from "../token/oxideToken"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { sipaProcessingObserver } from "./sipaProcessing"
 import {
@@ -182,6 +181,8 @@ export interface SweepDeps {
   manifest: SweepManifest
   /** The deposit implementation this portal is served by (`SIPAFactory.implementationFor`). */
   implementation: Address
+  /** The portal's `TX_AMOUNT_CAP()`. */
+  txAmountCap: bigint
   /** Non-empty `getCode` — a deployed SIPA is swept directly, an undeployed one deploy-and-swept. */
   readDeployed: (sipa: Address) => Promise<boolean>
   readFunding: (sipa: Address, token: Address) => Promise<SipaFundingStatus>
@@ -256,10 +257,10 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
     throw record.tokenAddress ? new AlreadySweptError() : new Error(UNTRACKED_TOKEN_ZERO)
   }
   if (!funding.sweepable) {
-    // The fee and the portal's cut come off first, and the ceiling measures what is forwarded after
-    // them. `scaledBalance` is the balance in the fee's denomination.
+    // The fee comes off first, and the ceiling measures what is forwarded after it. `scaledBalance`
+    // is the balance in the fee's denomination.
     throw new SweepRefusedError(
-      funding.scaledBalance - funding.fee - funding.fpcFundingCut > TX_AMOUNT_CAP
+      funding.scaledBalance - funding.fee > deps.txAmountCap
         ? BLOCKED["operation-cap"]
         : `This deposit is at or below the network's deposit fee, so it can't be moved into your private balance. ${RECOVER_INSTEAD}`,
     )
@@ -398,11 +399,11 @@ export async function selfSweep(
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const tuple = await getOxideTuple(config)
   const manifest = sweepManifestFrom(tuple)
-  const [implementation, cut] = await Promise.all([
+  const [implementation, cap] = await Promise.all([
     record.origin
       ? Promise.resolve(record.origin.implementation)
       : readDepositSIPAImplementation(publicClient, manifest.sipaFactory, manifest.portal),
-    fpcFundingCut(publicClient, manifest.portal),
+    txAmountCap(publicClient, manifest.portal),
   ])
   const channel = await sweepChannel({ config, record, publicClient, opts })
 
@@ -410,6 +411,7 @@ export async function selfSweep(
     channel,
     manifest,
     implementation,
+    txAmountCap: cap,
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
     // A 6-dec stable on the SIPA is measured against the 18-dec DAI fee it swaps into.
     readFunding: (sipa, token) =>
@@ -417,7 +419,7 @@ export async function selfSweep(
         sipa,
         token,
         implementation,
-        fpcFundingCut: cut,
+        txAmountCap: cap,
         balanceScale:
           10n ** BigInt(Math.max(DEFAULT_DECIMALS - (record.tokenDecimals ?? DEFAULT_DECIMALS), 0)),
       }),

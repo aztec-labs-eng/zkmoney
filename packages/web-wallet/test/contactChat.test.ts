@@ -78,7 +78,6 @@ function sipaDeposit(overrides: Partial<SIPADepositRecord>): SIPADepositRecord {
     amount: "10",
     // Priced, so the row can read as a credit: an unpriced deposit shows its gross unsigned.
     fee: "250000000000000000",
-    fpcFundingCut: "0",
     tokenSymbol: "DAI",
     walletAddress: ETH_ADDR,
     phase: "claimed",
