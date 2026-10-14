@@ -32,12 +32,15 @@ The source funds the SIPA with a first batch, then moves the rest into ordinary 
 
 - **No source funds:** the user funds the SIPA from L1.
 - **Live portal:** a sponsored private withdrawal into the SIPA through the source's plain withdrawal executor. Each exit pays the relayer tip and the source portal's funding cut. A live source must share the destination's rollup.
+- **Frozen portal:** refunds of the account's frozen notes, proven in the browser, authorized by the account's passkey and co-signed by the source deployment's enclave. Each refund pays only the relayer tip. Proving a batch takes one passkey prompt, repeated if the wallet restarts before publishing it. The first refund rides in the bootstrap transaction, and each later one with its DepositSIPA. A batch takes the largest notes until it covers the funding, within the circuit's note limit, and absorbs the remaining notes when they are too small to refund separately and still fit. The wallet refuses a stub refund circuit (`pnpm --filter @obsidion/oxide-build build:refund-circuits` compiles them) and refunds only from an Aztec 5.2.0 source. Deposits and open paylinks on a frozen portal are not refunded.
 
-A frozen source portal is rejected.
+## Source proof systems
+
+The included runtime serves the pinned generation. Another source generation must keep its own pinned toolchain and artifacts, with recorded provenance, and run behind `FrozenMigrationRuntime` in its own runtime. Its dependencies and generated files must not resolve through the destination's `vendor/oxide` or be shared between worktrees through symlinks.
 
 ## Detection
 
-When the pinned deployment publishes `updateMetadataSIPAImplementation`, the wallet moves every source through this flow; otherwise it keeps the intra-rollup migration. At boot it probes each retired deployment on the active rollup for residual funds and offers to continue an unfinished saved migration. With no retired deployment, an account whose destination record is outdated is offered an externally funded migration.
+When the pinned deployment publishes `updateMetadataSIPAImplementation`, the wallet moves every source through this flow; otherwise it keeps the intra-rollup migration. At boot it probes each retired deployment on the active rollup for residual funds and offers to continue an unfinished saved migration. On a frozen portal it counts what is still refundable, not the token balance, since a refund pays on L1 and leaves the L2 notes in place; an incomplete scan is reported as incomplete, not empty. With no retired deployment, an account whose destination record is outdated is offered an externally funded migration.
 
 ## Limits
 

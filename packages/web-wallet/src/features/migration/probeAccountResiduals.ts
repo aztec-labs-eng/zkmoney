@@ -23,6 +23,7 @@ import {
 } from "@obsidion/front-core"
 import {
   fetchSipaEvents,
+  frozenNotesBalance,
   IntraRollupMigrationService,
   isSipaDepositClaimed,
   type ObsidionAccount,
@@ -107,6 +108,7 @@ export async function probeAccountResiduals(
     historic,
     rows: await transactions.getTransactions(),
     nowSec: chainSec,
+    frozenNotes: (tuple) => frozenNotesBalance({ client: publicClient, wallet, account, tuple }),
     sipaDiscovery: {
       scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
       sources: async (tuple) => {
@@ -172,7 +174,8 @@ export async function probeAccountResiduals(
   return {
     current,
     historic,
-    residuals: found.filter((r) => r.hasResiduals),
+    // An incomplete scan stays visible, so an empty result never reads as drained.
+    residuals: found.filter((r) => r.hasResiduals || r.incomplete),
     pendingWithdrawals: countPendingWithdrawals(withdrawals.list()),
   }
 }

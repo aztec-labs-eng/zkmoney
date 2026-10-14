@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   derive: vi.fn(),
   setupSipaDiscovery: vi.fn(),
   fetchSipaEvents: vi.fn(),
+  frozenNotesBalance: vi.fn(),
   serviceDeps: [] as unknown[],
 }))
 
@@ -32,6 +33,7 @@ vi.mock("@obsidion/sdk", () => ({
   IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
   getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: h.fetchSipaEvents,
+  frozenNotesBalance: h.frozenNotesBalance,
   isSipaDepositClaimed: vi.fn(),
 }))
 vi.mock("../src/config/env", () => ({
@@ -80,6 +82,35 @@ beforeEach(() => {
   h.setupSipaDiscovery.mockResolvedValue({ broadcaster: "0xbroadcaster" })
   h.fetchSipaEvents.mockResolvedValue([])
   h.derive.mockResolvedValue([])
+})
+
+describe("probeAccountResiduals — frozen sources", () => {
+  it("keeps an incomplete scan so an empty result never reads as drained", async () => {
+    h.latestChainSeconds.mockResolvedValue(1234)
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    const incomplete = {
+      ...lockedSummary,
+      lockedPaylinks: [],
+      paylinkCandidates: [],
+      incomplete: true,
+      hasResiduals: false,
+    }
+    h.probe.mockResolvedValue([incomplete])
+    const result = await probeAccountResiduals(wallet, account)
+    expect(result?.residuals).toEqual([incomplete])
+  })
+
+  it("reads a frozen source's refundable notes through the account", async () => {
+    h.latestChainSeconds.mockResolvedValue(1234)
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.probe.mockResolvedValue([])
+    h.frozenNotesBalance.mockResolvedValue(9n)
+    await probeAccountResiduals(wallet, account)
+    await expect(h.probe.mock.calls[0]![0].frozenNotes(tuple)).resolves.toBe(9n)
+    expect(h.frozenNotesBalance).toHaveBeenCalledWith(
+      expect.objectContaining({ wallet, account, tuple }),
+    )
+  })
 })
 
 describe("probeAccountResiduals — pending paylinks", () => {
