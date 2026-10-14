@@ -1,5 +1,4 @@
 import type { Plugin } from "vite"
-import { campaignOriginFrom } from "./src/config/campaignOrigin"
 
 /** The card a chat app renders from a page's Open Graph tags. */
 export interface PreviewCopy {
@@ -46,16 +45,12 @@ function copyFor(url: string | undefined): PreviewCopy {
 /**
  * Fills index.html's card and emits the route pages, so a crawler reads the card from the HTML it
  * fetches. Chat apps need an absolute image URL, and the wallet host is not known at build time
- * everywhere (previews, local): the image is served from VITE_SITE_ORIGIN when set, else from the
- * paired campaign origin, which is public and ships the same og.png. With neither, a relative path:
- * the card degrades to text. Desktop builds emit no route pages: the launcher injects its globals
+ * everywhere (previews, local): the image is served from VITE_SITE_ORIGIN when set, else from a
+ * relative path, and the card degrades to text. Desktop builds emit no route pages: the launcher injects its globals
  * into index.html only.
  */
 export function socialPreview(env: Record<string, string>): Plugin {
-  const origin = (env.VITE_SITE_ORIGIN || campaignOriginFrom(env.VITE_CAMPAIGN_URL)).replace(
-    /\/$/,
-    "",
-  )
+  const origin = (env.VITE_SITE_ORIGIN ?? "").replace(/\/$/, "")
   const desktop = env.VITE_DESKTOP_BUILD === "true"
   return {
     name: "social-preview",
