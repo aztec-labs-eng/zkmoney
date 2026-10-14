@@ -20,6 +20,7 @@ import {
 } from "./claimSponsor.js"
 import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import {
+  type ContractService,
   DEFAULT_CONTRACTS,
   OxideTokenContract,
   OxideTupleUnresolvedError,
@@ -265,31 +266,43 @@ export class TokenService extends ServiceContractBase {
     return this.contractAddress
   }
 
+  /** The token contract, with its immutables stored: every token function, `sync_state` included, reads them. */
   private async requireBridgeContract(): Promise<OxideTokenContract> {
     if (!this.bridgeContract) {
       const address = this.requireTokenAddress()
       const contract = await this.getContract(address)
       this.bridgeContract = contract as OxideTokenContract
     }
+    await TokenService.ensureImmutablesStored(
+      this.wallet,
+      this.contractService,
+      this.bridgeContract.address,
+    )
     return this.bridgeContract
   }
 
-  /** Stores the token's immutables in this PXE, once per wallet and token. A failed store is not sticky. */
-  private async ensureImmutablesStored(token: AztecAddress): Promise<void> {
+  /**
+   * Stores `token`'s immutables in `wallet`'s PXE, once per wallet and token. For token calls made outside a token
+   * service. A failed store is not sticky.
+   */
+  public static async ensureImmutablesStored(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    token: AztecAddress,
+  ): Promise<void> {
     const source = TokenService.immutablesSource
     if (!source) return
-    const byToken =
-      TokenService.immutablesStored.get(this.wallet) ?? new Map<string, Promise<void>>()
-    TokenService.immutablesStored.set(this.wallet, byToken)
+    const byToken = TokenService.immutablesStored.get(wallet) ?? new Map<string, Promise<void>>()
+    TokenService.immutablesStored.set(wallet, byToken)
     const key = token.toString()
     let stored = byToken.get(key)
     if (!stored) {
       const pending = (async () => {
-        const artifact = await this.contractService.getArtifactForContract(
+        const artifact = await contractService.getArtifactForContract(
           DEFAULT_CONTRACTS.oxideToken,
           token,
         )
-        await registerOxideTokenOf(this.wallet, artifact, await source(token), token)
+        await registerOxideTokenOf(wallet, artifact, await source(token), token)
       })()
       byToken.set(key, pending)
       pending.catch(() => {
@@ -302,9 +315,7 @@ export class TokenService extends ServiceContractBase {
 
   /** The token contract, with its immutables stored so its private functions can run. */
   public async getTokenContract(): Promise<Contract> {
-    const contract = await this.requireBridgeContract()
-    await this.ensureImmutablesStored(contract.address)
-    return contract as unknown as Contract
+    return (await this.requireBridgeContract()) as unknown as Contract
   }
 
   /**
@@ -325,7 +336,6 @@ export class TokenService extends ServiceContractBase {
     sharedSecretSalt: Fr
   }): Promise<void> {
     const tokenContract = await this.requireBridgeContract()
-    await this.ensureImmutablesStored(tokenContract.address)
     await tokenContract
       .withWallet(this.wallet)
       .methods.store_deposit(
