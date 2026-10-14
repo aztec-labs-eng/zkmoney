@@ -1,13 +1,21 @@
 // Manual QA, not scheduled in CI: runbook §6c end to end, the operator's cutover to a second
 // rollup and then the browser flow a user goes through. Needs real refund circuits (§2b step 3)
 // and a fresh `pnpm sandbox:down --wipe && pnpm sandbox:up --no-ticker`. Run it with
-// `pnpm test:e2e:qa:two-rollup`.
+// `pnpm test:e2e:qa:two-rollup`; `QA_PAUSE=1` runs headed and pauses before teardown, both
+// accounts' browsers still open, for a manual pass.
 import { execSync, spawn, type ChildProcess } from "node:child_process"
 import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { expect, test, type Page } from "@playwright/test"
-import { createPublicClient, http, parseAbiItem, type Address, type PublicClient } from "viem"
+import { devices, expect, test, type BrowserContext, type Page } from "@playwright/test"
+import {
+  createPublicClient,
+  formatUnits,
+  http,
+  parseAbiItem,
+  type Address,
+  type PublicClient,
+} from "viem"
 import {
   addVirtualAuthenticator,
   assertionCount,
@@ -16,11 +24,12 @@ import {
   readAccountStorage,
   signInPrompt,
   unlockIfLocked,
+  walletEntries,
 } from "../support/browser"
 import { CHAIN_READ_POLL, mineBlocks, pacedMiner } from "../support/chain"
-import { fundWalletBalance } from "../support/l1"
-import { onboard } from "../support/onboarding"
-import { navigateTo, pollBalance } from "../support/wallet"
+import { fundSipaAddress, fundWalletBalance, signedRegistrationFloor } from "../support/l1"
+import { onboard, storedRegistrationTerms } from "../support/onboarding"
+import { navigateTo, pollBalance, walletBalance } from "../support/wallet"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 const SANDBOX_ENV_DIR = resolve(REPO_ROOT, "packages/tooling/sandbox-env")
@@ -41,9 +50,9 @@ const FROZEN_DEPOSIT_REFUND = 2
 const UNPROCESSED_DEPOSIT_REFUND = 3
 const SWEEP_EVENT = parseAbiItem("event Sweep(uint256 index, uint256 amount)")
 
-test.use({ actionTimeout: 120_000 })
+test.use({ actionTimeout: 120_000, headless: !process.env.QA_PAUSE })
 
-test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) => {
+test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser, context, page }) => {
   test.setTimeout(6_000_000)
   const handle = `fr${Date.now().toString(36)}`
   forwardBrowserProblems(page)
@@ -58,45 +67,54 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
   const authenticator = await addVirtualAuthenticator(context, page)
   const l1 = createPublicClient({ transport: http(L1_RPC) })
   const children: ChildProcess[] = []
+  const contexts: BrowserContext[] = []
+  const stops: Array<() => void> = []
   try {
     // Runbook §6b steps 2–3: onboard, fund, and spend through a $20 link so the change is a note.
     const address = await onboard(page, handle, 2_400_000)
     stamp(`onboarded ${address}`)
     await fundWalletBalance(page, address, FUND_AMOUNT)
     stamp("funded")
-    await page.getByRole("button", { name: "Create payment link" }).click()
-    await page.getByLabel("Amount", { exact: true }).fill("20")
-    await page.getByRole("button", { name: "Next" }).click()
-    await page.getByRole("button", { name: "Confirm" }).click()
-    await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
-      timeout: 180_000,
-    })
-    await page.getByRole("button", { name: "Create paylink" }).click()
-    await raceErrorModal(page, "Date created", 600_000)
-    const mineSource = pacedMiner()
-    await expect
-      .poll(
-        async () => {
-          await mineSource()
-          const rows = await readAccountStorage<Array<{ kind?: string; status: string }>>(
-            page,
-            "obsidion_transactions",
-          )
-          return rows?.find((row) => row.kind === "paylink-create")?.status
-        },
-        { timeout: 600_000, intervals: CHAIN_READ_POLL.intervals },
-      )
-      .toBe("success")
-    await page.getByRole("button", { name: "Close" }).click()
-    await navigateTo(page, "Home")
+    await createPaylink(page, "20")
     await pollBalance(page, 240_000).toBeGreaterThanOrEqual(80)
-    stamp("notes materialized on A")
+    // Read once the link's $20 has left the balance.
+    await pollBalance(page, 240_000).toBeLessThan(Number(formatUnits(FUND_AMOUNT, 18)))
+    const notesOnA = await walletBalance(page)
+    stamp(`notes materialized on A: $${notesOnA}`)
+    // OX-2061: an account with nothing to move, registered on A before the cutover.
+    const emptyHandle = `em${Date.now().toString(36)}`
+    const emptyContext = await browser.newContext({ ...devices["Desktop Chrome"], baseURL })
+    contexts.push(emptyContext)
+    const emptyPage = await emptyContext.newPage()
+    forwardBrowserProblems(emptyPage, "empty")
+    await addVirtualAuthenticator(emptyContext, emptyPage)
+    // The least the chain takes, so the registration leaves nothing a refund could move.
+    await onboard(emptyPage, emptyHandle, 2_400_000, {
+      fund: async (address) =>
+        fundSipaAddress(
+          address,
+          await signedRegistrationFloor(await storedRegistrationTerms(emptyPage)),
+        ),
+    })
+    // What the registration leaves goes into a link, which a frozen portal does not refund: under
+    // a cent can stay, and nothing on A can move.
+    await pollBalance(emptyPage, 240_000).toBeGreaterThan(0.01)
+    const left = await walletBalance(emptyPage)
+    await createPaylink(emptyPage, (Math.floor(left * 100) / 100 - 0.01).toFixed(2))
+    await pollBalance(emptyPage, 240_000).toBeLessThan(0.02)
+    stamp(`onboarded the empty account @${emptyHandle}, its $${left} in a link`)
     // An ordinary SIPA deposit nothing spends before the freeze: it refunds as a frozen deposit.
     run("fund-sipa", `pnpm oxide:sandbox:fund-sipa --tag ${handle} --amount 10`, {
       AZTEC_NODE_URL: SOURCE_NODE,
     })
     const fundedSipa = sipaFunded("fund-sipa")
     stamp(`unspent deposit swept on A from ${fundedSipa}`)
+    // OX-2003: a deposit too small for any refund batch stays on A.
+    run("fund-sipa-tiny", `pnpm oxide:sandbox:fund-sipa --tag ${handle} --amount 0.3`, {
+      AZTEC_NODE_URL: SOURCE_NODE,
+    })
+    const tinySipa = sipaFunded("fund-sipa-tiny")
+    stamp(`tiny deposit swept on A from ${tinySipa}`)
     // Runbook §6c step 2: a second deposit swept after A's last block, frozen unprocessed below. It
     // goes in before the cutover, which moves the tag and the resolver's SIPA watcher to B.
     const fundedAt = await l1.getBlockNumber()
@@ -150,9 +168,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
 
     // The user comes back to the wallet, which now boots rollup 2 with no session there. Its wallet
     // database asks about analytics again once the account signs in.
-    await page.addLocatorHandler(page.getByRole("heading", { name: "Help improve zk.money" }), () =>
-      page.getByRole("button", { name: "No thanks" }).click(),
-    )
+    stops.push(declineAnalytics(page))
     await page.goto("/")
     const modal = page.getByTestId("migration-detected-modal")
     const logIn = page.getByRole("button", { name: "Log in" })
@@ -161,13 +177,8 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
     await page.screenshot({ path: logPath("signed-out.png") })
     if (await logIn.isVisible()) await logIn.click()
     const before = await assertionCount(authenticator)
-    // The tag still resolves on rollup 1, so Login pins its passkey.
-    const field = page.getByTestId("sign-in-start").getByRole("textbox", { name: "Your tag" })
-    await field.fill(handle)
-    const login = page.getByTestId("sign-in-login")
-    await expect(login).toBeEnabled({ timeout: 180_000 })
-    await expect(page.getByTestId("by-tag-staleRollup")).toHaveCount(0)
-    await login.click()
+    // OX-1999: rollup 2's database is empty, and the screen lists the account rollup 1's kept.
+    await signInAsListed(page, handle)
     await approveAgainIfAsked(page, modal, stamp)
     await expect(modal).toBeVisible({ timeout: 600_000 })
     stamp(
@@ -175,34 +186,50 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
         (await assertionCount(authenticator)) - before
       } passkey prompt(s); migration prompt shown`,
     )
-    console.log(`[qa] modal: ${(await modal.textContent())?.replace(/\s+/g, " ").slice(0, 600)}`)
+    const shown = (await modal.textContent())?.replace(/\s+/g, " ") ?? ""
+    console.log(`[qa] modal: ${shown.slice(0, 600)}`)
     await page.screenshot({ path: logPath("modal-before.png") })
+    // OX-2000: the amount is the notes and both deposits; the tiny deposit is named apart.
+    const [sweep] = await sweeps(l1, fundedSipa)
+    const [tinySweep] = await sweeps(l1, tinySipa)
+    const dai = (amount: bigint) => Number(formatUnits(amount, 18))
+    const expected = notesOnA + dai(sweep!.args.amount! + unprocessedSweep.args.amount!)
+    const amount = Number(shown.match(/Amount\s*\$([0-9.,]+)/)?.[1]?.replace(/,/g, ""))
+    expect(Math.abs(amount - expected)).toBeLessThan(0.02)
+    const tinyLine = `$${dai(tinySweep!.args.amount!).toFixed(2)} too small to move`
+    expect(shown).toContain(`Also there: ${tinyLine}`)
 
     const migrateStart = Date.now()
     const promptsBefore = await assertionCount(authenticator)
     await modal.getByRole("button", { name: "Move funds" }).click()
     stamp("clicked Move funds")
     let lastNote = ""
+    // The durable record settles, whatever the modal shows.
+    const phase = async () => {
+      // The run's record, not its batches stored under it.
+      const [record] = Object.entries(await walletEntries(page)).filter(
+        ([key]) => key.includes(".metadata-migration/") && !key.includes("/source/"),
+      )
+      return record ? (JSON.parse(record[1]) as { phase?: string }).phase ?? "running" : "running"
+    }
     await expect
       .poll(
         async () => {
-          if (await modal.isHidden()) return "hidden"
-          const alert = modal.getByRole("alert")
-          if (await alert.count()) return `alert: ${await alert.first().textContent()}`
-          const note = (await modal.locator(".ww-migration__note").allTextContents()).join(" | ")
-          if (note !== lastNote) {
-            lastNote = note
-            stamp(`modal: ${note.slice(0, 300)}`)
+          if (await modal.isVisible()) {
+            const alert = modal.getByRole("alert")
+            if (await alert.count()) return `alert: ${await alert.first().textContent()}`
+            const note = (await modal.locator(".ww-migration__note").allTextContents()).join(" | ")
+            if (note !== lastNote) {
+              lastNote = note
+              stamp(`modal: ${note.slice(0, 300)}`)
+            }
           }
-          const record = await readAccountStorage<Record<string, unknown>>(
-            page,
-            "metadata-migration",
-          )
-          return (record as { phase?: string } | undefined)?.phase ?? "running"
+          return phase()
         },
         { timeout: 3_000_000, intervals: [5_000] },
       )
-      .toMatch(/hidden|done|alert/)
+      .toMatch(/^(done|alert)/)
+    expect(await phase()).toBe("done")
     stamp(
       `migration settled in ${Math.round((Date.now() - migrateStart) / 1000)}s with ${
         (await assertionCount(authenticator)) - promptsBefore
@@ -221,7 +248,6 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
     stamp("balance on B")
     const portalA = JSON.parse(readFileSync(HISTORIC_MANIFEST, "utf8")).deployments[0]
       .portal as Address
-    const [sweep] = await sweeps(l1, fundedSipa)
     const refunds = async (flow: number) =>
       (
         await l1.getLogs({
@@ -242,18 +268,64 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
     expect(unprocessedRefunds).toEqual([unprocessedSweep.args.amount])
 
     await page.reload()
-    await unlockIfLocked(page, page.getByRole("button", { name: "Notifications" }), 240_000)
+    const bell = page.getByRole("button", { name: "Notifications" })
+    await unlockIfLocked(page, bell, 240_000)
     await page.waitForTimeout(60_000)
     await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
-    // The open link may stay on A; no deposit or balance does.
-    const notices = JSON.stringify(
-      await readAccountStorage(page, "@obsidion/app-notifications/records"),
-    )
-    expect(notices).not.toMatch(
-      /unclaimed deposit|too small to move|waiting on the old network|on a frozen version/,
-    )
     stamp("no prompt after reload")
+    // OX-2003: only the tiny deposit is left, as a notification that opens the dialog's list.
+    await expect
+      .poll(() => residualsRow(page), { timeout: 300_000 })
+      .toMatchObject({
+        description: tinyLine,
+      })
+    await bell.click()
+    await page.locator(".ww-notifications__row", { hasText: tinyLine }).click()
+    const list = page.getByTestId("migration-residuals-modal")
+    await expect(list).toContainText("can't be moved now")
+    // Past the sheet's entry animation.
+    await page.waitForTimeout(1_000)
+    await page.screenshot({ path: logPath("residuals-list.png") })
+    // The text button, not the corner ✕ of the same name.
+    await list.getByRole("button", { name: "Close" }).last().click()
+    await page.reload()
+    await unlockIfLocked(page, bell, 240_000)
+    await expect
+      .poll(
+        async () => {
+          const row = await residualsRow(page)
+          return row && { description: row.description, dismissed: row.dismissedAt !== undefined }
+        },
+        { timeout: 300_000 },
+      )
+      .toEqual({ description: tinyLine, dismissed: false })
+    stamp("the tiny deposit's row opens the list and survives a reload")
+
+    // OX-2061: the empty account signs in on rollup 2 and is asked to update its registration.
+    stops.push(declineAnalytics(emptyPage))
+    await emptyPage.goto("/")
+    const emptyModal = emptyPage.getByTestId("migration-detected-modal")
+    const emptyLogIn = emptyPage.getByRole("button", { name: "Log in" })
+    await expect(signInPrompt(emptyPage).or(emptyLogIn).or(emptyModal).first()).toBeVisible({
+      timeout: 600_000,
+    })
+    if (await emptyLogIn.isVisible()) await emptyLogIn.click()
+    await signInAsListed(emptyPage, emptyHandle)
+    await approveAgainIfAsked(emptyPage, emptyModal, stamp)
+    await expect(emptyModal).toContainText("Update your wallet registration", { timeout: 600_000 })
+    await emptyPage.screenshot({ path: logPath("empty-registration.png") })
+    await emptyModal.getByRole("button", { name: "Later" }).click()
+    await navigateTo(emptyPage, "Send")
+    const gate = emptyPage.getByTestId("registration-update")
+    await expect(gate).toBeVisible({ timeout: 300_000 })
+    await gate.getByRole("button", { name: "Update registration" }).click()
+    await expect(emptyModal).toContainText("Update your wallet registration")
+    stamp("the empty account is asked to update its registration, from the gate too")
+
+    if (process.env.QA_PAUSE) await page.pause()
   } finally {
+    for (const stop of stops) stop()
+    for (const extra of contexts) await extra.close().catch(() => {})
     for (const child of children) {
       if (child.pid) {
         try {
@@ -265,6 +337,73 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
     }
   }
 })
+
+/** Creates a payment link for `amount` dollars from Home and waits for it to land on chain. */
+async function createPaylink(page: Page, amount: string): Promise<void> {
+  await page.getByRole("button", { name: "Create payment link" }).click()
+  await page.getByLabel("Amount", { exact: true }).fill(amount)
+  await page.getByRole("button", { name: "Next" }).click()
+  await page.getByRole("button", { name: "Confirm" }).click()
+  await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
+    timeout: 180_000,
+  })
+  await page.getByRole("button", { name: "Create paylink" }).click()
+  await raceErrorModal(page, "Date created", 600_000)
+  const mine = pacedMiner()
+  await expect
+    .poll(
+      async () => {
+        await mine()
+        const rows = await readAccountStorage<Array<{ kind?: string; status: string }>>(
+          page,
+          "obsidion_transactions",
+        )
+        return rows?.find((row) => row.kind === "paylink-create")?.status
+      },
+      { timeout: 600_000, intervals: CHAIN_READ_POLL.intervals },
+    )
+    .toBe("success")
+  await page.getByRole("button", { name: "Close" }).click()
+  await navigateTo(page, "Home")
+}
+
+/**
+ * Rollup 2's wallet database asks about analytics again once an account signs in there, possibly
+ * under the migration dialog. Declines it whenever it shows, until the returned stop is called.
+ */
+function declineAnalytics(page: Page): () => void {
+  const heading = page.getByRole("heading", { name: "Help improve zk.money" })
+  const decline = page.getByRole("button", { name: "No thanks" })
+  const timer = setInterval(() => {
+    void (async () => {
+      if (await heading.isVisible().catch(() => false))
+        await decline.dispatchEvent("click", undefined, { timeout: 1_000 }).catch(() => {})
+    })()
+  }, 1_000)
+  return () => clearInterval(timer)
+}
+
+/** Signs in from the sign-in screen's row for `handle`, which this browser kept on rollup 1. */
+async function signInAsListed(page: Page, handle: string): Promise<void> {
+  const row = page.getByRole("button", { name: `Sign in as @${handle}` })
+  await expect(row).toBeEnabled({ timeout: 180_000 })
+  await row.click()
+}
+
+/** The "Funds on an old version" notification, as the store keeps it. */
+async function residualsRow(page: Page): Promise<Record<string, unknown> | undefined> {
+  const find = (value: unknown): Record<string, unknown> | undefined => {
+    if (!value || typeof value !== "object") return undefined
+    const record = value as Record<string, unknown>
+    if (record.id === "migration:residuals") return record
+    for (const child of Object.values(record)) {
+      const found = find(child)
+      if (found) return found
+    }
+    return undefined
+  }
+  return find(await readAccountStorage(page, "@obsidion/app-notifications/records"))
+}
 
 function sipaFunded(run: string): Address {
   const sipa = readFileSync(logPath(`${run}.log`), "utf8").match(/sipa:\s+(0x[0-9a-fA-F]{40})/)?.[1]
