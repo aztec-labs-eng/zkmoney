@@ -26,7 +26,7 @@ space, never joinable to a device.
 
 ## What consent lets the dashboards see
 
-The wallet's analytics have two streams ([Onboarding funnel and usage analytics](./signup-funnel-events.md)).
+The wallet's analytics have two streams.
 
 - **Onboarding**, from the "Create wallet" screen to the confirmed tag, is always on. Its events carry no identifier: no session id, no viewport, no cookie, no user agent. The API stores them at the UTC hour and the hourly job sends them under `distinct_id: "anonymous"`, so they count signups, not people.
 - **Usage**, everything after onboarding, and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default. The wallet asks once, when onboarding ends: the identity holds a confirmed tag, or the wallet has no tag. Settings keeps the toggle. Events from before an answer are dropped, not buffered, and are never sent later.
@@ -75,7 +75,7 @@ The deposit that registers a new account's tag. Shown, funded, swept and lapsed 
 
 ### 1c. Signup funnel
 
-Every signup's steps, from the "Create wallet" screen to the confirmed tag ([Onboarding funnel and usage analytics](./signup-funnel-events.md)). The rows share one `distinct_id` and carry only the hour, so the panels count events per day, not people, and a reload counts again.
+Every signup's steps, from the "Create wallet" screen to the confirmed tag (see [What consent lets the dashboards see](#what-consent-lets-the-dashboards-see)). The rows share one `distinct_id` and carry only the hour, so the panels count events per day, not people, and a reload counts again.
 
 | Panel | Insight | Events |
 | --- | --- | --- |
@@ -227,7 +227,7 @@ Caveats:
   ping sent again after an unacknowledged delivery keeps its event id, hour, event name and distinct
   id; PostHog treats such copies as duplicates but merges them only eventually, so a count can
   include both for a while. Wallet signup rows (`web-signup`) ride those same batches, and so do
-  the onboarding events ([Onboarding funnel and usage analytics](./signup-funnel-events.md)) and
+  the onboarding events (see [What consent lets the dashboards see](#what-consent-lets-the-dashboards-see)) and
   the hand-off diagnostics; only the consent-gated `web` rows arrive in real time.
 - **Only `in_app_cancel` is certainly the user's choice.** `prompt_closed` is the browser's
   `NotAllowedError`, which covers a user dismissal, a timeout and "no eligible passkey" alike.
