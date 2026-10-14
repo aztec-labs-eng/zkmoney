@@ -12,6 +12,7 @@ import {
   isNoCredentialError,
   isPasskeyCancelled,
   LEFTOVER_PASSKEY_COPY,
+  MAC_WRONG_KEY_COPY,
   MISMATCH_COPY,
   PHONE_STEPS_COPY,
   type PhoneReach,
@@ -49,6 +50,8 @@ export type RouteRefusal = RefusalState & {
   /** The creation route that was refused and the reach the gate probed, so the card can offer the phone. */
   route?: SignInRoute
   reach?: PhoneReach
+  /** A sign-in miss that may be this Mac's own copy returning the wrong key: the phone leads. */
+  macPhone?: boolean
 }
 
 /** The line under a refusal that left a passkey behind: where it is and how to delete it. */
@@ -165,8 +168,13 @@ const WALLET_ROWS: Record<string, RefusalRow> = {
   [RESERVED_REGISTRATION]: { title: "Your signup didn't finish", retry: false },
 }
 
-export function refusalFor(error: { name: string }, verdict?: MismatchVerdict): RefusalRow {
-  if (error.name === STORED_ADDRESS_MISMATCH && verdict) return MISMATCH_COPY[verdict]
+export function refusalFor(
+  error: { name: string; macPhone?: boolean },
+  verdict?: MismatchVerdict,
+): RefusalRow {
+  if (error.name === STORED_ADDRESS_MISMATCH && verdict) {
+    return verdict === "wrong-key" && error.macPhone ? MAC_WRONG_KEY_COPY : MISMATCH_COPY[verdict]
+  }
   return sharedRefusalFor(error, WALLET_ROWS)
 }
 

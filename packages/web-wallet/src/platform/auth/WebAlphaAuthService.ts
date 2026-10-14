@@ -114,7 +114,12 @@ export type RecoverPasskeyRequest = {
 }
 
 /** Which device answered and its class, kept beside a recovery result the plain result drops. */
-export type Observation = { credentialId: string; attachment?: PasskeyAttachment }
+export type Observation = {
+  credentialId: string
+  attachment?: PasskeyAttachment
+  /** The provider this browser's record names for the credential, when it holds one. */
+  recordAaguid?: string
+}
 
 /** A recovery result plus the observation the screens read to diagnose a miss. */
 export type WebRecoverResult = RecoverPasskeyResult & { observed?: Observation }
@@ -135,6 +140,10 @@ export const mismatchVerdictOf = (err: unknown): MismatchVerdict | undefined =>
   err instanceof StoredAddressMismatchError
     ? (err as { verdict?: MismatchVerdict }).verdict
     : undefined
+
+/** The observation an error from a recovery carries, when it carries one. */
+export const observedOf = (err: unknown): Observation | undefined =>
+  typeof err === "object" && err ? (err as { observed?: Observation }).observed : undefined
 
 /**
  * A recovery whose public key is still one of two. It carries what the anchors need to name the
@@ -492,9 +501,22 @@ export class WebAlphaAuthService implements AlphaAuthService {
     })
   }
 
-  /** Which device answered and its class, for a screen diagnosing a miss. */
-  private observationOf(assertion: PasskeyAssertResult): Observation {
-    return { credentialId: assertion.credentialId, attachment: assertion.authenticatorAttachment }
+  /**
+   * Which device answered and its class, for a screen diagnosing a miss. A phone-steered answer on
+   * a browser whose label can't be believed names no class: it may be the phone's.
+   */
+  private observationOf(
+    assertion: PasskeyAssertResult,
+    steered = false,
+    record?: RecoveryMetadata,
+  ): Observation {
+    const attachment =
+      steered && !this.labelTrusted() ? undefined : assertion.authenticatorAttachment
+    return {
+      credentialId: assertion.credentialId,
+      attachment,
+      ...(record?.prfAaguid ? { recordAaguid: record.prfAaguid } : {}),
+    }
   }
 
   /** This browser's record for the credential. A rotated signing credential never derives the key. */
@@ -534,6 +556,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     candidates: RecoverPasskeyResult["candidates"],
     pubkey: Uint8Array,
     record: RecoveryMetadata | undefined,
+    steered = false,
   ): WebRecoverResult {
     const userHandle = decodeUserHandle(assertion.userHandle)
     return {
@@ -549,7 +572,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       ...(userHandle ? { userHandle } : {}),
       // The device that answered, which the result otherwise drops; a screen reads it to diagnose a
       // miss. On a settled key it names the first assertion, never the salt-free second one.
-      observed: this.observationOf(assertion),
+      observed: this.observationOf(assertion, steered, record),
     }
   }
 
@@ -1036,12 +1059,20 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   private tagRecordMismatch(err: unknown, recovered: WebRecoverResult): unknown {
     if (!(err instanceof StoredAddressMismatchError)) return err
-    return Object.assign(err, { verdict: this.mismatchVerdict(recovered) })
+    return Object.assign(err, {
+      verdict: this.mismatchVerdict(recovered),
+      observed: recovered.observed,
+    })
   }
 
   /** Attach which device answered to an early refusal so the screen can diagnose it. */
-  private withObservation(err: unknown, assertion: PasskeyAssertResult): unknown {
-    const observed = this.observationOf(assertion)
+  private withObservation(
+    err: unknown,
+    assertion: PasskeyAssertResult,
+    steered = false,
+    record?: RecoveryMetadata,
+  ): unknown {
+    const observed = this.observationOf(assertion, steered, record)
     return typeof err === "object" && err ? Object.assign(err, { observed }) : err
   }
 
@@ -1081,12 +1112,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const record = await this.rootRecord(assertion.credentialId)
     // The sheet was held to the recorded credential; an answer from any other is not the session's.
     if (known && !record) throw new Error(UNASKED_PASSKEY_MESSAGE)
+    const steered = asked?.phone === true
     let candidates: RecoverPasskeyResult["candidates"]
     try {
       candidates = toFrCandidates(candidatesFrom(assertion))
     } catch (err) {
       // The observation rides the error so the screen can diagnose the miss.
-      throw this.withObservation(err, assertion)
+      throw this.withObservation(err, assertion, steered, record)
     }
 
     const pubkeyCandidates = await candidatePubkeys(assertion)
@@ -1094,7 +1126,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       // A record whose key the signature cannot have come from is another credential's.
       if (!pubkeyCandidates.includes(record.pubkey.toLowerCase()))
         throw new RotatedCredentialError()
-      return this.recovered(assertion, candidates, hexBytes(record.pubkey), record)
+      return this.recovered(assertion, candidates, hexBytes(record.pubkey), record, steered)
     }
 
     return {
@@ -1105,14 +1137,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
       authenticatorType: "platform",
       credentialId: assertion.credentialId,
       pubkeyCandidates,
-      observed: this.observationOf(assertion),
+      observed: this.observationOf(assertion, steered),
       settle: async (pubkey?: string, attempt?: AbortSignal) => {
         if (pubkey !== undefined) {
           const wanted = pubkey.toLowerCase().replace(/^0x/, "")
           if (!pubkeyCandidates.includes(wanted)) {
             throw new Error("That key is not a candidate of this sign-in's signature")
           }
-          return this.recovered(assertion, candidates, hexBytes(wanted), undefined)
+          return this.recovered(assertion, candidates, hexBytes(wanted), undefined, steered)
         }
         // The second assertion signs another random challenge, so the two signatures share exactly
         // one recovered key. It sends no salts and is deliberately left unsteered and unchecked: a
@@ -1126,7 +1158,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
         })
         void this.learnAnswer(second, () => !attempt?.aborted)
         const recoveredKey = await recoverPubkeyFromAssertions(assertion, second)
-        return this.recovered(assertion, candidates, recoveredKey, undefined)
+        return this.recovered(assertion, candidates, recoveredKey, undefined, steered)
       },
     }
   }
@@ -1165,18 +1197,19 @@ export class WebAlphaAuthService implements AlphaAuthService {
       hint.phone,
     )
     const record = await this.rootRecord(assertion.credentialId)
+    const steered = hint.phone === true
     let candidates: RecoverPasskeyResult["candidates"]
     try {
       candidates = toFrCandidates(candidatesFrom(assertion))
     } catch (err) {
-      throw this.withObservation(err, assertion)
+      throw this.withObservation(err, assertion, steered, record)
     }
     const wanted = hint.pubkeyHex.toLowerCase().replace(/^0x/, "")
     if (!(await candidatePubkeys(assertion)).includes(wanted)) throw new HintedKeyMismatchError()
     // This browser's own record for the credential outranks the hint.
     if (record && !sameHex(record.pubkey, wanted)) throw new HintedKeyMismatchError()
     const pubkey = new Uint8Array(Buffer.from(wanted, "hex"))
-    return this.recovered(assertion, candidates, pubkey, record)
+    return this.recovered(assertion, candidates, pubkey, record, steered)
   }
 
   /**

@@ -444,6 +444,16 @@ export const MISMATCH_COPY: Readonly<Record<"wrong-key" | "not-reproduced", Refu
   },
 }
 
+/** The certain wrong key on a Mac, whose card leads with the phone. */
+export const MAC_WRONG_KEY_COPY: RefusalRow = {
+  title: "This computer is returning the wrong key",
+  retry: false,
+  message:
+    "This Mac's copy of your passkey is returning the wrong key, a known Apple bug on some macOS " +
+    "versions. Your wallet is fine. Use your phone this time and scan the QR code with it. After " +
+    "that, you stay signed in until you sign out or this browser clears its data.",
+}
+
 /**
  * A phone's one-tap step before a sign-in's second prompt. The first approval could not settle
  * which key the passkey holds, and a prompt that opens seconds after the last tap may be refused

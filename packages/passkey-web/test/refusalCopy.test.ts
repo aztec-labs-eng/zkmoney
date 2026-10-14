@@ -4,6 +4,8 @@ import * as errors from "../src/policy/passkeyErrors.js"
 import {
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
+  MAC_WRONG_KEY_COPY,
+  MISMATCH_COPY,
   PHONE_STEPS_COPY,
   REFUSAL_FALLBACK,
   REFUSAL_ROWS,
@@ -193,6 +195,18 @@ describe("copy selection", () => {
     ).not.toContain("Google Password Manager")
     expect(supportedFor({ local: false, chromeTip: "apple" })).toBe(PHONE_STEPS_COPY.supported)
     expect(supportedFor()).toBe(PHONE_STEPS_COPY.supported)
+  })
+})
+
+describe("the wrong-key card", () => {
+  it("on a Mac sends the user to the phone and says how long the browser keeps them signed in", () => {
+    expect(MAC_WRONG_KEY_COPY.retry).toBe(false)
+    expect(MAC_WRONG_KEY_COPY.title).toBe(MISMATCH_COPY["wrong-key"].title)
+    expect(MAC_WRONG_KEY_COPY.message).toContain("Use your phone")
+    expect(MAC_WRONG_KEY_COPY.message).toContain(
+      "until you sign out or this browser clears its data",
+    )
+    expect(MAC_WRONG_KEY_COPY.message).not.toMatch(/\d+\.\d+/)
   })
 })
 

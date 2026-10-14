@@ -1178,7 +1178,7 @@ export async function enterWithPasskey(
     if (!(err instanceof StoredAddressMismatchError)) throw err
     verdict = auth.mismatchVerdict(recovered)
     // The plain path shows the card from the thrown error; the hinted path from the result.
-    if (!options.hints) throw Object.assign(err, { verdict })
+    if (!options.hints) throw Object.assign(err, { verdict, observed })
     resolved = { kind: "unknown" }
     storedAddressMismatch = true
   }

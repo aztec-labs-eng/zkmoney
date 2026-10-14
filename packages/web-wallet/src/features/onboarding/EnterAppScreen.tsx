@@ -18,7 +18,9 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import {
   NoWalletForPasskeyError,
+  PHONE_STEPS_COPY,
   currentDevicePosture,
+  currentMacCopyMayBeWrong,
   currentUserAgentInfoSync,
   type ExtensionAdvice,
   extensionAnswersPasskeys,
@@ -55,7 +57,11 @@ import {
 } from "../identity/PasskeyRefusal"
 import { GateStep } from "../identity/PhoneSteps"
 import { saveWalletIdentity } from "../identity/walletIdentity"
-import { mismatchVerdictOf, type Observation } from "../../platform/auth/WebAlphaAuthService"
+import {
+  mismatchVerdictOf,
+  observedOf,
+  type Observation,
+} from "../../platform/auth/WebAlphaAuthService"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
   listRetiredUsertagCandidates,
@@ -119,11 +125,11 @@ type Entry = {
   moreKeys?: boolean
 }
 
-/** What the refusal card's retry re-runs: whichever action ran last. */
+/** What the refusal card's retry re-runs: whichever action ran last, steered to the phone or not. */
 type LastAction =
   | { kind: "probe" }
-  | { kind: "enter" }
-  | ({ kind: "pinned" } & Found)
+  | { kind: "enter"; phone?: boolean }
+  | ({ kind: "pinned"; phone?: boolean } & Found)
   | { kind: "bound-grant"; result: Unclaimed; entry: Omit<Entry, "op"> }
   | { kind: "nameless"; result: Unclaimed; entry: Omit<Entry, "op"> }
 
@@ -171,6 +177,21 @@ function extensionAdviceFor(e: {
   if (e.name !== "NoPrfError" || e.observed?.attachment !== "platform") return undefined
   if (currentUserAgentInfoSync().osFamily !== "windows") return undefined
   return extensionAnswersPasskeys("get") ? "use" : "install"
+}
+
+/** A card for a miss that may be this Mac's own copy returning the wrong key leads with the phone. */
+const macPhoneFor = (observed: Observation | undefined): Partial<Refusal> =>
+  currentMacCopyMayBeWrong(observed) ? { macPhone: true } : {}
+
+/** The card for a record this browser holds that the passkey no longer reproduces. */
+function mismatchRefusal(e: unknown): Refusal {
+  const verdict = mismatchVerdictOf(e)
+  return {
+    name: STORED_ADDRESS_MISMATCH,
+    message: "",
+    verdict,
+    ...(verdict === "wrong-key" ? macPhoneFor(observedOf(e)) : {}),
+  }
 }
 
 /** The card each tag-diagnosis verdict shows. The chain marks no root, so it never asserts divergence. */
@@ -402,9 +423,14 @@ export function EnterAppScreen() {
   )
 
   // A refusal is not an error to report, but it is a failed entry for the funnel.
-  const refuse = (e: Error, action: Entry["action"] = "enter") => {
+  const refuse = (e: Error, action: Entry["action"] = "enter", extra?: Partial<Refusal>) => {
     fireEvent("action_failed", { action, code: failureCode(e) })
-    setRefusal({ name: e.name, message: e.message, extensionAdvice: extensionAdviceFor(e) })
+    setRefusal({
+      name: e.name,
+      message: e.message,
+      extensionAdvice: extensionAdviceFor(e),
+      ...extra,
+    })
   }
   const failByTag = (outcome: keyof typeof BY_TAG_FAILURE_CODES) =>
     fireEvent("action_failed", { action: "enter:by-tag", code: BY_TAG_FAILURE_CODES[outcome] })
@@ -759,7 +785,12 @@ export function EnterAppScreen() {
         // this browser holds that no longer reproduces keeps its verdict.
         if (result.storedAddressMismatch && result.verdict) {
           failByTag("PASSKEY_KEY_MISMATCH")
-          setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict: result.verdict })
+          setRefusal({
+            name: STORED_ADDRESS_MISMATCH,
+            message: "",
+            verdict: result.verdict,
+            ...(result.verdict === "wrong-key" ? macPhoneFor(result.observed) : {}),
+          })
           return
         }
         // A sole key is proven only by a read that found one; an entry with no read proves nothing.
@@ -771,7 +802,12 @@ export function EnterAppScreen() {
         // This computer's copy of the account's one key answered with the wrong value: the same card
         // as a record mismatch, whose way on is another device.
         if (diagnosis === "LOCAL_COPY_WRONG_KEY") {
-          setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict: "wrong-key" })
+          setRefusal({
+            name: STORED_ADDRESS_MISMATCH,
+            message: "",
+            verdict: "wrong-key",
+            ...macPhoneFor(result.observed),
+          })
           return
         }
         setRefusal({
@@ -792,7 +828,7 @@ export function EnterAppScreen() {
         setRefusal({ name: "error", message: NETWORK_MESSAGE })
         return
       }
-      refuse(new NoWalletForPasskeyError(), entry.action)
+      refuse(new NoWalletForPasskeyError(), entry.action, macPhoneFor(result.observed))
     } else if (result.reason === "confirm") {
       claimRef.current = result.claim
       accountRef.current = result.account
@@ -867,7 +903,7 @@ export function EnterAppScreen() {
         if (op.signal.aborted || isGateCancelled(e)) return
         if (e instanceof StoredAddressMismatchError) {
           fireEvent("action_failed", { action: "enter", code: failureCode(e) })
-          setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict: mismatchVerdictOf(e) })
+          setRefusal(mismatchRefusal(e))
           return
         }
         if (isPasskeyPolicyError(e)) {
@@ -891,12 +927,15 @@ export function EnterAppScreen() {
     return { op, attempt }
   }
 
-  /** The open sign-in: the browser's own chooser. Runs on a tap, so it restores no cache. */
-  const enter = () => {
+  /**
+   * The open sign-in: the browser's own chooser. Runs on a tap, so it restores no cache. `phone`
+   * steers the prompt to the phone.
+   */
+  const enter = (phone = false) => {
     const attempt = passkeyTelemetry.begin({ ceremony: "sign_in", flow: "enter" })
     const op = startOp(attempt)
     const tag = selectedTag
-    lastAction.current = { kind: "enter" }
+    lastAction.current = { kind: "enter", phone }
     setRefusal(undefined)
     setStart(false)
     void run(async () => {
@@ -909,6 +948,7 @@ export function EnterAppScreen() {
               ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
               gate: promptGate,
               chooser: chooserRef.current,
+              ...(phone ? { phone } : {}),
               strictTag: strict,
               signal: op.signal,
               restoreCache: false,
@@ -939,7 +979,7 @@ export function EnterAppScreen() {
         // chosen by the verdict.
         if (e instanceof StoredAddressMismatchError) {
           fireEvent("action_failed", { action: "enter", code: failureCode(e) })
-          setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict: mismatchVerdictOf(e) })
+          setRefusal(mismatchRefusal(e))
           return
         }
         if (isPasskeyPolicyError(e)) {
@@ -966,11 +1006,21 @@ export function EnterAppScreen() {
     return { op, attempt }
   }
 
-  /** The pinned sign-in for what a row or the field named; opens on that tap, restoring no cache. */
-  const pinned = (target: Found) => {
+  /**
+   * The pinned sign-in for what a row or the field named; opens on that tap, restoring no cache.
+   * `phone` steers the prompt to the phone.
+   */
+  const pinned = (target: Found, phone = false) => {
     const attempt = passkeyTelemetry.begin({ ceremony: "sign_in", flow: "enter" })
     const op = startOp(attempt)
-    lastAction.current = { kind: "pinned", ...target }
+    lastAction.current = {
+      kind: "pinned",
+      tag: target.tag,
+      candidate: target.candidate,
+      l2Address: target.l2Address,
+      ...(target.moreKeys !== undefined ? { moreKeys: target.moreKeys } : {}),
+      phone,
+    }
     setSelectedTag(target.tag)
     setRefusal(undefined)
     setStart(false)
@@ -985,6 +1035,7 @@ export function EnterAppScreen() {
                 ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
                 gate: promptGate,
                 hints: target.candidate,
+                ...(phone ? { phone } : {}),
                 signal: op.signal,
                 restoreCache: false,
                 own,
@@ -1061,10 +1112,18 @@ export function EnterAppScreen() {
   const rerun = () => {
     const last = lastAction.current
     if (last.kind === "probe") probe()
-    else if (last.kind === "enter") enter()
+    else if (last.kind === "enter") enter(last.phone)
     else if (last.kind === "bound-grant") retryBoundGrant(last)
     else if (last.kind === "nameless") settleNamelessAgain(last)
-    else pinned(last)
+    else pinned(last, last.phone)
+  }
+
+  /** The way on from a miss that may be this Mac's own copy: what ran last, steered to the phone. */
+  const usePhone = () => {
+    dropResolve()
+    const last = lastAction.current
+    if (last.kind === "pinned") pinned(last, true)
+    else enter(true)
   }
 
   // The screen's three ways in. Each ends the resolve first: nothing it answers may land on a
@@ -1201,8 +1260,14 @@ export function EnterAppScreen() {
         ? promptCauses(currentDevicePosture())
         : undefined
     // A retry runs the same attempt again; where that could only end the same way, the screen is
-    // where the user tries again instead.
-    const retryable = refusal.probeCommitted || refusal.committed || !NO_RETRY.has(refusal.name)
+    // where the user tries again instead. A phone attempt that offered nothing may still reach it.
+    const last = lastAction.current
+    const phoneOffered =
+      (last.kind === "enter" || last.kind === "pinned") &&
+      last.phone === true &&
+      (notOffered || refusal.name === PASSKEY_NOT_ON_DEVICE)
+    const retryable =
+      refusal.probeCommitted || refusal.committed || !NO_RETRY.has(refusal.name) || phoneOffered
     return (
       <InvitationChrome landing>
         <div className="ww-passkey-sheet">
@@ -1215,7 +1280,9 @@ export function EnterAppScreen() {
             verdict={refusal.verdict}
             reportContext="enter"
             primary={
-              wrongKey
+              refusal.macPhone
+                ? { title: PHONE_STEPS_COPY.noPhone.back, onClick: usePhone, testId: "enter-phone" }
+                : wrongKey
                 ? { title: "Show passkeys", onClick: showPasskeys, testId: "enter-show-passkeys" }
                 : resumeTag
                 ? {
@@ -1241,6 +1308,7 @@ export function EnterAppScreen() {
                 pill("Cancel sign-in", "enter-cancel", cancelSignIn)
               ) : (
                 <>
+                  {refusal.macPhone && pill("Show passkeys", "enter-show-passkeys", showPasskeys)}
                   {pill("Back", "enter-back", back)}
                   {pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
                 </>

@@ -3453,8 +3453,61 @@ describe("WebAlphaAuthService steered to the phone", () => {
       credentialId: created.credentialId,
       phone: true,
     })
-    expect(recovered.observed?.attachment).toBe("platform")
+    expect(recovered.candidates.second).toBeDefined()
+    // Its label may be the phone's, so the observation names no class.
+    expect(recovered.observed).toEqual({ credentialId: created.credentialId })
     expect(ceremony.assertRequests.at(-1)!.hints).toEqual(["hybrid", "security-key"])
+  })
+
+  it("an untrusted browser's phone-steered divergent answer is never the certain wrong key", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, created } = await steering(false, { divergent: true })
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      service.clear()
+      const local = await service.unlock(deriveFor(created, "0xacct")).catch((e) => e)
+      expect((local as { verdict?: string }).verdict).toBe("wrong-key")
+      const steered = await service
+        .unlock(deriveFor(created, "0xacct"), { phone: true })
+        .catch((e) => e)
+      expect((steered as { verdict?: string }).verdict).toBe("not-reproduced")
+      expect((steered as { observed?: unknown }).observed).toEqual({
+        credentialId: created.credentialId,
+      })
+    } finally {
+      restore()
+    }
+  })
+
+  it("a record mismatch carries the answer and the record's provider", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, created } = await steering(true, { divergent: true })
+      await service.recordRecoveryMetadata({
+        credentialId: created.credentialId,
+        l2Address: "0xacct",
+        pubkey: created.pubkey,
+        prfSlot: created.prfSlot,
+        prfAaguid: APPLE_ICLOUD_AAGUID,
+        isMskRoot: true,
+      })
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      service.clear()
+      const err = await service.unlock(deriveFor(created, "0xacct")).catch((e) => e)
+      expect((err as { observed?: unknown }).observed).toEqual({
+        credentialId: created.credentialId,
+        attachment: "platform",
+        recordAaguid: APPLE_ICLOUD_AAGUID,
+      })
+    } finally {
+      restore()
+    }
   })
 
   it("a pinned passkey drops this computer's transport, and a fresh browser names the cross-device set", async () => {
