@@ -41,7 +41,7 @@ The guard parses TypeScript and JavaScript imports and fails when a workspace ed
 
 ## Environment capability owners
 
-Environment-backed suites are represented by private, code-free `@obsidion/ci-*` workspace packages. Their dependencies state which product packages the environment exercises: Postgres, full sandbox e2e, launch campaign, SDK sandbox, sandbox FPC and front-core's anvil suite each have one graph owner. When an environment starts consuming another package, update that capability package's manifest; do not add the product package to `scripts/ci-plan.mjs`.
+Environment-backed suites are represented by private, code-free `@obsidion/ci-*` workspace packages. Their dependencies state which product packages the environment exercises: Postgres, full sandbox e2e, launch campaign, SDK sandbox, sandbox FPC and front-core's environment-backed suites (its anvil suite and its metadata-migration sandbox suites) each have one graph owner. When an environment starts consuming another package, update that capability package's manifest; do not add the product package to `scripts/ci-plan.mjs`.
 
 The planner contains only the stable translation from capability-owner package names to GitHub workflow outputs. Terraform and the standalone Electron launcher remain explicit external targets because they are not members of the root pnpm workspace.
 

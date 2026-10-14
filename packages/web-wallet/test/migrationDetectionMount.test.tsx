@@ -100,6 +100,7 @@ vi.mock("../src/features/migration/migrationFee", async (importOriginal) => ({
 }))
 
 const { showReportableError } = await import("../src/errors/errorModal")
+const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const { getOperationStore, runOperation } = await import("../src/features/operations/operations")
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
@@ -229,6 +230,116 @@ describe("MigrationDetectionMount — metadata external funding", () => {
     expect(container.textContent).toContain("0x" + "12".repeat(20))
     expect(container.textContent).toContain("0x" + "34".repeat(20))
     expect(h.runMetadata).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("MigrationDetectionMount — metadata resume", () => {
+  it("starts only on consent, ignores duplicate clicks and exposes a resumable service error", async () => {
+    withTokenService()
+    let snapshot = {
+      plan: "signed-plan",
+      phase: "awaitingMessages",
+      error: undefined as string | undefined,
+    }
+    let publish = () => {}
+    let finish!: () => void
+    const controller = {
+      load: async () => {},
+      getSnapshot: () => snapshot,
+      subscribe: (listener: () => void) => {
+        publish = listener
+        return () => {}
+      },
+    }
+    h.metadataSession.mockResolvedValue({
+      controller,
+      service: { needsMigration: async () => true },
+    })
+    h.runMetadata.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          publish()
+          finish = () => {
+            snapshot = {
+              ...snapshot,
+              phase: "needsAttention",
+              error: "Destination registry changed",
+            }
+            publish()
+            resolve(snapshot)
+          }
+        }),
+    )
+    const current = {
+      ...incomplete.tuple,
+      updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+    }
+    h.probe.mockResolvedValue({ current, historic: [], residuals: [], pendingWithdrawals: 0 })
+    await render()
+    expect(h.runMetadata).not.toHaveBeenCalled()
+    const button = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Migrate",
+    )!
+    await act(async () => {
+      button.click()
+      button.click()
+    })
+    expect(h.runMetadata).toHaveBeenCalledTimes(1)
+    expect(h.runMetadata).toHaveBeenCalledWith(
+      controller,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
+    expect(button.disabled).toBe(true)
+    expect(container.textContent).toContain("Waiting for your deposit and sponsorship")
+    await act(async () => finish())
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      "Destination registry changed",
+    )
+    expect(button.disabled).toBe(false)
+    expect(button.textContent).toBe("Continue migration")
+    await act(async () => button.click())
+    expect(h.runMetadata).toHaveBeenCalledTimes(2)
+    await act(async () => finish())
+  })
+
+  it("offers a saved migration on a fresh mount and runs it only on a click", async () => {
+    withTokenService()
+    const record = { plan: "signed-plan", phase: "awaitingMessages" }
+    const read = webStorage.getItem.bind(webStorage)
+    const saved = vi
+      .spyOn(webStorage, "getItem")
+      .mockImplementation(async (key) =>
+        key === "migration-test" ? JSON.stringify(record) : read(key),
+      )
+    try {
+      const controller = {
+        load: async () => {},
+        getSnapshot: () => record,
+        subscribe: () => () => {},
+      }
+      h.metadataSession.mockResolvedValue({
+        controller,
+        service: { needsMigration: async () => false },
+      })
+      h.runMetadata.mockResolvedValue(record)
+      const current = {
+        ...incomplete.tuple,
+        updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+      }
+      h.probe.mockResolvedValue({
+        current,
+        historic: [{ ...incomplete.tuple, portal: "0x" + "02".repeat(20) }],
+        residuals: [],
+        pendingWithdrawals: 0,
+      })
+      await render()
+      expect(button("Continue migration")).toBeDefined()
+      expect(h.runMetadata).not.toHaveBeenCalled()
+      await act(async () => button("Continue migration")!.click())
+      expect(h.runMetadata).toHaveBeenCalledTimes(1)
+    } finally {
+      saved.mockRestore()
+    }
   })
 })
 
