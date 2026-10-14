@@ -135,10 +135,12 @@ export function RegistrationSheet({
             <Icon name="wallet" size={32} color="#fff" />
           </span>
           <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">{title}</h2>
-          <span className="ww-tag-pill">
-            <strong>@{tag}</strong>
-            <span>.zk.money</span>
-          </span>
+          {tag && (
+            <span className="ww-tag-pill">
+              <strong>@{tag}</strong>
+              <span>.zk.money</span>
+            </span>
+          )}
           {reservedUntil !== undefined && (
             <span className="ww-reserved-until">
               Reserved until {formatDateLabel(reservedUntil)}, {formatTimeLabel(reservedUntil)}

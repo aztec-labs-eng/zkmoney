@@ -767,14 +767,34 @@ export function OnboardingScreen({
     }
   }
 
+  // An account that exists without a name: it is naming itself, and the address comes with the name.
+  const namingExisting = (() => {
+    const identity = loadWalletIdentity()
+    return !!identity && !identity.handle
+  })()
+
   /**
    * The way on from the tag field. A ticket signup reads its welcome step first, and an app's
    * built-in browser reads the sheet's card instead of a prompt it cannot answer; every other
-   * signup goes straight to its passkey, with the deposit left for Home to ask for.
+   * signup goes straight to its passkey. A fresh signup leaves the deposit for Home to ask for; an
+   * account naming itself came for the address, so the claim shows it.
    */
   const startSignup = () => {
     if (fromPaylink || inAppHold) setStep("terms")
-    else leaveTerms(false)
+    else leaveTerms(namingExisting)
+  }
+
+  /** The signup's passkey makes the account with no name; the claim waits for a reason to pick one. */
+  const namelessRef = useRef(false)
+  const createWallet = () => {
+    if (inAppHold) {
+      setStep("terms")
+      return
+    }
+    namelessRef.current = true
+    setInviteNotice(undefined)
+    setHandle("")
+    leaveTerms(false)
   }
 
   /** Abandons the handle-availability read: a settled response after this becomes a no-op. */
@@ -844,6 +864,11 @@ export function OnboardingScreen({
       if (resumeTicketWithKeys(keys, previousStorageId)) return
       if (reloadIfSessionSwitched(previousStorageId, addressRef.current)) return abandonOp()
       fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode })
+      if (namelessRef.current) {
+        namelessRef.current = false
+        await completeSignup("")
+        return
+      }
       setCreateBusyPhase("claim")
       await applyClaimOutcome(await claimWithAnalytics(keys))
     } catch (err) {
@@ -1161,7 +1186,7 @@ export function OnboardingScreen({
     // Nothing advances until the identity is saved; a failure keeps this screen.
     try {
       await saveWalletIdentity({
-        handle: effectiveHandle,
+        ...(effectiveHandle ? { handle: effectiveHandle } : {}),
         address: addressRef.current!,
         claimedAt: Date.now(),
         ...(stillPending ? { pending: true } : {}),
@@ -3072,6 +3097,14 @@ export function OnboardingScreen({
         initialHandle={routeHandle ?? openRecord?.tag ?? undefined}
         busy={inviteBusy}
         header={inviteHeader}
+        naming={namingExisting}
+        // A visitor with nothing here yet starts with the passkey alone; a claim link, a resume,
+        // an open record and an unnamed account all have a name to deal with.
+        onCreateWallet={
+          !routeHandle && !openRecord && !resuming && !hasRouteGrant && !loadWalletIdentity()
+            ? createWallet
+            : undefined
+        }
         notice={step === "invite" ? inviteNotice : undefined}
         checkAvailability={step === "invite" && !passkeyEntry}
         grant={routeGrant}

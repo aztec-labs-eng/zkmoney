@@ -355,6 +355,7 @@ vi.mock("../src/features/onboarding/steps/InvitationStep", async (importOriginal
         <div>
           <span data-testid="invite-probe">{String(props.checkAvailability)}</span>
           <button onClick={() => props.onUnlock("taga")}>landing-signin</button>
+          {props.onCreateWallet && <button onClick={props.onCreateWallet}>landing-create</button>}
           {props.notice && (
             <span>
               {props.notice.kind === "taken"
@@ -1527,6 +1528,27 @@ describe("check status — ordering fix and custody heuristic", () => {
 })
 
 describe("signup modals — chained create-then-claim (ULT-667)", () => {
+  it("Create your wallet makes the account with the passkey alone: no claim, no name, then the wallet", async () => {
+    await render("/claim")
+    await click("landing-create")
+    expect(h.createAccount).toHaveBeenCalledTimes(1)
+    expect(h.claimTag).not.toHaveBeenCalled()
+    // Identity saved with no name: Home's card asks for one when there is a reason to.
+    expect(loadWalletIdentity()).toMatchObject({ address: L2_ADDRESS })
+    expect(loadWalletIdentity()?.handle).toBeUndefined()
+    expect(h.fireEvent).toHaveBeenCalledWith(
+      "onboarding_completed",
+      expect.objectContaining({ named: false }),
+    )
+    expect(container.textContent).toContain("all-set")
+  })
+
+  it("a claim link keeps its name step: the button that makes an account with no name is not offered", async () => {
+    await render("/claim/taga")
+    expect(button("landing-create")).toBeUndefined()
+    expect(button("landing-signin")).toBeTruthy()
+  })
+
   it("custody completes the signup: identity first, then All set! and the wallet", async () => {
     h.claimTag.mockResolvedValue({
       kind: "custody",

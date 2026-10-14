@@ -20,15 +20,15 @@ export function NameRequiredScreen({ pending }: { pending?: boolean }) {
             className="zkm-type-card-title"
             style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
           >
-            {pending ? "Finishing your registration" : "Register a name first"}
+            {pending ? "Finishing your registration" : "Pick your name first"}
           </span>
           <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
             {pending
               ? "Sending, withdrawing and payment links unlock as soon as your registration reaches the network. This takes a few minutes."
-              : "Sending, depositing and withdrawing are paid for by your registration. Register a name to unlock them."}
+              : "Your deposit address comes with your name, and your name is what people pay. Pick one to add funds, send and withdraw."}
           </span>
           {!pending && (
-            <PrimaryGradientButton title="Register a name" onClick={() => navigate("/claim")} />
+            <PrimaryGradientButton title="Pick a name" onClick={() => navigate("/claim")} />
           )}
           <button
             type="button"

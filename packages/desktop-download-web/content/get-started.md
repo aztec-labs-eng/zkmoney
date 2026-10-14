@@ -65,15 +65,15 @@ Reserved names are the only exception. Every other tag is first come, first serv
 
 ## How to get started
 
-1. Open [zk.money](https://zk.money) and choose **Choose your tag**.
-2. Type the tag you want. zk.money tells you at once whether it is free.
-3. Create your passkey. On a phone, confirm with your face or fingerprint, or tap your security
+1. Open [zk.money](https://zk.money) and choose **Create your wallet**. That is the whole form.
+2. Create your passkey. On a phone, confirm with your face or fingerprint, or tap your security
    key. On a computer, scan the QR code with your phone and confirm there, or use your security
    key. zk.money does not accept a passkey saved on the computer itself at sign-up.
-4. You are in. Your tag is held for seven days, and Home shows "Add funds to keep @tag" until your
-   first deposit lands. Sending, receiving to a tag and payment links switch on once it does.
-5. When you are ready, choose **Add funds** and send at least $2 in USDC, USDT or DAI to the address
-   the wallet shows, paying the Ethereum gas on it. It becomes your balance and activates your tag.
+3. You are in. Home shows "Pick your name" until you choose a tag; nothing else is asked for.
+4. Pick your tag when you want to add funds or be paid. zk.money tells you at once whether it is
+   free, holds it for seven days, and shows your deposit address with it.
+5. Send at least $2 in USDC, USDT or DAI to that address, paying the Ethereum gas on it. It becomes
+   your balance and activates your tag.
 6. Your tag becomes active. The claim usually settles in about one minute. zk.money tells you when
    it takes longer.
 

@@ -83,7 +83,7 @@ describe("gates on the wallet's flows", () => {
       loadWalletIdentity.mockReturnValue({ address: "0xabc" })
       mount("deposit", NameGate)
       expect(host.querySelector('[data-testid="name-required"]')).toBeTruthy()
-      expect(host.textContent).toContain("Register a name first")
+      expect(host.textContent).toContain("Pick your name first")
       expect(host.textContent).not.toContain("deposit screen")
     })
 

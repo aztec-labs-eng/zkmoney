@@ -12,10 +12,11 @@ Status: implemented on the `onboarding-experiment-simple` branch for the wallet,
 
 ## The flow
 
-1. Open `zk.money`. Type a tag. Tap once for a passkey. You are in. One site, one tap, nothing to pay, under thirty seconds.
-2. Home shows a zero balance, "Add funds to keep @tag", and the seven-day hold. No sheet, no quote, no countdown modal.
-3. The first deposit, of any amount from $2, funds you, registers the tag on L1 out of the deposit's own fee, and opens sponsored transactions. The user never meets "registration" as a concept.
-4. Sending, paylinks and receive-by-tag unlock when funds land, which is the moment they become usable anyway.
+1. Open `zk.money`. One button, "Create your wallet". Tap once for a passkey. You are in. One site, one tap, nothing to pay, nothing to type.
+2. Home shows a zero balance and "Pick your name". Nothing opens over it.
+3. The tag is asked for when it has a job: tapping "Add funds" or "Receive", or the Home card. Picking it shows the deposit address with it, and holds the name for seven days.
+4. The first deposit, of any amount from $2, funds you, registers the tag on L1 out of the deposit's own fee, and opens sponsored transactions. The user never meets "registration" as a concept.
+5. Sending, paylinks and receive-by-tag unlock when funds land, which is the moment they become usable anyway.
 
 ## Why the old flow asked for so much
 
@@ -36,8 +37,9 @@ A key, which is the one unavoidable tap. An account, which is free to derive fro
 
 **Wallet** (`packages/web-wallet`)
 
-- The wallet no longer redirects fresh visitors to the campaign site. Sign-up starts on the wallet's own landing: "Pick your tag", one field, "Create account".
-- "Create account" runs the claim-status check and starts the passkey ceremony at once. There is no terms sheet. The laptop phone-steps gate and the in-app-browser card keep their places, since both sit on the ceremony itself.
+- The wallet no longer redirects fresh visitors to the campaign site. Sign-up starts on the wallet's own landing: one button, "Create your wallet", and a "Sign in" link.
+- That button runs the passkey ceremony and saves an account with no name. There is no tag field and no terms sheet. The laptop phone-steps gate and the in-app-browser card keep their places, since both sit on the ceremony itself.
+- The tag step ("Pick your tag", one field, "Claim tag") is reached from Home's "Pick your name" card and from Add funds, Send, Receive and Withdraw, which all need a name. Claiming it there shows the deposit address at once. A claim link still opens on its name.
 - A signup that did not ask for a deposit address goes straight into the wallet after the claim. The pending step with the address is reached from Home or the claim route over the durable record.
 - Home's activation card reads "Add funds to keep @tag. Your first deposit becomes your balance and activates @tag." with the hold's end. Home's deposit action opens it.
 - The sheet behind "Add funds" quotes $2, asks the user to send at least that, and says what happens: it becomes the balance and activates the tag. "Get instant access" and "Activate account" are gone.

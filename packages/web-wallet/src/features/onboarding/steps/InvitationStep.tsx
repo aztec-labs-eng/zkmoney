@@ -29,6 +29,8 @@ export function InvitationStep({
   onUnlock,
   onLogIn,
   onCancelSignIn,
+  naming = false,
+  onCreateWallet,
 }: {
   initialHandle?: string
   busy: boolean
@@ -51,6 +53,13 @@ export function InvitationStep({
   onLogIn?: () => void
   /** Abandons whatever made this step busy. */
   onCancelSignIn: () => void
+  /** An account that exists without a name is picking one: the address comes with it. */
+  naming?: boolean
+  /**
+   * A visitor with nothing here yet: the landing is one button that makes the account with the
+   * passkey alone, and the tag waits for a reason to pick it.
+   */
+  onCreateWallet?: () => void
 }) {
   const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
   const valid = normalizeTag(typed) !== null
@@ -145,11 +154,50 @@ export function InvitationStep({
     )
   }
 
+  if (onCreateWallet) {
+    return (
+      <div className="ww-invite__content">
+        <h1 className="ww-invite__title">Create your wallet</h1>
+        <p className="ww-invite__subtitle">One passkey. Nothing to pay, nothing to type.</p>
+        {currentDevicePosture() === "phone" && (
+          <PasskeyWarn testId="passkey-loss-notice">
+            <p>{PHONE_STEPS_COPY.loss.line}</p>
+          </PasskeyWarn>
+        )}
+        <PrimaryGradientButton
+          title="Create your wallet"
+          isDisabled={busy}
+          isLoading={busy}
+          onClick={onCreateWallet}
+        />
+        {busy && (
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-invite-cancel"
+            onClick={onCancelSignIn}
+          >
+            Cancel
+          </button>
+        )}
+        {onLogIn && (
+          <p className="ww-invite__footer">
+            Already have an account?{" "}
+            <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+              Sign in
+            </button>
+          </p>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="ww-invite__content">
       <h1 className="ww-invite__title">Pick your tag</h1>
       <p className="ww-invite__subtitle">
-        One passkey, nothing to pay. Your tag is held for seven days.
+        {naming
+          ? "People pay you by name, and your deposit address comes with it."
+          : "One passkey, nothing to pay. Your tag is held for seven days."}
       </p>
       <form className="ww-invite__inputrow" onSubmit={submit}>
         <input
@@ -182,6 +230,8 @@ export function InvitationStep({
             <Spinner size={14} color="#fff" />
           ) : recoverBoundGrant ? (
             <>Continue with passkey &rarr;</>
+          ) : naming ? (
+            <>Claim tag &rarr;</>
           ) : (
             <>Create account &rarr;</>
           )}

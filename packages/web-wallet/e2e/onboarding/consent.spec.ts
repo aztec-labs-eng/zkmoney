@@ -82,7 +82,7 @@ test("consent declined: only the identifier-free signup ping is sent, and the de
   // nothing of its own. The invitation page itself does not wait on a PXE reboot.
   const beforeReturn = posts.length
   await page.goto("/claim")
-  await expect(page.getByRole("heading", { name: "Pick your tag" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "Create your wallet" })).toBeVisible({
     timeout: 30_000,
   })
   await expect(share).toHaveCount(0)

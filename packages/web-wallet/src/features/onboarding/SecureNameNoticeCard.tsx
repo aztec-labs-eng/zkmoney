@@ -363,9 +363,9 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
 }
 
 /**
- * The standing prompt for a nameless account: the wallet works, but receiving by tag, sponsored
- * fees, and messaging all wait on a registered name. Leads to the name step; the ceremony there
- * asserts the existing passkey instead of minting one.
+ * The standing prompt for an account made with the passkey alone: the wallet works, but receiving
+ * by tag, adding funds, sponsored fees and messaging all wait on a name. Leads to the name step;
+ * the ceremony there asserts the existing passkey instead of minting one.
  */
 export function RegisterNameCard() {
   const navigate = useNavigate()
@@ -384,9 +384,10 @@ export function RegisterNameCard() {
           Pick your name
         </span>
         <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-          People pay a name, not an address. Register yours whenever you are ready.
+          People pay you by name, and your deposit address comes with it. Pick one whenever you are
+          ready.
         </span>
-        <PrimaryGradientButton title="Register a name" onClick={() => navigate("/claim")} />
+        <PrimaryGradientButton title="Pick a name" onClick={() => navigate("/claim")} />
       </div>
     </Card>
   )

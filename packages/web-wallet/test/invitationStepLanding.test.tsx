@@ -89,6 +89,23 @@ describe("InvitationStep landing layout", () => {
     expect(onLogIn).toHaveBeenCalled()
   })
 
+  it("is one button for a visitor with nothing here yet, and keeps the sign-in link", async () => {
+    const onCreateWallet = vi.fn()
+    await render({ header: undefined, onCreateWallet })
+    expect(container.querySelector("h1")?.textContent).toBe("Create your wallet")
+    expect(container.querySelector('input[aria-label="Your tag"]')).toBeNull()
+    const create = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent === "Create your wallet",
+    )!
+    await act(async () => create.click())
+    expect(onCreateWallet).toHaveBeenCalledTimes(1)
+    const signIn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent === "Sign in",
+    )!
+    await act(async () => signIn.click())
+    expect(onLogIn).toHaveBeenCalled()
+  })
+
   it("keeps the heading layout when no header is given", async () => {
     await render({ header: undefined })
     expect(container.querySelector("h1")?.textContent).toBe("Pick your tag")
