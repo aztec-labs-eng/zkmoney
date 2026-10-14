@@ -53,6 +53,9 @@ export function InviteFlow() {
             {FRIENDS_FOR_FREE_TAG === 1 ? "friend" : "friends"} · by{" "}
             {deadlineFormat.format(deadline)}
           </p>
+          <p className="lcw-invite__rule">
+            Counts once a friend opens your link and reserves a tag. Signing in alone doesn&rsquo;t.
+          </p>
         </div>
         <div className="lcw-invite__group">
           <ShareCard handle={user.handle} label="I reserved my zk.money tag" />

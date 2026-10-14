@@ -259,7 +259,7 @@ function RegistrationSheetPayment({
             free ? (
               <>Send at least {due(total)} to activate your account. The tag is free.</>
             ) : (
-              <>Send at least {due(total)} to claim your tag and activate your account.</>
+              <>Send at least {due(total)}. It becomes your balance and activates your tag.</>
             )
           ) : free ? (
             <>
@@ -270,7 +270,7 @@ function RegistrationSheetPayment({
               .
             </>
           ) : (
-            <>Send at least {due(total)} to claim your tag and activate your account.</>
+            <>Send at least {due(total)}. It becomes your balance and activates your tag.</>
           )}
           {/* What and where, with logos, right under the ask: readers looked for it here. */}
           <span className="ww-reg-sheet__fund" data-testid="registration-sheet-funding">

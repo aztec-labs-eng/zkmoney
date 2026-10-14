@@ -19,10 +19,10 @@ export const SANDBOX_FPC_FUNDING_CUT = 0n
  * has. The fee must clear the sweep fee, or `RegistrationController._checkPayment` reverts every
  * sweep.
  */
-export const SANDBOX_REGISTRATION_MIN = 95n * 10n ** 17n
-export const SANDBOX_REGISTRATION_FEE = 49n * 10n ** 17n
-/** The earned schedule's minimum. Mirrors staging. */
-export const SANDBOX_REGISTRATION_EARNED_MIN = 44n * 10n ** 17n
+export const SANDBOX_REGISTRATION_MIN = 5n * 10n ** 17n
+export const SANDBOX_REGISTRATION_FEE = 5n * 10n ** 17n
+/** The earned schedule's minimum: the same as standard, since the tag price is the sweep fee alone. */
+export const SANDBOX_REGISTRATION_EARNED_MIN = 5n * 10n ** 17n
 
 /**
  * What the deploy resolves off its env before pricing: both schedules, the RegistrationSIPA's

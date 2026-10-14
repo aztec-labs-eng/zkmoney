@@ -29,6 +29,7 @@ const { clearWalletIdentity, saveWalletIdentity } = await import(
   "../src/features/identity/walletIdentity"
 )
 const { saveRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
+const { askedTotal } = await import("../src/features/onboarding/registrationAsk")
 
 const EOA = "0xE0A0000000000000000000000000000000000001"
 
@@ -262,10 +263,11 @@ describe("admission_checked instrumentation", () => {
 
 describe("observed campaign deposit grants pending entry independently of sweep readiness", () => {
   const record = pendingRecord({ l2Address: L2_A })
-  // Staging's earned schedule: a 4.9 floor under the 5 an earned tag is asked to deposit.
-  const EARNED = { fee: String(DAI / 2n), minDeposit: String((44n * DAI) / 10n) }
-  const EARNED_FLOOR = (49n * DAI) / 10n
-  // Staging's portal cut, which the 4.4 minimum outranks.
+  // An earned schedule: a 1.5 floor under what an earned tag is asked to deposit.
+  const EARNED = { fee: String(DAI / 2n), minDeposit: String(DAI) }
+  const EARNED_FLOOR = (15n * DAI) / 10n
+  const ASK = askedTotal("earned_tag")
+  // Staging's portal cut, which the 1 DAI minimum outranks.
   const CUT = DAI / 10n
   beforeEach(() => {
     localStorage.clear()
@@ -309,7 +311,7 @@ describe("observed campaign deposit grants pending entry independently of sweep 
       })
     }
     expect(recordDepositAdmission(record, EARNED_FLOOR, cut)).toBe(false)
-    expect(recordDepositAdmission(record, 5n * DAI, cut)).toBe(true)
+    expect(recordDepositAdmission(record, ASK, cut)).toBe(true)
   })
 
   it("never lifts the bar over the asked total, whatever the signed schedule prices", () => {
@@ -323,8 +325,8 @@ describe("observed campaign deposit grants pending entry independently of sweep 
       fee: String(5n * DAI),
       minDeposit: String(10n * DAI),
     })
-    expect(recordDepositAdmission(record, 5n * DAI, CUT)).toBe(true)
-    expect(recordDepositAdmission(record, 5n * DAI - 1n, CUT)).toBe(false)
+    expect(recordDepositAdmission(record, ASK, CUT)).toBe(true)
+    expect(recordDepositAdmission(record, ASK - 1n, CUT)).toBe(false)
   })
 
   const refund = { amount: 5n * 10n ** 18n, txHash: "0x07" as const }

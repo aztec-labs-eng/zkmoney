@@ -165,7 +165,7 @@
     {
       "action": "reachable",
       "role": "button",
-      "name": "Deposit 15 DAI",
+      "name": "Deposit $2.00",
       "exact": true
     }
   ],

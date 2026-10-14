@@ -578,27 +578,31 @@ it("preserves the campaign expectation when the same quote is refreshed, but nev
 })
 
 describe("what to ask for and what the chain takes are two figures", () => {
-  // Staging's v9 controller: a 14.5 floor under the 15 every registration is asked for.
-  const staging = { min: dai(9.5), fee: dai(5) }
-  // An earned schedule: the tag price waived down to the relayer's cut, its 4.9 floor under the 5
+  // A deployment's standard schedule: a 1.5 floor under what every registration is asked for.
+  const staging = { min: dai(0.5), fee: dai(1) }
+  // An earned schedule: the tag price waived down to the relayer's cut, its 1.5 floor under what
   // an earned tag is asked for.
-  const earned = { min: dai(4.4), fee: dai(0.5) }
+  const earned = { min: dai(1), fee: dai(0.5) }
   // Staging's portal funding cut, under both minimums.
   const CUT = dai(0.1)
 
   it.each([
     ["before any schedule is known, with no split", undefined, CUT, undefined, undefined],
-    ["once the schedule lands, with headroom over the floor", staging, CUT, dai(5), dai(14.5)],
-    ["on the schedule alone, the floor waiting for the cut", staging, undefined, dai(5), undefined],
+    ["once the schedule lands, with headroom over the floor", staging, CUT, dai(1), dai(1.5)],
+    ["on the schedule alone, the floor waiting for the cut", staging, undefined, dai(1), undefined],
   ])("asks the constant standard total %s", (_, schedule, cut, fee, floor) => {
-    expect(registrationQuote(schedule, "standard", cut)).toEqual({ total: dai(15), fee, floor })
+    expect(registrationQuote(schedule, "standard", cut)).toEqual({
+      total: askedTotal("standard"),
+      fee,
+      floor,
+    })
   })
 
   it("asks the earned total for an earned schedule, with headroom over its floor", () => {
     const quote = registrationQuote(earned, "earned_tag", CUT)
-    expect(quote.total).toBe(dai(5))
-    expect(quote.floor).toBe(dai(4.9))
-    expect(registrationQuote(undefined, "earned_tag", CUT).total).toBe(dai(5))
+    expect(quote.total).toBe(askedTotal("earned_tag"))
+    expect(quote.floor).toBe(dai(1.5))
+    expect(registrationQuote(undefined, "earned_tag", CUT).total).toBe(askedTotal("earned_tag"))
   })
 
   it("prices the floor off the cut once it outranks the minimum", () => {
@@ -607,12 +611,12 @@ describe("what to ask for and what the chain takes are two figures", () => {
   })
 
   it("reads a signed earned floor under the ask as quotable, and one over it as not", () => {
-    expect(floorExceedsAsk({ min: dai(4.4), fee: dai(0.5) }, "earned_tag", CUT)).toBe(false)
+    expect(floorExceedsAsk(earned, "earned_tag", CUT)).toBe(false)
     expect(floorExceedsAsk({ min: dai(5), fee: dai(0.5) }, "earned_tag", CUT)).toBe(true)
-    // The standard ask leaves the same schedule far inside its own bar.
-    expect(floorExceedsAsk({ min: dai(5), fee: dai(0.5) }, "standard", CUT)).toBe(false)
+    // Both kinds are asked the same figure, so the standard ask refuses that schedule too.
+    expect(floorExceedsAsk({ min: dai(5), fee: dai(0.5) }, "standard", CUT)).toBe(true)
     // A cut that outranks the minimum lifts the floor over the earned ask.
-    expect(floorExceedsAsk({ min: dai(4.4), fee: dai(0.5) }, "earned_tag", dai(4.5))).toBe(true)
+    expect(floorExceedsAsk(earned, "earned_tag", dai(4.5))).toBe(true)
     // No cut, no verdict.
     expect(floorExceedsAsk({ min: dai(5), fee: dai(0.5) }, "earned_tag", undefined)).toBeUndefined()
   })

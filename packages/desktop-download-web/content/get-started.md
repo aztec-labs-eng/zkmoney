@@ -2,6 +2,22 @@
 
 You can think of your account as consisting of a passkey and a tag name, like `bob.zk.money`.
 
+## Where to sign up
+
+Open [zk.money](https://zk.money) in the browser you already use. There is nothing to install. The
+simplest place to sign up is your phone: its browser, its face or fingerprint unlock, done.
+
+- **On a phone**, use Safari on iPhone or Chrome on Android. Links opened inside another app, such
+  as X or Telegram, open in that app's own browser, where passkeys do not work; choose **Open in
+  browser** when zk.money asks.
+- **On a computer**, Safari, Chrome, Brave, Edge and Firefox all work. Keep your phone nearby: at
+  sign-up the passkey is made on your phone through a QR code (or on a security key), so that a lost
+  laptop does not mean a lost wallet. Signing in later can use the computer's own copy once your
+  passkey has synced to it.
+- **Do not start with zk.money Desktop.** It is a fallback that runs the same wallet from your own
+  computer if the website is ever down. It needs Google Chrome specifically and has extra steps.
+  Sign up on the website first; see [How to run the desktop app](/docs/desktop) only if you need it.
+
 ## Passkey
 
 A passkey is a credential that your device or password manager holds. You unlock it with your face,
@@ -41,27 +57,24 @@ Reserved names are the only exception. Every other tag is first come, first serv
 
 - A phone that keeps passkeys in iCloud Keychain, Google Password Manager or 1Password, or a YubiKey
   5 security key. See [Which passkeys work](/docs/passkeys#which-passkeys-work).
-- A first deposit of at least $15 in USDC, USDT or DAI. Claiming a tag costs $4.90, and an
-  additional $0.10 goes to the fee-paying contract, so $15 in DAI leaves you with $10. USDC and
-  USDT are swapped to DAI on the way in, so the opening balance also moves with the swap rate; see
-  [Limits](/docs/limits).
-- The sign-up flow has two ways to waive the $4.90 tag fee. With it waived, a first deposit of at
-  least $5 is still required, and you'll pay $0.60 in fees to cover registration, so $5 in DAI
-  leaves you with $4.40.
-  1. Prove that you own a wallet from the prior zk.money system that sunset in 2024.
-  2. Get one person to claim a zk.money tag through your share link.
+- Nothing, to sign up. The tag is free and the wallet opens as soon as your passkey exists.
+- A first deposit of at least $2 in USDC, USDT or DAI, whenever you are ready. $0.60 of it pays the
+  relayer that moves it in and tops up the fee-paying contract, so $2 in DAI leaves you with $1.40.
+  USDC and USDT are swapped to DAI on the way in, so the opening balance also moves with the swap
+  rate; see [Limits](/docs/limits).
 
 ## How to get started
 
-1. Navigate to the sign-up flow.
-2. You type the tag you want.
-3. You create a passkey. On a phone, you confirm with your face or fingerprint, or tap your security
-   key. On a computer, you scan a QR code with your phone and confirm there, or use your security
+1. Open [zk.money](https://zk.money) and choose **Choose your tag**.
+2. Type the tag you want. zk.money tells you at once whether it is free.
+3. Create your passkey. On a phone, confirm with your face or fingerprint, or tap your security
+   key. On a computer, scan the QR code with your phone and confirm there, or use your security
    key. zk.money does not accept a passkey saved on the computer itself at sign-up.
-4. You send a first deposit of at least $15 in USDC, USDT or DAI, and pay the Ethereum gas on it.
-   $5 of it covers the tag and the fees, so $15 leaves you with $10. If your tag fee is waived,
-   zk.money asks for $5 instead.
-5. Your tag becomes active. The claim usually settles in about one minute. zk.money tells you when
+4. You are in. Your tag is held for seven days, and Home shows "Add funds to keep @tag" until your
+   first deposit lands. Sending, receiving to a tag and payment links switch on once it does.
+5. When you are ready, choose **Add funds** and send at least $2 in USDC, USDT or DAI to the address
+   the wallet shows, paying the Ethereum gas on it. It becomes your balance and activates your tag.
+6. Your tag becomes active. The claim usually settles in about one minute. zk.money tells you when
    it takes longer.
 
 ## Troubleshooting failed sign-ups

@@ -501,6 +501,10 @@ export function lapTimer(): () => number {
  * so a message that matches nothing degrades to "unknown" rather than leaking.
  */
 export type FailureCode =
+  // Settings feedback: no relay in this build, the relay refused, or it never answered.
+  | "relay_unavailable"
+  | "relay_rejected"
+  | "relay_unreachable"
   | "tag_taken"
   | "tag_mismatch"
   | "signin_cancelled"

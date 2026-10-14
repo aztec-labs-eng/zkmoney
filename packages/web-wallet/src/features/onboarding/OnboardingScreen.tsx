@@ -1,4 +1,3 @@
-import { leavePage } from "../../platform/storage/walletStorage"
 import { ModalFrame } from "../../ui/Modal"
 import {
   useCallback,
@@ -687,22 +686,6 @@ export function OnboardingScreen({
     intoWallet()
   }
 
-  /** Fresh signup starts on the campaign; grants, active registrations and entered accounts stay here. */
-  const leaveForCampaign = (): boolean => {
-    if (mock || embedded || hasRouteGrant || !config.campaignUrl) return false
-    try {
-      void leavePage(config.campaignUrl)
-    } catch {
-      return false
-    }
-    return true
-  }
-  useEffect(() => {
-    if (passkeyEntry || openRecord || recoveryVisit || resuming) return
-    if (loadWalletIdentity()) return
-    leaveForCampaign()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- retry only when the route grant is cleared
-  }, [hasRouteGrant])
   const checkRouteGrant = Boolean(
     routeHandle &&
       routeGrantToken &&
@@ -748,11 +731,12 @@ export function OnboardingScreen({
     }, 200000)
   }
 
+  /** "Create account": the claim-status read gates the passkey against an already-claimed tag. */
   const unlockAccess = async (typedHandle: string) => {
     const chosenHandle = normalizeTag(typedHandle) ?? ""
     if (mock) {
       setHandle(chosenHandle)
-      setStep("terms")
+      startSignup()
       return
     }
     setInviteNotice(undefined)
@@ -777,7 +761,7 @@ export function OnboardingScreen({
           setModalBusy(true)
           setStep("create")
           void claimTagStep()
-        } else setStep("terms")
+        } else startSignup()
       }
     } catch (err) {
       if (gen !== inviteGen.current) return
@@ -791,6 +775,16 @@ export function OnboardingScreen({
     } finally {
       if (gen === inviteGen.current) setInviteBusy(false)
     }
+  }
+
+  /**
+   * The way on from the tag field. A ticket signup reads its welcome step first, and an app's
+   * built-in browser reads the sheet's card instead of a prompt it cannot answer; every other
+   * signup goes straight to its passkey, with the deposit left for Home to ask for.
+   */
+  const startSignup = () => {
+    if (fromPaylink || inAppHold) setStep("terms")
+    else leaveTerms(false)
   }
 
   /** Abandons the handle-availability read: a settled response after this becomes a no-op. */
@@ -1420,10 +1414,13 @@ export function OnboardingScreen({
       }),
     )
     setFreshClaim(outcome.claim)
+    // Entry asks no waitlist: a claim that did not ask for the address goes straight into the
+    // wallet, and Home asks for the deposit until it lands. A paylink signup whose ticket was
+    // paused still owes a paid deposit, so it stays here to show the address.
     if (
       ticket ||
       passkeyEntry ||
-      (outcome.claim.terms?.reduced === true && !depositIntentRef.current)
+      (!depositIntentRef.current && (!fromPaylink || outcome.claim.terms?.reduced === true))
     ) {
       await finishSignup(handle)
       return
@@ -1518,8 +1515,6 @@ export function OnboardingScreen({
     setModalBusy(false)
     setCreateBusyPhase("passkey")
     setModalRefusal(undefined)
-    // A notice and a grant link stay here; other fresh signups return to the campaign.
-    if (!notice && leaveForCampaign()) return
     setInviteNotice(notice)
     setStep(fromPaylink ? "tag" : "invite")
     if (pathname.startsWith("/claim")) {
@@ -2301,11 +2296,7 @@ export function OnboardingScreen({
     if ((custodyHeld || depositReceived) && !wrongChain)
       return `Deposit received for @${pendingTag}`
     if (quoteExpired && !wrongChain) return `Refresh the deposit for @${pendingTag}`
-    // A waived tag is being activated, not bought; a paid one is buying its way off the waitlist.
-    // A paylink-funded reservation is claimed, not bought with an L1 send.
-    if (awaitingDeposit && !wrongChain) {
-      return paylinkStashed || feeWaived ? "Activate account" : "Get instant access"
-    }
+    if (awaitingDeposit && !wrongChain) return "Add funds"
     return `Claiming @${pendingTag}…`
   })()
   const pendingBody = (() => {
@@ -2347,7 +2338,7 @@ export function OnboardingScreen({
       return `@${pendingTag} is reserved. This payment funds the account — confirm to claim it.`
     }
     if (awaitingDeposit) {
-      return `@${pendingTag} is reserved for you. Send the deposit to the address below and the tag is yours when the deposit arrives on zk.money.`
+      return `@${pendingTag} is held for you. Send funds to the address below: they become your balance, and the tag is yours when they arrive on zk.money.`
     }
     return "Your claim is being confirmed. This can take a moment."
   })()
@@ -2684,54 +2675,66 @@ export function OnboardingScreen({
             <p>{PHONE_STEPS_COPY.loss.line}</p>
           </PasskeyWarn>
         )}
-        <PrimaryGradientButton
-          title={
-            fromPaylink
-              ? isTicketSignupCreating(ticketAttempt)
-                ? "Create another passkey"
-                : resumingTicket
-                ? "Continue with your passkey"
-                : "Create account with passkey"
-              : termsTotalLabel
-              ? `Deposit ${termsTotalLabel}`
-              : "Deposit to register"
-          }
-          buttonStyle={ctaStyle}
-          isDisabled={!passkeysSupported() || ticketHeld}
-          onClick={() => {
-            if (ticketHeld) return
-            if (ticketFragment && isTicketSignupCreating(ticketAttempt)) {
-              try {
-                restartTicketSignupAccount(
-                  config.rpId,
-                  linkIdentity(ticketFragment),
-                  ticketAttempt.attemptId,
-                )
-                setTicketAttempt(null)
-              } catch (err) {
-                try {
-                  setTicketAttempt(readTicketAttempt())
-                } catch {
-                  /* Show the restart error. */
-                }
-                setModalError(enterErrorMessage(err))
-                setStep("create")
-                return
-              }
+        {/* The deposit is never the way in: the wallet opens on the reservation. The create step
+            shows this after a failed ceremony, where it is the retry; the terms step, a fallback
+            and the in-app card's surface, offers the deposit beside it. */}
+        {!fromPaylink && (
+          <PrimaryGradientButton
+            title={
+              step !== "create"
+                ? "Enter now, deposit later"
+                : passkeyEntry
+                ? "Continue with passkey"
+                : "Create passkey"
             }
-            unheldGate.current = undefined
-            leaveTerms(!fromPaylink)
-          }}
-        />
-        {termsFree && !fromPaylink && (
-          <button
-            type="button"
-            className="zkm-btn-reset ww-deposit-actions__link"
-            onClick={() => leaveTerms(false)}
-            disabled={!passkeysSupported()}
-          >
-            I&apos;ll do this later
-          </button>
+            buttonStyle={ctaStyle}
+            isDisabled={!passkeysSupported()}
+            onClick={() => {
+              unheldGate.current = undefined
+              leaveTerms(false)
+            }}
+          />
+        )}
+        {(fromPaylink || step !== "create") && (
+          <PrimaryGradientButton
+            title={
+              fromPaylink
+                ? isTicketSignupCreating(ticketAttempt)
+                  ? "Create another passkey"
+                  : resumingTicket
+                  ? "Continue with your passkey"
+                  : "Create account with passkey"
+                : termsTotalLabel
+                ? `Deposit ${termsTotalLabel}`
+                : "Deposit to register"
+            }
+            buttonStyle={fromPaylink ? ctaStyle : "dark"}
+            isDisabled={!passkeysSupported() || ticketHeld}
+            onClick={() => {
+              if (ticketHeld) return
+              if (ticketFragment && isTicketSignupCreating(ticketAttempt)) {
+                try {
+                  restartTicketSignupAccount(
+                    config.rpId,
+                    linkIdentity(ticketFragment),
+                    ticketAttempt.attemptId,
+                  )
+                  setTicketAttempt(null)
+                } catch (err) {
+                  try {
+                    setTicketAttempt(readTicketAttempt())
+                  } catch {
+                    /* Show the restart error. */
+                  }
+                  setModalError(enterErrorMessage(err))
+                  setStep("create")
+                  return
+                }
+              }
+              unheldGate.current = undefined
+              leaveTerms(!fromPaylink)
+            }}
+          />
         )}
       </div>
     )
@@ -2779,8 +2782,13 @@ export function OnboardingScreen({
         ) : (
           <RegistrationSheet
             tag={handle}
-            title={termsFree ? "Activate account" : "Get instant access"}
+            title={step === "create" ? "Create your passkey" : "Add funds"}
             reservedUntil={reservedUntil({ deadline: untilHint ?? 0 }, nowMs)}
+            note={
+              step === "terms" && !registrationsPaused && !inAppCard
+                ? `@${handle} is held for you. Enter now and deposit when you're ready; sending and payment links unlock once the deposit lands.`
+                : undefined
+            }
             onClose={termsDismissible ? closeToInvite : undefined}
             // One thing at a time, as on the pending step: the terms stand aside while the passkey
             // runs, and come back under the deposit address the claim returns.
@@ -3027,10 +3035,11 @@ export function OnboardingScreen({
                   {(depositAdmitted || refundedFrom) && (
                     <PrimaryGradientButton title="Back to wallet" onClick={intoWallet} />
                   )}
+                  {/* Entry asks no waitlist, so the deposit never has to come first: the wallet
+                      opens on the reservation and Home asks for the deposit until it lands. */}
                   {!paylinkPending &&
                     !quoteExpired &&
                     awaitingDeposit &&
-                    feeWaived &&
                     !quoteMismatch &&
                     !depositAdmitted && (
                       <PrimaryGradientButton

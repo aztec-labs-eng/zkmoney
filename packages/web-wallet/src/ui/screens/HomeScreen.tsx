@@ -604,6 +604,10 @@ export function HomeScreen() {
                   <Icon name="x" size={14} />
                 </button>
                 <img className="ww-invite-card__art" src={gift} alt="" />
+                <p className="ww-invite-card__note">
+                  A friend who opens this link and reserves a tag waives your tag fee. Signing in
+                  alone doesn&apos;t count.
+                </p>
                 <div className="ww-invite-card__field">
                   <span>Referral link</span>
                   <code>{inviteLink}</code>

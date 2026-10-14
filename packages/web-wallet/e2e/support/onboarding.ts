@@ -92,8 +92,10 @@ export async function expectRegistrationSheet(
   timeoutMs = 30_000,
 ): Promise<void> {
   await expect(
-    page.getByRole("heading", { name: /^(Activate account|Get instant access)$/ }),
-  ).toBeVisible({ timeout: timeoutMs })
+    page.getByRole("heading", { name: /^(Add funds|Create your passkey)$/ }),
+  ).toBeVisible({
+    timeout: timeoutMs,
+  })
   await expect(page.getByText(`@${handle}`, { exact: true })).toBeVisible()
 }
 
@@ -109,26 +111,17 @@ export async function onboard(
   },
 ): Promise<string> {
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
-  // The claim-link handle prefills the input; Unlock access adopts it directly and the claim
-  // status is a real Registry read. It opens the register dialog with the deposit terms.
+  await expect(page.getByRole("heading", { name: "Pick your tag" })).toBeVisible({
+    timeout: 15_000,
+  })
+  // The claim-link handle prefills the input; Create account adopts it directly, reads the claim
+  // status off the Registry, and starts the passkey ceremony at once. A laptop holds at the phone
+  // steps first; a phone's own passkey opens at once. The claim chains on the same spinner and the
+  // wallet opens on the reservation. "All set!" is deliberately transient (1.4s), so synchronize on
+  // the consent prompt it hands to — the last gate before Home. Decline by default so other specs
+  // send nothing.
   await page.getByTestId("unlock-access").click()
-  await expectRegistrationSheet(page, handle)
-  // Deposit: real passkey ceremony, then the claim chains automatically on the same spinner and
-  // the pending step reveals the registration deposit address. A laptop holds at the phone steps
-  // first; a phone's own passkey opens at once.
-  await page.getByRole("button", { name: /^Deposit/ }).click()
   if (opts?.posture !== "phone") await continuePastPhoneSteps(page)
-  const depositAddress = await revealedDepositAddress(page)
-  // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
-  // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
-  await expect
-    .poll(async () => (await pendingRegistrationRecord(page))?.broadcast, { timeout: 180_000 })
-    .toBe(true)
-  await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
-  // The deposit covers the quote, so entry is instant — before the relayer's sweep. "All set!" is
-  // deliberately transient (1.4s), so synchronize on the consent prompt it hands to — the last gate
-  // before Home. Decline by default so other specs send nothing.
   await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible({
     timeout: 180_000,
   })
@@ -138,6 +131,19 @@ export async function onboard(
     })
     .click()
   // Home's balance label: the word, or the account pill where the profile lists a savings asset.
+  await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: flowTimeout })
+  // The wallet is open on the reservation; the deposit address is the pending step's, reached from
+  // Home's "Add funds" card or the claim route on the durable record. The deferred SIPA broadcast
+  // is what the relayer sweeps from — wait for it to land before funding, so a broadcast failure
+  // surfaces here instead of as a sweep that never comes.
+  await page.goto(`/claim/${handle}`)
+  await expectRegistrationSheet(page, handle, 120_000)
+  const depositAddress = await revealedDepositAddress(page)
+  await expect
+    .poll(async () => (await pendingRegistrationRecord(page))?.broadcast, { timeout: 180_000 })
+    .toBe(true)
+  await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
+  await page.goto("/")
   await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: flowTimeout })
   const address = (
     JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as { address: string }

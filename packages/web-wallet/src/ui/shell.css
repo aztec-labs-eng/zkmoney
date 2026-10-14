@@ -1130,6 +1130,12 @@
   letter-spacing: 0.3px;
   color: var(--text-primary);
 }
+.ww-invite-card__note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
 .ww-invite-card__art {
   width: 80px;
   height: 80px;

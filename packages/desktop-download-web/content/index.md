@@ -30,9 +30,10 @@ payments into your wallet cannot be linked to each other.
 There is a larger glossary at [Glossary](/docs/glossary). This is a high-level overview of important
 terms.
 
-**[zk.money](/docs/glossary#zkmoney)** is the name of the wallet. zk.money can be run as a web
-wallet at the zk.money domain, or as a [locally-run desktop app](/docs/desktop). The same passkey
-gives you access to the same wallet on a different device.
+**[zk.money](/docs/glossary#zkmoney)** is the name of the wallet. You use it in your browser at the
+zk.money domain; nothing is installed. The same passkey gives you access to the same wallet on a
+different device. A [locally-run desktop app](/docs/desktop) exists as a fallback for when the
+website is down.
 
 **[Oxide](/docs/glossary#oxide)** is a protocol that runs "alongside" the Aztec Network. It
 provides an independent layer of security against vulnerabilities in the Aztec Network's proving

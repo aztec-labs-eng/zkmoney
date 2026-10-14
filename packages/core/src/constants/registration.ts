@@ -20,10 +20,13 @@
 
 import type { RegistrationKind, RegistrationSchedule } from "../types/registration.js"
 
-/** The deposit each kind is asked for, 18-dp DAI. */
+/**
+ * The deposit each kind is asked for, 18-dp DAI. Both schedules price the tag at the sweep fee
+ * alone, so both ask the same: a dollar over the floor, which a swapped deposit still clears.
+ */
 export const REGISTRATION_ASK_DEPOSIT_TOTAL: Record<RegistrationKind, bigint> = {
-  standard: 15n * 10n ** 18n,
-  earned_tag: 5n * 10n ** 18n,
+  standard: 2n * 10n ** 18n,
+  earned_tag: 2n * 10n ** 18n,
 }
 
 /**

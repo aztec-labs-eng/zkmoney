@@ -41,8 +41,8 @@ export function TagCard({
             {friendsNeeded
               ? `Post it and invite ${
                   friendsNeeded === 1 ? "a friend" : `${friendsNeeded} friends`
-                }. Once they join, your tag is free.`
-              : "Post it and invite friends. Once they join, your tag is free."}
+                }. Once they reserve a tag through your link, yours is free.`
+              : "Post it and invite friends. Once they reserve a tag through your link, yours is free."}
           </span>
           <span className="lcw-tagcard__share-cta">Share</span>
         </button>

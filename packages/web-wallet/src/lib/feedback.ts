@@ -1,5 +1,5 @@
 import { isDemoMode } from "../dev/demoFlag"
-import { analyticsUrl, appVersion, reportId } from "./analytics"
+import { analyticsUrl, appVersion, fireEvent, reportId } from "./analytics"
 
 export type FeedbackPayload = {
   kind: "feedback" | "bug"
@@ -8,14 +8,31 @@ export type FeedbackPayload = {
 }
 
 /**
+ * Why a submission did not land. `unavailable` is a build with no relay configured: the desktop app
+ * and local builds leave `VITE_ZKMONEY_API_URL` empty. `rejected` carries the relay's status;
+ * `network` is a fetch that never got an answer.
+ */
+export type FeedbackResult =
+  | { ok: true }
+  | { ok: false; reason: "unavailable" }
+  | { ok: false; reason: "rejected"; status: number }
+  | { ok: false; reason: "network" }
+
+/** A build that cannot relay feedback at all, so the form says so instead of failing on Send. */
+export function feedbackUnavailable(): boolean {
+  return !isDemoMode() && !analyticsUrl
+}
+
+/**
  * POSTs a settings feedback / bug-report submission to zkmoney-api /feedback, which relays it as
  * email via Mailgun. Consent is the Send click, NOT the analytics consent gate — same rationale as
- * sendErrorReport. Returns whether the relay accepted it. Demo mode stubs a success without
- * posting, so fixture walkthroughs never email anyone.
+ * sendErrorReport. Demo mode stubs a success without posting, so fixture walkthroughs never email
+ * anyone. A failure is counted so a broken relay shows up in telemetry rather than only in Discord.
  */
-export async function sendFeedback(payload: FeedbackPayload): Promise<boolean> {
-  if (isDemoMode()) return true
-  if (!analyticsUrl) return false
+export async function sendFeedback(payload: FeedbackPayload): Promise<FeedbackResult> {
+  if (isDemoMode()) return { ok: true }
+  if (!analyticsUrl) return { ok: false, reason: "unavailable" }
+  let result: FeedbackResult
   try {
     const res = await fetch(`${analyticsUrl}/feedback`, {
       method: "POST",
@@ -31,8 +48,16 @@ export async function sendFeedback(payload: FeedbackPayload): Promise<boolean> {
         app_version: appVersion,
       }),
     })
-    return res.ok
+    result = res.ok ? { ok: true } : { ok: false, reason: "rejected", status: res.status }
   } catch {
-    return false
+    result = { ok: false, reason: "network" }
   }
+  if (!result.ok) {
+    fireEvent("action_failed", {
+      action: "send_feedback",
+      code: result.reason === "rejected" ? "relay_rejected" : "relay_unreachable",
+      http_status: result.reason === "rejected" ? result.status : undefined,
+    })
+  }
+  return result
 }

@@ -157,6 +157,9 @@ const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPr
 /** Figures are built from the formatters the sheet prices with, never from its sentences. */
 const usd = (amount: bigint) => formatDepositAmount(amount, 18)
 const ask = (kind: "standard" | "earned_tag") => formatDepositDue(askedTotal(kind), 18)
+/** The paid sheet's summary for one total. */
+const asks = (total: string) =>
+  `Send at least ${total}. It becomes your balance and activates your tag.`
 
 const ACCOUNT = "0x00000000000000000000000000000000000000f1"
 const L2_ADDRESS = `0x${"22".repeat(32)}` as Hex
@@ -211,7 +214,8 @@ beforeEach(async () => {
   localStorage.clear()
   resetActivationPrompt()
   await getPendingStore().load()
-  h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+  // A schedule whose floor sits under the ask, so the ask is what the sheet quotes.
+  h.amounts = { min: 5n * 10n ** 17n, fee: 10n ** 18n }
   h.balance = 0n
   h.balanceRead = undefined
   h.fpcCut = 0n
@@ -221,7 +225,7 @@ beforeEach(async () => {
   await seedRecordedRegistration({
     sipaAddress: SIPA,
     token: "0x00000000000000000000000000000000000000d4",
-    registrationFee: 10n * 10n ** 18n,
+    registrationFee: 10n ** 18n,
     l1ChainId: 11155111,
   })
   container = document.createElement("div")
@@ -279,8 +283,8 @@ describe("RegistrationDepositPrompt", () => {
       account: ACCOUNT,
       tag: "taga",
       deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
-      fee: "10000000000000000000",
-      minDeposit: "5000000000000000000",
+      fee: "1000000000000000000",
+      minDeposit: "500000000000000000",
       feeWaived: false,
     })
     await render()
@@ -289,11 +293,9 @@ describe("RegistrationDepositPrompt", () => {
     expect(text).toContain("Activate account")
     expect(text).toContain("@taga")
     expect(text).toContain("Reserved until")
-    expect(text).toContain(
-      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
-    )
-    expect(text).toContain(`Tag price${usd(10n * 10n ** 18n)}`)
-    expect(text).toContain(`Opening balance${usd(5n * 10n ** 18n)}`)
+    expect(text).toContain(asks(ask("standard")))
+    expect(text).toContain(`Tag price${usd(10n ** 18n)}`)
+    expect(text).toContain(`Opening balance${usd(10n ** 18n)}`)
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
 
     expect(button("Later")).toBeUndefined()
@@ -312,7 +314,7 @@ describe("RegistrationDepositPrompt", () => {
       tag: "taga",
       deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
       fee: "0",
-      minDeposit: "5000000000000000000",
+      minDeposit: "500000000000000000",
       feeWaived: true,
     })
     await render()
@@ -329,18 +331,16 @@ describe("RegistrationDepositPrompt", () => {
       account: ACCOUNT,
       tag: "taga",
       deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
-      fee: "10000000000000000000",
-      minDeposit: "5000000000000000000",
+      fee: "1000000000000000000",
+      minDeposit: "500000000000000000",
       feeWaived: false,
     })
-    h.balance = 15n * 10n ** 18n
+    h.balance = 2n * 10n ** 18n
     await render()
     await settleReads()
     await settleReads()
     expect(container.textContent).toContain("Deposit received")
-    expect(container.textContent).not.toContain(
-      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
-    )
+    expect(container.textContent).not.toContain(asks(ask("standard")))
   })
 
   it("an earned deposit against a quote the earned price cannot use is recovered, never topped up", async () => {
@@ -421,15 +421,13 @@ describe("RegistrationDepositPrompt", () => {
         account: ACCOUNT,
         tag: "taga",
         deadline: Math.floor(start / 1000) + 120,
-        fee: "10000000000000000000",
-        minDeposit: "5000000000000000000",
+        fee: "1000000000000000000",
+        minDeposit: "500000000000000000",
         feeWaived: false,
       })
       await render()
       await settleReads()
-      expect(container.textContent).toContain(
-        `Send at least ${ask("standard")} to claim your tag and activate your account.`,
-      )
+      expect(container.textContent).toContain(asks(ask("standard")))
       await act(async () => closeActivationPrompt(getPendingStore().current()))
       expect(container.textContent).toBe("")
 
@@ -437,9 +435,7 @@ describe("RegistrationDepositPrompt", () => {
       vi.setSystemTime(start + 3_600_000)
       await act(async () => openActivationPrompt())
       expect(container.textContent).toContain("Your reservation for @taga ended")
-      expect(container.textContent).not.toContain(
-        `Send at least ${ask("standard")} to claim your tag and activate your account.`,
-      )
+      expect(container.textContent).not.toContain(asks(ask("standard")))
       expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
       expect(button("Register @taga again")).toBeDefined()
     } finally {
@@ -466,13 +462,14 @@ describe("RegistrationDepositPrompt", () => {
   })
 })
 
+/** A paid quote whose floor (fee 1 over a 0.5 minimum) sits under the ask. */
 const paidTerms = (over: { minDeposit?: string; deadline?: number } = {}) =>
   saveRegistrationTerms({
     account: ACCOUNT,
     tag: "taga",
     deadline: Math.floor((Date.now() + DAY) / 1000),
-    fee: "10000000000000000000",
-    minDeposit: "5000000000000000000",
+    fee: "1000000000000000000",
+    minDeposit: "500000000000000000",
     feeWaived: false,
     ...over,
   })
@@ -487,9 +484,7 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     expect(text).toContain("Activate account")
     expect(text).toContain("Reserved until")
     expect(text).toContain("Your deposit address was not published")
-    expect(text).not.toContain(
-      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
-    )
+    expect(text).not.toContain(asks(ask("standard")))
     expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
     expect(button("Connect your wallet")).toBeUndefined()
     await act(async () => button("Check registration")!.click())
@@ -505,9 +500,7 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     await vi.waitFor(() =>
       expect(getBroadcastLedger().get(SIPA)).toMatchObject({ kind: "registration" }),
     )
-    expect(container.textContent).toContain(
-      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
-    )
+    expect(container.textContent).toContain(asks(ask("standard")))
     expect(container.textContent).not.toContain("was not published")
     // Safe to fund now: the ledger publishes it, and funds wait at the address meanwhile.
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
@@ -586,9 +579,7 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
     await render()
     await settleReads()
     await settleReads()
-    expect(container.textContent).toContain(
-      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
-    )
+    expect(container.textContent).toContain(asks(ask("standard")))
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
     await sweepObserved()
     expectReported()
@@ -640,21 +631,19 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
     await render()
     await settleReads()
     await settleReads()
-    expect(container.textContent).toContain(
-      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
-    )
+    expect(container.textContent).toContain(asks(ask("standard")))
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
     expect(container.querySelector(".ww-deposit__connect")).not.toBeNull()
     expect(container.textContent).not.toContain("Deposit received")
 
     await act(async () => root.unmount())
     root = createRoot(container)
-    h.balance = 5n * 10n ** 18n
+    h.balance = 10n ** 18n
     await render()
     await settleReads()
     await settleReads()
     const summary = container.querySelector(".ww-reg-sheet__summary")?.textContent
-    expect(summary).toContain("$5.00 of $15.00 received. Send at least $10.00 more")
+    expect(summary).toContain("$1.00 of $2.00 received. Send at least $1.00 more")
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
   })
 })
@@ -671,15 +660,13 @@ describe("RegistrationDepositPrompt: the waiting block", () => {
     )
     const line = () => container.querySelector('[data-testid="deposit-balance"]')!.textContent
     expect(line()).toBe("Balance at this address: $0.00 · Last checked 0s ago")
-    h.balance = 5n * 10n ** 18n
+    h.balance = 10n ** 18n
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[data-testid="deposit-check-again"]')!.click(),
     )
     await settleReads()
     await settleReads()
-    expect(line()).toBe(
-      "$5.00 of $15.00 received · Send at least $10.00 more · Last checked 0s ago",
-    )
+    expect(line()).toBe("$1.00 of $2.00 received · Send at least $1.00 more · Last checked 0s ago")
   })
 
   it("the pill stays busy until its read of the address lands", async () => {
@@ -697,27 +684,30 @@ describe("RegistrationDepositPrompt: the waiting block", () => {
     expect(pill().disabled).toBe(true)
     expect(pill().textContent).toContain("Check again")
     h.balanceRead = undefined
-    await act(async () => land(5n * 10n ** 18n))
+    await act(async () => land(10n ** 18n))
     await settleReads()
     await settleReads()
     expect(pill().disabled).toBe(false)
     expect(pill().textContent).toBe("Checked")
     expect(container.querySelector('[data-testid="deposit-balance"]')!.textContent).toContain(
-      "$5.00 of $15.00 received",
+      "$1.00 of $2.00 received",
     )
   })
 })
 
 describe("RegistrationDepositPrompt — required amounts", () => {
+  /** A quote whose floor is the ask itself, so a deposit short of the ask is short of the chain too. */
+  const floorAtAsk = () => paidTerms({ minDeposit: "1000000000000000000" })
+
   it("a sub-cent shortfall is asked for as a cent, never as nothing", async () => {
     await pendingName()
-    paidTerms()
-    h.balance = 14_999n * 10n ** 15n
+    floorAtAsk()
+    h.balance = 1_999n * 10n ** 15n
     await render()
     await settleReads()
     await settleReads()
     const summary = container.querySelector(".ww-reg-sheet__summary")?.textContent
-    expect(summary).toContain("$14.99 of $15.00 received. Send at least $0.01 more")
+    expect(summary).toContain("$1.99 of $2.00 received. Send at least $0.01 more")
     expect(summary).not.toContain("$0.00")
     expect(container.textContent).not.toContain("Deposit received")
   })
@@ -725,8 +715,8 @@ describe("RegistrationDepositPrompt — required amounts", () => {
   it("the connected wallet sends the exact shortfall, not the rounded one", async () => {
     h.l1Account = "0x00000000000000000000000000000000000000aa"
     await pendingName()
-    paidTerms()
-    h.balance = 14_999n * 10n ** 15n
+    floorAtAsk()
+    h.balance = 1_999n * 10n ** 15n
     await render()
     await settleReads()
     await settleReads()
@@ -752,8 +742,8 @@ describe("RegistrationDepositPrompt — required amounts", () => {
     await render()
     await settleReads()
     const text = container.textContent!
-    expect(text).toContain("Send at least $15.01 to claim your tag and activate your account.")
-    expect(text).toContain("Total to send$15.01")
+    expect(text).toContain(asks("$6.01"))
+    expect(text).toContain("Total to send$6.01")
     expect(text).toContain("Opening balance$5.00")
   })
 })

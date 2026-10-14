@@ -91,7 +91,7 @@ describe("InvitationStep landing layout", () => {
 
   it("keeps the heading layout when no header is given", async () => {
     await render({ header: undefined })
-    expect(container.querySelector("h1")?.textContent).toBe("You're in!")
+    expect(container.querySelector("h1")?.textContent).toBe("Pick your tag")
     expect(container.querySelector("[data-testid=header]")).toBeNull()
   })
 })

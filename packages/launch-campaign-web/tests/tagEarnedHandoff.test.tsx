@@ -98,8 +98,8 @@ describe("earned hand-off", () => {
     state.friendsReserved = FRIENDS_FOR_FREE_TAG
     await render(<TagClaimed />)
 
+    // Both routes ask the same deposit; the waiver still rides the hand-off.
     expect(container.textContent).toContain(depositDollars("earned_tag"))
-    expect(container.textContent).not.toContain(depositDollars("standard"))
     await openWallet()
     expect(feeParam()).toBe("waived")
   })

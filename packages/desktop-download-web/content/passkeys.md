@@ -132,7 +132,10 @@ code appears, look for "More options" or "Use a different device". Closing the Q
 makes zk.money say "Passkey not on this device".
 
 On a Mac, Chrome can use iCloud Keychain only if you allow it in **System Settings > Privacy &
-Security > Passkeys Access for Web Browsers**.
+Security > Passkeys Access for Web Browsers**. Being signed in to the same Apple ID is not enough
+on its own: the passkey you made on your iPhone is in the Mac's iCloud Keychain, but Chrome only
+offers it once that permission is on, and Safari offers it without asking. zk.money Desktop opens
+its own Chrome profile, which asks for the permission again the first time.
 
 If no option appears at all, update your browser.
 

@@ -9,14 +9,16 @@ import { expectRegistrationSheet } from "../support/onboarding"
 // None of them sends a transaction, but every page sits behind the PXE gate, and the saved-node
 // boot needs L1 to vouch for the node.
 
-test("invitation page gates Unlock access on a valid handle", async ({ page }) => {
+test("invitation page gates Create account on a valid handle", async ({ page }) => {
   await page.goto("/claim")
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "Pick your tag" })).toBeVisible({
+    timeout: 15_000,
+  })
   await expect(page.getByText("EARLY ACCESS")).toBeVisible()
 
   const input = page.getByRole("textbox", { name: "Your tag" })
   const unlock = page.getByTestId("unlock-access")
-  await expect(page.getByText("Create your zk.money account")).toBeVisible()
+  await expect(page.getByText("One passkey, nothing to pay.")).toBeVisible()
   await expect(unlock).toBeDisabled()
 
   // Invalid handle: inline error, no silent failure, still gated.
@@ -25,11 +27,10 @@ test("invitation page gates Unlock access on a valid handle", async ({ page }) =
   await expect(page.getByText("Letters, numbers and hyphens only")).toBeVisible()
   await expect(unlock).toBeDisabled()
 
-  // Valid handle: green check, enabled CTA, typed-state subhead.
+  // Valid handle: green check, enabled CTA.
   await input.fill("honktheg00se")
   await expect(page.getByTestId("handle-valid-check")).toBeVisible()
   await expect(unlock).toBeEnabled()
-  await expect(page.getByText("Start interacting with zk.money")).toBeVisible()
 })
 
 test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", async ({
@@ -41,7 +42,9 @@ test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", 
     navigator.credentials.get = () => new Promise(() => {})
   })
   await page.goto("/claim")
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "Pick your tag" })).toBeVisible({
+    timeout: 15_000,
+  })
   await page.getByRole("button", { name: "Log in" }).click()
   await expect(page).toHaveURL(/\/enter$/)
   await continueSignIn(page, 120_000)
@@ -104,7 +107,7 @@ test("the invitation pill saves a node, and the wallet boots on it after the rel
   page,
 }) => {
   await page.goto("/claim")
-  const heading = page.getByRole("heading", { name: "You're in!" })
+  const heading = page.getByRole("heading", { name: "Pick your tag" })
   await expect(heading).toBeVisible({ timeout: 15_000 })
   const pill = page.getByTestId("invite-endpoints")
   await expect(pill).toHaveText("ENDPOINTS")
@@ -149,11 +152,13 @@ test("a browser without passkey support is detected and explained", async ({ pag
   })
   const handle = suiteHandle("np")
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
-  // Unlock access adopts the typed handle directly and opens the deposit terms, where the
+  await expect(page.getByRole("heading", { name: "Pick your tag" })).toBeVisible({
+    timeout: 15_000,
+  })
+  // Create account adopts the typed handle directly and opens the passkey sheet, where the
   // ceremony would start — so that is where the capability check has to bite.
   await page.getByTestId("unlock-access").click()
   await expectRegistrationSheet(page, handle)
   await expect(page.getByText(/This browser doesn't support passkeys/)).toBeVisible()
-  await expect(page.getByRole("button", { name: /^Deposit/ })).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Create passkey" })).toBeDisabled()
 })

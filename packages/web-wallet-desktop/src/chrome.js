@@ -126,14 +126,20 @@ function pathLookup(names = PATH_LOOKUP_NAMES, platform = process.platform) {
   return undefined
 }
 
+// The desktop app starts Google Chrome itself; no other browser can be used by it. The website
+// has no such limit, and most people are better served by it.
+const OTHER_BROWSERS_NOTE =
+  "zk.money Desktop can only use Google Chrome: Brave, Edge, Arc, Safari and Firefox cannot run the desktop app. " +
+  "The website at wallet.zk.money works in all of them and needs no download."
+
 function chromeNotFoundMessage(platform = process.platform) {
   if (platform === "darwin") {
-    return "Google Chrome, Chrome Beta, Chrome Canary, or Chromium was not found in /Applications or ~/Applications."
+    return `Google Chrome, Chrome Beta, Chrome Canary, or Chromium was not found in /Applications or ~/Applications. ${OTHER_BROWSERS_NOTE}`
   }
   if (platform === "win32") {
-    return "Google Chrome was not found under %ProgramFiles%, %ProgramFiles(x86)%, %LocalAppData% or the Windows registry. Install Chrome or set CHROME_PATH."
+    return `Google Chrome was not found under %ProgramFiles%, %ProgramFiles(x86)%, %LocalAppData% or the Windows registry. Install Chrome or set CHROME_PATH. ${OTHER_BROWSERS_NOTE}`
   }
-  return "google-chrome / chromium was not found in the usual install locations or on PATH. Install Chrome or set CHROME_PATH."
+  return `google-chrome / chromium was not found in the usual install locations or on PATH. Install Chrome or set CHROME_PATH. ${OTHER_BROWSERS_NOTE}`
 }
 
 function findChrome() {

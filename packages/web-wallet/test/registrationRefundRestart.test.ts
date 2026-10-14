@@ -189,8 +189,11 @@ const old: PendingRegistrationRecord = {
   retries: 3,
   startTime: 1,
 }
-/** The earned 0.5 + 4.5 claim the restart is quoted. */
-const claim = () => nameClaim({ signature: "0xaa", terms: earnedTerms() })
+/** The earned schedule's minimum: with the relayer's 0.5 fee, a 1.0 floor under the earned ask. */
+const EARNED_MIN = DAI / 2n
+/** The earned 0.5 + 0.5 claim the restart is quoted. */
+const claim = () =>
+  nameClaim({ signature: "0xaa", terms: earnedTerms({ minDeposit: String(EARNED_MIN) }) })
 /** A claim on the standard 10 + 5 schedule, which the earned restart cannot use. */
 const standardClaim = () =>
   nameClaim({
@@ -327,7 +330,7 @@ const recoverOld = async (txHash: Hex) => {
 }
 
 describe("refund then restart the earned registration", () => {
-  it("replaces the refunded commitment with 0.5 + 4.5 terms and retains access when broadcasting is spent", async () => {
+  it("replaces the refunded commitment with 0.5 + 0.5 terms and retains access when broadcasting is spent", async () => {
     const result = await restart()
     expect(result.kind).toBe("pending")
     if (result.kind !== "pending") throw new Error("expected new deposit")
@@ -349,7 +352,7 @@ describe("refund then restart the earned registration", () => {
     expect(h.buildSweep).toHaveBeenCalledWith(
       expect.objectContaining({
         sipaAddress: NEW,
-        signedTerms: expect.objectContaining({ fee: DAI / 2n, minDeposit: (45n * DAI) / 10n }),
+        signedTerms: expect.objectContaining({ fee: DAI / 2n, minDeposit: EARNED_MIN }),
       }),
       expect.anything(),
     )
@@ -459,7 +462,7 @@ describe("refund then restart the earned registration", () => {
 
     describe("a stable deposit on mainnet", () => {
       const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
-      /** 5.06 USDC, which clears the 4.5 DAI floor after the swap's allowed loss. */
+      /** 5.06 USDC, which clears the 1 DAI floor after the swap's allowed loss. */
       const stable = async () => {
         const result = await restart()
         if (result.kind !== "pending") throw new Error("expected new deposit")
@@ -756,7 +759,7 @@ describe("refund then restart the earned registration", () => {
   it("restarts on a refund below the earned total without buying wallet entry", async () => {
     await signOut()
     await signInPending(2)
-    h.receipt.mockResolvedValue(transfer(DAI))
+    h.receipt.mockResolvedValue(transfer(DAI / 2n))
     const result = await restart()
     expect(result.kind).toBe("pending")
     const replacement = getPendingStore().get(OWNER)!
@@ -841,7 +844,7 @@ describe("refund then restart the earned registration", () => {
     expect(walletStorage.getItem("webwallet.registration.replaced")).toBe("[]")
     expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
       fee: String(DAI / 2n),
-      minDeposit: String((45n * DAI) / 10n),
+      minDeposit: String(EARNED_MIN),
       feeWaived: true,
       earnedExpected: true,
     })
@@ -909,7 +912,7 @@ describe("refund then restart the earned registration", () => {
     })
     expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
       fee: String(DAI / 2n),
-      minDeposit: String((45n * DAI) / 10n),
+      minDeposit: String(EARNED_MIN),
       feeWaived: true,
       earnedExpected: true,
     })
@@ -926,7 +929,7 @@ describe("refund then restart the earned registration", () => {
     "does not submit a manual sweep when %s",
     async (reason) => {
       const replacement = await fundedReplacement()
-      if (reason === "underfunded") h.balance.mockResolvedValue(DAI)
+      if (reason === "underfunded") h.balance.mockResolvedValue(DAI / 2n)
       if (reason === "incompatible quote") {
         await forgetClaim()
         h.sign.mockResolvedValue(standardClaim())
@@ -973,7 +976,7 @@ describe("refund then restart the earned registration", () => {
     const replacement = await fundedReplacement()
     h.config = { ...h.config, network: "mainnet" } as WebWalletConfig
     const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
-    let usdc = 5_000_000n
+    let usdc = 1_000_000n
     h.balance.mockImplementation(async ({ address }: { address: Address }) =>
       address === USDC ? usdc : 0n,
     )
@@ -981,7 +984,7 @@ describe("refund then restart the earned registration", () => {
       "does not yet cover",
     )
     expect(h.send).not.toHaveBeenCalled()
-    usdc = 5_060_000n
+    usdc = 1_020_000n
     await expect(manualRegistrationSweep(replacement, { keys })).resolves.toBe(HASH)
     expect(h.buildSweep).toHaveBeenCalledWith(
       expect.anything(),

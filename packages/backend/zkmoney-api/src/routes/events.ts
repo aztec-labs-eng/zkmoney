@@ -196,6 +196,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "reregister_check",
     // A Savings move's burn, from the Move sheet.
     "savings:move",
+    // Settings feedback and bug reports: the relay refused, was unreachable, or is not configured.
+    "send_feedback",
     "unlock_access",
     "withdraw:submit",
     "withdrawal:self-finalize",
@@ -207,12 +209,18 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   attempt: enumOf("1", "2+"),
   attempts: INT,
   cached: BOOL,
+  // action_failed send_feedback: the relay's HTTP status, so a dead route reads as what it is.
+  http_status: INT,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
   claim_status: enumOf("reserved", "claimed"),
   // campaign_phone_help_answer: the one-tap answer to "What happened?".
   close_answer: enumOf("no_phone", "no_bluetooth", "windows_hello", "phone_failed", "other"),
   code: enumOf(
+    // send_feedback: no relay in this build, the relay answered non-2xx, or it never answered.
+    "relay_unavailable",
+    "relay_rejected",
+    "relay_unreachable",
     "tag_taken",
     "tag_mismatch",
     "signin_cancelled",

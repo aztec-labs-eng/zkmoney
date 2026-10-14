@@ -3,6 +3,8 @@ import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import { nameIsUnavailable, useNameAvailability, type RouteNameGrant } from "../nameAvailability"
 import { TagAvailabilityNotes, type InviteNotice } from "./TagAvailabilityNotes"
+import { PHONE_STEPS_COPY, currentDevicePosture } from "@obsidion/passkey-web"
+import { PasskeyWarn } from "../../identity/PhoneSteps"
 
 export type { InviteNotice } from "./TagAvailabilityNotes"
 
@@ -145,9 +147,9 @@ export function InvitationStep({
 
   return (
     <div className="ww-invite__content">
-      <h1 className="ww-invite__title">You're in!</h1>
+      <h1 className="ww-invite__title">Pick your tag</h1>
       <p className="ww-invite__subtitle">
-        {valid ? "Start interacting with zk.money" : "Create your zk.money account"}
+        One passkey, nothing to pay. Your tag is held for seven days.
       </p>
       <form className="ww-invite__inputrow" onSubmit={submit}>
         <input
@@ -181,11 +183,18 @@ export function InvitationStep({
           ) : recoverBoundGrant ? (
             <>Continue with passkey &rarr;</>
           ) : (
-            <>Activate account &rarr;</>
+            <>Create account &rarr;</>
           )}
         </button>
       </form>
       {errors}
+      {/* A phone's passkey opens on the click, so the one warning it must read sits here; a laptop
+          reads it on its phone-steps sheet. */}
+      {currentDevicePosture() === "phone" && (
+        <PasskeyWarn testId="passkey-loss-notice">
+          <p>{PHONE_STEPS_COPY.loss.line}</p>
+        </PasskeyWarn>
+      )}
       {busy && (
         <button
           type="button"

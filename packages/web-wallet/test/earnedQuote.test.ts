@@ -8,7 +8,8 @@ import {
 describe("earned registration quote", () => {
   // The sandbox's portal funding cut; every minimum here clears it.
   const CUT = 0n
-  const EARNED = { reduced: true, fee: "500000000000000000", minDeposit: "4500000000000000000" }
+  // The relayer's 0.5 cut over a 0.5 minimum: a 1.0 floor under the earned ask.
+  const EARNED = { reduced: true, fee: "500000000000000000", minDeposit: "500000000000000000" }
 
   it.each([
     undefined,

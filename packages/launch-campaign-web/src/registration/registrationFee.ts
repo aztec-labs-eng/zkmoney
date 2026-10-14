@@ -49,12 +49,12 @@ const askedTotal = (kind: RegistrationKind) =>
   bigintEnv(askOverride(kind), REGISTRATION_ASK_DEPOSIT_TOTAL[kind])
 
 /**
- * What the standard deposit pays for the tag: the signed fee plus the portal's cut, in the token's
- * base units. `VITE_REGISTRATION_TAG_PRICE_TOTAL` overrides it per deployment.
+ * What the standard deposit pays in fees: the signed fee (the sweep's) plus the portal's cut, in
+ * the token's base units. `VITE_REGISTRATION_TAG_PRICE_TOTAL` overrides it per deployment.
  */
 const TAG_PRICE_TOTAL = bigintEnv(
   import.meta.env.VITE_REGISTRATION_TAG_PRICE_TOTAL,
-  5n * 10n ** 18n,
+  6n * 10n ** 17n,
 )
 
 /** A base-units amount as dollars; the fee token is a dollar stablecoin. */
@@ -75,8 +75,8 @@ export function depositAmount(kind: RegistrationKind = "standard"): string | nul
 }
 
 /**
- * "$15 total · $5 tag + $10 opening balance", under the Buy CTA; null when this build asks for no
- * deposit. An earned tag names its total alone: its tag price is waived.
+ * "$2 total · $0.6 fees + $1.4 opening balance", under the wallet CTA; null when this build asks
+ * for no deposit. An earned tag names its total alone: it pays no fee above the sweep's.
  */
 export function buyTagHelper(kind: RegistrationKind = "standard"): string | null {
   const total = askedTotal(kind)
@@ -84,7 +84,7 @@ export function buyTagHelper(kind: RegistrationKind = "standard"): string | null
   if (kind !== "standard" || TAG_PRICE_TOTAL <= 0n || TAG_PRICE_TOTAL >= total) {
     return `${dollars(total)} total`
   }
-  return `${dollars(total)} total · ${dollars(TAG_PRICE_TOTAL)} tag + ${dollars(
+  return `${dollars(total)} total · ${dollars(TAG_PRICE_TOTAL)} fees + ${dollars(
     total - TAG_PRICE_TOTAL,
   )} opening balance`
 }

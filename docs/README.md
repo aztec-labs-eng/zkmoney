@@ -103,6 +103,7 @@ These designs are not implemented. Do not treat them as current product behavior
 | --- | --- | --- |
 | `proposal` | [`proposals/deposit-from-l2.md`](proposals/deposit-from-l2.md) | Proposed deposits from EVM L2s such as Arbitrum and Base through automated L2→L1→Aztec routing. |
 | `proposal` | [`proposals/paylink-ideas.md`](proposals/paylink-ideas.md) | Ideas for universal payment links, auto-portal addresses, UltraTag, offramp integrations, and claim UX. |
+| `proposal` | [`proposals/onboarding-simplification.md`](proposals/onboarding-simplification.md) | Onboarding from zero: one site, one passkey tap, a free tag and the wallet open before any deposit; why the tag price was not sybil resistance, what the branch ships, and the operator changes it needs. |
 
 ## Notion upstream and contribution rule
 

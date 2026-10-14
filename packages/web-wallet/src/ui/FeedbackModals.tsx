@@ -2,7 +2,7 @@ import { Modal } from "./Modal"
 import { useState, type ReactNode } from "react"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 
-import { sendFeedback } from "../lib/feedback"
+import { feedbackUnavailable, sendFeedback, type FeedbackResult } from "../lib/feedback"
 
 function Sheet({
   title,
@@ -18,7 +18,13 @@ function Sheet({
       <div className="ww-modal__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
-      <GradientText className="ww-feedback__title" gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+      <GradientText
+        className="ww-feedback__title"
+        gradient="title"
+        size={24}
+        weight={700}
+        style={{ textAlign: "center" }}
+      >
         {title}
       </GradientText>
       {children}
@@ -38,20 +44,48 @@ function Thanks({ onClose }: { onClose: () => void }) {
   )
 }
 
-function useSubmit(send: () => Promise<boolean>) {
-  const [status, setStatus] = useState<"idle" | "sending" | "failed" | "sent">("idle")
+type SubmitStatus = "idle" | "sending" | "sent" | { failed: FeedbackResult & { ok: false } }
+
+function useSubmit(send: () => Promise<FeedbackResult>) {
+  const [status, setStatus] = useState<SubmitStatus>("idle")
   const submit = async () => {
     setStatus("sending")
-    setStatus((await send()) ? "sent" : "failed")
+    const result = await send()
+    setStatus(result.ok ? "sent" : { failed: result })
   }
   return { status, submit }
 }
 
-function SendFailed() {
+const DESKTOP_BUILD = import.meta.env.VITE_DESKTOP_BUILD === "true"
+
+/** Says why, so a user is not asked to retry something that can never succeed in this build. */
+function SendFailed({ result }: { result: FeedbackResult & { ok: false } }) {
+  const copy =
+    result.reason === "unavailable"
+      ? UNAVAILABLE_COPY
+      : result.reason === "network"
+      ? "Couldn't reach zk.money. Check your connection and try again."
+      : `Couldn't send (error ${result.status}). Please try again in a moment.`
   return (
-    <p className="ww-feedback__error" role="alert">
-      Couldn't send — please try again.
+    <p className="ww-feedback__error" role="alert" data-testid="feedback-send-failed">
+      {copy}
     </p>
+  )
+}
+
+const UNAVAILABLE_COPY = DESKTOP_BUILD
+  ? "Feedback can't be sent from the desktop app yet. Open zk.money in your browser and send it from Settings there."
+  : "Feedback isn't available in this build."
+
+/** Replaces the form where nothing could relay it: the desktop app, and builds with no API URL. */
+function Unavailable({ onClose }: { onClose: () => void }) {
+  return (
+    <>
+      <p className="ww-feedback__error" role="status" data-testid="feedback-unavailable">
+        {UNAVAILABLE_COPY}
+      </p>
+      <PrimaryGradientButton title="Close" onClick={onClose} />
+    </>
   )
 }
 
@@ -80,7 +114,9 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Help us improve zk.money" onClose={onClose}>
-      {status === "sent" ? (
+      {feedbackUnavailable() ? (
+        <Unavailable onClose={onClose} />
+      ) : status === "sent" ? (
         <Thanks onClose={onClose} />
       ) : (
         <>
@@ -111,7 +147,7 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
               />
             </Field>
           </div>
-          {status === "failed" && <SendFailed />}
+          {typeof status === "object" && <SendFailed result={status.failed} />}
           <PrimaryGradientButton
             title="Send feedback"
             isLoading={status === "sending"}
@@ -130,7 +166,9 @@ export function BugReportModal({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Report a bug" onClose={onClose}>
-      {status === "sent" ? (
+      {feedbackUnavailable() ? (
+        <Unavailable onClose={onClose} />
+      ) : status === "sent" ? (
         <Thanks onClose={onClose} />
       ) : (
         <>
@@ -158,7 +196,7 @@ export function BugReportModal({ onClose }: { onClose: () => void }) {
             </Field>
             */}
           </div>
-          {status === "failed" && <SendFailed />}
+          {typeof status === "object" && <SendFailed result={status.failed} />}
           <PrimaryGradientButton
             title="Submit"
             isLoading={status === "sending"}

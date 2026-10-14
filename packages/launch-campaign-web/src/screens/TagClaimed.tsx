@@ -57,7 +57,8 @@ export function TagClaimed() {
       <VerifiedHeader user={user} />
       <main className="lcw-verified__content">
         <p className="lcw-claimed__status">
-          ✓ {FRIENDS_FOR_FREE_TAG} {FRIENDS_FOR_FREE_TAG === 1 ? "friend" : "friends"} joined
+          ✓ {FRIENDS_FOR_FREE_TAG} {FRIENDS_FOR_FREE_TAG === 1 ? "friend" : "friends"} reserved a
+          tag
         </p>
         <h1 className="lcw-verified__headline">You&rsquo;re in</h1>
         <p className="lcw-verified__subhead">

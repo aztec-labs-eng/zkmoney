@@ -116,7 +116,7 @@ const signIn = (screen: string) => [
 ]
 
 describe("claim hand-offs report the screen and the route before leaving", () => {
-  it("Buy your tag on Tag Reserved, standard route", async () => {
+  it("Open your wallet on Tag Reserved, standard route", async () => {
     await render(<Waitlist />)
     await click(".lcw-waitlist__instant")
     expect(log).toEqual([
@@ -125,7 +125,7 @@ describe("claim hand-offs report the screen and the route before leaving", () =>
     ])
   })
 
-  it("Buy your tag on Tag Reserved, earned route", async () => {
+  it("Open your wallet on Tag Reserved, earned route", async () => {
     state.tagEarned = true
     await render(<Waitlist />)
     await click(".lcw-waitlist__instant")
@@ -138,7 +138,7 @@ describe("claim hand-offs report the screen and the route before leaving", () =>
   it("Open wallet on Tag Reserved once this browser's wallet has started", async () => {
     await render(<Waitlist />)
     const cta = () => container.querySelector(".lcw-waitlist__instant")!.textContent
-    expect(cta()).toBe("Buy your tag")
+    expect(cta()).toBe("Open your wallet")
 
     act(() => root.unmount())
     root = createRoot(container)

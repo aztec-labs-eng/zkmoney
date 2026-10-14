@@ -95,8 +95,8 @@ describe("Granted", () => {
   it("quotes the earned deposit once the session says the tag is earned", async () => {
     state.user = { ...state.user, tagEarned: true }
     await render()
+    // Both routes ask the same deposit; the route still rides the hand-off.
     expect(container.textContent).toContain(depositAmount("earned_tag"))
-    expect(container.textContent).not.toContain(depositAmount("standard"))
     await launch()
     expect(bridge.open).toHaveBeenCalledWith("alice", true, launch_("earned_tag"))
   })

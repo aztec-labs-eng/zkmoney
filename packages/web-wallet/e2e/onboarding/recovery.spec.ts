@@ -61,11 +61,13 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   await page.route("**/domain/sign", (route) => route.abort("connectionrefused"))
 
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "Pick your tag" })).toBeVisible({
+    timeout: 15_000,
+  })
+  // Create account starts the real passkey ceremony + PXE boot; the chained claim fails against
+  // the blocked route.
   await page.getByTestId("unlock-access").click()
   await expectRegistrationSheet(page, handle)
-  // Real passkey ceremony + PXE boot; the chained claim fails against the blocked route.
-  await page.getByRole("button", { name: /^Deposit/ }).click()
   await continuePastPhoneSteps(page)
   await expect(page.getByText("You're almost in")).toBeVisible({ timeout: 180_000 })
   expect(await pendingRecord(page)).toBeNull()
@@ -88,6 +90,11 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   expect(cp1.phase).toBe("awaiting_deposit")
   expect(cp1.fundedAt).toBeUndefined()
   expect(cp1.sipaAddress).toMatch(/^0x[0-9a-fA-F]{40}$/)
+  // The signup asked for no address, so the claim opens the wallet; the address is the pending
+  // step's, on the claim route over the durable record.
+  await page.getByRole("button", { name: "No thanks" }).click({ timeout: 180_000 })
+  await page.goto(`/claim/${handle}`)
+  await expectRegistrationSheet(page, handle, 120_000)
   const revealed = await revealedDepositAddress(page, 60_000)
   expect(revealed.toLowerCase()).toBe(cp1.sipaAddress.toLowerCase())
 

@@ -29,10 +29,8 @@ The caps exist for two reasons. They hold down the loss in the failure described
 
 ## What it costs
 
-**The tag.** Claiming a tag costs $4.90, and an additional $0.10 goes to a fee-paying contract. The
-total of $5 comes out of your first deposit. You can waive the $4.90 tag fee in the sign-up flow if
-you're eligible; see [Get started](/docs/get-started). If your tag claim fee is waived, you'll pay
-$0.60 in fees in your first deposit.
+**The tag.** The tag is free. Your first deposit must be at least $2, and $0.60 of it pays the
+relayer that moves it in and tops up a fee-paying contract; see [Get started](/docs/get-started).
 
 **Deposits.** A deposit costs $0.35. Of that, $0.25 goes to the relayers who move your deposit into
 zk.money, to subsidize their Ethereum gas, and $0.10 tops up the fee-paying contract.

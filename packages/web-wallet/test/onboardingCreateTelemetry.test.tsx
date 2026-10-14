@@ -190,7 +190,10 @@ const press = async (find: () => HTMLElement | undefined | null) => {
   await flush()
 }
 const pressLabel = (label: string) => press(() => buttons().find((b) => b.textContent === label))
+/** The hand-off's terms sheet spends its prompt through Deposit; the create step has no such button. */
 const deposit = () => press(() => buttons().find((b) => b.textContent?.startsWith("Deposit")))
+/** The create step's one action after a cancel or a failure: the ceremony again. */
+const createAgain = () => pressLabel("Create passkey")
 const continueAtSteps = () => press(() => byTestId("phone-steps-continue"))
 
 const HANDOFF = "/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12"
@@ -224,11 +227,10 @@ function heldCreate() {
   return held
 }
 
-/** From the landing, through the terms and the phone steps, to a create waiting on its request. */
+/** From the landing, through the phone steps, to a create waiting on its request. */
 async function toCreateRequest() {
   const held = heldCreate()
   await pressLabel("landing-signin")
-  await deposit()
   await continueAtSteps()
   expect(held.request).toBeDefined()
   return held.request!
@@ -266,7 +268,7 @@ describe("signup create step — passkey telemetry", () => {
     await pressLabel("Cancel")
 
     const second = heldCreate()
-    await deposit()
+    await createAgain()
     await continueAtSteps()
     await act(async () => second.request!.answer())
     await flush()
@@ -300,7 +302,6 @@ describe("signup create step — passkey telemetry", () => {
       return fakeAccount
     })
     await pressLabel("landing-signin")
-    await deposit()
     await continueAtSteps()
     expect(signal?.aborted).toBe(false)
     await pressLabel("Cancel")
@@ -317,7 +318,6 @@ describe("signup create step — passkey telemetry", () => {
         }),
     )
     await pressLabel("landing-signin")
-    await deposit()
     await continueAtSteps()
     await act(async () => root.unmount())
     root = createRoot(container)
@@ -344,14 +344,12 @@ describe("signup create step — passkey telemetry", () => {
   it("closing the claim modal says nothing for the create a second attempt replaced", async () => {
     const earlier = heldCreate()
     await pressLabel("landing-signin")
-    await deposit()
     await continueAtSteps()
     expect(earlier.request).toBeDefined()
-    // The landing behind the sheet starts the terms again; this create finishes and its claim fails.
-    await pressLabel("landing-signin")
+    // The landing behind the sheet starts a second create; it finishes and its claim fails.
     h.claimTag.mockRejectedValueOnce(new Error("down"))
     const later = heldCreate()
-    await deposit()
+    await pressLabel("landing-signin")
     await continueAtSteps()
     await act(async () => later.request!.answer())
     await flush()
@@ -385,13 +383,11 @@ describe("signup create step — passkey telemetry", () => {
       },
     )
     await pressLabel("landing-signin")
-    await deposit()
     await continueAtSteps()
     await pressLabel("Cancel")
 
     // The retry holds at its phone steps and asks the browser for nothing.
-    await pressLabel("landing-signin")
-    await deposit()
+    await createAgain()
     expect(byTestId("phone-steps")).not.toBeNull()
     chain()
     await flush()
@@ -409,12 +405,13 @@ describe("signup create step — passkey telemetry", () => {
     ])
   })
 
-  it("closing the terms sheet while an earlier create still waits on its request is the user's cancel", async () => {
+  it("the landing's next create replaces one still asking quietly; Cancel at its gate marks the new one alone", async () => {
     await toCreateRequest()
-    // The landing behind the sheet opens the terms again over the waiting create.
+    // The landing behind the sheet starts a second create over the waiting one; it holds at the gate.
     await pressLabel("landing-signin")
+    expect(byTestId("phone-steps")).not.toBeNull()
     act(() => {
-      container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click()
+      byTestId("phone-steps-cancel")!.click()
       root.unmount()
       pageHide()
     })
@@ -425,8 +422,7 @@ describe("signup create step — passkey telemetry", () => {
         ceremony: "create",
         outcome: "cancelled",
         reason: "in_app_cancel",
-        prompts: "1",
-        attempt: "1",
+        prompts: "0",
       }),
     ])
   })
@@ -434,14 +430,12 @@ describe("signup create step — passkey telemetry", () => {
   it("leaving while the gate probes, or at its phone steps, sends nothing", async () => {
     h.probePhoneReach.mockImplementationOnce(() => new Promise(() => {}))
     await pressLabel("landing-signin")
-    await deposit()
     expect(byTestId("phone-steps")).toBeNull()
     await act(async () => root.unmount())
 
     root = createRoot(container)
     await render()
     await pressLabel("landing-signin")
-    await deposit()
     expect(byTestId("phone-steps")).not.toBeNull()
     await act(async () => root.unmount())
     root = createRoot(container)
@@ -452,11 +446,9 @@ describe("signup create step — passkey telemetry", () => {
 
   it("a second create at the gate replaces the first quietly, and the user's cancel still lands", async () => {
     await pressLabel("landing-signin")
-    await deposit()
     expect(byTestId("phone-steps")).not.toBeNull()
     // The landing behind the sheet starts a second create; its gate ends the first one's wait.
     await pressLabel("landing-signin")
-    await deposit()
     expect(byTestId("phone-steps")).not.toBeNull()
     expect(events()).toEqual([])
 
@@ -479,7 +471,6 @@ describe("signup create step — passkey telemetry", () => {
 
   it("Cancel at the phone steps, then leaving at once, sends one in-app cancel that asked nothing", async () => {
     await pressLabel("landing-signin")
-    await deposit()
     act(() => {
       byTestId("phone-steps-cancel")!.click()
       root.unmount()
@@ -883,7 +874,8 @@ describe("signup hand-off in an app's built-in browser", () => {
     await flush()
     expect(refused()?.dataset.reason).toBe("NotSupportedError")
     expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
-    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
+    // The card borrows the create step's one action as its retry, named for the hand-off it runs.
+    expect(buttons().some((b) => b.textContent === "Continue with passkey")).toBe(true)
     expect(events()).toEqual([
       expect.objectContaining({ flow: "handoff", outcome: "failed", reason: "not_supported" }),
     ])
@@ -891,7 +883,7 @@ describe("signup hand-off in an app's built-in browser", () => {
     // The sheet's button runs the hand-off again, never a create, and lands on the same card.
     const calls = h.resolveHandoff.mock.calls.length
     h.fireEvent.mockClear()
-    await deposit()
+    await pressLabel("Continue with passkey")
     expect(byTestId("sign-in-continue")).not.toBeNull()
     await press(() => byTestId("sign-in-continue"))
     expect(h.resolveHandoff).toHaveBeenCalledTimes(calls + 1)
@@ -915,9 +907,8 @@ describe("signup create in an app's built-in browser", () => {
       )
     try {
       const held = heldCreate()
+      // A phone has no steps to pass: the landing's Create account asks the browser at once.
       await pressLabel("landing-signin")
-      // A phone has no steps to pass: Deposit asks the browser.
-      await deposit()
       expect(held.request).toBeDefined()
       await pressLabel("Cancel")
       await act(async () => held.request!.reject(new DOMException("late", "NotSupportedError")))

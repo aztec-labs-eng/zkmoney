@@ -66,7 +66,9 @@ export function Waitlist() {
       <main className="lcw-waitlist__content">
         <div className="lcw-waitlist__heading">
           <h1 className="lcw-waitlist__headline">Tag reserved</h1>
-          <p className="lcw-waitlist__subhead">Earn it free, or buy it and get in today</p>
+          <p className="lcw-waitlist__subhead">
+            Your wallet is ready. Add funds whenever you like.
+          </p>
         </div>
         <TagCard
           handle={user.handle}
@@ -124,8 +126,8 @@ export function Waitlist() {
           <div className="lcw-waitlist__or">
             <span>or</span>
           </div>
-          {/* One layout: always the Buy CTA. An earned tag still owes the activation deposit; the
-              hand-off carries the earned route and the wallet quotes the real amounts. */}
+          {/* One layout: always the wallet CTA. The wallet opens on the reservation and asks for
+              the activation deposit from Home; the hand-off carries the route it was earned on. */}
           <GradientButton
             className="lcw-waitlist__instant"
             onClick={() => {
@@ -137,7 +139,7 @@ export function Waitlist() {
               })
             }}
           >
-            {inWallet ? "Open wallet" : "Buy your tag"}
+            {inWallet ? "Open wallet" : "Open your wallet"}
           </GradientButton>
           {helper && <p className="lcw-waitlist__buy-helper">{helper}</p>}
         </div>

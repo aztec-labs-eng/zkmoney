@@ -4,13 +4,22 @@ zk.money Desktop runs the zk.money wallet on your own computer. A Chrome window 
 wallet, and you sign in with the same passkey you use on zk.money. Your accounts and your funds are
 the same. The only thing that changes is where the website is served from.
 
+## Do you need it?
+
+Probably not. The website at [zk.money](https://zk.money) is the same wallet, works in Safari,
+Chrome, Brave, Edge and Firefox, and needs no download. zk.money Desktop exists so your funds stay
+reachable if the website is ever down. It only works with Google Chrome, it opens a fresh Chrome
+profile that does not yet know your passkeys, and it cannot register a new tag while the website is
+down. Sign up on the website first, and keep the app as a fallback.
+
 For how the app makes your passkey work without the real website, see
 [How the desktop app works](/docs/how-it-works).
 
 ## What you need
 
 - The [zk.money desktop wallet installed](https://download.zk.money).
-- Google Chrome. The app uses the Chrome you already have installed, and other browsers do not work.
+- Google Chrome itself. The app starts the Chrome you already have installed. Brave, Edge, Arc,
+  Safari and Firefox cannot be used by the app, even though the website works in all of them.
 - Your passkey, reachable from this computer. It does not have to be stored on it.
 
 ## How to use it
@@ -18,6 +27,15 @@ For how the app makes your passkey work without the real website, see
 1. **Open zk.money Desktop.** A Chrome window appears showing the wallet.
 2. **Sign in with your passkey.** Use the same one you use on zk.money.
 3. **Close the window when you have finished.** Nothing keeps running in the background.
+
+## The macOS warning about modifying other apps
+
+On a Mac, the first launch can show a system prompt that zk.money Desktop wants to modify or
+control other apps. The app starts Google Chrome as its own child process, and macOS attributes
+anything Chrome then does to its own installation, such as its updater, to zk.money Desktop. The
+app itself never changes another app and never sends commands to one. Allowing it lets the app
+start Chrome; denying it means the app cannot open the wallet window. If you would rather not
+allow it, use the website instead.
 
 ## Where your wallet data is stored
 
@@ -141,8 +159,9 @@ receives, but not what is in them.
 If the app does not work, one of these is usually the cause:
 
 - **Nothing opens, or the app cannot find Chrome.** Install Google Chrome and open the app again.
-  Edge, Firefox and Safari do not work, because they cannot offer your zk.money passkey the way
-  Chrome does.
+  Brave, Edge, Arc, Firefox and Safari cannot run the desktop app, because only Chrome can be told
+  to serve the wallet from your computer at the real zk.money address. The website works in all of
+  them.
 - **Chrome opens but does not ask for your passkey.** See
   [The browser does not offer your passkey](/docs/passkeys#not-offered).
 - **A passkey saved in Google Password Manager does not appear.** The app's Chrome starts signed

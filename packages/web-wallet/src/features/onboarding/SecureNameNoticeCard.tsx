@@ -34,7 +34,6 @@ import {
   quoteExpired,
   reservedUntil,
   signedWithoutSchedule,
-  termsUnpriced,
   useChainReadRetry,
   useDepositSkim,
   useRegistrationSchedule,
@@ -300,8 +299,6 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     )
   }
   if (!depositOwed(stage)) return null
-  // An unpriced quote cannot waive a fee it never priced.
-  const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
   // Past the stored deadline the resume path signs a fresh quote, so the banner leads back there.
   const quoteStale = quoteExpired(terms, nowMs)
   const paused = unsignedFallback && chainAmounts === null
@@ -313,7 +310,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     held === undefined
       ? undefined
       : `Reserved until ${formatDateLabel(held)}, ${formatTimeLabel(held)}.`
-  const body = `Send a deposit to keep @${record.tag}.${feeWaived ? " The tag is free." : ""}`
+  const body = `Your first deposit becomes your balance and activates @${record.tag}.`
 
   return (
     <button
@@ -333,7 +330,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
             ? "Refresh your deposit"
             : paused
             ? "Activation is paused"
-            : "Activate account"}
+            : `Add funds to keep @${record.tag}`}
         </span>
         <span className="ww-banner__body">
           {quoteStale ? (

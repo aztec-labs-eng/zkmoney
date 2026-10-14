@@ -27,21 +27,21 @@ describe("assertSandboxRegistrationPricing", () => {
   // OXIDE_SANDBOX_REGISTRATION_SWEEP_FEE also sets the earned fee, so raising it lifts the earned
   // floor past what an earned tag is asked for.
   it("refuses a sweep fee that lifts the earned floor over its ask", () => {
-    const amounts = { ...defaults, sweepFee: 10n ** 18n }
+    const amounts = { ...defaults, sweepFee: 2n * 10n ** 18n }
 
     expect(() => assertSandboxRegistrationPricing(amounts)).toThrow(
-      /earned_tag registration floor \(5400000000000000000\) exceeds .*5000000000000000000/,
+      /earned_tag registration floor \(2500000000000000000\) exceeds .*2000000000000000000/,
     )
   })
 
-  it("refuses a standard minimum that lifts its floor over the 15 the wallets ask for", () => {
-    const amounts = { ...defaults, min: SANDBOX_REGISTRATION_MIN + 10n ** 18n }
+  it("refuses a standard minimum that lifts its floor over the 2 the wallets ask for", () => {
+    const amounts = { ...defaults, min: SANDBOX_REGISTRATION_MIN + 2n * 10n ** 18n }
 
     expect(() => assertSandboxRegistrationPricing(amounts)).toThrow(/standard registration floor/)
   })
 
   it("takes a raised ask on a schedule its default ask could not carry", () => {
-    const raised = { ...defaults, min: SANDBOX_REGISTRATION_MIN + 10n ** 18n }
+    const raised = { ...defaults, min: SANDBOX_REGISTRATION_MIN + 2n * 10n ** 18n }
 
     expect(() => assertSandboxRegistrationPricing(raised)).toThrow()
     expect(() =>

@@ -37,14 +37,15 @@ const readIdentityMap = async (page: Page) => {
 async function startCreation(page: Page, browser: "laptop" | "phone", caseId: string) {
   const handle = suiteHandle(caseId)
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "Pick your tag" })).toBeVisible({
+    timeout: 15_000,
+  })
+  // Create account starts the ceremony at once; the pill names the handle on its sheet.
   await page.getByTestId("unlock-access").click()
-  // The registration sheet's title depends on whether the name is free; the pill names the handle.
-  await expect(
-    page.getByRole("heading", { name: /Get instant access|Activate account/ }),
-  ).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole("heading", { name: "Create your passkey" })).toBeVisible({
+    timeout: 30_000,
+  })
   await expect(page.getByText(`@${handle}`)).toBeVisible()
-  await page.getByRole("button", { name: /^Deposit/ }).click()
   if (browser === "laptop") await continuePastPhoneSteps(page)
 }
 

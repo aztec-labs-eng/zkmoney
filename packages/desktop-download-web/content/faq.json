@@ -3,13 +3,19 @@
     "id": "what-is-zk-money",
     "status": "published",
     "question": "What is zk.money?",
-    "answer": "zk.money is an open source, self-custodial wallet that lets people send and receive crypto privately, available in your browser or as a locally-run desktop app. Your funds are held privately on the [Aztec Network](/docs/glossary#aztec-network), so balances, amounts and history are not published on a public chain.\n\nUsers can deposit from Ethereum, pay people via their [tags](/docs/glossary#tag), share [payment links](/docs/glossary#payment-link), and withdraw back to Ethereum at any time. As a completely self-custodial wallet, users hold their own keys, and there is no privileged admin role in the system."
+    "answer": "zk.money is an open source, self-custodial wallet that lets people send and receive crypto privately. You use it in your browser; nothing is installed. A [locally-run desktop app](/docs/desktop) exists as a fallback for when the website is down. Your funds are held privately on the [Aztec Network](/docs/glossary#aztec-network), so balances, amounts and history are not published on a public chain.\n\nUsers can deposit from Ethereum, pay people via their [tags](/docs/glossary#tag), share [payment links](/docs/glossary#payment-link), and withdraw back to Ethereum at any time. As a completely self-custodial wallet, users hold their own keys, and there is no privileged admin role in the system."
   },
   {
     "id": "same-zk-money-as-before",
     "status": "published",
     "question": "Is this the same zk.money as before?",
     "answer": "Same name, but a new product on a new architecture. The original zk.money was a private DeFi app on Aztec Connect, which stopped accepting deposits in 2023 and shut down in March 2024. Accounts and funds do not carry over."
+  },
+  {
+    "id": "do-i-need-the-desktop-app",
+    "status": "published",
+    "question": "Do I need the desktop app? Which browser should I use?",
+    "answer": "No. Sign up and use zk.money in the browser you already have: Safari, Chrome, Brave, Edge or Firefox, on your phone or your computer. The simplest place to start is your phone.\n\n[zk.money Desktop](/docs/desktop) is a fallback that runs the same wallet from your own computer if the website is ever down. It only works with Google Chrome, opens a fresh Chrome profile that does not yet know your passkeys, and cannot register a new tag. Start on the website, and keep the app for later if you want it."
   },
   {
     "id": "network-and-tokens",
@@ -81,6 +87,6 @@
     "id": "fees",
     "status": "published",
     "question": "Does zk.money charge fees?",
-    "answer": "There is a small fee on deposits and withdrawals, taken out of the total deposited or withdrawn amount. Part of each fee goes directly towards topping up a standalone [fee-paying contract](/docs/glossary#fee-paying-contract) that covers network fees for everyone using zk.money, which is why what you do inside zk.money is free: up to 100 transactions a day, with no account data collected. The rest pays the Ethereum gas of moving your funds in and out. The free cover is subject to change in the future.\n\nA deposit costs $0.35 and a withdrawal costs $0.20; [Limits](/docs/limits) breaks both down.\n\nClaiming a [tag](/docs/glossary#tag) costs $4.90, and an additional $0.10 goes to that contract. That $5 comes out of your first deposit, which must be at least $15 in USDC, USDT or DAI, so $15 in DAI leaves you with $10 (USDC and USDT are swapped to DAI on the way in, so the exact figure moves with the swap rate). You can waive the $4.90 tag fee in the sign-up flow if you're eligible: prove that you own a wallet from the prior zk.money system that sunset in 2024, or get one person to claim a zk.money tag through your share link. A first deposit of at least $5 is still required, and you'll pay $0.60 in fees, so $5 in DAI leaves you with $4.40."
+    "answer": "There is a small fee on deposits and withdrawals, taken out of the total deposited or withdrawn amount. Part of each fee goes directly towards topping up a standalone [fee-paying contract](/docs/glossary#fee-paying-contract) that covers network fees for everyone using zk.money, which is why what you do inside zk.money is free: up to 100 transactions a day, with no account data collected. The rest pays the Ethereum gas of moving your funds in and out. The free cover is subject to change in the future.\n\nA deposit costs $0.35 and a withdrawal costs $0.20; [Limits](/docs/limits) breaks both down.\n\nYour [tag](/docs/glossary#tag) is free. Your first deposit must be at least $2 in USDC, USDT or DAI, and $0.60 of it pays the relayer that moves it in and tops up that contract, so $2 in DAI leaves you with $1.40 (USDC and USDT are swapped to DAI on the way in, so the exact figure moves with the swap rate)."
   }
 ]

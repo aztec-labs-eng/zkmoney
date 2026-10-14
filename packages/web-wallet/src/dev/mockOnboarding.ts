@@ -68,12 +68,11 @@ export function mockOnboarding(): {
   if (!mock) return null
   const token = (q.get("token") ?? "").toUpperCase()
   const received = q.get("received")
-  const earned = "free" in mock && mock.free
   return {
     ...mock,
     handle: q.get("handle") ?? "honktheg00se",
-    min: parseUnits(q.get("min") ?? (earned ? "4.4" : "9.5"), 18),
-    fee: parseUnits(q.get("fee") ?? (earned ? "0.5" : "4.9"), 18),
+    min: parseUnits(q.get("min") ?? "0.5", 18),
+    fee: parseUnits(q.get("fee") ?? "0.5", 18),
     cut: parseUnits(q.get("cut") ?? "0.1", 18),
     tokenSymbol: (TOKENS as readonly string[]).includes(token) ? token : "DAI",
     received: received === null ? undefined : parseUnits(received, 18),
