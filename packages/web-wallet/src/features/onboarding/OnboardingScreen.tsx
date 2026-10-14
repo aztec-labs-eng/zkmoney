@@ -157,7 +157,7 @@ import {
 } from "./webRegistration"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { ActivationDraft } from "./ActivationHome"
-import { rememberTagWelcome, saveTagDraft } from "./tagPick"
+import { saveTagDraft } from "./tagPick"
 import { OwnTagSheet } from "./OwnTagSheet"
 import { confirmRegistrationTag, useRegistrationStage } from "./openRegistration"
 import { InvitationChrome } from "./InvitationChrome"
@@ -820,6 +820,17 @@ export function OnboardingScreen({
       if (gen === inviteGen.current) setInviteBusy(false)
     }
   }
+  /** Swaps the drawn tag for another draw; the shown tag stays if the draw fails. */
+  const rerollDrawnTag = async () => {
+    try {
+      const { tag, grantToken } = await drawTag()
+      fireOnboardingEvent("onboarding_tag_drawn")
+      stashDrawnGrant(tag, grantToken)
+      setDrawnOfferTag(tag)
+    } catch (err) {
+      fireEvent("action_failed", { action: "draw_tag", code: failureCode(err) })
+    }
+  }
   /** Keeps the drawn tag: the passkey and the claim run under it. */
   const keepDrawnTag = () => {
     // Back from the terms sheet can return here after an own pick.
@@ -949,7 +960,6 @@ export function OnboardingScreen({
       // Kept at signup: the tag is settled, so its address may be broadcast.
       const claimed = drawn ? currentRegistration() : null
       if (claimed) confirmRegistrationTag(claimed)
-      if (claimed && draftTag && !pastUserTag) rememberTagWelcome(claimed.tag)
       // The account is entered: Home stops hosting the signup and opens on it.
       if (draftTag && loadOnboardedIdentity()) setDrawnOfferTag(undefined)
       saveTagDraft("")
@@ -3084,6 +3094,7 @@ export function OnboardingScreen({
           onKeep={keepDrawnTag}
           onChooseOwn={() => setPickingName(true)}
           onCreate={createChosenAccount}
+          onReroll={rerollDrawnTag}
         />
       ) : freshStart ? (
         <CreateWalletStep

@@ -1102,6 +1102,12 @@
   flex-direction: column;
   gap: 10px;
 }
+.ww-activation__title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
 .ww-activation__welcome {
   margin: 0;
   font-family: var(--font-display);
@@ -1301,6 +1307,75 @@
   font-size: 13px;
   font-weight: 700;
 }
+.ww-activation__head .ww-activation__reroll {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 200ms ease, color 200ms ease;
+}
+.ww-activation__reroll svg {
+  transition: transform 300ms ease;
+}
+.ww-activation__reroll:disabled {
+  cursor: progress;
+  overflow: hidden;
+}
+.ww-activation__reroll:disabled::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  animation: ww-reroll-shimmer 1s ease-in-out infinite;
+}
+@keyframes ww-reroll-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.ww-tag-swap {
+  display: inline-block;
+  animation: ww-tag-swap 400ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes ww-tag-swap {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(4px);
+  }
+}
+.ww-activation__reroll:disabled svg {
+  animation: zkm-spin 0.8s linear infinite;
+}
+@media (hover: hover) {
+  .ww-activation__reroll:not(:disabled):hover {
+    background: rgba(255, 255, 255, 0.22);
+    color: #fff;
+  }
+  .ww-activation__reroll:not(:disabled):hover svg {
+    transform: rotate(180deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-activation__reroll svg,
+  .ww-activation__reroll:disabled svg,
+  .ww-activation__reroll:disabled::after,
+  .ww-tag-swap {
+    transition: none;
+    animation: none;
+  }
+}
+.ww-activation__reroll:focus-visible,
 .ww-activation__alt:focus-visible {
   outline: 2px solid var(--blue-400);
   outline-offset: 3px;
@@ -1411,63 +1486,6 @@
 }
 .ww-pick-tag__option[aria-checked="true"] > b {
   background: var(--gradient-brand);
-}
-.ww-pick-tag__card {
-  position: relative;
-  width: 298px;
-  max-width: 100%;
-  height: 156px;
-  overflow: hidden;
-  border-radius: 11px;
-  background: #181818;
-  box-shadow: inset 0 0 0 1px rgba(239, 243, 244, 0.1);
-}
-.ww-pick-tag__glow {
-  position: absolute;
-  top: 16px;
-  left: -118px;
-  width: 553px;
-  height: 307px;
-  max-width: none;
-}
-.ww-pick-tag__coins {
-  position: absolute;
-  top: 39px;
-  right: -72px;
-  width: 442px;
-  max-width: none;
-  transform: rotate(3.72deg);
-}
-.ww-pick-tag__card-text {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding-top: 32px;
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-.ww-pick-tag__card-text > span {
-  padding: 5px 16px;
-  border-radius: 13px;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset -1px 0 14px rgba(255, 255, 255, 0.25);
-  font-size: 10.5px;
-  font-weight: 400;
-}
-.ww-pick-tag__card-text b {
-  font-weight: 600;
-  color: #fff;
-}
-.ww-pick-tag__note {
-  max-width: 298px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  text-align: center;
-  color: var(--text-secondary);
 }
 .ww-pick-tag__price {
   flex: none;

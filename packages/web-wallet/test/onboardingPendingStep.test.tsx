@@ -489,6 +489,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
 }))
 
 const { OnboardingScreen } = await import("../src/features/onboarding/OnboardingScreen")
+const { TAG_CHOICE } = await import("../src/features/onboarding/activationSteps")
 const { PaylinkVisitorScreen } = await import("../src/features/paylink/PaylinkVisitorScreen")
 const { WithdrawalStorage } = await import("@obsidion/front-core")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
@@ -3612,12 +3613,7 @@ describe("the wallet owns signup", () => {
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
       expect(container.textContent).toContain("Welcome")
-      // Step 2 offers the drawn tag, kept in one click.
-      expect(container.textContent).toContain("We picked @brisk-otter.zk.money for you.")
-      await click("Keep @brisk-otter")
-      await settleReads()
-      // Kept, the tag shows on its step; the passkey waits on its own.
-      expect(container.textContent).toContain("Get paid at @brisk-otter.zk.money.")
+      expect(container.textContent).toContain("Welcome, @brisk-otter")
       expect(h.createAccount).not.toHaveBeenCalled()
       await click("Create passkey")
       await settleReads()
@@ -3630,50 +3626,79 @@ describe("the wallet owns signup", () => {
         tag: "brisk-otter",
         route: "random",
       })
-      expect(sessionStorage.getItem("obsidion.tag-welcome")).toBe("brisk-otter")
     })
   })
 
-  it("picks its own tag from Home in the name sheet, and names the passkey after it", async () => {
-    h.claimTag.mockImplementation(async (tag: string) => {
-      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
-      return { kind: "pending", claim: { ...CLAIM, terms: TERMS }, oxideAccount: ACCOUNT }
-    })
+  it.skipIf(TAG_CHOICE)("offers its own tag only to a verified past user", async () => {
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      await click("Choose my own")
+      expect(document.body.textContent).toContain("Used zk.money before?")
+      expect(button("Choose my own tag")).toBeUndefined()
+    })
+    act(() => root.unmount())
+    root = createRoot(container)
+    sessionStorage.setItem(
+      "zkm.pastUserVerified",
+      JSON.stringify({ account: `0x${"11".repeat(20)}`, proof: "0x", publicInputs: [] }),
+    )
+    await withStubbedAssign(async () => {
+      await render("/claim", DraftHome)
+      expect(document.body.textContent).toContain("Verified as past zk.money user")
+      await click("Choose my own tag")
       await settleReads()
       expect(
         document.querySelector("dialog[aria-label='Choose your zk.money @tag']"),
       ).not.toBeNull()
-      expect(document.body.textContent).not.toContain("Invite a friend")
       expect(h.createAccount).not.toHaveBeenCalled()
-
-      await act(async () => {
-        const input = document.querySelector<HTMLInputElement>("input[aria-label='Your tag']")!
-        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
-        setValue.call(input, "river")
-        input.dispatchEvent(new Event("input", { bubbles: true }))
-      })
-      await act(async () =>
-        [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(),
-      )
-      await settleReads()
-      expect(h.createAccount).not.toHaveBeenCalled()
-      await click("Create passkey")
-      await settleReads()
-      expect(h.createAccount).toHaveBeenCalledTimes(1)
-      expect(h.claimTag.mock.calls[0][0]).toBe("river")
-      // Not the drawn tag: the paid price.
-      expect(h.claimTag.mock.calls[0][5]).toBe(false)
-      // Home asks for the deposit, so the identity is saved here rather than at a deposit step.
-      expect(loadWalletIdentity()).toMatchObject({ handle: "river", pending: true })
-      expect(JSON.parse(walletStorage.getItem("webwallet.registration.route")!)).toEqual({
-        tag: "river",
-        route: "paid",
-      })
     })
   })
+
+  it.skipIf(!TAG_CHOICE)(
+    "picks its own tag from Home in the name sheet, and names the passkey after it",
+    async () => {
+      h.claimTag.mockImplementation(async (tag: string) => {
+        await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+        return { kind: "pending", claim: { ...CLAIM, terms: TERMS }, oxideAccount: ACCOUNT }
+      })
+      await withStubbedAssign(async () => {
+        await render("/claim", DraftHome)
+        await click("Choose my own")
+        await settleReads()
+        expect(
+          document.querySelector("dialog[aria-label='Choose your zk.money @tag']"),
+        ).not.toBeNull()
+        expect(document.body.textContent).not.toContain("Invite a friend")
+        expect(h.createAccount).not.toHaveBeenCalled()
+
+        await act(async () => {
+          const input = document.querySelector<HTMLInputElement>("input[aria-label='Your tag']")!
+          const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!
+            .set!
+          setValue.call(input, "river")
+          input.dispatchEvent(new Event("input", { bubbles: true }))
+        })
+        await act(async () =>
+          [...document.querySelectorAll("button")]
+            .find((b) => b.textContent === "Continue")!
+            .click(),
+        )
+        await settleReads()
+        expect(h.createAccount).not.toHaveBeenCalled()
+        await click("Create passkey")
+        await settleReads()
+        expect(h.createAccount).toHaveBeenCalledTimes(1)
+        expect(h.claimTag.mock.calls[0][0]).toBe("river")
+        // Not the drawn tag: the paid price.
+        expect(h.claimTag.mock.calls[0][5]).toBe(false)
+        // Home asks for the deposit, so the identity is saved here rather than at a deposit step.
+        expect(loadWalletIdentity()).toMatchObject({ handle: "river", pending: true })
+        expect(JSON.parse(walletStorage.getItem("webwallet.registration.route")!)).toEqual({
+          tag: "river",
+          route: "paid",
+        })
+      })
+    },
+  )
 
   it("reports each Get started click and the drawn tag on the onboarding stream", async () => {
     const onboarding = () =>

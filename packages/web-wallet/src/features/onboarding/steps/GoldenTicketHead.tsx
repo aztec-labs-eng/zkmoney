@@ -1,5 +1,6 @@
 import { useEffect, useState, type ComponentProps } from "react"
 import { floorToCents } from "../../../ui/format"
+import { deviceStorage } from "../../../platform/storage/rollupStorage"
 
 /** `25.00`: a ticket amount floored to cents, so it never shows more than the link pays. */
 export function ticketAmountFigure(amount: bigint, decimals: number): string {
@@ -78,14 +79,14 @@ export function GoldenTicketArt(props: TicketProps) {
   )
 }
 
-const INTRO_SEEN_KEY = "obsidion.ticket-intro-seen"
+const INTRO_SEEN_KEY = "webwallet.ticket-intro-seen"
 const INTRO_MS = 2800
 
 const matches = (query: string) => typeof matchMedia === "function" && matchMedia(query).matches
 
 function introSeen(): boolean {
   try {
-    return localStorage.getItem(INTRO_SEEN_KEY) === "1"
+    return deviceStorage.getItem(INTRO_SEEN_KEY) === "1"
   } catch {
     return false
   }
@@ -106,7 +107,7 @@ export function GoldenTicketIntro(props: Omit<TicketProps, "tag">) {
   useEffect(() => {
     if (state !== "shown") return
     try {
-      localStorage.setItem(INTRO_SEEN_KEY, "1")
+      deviceStorage.setItem(INTRO_SEEN_KEY, "1")
     } catch {
       // Unsaved: the intro shows again next time.
     }

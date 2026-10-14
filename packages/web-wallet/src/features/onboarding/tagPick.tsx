@@ -31,33 +31,6 @@ export function useTagUnpicked(): boolean {
   return (changeable && !own) || (draft !== undefined && !loadOnboardedIdentity())
 }
 
-// A random tag kept at signup is revealed once, on the first Home after its passkey.
-const WELCOME_KEY = "obsidion.tag-welcome"
-
-export function rememberTagWelcome(tag: string): void {
-  try {
-    sessionStorage.setItem(WELCOME_KEY, tag)
-  } catch {
-    // Unsaved: Home opens on the deposit step without the reveal.
-  }
-}
-
-export function tagWelcomeFor(tag: string): boolean {
-  try {
-    return sessionStorage.getItem(WELCOME_KEY) === tag
-  } catch {
-    return false
-  }
-}
-
-export function clearTagWelcome(): void {
-  try {
-    sessionStorage.removeItem(WELCOME_KEY)
-  } catch {
-    // Nothing to clear.
-  }
-}
-
 // The own tag typed so far, kept for the tab so the pick survives a detour through verification.
 const DRAFT_KEY = "obsidion.tag-draft"
 
