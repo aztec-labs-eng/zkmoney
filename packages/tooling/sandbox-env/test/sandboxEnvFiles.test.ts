@@ -10,7 +10,6 @@ import {
   SANDBOX_GOLDEN_TICKET_THRESHOLD,
   accountServiceSandboxEnv,
   envFile,
-  SANDBOX_ENTITLEMENTS_TOKEN,
 } from "../scripts/sandboxEnvFiles.js"
 
 describe("envFile", () => {
@@ -69,7 +68,6 @@ describe("accountServiceSandboxEnv", () => {
 
   it("writes both schedules only when the manifest carries a controller", () => {
     expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_REGISTRATION_MIN")
-    expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_ENTITLEMENTS_TOKEN")
 
     const env = accountServiceSandboxEnv({ ...values, registrationTerms: terms(dai(4.4)) })
     expect(env.ACCOUNT_REGISTRATION_MIN).toBe(String(dai(3.9)))
@@ -79,7 +77,6 @@ describe("accountServiceSandboxEnv", () => {
     expect(env.ACCOUNT_REGISTRATION_EARNED_FEE).toBe(String(dai(0.5)))
     expect(env.ACCOUNT_REGISTRATION_SWEEP_FEE).toBe(String(dai(0.5)))
     expect(env.ACCOUNT_FREE_WAIVER_MAX).toBe("500")
-    expect(env.ACCOUNT_ENTITLEMENTS_TOKEN).toBe(SANDBOX_ENTITLEMENTS_TOKEN)
   })
 
   it("defaults the ticket threshold above the burn the sandbox schedule needs", () => {

@@ -1,12 +1,23 @@
 import { expect, test } from "@playwright/test"
+import pg from "pg"
 import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { fundSipaAddress, signedRegistrationFloor } from "../support/l1"
 import { onboard, storedRegistrationTerms } from "../support/onboarding"
 
-// SANDBOX_ENTITLEMENTS_TOKEN in packages/tooling/sandbox-env/scripts/sandboxEnvFiles.ts.
-const ENTITLEMENTS_TOKEN = process.env.E2E_ENTITLEMENTS_TOKEN ?? "sandbox-entitlements"
+// The sandbox account-service database, on the same defaults as its pool.
+function accountServiceDb(): pg.Client {
+  return process.env.DATABASE_URL
+    ? new pg.Client({ connectionString: process.env.DATABASE_URL })
+    : new pg.Client({
+        host: process.env.PGHOST ?? "localhost",
+        port: Number(process.env.PGPORT ?? 5432),
+        database: process.env.PGDATABASE ?? "account_service",
+        user: process.env.PGUSER ?? "postgres",
+        password: process.env.PGPASSWORD ?? "postgres",
+      })
+}
 
 /**
  * The ask is a prompt, never a gate: the chain takes any deposit at or above the signed floor. One
@@ -18,10 +29,9 @@ const FUNDING = [
 ] as const
 
 // An earned tag signs the reduced schedule: the tag price is waived and the signed fee is the
-// relayer's sweep fee, the least `RegistrationController._checkPayment` accepts. The campaign earns
-// it by posting an entitlement for the credential subject; here the test posts it the moment the
-// wallet asks the claim server to sign, off the subject the sign request names (in test mode the
-// gate takes the declared keyId as the subject). `onboard` proves the sweep still registered the
+// relayer's sweep fee, the least `RegistrationController._checkPayment` accepts. The test records an
+// entitlement for the credential subject the moment the wallet asks the claim server to sign, off the
+// subject the sign request names (in test mode the gate takes the declared keyId as the subject). `onboard` proves the sweep still registered the
 // name.
 for (const funding of FUNDING) {
   test(`onboarding: an earned tag signs the reduced schedule and sweeps at ${funding.name}`, async ({
@@ -36,19 +46,16 @@ for (const funding of FUNDING) {
     let subject: string | undefined
     await page.route("**/domain/sign", async (route) => {
       const { keyId } = route.request().postDataJSON() as { keyId: string }
-      // Same base the wallet reached the claim server on (its proxy): Node's own fetch refuses the
-      // sandbox's port 5060 outright as a WHATWG "bad port".
-      const res = await page.request.post(
-        route
-          .request()
-          .url()
-          .replace(/\/domain\/sign$/, "/domain/entitlements"),
-        {
-          headers: { authorization: `Bearer ${ENTITLEMENTS_TOKEN}` },
-          data: { subject: keyId, camp: "invites" },
-        },
-      )
-      expect(res.ok(), `entitlement grant answered ${res.status()}`).toBe(true)
+      const db = accountServiceDb()
+      await db.connect()
+      try {
+        await db.query(
+          `INSERT INTO entitlements (subject, camp) VALUES ($1, 'invites') ON CONFLICT (subject) DO NOTHING`,
+          [keyId.toLowerCase()],
+        )
+      } finally {
+        await db.end()
+      }
       subject = keyId
       await route.continue()
     })
