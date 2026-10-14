@@ -155,6 +155,9 @@ export class DomainService {
   /**
    * Read-only availability probe for /domain/available. The grant-bearing POST also checks whether
    * the token is active for this name and whether it is already bound. Liveness uses the chain clock.
+   * A reservation lapses after its hold while a registered name stays taken, so a name the DB
+   * calls available is checked against the Registry and reads `reserved` when it is on chain.
+   * Without a Registry reader only the DB answers.
    */
   async checkAvailability(
     nameHash: Hex,
@@ -162,11 +165,12 @@ export class DomainService {
     bootstrap?: string,
   ): Promise<AvailabilityResult> {
     const nowSeconds = await this.nowSeconds(PROBE_CLOCK_FRESH_MS)
+    const tokenHash = grantToken
+      ? createHash("sha256").update(grantToken, "utf8").digest()
+      : undefined
+    let result: AvailabilityResult
     try {
-      const tokenHash = grantToken
-        ? createHash("sha256").update(grantToken, "utf8").digest()
-        : undefined
-      return await this.policy.checkAvailability(
+      result = await this.policy.checkAvailability(
         nameHash,
         nowSeconds,
         tokenHash,
@@ -175,6 +179,16 @@ export class DomainService {
     } catch {
       throw new HttpError(503, "name policy store unavailable")
     }
+    if (result.status !== "available" || !this.nameRegistered) return result
+    let registered: boolean
+    try {
+      registered = await this.nameRegistered(nameHash)
+    } catch {
+      throw new HttpError(503, "name registry unavailable", {
+        retryAfterSec: RETRY_AFTER_CLOCK_SEC,
+      })
+    }
+    return registered ? { ...result, status: "reserved" } : result
   }
 
   /**

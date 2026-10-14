@@ -452,6 +452,54 @@ describe("DomainService — availability probe (unauthenticated, read-only)", ()
     })
     await expect(service.checkAvailability(NAME_HASH)).rejects.toMatchObject({ status: 503 })
   })
+
+  it("reports a name registered on chain as reserved, even after its DB hold lapsed", async () => {
+    const nameRegistered = vi.fn(async () => true)
+    const { service } = makeService(undefined, undefined, {
+      checkAvailability: { status: "available", blocked: false },
+      nameRegistered,
+    })
+    await expect(service.checkAvailability(NAME_HASH)).resolves.toEqual({
+      status: "reserved",
+      blocked: false,
+    })
+    expect(nameRegistered).toHaveBeenCalledWith(NAME_HASH)
+  })
+
+  it.each(["reserved", "blocked"] as const)(
+    "skips the Registry when the DB already reports %s",
+    async (status) => {
+      const nameRegistered = vi.fn(async () => true)
+      const result = { status, blocked: status === "blocked" }
+      const { service } = makeService(undefined, undefined, {
+        checkAvailability: result,
+        nameRegistered,
+      })
+      await expect(service.checkAvailability(NAME_HASH)).resolves.toEqual(result)
+      expect(nameRegistered).not.toHaveBeenCalled()
+    },
+  )
+
+  it("answers from the DB alone without a Registry reader", async () => {
+    const { service } = makeService(undefined, undefined, {
+      checkAvailability: { status: "available", blocked: false },
+      nameRegistered: undefined,
+    })
+    await expect(service.checkAvailability(NAME_HASH)).resolves.toEqual({
+      status: "available",
+      blocked: false,
+    })
+  })
+
+  it("maps an unreadable Registry to a retryable 503", async () => {
+    const { service } = makeService(undefined, undefined, {
+      nameRegistered: () => Promise.reject(new Error("rpc down")),
+    })
+    await expect(service.checkAvailability(NAME_HASH)).rejects.toMatchObject({
+      status: 503,
+      options: { retryAfterSec: 15 },
+    })
+  })
 })
 
 describe("DomainService — signed registration terms", () => {
