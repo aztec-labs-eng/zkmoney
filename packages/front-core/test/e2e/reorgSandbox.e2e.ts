@@ -364,9 +364,6 @@ describe("reorg e2e (sandbox)", () => {
     )
     const anchorHash = (await rowFor(tx.hash)).blockHash
 
-    // Stop block production before draining nonce healing. Reversing these calls leaves a
-    // window in which the sequencer can submit a new checkpoint between the drain and the L1 hold;
-    // rolling that submission back poisons the publisher nonce and starves every later scenario.
     await withPausedReorgWriters(sequencer, nonceHealer, async () => {
       await l1CheatCodes.execWithPausedAnvil(async () => {
         const preRollbackReceipt = await receiptNode.getTxReceipt(tx.hash)

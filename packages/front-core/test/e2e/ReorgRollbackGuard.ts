@@ -28,8 +28,9 @@ const withTimeout = async <T>(work: Promise<T>, timeoutMs: number, message: stri
  * Establishes a stable rollback boundary. Pausing only stops new blocks, so the sequencer is also
  * drained: a checkpoint publish still in flight when L1 is held and rolled back strands the
  * publisher on a nonce that never mines, and the sandbox stops checkpointing. The nonce healer
- * drains next; restoration is reversed so any rollback-created nonce gap is closed before
- * checkpoint publication resumes.
+ * drains next, so no checkpoint publication can start between that drain and the L1 hold;
+ * restoration is reversed so any rollback-created nonce gap is closed before checkpoint
+ * publication resumes.
  */
 export const withPausedReorgWriters = async <T>(
   sequencer: SequencerController,
