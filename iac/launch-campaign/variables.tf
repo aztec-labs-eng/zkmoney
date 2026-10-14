@@ -95,7 +95,7 @@ variable "campaign_closed" {
   type        = map(bool)
   default = {
     dev     = false
-    staging = false
+    staging = true
     prod    = false
   }
   nullable = false
