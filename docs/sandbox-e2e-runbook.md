@@ -155,7 +155,7 @@ The wallet refunds its notes and deposits from frozen portal A and settles them 
    ```shell
    pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal
    ```
-   `--unprocessed-after <L1 tx hash>` instead leaves that transaction's portal deposit unprocessed: it closes the deposit's Inbox tree, freezes before a checkpoint absorbs it, mines L1 past its finality, and prints whether it froze unprocessed. It refuses once a checkpoint has absorbed the deposit, so make the deposit after the last L2 activity on A's rollup.
+   `--unprocessed-after <L1 tx hash>` instead leaves that transaction's portal deposit unprocessed: it closes the deposit's Inbox tree, freezes before a checkpoint absorbs it, mines L1 past its finality, and prints whether it froze unprocessed. It refuses once a checkpoint has absorbed the deposit. On one rollup, step 5's deploys are L2 activity after any earlier deposit, so §6c is where to leave one unprocessed.
 7. Browser: reload → **Move funds** → approve the passkey once for the metadata update and once per refund batch (three here: the metadata update, the notes, the deposit).
 8. Browser: reload. There is no migration prompt.
 
@@ -192,40 +192,46 @@ Automated: [A] `METADATA_FROZEN_SOURCE=1 pnpm --filter @obsidion/front-core test
 Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user signs in on rollup 2 with an account still bound to rollup 1, and the wallet refunds A's notes through rollup 1's node.
 
 1. §6b steps 1–4.
-2. [C] Start rollup 2, its own L1 deployment on the same anvil:
+2. [A] Leave a second deposit for the freeze to catch unprocessed. Make it before the cutover, which moves the tag to rollup 2. `--skipBlockAdvance` adds no rollup 1 blocks, which would process it:
+   ```shell
+   pnpm fund:sipa --tag <handle> --amount 10 --skipBlockAdvance
+   cast logs --from-block 0 --address <sipa it printed> 'Sweep(uint256,uint256)' --rpc-url http://127.0.0.1:8545
+   ```
+   The relayer sweeps it within a minute; note the second `Sweep` log's transaction hash.
+3. [C] Start rollup 2, its own L1 deployment on the same anvil:
    ```shell
    packages/tooling/sandbox-env/scripts/destinationRollup.sh
    ```
-3. [A] Roll onto rollup 2, about 90 s:
+4. [A] Roll onto rollup 2, about 90 s:
    ```shell
    AZTEC_NODE_URL=http://localhost:8081 AZTEC_NODE_ADMIN_URL=http://localhost:8881 \
    OXIDE_SANDBOX_METADATA_MIGRATION=1 pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal
    ```
    B and the Obsidion contracts go on rollup 2, with B's own NamePortal. The profile keeps A's version, two relayers run (historic on :8080, current on :8081), and resolver-service and account-service restart onto rollup 2. It refuses to start while the deployer holds a pending bridge claim from rollup 1.
-4. [A] Freeze A on rollup 1:
+5. [A] Freeze A on rollup 1. It prints that the second deposit froze unprocessed:
    ```shell
-   pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal
+   pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal --unprocessed-after <sweep tx hash>
    ```
-5. [D] Drive rollup 2's blocks:
+6. [D] Drive rollup 2's blocks:
    ```shell
    AZTEC_NODE_URL=http://localhost:8081 pnpm --filter @obsidion/sandbox-env sandbox:drive-blocks
    ```
-6. [A] Check the profile: the current version is on :8081, and A's version on :8080.
+7. [A] Check the profile: the current version is on :8081, and A's version on :8080.
    ```shell
    curl -s localhost:8083/profiles/sandbox.json | jq '.current, (.versions | map_values(.nodeUrl))'
    ```
-7. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. The migration dialog opens.
-8. Browser: **Move funds** → approve three passkey prompts.
-9. Browser: reload. There is no migration prompt.
+8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. The migration dialog opens.
+9. Browser: **Move funds** → approve four passkey prompts: the metadata update, the notes, and each deposit.
+10. Browser: reload. There is no migration prompt.
 
-Expect steps 2–4 to take under three minutes, the migration to settle about 150 s after **Move funds**, and the funds to reach rollup 2 about two minutes later.
+Expect steps 3–5 to take under three minutes, the migration to settle about 220 s after **Move funds**, and the funds to reach rollup 2 about two minutes later.
 
 Verify the payout: §6b's **Verify the payout independently**, unchanged — A and B's L1 state lives on the one anvil both rollups share.
 
 To stop: Ctrl-C [D] and [C], then [A] `pnpm sandbox:down`, which stops both networks. A later `sandbox:up` writes a one-version profile again.
 
 Automated:
-- [A] All of §6c, operator steps included, in a browser (about 9 min):
+- [A] All of §6c, operator steps included, in a browser (about 11 min):
   ```shell
   pnpm sandbox:down --wipe && pnpm sandbox:up --no-ticker
   pnpm --filter @obsidion/web-wallet test:e2e:qa:two-rollup
