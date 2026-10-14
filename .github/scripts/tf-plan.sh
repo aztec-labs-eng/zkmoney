@@ -3,7 +3,7 @@
 # it as a PR comment — then exit with the plan's own status. The comment has to be posted even
 # when the plan errored, which is why this does not `set -e`.
 #
-# Usage: GH_TOKEN=… GITHUB_REPOSITORY=owner/repo tf-plan.sh <zkmoney-app|launch-campaign> <dev|staging|prod> <pr-number>
+# Usage: GH_TOKEN=… GITHUB_REPOSITORY=owner/repo tf-plan.sh <zkmoney-app> <dev|staging|prod> <pr-number>
 
 set -uo pipefail
 
@@ -21,23 +21,13 @@ PR="${3:?pr number required}"
 # iac/scripts/tf.sh, which operators run).
 case "${ROOT}" in
   zkmoney-app) KEY="iac/envs/${ENV}/app/terraform.tfstate" ;;
-  launch-campaign) KEY="iac/envs/${ENV}/launch-campaign/terraform.tfstate" ;;
-  *) echo "unknown root: ${ROOT} (zkmoney-app|launch-campaign)" >&2; exit 1 ;;
+  *) echo "unknown root: ${ROOT} (zkmoney-app)" >&2; exit 1 ;;
 esac
 case "${ENV}" in
   dev) BUCKET="zkmoney-tfstate-dev" ;;
   staging|prod) BUCKET="obsidion-tfstate-${ENV}" ;;
   *) echo "unknown environment: ${ENV} (dev|staging|prod)" >&2; exit 1 ;;
 esac
-
-# The campaign root hashes the Lambda ZIPs at plan time. Those functions ignore_changes on the zip
-# attrs, so the bundles need only exist — a plan never reports their code either way, and building
-# them here would add the whole workspace install to every iac pull request.
-if [ "${ROOT}" = launch-campaign ]; then
-  # shellcheck source=.github/scripts/campaign-lambda-placeholders.sh
-  source "$(dirname "${BASH_SOURCE[0]}")/campaign-lambda-placeholders.sh"
-  campaign_lambda_placeholders
-fi
 
 # The marker is what makes the comment an upsert: a re-plan edits its own comment instead of
 # stacking a new one on every push. One marker per root, so the two comments never overwrite

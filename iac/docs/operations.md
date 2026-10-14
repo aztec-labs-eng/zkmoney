@@ -4,7 +4,7 @@ title: Operations cookbook
 
 # Operations cookbook
 
-Copy-paste recipes for running a live app tier: health checks, logs, database access, rollbacks, secrets and access gates. For the launch campaign see the [campaign runbook](launch-campaign.md); for one service's specifics see [service runbooks](services.md).
+Copy-paste recipes for running a live app tier: health checks, logs, database access, rollbacks, secrets and access gates. For one service's specifics see [service runbooks](services.md).
 
 ## Before you start
 
@@ -159,13 +159,12 @@ Swaps the wallet's live HTML for the static under-load page, and back. Do not ru
 
 ## Open or close the basic-auth gate
 
-The wallet, its previews and the campaign can sit behind HTTP basic auth. The gate is a key in a CloudFront KeyValueStore, so changing it needs no deploy.
+The wallet and its previews can sit behind HTTP basic auth. The gate is a key in a CloudFront KeyValueStore, so changing it needs no deploy.
 
 | Host | KeyValueStore (in `us-east-1`) | Key |
 | --- | --- | --- |
 | `wallet.<zone>` and staging `wallet-pr-<n>` previews | `obsidion-<env>-web-wallet-auth` | `basic-auth` |
 | `*.preview.zk.money` (staging account) | `obsidion-staging-web-wallet-prod-previews-auth` | `preview-basic-auth` |
-| Campaign site and invites | see [campaign runbook](launch-campaign.md) | `basic-auth` |
 
 With the key present, the site asks for credentials. With it absent, the site is public.
 

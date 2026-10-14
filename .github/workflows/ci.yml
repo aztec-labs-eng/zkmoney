@@ -130,7 +130,6 @@ jobs:
     uses: ./.github/workflows/ci-infra.yml
     secrets:
       AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN }}
-      AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING: ${{ secrets.AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING }}
 
   # ── Stage 2: Desktop launcher fast checks ─────────────────────────────────
   # Syntax + the electron-free smoke test only: the package is not a pnpm workspace 

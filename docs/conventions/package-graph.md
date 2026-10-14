@@ -41,7 +41,7 @@ The guard parses TypeScript and JavaScript imports and fails when a workspace ed
 
 ## Environment capability owners
 
-Environment-backed suites are represented by private, code-free `@obsidion/ci-*` workspace packages. Their dependencies state which product packages the environment exercises: Postgres, full sandbox e2e, launch campaign, SDK sandbox, sandbox FPC and front-core's environment-backed suites (its anvil suite and its metadata-migration sandbox suites) each have one graph owner. When an environment starts consuming another package, update that capability package's manifest; do not add the product package to `scripts/ci-plan.mjs`.
+Environment-backed suites are represented by private, code-free `@obsidion/ci-*` workspace packages. Their dependencies state which product packages the environment exercises: Postgres, full sandbox e2e, SDK sandbox, sandbox FPC and front-core's environment-backed suites (its anvil suite and its metadata-migration sandbox suites) each have one graph owner. When an environment starts consuming another package, update that capability package's manifest; do not add the product package to `scripts/ci-plan.mjs`.
 
 The planner contains only the stable translation from capability-owner package names to GitHub workflow outputs. Terraform and the standalone Electron launcher remain explicit external targets because they are not members of the root pnpm workspace.
 
@@ -80,7 +80,7 @@ A test that crosses a package boundary belongs in the consuming package's graph 
 
 ## Planner behaviour contract
 
-The plan JSON carries `version: 5`; the executor rejects any other. `node --test scripts/ci-plan.test.mjs` pins the statements below over a synthetic graph, so they hold without snapshotting the package inventory. The repository-invariants job runs it.
+The plan JSON carries `version: 6`; the executor rejects any other. `node --test scripts/ci-plan.test.mjs` pins the statements below over a synthetic graph, so they hold without snapshotting the package inventory. The repository-invariants job runs it.
 
 - A changed file belongs to the most specific workspace package containing it.
 - An explicit changed-file list is isolated from unrelated working-tree changes.
