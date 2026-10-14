@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps } from "react"
+import { useEffect, useRef, useState, type ComponentProps } from "react"
 import { floorToCents } from "../../../ui/format"
 import { deviceStorage } from "../../../platform/storage/rollupStorage"
 
@@ -99,6 +99,9 @@ function introSeen(): boolean {
 /** Whether the intro opens over the form: on a phone, once per device. */
 export const ticketIntroShows = () => matches("(max-width: 959px)") && !introSeen()
 
+/** The leaving animation's full run; past it the form is handed back whether or not one ran. */
+const LEAVE_FALLBACK_MS = 800
+
 /** Covers the form until opened; `onGone` hands focus back to it. */
 export function GoldenTicketIntro({
   onGone,
@@ -107,7 +110,10 @@ export function GoldenTicketIntro({
   const [state, setState] = useState<"shown" | "leaving" | "gone">(() =>
     ticketIntroShows() ? "shown" : "gone",
   )
+  const done = useRef(state === "gone")
   const gone = () => {
+    if (done.current) return
+    done.current = true
     setState("gone")
     onGone()
   }
@@ -116,7 +122,12 @@ export function GoldenTicketIntro({
     else setState((now) => (now === "shown" ? "leaving" : now))
   }
   useEffect(() => {
-    if (state !== "shown") return
+    if (state === "gone") return
+    if (state === "leaving") {
+      // The animation's end dismisses the intro; a stylesheet that runs none never fires it.
+      const timer = setTimeout(gone, LEAVE_FALLBACK_MS)
+      return () => clearTimeout(timer)
+    }
     try {
       deviceStorage.setItem(INTRO_SEEN_KEY, "1")
     } catch {
@@ -124,8 +135,19 @@ export function GoldenTicketIntro({
     }
     const timer = setTimeout(open, INTRO_MS)
     return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, while shown
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per state
   }, [state])
+  // Past the art breakpoint the intro is hidden and nothing it waits for happens: hand back now.
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return
+    const wide = matchMedia("(min-width: 960px)")
+    const widened = () => {
+      if (wide.matches) gone()
+    }
+    wide.addEventListener("change", widened)
+    return () => wide.removeEventListener("change", widened)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `gone` guards itself
+  }, [])
   if (state === "gone") return null
   return (
     <button

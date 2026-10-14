@@ -3,7 +3,12 @@ import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { accountServiceFor } from "../onboarding/oxideOnboarding"
 
-export const inviteLink = (code: string) => `invite.zk.money/${code}`
+/** The invite host beside this wallet's: `wallet.<zone>` invites at `invite.<zone>`. Anywhere
+ * else (a preview, a dev server) names production's. */
+export const inviteLink = (code: string) => {
+  const zone = /^wallet\.(.+)$/.exec(location.hostname)?.[1] ?? "zk.money"
+  return `invite.${zone}/${code}`
+}
 
 export interface Invite {
   code?: string
@@ -24,12 +29,20 @@ export function useInvite(enabled = true): Invite {
   useEffect(() => {
     if (!enabled) return
     let alive = true
-    loadInvite().then(
-      (next) => alive && setInvite(next),
-      (e) => console.warn("invite lookup failed", e),
-    )
+    const load = () =>
+      loadInvite().then(
+        (next) => alive && setInvite(next),
+        (e) => console.warn("invite lookup failed", e),
+      )
+    void load()
+    // A friend's deposit lands while this tab is away; the credit shows on return.
+    const shown = () => {
+      if (document.visibilityState !== "hidden") void load()
+    }
+    document.addEventListener("visibilitychange", shown)
     return () => {
       alive = false
+      document.removeEventListener("visibilitychange", shown)
     }
   }, [enabled])
   return invite

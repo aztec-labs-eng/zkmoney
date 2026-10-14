@@ -33,6 +33,8 @@ export function PastUserAddressInput(props: {
   /** The connected wallet: the eligible card asks to connect it when it is a different one. */
   connected: boolean
   onAddress: (address: string) => void
+  /** Runs the lookup again after it failed; the same address pasted again changes nothing. */
+  onRetry?: () => void
 }) {
   const { address, state } = props
   const inputRef = useRef<HTMLInputElement>(null)
@@ -115,7 +117,15 @@ export function PastUserAddressInput(props: {
       {state.kind === "invalid" && <p className="ww-verify-field__error">Not a valid address</p>}
       {state.kind === "error" && (
         <p className="ww-verify-field__error">
-          Something went wrong checking this address. Edit it or paste again to retry.
+          Something went wrong checking this address.{" "}
+          <button
+            type="button"
+            className="zkm-btn-reset ww-invite__link"
+            data-testid="past-user-retry"
+            onClick={props.onRetry}
+          >
+            Try again
+          </button>
         </p>
       )}
       {state.kind === "found" && (
