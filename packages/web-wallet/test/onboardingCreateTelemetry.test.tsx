@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
 import {
   CHROME_REFUSAL_COPY,
-  SAFARI_REFUSAL_COPY,
   EXTENSION_ADVICE_COPY,
   LaptopPasskeyRefusedError,
   NoPrfError,
@@ -628,10 +627,10 @@ describe("signup create on this computer — passkey telemetry", () => {
   })
 
   it.each([
-    ["Google Password Manager", "windowsEdgeBrave", "windows", "gpm", true],
-    ["Apple Passwords", "macSafari", "macos", "apple", false],
+    ["the Chrome tip", "windowsEdgeBrave", "windows", "gpm", true],
+    ["no Chrome tip", "macSafari", "macos", undefined, false],
   ] as const)(
-    "a row with 1Password alone that opened on the phone points at Chrome only where Chrome has %s",
+    "a row with 1Password alone that opened on the phone, with %s, points at Chrome only where the sheet did",
     async (_, row, os, chromeTip, named) => {
       h.probeLaptopCreation.mockResolvedValue({
         local: true,
@@ -639,7 +638,7 @@ describe("signup create on this computer — passkey telemetry", () => {
         row,
         managers: ["1password"],
         withdrawn: [],
-        chromeTip,
+        ...(chromeTip ? { chromeTip } : {}),
       })
       refusedCreate(GPM_ANSWER, () =>
         markPasskeyWritten(
@@ -657,7 +656,7 @@ describe("signup create on this computer — passkey telemetry", () => {
     },
   )
 
-  it("an Apple answer below the floor is refused on a card that leads back to the sheet", async () => {
+  it("an Apple answer refused here gets a card that leads with the phone and back to the sheet", async () => {
     refusedCreate(APPLE_ANSWER, () =>
       markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["gpm"])),
     )
@@ -675,7 +674,6 @@ describe("signup create on this computer — passkey telemetry", () => {
     const card = byTestId("create-refused")!
     expect(card.dataset.reason).toBe("LaptopPasskeyRefusedError")
     expect(byTestId("passkey-apple-floor")).not.toBeNull()
-    expect(byTestId("passkey-safari-advice")).toBeNull()
     expect(byTestId("passkey-chrome-advice")).toBeNull()
     expect(byTestId("passkey-leftover")).not.toBeNull()
     expect(byTestId("passkey-phone")!.className).not.toContain("ww-invite-pill")
@@ -697,35 +695,46 @@ describe("signup create on this computer — passkey telemetry", () => {
   })
 
   it.each([
-    ["names Chrome while Mac Chrome admits Apple", "apple", "chrome"],
-    ["names only the unread version once Apple is withdrawn from Mac Chrome", undefined, "version"],
-  ] as const)(
-    "an Apple answer on Safari's row gets the Safari line, which %s",
-    async (_, chromeTip, wording) => {
-      h.probeLaptopCreation.mockResolvedValue({
-        local: true,
-        os: "macos",
-        row: "macSafari",
-        managers: ["1password"],
-        withdrawn: [],
-        ...(chromeTip ? { chromeTip } : {}),
-      })
-      refusedCreate(APPLE_ANSWER, () =>
-        markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["1password"])),
+    [
+      "Safari's row: Try again opens this computer with 1Password alone",
+      ["apple", "1password"],
+      { local: true, os: "macos", row: "macSafari", managers: ["1password"], withdrawn: [] },
+      "local",
+    ],
+    [
+      "Firefox's row: Try again opens the phone",
+      ["apple"],
+      { local: false, chromeTip: false },
+      "phone",
+    ],
+  ] as const)("an Apple answer with no key on %s", async (_, managers, after, opens) => {
+    const row = managers.length > 1 ? "macSafari" : "macFirefox"
+    const before: LaptopCreation = { local: true, os: "macos", row, managers, withdrawn: [] }
+    // The service stops offering Apple Passwords once it was refused on this page.
+    let refused = false
+    h.probeLaptopCreation.mockImplementation(async () => (refused ? after : before))
+    refusedCreate(APPLE_ANSWER, () => {
+      refused = true
+      return markPasskeyWritten(
+        new LaptopPasskeyRefusedError(
+          "apple",
+          managers.filter((m) => m !== "apple"),
+        ),
       )
-      await pressLabel("landing-signin")
-      await deposit()
-      expect(variant()).toBe("phone")
-      await press(() => byTestId("phone-steps-switch-local"))
-      await press(() => byTestId("phone-steps-local"))
-      expect(byTestId("create-refused")!.dataset.reason).toBe("LaptopPasskeyRefusedError")
-      expect(byTestId("passkey-apple-floor")).not.toBeNull()
-      expect(byTestId("passkey-safari-advice")!.textContent).toBe(SAFARI_REFUSAL_COPY[wording])
-      // Try again asks for this computer, which the sheet honours whatever the count.
-      await press(() => byTestId("create-retry"))
-      expect(variant()).toBe("local")
-    },
-  )
+    })
+    await toLocalSheet()
+    await press(() => byTestId("phone-steps-local"))
+    expect(byTestId("create-refused")!.dataset.reason).toBe("LaptopPasskeyRefusedError")
+    expect(byTestId("passkey-apple-floor")).not.toBeNull()
+    expect(byTestId("passkey-phone")!.className).not.toContain("ww-invite-pill")
+    expect(byTestId("create-refused")!.textContent).not.toMatch(/choose Apple Passwords/)
+    heldCreate()
+    await press(() => byTestId("create-retry"))
+    expect(variant()).toBe(opens)
+    await press(() => byTestId(opens === "local" ? "phone-steps-local" : "phone-steps-continue"))
+    expect(h.useLaptopCreation).toHaveBeenLastCalledWith(after)
+    expect(createRoute(1)).toBe(opens === "local" ? "this-device" : "phone")
+  })
 
   describe("the 1Password advice", () => {
     const credentials = Object.getOwnPropertyDescriptor(navigator, "credentials")

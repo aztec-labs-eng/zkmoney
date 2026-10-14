@@ -1,10 +1,5 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
-import {
-  type LaptopCreation,
-  type LocalCreation,
-  type LocalManager,
-  MAC_FLOORS_ADMITTED,
-} from "./laptopCreation.js"
+import type { LaptopCreation, LocalCreation, LocalManager } from "./laptopCreation.js"
 import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "./passkeyCapabilities.js"
 import {
   type UserAgentInfo,
@@ -81,25 +76,13 @@ export const LEFTOVER_PASSKEY_COPY = {
 } as const
 
 /**
- * The link under an Apple Passwords refusal (`belowMacFloor`), to the docs entry on where Apple
- * Passwords is admitted. Each front builds the href from its passkeys docs URL and `anchor`.
+ * The link under an Apple Passwords refusal (`appleRefusedHere`), to the docs entry on where Apple
+ * Passwords works. Each front builds the href from its passkeys docs URL and `anchor`.
  */
 export const APPLE_FLOOR_COPY = {
-  link: "Why Apple Passwords is refused on this Mac",
+  link: "Why Apple Passwords didn't work here",
   anchor: "save-somewhere-else",
 } as const
-
-/** Which wording the Safari line takes: `chrome` adds where Chrome can save, while Chrome admits Apple. */
-export type SafariAdvice = "version" | "chrome"
-
-const SAFARI_VERSION_UNREAD =
-  "Safari doesn't report which macOS this Mac runs, so Apple Passwords can't be used here."
-
-/** Under an Apple Passwords refusal on Safari's row, where the refusal is not about this Mac. */
-export const SAFARI_REFUSAL_COPY: Readonly<Record<SafariAdvice, string>> = {
-  version: SAFARI_VERSION_UNREAD,
-  chrome: `${SAFARI_VERSION_UNREAD} Chrome can use it on ${MAC_FLOORS_ADMITTED}.`,
-}
 
 /**
  * The words around an Open in browser link. `hintAlone` stands where no link is shown. In X's app,
@@ -283,17 +266,12 @@ export const PHONE_STEPS_COPY = {
     },
   },
   /**
-   * Where another browser keeps phone creation and Chrome would not: a label beside the supported
-   * passkeys, whose tip says why. `apple` is for Safari and Firefox on a Mac, which cannot say
-   * which macOS they run on; `gpm` for another browser on Windows or Linux, which has no Google
-   * Password Manager.
+   * Where another browser on Windows or Linux keeps phone creation and Chrome would not: a label
+   * beside the supported passkeys, whose tip says Chrome has Google Password Manager.
    */
   chromeTip: {
     label: "Chrome recommended",
     title: "Skip the QR code",
-    apple:
-      `On ${MAC_FLOORS_ADMITTED}, Chrome can save the passkey in Apple Passwords ` +
-      "with no QR code.",
     gpm: "In Chrome, you can save the passkey in Google Password Manager with no QR code.",
   },
 } as const

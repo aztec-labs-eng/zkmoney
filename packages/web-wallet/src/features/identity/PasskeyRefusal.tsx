@@ -6,8 +6,6 @@ import {
   type DevicePosture,
   EXTENSION_ADVICE_COPY,
   type ExtensionAdvice,
-  SAFARI_REFUSAL_COPY,
-  type SafariAdvice,
   IN_APP_BROWSER_ROWS,
   isNoCredentialError,
   isPasskeyCancelled,
@@ -46,10 +44,8 @@ export type RouteRefusal = RefusalState & {
    * adds the way to 1Password's browser extension, in the wording named.
    */
   extensionAdvice?: ExtensionAdvice
-  /** Apple Passwords was refused where it is not admitted, so the card links the docs entry that says where it is. */
-  belowMacFloor?: boolean
-  /** That refusal came on Safari's row, where the macOS version cannot be read, so the card says so. */
-  safariAdvice?: SafariAdvice
+  /** Apple Passwords was refused on this computer, so the card links the docs entry that says why. */
+  appleRefusedHere?: boolean
   /** The passkey was saved on this computer where only Chrome can keep one, so the card names Chrome. */
   chromeAdvice?: boolean
   /** The creation route that was refused and the reach the gate probed, so the card can offer the phone. */
@@ -122,7 +118,7 @@ function LeftoverPasskeyLine() {
   )
 }
 
-/** The link under an Apple Passwords refusal: where Apple Passwords is admitted, and why. */
+/** The link under an Apple Passwords refusal: where Apple Passwords works, and why. */
 function AppleFloorLine() {
   return (
     <p
@@ -271,7 +267,7 @@ const phoneInReach = (error: RouteRefusal): boolean =>
  * phone is the card's bright action.
  */
 export const leadsWithPhone = (error: RouteRefusal): boolean =>
-  error.belowMacFloor === true && phoneInReach(error)
+  error.appleRefusedHere === true && phoneInReach(error)
 
 /**
  * A passkey refusal, rendered in place: title, the reason in plain words, a retry where one can
@@ -362,15 +358,7 @@ export function PasskeyRefusal({
         {row.message ?? error.message}
       </p>
       {error.macUpdate && <MacUpdateLine />}
-      {error.belowMacFloor && <AppleFloorLine />}
-      {error.safariAdvice && (
-        <p
-          className="ww-paylink-summary__caption ww-passkey-refusal__message"
-          data-testid="passkey-safari-advice"
-        >
-          {SAFARI_REFUSAL_COPY[error.safariAdvice]}
-        </p>
-      )}
+      {error.appleRefusedHere && <AppleFloorLine />}
       {error.chromeAdvice && (
         <p
           className="ww-paylink-summary__caption ww-passkey-refusal__message"

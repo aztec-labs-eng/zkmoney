@@ -2,7 +2,6 @@ import type { DevicePosture } from "./devicePosture.js"
 import { TRUSTED_CHROMIUM, trustsAttachmentLabel } from "./passkeyCapabilities.js"
 import {
   type UserAgentInfo,
-  MACOS_SYNCED_COPY_FLOORS,
   atLeast,
   currentUserAgentInfo,
   macosGivesApplePrf,
@@ -38,11 +37,10 @@ export type Row =
   | "linuxEdgeBrave"
 
 /**
- * A line saying Chrome can create on this computer, and in which manager: Apple Passwords on a
- * Mac, Google Password Manager elsewhere. Named only while that system's Chrome row still admits
- * the manager.
+ * A line saying Chrome can create on this computer in Google Password Manager. Named only while
+ * that system's Chrome row still admits it.
  */
-export type ChromeTip = "apple" | "gpm"
+export type ChromeTip = "gpm"
 
 export type LaptopCreation =
   | {
@@ -63,11 +61,6 @@ export type LaptopCreation =
 
 /** A `LaptopCreation` that offers the local route. */
 export type LocalCreation = Extract<LaptopCreation, { local: true }>
-
-/** The admitted macOS ranges, for the Chrome tip and the refusal of an Apple answer elsewhere. */
-export const MAC_FLOORS_ADMITTED =
-  `macOS ${MACOS_SYNCED_COPY_FLOORS.sequoia} or a later macOS 15, ` +
-  `or macOS ${MACOS_SYNCED_COPY_FLOORS.tahoe} or later`
 
 export type Withdrawn = Readonly<Record<Row, readonly LocalManager[]>>
 
@@ -151,19 +144,16 @@ export function laptopCreationFor(
     return { local: false, chromeTip: gpmTip ?? false }
   }
   if (!hinted) {
-    const appleTip = admits("macChrome", "apple") ? "apple" : undefined
     if (ua.osFamily === "macos" && ua.browserFamily === "safari" && trustsAttachmentLabel(ua)) {
-      return row("macos", "macSafari", ["apple", "1password"], withdrawn, appleTip)
+      return row("macos", "macSafari", ["apple", "1password"], withdrawn)
     }
     const firefoxNamesProvider =
       ua.browserFamily === "firefox" &&
       atLeast(ua.browserVersionReported, MAC_FIREFOX_PROVIDER_ID_FLOOR)
     if (ua.osFamily === "macos" && firefoxNamesProvider) {
-      return row("macos", "macFirefox", ["apple"], withdrawn, appleTip)
+      return row("macos", "macFirefox", ["apple"], withdrawn)
     }
-    const macWebKitOrGecko =
-      ua.osFamily === "macos" && (ua.browserFamily === "safari" || ua.browserFamily === "firefox")
-    return { local: false, chromeTip: (macWebKitOrGecko && appleTip) || false }
+    return PHONE
   }
   if (ua.osFamily === "macos" && googleChrome) {
     return row(
@@ -185,6 +175,14 @@ export function laptopCreationFor(
     )
   }
   return PHONE
+}
+
+/** `creation` with `manager` taken off its row; a row left empty falls back to the phone, tip kept. */
+export function withoutManager(creation: LaptopCreation, manager: LocalManager): LaptopCreation {
+  if (!creation.local || !creation.managers.includes(manager)) return creation
+  const managers = creation.managers.filter((m) => m !== manager)
+  if (managers.length === 0) return { local: false, chromeTip: creation.chromeTip ?? false }
+  return { ...creation, managers }
 }
 
 /** The live browser's decision. A phone never creates on a laptop's terms, so it reads no hints. */

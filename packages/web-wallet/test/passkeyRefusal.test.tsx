@@ -278,7 +278,7 @@ describe("PasskeyRefusal after a creation on this computer", () => {
       name: e.name,
       message: e.message,
       leftover: true,
-      belowMacFloor: e.belowMacFloor,
+      appleRefusedHere: e.appleRefusedHere,
       route: "this-device",
       reach: "ok",
       ...over,
@@ -287,33 +287,18 @@ describe("PasskeyRefusal after a creation on this computer", () => {
   const whyLink = () =>
     container.querySelector<HTMLAnchorElement>('[data-testid="passkey-apple-floor"] a')
 
-  it("adds the Safari line under the floor link, in the wording named", async () => {
-    const line = () => container.querySelector('[data-testid="passkey-safari-advice"]')
-    for (const wording of ["version", "chrome"] as const) {
-      await act(async () =>
-        root.render(
-          <PasskeyRefusal error={refused({ safariAdvice: wording })} onRetry={() => {}} />,
-        ),
-      )
-      expect(line()?.textContent).toBe(errors.SAFARI_REFUSAL_COPY[wording])
-      expect(whyLink()).not.toBeNull()
-    }
-    await act(async () => root.render(<PasskeyRefusal error={refused()} onRetry={() => {}} />))
-    expect(line()).toBeNull()
-  })
-
-  it("names the floor, links the cleanup, and leads with the phone", async () => {
+  it("says why Apple Passwords was refused, links the cleanup, and leads with the phone", async () => {
     const onRetry = vi.fn()
     const onPhone = vi.fn()
     await act(async () =>
       root.render(<PasskeyRefusal error={refused()} onRetry={onRetry} onPhone={onPhone} />),
     )
     expect(container.querySelector("h2")?.textContent).toBe("Save the passkey somewhere else")
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "only on macOS 15.7.5 or a later macOS 15, or macOS 26.4.1 or later",
-    )
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("an Apple bug")
-    expect(whyLink()!.textContent).toBe("Why Apple Passwords is refused on this Mac")
+    const message = container.querySelector('[role="alert"]')?.textContent
+    expect(message).toContain("Apple Passwords can't protect a wallet on macOS before 15")
+    expect(message).toContain("Update macOS to use it")
+    expect(message).not.toMatch(/15\.7\.5|26\.4\.1/)
+    expect(whyLink()!.textContent).toBe("Why Apple Passwords didn't work here")
     expect(whyLink()!.getAttribute("href")).toBe(
       "https://docs.zk.money/docs/passkeys#save-somewhere-else",
     )
@@ -401,14 +386,17 @@ describe("PasskeyRefusal after a creation on this computer", () => {
     expect(isPill(retry())).toBe(false)
   })
 
-  it("links the reason, and leads with the phone, only where the macOS floor is what refused Apple Passwords", async () => {
+  it("links the reason, and leads with the phone, only where Apple Passwords was refused here", async () => {
     const withdrawn = new errors.LaptopPasskeyRefusedError("apple", ["gpm"], {
       appleWithdrawn: true,
     })
     await act(async () =>
       root.render(
         <PasskeyRefusal
-          error={refused({ message: withdrawn.message, belowMacFloor: withdrawn.belowMacFloor })}
+          error={refused({
+            message: withdrawn.message,
+            appleRefusedHere: withdrawn.appleRefusedHere,
+          })}
           onRetry={() => {}}
           onPhone={() => {}}
         />,
@@ -430,7 +418,7 @@ describe("PasskeyRefusal after a creation on this computer", () => {
           error={refused({
             name: unsupported.name,
             message: unsupported.message,
-            belowMacFloor: false,
+            appleRefusedHere: false,
           })}
           onRetry={() => {}}
           onPhone={() => {}}

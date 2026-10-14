@@ -28,23 +28,23 @@ describe("the laptop's own route refusals", () => {
   const managers = ["apple", "gpm"] as const
 
   it("says why Apple Passwords was refused and names the way out", () => {
-    const floor = new LaptopPasskeyRefusedError("apple", ["gpm"])
-    expect(floor.name).toBe("LaptopPasskeyRefusedError")
-    expect(floor.kind).toBe("apple")
-    expect(floor.message).toContain(
-      "only on macOS 15.7.5 or a later macOS 15, or macOS 26.4.1 or later. Before those, an " +
-        "Apple bug can give a Mac the wrong secret key from a synced passkey, and on macOS 14 " +
-        "or earlier it gives none at all.",
+    const apple = new LaptopPasskeyRefusedError("apple", ["gpm", "1password"])
+    expect(apple.name).toBe("LaptopPasskeyRefusedError")
+    expect(apple.kind).toBe("apple")
+    expect(apple.message).toContain(
+      "Apple Passwords can't protect a wallet on macOS before 15. Update macOS to use it.",
     )
-    expect(floor.belowMacFloor).toBe(true)
-    expect(floor.message).toContain("Google Password Manager (sign in to Chrome first)")
-    expect(floor.message).toContain("or use your phone instead")
-    expect(floor.message).not.toMatch(/choose Apple Passwords/)
+    expect(apple.message).not.toMatch(/15\.7\.5|26\.4\.1/)
+    expect(apple.appleRefusedHere).toBe(true)
+    expect(apple.message).toContain("Google Password Manager (sign in to Chrome first)")
+    expect(apple.message).toContain("1Password")
+    expect(apple.message).toContain("or use your phone instead")
+    expect(apple.message).not.toMatch(/choose Apple Passwords/)
+    expect(new LaptopPasskeyRefusedError("apple", []).message).toMatch(/Use your phone instead\.$/)
     const withdrawn = new LaptopPasskeyRefusedError("apple", ["gpm"], { appleWithdrawn: true })
     expect(withdrawn.message).toContain("isn't available for a wallet on this browser yet")
-    expect(withdrawn.message).not.toMatch(/15\.7\.5|26\.4\.1/)
-    expect(withdrawn.belowMacFloor).toBe(false)
-    expect(new LaptopPasskeyRefusedError("unnamed", ["gpm"]).belowMacFloor).toBe(false)
+    expect(withdrawn.appleRefusedHere).toBe(false)
+    expect(new LaptopPasskeyRefusedError("unnamed", ["gpm"]).appleRefusedHere).toBe(false)
   })
 
   it("explains an unnamed or off-route answer in plain words, naming the managers", () => {
@@ -94,7 +94,7 @@ describe("the laptop's own route refusals", () => {
 
   it("sends an unverified creation to the phone without naming a browser", () => {
     const unverified = new IncompleteCreationError("unverified")
-    expect(unverified.message).toContain("Use your phone")
+    expect(unverified.message).toContain("use your mobile instead")
     expect(unverified.message).not.toMatch(/Safari|Chrome|Firefox/)
     expect(unverified.message).not.toMatch(/try again/i)
   })

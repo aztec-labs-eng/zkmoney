@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest"
 import * as errors from "../src/policy/passkeyErrors.js"
 import {
+  APPLE_FLOOR_COPY,
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
   MAC_UPDATE_COPY,
@@ -118,8 +119,7 @@ describe("copy selection", () => {
     os: "macos",
     row: "macSafari",
     managers: ["1password"],
-    withdrawn: [],
-    chromeTip: "apple",
+    withdrawn: ["apple"],
   } as const
 
   it("picks the steps from what the browser said about reaching a phone", () => {
@@ -129,7 +129,6 @@ describe("copy selection", () => {
     }
     // A laptop that may not create on its own manager reads today's steps whatever it says.
     for (const creation of [
-      { local: false, chromeTip: "apple" },
       { local: false, chromeTip: "gpm" },
       { local: false, chromeTip: false },
     ] as const) {
@@ -196,7 +195,7 @@ describe("copy selection", () => {
     expect(
       supportedFor({ ...macChrome, managers: ["apple"], withdrawn: ["gpm"] }).providers,
     ).not.toContain("Google Password Manager")
-    expect(supportedFor({ local: false, chromeTip: "apple" })).toBe(PHONE_STEPS_COPY.supported)
+    expect(supportedFor({ local: false, chromeTip: "gpm" })).toBe(PHONE_STEPS_COPY.supported)
     expect(supportedFor()).toBe(PHONE_STEPS_COPY.supported)
   })
 })
@@ -267,5 +266,11 @@ describe("refusal messages", () => {
     const noKey = new errors.UnsupportedProviderError("manager", { keyOfferable: false })
     expect(offer.message).toMatch(/security key/)
     expect(noKey.message).not.toMatch(/security key/)
+  })
+})
+
+describe("the sign-up refusal copy", () => {
+  it("names no macOS point release", () => {
+    expect(JSON.stringify({ PHONE_STEPS_COPY, APPLE_FLOOR_COPY })).not.toMatch(/15\.7\.5|26\.4\.1/)
   })
 })

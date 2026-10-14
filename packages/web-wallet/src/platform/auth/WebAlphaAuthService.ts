@@ -14,6 +14,7 @@ import {
   type DevicePosture,
   LAPTOP_LOCAL_HINTS,
   type LaptopCreation,
+  LaptopPasskeyRefusedError,
   type PasskeyAssertResult,
   type PasskeyAttachment,
   type PasskeyCeremony,
@@ -41,6 +42,7 @@ import {
   runPasskeyAssertion,
   runPasskeyCreation,
   decodeUserHandle,
+  withoutManager,
 } from "@obsidion/passkey-web"
 import {
   clearActiveCredentialId,
@@ -242,6 +244,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly laptopCreation: () => Promise<LaptopCreation>
   /** The gate's answer for the next creation only; `createPasskey` consumes it. */
   private heldCreation?: LaptopCreation
+  /** Apple Passwords gave no key on this page, so a retry stops offering it here. */
+  private appleRefused = false
 
   private msk?: Fr
   private authProvider?: AlphaAuthProvider
@@ -544,7 +548,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * A browser that never answers gets phone creation.
    */
   probeLaptopCreation(): Promise<LaptopCreation> {
-    return answeredInTime(this.laptopCreation(), { local: false, chromeTip: false })
+    const creation = this.laptopCreation().then((c) =>
+      this.appleRefused ? withoutManager(c, "apple") : c,
+    )
+    return answeredInTime(creation, { local: false, chromeTip: false })
   }
 
   /** The snapshot the gate decided from, for the creation that follows at once. */
@@ -831,7 +838,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
     })
     const { created, slot, prfOutput } = await (localCreation
       ? countingLocalRefusals(creating)
-      : creating)
+      : creating
+    ).catch((err: unknown) => {
+      if (err instanceof LaptopPasskeyRefusedError && err.appleRefusedHere) this.appleRefused = true
+      throw err
+    })
     const secretKey = deriveMskFromPrfOutput(prfOutput)
     const authProvider = this.buildProvider(created.pubkey, created.credentialId)
     this.createdHandles.set(created.credentialId, bytesToBase64Url(created.userHandle))

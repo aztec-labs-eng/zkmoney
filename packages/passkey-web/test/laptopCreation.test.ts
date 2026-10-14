@@ -7,6 +7,7 @@ import {
   WITHDRAWN,
   currentLaptopCreation,
   laptopCreationFor,
+  withoutManager,
 } from "../src/policy/laptopCreation.js"
 import { MACOS_APPLE_PRF_FLOOR, parseUserAgent } from "../src/policy/userAgentInfo.js"
 
@@ -75,8 +76,6 @@ const safari = (version = "26.4") => parseUserAgent({ userAgent: macSafariUa(ver
 const phone: LaptopCreation = { local: false, chromeTip: false }
 /** Phone creation, with the line saying Chrome can create here in Google Password Manager. */
 const tipsChrome: LaptopCreation = { local: false, chromeTip: "gpm" }
-/** Phone creation on a Mac, with the line saying Chrome can create here in Apple Passwords. */
-const tipsApple: LaptopCreation = { local: false, chromeTip: "apple" }
 const macChrome = (managers: LocalManager[], withdrawn: LocalManager[] = []): LaptopCreation => ({
   local: true,
   os: "macos",
@@ -99,14 +98,12 @@ const macEdgeBrave = (
 const macSafari = (
   managers: LocalManager[] = ["apple", "1password"],
   withdrawn: LocalManager[] = [],
-  chromeTip?: "apple",
 ): LaptopCreation => ({
   local: true,
   os: "macos",
   row: "macSafari",
   managers,
   withdrawn,
-  ...(chromeTip ? { chromeTip } : {}),
 })
 const macFirefox: LaptopCreation = {
   local: true,
@@ -410,9 +407,6 @@ describe("laptopCreationFor", () => {
         laptopCreationFor(linux(brave), withdrawing({ linuxEdgeBrave: ["1password"] })),
       ).toEqual(tipsChrome)
       expect(
-        laptopCreationFor(safari(), withdrawing({ macSafari: ["apple", "1password"] })),
-      ).toEqual(tipsApple)
-      expect(
         laptopCreationFor(mac("14.6", edge), withdrawing({ macEdgeBrave: ["1password"] })),
       ).toEqual(tipsChrome)
       // Chrome's own row is untouched by it.
@@ -421,17 +415,17 @@ describe("laptopCreationFor", () => {
       ).toMatchObject({ managers: ["gpm", "1password"] })
     })
 
-    it("drops the Apple Chrome tip while Apple is withdrawn from Mac Chrome", () => {
-      const noApple = withdrawing({ macChrome: ["apple"], macSafari: ["apple", "1password"] })
-      expect(laptopCreationFor(safari(), noApple)).toEqual(phone)
-      expect(laptopCreationFor(safari("26.0"), withdrawing({ macChrome: ["apple"] }))).toEqual(
-        phone,
-      )
+    it("gives Safari and Firefox on a Mac no Chrome tip", () => {
+      expect(
+        laptopCreationFor(safari(), withdrawing({ macSafari: ["apple", "1password"] })),
+      ).toEqual(phone)
+      expect(laptopCreationFor(safari("26.0"))).toEqual(phone)
+      expect(laptopCreationFor(firefox("140.0"))).toEqual(phone)
     })
 
     it("turns Safari back to 1Password alone, and Firefox back to the phone, once Apple is withdrawn", () => {
       expect(laptopCreationFor(safari(), withdrawing({ macSafari: ["apple"] }))).toEqual(
-        macSafari(["1password"], ["apple"], "apple"),
+        macSafari(["1password"], ["apple"]),
       )
       expect(
         laptopCreationFor(firefox("155.0"), withdrawing({ macFirefox: ["apple"] })),
@@ -498,5 +492,25 @@ describe("currentLaptopCreation", () => {
   it("offers Safari its row from the user-agent string alone", async () => {
     vi.stubGlobal("navigator", { userAgent: MAC_SAFARI_UA })
     expect(await currentLaptopCreation("laptop")).toEqual(macSafari())
+  })
+})
+
+describe("withoutManager", () => {
+  it("takes the manager off the row", () => {
+    expect(withoutManager(macSafari(), "apple")).toEqual(macSafari(["1password"]))
+    expect(withoutManager(macChrome(["apple", "gpm", "1password"]), "apple")).toEqual(
+      macChrome(["gpm", "1password"]),
+    )
+  })
+
+  it("falls back to the phone when the row has nothing left", () => {
+    expect(withoutManager(macFirefox, "apple")).toEqual(phone)
+    expect(withoutManager(macEdgeBrave(["1password"], [], "gpm"), "1password")).toEqual(tipsChrome)
+  })
+
+  it("leaves a row without the manager, and phone creation, as they are", () => {
+    const row = macChrome(["gpm", "1password"])
+    expect(withoutManager(row, "apple")).toBe(row)
+    expect(withoutManager(phone, "apple")).toBe(phone)
   })
 })

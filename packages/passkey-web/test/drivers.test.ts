@@ -160,15 +160,14 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     expect(seam.ceremony.assertRequests[0]!.hints).toBeUndefined()
   })
 
-  it("refuses Apple where the row leaves it out, with the floor or the withdrawal in the copy", async () => {
+  it("refuses Apple where the row leaves it out, as refused here or as withdrawn", async () => {
     const floor = local({ manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID }, belowFloor)
     await expect(floor.run).rejects.toThrow(
       expect.objectContaining({
         name: "LaptopPasskeyRefusedError",
         kind: "apple",
-        message: expect.stringMatching(
-          /only on macOS 15\.7\.5 or a later macOS 15, or macOS 26\.4\.1 or later/,
-        ),
+        appleRefusedHere: true,
+        message: expect.stringContaining("on macOS before 15"),
       }),
     )
     // The row refuses an Apple answer before any key material is read.
@@ -186,8 +185,39 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     await expect(withdrawn.run).rejects.toThrow(
       expect.objectContaining({
         kind: "apple",
-        message: expect.not.stringMatching(/15\.7\.5|26\.4\.1/),
+        appleRefusedHere: false,
+        message: expect.stringContaining("isn't available for a wallet on this browser yet"),
       }),
+    )
+  })
+
+  it("refuses an Apple answer with no key as Apple, and keeps NoPrfError for another manager", async () => {
+    const safariRow: Local = { managers: ["apple", "1password"] }
+    const apple = local(
+      { manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID, prfAtCreate: false, prfAtAssert: false },
+      safariRow,
+    )
+    await expect(apple.run).rejects.toThrow(
+      expect.objectContaining({
+        name: "LaptopPasskeyRefusedError",
+        kind: "apple",
+        managers: ["1password"],
+        appleRefusedHere: true,
+      }),
+    )
+    const alone = local(
+      { manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID, prfAtCreate: false, prfAtAssert: false },
+      { managers: ["apple"] },
+    )
+    await expect(alone.run).rejects.toThrow(
+      expect.objectContaining({ kind: "apple", managers: [] }),
+    )
+    const onePassword = local(
+      { manager: "1password", aaguid: ONEPASSWORD_AAGUID, prfAtCreate: false, prfAtAssert: false },
+      safariRow,
+    )
+    await expect(onePassword.run).rejects.toThrow(
+      expect.objectContaining({ name: "NoPrfError", manager: "1password" }),
     )
   })
 

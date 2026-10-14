@@ -1,5 +1,6 @@
-import { MAC_FLOORS_ADMITTED, type LocalManager } from "./laptopCreation.js"
+import type { LocalManager } from "./laptopCreation.js"
 import { WINDOWS_HELLO, localManagersClause } from "./passkeyProviders.js"
+import { MACOS_APPLE_PRF_FLOOR } from "./userAgentInfo.js"
 
 /**
  * Typed refusals from the passkey policy. Each carries a plain-language message the screens can
@@ -17,9 +18,11 @@ export class PasskeyPolicyError extends Error {}
  */
 export type LocalRouteOptions = { localManagers?: readonly LocalManager[] }
 
-/** "Try again and choose X or Y, or use your phone instead." */
+/** "Try again and choose X or Y, or use your phone instead."; with no manager left, the phone. */
 const tryAgainLocally = (managers: readonly LocalManager[]): string =>
-  `Try again and choose ${localManagersClause(managers)}, or use your phone instead.`
+  managers.length
+    ? `Try again and choose ${localManagersClause(managers)}, or use your phone instead.`
+    : "Use your phone instead."
 
 /**
  * A ceremony that began on a security key was answered by something else. Sending this user to a
@@ -109,19 +112,19 @@ export class DeviceBoundPasskeyError extends PasskeyPolicyError {
 }
 
 /**
- * A laptop's own passkey the local route cannot keep: saved in Apple Passwords on a Mac that is
- * not admitted (`apple`), by a manager that withheld its id (`unnamed`), or not by a manager on
- * this computer at all (`not-local`, an extension relabelling its in-page answer). Each names
- * the managers the row admits and the phone.
+ * A laptop's own passkey the local route cannot keep: saved in Apple Passwords where it gives no
+ * key or is not admitted (`apple`), by a manager that withheld its id (`unnamed`), or not by a
+ * manager on this computer at all (`not-local`, an extension relabelling its in-page answer).
+ * Each names the managers the row admits and the phone.
  */
 export type LaptopRefusalKind = "apple" | "unnamed" | "not-local"
 
 export class LaptopPasskeyRefusedError extends PasskeyPolicyError {
   /**
-   * Apple Passwords refused where it is not admitted: below the macOS floor, or on a Safari that
-   * cannot report the version. The docs entry the card links explains it.
+   * Apple Passwords refused on this computer, rather than withdrawn from the row: the card leads
+   * with the phone and links the docs entry that explains it.
    */
-  readonly belowMacFloor: boolean
+  readonly appleRefusedHere: boolean
 
   constructor(
     readonly kind: LaptopRefusalKind,
@@ -132,7 +135,7 @@ export class LaptopPasskeyRefusedError extends PasskeyPolicyError {
       `${laptopRefusalLead(kind, options.appleWithdrawn === true)} ${tryAgainLocally(managers)}`,
     )
     this.name = "LaptopPasskeyRefusedError"
-    this.belowMacFloor = kind === "apple" && options.appleWithdrawn !== true
+    this.appleRefusedHere = kind === "apple" && options.appleWithdrawn !== true
   }
 }
 
@@ -140,10 +143,8 @@ function laptopRefusalLead(kind: LaptopRefusalKind, appleWithdrawn: boolean): st
   if (kind === "apple") {
     return appleWithdrawn
       ? "Apple Passwords isn't available for a wallet on this browser yet."
-      : "Apple Passwords on this Mac can't be used for a wallet yet: it was measured to read " +
-          `the right secret key only on ${MAC_FLOORS_ADMITTED}. Before those, an Apple bug can ` +
-          "give a Mac the wrong secret key from a synced passkey, and on macOS 14 or earlier it " +
-          "gives none at all."
+      : `Apple Passwords can't protect a wallet on macOS before ${MACOS_APPLE_PRF_FLOOR}. Update ` +
+          "macOS to use it."
   }
   if (kind === "unnamed") {
     return "zk.money couldn't tell which passkey manager saved this one, so it can't use it."
@@ -186,8 +187,7 @@ export class IncompleteCreationError extends PasskeyPolicyError {
         ? "This browser didn't return everything the wallet needs from your phone. Update Safari " +
             "or use Chrome, then try again."
         : kind === "unverified"
-        ? "This browser didn't return the key the wallet needs with your new passkey. Use your " +
-          "phone to create it instead."
+        ? "Browser passkey creation unavailable, please use your mobile instead."
         : "This browser didn't return everything the wallet needs from your new passkey. Try " +
           "again, or use your phone.",
     )

@@ -1030,7 +1030,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
       await expect(
         none.service.createPasskey("@alice", undefined, { route: "this-device" }),
       ).rejects.toThrow("laptop creation was not offered")
-      none.service.useLaptopCreation({ local: false, chromeTip: "apple" })
+      none.service.useLaptopCreation({ local: false, chromeTip: "gpm" })
       await expect(
         none.service.createPasskey("@alice", undefined, { route: "this-device" }),
       ).rejects.toThrow("laptop creation was not offered")
@@ -1057,7 +1057,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
       })
     })
 
-    it("says a withdrawn Apple Passwords is unavailable, not below the floor", async () => {
+    it("says a withdrawn Apple Passwords is unavailable, not refused here", async () => {
       const { service } = makeService({
         posture: "laptop",
         route: "local",
@@ -1074,8 +1074,85 @@ describe("WebAlphaAuthService.createPasskey", () => {
         service.createPasskey("@alice", undefined, { route: "this-device" }),
       ).rejects.toMatchObject({
         kind: "apple",
-        message: expect.not.stringMatching(/15\.7\.5|26\.4\.1/),
+        appleRefusedHere: false,
+        message: expect.stringContaining("isn't available for a wallet on this browser yet"),
       })
+    })
+
+    it.each([
+      [
+        "Firefox's row, whose label is not trusted, falls back to the phone",
+        ["apple"],
+        false,
+        { local: false, chromeTip: false },
+      ],
+      [
+        "Safari's row keeps 1Password alone",
+        ["apple", "1password"],
+        true,
+        { local: true, os: "macos", row: "macSafari", managers: ["1password"], withdrawn: [] },
+      ],
+    ] as const)(
+      "an Apple answer with no key is refused with no follow-up, and the next probe on %s",
+      async (_, managers, trusted, after) => {
+        const row: LaptopCreation = {
+          local: true,
+          os: "macos",
+          row: managers.length > 1 ? "macSafari" : "macFirefox",
+          managers,
+          withdrawn: [],
+        }
+        const ceremony = new FakePasskeyCeremony({
+          route: "local",
+          manager: "icloud",
+          aaguid: APPLE_ICLOUD_AAGUID,
+          prfAtCreate: false,
+          prfAtAssert: false,
+        })
+        const service = new WebAlphaAuthService({
+          storage: new MemoryStorage(),
+          rpId: "localhost",
+          ceremony,
+          posture: () => "laptop",
+          trustsAttachmentLabel: () => trusted,
+          laptopCreation: async () => row,
+        })
+        expect(await service.probeLaptopCreation()).toEqual(row)
+        service.useLaptopCreation(row)
+        await expect(
+          service.createPasskey("@alice", undefined, { route: "this-device" }),
+        ).rejects.toMatchObject({
+          name: "LaptopPasskeyRefusedError",
+          kind: "apple",
+          appleRefusedHere: true,
+          managers: managers.filter((m) => m !== "apple"),
+        })
+        expect(ceremony.assertRequests).toHaveLength(0)
+        expect(await service.probeLaptopCreation()).toEqual(after)
+      },
+    )
+
+    it("leaves the next probe alone after a withdrawn Apple Passwords is refused", async () => {
+      const row: LaptopCreation = {
+        local: true,
+        os: "macos",
+        row: "macChrome",
+        managers: ["gpm"],
+        withdrawn: ["apple"],
+      }
+      const service = new WebAlphaAuthService({
+        storage: new MemoryStorage(),
+        rpId: "localhost",
+        ceremony: new FakePasskeyCeremony({ route: "local", aaguid: APPLE_ICLOUD_AAGUID }),
+        posture: () => "laptop",
+        trustsAttachmentLabel: () => true,
+        laptopCreation: async () => row,
+      })
+      service.useLaptopCreation(row)
+      await expect(
+        service.createPasskey("@alice", undefined, { route: "this-device" }),
+      ).rejects.toMatchObject({ kind: "apple", appleRefusedHere: false })
+      expect(await service.probeLaptopCreation()).toEqual(row)
     })
 
     it("under the e2e seam the request still asks this device, with no hints", async () => {

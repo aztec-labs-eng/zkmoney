@@ -283,7 +283,9 @@ export async function runPasskeyCreation(
 /**
  * The key material, or a refusal the user can act on. Only a total absence is translated: an
  * unreadable backup flag and a value in the wrong slot keep their own refusals. A key gets its own
- * refusal; a platform passkey keeps `NoPrfError`, naming the laptop manager the creation reported.
+ * refusal; on this computer's route Apple Passwords gets the Apple refusal, whose retry offers the
+ * row's other managers; any other platform passkey keeps `NoPrfError`, naming the laptop manager
+ * the creation reported.
  */
 function readPrfOrRefuseKey(
   evidence: Evidence,
@@ -297,7 +299,14 @@ function readPrfOrRefuseKey(
   } catch (err) {
     if (!(err instanceof NoPrfError)) throw err
     if (securityKey) throw new SecurityKeyNoPrfError()
-    throw new NoPrfError({ localManagers, manager: localManagerFor(createdAaguid) })
+    const manager = localManagerFor(createdAaguid)
+    if (localManagers && manager === "apple") {
+      throw new LaptopPasskeyRefusedError(
+        "apple",
+        localManagers.filter((m) => m !== "apple"),
+      )
+    }
+    throw new NoPrfError({ localManagers, manager })
   }
 }
 
