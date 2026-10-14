@@ -62,7 +62,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
-| `current` | [`state-migration/metadata-migration.md`](state-migration/metadata-migration.md) | Funded destination metadata preparation and active-account consent. |
+| `current` | [`state-migration/metadata-migration.md`](state-migration/metadata-migration.md) | Moving a registered account's record and funds to a new Oxide deployment. |
 
 ## Operations and verification
 
