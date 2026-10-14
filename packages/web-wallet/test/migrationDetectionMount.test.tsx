@@ -104,6 +104,7 @@ const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const { getOperationStore, runOperation } = await import("../src/features/operations/operations")
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
+const remove = vi.spyOn(notes.store, "remove")
 const residualsRow = () => notes.store.get("migration:residuals")
 const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
   "../src/features/migration/MigrationDetectionMount"
@@ -315,6 +316,92 @@ describe("MigrationDetectionMount — frozen sources", () => {
     probe(frozen({ sweptDeposits: 1 }))
     await render()
     expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+  })
+})
+
+describe("MigrationDetectionMount — what is left on an old version", () => {
+  const current = {
+    ...incomplete.tuple,
+    portal: "0x" + "02".repeat(20),
+    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+  }
+  const movable = vi.fn(async () => false)
+  beforeEach(() => {
+    withTokenService()
+    movable.mockResolvedValue(false)
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: { movable, needsMigration: async () => false },
+    })
+  })
+  const probe = (over: Partial<HistoricResidualSummary>) =>
+    h.probe.mockResolvedValue({
+      current,
+      historic: [incomplete.tuple],
+      residuals: [{ ...incomplete, frozen: true, incomplete: false, ...over }],
+      pendingWithdrawals: 0,
+    })
+  const remount = async () => {
+    act(() => root.unmount())
+    root = createRoot(container)
+    await render()
+  }
+  const listModal = () => document.querySelector('[data-testid="migration-residuals-modal"]')
+
+  it("lists what is left only on request, with why it can't move and a retry", async () => {
+    probe({ waitingDeposits: 1, inTransitDeposits: 2 })
+    await render()
+    expect(detectedModal()).toBeNull()
+    expect(listModal()).toBeNull()
+    await act(async () => openMigrationDialog())
+    expect(listModal()?.textContent).toContain(
+      "A deposit waiting: the old network must close its Inbox tree before it can move",
+    )
+    expect(listModal()?.textContent).toContain(
+      "2 deposits in transit: the old network hasn't credited them yet",
+    )
+    await act(async () => button("Try again")!.click())
+    expect(h.probe).toHaveBeenCalledTimes(2)
+    await act(async () => button("Close")!.click())
+    expect(listModal()).toBeNull()
+  })
+
+  it("lists payment links it could not judge against the chain clock", async () => {
+    h.probe.mockResolvedValue({
+      current,
+      historic: [incomplete.tuple],
+      residuals: [
+        { ...incomplete, incomplete: false, paylinkCandidates: [{ txHash: "0xlink" } as never] },
+      ],
+      pendingWithdrawals: 0,
+      chainTimeUnknown: true,
+    })
+    await render()
+    await act(async () => openMigrationDialog())
+    expect(listModal()?.textContent).toContain(
+      "Funds are still in a payment link on the old version",
+    )
+    expect(listModal()?.textContent).not.toContain("Nothing is left")
+  })
+
+  it("never says nothing is left while it is still checking what can move", async () => {
+    movable.mockImplementation(() => new Promise(() => {}))
+    probe({ balance: 10n ** 17n })
+    await render()
+    await act(async () => openMigrationDialog())
+    expect(listModal()?.textContent).toContain("Still checking")
+    expect(listModal()?.textContent).not.toContain("Nothing is left")
+  })
+
+  it("removes the row and offers Move funds once a waiting deposit can move", async () => {
+    probe({ waitingDeposits: 1 })
+    await render()
+    expect(residualsRow()).toMatchObject({ description: "1 deposit(s) waiting on the old network" })
+    movable.mockResolvedValue(true)
+    probe({ sweptDeposits: 1 })
+    await remount()
+    expect(residualsRow()).toBeNull()
+    expect(button("Move funds")).toBeDefined()
   })
 })
 
@@ -738,17 +825,54 @@ describe("MigrationDetectionMount — moving funds", () => {
     expect(dismiss).not.toHaveBeenCalled()
   })
 
-  it("retires the residuals row once a complete scan finds nothing left", async () => {
+  it("removes the residuals row once a complete scan finds nothing left", async () => {
     h.probe.mockResolvedValue({ current: withBalance.tuple, residuals: [], pendingWithdrawals: 0 })
     await render()
-    expect(dismiss).toHaveBeenCalledWith("migration:residuals")
+    expect(remove).toHaveBeenCalledWith("migration:residuals")
     expect(upsert).not.toHaveBeenCalled()
   })
 
+  it("lists only what can't move beside a movable balance", async () => {
+    await notes.store.remove("migration:residuals")
+    await render()
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ description: "1 deposit(s) in transit" }),
+    )
+  })
+
   it("keeps the residuals row while the wallet is locked, which reads nothing", async () => {
+    await notes.store.upsert({
+      id: "migration:residuals",
+      sourceId: "migration:residuals",
+      producer: "migration",
+      domain: "migration",
+      title: "Funds on an old version",
+      description: "1 deposit(s) in transit",
+      timestampMs: Date.now(),
+      systemIcon: "clock.arrow.circlepath",
+      severity: "info",
+      target: { type: "migration.residuals" },
+    })
+    vi.clearAllMocks()
     h.probe.mockResolvedValue(null)
     await render()
+    expect(remove).not.toHaveBeenCalled()
     expect(dismiss).not.toHaveBeenCalled()
+    expect(residualsRow()).toMatchObject({ description: "1 deposit(s) in transit" })
+    expect(residualsRow()?.dismissedAt).toBeUndefined()
+  })
+
+  it("keeps the residuals row while paylinks could not be judged against the chain clock", async () => {
+    h.probe.mockResolvedValue({
+      current: withBalance.tuple,
+      residuals: [],
+      pendingWithdrawals: 0,
+      chainTimeUnknown: true,
+    })
+    await render()
+    expect(remove).not.toHaveBeenCalled()
+    expect(dismiss).not.toHaveBeenCalled()
+    expect(upsert).not.toHaveBeenCalled()
   })
 
   it("keeps a dismissed residuals row dismissed across scans, until its notes change", async () => {
@@ -784,7 +908,8 @@ describe("MigrationDetectionMount — moving funds", () => {
       pendingWithdrawals: 0,
     })
     await render()
-    expect(dismiss).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+    expect(upsert).not.toHaveBeenCalled()
   })
 })
 

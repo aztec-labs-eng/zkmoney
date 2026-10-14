@@ -96,6 +96,9 @@ export function MigrationDetectionMount() {
   const [scanRevision, setScanRevision] = useState(0)
   // The last probe ran to a result: a locked wallet or a manifest with no history reads nothing.
   const [scanned, setScanned] = useState(false)
+  const [chainTimeUnknown, setChainTimeUnknown] = useState(false)
+  // Opened on request: with nothing to move or register, the dialog lists what is left.
+  const [requested, setRequested] = useState(false)
   const repointed = useProfileRepoint()
   const [repointDismissed, setRepointDismissed] = useState(false)
   // Its Reload would end a running proof, so the prompt waits for the transaction to settle.
@@ -143,6 +146,7 @@ export function MigrationDetectionMount() {
     setCurrent(found.current)
     setResiduals(found.residuals)
     setPendingWithdrawals(found.pendingWithdrawals)
+    setChainTimeUnknown(!!found.chainTimeUnknown)
   }, [obsidionWallet, obsidionAccount])
 
   useEffect(() => {
@@ -159,6 +163,7 @@ export function MigrationDetectionMount() {
       setCurrent(found.current)
       setResiduals(found.residuals)
       setPendingWithdrawals(found.pendingWithdrawals)
+      setChainTimeUnknown(!!found.chainTimeUnknown)
       setHistoric(found.historic ?? [])
     })().catch((error) => console.warn("[migration] boot probe failed:", error))
     return () => {
@@ -311,6 +316,7 @@ export function MigrationDetectionMount() {
     if (request === seenRequest.current) return
     seenRequest.current = request
     setDismissed(false)
+    setRequested(true)
   }, [request])
   const amount =
     migratable && migratable.balance > 0n
@@ -335,18 +341,25 @@ export function MigrationDetectionMount() {
   const feeValue = (display: string | undefined) =>
     fee.isPending ? "…" : display ? `~${usd(Number(display))}` : undefined
 
-  // Residuals with nothing to do right now (a deposit in transit, a paylink still in its claim
-  // window) are a notification, not a boot modal: the modal asks only for an action.
-  const notes = residuals.flatMap((r) => {
-    const stuck = (r.frozen || metadataFlow) && movableState(r) === false
-    return residualNotes(r, !stuck ? undefined : metadataFlow ? "small" : "frozen")
-  })
-  const description = notes.join(" · ")
+  const stranded = (r: HistoricResidualSummary) =>
+    (r.frozen || metadataFlow) && movableState(r) === false
+      ? metadataFlow
+        ? ("small" as const)
+        : ("frozen" as const)
+      : undefined
+  const notes = residuals.flatMap((r) => residualItems(r, stranded(r)).map(itemNote))
+  // What can't move now. Residuals with nothing to do (a deposit in transit, a paylink still in its
+  // claim window) are a notification, not a boot modal: the modal asks only for an action.
+  const stuck = residuals.flatMap((r) => residualItems(r, stranded(r), movableState(r) === true))
+  const description = stuck.map(itemNote).join(" · ")
+  // Only a complete scan judges the row; an incomplete one leaves it as it is.
+  const scanComplete = scanned && !scanFailed && !checkingMovable && !chainTimeUnknown
   useEffect(() => {
-    if (migratable || checkingMovable || !description) return
+    if (!scanComplete) return
     void (async () => {
       const store = AppNotificationStore.get(webStorage)
       await store.load()
+      if (!description) return store.remove(RESIDUALS_NOTIFICATION_ID)
       const known = store.get(RESIDUALS_NOTIFICATION_ID)
       // Unchanged notes keep their timestamp, so a row the user dismissed stays dismissed.
       await store.upsert({
@@ -362,13 +375,7 @@ export function MigrationDetectionMount() {
         target: { type: "migration.residuals" },
       })
     })().catch(console.warn)
-  }, [migratable, checkingMovable, description])
-  // A complete scan with nothing left retires the row.
-  const nothingLeft = scanned && !scanFailed && !checkingMovable && notes.length === 0
-  useEffect(() => {
-    if (!nothingLeft) return
-    void AppNotificationStore.get(webStorage).dismiss(RESIDUALS_NOTIFICATION_ID).catch(console.warn)
-  }, [nothingLeft])
+  }, [scanComplete, description])
 
   // Past the hand-off the migration outlives the modal: its withdrawal record's rows report it.
   const left = useRef(false)
@@ -484,11 +491,53 @@ export function MigrationDetectionMount() {
     )
   }
 
-  if (dismissed || (!migratable && !scanFailed && !source)) return null
+  // Boot never opens the list of what is left; a request does.
+  const listing = requested && !migratable && !scanFailed && !source
+  if (dismissed || (!migratable && !scanFailed && !source && !listing)) return null
 
   const close = () => {
     migrationRun.current?.abort()
     setDismissed(true)
+    setRequested(false)
+  }
+  if (listing) {
+    return (
+      <Modal
+        variant="bare"
+        label="Funds on an old version"
+        className="ww-modal--create"
+        onClose={close}
+      >
+        <div data-testid="migration-residuals-modal" className="ww-migration">
+          <div className="ww-modal__close">
+            <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
+          </div>
+          <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+            Funds on an old version
+          </GradientText>
+          {stuck.length > 0 && (
+            <ul className="ww-migration__residuals">
+              {stuck.map((item, i) => (
+                <li key={i}>{itemLine(item)}</li>
+              ))}
+            </ul>
+          )}
+          {!scanComplete ? (
+            <p className="ww-migration__lead">Still checking your funds on an old version.</p>
+          ) : (
+            !stuck.length && <p className="ww-migration__lead">Nothing is left on an old version.</p>
+          )}
+          <PrimaryGradientButton
+            title="Try again"
+            isDisabled={refreshing}
+            onClick={() => void refresh()}
+          />
+          <button type="button" className="zkm-btn-reset ww-migration__later" onClick={close}>
+            Close
+          </button>
+        </div>
+      </Modal>
+    )
   }
   const phase = metadataRecord ? metadataMigrationPhaseLabel[metadataRecord.phase] : undefined
   return (
@@ -615,26 +664,86 @@ function holdsFunds(r: HistoricResidualSummary): boolean {
   return r.balance > 0n || (r.frozen && r.sweptDeposits > 0)
 }
 
+/** One kind of fund left on a retired version. */
+type ResidualItem =
+  | { kind: "balance"; amount: bigint; stranded: "small" | "frozen" }
+  | { kind: "unclaimed" | "transit" | "waiting" | "link"; count: number }
+  | { kind: "locked"; count: number; until: string }
+
 /**
- * What a residual that needs no action right now amounts to, in a few words each. A frozen balance
- * stays when no refund batch can afford it, or when the destination cannot take a frozen source.
+ * What a residual holds, kind by kind. A balance is listed only when `stranded`: no first batch can
+ * afford it, or the destination cannot take a frozen source. A source that is `moving` leaves out
+ * what Move funds takes: its balance and, when frozen, its unclaimed deposits.
  */
-function residualNotes(r: HistoricResidualSummary, stranded?: "small" | "frozen"): string[] {
-  const notes: string[] = []
-  if (stranded && r.balance > 0n) {
-    const amount = usd(Number(formatUnits(r.balance, DEFAULT_DECIMALS)))
-    notes.push(stranded === "small" ? `${amount} too small to move` : `${amount} on a frozen version`)
-  }
-  if (r.sweptDeposits > 0) notes.push(`${r.sweptDeposits} unclaimed deposit(s)`)
-  if (r.inTransitDeposits > 0) notes.push(`${r.inTransitDeposits} deposit(s) in transit`)
-  if (r.waitingDeposits > 0) {
-    notes.push(`${r.waitingDeposits} deposit(s) waiting on the old network`)
-  }
-  if (r.paylinkEscrows > 0) notes.push(`${r.paylinkEscrows} open paylink(s)`)
+function residualItems(
+  r: HistoricResidualSummary,
+  stranded?: "small" | "frozen",
+  moving = false,
+): ResidualItem[] {
+  const items: ResidualItem[] = []
+  if (stranded && r.balance > 0n) items.push({ kind: "balance", amount: r.balance, stranded })
+  if (r.sweptDeposits > 0 && !(moving && r.frozen))
+    items.push({ kind: "unclaimed", count: r.sweptDeposits })
+  if (r.inTransitDeposits > 0) items.push({ kind: "transit", count: r.inTransitDeposits })
+  if (r.waitingDeposits > 0) items.push({ kind: "waiting", count: r.waitingDeposits })
+  // With the chain clock unread, a still-escrowed link is neither refundable nor locked yet.
+  const links = r.paylinkCandidates.length - r.lockedPaylinks.length
+  if (links > 0) items.push({ kind: "link", count: links })
   if (r.lockedPaylinks.length > 0) {
-    notes.push(
-      `${r.lockedPaylinks.length} paylink(s) locked until ${lockedUntilLabel(r.lockedPaylinks)}`,
-    )
+    const until = lockedUntilLabel(r.lockedPaylinks)
+    items.push({ kind: "locked", count: r.lockedPaylinks.length, until })
   }
-  return notes
+  return items
+}
+
+const usdOf = (amount: bigint) => usd(Number(formatUnits(amount, DEFAULT_DECIMALS)))
+
+/** A few words each, for the bell and "Also there". */
+function itemNote(item: ResidualItem): string {
+  switch (item.kind) {
+    case "balance":
+      return item.stranded === "small"
+        ? `${usdOf(item.amount)} too small to move`
+        : `${usdOf(item.amount)} on a frozen version`
+    case "unclaimed":
+      return `${item.count} unclaimed deposit(s)`
+    case "transit":
+      return `${item.count} deposit(s) in transit`
+    case "waiting":
+      return `${item.count} deposit(s) waiting on the old network`
+    case "link":
+      return `${item.count} open paylink(s)`
+    case "locked":
+      return `${item.count} paylink(s) locked until ${item.until}`
+  }
+}
+
+const deposits = (n: number) => (n === 1 ? "A deposit" : `${n} deposits`)
+const links = (n: number) => (n === 1 ? "a payment link" : `${n} payment links`)
+
+/** Why each kind is still there, for the dialog's list. */
+function itemLine(item: ResidualItem): string {
+  const one = "count" in item && item.count === 1
+  switch (item.kind) {
+    case "balance":
+      return `${usdOf(item.amount)} can't be moved now`
+    case "unclaimed":
+      return `${
+        one ? "An unclaimed deposit" : `${item.count} unclaimed deposits`
+      } can't be moved now`
+    case "transit":
+      return `${deposits(item.count)} in transit: the old network hasn't credited ${
+        one ? "it" : "them"
+      } yet`
+    case "waiting":
+      return `${deposits(item.count)} waiting: the old network must close its Inbox tree before ${
+        one ? "it" : "they"
+      } can move`
+    case "link":
+      return `Funds are still in ${links(item.count)} on the old version`
+    case "locked":
+      return `${one ? "A payment link is" : `${item.count} payment links are`} locked until ${
+        item.until
+      }`
+  }
 }
