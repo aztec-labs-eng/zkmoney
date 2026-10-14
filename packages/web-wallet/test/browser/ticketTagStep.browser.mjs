@@ -25,7 +25,8 @@ test("the golden ticket tag step splits into two columns from 960px", { timeout:
     await server.listen()
     browser = await chromium.launch({ headless: true })
     for (const width of [959, 960]) {
-      const page = await browser.newPage({ viewport: { width, height: 900 } })
+      // Motion off: the phone intro's endless shine would never let the animation wait below settle.
+      const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
       const origin = server.resolvedUrls.local[0]
       await page.route("**/*", (route) => route.request().url().startsWith(origin) ? route.continue() : route.abort())
       await page.goto(origin)

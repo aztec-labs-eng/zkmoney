@@ -1,7 +1,10 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
-import { describe, expect, it } from "vitest"
-import { GoldenTicketHead } from "../src/features/onboarding/steps/GoldenTicketHead"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  GoldenTicketHead,
+  GoldenTicketIntro,
+} from "../src/features/onboarding/steps/GoldenTicketHead"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -44,6 +47,70 @@ describe("GoldenTicketHead", () => {
     const { container, unmount } = await render(undefined)
     expect(container.querySelector("h2")?.textContent).toBe("Pick any name, free")
     expect(container.textContent).not.toContain("sent you")
+    await unmount()
+  })
+})
+
+/** A phone-width screen whose `(min-width: 960px)` query can be made to match later. */
+function stubPhoneScreen() {
+  let narrow = true
+  const listeners = new Map<string, () => void>()
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    get matches() {
+      if (query.includes("max-width")) return narrow
+      if (query.includes("min-width")) return !narrow
+      return false
+    },
+    addEventListener: (_: string, fn: () => void) => listeners.set(query, fn),
+    removeEventListener: () => listeners.delete(query),
+  }))
+  return {
+    widen: () => {
+      narrow = false
+      listeners.get("(min-width: 960px)")?.()
+    },
+  }
+}
+
+async function renderIntro(onGone: () => void) {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const container = document.createElement("div")
+  const root = createRoot(container)
+  await act(async () =>
+    root.render(
+      <GoldenTicketIntro amount={25n * ONE} tokenDecimals={18} tokenSymbol="DAI" onGone={onGone} />,
+    ),
+  )
+  return { container, unmount: () => act(async () => root.unmount()) }
+}
+
+describe("GoldenTicketIntro", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+    localStorage.clear()
+  })
+
+  it("hands the form back when the screen widens past the art breakpoint", async () => {
+    const screen = stubPhoneScreen()
+    const onGone = vi.fn()
+    const { container, unmount } = await renderIntro(onGone)
+    expect(container.querySelector(".ww-ticket-intro")).not.toBeNull()
+    await act(async () => screen.widen())
+    expect(onGone).toHaveBeenCalledTimes(1)
+    expect(container.querySelector(".ww-ticket-intro")).toBeNull()
+    await unmount()
+  })
+
+  it("hands the form back once the leaving animation's time is up, even when none ran", async () => {
+    vi.useFakeTimers()
+    stubPhoneScreen()
+    const onGone = vi.fn()
+    const { container, unmount } = await renderIntro(onGone)
+    await act(async () => container.querySelector("button")!.click())
+    expect(onGone).not.toHaveBeenCalled()
+    await act(async () => vi.advanceTimersByTime(800))
+    expect(onGone).toHaveBeenCalledTimes(1)
     await unmount()
   })
 })
