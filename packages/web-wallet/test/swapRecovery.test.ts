@@ -125,7 +125,6 @@ const planFor = (account: Address, secret = SECRET) =>
     amount: 210n * 10n ** 18n,
     withdrawalRelayerTip: 0n,
     proverTip: 0n,
-    fpcFundingCut: 0n,
     relayerTip: RELAYER_TIP,
     nonce: NONCE,
   })

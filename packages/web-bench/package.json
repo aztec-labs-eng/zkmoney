@@ -12,20 +12,20 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aztec/aztec.js": "v5.2.0",
-    "@aztec/bb.js": "v5.2.0",
-    "@aztec/foundation": "v5.2.0",
-    "@aztec/noir-acvm_js": "v5.2.0",
-    "@aztec/noir-noirc_abi": "v5.2.0",
-    "@aztec/pxe": "v5.2.0",
-    "@aztec/stdlib": "v5.2.0",
+    "@aztec-labs/aztec.js": "v6.0.0-nightly.20261014",
+    "@aztec-foundation/bb.js": "v6.0.0-rc.6",
+    "@aztec-labs/foundation": "v6.0.0-nightly.20261014",
+    "@aztec-foundation/noir-acvm_js": "v6.0.0-rc.6",
+    "@aztec-foundation/noir-noirc_abi": "v6.0.0-rc.6",
+    "@aztec-labs/pxe": "v6.0.0-nightly.20261014",
+    "@aztec-labs/stdlib": "v6.0.0-nightly.20261014",
     "@noble/curves": "^1.7.0",
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "viem": "npm:@aztec/viem@2.38.2"
+    "viem": "2.57.1"
   },
   "devDependencies": {
     "@types/node": "^18.7.23",

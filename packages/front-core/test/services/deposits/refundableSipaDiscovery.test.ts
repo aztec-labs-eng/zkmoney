@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/foundation/eth-address"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 
 const EXPECTED_SIPA = "0x" + "88".repeat(20)
 vi.mock("../../../src/core/services/deposits/sipa", async (importOriginal) => ({
@@ -13,7 +13,7 @@ vi.mock("../../../src/core/services/deposits/sipa", async (importOriginal) => ({
 
 import { computeSIPAAddress } from "../../../src/core/services/deposits/sipa"
 import { deriveRefundableSipaSources } from "../../../src/core/services/deposits/refundableSipaDiscovery"
-import { keccak256 } from "@aztec/foundation/crypto/keccak"
+import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { computeStealthRecipientHash } from "../../../src/core/services/deposits/sipa"

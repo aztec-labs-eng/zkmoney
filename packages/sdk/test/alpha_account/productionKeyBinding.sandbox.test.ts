@@ -12,14 +12,14 @@
  *   pnpm test:sandbox test/alpha_account/productionKeyBinding.sandbox.test.ts
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { Contract } from "@aztec/aztec.js/contracts"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { createPXE, getPXEConfig } from "@aztec/pxe/server"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
+import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { createPXE, getPXEConfig } from "@aztec-labs/pxe/server"
 import type { ContractName } from "@obsidion/contracts"
 import {
   ContractService,
@@ -82,7 +82,7 @@ async function sendThrough(
   from: AztecAddress,
   paymentMethod: SponsoredFeePaymentMethod,
 ) {
-  const feeJuice = FeeJuiceContract.at((await node.getProtocolContractAddresses()).feeJuice, wallet)
+  const feeJuice = FeeJuiceContract.withWallet(wallet)
   await feeJuice.methods.check_balance(0n).send({ from, fee: { paymentMethod } })
 }
 

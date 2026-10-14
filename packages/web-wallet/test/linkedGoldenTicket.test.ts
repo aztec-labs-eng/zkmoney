@@ -9,7 +9,6 @@ import type { WebWalletConfig } from "../src/config/env"
 
 const h = vi.hoisted(() => ({
   redeem: vi.fn(),
-  fundingCut: vi.fn(async () => 0n),
 }))
 
 vi.mock("../src/features/onboarding/goldenTicket", () => ({
@@ -19,13 +18,6 @@ vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ portal: "0x00000000000000000000000000000000000000f0" }),
   l1PublicClient: () => ({}),
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
-}))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  readFpcFundingCut: h.fundingCut,
-}))
-vi.mock("../src/features/fees/fpcFundingCut", () => ({
-  currentFpcFundingCut: () => h.fundingCut(),
 }))
 
 const { redeemLinkedGoldenTicket } = await import("../src/features/onboarding/oxideOnboarding")
@@ -112,20 +104,19 @@ describe("redeemLinkedGoldenTicket", () => {
     expect(onProving).toHaveBeenCalledTimes(1)
   })
 
-  it("prices the burn from the advertised schedule at the live cut before the ticket is spent, and keeps the amount", async () => {
+  it("prices the burn from the advertised schedule before the ticket is spent, and keeps the amount", async () => {
     ticket()
-    h.fundingCut.mockResolvedValue(DAI / 10n)
     h.redeem.mockImplementationOnce(
       async (args: {
-        covers: (amount: bigint, advertised?: { fee: bigint; min: bigint }) => Promise<boolean>
+        covers: (amount: bigint, advertised?: { fee: bigint; min: bigint }) => boolean
       }) => {
         const advertised = { fee: DAI / 2n, min: 0n }
-        // Burn at a 0.1 cut on each leg: 0.5 fee + 0.1 return cut + 0.01 remainder, then 0.1
-        // withdrawal cut + 0.1 relayer = 0.81 DAI. No prover tip: gas never fails a link here.
-        expect(await args.covers((81n * DAI) / 100n, advertised)).toBe(false)
-        expect(await args.covers((81n * DAI) / 100n + 1n, advertised)).toBe(true)
+        // 0.5 fee + 0.01 remainder + 0.1 relayer = 0.61 DAI. No prover tip: gas never fails a link
+        // here.
+        expect(args.covers((61n * DAI) / 100n, advertised)).toBe(false)
+        expect(args.covers((61n * DAI) / 100n + 1n, advertised)).toBe(true)
         // An unadvertised schedule prices nothing, so nothing is spent on it.
-        expect(await args.covers(20n * DAI, undefined)).toBe(false)
+        expect(args.covers(20n * DAI, undefined)).toBe(false)
         return { status: "created", amount: 20n * DAI }
       },
     )

@@ -14,10 +14,10 @@ import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classA
  * (it can't be recovered from the `NameClaimed` log before registration).
  */
 import type { Address } from "viem"
-import { NO_FROM } from "@aztec/aztec.js/account"
-import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/aztec.js/fields"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   assertSubsidySweepsSipa,
   buildClaimSponsorPayload,

@@ -1,19 +1,23 @@
-import { Account } from "@aztec/aztec.js/account"
-import { ChainInfo } from "@aztec/entrypoints/interfaces"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Account } from "@aztec-labs/aztec.js/account"
+import { ChainInfo } from "@aztec-labs/entrypoints/interfaces"
+import { GasSettings } from "@aztec-labs/stdlib/gas"
 import { ObsidionAccountEntrypoint, AlphaEntrypointOptions } from "./ObsidionAccountEntrypoint.js"
-import { Fq, Fr } from "@aztec/aztec.js/fields"
-import { AuthWitness } from "@aztec/stdlib/auth-witness"
-import { CompleteAddress, NodeInfo, type ContractInstanceWithAddress } from "@aztec/stdlib/contract"
-import { TxExecutionRequest } from "@aztec/stdlib/tx"
+import { Fq, Fr } from "@aztec-labs/aztec.js/fields"
+import { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
+import {
+  CompleteAddress,
+  NodeInfo,
+  type ContractInstanceWithAddress,
+} from "@aztec-labs/stdlib/contract"
+import { TxExecutionRequest } from "@aztec-labs/stdlib/tx"
 import { AlphaAuthProvider } from "../auth/AlphaAuthProvider.js"
 import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
 import {
   CallIntent,
   computeAuthWitMessageHash,
   IntentInnerHash,
-} from "@aztec/aztec.js/authorization"
-import { ExecutionPayload } from "@aztec/stdlib/tx"
+} from "@aztec-labs/aztec.js/authorization"
+import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { MAX_WITNESS_LEN } from "../../../utils/constants.js"
 
 /**

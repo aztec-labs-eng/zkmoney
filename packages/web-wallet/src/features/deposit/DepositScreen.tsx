@@ -13,7 +13,6 @@ import {
   useCachedRecords,
   useContractServiceContext,
 } from "@obsidion/front-core"
-import { quotedDepositFee } from "@obsidion/core/constants"
 import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
@@ -478,13 +477,14 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
     kind: "deposit",
     decimals: token.decimals,
     swap,
-    feeAtomic: facts && quotedDepositFee(facts.sweepFeeAtomic, facts.fpcFundingCutAtomic),
+    feeAtomic: facts?.sweepFeeAtomic,
+    txAmountCap: facts?.txAmountCap,
   }
   const valuation = manifestToken && depositValuation(token, manifestToken, l1ChainId)
   const maxSend = maximumSendAtomic(route, valuation)
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
   const capacity = useTargetCapacity({ kind: "active" })
-  const arrivalMinutes = useDepositArrivalMinutes(obsidionWallet?.node, config)
+  const arrivalMinutes = useDepositArrivalMinutes(obsidionWallet?.node)
   const capacityEligibility = targetEligibility(capacity, { status: "unknown" })
   const capacityView = fundingCapacityView({
     eligibility: capacityEligibility,

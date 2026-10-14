@@ -74,7 +74,8 @@ export async function readSipaFunding(
     feeToken: SipaFundingToken
     fundingTokens: readonly SipaFundingToken[]
     fee: bigint
-    fpcFundingCut: bigint
+    /** The portal's `TX_AMOUNT_CAP()`. */
+    txAmountCap: bigint
     accepted?: (scaledBalance: bigint, token: SipaFundingToken) => boolean
     decided?: boolean
     /** Balances already read, keyed by lowercased token; a missing one is read here. */
@@ -90,7 +91,7 @@ export async function readSipaFunding(
       sipa: params.sipa as never,
       token: token.address as never,
       fee: params.fee,
-      fpcFundingCut: params.fpcFundingCut,
+      txAmountCap: params.txAmountCap,
       balanceScale: feeScale(params.feeToken, token),
       balance: params.balances?.get(token.address.toLowerCase()),
     })
@@ -121,7 +122,8 @@ export function readSipaHolding(
     feeToken: tokens[0],
     fundingTokens: tokens,
     fee: 0n,
-    fpcFundingCut: 0n,
+    // Undecided: `sweepable` is not read, so no cap applies.
+    txAmountCap: 0n,
     decided: false,
   })
 }

@@ -43,7 +43,6 @@ export type OxideSandboxOutputs = {
   proverSubsidy: string
   plainWithdrawalExecutor: string
   operationExecutor: string
-  fpcFunder: string
   registrationController?: string
   namePortal?: string
   swapEscrowFactoryV2?: string
@@ -134,7 +133,8 @@ export function sandboxDeployment(
     proverSubsidy: requireContract(outputs, "proverSubsidy"),
     plainWithdrawalExecutor: requireContract(outputs, "plainWithdrawalExecutor"),
     operationExecutor: outputs.operationExecutor,
-    fpcFunder: outputs.fpcFunder,
+    // The relayer's manifest reader requires the key; the sandbox runs no FPCFunder.
+    fpcFunder: ZERO_L1,
     fpcBeneficiary: meta.fpcBeneficiary,
     fpcBeneficiarySalt: meta.fpcBeneficiarySalt,
     ...optional("swapEscrowFactoryV2", outputs.swapEscrowFactoryV2),

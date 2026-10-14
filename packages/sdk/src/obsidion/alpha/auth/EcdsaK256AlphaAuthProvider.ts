@@ -1,6 +1,6 @@
-import { Fr } from "@aztec/aztec.js/fields"
-import { AuthWitness } from "@aztec/stdlib/auth-witness"
-import { Ecdsa } from "@aztec/foundation/crypto/ecdsa"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
+import { Ecdsa } from "@aztec-labs/foundation/crypto/ecdsa"
 import { AlphaAuthProvider } from "./AlphaAuthProvider.js"
 import { MAX_WITNESS_LEN } from "../../../utils/constants.js"
 

@@ -5,8 +5,8 @@
  * Run: pnpm --dir packages/sdk test:paylink-relayer test/sandbox/skySavings.relayer.test.ts
  */
 import { expect, it, vi } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   createPublicClient,
   erc4626Abi,
@@ -32,8 +32,6 @@ import {
   loadTeeSigner,
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
-  readFpcFundingCut,
-  readPortalWithdrawalState,
 } from "../../src/index.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
@@ -122,19 +120,18 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
     const move = async (route: SkyRoute, amount: bigint) => {
       const staking = route === SkyRoute.Stake
       const [source, destination] = staking ? [dai, sky] : [sky, dai]
-      const cut = await readFpcFundingCut(client as never, source.portal as Address)
       const { relayerTip: releaseTip } = await quoteSkyReleaseTip(
         client as never,
         source.withdrawalSubsidy as Address,
         route,
       )
       const released = staking
-        ? amount - cut
+        ? amount
         : await client.readContract({
             address: sUsds,
             abi: erc4626Abi,
             functionName: "convertToAssets",
-            args: [amount - cut],
+            args: [amount],
           })
       const escrowFunding = released - releaseTip
       const { relayerTip } = await quoteSkyEscrowTip(
@@ -157,7 +154,7 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
         amount,
         withdrawalRelayerTip: releaseTip,
         proverTip: 0n,
-        fpcFundingCut: cut,
+        portal: EthAddress.fromString(source.portal),
         route,
         recipientCommitment: (
           await computeRecipientCommitment(secret, account.getAddress())
@@ -177,7 +174,6 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
           proverTip: 0n,
           withdrawal: {
             tuple: source,
-            portal: await readPortalWithdrawalState(client as never, source.portal as Address),
             escrow: {
               escrow: built.escrow,
               userPayload: built.operation.userPayload,

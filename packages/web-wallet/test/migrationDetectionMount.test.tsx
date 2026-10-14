@@ -137,10 +137,9 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
   h.probe.mockResolvedValue(null)
-  // 0.1 tip, 0.05 old-portal cut, 0.3 arrival fee.
+  // 0.1 tip, 0.3 arrival fee.
   h.fee.mockResolvedValue({
     relayerTip: (10n ** 17n).toString(),
-    fpcFundingCut: (5n * 10n ** 16n).toString(),
     arrivalFee: (3n * 10n ** 17n).toString(),
   })
   h.reconcile.mockResolvedValue(undefined)
@@ -1233,9 +1232,9 @@ describe("MigrationDetectionMount — moving funds", () => {
     await render()
     await settle()
     const text = detectedModal()?.textContent
-    expect(text).toContain("Old version fee ~$0.15")
+    expect(text).toContain("Old version fee ~$0.10")
     expect(text).toContain("New version fee ~$0.30")
-    expect(text).toContain("You'll receive ~$84.55")
+    expect(text).toContain("You'll receive ~$84.60")
   })
 
   it("shows the fee loading, and no fee at all when it could not be read", async () => {

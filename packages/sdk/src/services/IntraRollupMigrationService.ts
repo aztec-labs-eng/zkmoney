@@ -1,11 +1,11 @@
 import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
-import type { Account } from "@aztec/aztec.js/account"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import type { ViemClient } from "@aztec/ethereum/types"
-import { retryUntil } from "@aztec/foundation/retry"
+import type { Account } from "@aztec-labs/aztec.js/account"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { waitForL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { ViemClient } from "@aztec-labs/ethereum/types"
+import { retryUntil } from "@aztec-labs/foundation/retry"
 import {
   OxidePortalAbi,
   OxidePortalContract,
@@ -32,7 +32,6 @@ import { readDepositSIPAImplementation } from "./sipaIntents.js"
 import { SipaSelfResolver, type SelfResolvedSipa } from "./sipaSelfResolve.js"
 import type { TokenService } from "./TokenService.js"
 import type { WithdrawalDeployment } from "./plainWithdrawal.js"
-import { readPortalWithdrawalState } from "../oxide/plainWithdrawal.js"
 
 const DEFAULT_TIMEOUT_MS = 1_800_000
 
@@ -389,13 +388,7 @@ export class IntraRollupMigrationService {
     const { sipaAddress, sipaArgs, resolution } = resolved
     const exitOptions = {
       userAccount: args.account,
-      withdrawal: {
-        tuple: this.deps.from,
-        portal: await readPortalWithdrawalState(
-          publicClient as unknown as PublicClient,
-          this.deps.from.portal as Address,
-        ),
-      },
+      withdrawal: { tuple: this.deps.from },
       useRawAmount: true,
       resolveSpendMetadata: args.resolveSpendMetadata,
       resolveDepositSpendMetadata: args.resolveDepositSpendMetadata,
@@ -495,20 +488,12 @@ export class IntraRollupMigrationService {
       // Sweep log — no receipt needed, so a resume detects and claims identically.
       phase = "pendingClaim"
       const portalB = new OxidePortalContract(publicClient as unknown as ViemClient, to.portal)
-      const messageHash = await computeDepositMessageHash(
-        {
-          l1Portal: portalB.address,
-          l1ChainId: portalB.getChainId(),
-          l2Portal: toTokenService.tokenAddress,
-          rollupVersion: sipaArgs.rollupVersion,
-        },
-        {
-          sharedSecretSalt: messageSecret,
-          recipient: args.account.getAddress(),
-          amount: forwardedAmount,
-          messageLeafIndex: new Fr(inboxIndex),
-        },
-      )
+      const messageHash = await computeDepositMessageHash(await portalB.getPortalDomain(), {
+        sharedSecretSalt: messageSecret,
+        recipient: args.account.getAddress(),
+        amount: forwardedAmount,
+        messageLeafIndex: new Fr(inboxIndex),
+      })
       const remainingSeconds = (deadline.getTime() - Date.now()) / 1000
       if (remainingSeconds <= 0) {
         throw new Error("IntraRollupMigrationService.l1ToL2Message: timed out")

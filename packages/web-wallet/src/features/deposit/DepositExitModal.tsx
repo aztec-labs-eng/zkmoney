@@ -65,6 +65,7 @@ import { useSipaProcessing } from "./sipaProcessing"
 import { heldDepositLine } from "./processingCopy"
 import { PendingLimitsLink } from "../limits/AboutLimitsSheet"
 import { depositTokensFor } from "./loadDepositFacts"
+import { useTxAmountCap } from "../token/useTxAmountCap"
 
 /** Which exit the user is running. */
 type ExitAction = "sweep" | "recover"
@@ -134,6 +135,7 @@ export function DepositExitModal({
   stranded?: { token: SipaFundingToken; balance: string }
   onClose: () => void
 }) {
+  const txAmountCap = useTxAmountCap()
   const config = getConfig()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -389,7 +391,7 @@ export function DepositExitModal({
               : reason === "registration-quote"
               ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"
-              ? unsweepableCopy(record)
+              ? unsweepableCopy(record, txAmountCap)
               : stranded
               ? STRANDED_COPY
               : permanent

@@ -5,8 +5,8 @@
  * transfer from the chain (`Transfer.meta` carries tag / memo / request id). Request is an XMTP
  * announce, persisted to RequestStorage only on confirmed delivery.
  */
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   ContractService,
   nextOperationId,

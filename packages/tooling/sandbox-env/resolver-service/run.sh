@@ -4,7 +4,7 @@
 #
 # Built and run from a SELF-CONTAINED COPY of vendor/oxide/yarn-project under ./runtime
 # (gitignored) — see ../oxide-relayer/run.sh for why: an in-tree yarn build mixes
-# pnpm's and yarn's copies of @aztec/foundation and `instanceof EthAddress` checks fail at runtime.
+# pnpm's and yarn's copies of @aztec-labs/foundation and `instanceof EthAddress` checks fail at runtime.
 # This directory is deliberately NOT a pnpm workspace member for the same reason.
 #
 # Usage:

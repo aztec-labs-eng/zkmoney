@@ -8,9 +8,9 @@
  *   pnpm test:sandbox test/alpha_account/alphaKeyCommitment.sandbox.test.ts
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { CompleteAddress } from "@aztec/stdlib/contract"
-import type { AztecNode } from "@aztec/aztec.js/node"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { CompleteAddress } from "@aztec-labs/stdlib/contract"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { ContractService, DEFAULT_CONTRACTS } from "../../src/index.js"
 import { ObsidionAccountContractManager } from "../../src/obsidion/alpha/account/ObsidionAccountContractManager.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
@@ -107,13 +107,14 @@ describe("the address binds the master key and the signing key", () => {
       ).rejects.toThrow(/re-onboarding/)
 
       // The whole preimage must match, not only the address: stale public keys behind the right
-      // address would feed encryption and spend metadata.
+      // address would feed encryption and spend metadata. `CompleteAddress.create` refuses such a
+      // preimage, so the tampered one is built around it.
       const other = await wallet.createObsidionAccount(Fr.random(), provider)
-      const tampered = new CompleteAddress(
-        stored.address,
-        other.getCompleteAddress().publicKeys,
-        stored.partialAddress,
-      )
+      const tampered: CompleteAddress = Object.assign(Object.create(CompleteAddress.prototype), {
+        address: stored.address,
+        publicKeys: other.getCompleteAddress().publicKeys,
+        partialAddress: stored.partialAddress,
+      })
       await expect(
         wallet.getObsidionAccountWallet(secret, provider, { completeAddress: tampered }),
       ).rejects.toThrow(/re-onboarding/)

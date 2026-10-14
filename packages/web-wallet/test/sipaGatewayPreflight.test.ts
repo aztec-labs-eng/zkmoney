@@ -20,14 +20,16 @@ const order = vi.hoisted(() => [] as string[])
 /** Each wallet write: the contract called and its arguments. */
 const writes = vi.hoisted(() => [] as { address: string; args: unknown[] }[])
 const bridge = vi.hoisted(() => ({ active: false, submit: vi.fn() }))
+const TX_AMOUNT_CAP = vi.hoisted(() => 5166n * 10n ** 18n)
 
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({ token: `0x${"ee".repeat(20)}` }),
+  getOxideTuple: async () => ({ token: `0x${"ee".repeat(20)}`, portal: `0x${"70".repeat(20)}` }),
   l1PublicClient: () => ({
     waitForTransactionReceipt: async () => ({ status: "success" }),
   }),
 }))
+vi.mock("../src/features/token/oxideToken", () => ({ txAmountCap: async () => TX_AMOUNT_CAP }))
 vi.mock("../src/platform/desktopBridge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/platform/desktopBridge")>()),
   isDesktopL1SubmitActive: () => bridge.active,
@@ -190,6 +192,7 @@ describe.each([
       rateAtomicPerSecond: 10n ** 18n,
       globalLimitAtomic: 50_000n * 10n ** 18n,
       availableAtomic: 0n,
+      txAmountCapAtomic: TX_AMOUNT_CAP,
     }))
   // What the connected deposit form passes: a conversion credit is not known before the swap.
   const connectedCheck = (store?: PortalCapacityStore) => (fresh: { feeDisplay: string }) =>

@@ -41,17 +41,17 @@ The earlier "virgin-chain instability" was harness behavior, not chain flakiness
 
 ## Toolchain reality at the pin
 
-Verified in **this repo's installed dependencies** at `v5.2.0`:
+Verified in **this repo's installed dependencies** at `6.0.0-nightly.20261013`:
 
-- `@aztec/ethereum/test` → `src/test/eth_cheat_codes.ts` — `EthCheatCodes.reorg(depth)` (`anvil_rollback` wrapped in `execWithPausedAnvil`, which pauses interval mining and automine and restores them), `reorgWithReplacement(depth, txs)` (`anvil_reorg`), and `mineEmptyBlock(n)`, which preserves pending transactions while producing a same-height empty replacement chain.
-- `@aztec/stdlib/interfaces/client` → `src/interfaces/aztec-node-admin.ts` — `pauseSequencer()` prevents new blocks while leaving archiver sync alive, but does not wait for in-flight block production; `resumeSequencer()` restores production. The admin RPC requires `AZTEC_ADMIN_API_KEY` or a sandbox started with `AZTEC_DISABLE_ADMIN_API_KEY=1`. `src/interfaces/aztec-node-debug.ts` — local-network `prove()` runs on the automine sequencer's serial queue, so awaiting it after a pause drains in-flight block production.
+- `@aztec-labs/ethereum/test` → `src/test/eth_cheat_codes.ts` — `EthCheatCodes.reorg(depth)` (`anvil_rollback` wrapped in `execWithPausedAnvil`, which pauses interval mining and automine and restores them), `reorgWithReplacement(depth, txs)` (`anvil_reorg`), and `mineEmptyBlock(n)`, which preserves pending transactions while producing a same-height empty replacement chain.
+- `@aztec-labs/stdlib/interfaces/client` → `src/interfaces/aztec-node-admin.ts` — `pauseSequencer()` prevents new blocks while leaving archiver sync alive, but does not wait for in-flight block production; `resumeSequencer()` restores production. The admin RPC requires `AZTEC_ADMIN_API_KEY` or a sandbox started with `AZTEC_DISABLE_ADMIN_API_KEY=1`. `src/interfaces/aztec-node-debug.ts` — local-network `prove()` runs on the automine sequencer's serial queue, so awaiting it after a pause drains in-flight block production.
 - `src/test/rollup_cheat_codes.ts` — `RollupCheatCodes` (`advanceToEpoch`, `advanceToNextEpoch`, `advanceSlots`, all via `EthCheatCodes.warp`; `markAsProven` storage-pokes the proven checkpoint tip — it is the control that **prevents** pruning).
 
 **Not in the vendored fork**: `vendor/oxide/yarn-project` carries no cheat-codes source and no reorg e2e suites (its `end-to-end/src` holds oxide-specific tests only). The reference suites — `end-to-end/src/single-node/l1-reorgs/{blocks,messages}.parallel.test.ts`, `end-to-end/src/single-node/recovery/sync_after_reorg.test.ts`, `prune_when_cannot_build.test.ts` — and the `canPruneAtTime` rollup read exist **upstream in aztec-packages only**; they are cited here as upstream recipes, not as things runnable from this checkout.
 
 Local network: `AZTEC_DISABLE_ADMIN_API_KEY=1 PROVER_TEST_DELAY_MS=120000 aztec start --local-network` (30–45 s to come up; health-check via the `node_getNodeInfo` JSON-RPC call in CLAUDE.md). Anvil listens on `http://localhost:8545`, the L2 node on `http://localhost:8080`, and the node-admin API on `http://localhost:8880` (override with `SANDBOX_L1_RPC_URL`, `SANDBOX_URL`, and `AZTEC_NODE_ADMIN_URL` respectively).
 
-Driver script: [`scripts/reorg-l1.mjs`](../scripts/reorg-l1.mjs) — zero-dep Node ≥20 for manual fixed-depth rollbacks and the shared `healNonceGaps(rpcUrl)` utility. The automated harness uses the public `@aztec/ethereum/test` `execWithPausedAnvil`, `reorg`, and `mineEmptyBlock` seams directly so target selection, rollback, replacement, and observation share one mining hold; it uses the public node-admin pause/resume seam to control every rollback.
+Driver script: [`scripts/reorg-l1.mjs`](../scripts/reorg-l1.mjs) — zero-dep Node ≥20 for manual fixed-depth rollbacks and the shared `healNonceGaps(rpcUrl)` utility. The automated harness uses the public `@aztec-labs/ethereum/test` `execWithPausedAnvil`, `reorg`, and `mineEmptyBlock` seams directly so target selection, rollback, replacement, and observation share one mining hold; it uses the public node-admin pause/resume seam to control every rollback.
 
 ## Scenario A — L1 reorg (sandbox-runnable)
 

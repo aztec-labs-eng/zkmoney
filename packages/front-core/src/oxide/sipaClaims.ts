@@ -22,8 +22,8 @@
  * index. The relayer sweeps an address once per publish, so new funds on a claimed SIPA reopen
  * its record and ask the caller to publish it again (`onSweptAddressFunded`); an address that is
  * not resweepable can only be recovered. A funded SIPA whose balance is at or below the deposit
- * floor — the relayer's sweep fee plus the portal's funding cut — can never be
- * swept, so it flips to `recoverable`, surfacing the `recoverERC20` exit.
+ * floor — the relayer's sweep fee — can never be swept, so it flips to `recoverable`, surfacing
+ * the `recoverERC20` exit.
  *
  * Addresses are single-use and permanent, so the watched set only grows. Scan
  * work is rationed against that: each SIPA resumes from the block it was last
@@ -36,12 +36,12 @@
  * Pure over injected collaborators; shared by every wallet front end.
  */
 
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import type { Wallet } from "@aztec/aztec.js/wallet"
-import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { keccak256 } from "@aztec/foundation/crypto/keccak"
-import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { Wallet } from "@aztec-labs/aztec.js/wallet"
+import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { canonicalGenerationStack } from "src/core"
 import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
@@ -52,7 +52,6 @@ import {
   readBlockTimeMs,
   readDepositFee,
   readDepositMessageKey,
-  readFpcFundingCut,
   readFundingTransfersMany,
   readRecoveredEvents,
   readRecoveredEventsMany,
@@ -67,6 +66,7 @@ import {
 } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
+import { OxidePortalAbi } from "@oxide/l1-contracts"
 import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
@@ -167,7 +167,7 @@ export interface SipaFundingWalletDetected {
  * - `"unsweepable"` — ours, and no schedule can ever sweep it (the controller pays exactly the fee
  *   the address commits to), so any balance there is recoverable;
  * - `null` — ours, schedule not in hand; hold the phase for a pass that can price it;
- * - `undefined` — not ours: a plain deposit, classified on the fee and the cut alone.
+ * - `undefined` — not ours: a plain deposit, classified on the fee and the cap alone.
  */
 export type RegistrationScheduleAnswer = RegistrationSchedule | "unsweepable" | null | undefined
 
@@ -343,16 +343,20 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       tuple.sipaFactory as Address,
       tuple.portal as Address,
     ).then((address) => EthAddress.fromString(address))
-  // The other half of the deposit floor. A per-deployment immutable, so one lazy read per run.
-  let cutRead: Promise<bigint> | undefined
-  const fpcFundingCut = () => {
-    if (!cutRead) {
-      const pending = (cutRead = readFpcFundingCut(deps.publicClient, tuple.portal as Address))
+  // The sweep window's ceiling. A per-portal immutable, so one lazy read per run.
+  let capRead: Promise<bigint> | undefined
+  const txAmountCap = () => {
+    if (!capRead) {
+      const pending = (capRead = deps.publicClient.readContract({
+        address: tuple.portal as Address,
+        abi: OxidePortalAbi,
+        functionName: "TX_AMOUNT_CAP",
+      }))
       pending.catch(() => {
-        if (cutRead === pending) cutRead = undefined
+        if (capRead === pending) capRead = undefined
       })
     }
-    return cutRead
+    return capRead
   }
   const fundingTokens = deps.fundingTokens?.length ? deps.fundingTokens : [deps.token]
   let startRead: Promise<bigint | undefined> | undefined
@@ -366,7 +370,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     now,
     feeFor,
     registrationImplementation,
-    fpcFundingCut,
+    txAmountCap,
     fundingTokens,
     historyStart,
     claimed: async () => {
@@ -679,8 +683,8 @@ interface SyncRunContext {
   now: number
   feeFor: (implementation: EthAddress) => Promise<bigint>
   registrationImplementation: () => Promise<EthAddress>
-  /** `OxidePortal.FPC_FUNDING_CUT` taken off every credited deposit. */
-  fpcFundingCut: () => Promise<bigint>
+  /** `OxidePortal.TX_AMOUNT_CAP()`: the most one sweep may credit. */
+  txAmountCap: () => Promise<bigint>
   /** Non-empty; `[deps.token]` when the caller passed no wider list. */
   fundingTokens: SipaFundingToken[]
   /** `deps.historyStartBlock`, read at most once per run; undefined when unavailable. */
@@ -911,26 +915,20 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
   )
 
   // A deposit swept before the wallet's first scan skips the funding probe entirely, so the sweep
-  // writes are where its fee lands. Both reads are run-level immutables. Neither may fail the
-  // write it decorates: the claim it follows has already landed on L2, and a throw here would
-  // leave the record marked unclaimed until a later pass reconciles it.
+  // writes are where its fee lands. The read is a run-level immutable. It may not fail the write
+  // it decorates: the claim it follows has already landed on L2, and a throw here would leave the
+  // record marked unclaimed until a later pass reconciles it.
   const feeBreakdown = async (): Promise<Partial<SIPADepositRecord>> => {
     const stored = deps.store.get(sipaAddress) ?? record
-    if (stored?.fee != null && stored.fpcFundingCut != null) return {}
-    const [sweepFee, cut] = await Promise.allSettled([
-      run.feeFor(implementation),
-      run.fpcFundingCut(),
-    ])
-    if (sweepFee.status !== "fulfilled" || cut.status !== "fulfilled") return {}
-    return {
-      fee: (bigMax(sweepFee.value, BigInt(stored?.registrationFee ?? 0)) + cut.value).toString(),
-      fpcFundingCut: cut.value.toString(),
-    }
+    if (stored?.fee != null) return {}
+    const [sweepFee] = await Promise.allSettled([run.feeFor(implementation)])
+    if (sweepFee.status !== "fulfilled") return {}
+    return { fee: bigMax(sweepFee.value, BigInt(stored?.registrationFee ?? 0)).toString() }
   }
 
-  // Stamps a fee a failed read lost, so the deposit can show its net. The fee is the sweep fee
-  // plus the cut and owes nothing to the log, so it retries on every tick until it lands — the
-  // cursor moves past the sweep that would otherwise carry it.
+  // Stamps a fee a failed read lost, so the deposit can show its net. The fee owes nothing to the
+  // log, so it retries on every tick until it lands — the cursor moves past the sweep that would
+  // otherwise carry it.
   const repriceIfUnpriced = async () => {
     const stored = deps.store.get(sipaAddress) ?? record
     if (!stored || stored.fee != null) return
@@ -965,14 +963,14 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
         )}… has no sweeps on L1 yet (sweep in flight, or derived address mismatch)`,
       )
     }
-    // Both halves of the floor at once, and settled: an RPC failure on either must not cost the
+    // The floor and the ceiling at once, and settled: an RPC failure on either must not cost the
     // event its funding and sweep reads.
-    const [feeRead, cutRead] = await Promise.allSettled([
+    const [feeRead, capRead] = await Promise.allSettled([
       run.feeFor(implementation),
-      run.fpcFundingCut(),
+      run.txAmountCap(),
     ])
-    const priced = feeRead.status === "fulfilled" && cutRead.status === "fulfilled"
-    const cut = cutRead.status === "fulfilled" ? cutRead.value : 0n
+    const priced = feeRead.status === "fulfilled" && capRead.status === "fulfilled"
+    const txAmountCap = capRead.status === "fulfilled" ? capRead.value : 0n
     // A registration SIPA routes the schedule fee, which is at least the implementation's own.
     const fee = bigMax(
       feeRead.status === "fulfilled" ? feeRead.value : 0n,
@@ -989,7 +987,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
     // phase held for a pass that can price it.
     const undecided = !priced || schedule === null
     const accepted = (balance: bigint) =>
-      !unsweepable && (!schedule || balance >= registrationFloor(schedule, cut))
+      !unsweepable && (!schedule || balance >= registrationFloor(schedule))
     // `sweepable` covers the per-transaction window alone. The portal meters a global rate-limited
     // cap besides, which this sync does not read (`createSipaProcessingObserver` explains it), so a
     // balance inside the window can still be refused.
@@ -998,7 +996,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
       feeToken: deps.token,
       fundingTokens: run.fundingTokens,
       fee,
-      fpcFundingCut: cut,
+      txAmountCap,
       accepted,
       decided: !undecided,
       balances: reads.balances?.get(sipaKey),
@@ -1009,7 +1007,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
     // the gross until a later pass reads the fee.
     const funded = {
       amount: formatUnits(funding.balance, fundedWith.decimals),
-      ...(priced ? { fee: (fee + cut).toString(), fpcFundingCut: cut.toString() } : {}),
+      ...(priced ? { fee: fee.toString() } : {}),
       tokenAddress: fundedWith.address,
       tokenSymbol: fundedWith.symbol,
       tokenDecimals: fundedWith.decimals,
@@ -1037,9 +1035,9 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
     } else if (undecided && funding.balance > 0n) {
       await deps.store.upsert(sipaAddress, { phase, ...funded, ...scanned }, fallback)
     } else if (funding.balance > 0n && (!funding.sweepable || (paidAgain && !resweepable))) {
-      // Outside the sweep window — the balance is at or below the sweep fee plus the portal's
-      // funding cut, or what clears both exceeds the per-transaction cap — or a second payment to
-      // an address that refuses a second sweep. No sweep moves it.
+      // Outside the sweep window — the balance is at or below the sweep fee, or what clears it
+      // exceeds the per-transaction cap — or a second payment to an address that refuses a second
+      // sweep. No sweep moves it.
       await deps.store.upsert(
         sipaAddress,
         { phase: "recoverable", ...funded, ...scanned },
@@ -1091,7 +1089,6 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
             amount: formatUnits(eth, NATIVE_ETH.decimals),
             // A token fee read on an earlier pass would price the ETH.
             fee: undefined,
-            fpcFundingCut: undefined,
             netAmount: undefined,
             tokenAddress: NATIVE_ETH.address,
             tokenSymbol: NATIVE_ETH.symbol,

@@ -1,6 +1,6 @@
 /**
  * The deposit quote is what gates funding: without the fee the wallet would charge the amount
- * alone while the pool still takes its cut. A failed read has to say so and offer another go,
+ * alone while the pool still takes its fee. A failed read has to say so and offer another go,
  * rather than leaving every affordance dead.
  */
 import React, { act } from "react"
@@ -95,10 +95,10 @@ const { usdFigure } = await import("../src/ui/format")
 import { seedBootConfig } from "./seedBootConfig"
 
 const FACTS = {
-  fee: "0.35",
+  fee: "0.25",
   token: MANIFEST_TOKEN,
   sweepFeeAtomic: 250_000_000_000_000_000n,
-  fpcFundingCutAtomic: 100_000_000_000_000_000n,
+  txAmountCap: 5166n * 10n ** 18n,
 }
 
 describe("DepositScreen — deposit quote", () => {

@@ -36,11 +36,11 @@ node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge und
 imports (the factory ABI + the local account-address derivation).
 
 Part 1 (the L2 deploy) is heavier still — it **compiles Noir contracts**, so it needs the Aztec
-toolchain pinned to the SDK version (`v5.2.0`); a mismatched `aztec-nargo` / `bb` produces
+toolchain pinned to the SDK version (`6.0.0-nightly.20261014`); a mismatched `aztec-nargo` / `bb` produces
 different bytecode and class-ids.
 
 ```sh
-aztec-up -v 5.2.0     # aztec-nargo + bb at v5.2.0 — MUST match the pinned @aztec/* SDK
+aztec-up install 6.0.0-nightly.20261014 && aztec-up use 6.0.0-nightly.20261014   # aztec-nargo + bb — MUST match the pinned @aztec-labs/* SDK
 pnpm build-contracts  # compiles the Noir contracts, generates the TS artifacts
 pnpm build:tooling    # builds the @obsidion/sdk chain (tsc; imports the generated artifacts) and typechecks the deployer
 ```

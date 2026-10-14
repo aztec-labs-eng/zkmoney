@@ -9,12 +9,12 @@
  * account is unsubscribed until this very tx.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { Fr } from "@aztec/aztec.js/fields"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { type ContractArtifact } from "@aztec/stdlib/abi"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import { type ContractArtifact } from "@aztec-labs/stdlib/abi"
+import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
@@ -114,7 +114,10 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
       const { witness } = await makeNameClaimWitness(userAddr, NAME_HASH, BOOTSTRAP_PK)
 
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
-      const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
+      const paylinkKeys = await derivePaylinkKeys({
+        secretKey: Fr.random(),
+        fallbackSecret: Fr.random(),
+      })
       const depositArgs = [
         PAYLINK_AMOUNT,
         0n,
@@ -151,7 +154,7 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
       )
       // The account call authorizes the pull; the single assertion covers intent + subscribe.
       const authorizeCall = (
-        await accountContract.methods.authorize_intents(padIntentHashes([pullIntent])).request()
+        await accountContract.methods.authorize_intents!(padIntentHashes([pullIntent])).request()
       ).calls[0]!
       const combinedWitness = await userAuthProvider.createAuthWit(
         await computeIntentsOnlyAuthWitHash(

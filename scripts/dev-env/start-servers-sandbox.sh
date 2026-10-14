@@ -356,9 +356,7 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
 
   echo "Registering enclave..."
   if ! (cd "$SANDBOX_ENV_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
-    # Registration does not retry against the same enclave process: a mid-registration crash can
-    # leave a binding on L1 with no L2 consume, and re-registering the same (still-live) keys
-    # reverts AlreadyRegistered. Restart the enclave (fresh keys) before one retry.
+    # One retry against a restarted enclave (fresh keys).
     echo "Registration failed — restarting the enclave (fresh keys) before one retry..."
     kill "$PID_ENCLAVE" 2>/dev/null || true
     clear_enclave_ports

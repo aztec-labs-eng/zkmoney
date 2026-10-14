@@ -7,9 +7,9 @@ import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contract
  * resolver involvement — eligibility is the sponsoring entrypoint's subscription.
  */
 
-import type { Fr } from "@aztec/foundation/curves/bn254"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { predictSIPA, type SipaDeployArgs } from "@oxide/l1-contracts"
 import type { Address, Hex, PublicClient } from "viem"

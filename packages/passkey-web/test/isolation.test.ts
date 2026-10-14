@@ -51,7 +51,7 @@ describe("the checker", () => {
       emitted({
         "index.js": "export {}\n",
         "index.d.ts":
-          'import type { Fr } from "@aztec/aztec.js/fields"\nexport declare const k: Fr\n',
+          'import type { Fr } from "@aztec-labs/aztec.js/fields"\nexport declare const k: Fr\n',
       }),
     )
     expect(findings).toHaveLength(1)
@@ -89,22 +89,22 @@ describe("the checker", () => {
     ],
     [
       "a dynamic import that is never awaited",
-      'const load = () => import("@aztec/foundation/fields")\nexport { load }\n',
+      'const load = () => import("@aztec-labs/foundation/fields")\nexport { load }\n',
       /allowlist: @aztec\/foundation\/fields/,
     ],
     [
       "a dynamic import with a comment before the specifier",
-      'export const load = () => import(/* chunk */ "@aztec/foundation/fields")\n',
+      'export const load = () => import(/* chunk */ "@aztec-labs/foundation/fields")\n',
       /allowlist: @aztec\/foundation\/fields/,
     ],
     [
       "a dynamic import with options",
-      'export const load = () => import("@aztec/foundation/fields", { with: {} })\n',
+      'export const load = () => import("@aztec-labs/foundation/fields", { with: {} })\n',
       /allowlist: @aztec\/foundation\/fields/,
     ],
     [
       "a require",
-      'const { Fr } = require("@aztec/aztec.js/fields")\nexport { Fr }\n',
+      'const { Fr } = require("@aztec-labs/aztec.js/fields")\nexport { Fr }\n',
       /allowlist: @aztec\/aztec\.js\/fields/,
     ],
     [

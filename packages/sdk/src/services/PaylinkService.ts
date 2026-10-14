@@ -1,10 +1,15 @@
-import { planPayout, planWithdrawal, type WithdrawalOptions } from "./plainWithdrawal.js"
-import type { PlainWithdrawalOperation } from "../oxide/plainWithdrawal.js"
+import {
+  nestedWithdrawal,
+  planPayout,
+  planWithdrawal,
+  type WithdrawalOptions,
+} from "./plainWithdrawal.js"
+import type { WithdrawOperation } from "../oxide/plainWithdrawal.js"
 // This is an MVP for a service that will be used for all the repeatable
 // boilerplate code for all the different paylink types
 
-import { Account, NO_FROM } from "@aztec/aztec.js/account"
-import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
+import { Account, NO_FROM } from "@aztec-labs/aztec.js/account"
+import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import {
@@ -31,8 +36,8 @@ import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
 import { TokenService } from "./TokenService.js"
-import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ContractArtifact, FieldLike } from "@aztec-labs/aztec.js/abi"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -51,18 +56,22 @@ import type { ScannedTransferEvent } from "./transferEventSource.js"
 import {
   ContractInstanceWithAddress,
   getContractInstanceFromInstantiationParams,
-} from "@aztec/stdlib/contract"
-import { Fr } from "@aztec/aztec.js/fields"
-import { type PublicKey } from "@aztec/stdlib/keys"
-import type { EthAddress } from "@aztec/aztec.js/addresses"
-import { TxReceipt } from "@aztec/aztec.js/tx"
-import { Contract, ContractBase, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
-import { TxEffect, TxHash } from "@aztec/stdlib/tx"
+} from "@aztec-labs/stdlib/contract"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { type PublicKey } from "@aztec-labs/stdlib/keys"
+import type { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { TxReceipt } from "@aztec-labs/aztec.js/tx"
+import {
+  Contract,
+  ContractBase,
+  type ContractFunctionInteraction,
+} from "@aztec-labs/aztec.js/contracts"
+import { TxEffect, TxHash } from "@aztec-labs/stdlib/tx"
 import assert from "assert"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@aztec/stdlib/hash"
+import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@aztec-labs/stdlib/hash"
 import { epochDay } from "../utils/helper.js"
-import { MerkleTreeId } from "@aztec/stdlib/trees"
+import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
 import type { DepositArg } from "./paylink/processors/BasePaylinkProcessor.js"
 import {
@@ -79,11 +88,11 @@ import {
   encodePaylinkInline,
   decodePaylinkInline,
 } from "./paylink/paylinkInlineCodec.js"
-import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { PaylinkDirectClaimService, PaylinkEmailClaimService } from "./index.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../oxide/index.js"
-import type { TeeSigner } from "@oxide/oxide-lib/types.js"
+import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import {
   computeEscrowTagSecret,
   registerPaylinkContractWithKeys,
@@ -291,7 +300,7 @@ export class PaylinkService extends ServiceBase {
     tokenService: TokenService,
     contractService: ContractService,
     registryAddress?: AztecAddress,
-    teeSigner?: TeeSigner,
+    teeSigner?: RegisteredTeeSigner,
   ) {
     super(wallet, teeSigner)
     this.sender = sender
@@ -603,12 +612,11 @@ export class PaylinkService extends ServiceBase {
       options,
       teeUnsignedInteractions: payout.broadcasts,
       withdrawal: {
-        declared: {
-          executor: payout.plainWithdrawal.executor,
-          userPayload: payout.userPayload,
+        declared: nestedWithdrawal(payout, {
+          from: escrow.address,
           amount,
           proverTip: args.proverTip,
-        },
+        }),
         plainWithdrawal: payout.plainWithdrawal,
       },
     })
@@ -1538,12 +1546,11 @@ export class PaylinkService extends ServiceBase {
       teeUnsignedInteractions: payout.broadcasts,
       plainWithdrawal: payout.plainWithdrawal,
       withdrawals: [
-        {
-          executor: payout.plainWithdrawal.executor,
-          userPayload: payout.userPayload,
+        nestedWithdrawal(payout, {
+          from: prepared.escrow.address,
           amount,
           proverTip: args.proverTip,
-        },
+        }),
       ],
       // The escrow note sizes any swap escrow the caller planned; a burn of anything else would
       // strand it in an escrow that never executes.
@@ -1610,12 +1617,11 @@ export class PaylinkService extends ServiceBase {
         teeUnsignedInteractions: [...payout.broadcasts, ...broadcasts],
         plainWithdrawal: payout.plainWithdrawal,
         withdrawals: [
-          {
-            executor: payout.plainWithdrawal.executor,
-            userPayload: payout.userPayload,
+          nestedWithdrawal(payout, {
+            from: escrow.address,
             amount: withdraw.amount,
             proverTip: withdraw.proverTip,
-          },
+          }),
         ],
         expectedWithdrawalAmount: withdraw.amount,
       },
@@ -1655,7 +1661,7 @@ export class PaylinkService extends ServiceBase {
       SponsoredTeeOperationArgs,
       "teeUnsignedInteractions" | "expectedWithdrawalAmount" | "plainWithdrawal"
     > & {
-      withdrawals?: PlainWithdrawalOperation[]
+      withdrawals?: WithdrawOperation[]
       /** The escrow pays and its call needs no authwit, so the account authorizes nothing. */
       accountFree?: boolean
     },

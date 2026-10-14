@@ -26,9 +26,11 @@ const ACTIVE_IMPL = `0x${"a2".repeat(20)}` as Address
 const OLD_IMPL = `0x${"0e".repeat(20)}` as Address
 const SIPA = `0x${"5a".repeat(20)}` as Address
 
+const TX_CAP = 10_000n * E18
+
 const TERMS: Record<string, SipaPortalTerms> = {
-  [ACTIVE_IMPL]: { portal: ACTIVE_PORTAL, token: DAI, depositFee: E18, fpcFundingCut: 0n },
-  [OLD_IMPL]: { portal: OLD_PORTAL, token: DAI, depositFee: E18, fpcFundingCut: 0n },
+  [ACTIVE_IMPL]: { portal: ACTIVE_PORTAL, token: DAI, depositFee: E18, txAmountCap: TX_CAP },
+  [OLD_IMPL]: { portal: OLD_PORTAL, token: DAI, depositFee: E18, txAmountCap: TX_CAP },
 }
 
 const visibility: VisibilitySource = { isVisible: () => true, onResume: () => () => {} }
@@ -43,6 +45,7 @@ function snapshot(portal: Address, availableAtomic: bigint): PortalCapacitySnaps
     blockTimestamp: BigInt(Math.floor(Date.now() / 1000)),
     rateAtomicPerSecond: E18,
     globalLimitAtomic: 50_000n * E18,
+    txAmountCapAtomic: TX_CAP,
     availableAtomic,
   }
 }

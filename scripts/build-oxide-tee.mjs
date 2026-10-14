@@ -8,7 +8,7 @@
 // We compile each directly with the locally-hoisted tsc instead.
 //
 // Builds the full subset needed by oxide-client::submit():
-//   1. `yarn install` inside vendor/oxide/l1-contracts (pulls @aztec/l1-artifacts
+//   1. `yarn install` inside vendor/oxide/l1-contracts (pulls @aztec-foundation/l1-artifacts
 //      whose sources @oxide/l1-contracts and OxidePortal.sol consume via remappings).
 //   2. The pinned Solidity repositories under vendor/oxide/l1-contracts/.deps/.
 //   3. `forge build` inside vendor/oxide/l1-contracts/ (writes
@@ -140,6 +140,8 @@ if (
   (!existsSync(VENDOR_SHA_STAMP) || readFileSync(VENDOR_SHA_STAMP, "utf8").trim() !== vendorSha)
 ) {
   console.error(`vendor/oxide pin moved (or first build) — clearing forge outputs, ABIs and dest/`)
+  // The pin can move the l1-contracts dependencies (e.g. the l1-artifacts that forge remaps to).
+  rmSync(SENTINELS.yarnInstall, { force: true })
   rmSync(L1_DIST, { recursive: true, force: true })
   rmSync(resolve(L1_CONTRACTS, ".cache"), { recursive: true, force: true })
   rmSync(ABI_DIR, { recursive: true, force: true })
@@ -156,7 +158,7 @@ if (
 }
 
 if (!existsSync(SENTINELS.yarnInstall)) {
-  console.error("vendor/oxide/l1-contracts: yarn install (pulls @aztec/l1-artifacts)")
+  console.error("vendor/oxide/l1-contracts: yarn install (pulls @aztec-foundation/l1-artifacts)")
   run("yarn", ["install"], L1_CONTRACTS)
 }
 
@@ -232,9 +234,9 @@ if (!tsc) {
 // the submodule tree (untracked); cleaner than editing the vendored tsconfig.
 //
 // EXTRA_EXCLUDES drops files that pull in an @oxide package we deliberately
-// don't build. oxide-client's broadcaster.ts and sipa_events.ts import the
+// don't build. oxide-client's broadcaster.ts, sipa_events.ts and token.ts import the
 // generated @oxide/noir-contracts.js bindings, and the barrel index.ts
-// re-exports them, so all three drop out. Consumers import oxide-client's
+// re-exports them, so all four drop out. Consumers import oxide-client's
 // bindings-free subpaths (broadcaster_calls.js, sipa_event_calls.js,
 // withdraw_escrows/swap.js, …), never the barrel.
 //
@@ -244,7 +246,7 @@ if (!tsc) {
 // (and that in turn forbids emit). Excluding the whole directory keeps them out of a
 // build that emits, and covers any worker oxide adds later.
 const EXTRA_EXCLUDES = {
-  "oxide-client": ["src/broadcaster.ts", "src/sipa_events.ts", "src/index.ts"],
+  "oxide-client": ["src/broadcaster.ts", "src/sipa_events.ts", "src/token.ts", "src/index.ts"],
   "tee-enclave": ["src/testing/**"],
 }
 

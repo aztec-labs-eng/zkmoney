@@ -3,10 +3,10 @@
  * (`activeTabLifecycle.ts`). Any other tab says so and can take over.
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { BlockNumber } from "@aztec/foundation/branded-types"
-import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
-import type { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { BlockNumber } from "@aztec-labs/foundation/branded-types"
+import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
+import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { LocalConfigStore } from "@obsidion/front-core"
 import { createNode } from "@obsidion/sdk"

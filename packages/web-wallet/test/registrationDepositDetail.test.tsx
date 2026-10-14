@@ -265,9 +265,8 @@ describe("RegistrationDepositDetailModal", () => {
     terms: null,
     amount: "+11 DAI",
     feeLabel: "1 DAI",
-    // The row that opens this holds the reads; a zero cut is what this deployment answers.
+    // The row that opens this holds the reads.
     sweepFee: 0n,
-    deductions: { fpcCut: 0n },
     onClose: () => {},
   }
 
@@ -527,10 +526,10 @@ describe("RegistrationDepositDetailModal", () => {
     })
 
     it("holds copy and payment when the ask can't fit the original bucket, and keeps the ask", async () => {
-      // 11 DAI ask less the 1 DAI signed fee and the 0.1 DAI cut needs 9.9 DAI.
+      // 11 DAI ask less the 1 DAI signed fee needs 10 DAI.
       capacity.availableAtomic = 5n * 10n ** 18n
       await openFor()
-      expect(panel()?.textContent).toContain("This payment needs 9.9 DAI; 5 DAI is available now.")
+      expect(panel()?.textContent).toContain("This payment needs 10 DAI; 5 DAI is available now.")
       expect(container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!.disabled).toBe(true)
       expect(payButton().disabled).toBe(true)
       await act(async () => payButton().click())
@@ -735,25 +734,18 @@ describe("RegistrationDepositDetailModal", () => {
     expect(container.textContent).not.toContain("Recover this deposit")
   })
 
-  it("itemizes gross, registration fee and gas sponsorship against the credited headline", () => {
+  it("itemizes gross and registration fee against the credited headline", () => {
     render(
       <RegistrationDepositDetailModal
         record={record({ fundedAt: Date.now() })}
         {...base}
-        amount="+9.75 DAI"
+        amount="+10 DAI"
         deposited="11 DAI"
-        cutLabel="0.25 DAI"
       />,
     )
     expect(rowById("registration-detail-deposited")).toBe("11 DAI")
     expect(rowById("registration-detail-fee")).toBe("1 DAI")
-    expect(rowById("registration-detail-cut")).toBe("0.25 DAI")
-    expect(container.textContent).toContain("+9.75 DAI")
-  })
-
-  it("leaves the gas-sponsorship row out while the portal's cut is unread", () => {
-    render(<RegistrationDepositDetailModal record={record({ fundedAt: Date.now() })} {...base} />)
-    expect(rowById("registration-detail-cut")).toBeUndefined()
+    expect(container.textContent).toContain("+10 DAI")
   })
 
   it("holds the deposited row open while no read has named a gross", () => {

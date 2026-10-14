@@ -1,5 +1,5 @@
-import { Fr } from "@aztec/aztec.js/fields"
-import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon"
 import type { AlphaAuthProvider } from "../auth/AlphaAuthProvider.js"
 
 /** `DOM_SEP__ALPHA_KEY_ID` in `contracts/alpha/lib/src/keys.nr`. Wider than a JS number, so it is prepended as a field. */

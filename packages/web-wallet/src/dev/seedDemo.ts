@@ -9,7 +9,7 @@
  */
 import SCENARIO_HELP from "./demoScenarios.json"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import {
   AccountStorage,

@@ -5,7 +5,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 const sdk = vi.hoisted(() => ({
   quoteSkyReleaseTip: vi.fn(),
   quoteSkyEscrowTip: vi.fn(),
-  readFpcFundingCut: vi.fn(),
 }))
 vi.mock("@obsidion/sdk", () => ({
   ...sdk,
@@ -66,8 +65,6 @@ const client = {
 } as never
 
 const factory = { address: FACTORY, dai: DAI, sUsds: SUSDS }
-const cuts: Record<string, bigint> = { [MAIN_PORTAL]: ONE / 10n, [SKY_PORTAL]: 0n }
-const cutOf = async (portal: Address) => cuts[portal]
 
 beforeEach(() => {
   sdk.quoteSkyReleaseTip.mockResolvedValue({ relayerTip: ONE, subsidy: 0n })
@@ -91,12 +88,10 @@ describe("resolveSkyFactory", () => {
 })
 
 describe("quoteSavingsMove", () => {
-  it("prices a move in: Main's cut and the release tip off the burn, the escrow tip off the run", async () => {
-    const quote = await quoteSavingsMove({ client, deployments, factory, cutOf }, "in", 100n * ONE)
+  it("prices a move in: the release tip off the burn, the escrow tip off the run", async () => {
+    const quote = await quoteSavingsMove({ client, deployments, factory }, "in", 100n * ONE)
     expect(quote.value).toBe(100n * ONE)
-    expect(quote.sourceCut).toBe(ONE / 10n)
-    expect(quote.arrivalCut).toBe(0n)
-    expect(quote.escrowFunding).toBe(100n * ONE - ONE / 10n - ONE)
+    expect(quote.escrowFunding).toBe(100n * ONE - ONE)
     expect(quote.net).toBe(quote.escrowFunding - ONE / 2n)
     expect(quote.fee).toBe(quote.value - quote.net)
     expect(sdk.quoteSkyReleaseTip).toHaveBeenCalledWith(
@@ -112,12 +107,11 @@ describe("quoteSavingsMove", () => {
     })
   })
 
-  it("prices a move out in DAI: the shares' value, then Main's deposit cut on arrival", async () => {
-    const quote = await quoteSavingsMove({ client, deployments, factory, cutOf }, "out", 100n * ONE)
+  it("prices a move out in DAI: the shares' value less both tips", async () => {
+    const quote = await quoteSavingsMove({ client, deployments, factory }, "out", 100n * ONE)
     expect(quote.value).toBe(105n * ONE)
     expect(quote.escrowFunding).toBe(105n * ONE - ONE)
-    expect(quote.arrivalCut).toBe(ONE / 10n)
-    expect(quote.net).toBe(105n * ONE - ONE - ONE / 2n - ONE / 10n)
+    expect(quote.net).toBe(105n * ONE - ONE - ONE / 2n)
     expect(sdk.quoteSkyReleaseTip).toHaveBeenCalledWith(
       client,
       deployments.savings.withdrawalSubsidy,
@@ -126,24 +120,24 @@ describe("quoteSavingsMove", () => {
   })
 
   it("names the fee an amount cannot pay", async () => {
-    await expect(
-      quoteSavingsMove({ client, deployments, factory, cutOf }, "in", ONE),
-    ).rejects.toBeInstanceOf(SavingsFeeError)
+    const short = await quoteSavingsMove({ client, deployments, factory }, "in", ONE).catch(
+      (e: unknown) => e,
+    )
+    expect(short).toBeInstanceOf(SavingsFeeError)
+    expect((short as SavingsFeeError).fee).toBe(ONE)
     sdk.quoteSkyEscrowTip.mockRejectedValueOnce(
       new SkyTipExceedsFundingError({ relayerTip: 3n * ONE } as never, 2n * ONE),
     )
-    const err = await quoteSavingsMove(
-      { client, deployments, factory, cutOf },
-      "in",
-      3n * ONE,
-    ).catch((e: unknown) => e)
+    const err = await quoteSavingsMove({ client, deployments, factory }, "in", 3n * ONE).catch(
+      (e: unknown) => e,
+    )
     expect(err).toBeInstanceOf(SavingsFeeError)
-    expect((err as SavingsFeeError).fee).toBe(ONE / 10n + ONE + 3n * ONE)
+    expect((err as SavingsFeeError).fee).toBe(ONE + 3n * ONE)
   })
 })
 
 describe("expectedSavingsNet", () => {
-  const deps = { client, deployments, factory, cutOf }
+  const deps = { client, deployments, factory }
 
   it.each(["in", "out"] as const)(
     "prices a move %s without a quote to what its quote would say lands",
@@ -154,15 +148,14 @@ describe("expectedSavingsNet", () => {
     },
   )
 
-  it("takes the cut and the release tip its burn kept, and the escrow tip it paid", async () => {
+  it("takes the release tip its burn kept, and the escrow tip it paid", async () => {
     sdk.quoteSkyReleaseTip.mockClear()
     const net = await expectedSavingsNet(deps, "out", 100n * ONE, {
       escrowTip: ONE / 4n,
-      sourceCut: 10n * ONE,
       releaseTip: 2n * ONE,
     })
-    // 90 shares at 1.05 less the 2 release tip, the 0.25 escrow tip and Main's 0.1 cut.
-    expect(net).toBe((945n * ONE) / 10n - 2n * ONE - ONE / 4n - ONE / 10n)
+    // 100 shares at 1.05 less the 2 release tip and the 0.25 escrow tip.
+    expect(net).toBe(105n * ONE - 2n * ONE - ONE / 4n)
     expect(sdk.quoteSkyReleaseTip).not.toHaveBeenCalled()
   })
 })

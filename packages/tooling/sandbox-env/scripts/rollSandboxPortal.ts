@@ -5,11 +5,11 @@
  * rollup.
  *
  * Adopts shared L1 (token / registry / factories) from the pinned entry of the live sandbox
- * manifest, deploys a fresh per-generation stack (portal, pool, l2Token, broadcaster), appends B
- * to `deployments[]`, snapshots A alone as sandbox.historic.json, registers the live mock enclave
- * on B, redeploys ClaimFPC, moves the sandbox pin to B, then replaces the running relayer with two
- * detached ones (historic: finalizes burns on A; current: sweeps into B). Does NOT restart
- * mock-oxide-tee (its keys stay registered on token A).
+ * manifest, deploys a fresh per-generation stack (TeeRegistry, portal factory, portal, l2Token,
+ * broadcaster), appends B to `deployments[]`, snapshots A alone as sandbox.historic.json, registers
+ * the live mock enclave on B's TeeRegistry, redeploys ClaimFPC, moves the sandbox pin to B, then
+ * replaces the running relayer with two detached ones (historic: finalizes burns on A; current:
+ * sweeps into B). Does NOT restart mock-oxide-tee (its keys stay registered on A's TeeRegistry).
  *
  * Fund notes on A *before* this runs — fund-asserted / fund-sipa read the pinned tuple.
  *
@@ -34,6 +34,7 @@ import {
   ensureSandboxResolver,
   resolverDeploymentEnv,
   type OxideSandboxOutputs,
+  pcr0Bytes,
 } from "./deploySandboxOxide.js"
 import { registerSandboxEnclaveFromManifest } from "./registerSandboxEnclave.js"
 import { selectDeployment } from "@obsidion/core/oxide"
@@ -147,7 +148,13 @@ Wait until Home shows the notes, then run this.`)
   console.log(`Wrote historic relayer manifest: ${historicPath}`)
 
   const adoptShared = extractSharedAddresses(live, retiringPortal)
-  const outputs = await deployLocalOxideSandbox({ l1RpcUrl, aztecNodeUrl, adoptShared })
+  // B's TeeRegistry admits the image the live enclave attests to.
+  const outputs = await deployLocalOxideSandbox({
+    l1RpcUrl,
+    aztecNodeUrl,
+    pcr0: pcr0Bytes(retiringTuple.pcr0),
+    adoptShared,
+  })
 
   const resolverGatewayUrl = str(retiring.resolverGatewayUrl)
   if (!resolverGatewayUrl) {

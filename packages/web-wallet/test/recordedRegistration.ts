@@ -16,7 +16,7 @@ export function originalTerms(token: string): SipaPortalTerms {
     portal: ORIGINAL_PORTAL,
     token: token as Address,
     depositFee: 25n * 10n ** 16n,
-    fpcFundingCut: 10n ** 17n,
+    txAmountCap: 10_000n * 10n ** 18n,
   }
 }
 

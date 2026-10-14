@@ -258,20 +258,17 @@ test("portal roll A → B → C: residuals on A pop the dialog, Upgrade now move
       .toBeGreaterThan(0)
 
     // Value continuity: the one Sweep since Upgrade now is the migration SIPA entering portal C;
-    // what it credited is what the wallet shows. $85 gross less A's relayer tip and funding cut,
-    // then C's deposit fee and funding cut, is the floor (a funded subsidy manager can credit some
-    // back), and it is what the prompt quoted.
+    // what it credited is what the wallet shows. $85 gross less A's relayer tip, then C's deposit
+    // fee, is the floor (a funded subsidy manager can credit some back), and it is what the prompt
+    // quoted.
     const sweeps = await l1.getLogs({ event: sweepEvent, fromBlock: migrateFromBlock })
     expect(sweeps).toHaveLength(1)
     const forwarded = sweeps[0]!.args.amount!
-    const [depositFee, cutA, cutC] = await Promise.all([
-      readDepositFee(page, manifestC.deployments.at(-1).depositSIPAImplementation as string),
-      readFpcFundingCut(page, portalA),
-      readFpcFundingCut(page, portalC),
-    ])
-    expect(forwarded).toBeGreaterThanOrEqual(
-      85n * 10n ** 18n - WITHDRAW_RELAYER_TIP - cutA - depositFee - cutC,
+    const depositFee = await readDepositFee(
+      page,
+      manifestC.deployments.at(-1).depositSIPAImplementation as string,
     )
+    expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_RELAYER_TIP - depositFee)
     expect(Number(forwarded / 10n ** 16n) / 100).toBeGreaterThanOrEqual(quoted - 0.01)
     // The reload restored the Withdraw route the pre-roll burn left the app on. The deposit rail
     // claims the arrival once its L1→L2 message ripens, which also needs blocks.
@@ -410,26 +407,6 @@ function readDepositFee(page: import("@playwright/test").Page, implementation: s
         },
       ],
       functionName: "depositFee",
-    }),
-  )
-}
-
-/** The portal's `FPC_FUNDING_CUT`, which it skims from every release and every deposit. */
-function readFpcFundingCut(page: import("@playwright/test").Page, portal: string) {
-  return ethCall(
-    page,
-    portal,
-    encodeFunctionData({
-      abi: [
-        {
-          type: "function",
-          name: "FPC_FUNDING_CUT",
-          stateMutability: "view",
-          inputs: [],
-          outputs: [{ type: "uint256" }],
-        },
-      ],
-      functionName: "FPC_FUNDING_CUT",
     }),
   )
 }

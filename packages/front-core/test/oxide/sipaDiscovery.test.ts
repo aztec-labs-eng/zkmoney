@@ -24,7 +24,7 @@ vi.mock("@obsidion/sdk", () => ({
         },
   Network: { TESTNET: "testnet", SANDBOX: "sandbox", MAINNET: "mainnet" },
 }))
-vi.mock("@aztec/aztec.js/addresses", () => ({
+vi.mock("@aztec-labs/aztec.js/addresses", () => ({
   AztecAddress: {
     fromStringUnsafe: (value: string) => ({ toString: () => value.toLowerCase() }),
   },

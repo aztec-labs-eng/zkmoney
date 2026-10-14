@@ -1,20 +1,24 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import { BaseAccount } from "@aztec/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { NO_WAIT, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
-import { getGasLimits } from "@aztec/wallet-sdk/base-wallet"
-import { Gas } from "@aztec/stdlib/gas"
-import { waitForTx, type AztecNode } from "@aztec/aztec.js/node"
-import { Fr } from "@aztec/aztec.js/fields"
-import { TxHash } from "@aztec/stdlib/tx"
-import type { TxSimulationResultWithAppOffset } from "@aztec/aztec.js/wallet"
-import type { Capsule } from "@aztec/stdlib/tx"
+import { BaseAccount } from "@aztec-labs/aztec.js/account"
+import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import {
+  NO_WAIT,
+  type ContractFunctionInteraction,
+  type NoWait,
+} from "@aztec-labs/aztec.js/contracts"
+import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
+import { Gas } from "@aztec-labs/stdlib/gas"
+import { waitForTx, type AztecNode } from "@aztec-labs/aztec.js/node"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { TxHash, type TxReceipt } from "@aztec-labs/stdlib/tx"
+import type { TxSimulationResultWithAppOffset } from "@aztec-labs/aztec.js/wallet"
+import type { Capsule } from "@aztec-labs/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
 import { buildTokenOperationCall } from "../../src/services/tokenOperationCall.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
-import type { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import {
   OxideTokenContract,
   ContractService,
@@ -27,7 +31,6 @@ import {
 import { collectAccountingEffects, type Operation } from "../../src/oxide/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { shouldProfile } from "../utils/testFlags.js"
 import { inspectTransaction } from "../utils/txInspector.js"
 import { emptyTransferMeta, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
@@ -49,7 +52,7 @@ describe("TokenService (OxideToken)", () => {
   let recipientAccount: BaseAccount
 
   let tokenContract: OxideTokenContract
-  let teeSigner: LocalTeeSigner
+  let teeSigner: RegisteredTeeSigner
   let tokenDecimals: number
   let fundPrivateBalance: Awaited<ReturnType<typeof setupOxideTokenSandbox>>["fundPrivateBalance"]
   let plainWithdrawal: PlainWithdrawalContext
@@ -77,7 +80,6 @@ describe("TokenService (OxideToken)", () => {
     userAccount = sandbox.accounts[2]!
     plainWithdrawal = {
       executor: EthAddress.fromString(sandbox.oxideStack.l1Deployment.plainWithdrawalExecutor),
-      ...sandbox.withdrawal.portal,
     }
     networkTxGasLimits = Gas.from((await node.getNodeInfo()).txsLimits.gas)
   })
@@ -87,24 +89,12 @@ describe("TokenService (OxideToken)", () => {
   })
 
   it("should get token information", async () => {
-    const simResult = await tokenContract.methods.name().simulate({
-      from: deployerAccount.getAddress(),
-    })
-    const tokenName = readFieldCompressedString(simResult.result)
-    const simResultSymbol = await tokenContract.methods.symbol().simulate({
-      from: deployerAccount.getAddress(),
-    })
-    const tokenSymbol = readFieldCompressedString(simResultSymbol.result)
-
     const tokenInfo = await tokenService.fetchTokenInformation()
-    // Name and symbol come from the wallet's own identity constant, NOT from the
-    // contract's views — the on-chain values read above are deliberately ignored,
-    // so the deployed token can be named anything without moving the UI.
+    // Name and symbol come from the wallet's own identity constant, not from the token's
+    // immutables, so the deployed token can be named anything without moving the UI.
     expect(tokenInfo.name).toBe(WALLET_TOKEN_SYMBOL)
     expect(tokenInfo.symbol).toBe(WALLET_TOKEN_SYMBOL)
-    expect(tokenName).not.toBe(WALLET_TOKEN_SYMBOL)
-    expect(tokenSymbol).not.toBe(WALLET_TOKEN_SYMBOL)
-    // Address and decimals are real reads and must track the deployment.
+    // Address and decimals must track the deployment.
     expect(tokenInfo.decimals).toBe(tokenDecimals)
     expect(tokenInfo.address).toBe(tokenContract.address.toString())
   })
@@ -333,7 +323,7 @@ describe("TokenService (OxideToken)", () => {
         finalize,
         wait: NO_WAIT,
       }
-      const result = await batchCall.send(sendOptions)
+      const result = await batchCall.send<TxReceipt, NoWait>(sendOptions)
       const receipt = await waitForTx(wallet.node, result.txHash)
       if (!capture) {
         throw new Error("finalize spy never ran — the staged path is not wired through sendTx")

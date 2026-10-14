@@ -18,7 +18,7 @@ import {
   type PortalCapacityStore,
   type UsdValuation,
 } from "@obsidion/front-core"
-import { TX_AMOUNT_CAP, type PortalCapacitySnapshot } from "@obsidion/sdk"
+import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import type { L1TokenBalance } from "../src/features/deposit/l1DepositTokenBalance"
 import type { DepositTokenOption } from "../src/features/deposit/loadDepositFacts"
 
@@ -42,6 +42,8 @@ const deposit = vi.fn(async (_params: DepositParams) => ({
 }))
 
 const useL1TokenBalance = vi.hoisted(() => vi.fn())
+const TX_AMOUNT_CAP = vi.hoisted(() => 5166n * 10n ** 18n)
+vi.mock("../src/features/token/useTxAmountCap", () => ({ useTxAmountCap: () => TX_AMOUNT_CAP }))
 vi.mock("../src/features/deposit/useL1TokenBalance", () => ({ useL1TokenBalance }))
 vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ verdict: undefined, cleared: screening.cleared, rescreen: vi.fn() }),
@@ -95,6 +97,7 @@ const snapshot = (): PortalCapacitySnapshot => ({
   rateAtomicPerSecond: DAI,
   globalLimitAtomic: 50_000n * DAI,
   availableAtomic: capacity.availableAtomic,
+  txAmountCapAtomic: TX_AMOUNT_CAP,
 })
 // Not sandbox: the balance ceiling only applies where nothing is minted on the way.
 vi.mock("../src/config/env", () => ({
@@ -432,14 +435,14 @@ describe("DepositFromWalletModal", () => {
     await render("0.5")
     await type(formatUnits(TX_AMOUNT_CAP + 10n ** 18n, 18))
     expect(button("Deposit funds").disabled).toBe(true)
-    expect(container.textContent).not.toMatch(/2,?583/)
+    expect(container.textContent).not.toMatch(/5,?166/)
   })
 
   it("checks the credit against the protocol ceiling separately from the published limit", async () => {
     // A valuation under a dollar puts the published limit above the ceiling, so only the ceiling
-    // stops 2,583.01; the correction names no figure for it.
-    const cheap: UsdValuation = { source: "test", usdPerToken: { numerator: 9n, denominator: 10n } }
-    balance.current = holds("5000")
+    // stops 5,166.01; the correction names no figure for it.
+    const cheap: UsdValuation = { source: "test", usdPerToken: { numerator: 4n, denominator: 10n } }
+    balance.current = holds("10000")
     await render("0.5", token, cheap)
     await type(formatUnits(TX_AMOUNT_CAP, 18))
     expect(button("Deposit funds").disabled).toBe(false)
@@ -447,7 +450,7 @@ describe("DepositFromWalletModal", () => {
     expect(button("Deposit funds").disabled).toBe(true)
     const notice = container.querySelector('[data-testid="limit-notice"]')!
     expect(notice.textContent).toContain("Over the network's maximum per deposit")
-    expect(notice.textContent).not.toMatch(/2,?583/)
+    expect(notice.textContent).not.toMatch(/5,?166/)
     await act(async () => button("Use maximum").click())
     expect(container.querySelector("input")!.value).toBe(formatUnits(TX_AMOUNT_CAP, 18))
   })

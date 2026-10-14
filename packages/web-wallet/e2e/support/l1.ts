@@ -77,11 +77,6 @@ function castUint(address: string, sig: string, args: string[] = []): bigint {
   return BigInt(cast(["call", address, sig, ...args]).split(/\s+/)[0]!)
 }
 
-/** `OxidePortal.FPC_FUNDING_CUT` on the pinned deployment — the other half of the deposit floor. */
-export async function portalFundingCut(): Promise<bigint> {
-  return castUint((await pinnedDeployment()).portal, "FPC_FUNDING_CUT()(uint256)")
-}
-
 export async function erc20Balance(holder: string): Promise<bigint> {
   return castUint((await pinnedDeployment()).token, "balanceOf(address)(uint256)", [holder])
 }
@@ -142,13 +137,10 @@ async function registrationTotal(deployment: ManifestDeployment): Promise<bigint
   const controller = deployment.registrationController
   const ask = REGISTRATION_ASK_DEPOSIT_TOTAL.standard
   if (controller) {
-    const floor = registrationFloor(
-      {
-        min: castUint(controller, "REGISTRATION_MIN()(uint256)"),
-        fee: castUint(controller, "REGISTRATION_FEE()(uint256)"),
-      },
-      castUint(deployment.portal, "FPC_FUNDING_CUT()(uint256)"),
-    )
+    const floor = registrationFloor({
+      min: castUint(controller, "REGISTRATION_MIN()(uint256)"),
+      fee: castUint(controller, "REGISTRATION_FEE()(uint256)"),
+    })
     if (floor > ask)
       throw new Error(
         `this deployment's registration floor (${floor}) exceeds the deposit the wallet asks for (${ask})`,
@@ -168,14 +160,8 @@ export async function fundRegistrationDeposit(depositAddress: string): Promise<v
  * The least this deployment takes for a registration on `terms` — the signed schedule the wallet
  * stored, not the controller's immutables, since a signed schedule outranks them.
  */
-export async function signedRegistrationFloor(terms: {
-  fee: string
-  minDeposit: string
-}): Promise<bigint> {
-  return registrationFloor(
-    { min: BigInt(terms.minDeposit), fee: BigInt(terms.fee) },
-    await portalFundingCut(),
-  )
+export function signedRegistrationFloor(terms: { fee: string; minDeposit: string }): bigint {
+  return registrationFloor({ min: BigInt(terms.minDeposit), fee: BigInt(terms.fee) })
 }
 
 /** Send `amount` of the fee token to a SIPA deposit address, for the relayer to sweep. */

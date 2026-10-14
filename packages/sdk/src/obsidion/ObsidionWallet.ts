@@ -4,28 +4,28 @@ import {
   extractOptimizablePublicStaticCalls,
   simulateViaNode,
   type FeeOptions,
-} from "@aztec/wallet-sdk/base-wallet"
+} from "@aztec-labs/wallet-sdk/base-wallet"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
   getSimulatedAlphaAccountArtifact,
   ContractName,
 } from "@obsidion/contracts"
-import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
-import { SimulationOverrides, type ContractOverrides } from "@aztec/stdlib/tx"
+import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
+import { SimulationOverrides, type ContractOverrides } from "@aztec-labs/stdlib/tx"
 import { StubAlphaAuthProvider } from "./alpha/auth/StubAlphaAuthProvider.js"
 import { ObsidionAccountEntrypoint } from "./alpha/account/ObsidionAccountEntrypoint.js"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { BaseAccount } from "@aztec-labs/aztec.js/account"
 import {
   createStubSchnorrAccount,
   getStubSchnorrAccountContractArtifact,
-} from "@aztec/accounts/schnorr/stub/lazy"
+} from "@aztec-labs/accounts/schnorr/stub/lazy"
 import {
   createStubEcdsaAccount,
   getStubEcdsaAccountContractArtifact,
-} from "@aztec/accounts/ecdsa/stub/lazy"
-import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
-import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
+} from "@aztec-labs/accounts/ecdsa/stub/lazy"
+import { getPXEConfig, type PXEConfig } from "@aztec-labs/pxe/config"
+import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec-labs/pxe/client/lazy"
 import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
 import {
   ObsidionAccountContractManager,
@@ -40,10 +40,10 @@ import {
   type TxExecutionRequest,
   type TxProfileResult,
   type UtilityExecutionResult,
-} from "@aztec/stdlib/tx"
-import { CallAuthorizationRequest } from "@aztec/aztec.js/authorization"
-import { AztecNode } from "@aztec/aztec.js/node"
-import { Fr } from "@aztec/aztec.js/fields"
+} from "@aztec-labs/stdlib/tx"
+import { CallAuthorizationRequest } from "@aztec-labs/aztec.js/authorization"
+import { AztecNode } from "@aztec-labs/aztec.js/node"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   Aliased,
   TxSimulationResultWithAppOffset,
@@ -51,22 +51,26 @@ import {
   type PrivateEvent,
   type PrivateEventFilter,
   type ProfileOptions,
-} from "@aztec/aztec.js/wallet"
-import { Account, NO_FROM } from "@aztec/aztec.js/account"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
-import { CompleteAddress } from "@aztec/aztec.js/addresses"
-import type { NodeInfo } from "@aztec/stdlib/contract"
-import type { ChainInfo } from "@aztec/entrypoints/interfaces"
-import { ContractArtifact, FunctionCall, type EventMetadataDefinition } from "@aztec/stdlib/abi"
+} from "@aztec-labs/aztec.js/wallet"
+import { Account, NO_FROM } from "@aztec-labs/aztec.js/account"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec-labs/aztec.js/contracts"
+import { CompleteAddress } from "@aztec-labs/aztec.js/addresses"
+import type { NodeInfo } from "@aztec-labs/stdlib/contract"
+import type { ChainInfo } from "@aztec-labs/entrypoints/interfaces"
+import {
+  ContractArtifact,
+  FunctionCall,
+  type EventMetadataDefinition,
+} from "@aztec-labs/stdlib/abi"
 import { FEE_MULTIPLIER, getBlockBaseMaxFees } from "../utils/index.js"
 import { DEFAULT_WAIT_OPTS } from "../utils/constants.js"
 import { CLAIM_FPC_MAX_FEES_PER_GAS } from "../feePaymentMethod/claimFpcBatchGas.js"
 import {
   AccountFeePaymentMethodOptions,
   type DefaultAccountEntrypointOptions,
-} from "@aztec/entrypoints/account"
-import { Gas, GasSettings } from "@aztec/stdlib/gas"
+} from "@aztec-labs/entrypoints/account"
+import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import { assertProvenGasWithinLimits, type PayloadFinalizer } from "./stagedExecution.js"
 import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/index.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
@@ -95,11 +99,11 @@ import {
   type SendReturn,
   type WaitOpts,
   extractOffchainOutput,
-} from "@aztec/aztec.js/contracts"
-import { getGasLimits } from "@aztec/wallet-sdk/base-wallet"
-import type { SendOptions } from "@aztec/aztec.js/wallet"
-import { waitForTx } from "@aztec/aztec.js/node"
-import { displayDebugLogs } from "@aztec/pxe/client/lazy"
+} from "@aztec-labs/aztec.js/contracts"
+import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
+import type { SendOptions } from "@aztec-labs/aztec.js/wallet"
+import { waitForTx } from "@aztec-labs/aztec.js/node"
+import { displayDebugLogs } from "@aztec-labs/pxe/client/lazy"
 import { inspect } from "util"
 import {
   InMemoryPendingTxStore,

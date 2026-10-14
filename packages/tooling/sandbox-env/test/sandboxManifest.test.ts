@@ -85,7 +85,6 @@ const outputs = (n: string): OxideSandboxOutputs => ({
   proverSubsidy: L1("a"),
   plainWithdrawalExecutor: L1("7"),
   operationExecutor: L1("1"),
-  fpcFunder: L1("0"),
   l2Token: L2(n),
   l2Broadcaster: L2("b"),
   rollupVersion: "7",
@@ -117,6 +116,7 @@ describe("sandboxDeployment", () => {
       nameRegistry: L1("3"),
       registrationController: L1("d"),
       namePortal: L1("c"),
+      fpcFunder: L1("0"),
       fpcBeneficiary: META.fpcBeneficiary,
       fpcBeneficiarySalt: META.fpcBeneficiarySalt,
     })

@@ -22,10 +22,10 @@ import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classA
  * `TokenService.claimSweptDeposit` (the free `store_deposit` utility sim) — after which the shared
  * asset layer's balance reflects the credit.
  */
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { Fr } from "@aztec/aztec.js/fields"
-import { BlockNumber } from "@aztec/foundation/branded-types"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { BlockNumber } from "@aztec-labs/foundation/branded-types"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   getAddress,
   encodeFunctionData,
@@ -37,7 +37,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { DEFAULT_DECIMALS, quotedDepositFee } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   assertSubsidySweepsSipa,
@@ -64,7 +64,6 @@ import {
   BroadcasterContract,
   SipaSelfResolver,
   type TokenService,
-  TX_AMOUNT_CAP,
 } from "@obsidion/sdk"
 import {
   deploymentScanRange,
@@ -92,11 +91,11 @@ import {
 import { getConfig, l1ChainFor } from "../../config/env"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { txAmountCap } from "../token/oxideToken"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RegistrationPendingError } from "../onboarding/registrationRail"
@@ -394,17 +393,18 @@ export function publishInputsFromRecord(
  * Why a send cannot be swept, or undefined when it can. Below the quoted fee nothing is left to
  * credit and the sweep itself hard-reverts, stranding the funds; above the cap the portal refuses
  * what it would take in. `amount` and `fee` must be in the same token's
- * units, which `decimals` and `symbol` name.
+ * units, which `decimals` and `symbol` name; `txAmountCap` is the portal's, in settlement-token units.
  */
 export function depositWindowError(
   amount: bigint,
   fee: bigint,
   decimals: number,
   symbol: string,
+  txAmountCap: bigint,
 ): string | undefined {
   if (amount <= fee)
     return `Amount must exceed the deposit fee (${formatUnits(fee, decimals)} ${symbol})`
-  const capDisplay = formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)
+  const capDisplay = formatUnits(txAmountCap, DEFAULT_DECIMALS)
   if (amount - fee > parseUnits(capDisplay, decimals)) {
     return "This amount is over the network's maximum per deposit"
   }
@@ -598,15 +598,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return formatUnits(await this.quotedFee(tuple), meta.decimals)
   }
 
-  /** Both halves of what a deposit costs: the sweep fee and the portal's cut. */
+  /** What a deposit costs: the sweep fee. */
   private async quotedFee(tuple: OxideEnvTuple): Promise<bigint> {
-    const [fee, cut] = await Promise.all([
-      this.depositImplementation(tuple).then((implementation) =>
-        readDepositFee(this.publicClient, implementation),
-      ),
-      fpcFundingCut(this.publicClient, requireTupleField(tuple, "portal") as Address),
-    ])
-    return quotedDepositFee(fee, cut)
+    const implementation = await this.depositImplementation(tuple)
+    return readDepositFee(this.publicClient, implementation)
   }
 
   /**
@@ -1350,7 +1345,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const decimals = params.token?.decimals ?? meta.decimals
     const amount = parseUnits(params.amountDisplay, decimals)
 
-    const fee = await this.quotedFee(tuple)
+    const [fee, cap] = await Promise.all([
+      this.quotedFee(tuple),
+      txAmountCap(this.publicClient, requireTupleField(tuple, "portal") as Address),
+    ])
     // Fee is quoted in the manifest token; every picker token is a dollar stable, so compare 1:1.
     const feeDisplay = formatUnits(fee, meta.decimals)
     const outside = depositWindowError(
@@ -1358,6 +1356,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       parseUnits(feeDisplay, decimals),
       decimals,
       params.tokenSymbol ?? meta.symbol,
+      cap,
     )
     if (outside) throw new Error(outside)
 

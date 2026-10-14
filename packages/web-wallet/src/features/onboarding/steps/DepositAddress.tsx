@@ -143,15 +143,15 @@ export function registrationOverLimit(input: {
   decimals: number
   askAtomic?: bigint
   scheduleFeeAtomic?: bigint
-  fpcCutAtomic?: bigint
+  txAmountCap?: bigint
 }): OverLimit | undefined {
-  const { token, chainId, decimals, askAtomic, scheduleFeeAtomic, fpcCutAtomic } = input
+  const { token, chainId, decimals, askAtomic, scheduleFeeAtomic, txAmountCap } = input
   const valuation =
     token && chainId !== undefined
       ? depositTokenValuation({ chainId, portalToken: token, token })
       : undefined
   return fixedAmountLimits(
-    { kind: "registration", decimals, askAtomic, scheduleFeeAtomic, fpcCutAtomic },
+    { kind: "registration", decimals, askAtomic, scheduleFeeAtomic, txAmountCap },
     valuation,
   )?.over
 }

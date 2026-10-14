@@ -13,7 +13,7 @@ import type { LinkDeployment } from "../src/features/requests/accountlessRequest
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}` as const
-const FEE = parseUnits("0.35", 18)
+const FEE = parseUnits("0.25", 18)
 
 const capacity = vi.hoisted(() => ({
   availableAtomic: 40_000n * 10n ** 18n,
@@ -25,6 +25,9 @@ const capacity = vi.hoisted(() => ({
 vi.mock("../src/features/deposit/capacityStore", async () =>
   (await import("./fakeCapacity")).fakeCapacityStore(capacity),
 )
+vi.mock("../src/features/token/useTxAmountCap", () => ({
+  useTxAmountCap: () => 5166n * 10n ** 18n,
+}))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
 }))
@@ -186,7 +189,7 @@ describe("ExternalWalletPayModal limits", () => {
     const details = await openLimit()
     expect(maxSend(details)).toBe("2,500 TEST")
     // The credit at the maximum send, net of the current deposit fee.
-    expect(maxCredit(details)).toBe("2,499.65 TEST")
+    expect(maxCredit(details)).toBe("2,499.75 TEST")
     expect(details.textContent).toContain("counts 1 TEST as $1")
     await act(async () => {
       details.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
@@ -203,7 +206,7 @@ describe("ExternalWalletPayModal limits", () => {
   })
 
   it("offers a request whose send is exactly $2,500, fee included", async () => {
-    await render(packet("2499.65"))
+    await render(packet("2499.75"))
     expect(addressButton()?.disabled).toBe(false)
     expect(buttonNamed("Show")?.disabled).toBe(false)
     expect(buttonNamed("Copy")?.disabled).toBe(false)
@@ -416,7 +419,7 @@ describe("ExternalWalletPayModal limits", () => {
       capacity.availableAtomic = 500n * 10n ** 18n
       await render(packet("0", false))
       expect(document.querySelector("[data-testid='address-capacity-detail']")?.textContent).toBe(
-        "To fit current capacity, send at most 500.35 TEST.",
+        "To fit current capacity, send at most 500.25 TEST.",
       )
     })
 

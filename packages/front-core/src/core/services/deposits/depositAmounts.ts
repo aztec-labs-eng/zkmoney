@@ -5,9 +5,8 @@ import type { SIPADepositRecord } from "./SIPADepositStore"
 
 /**
  * Gross / net / fee for a SIPA deposit, in exact base units plus 2dp-safe
- * display strings. The fee is everything the deposit does not credit; the
- * record's `fpcFundingCut` is the portal's part of it and is not summed again
- * here. Net is what credits the L2 balance (gross − fee); the entry screen
+ * display strings. The fee is everything the deposit does not credit. Net is
+ * what credits the L2 balance (gross − fee); the entry screen
  * shows the send amount (gross) while the detail/list show net.
  *
  * Encoding is per-field: `amount` is a human-decimal string (parseUnits),

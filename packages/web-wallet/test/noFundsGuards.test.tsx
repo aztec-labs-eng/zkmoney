@@ -51,7 +51,7 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => ({ handle: "me" }),
   loadWalletIdentity: () => ({ handle: "me", address: "0xme", claimedAt: 1 }),
 }))
-// The direct route prices its fee off the portal's FPC cut.
+// An offline manifest and L1 client.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({ portal: `0x${"70".repeat(20)}` }),
@@ -172,7 +172,7 @@ describe.each([
         await new Promise((r) => setTimeout(r, 350))
       })
     },
-    // The fee rides on top of the typed amount: the 0.1 relayer tip, with the portal's cut at 0.
+    // The fee rides on top of the typed amount: the 0.1 relayer tip.
     upTo: "9.9",
   },
   {

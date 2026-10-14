@@ -3,7 +3,7 @@
  * funding, addresses, pending deposits) takes its store from here, so each bucket has one poll and one observation.
  * The UI capture server replaces this module to drive capacity states without a chain.
  */
-import type { AztecNode } from "@aztec/aztec.js/node"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createNode, Network, readPortalCapacity } from "@obsidion/sdk"
 import {
   browserVisibility,

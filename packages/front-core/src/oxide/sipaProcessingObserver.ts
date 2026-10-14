@@ -8,7 +8,7 @@
  * it until a later read shows it is gone. The memory lives for the session.
  */
 import { parseUnits, type Address } from "viem"
-import { SOURCE_OPERATION_CAP, type OperationCapFact, type SipaPortalTerms } from "@obsidion/sdk"
+import type { SipaPortalTerms } from "@obsidion/sdk"
 import {
   isUnfundedSipaDeposit,
   type SIPADepositRecord,
@@ -42,7 +42,6 @@ export interface SipaProcessingObserverOptions {
   readTerms: (implementation: Address) => Promise<SipaPortalTerms>
   /** The configured L1 chain. A deposit recorded on another chain has no portal here. */
   l1ChainId: number
-  operationCap?: OperationCapFact
   now?: () => number
 }
 
@@ -167,7 +166,6 @@ export function createSipaProcessingObserver(
   options: SipaProcessingObserverOptions,
 ): SipaProcessingObserver {
   const now = options.now ?? Date.now
-  const operationCap = options.operationCap ?? SOURCE_OPERATION_CAP
   const terms = new Map<string, TermsEntry>()
   const blockers = new Map<string, SipaSweepBlocker>()
   /** The largest funding a manual sweep read, per deposit, kept in memory while it can be newer than the store. */
@@ -244,7 +242,7 @@ export function createSipaProcessingObserver(
         evaluateCapacityEligibility({
           state: store.getState(),
           required: sipaRequiredCredit(record, portal.terms),
-          operationCap,
+          txAmountCap: portal.terms.txAmountCap,
           now: at,
           staleAfterMs: store.policy.staleAfterMs,
         }),

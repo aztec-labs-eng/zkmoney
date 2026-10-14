@@ -147,13 +147,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     producer.start()
 
     // A recovery returns the whole balance, so the push names the gross, not a net no fee came off.
-    feed.emit([
-      sipaDeposit({
-        phase: "recovered",
-        fee: "250000000000000000",
-        fpcFundingCut: "250000000000000000",
-      }),
-    ])
+    feed.emit([sipaDeposit({ phase: "recovered", fee: "250000000000000000" })])
     await producer.flush()
 
     expect(notifications.list()).toEqual([
@@ -216,9 +210,8 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         phase: "done",
         rawAmount: "4000000000000000000",
         relayerTip: "100000000000000000",
-        fpcFundingCut: "250000000000000000",
       }),
-      sipaDeposit({ fee: "350000000000000000", fpcFundingCut: "250000000000000000" }),
+      sipaDeposit({ fee: "350000000000000000" }),
     ])
     await producer.flush()
 
@@ -984,7 +977,6 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         phase: "sweeping",
         endTime: undefined,
         fee: "350000000000000000",
-        fpcFundingCut: "250000000000000000",
       }),
     ])
     await producer.flush()
