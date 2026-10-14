@@ -3,7 +3,12 @@ import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import { OnboardingCard } from "../OnboardingCard"
 import { nameIsUnavailable, useNameAvailability, type RouteNameGrant } from "../nameAvailability"
-import { GoldenTicketArt, GoldenTicketHead, ticketClaimLabel } from "./GoldenTicketHead"
+import {
+  GoldenTicketArt,
+  GoldenTicketHead,
+  GoldenTicketIntro,
+  ticketClaimLabel,
+} from "./GoldenTicketHead"
 import { SignupStepper } from "./SignupStepper"
 import { TagAvailabilityNotes, type InviteNotice } from "./TagAvailabilityNotes"
 
@@ -148,6 +153,7 @@ export function ChooseTagStep({
         </div>
         <GoldenTicketArt {...ticket} tag={valid ? typed : ""} />
       </form>
+      <GoldenTicketIntro {...ticket} />
     </OnboardingCard>
   )
 }

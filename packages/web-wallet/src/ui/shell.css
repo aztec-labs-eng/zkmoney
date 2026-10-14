@@ -8342,6 +8342,65 @@ details[open] .ww-withdraw__warning-chevron {
     perspective: 900px;
   }
 }
+.ww-ticket-intro {
+  display: none;
+}
+@media (max-width: 959px) {
+  .ww-ticket-intro {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    background: radial-gradient(circle at 50% 45%, rgba(238, 208, 78, 0.22), transparent 60%),
+      rgba(10, 6, 20, 0.96);
+    perspective: 900px;
+    animation: ww-ticket-intro-in 300ms ease-out both;
+  }
+  .ww-ticket-intro[data-leaving] {
+    animation: ww-ticket-intro-out 450ms 150ms ease-in both;
+  }
+  .ww-ticket-intro[data-leaving] .ww-golden-ticket {
+    animation: ww-ticket-open 500ms cubic-bezier(0.5, 0, 0.75, 0) both;
+  }
+  .ww-ticket-intro .ww-golden-ticket::after {
+    animation: ww-ticket-shine 1400ms 500ms ease-out infinite;
+  }
+  .ww-ticket-intro__hint {
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 14px;
+    font-weight: 600;
+    animation: ww-ticket-hint 1600ms 900ms ease-in-out infinite both;
+  }
+}
+@keyframes ww-ticket-intro-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ww-ticket-intro-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ww-ticket-open {
+  to {
+    opacity: 0;
+    transform: translateY(-40px) scale(1.25) rotateY(25deg) rotateZ(-6deg);
+  }
+}
+@keyframes ww-ticket-hint {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
 /* Notches at the tear line come from the mask, so the ticket shows whatever is behind it. */
 .ww-golden-ticket {
   --cut: 292px;
@@ -8390,7 +8449,10 @@ details[open] .ww-withdraw__warning-chevron {
 }
 @media (prefers-reduced-motion: reduce) {
   .ww-golden-ticket,
-  .ww-golden-ticket::after {
+  .ww-golden-ticket::after,
+  .ww-ticket-intro,
+  .ww-ticket-intro .ww-golden-ticket::after,
+  .ww-ticket-intro__hint {
     animation: none;
   }
 }
@@ -8976,35 +9038,4 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-shell .zkm-btn-reset.ww-calc__reset:focus-visible {
   color: var(--accent-green);
   outline: none;
-}
-.ww-shell .ww-account--pick {
-  flex: none;
-  gap: 8px;
-  padding-right: 20px;
-  background: rgba(9, 132, 255, 0.06);
-  box-shadow: none;
-  border: 1.5px dashed var(--blue-400);
-}
-.ww-account__pick-icon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--gradient-brand);
-  font-size: 24px;
-  font-weight: 600;
-  color: #fff;
-}
-.ww-account__pick {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  white-space: nowrap;
-}
-.ww-account__pick b {
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.45px;
-  color: var(--text-primary);
 }
