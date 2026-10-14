@@ -3,11 +3,13 @@ import arrow from "../../../assets/onboarding/landing-arrow.svg"
 import savingsArt from "../../../assets/onboarding/landing-savings.webp"
 import withdrawArt from "../../../assets/onboarding/landing-withdraw.webp"
 import paylinksArt from "../../../assets/onboarding/landing-paylinks.webp"
+import { apyPercent } from "../../savings/EarningsCalculator"
+import { readLiveSavingsApy } from "../../savings/savingsGateway"
 
 const CARDS = [
   {
-    eyebrow: "SAVINGS UP TO",
-    title: "6% APY",
+    eyebrow: "SAVINGS",
+    title: "Daily rewards",
     body: "Rewards tick into your balance every day. Move funds back to your spending account any time.",
     art: savingsArt,
     artWidth: 417,
@@ -37,6 +39,13 @@ export function LandingFeatureCards() {
   const index = mod(pos)
   const go = (step: number) => setPos((p) => p + step)
   const zoom = useFitZoom()
+  const apy = useLiveSavingsApy()
+  const cards =
+    apy === undefined
+      ? CARDS
+      : CARDS.map((c, i) =>
+          i === 0 ? { ...c, eyebrow: "SAVINGS UP TO", title: `${apyPercent(apy)} APY` } : c,
+        )
 
   return (
     <div
@@ -53,7 +62,7 @@ export function LandingFeatureCards() {
       {/* Keyed by absolute position, so a card keeps its node and glides as pos moves. */}
       {[-2, -1, 0, 1, 2].map((offset) => {
         const at = pos + offset
-        const card = CARDS[mod(at)]
+        const card = cards[mod(at)]
         return (
           <div
             key={at}
@@ -80,9 +89,9 @@ export function LandingFeatureCards() {
         >
           <img src={arrow} alt="" width={16} height={16} style={{ transform: "rotate(90deg)" }} />
         </button>
-        {CARDS.map((card, i) => (
+        {CARDS.map((_, i) => (
           <span
-            key={card.title}
+            key={i}
             aria-hidden
             className={`ww-landing-cards__seg${i === index ? " is-active" : ""}`}
           >
@@ -110,6 +119,22 @@ export function LandingFeatureCards() {
 }
 
 const mod = (n: number) => ((n % CARDS.length) + CARDS.length) % CARDS.length
+
+/** Sky's rate, as the app reads it; undefined until read or when the read fails. */
+function useLiveSavingsApy() {
+  const [apy, setApy] = useState<number>()
+  useEffect(() => {
+    let live = true
+    readLiveSavingsApy().then(
+      (rate) => live && setApy(rate),
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [])
+  return apy
+}
 
 /** Scales the 489×577 card (plus its indicator) to fill most of the viewport height, capped by width. */
 function useFitZoom() {
