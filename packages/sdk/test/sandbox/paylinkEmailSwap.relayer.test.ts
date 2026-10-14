@@ -54,6 +54,7 @@ import {
   nameClaimGate,
 } from "../utils/claimFpcFixture.js"
 import { liveSwapSandbox } from "../utils/liveSwapSandbox.js"
+import { shareStackTokenImmutables } from "../utils/oxideTokenSandbox.js"
 import { quoteFundedSandboxSwap } from "../utils/quoteFundedSandboxSwap.js"
 import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
 import {
@@ -69,6 +70,7 @@ const EMAIL = "johnny@obsidion.xyz"
 
 it("account holder claims an email paylink as USDC through the running relayer", async () => {
   const { tuple, portal, token, client, factory, usdc, balance } = await liveSwapSandbox()
+  shareStackTokenImmutables(client, tuple)
   const { wallet, node, accounts, contractService, sponsoredFeePaymentMethod } = await setupTest()
   try {
     const tokenAddress = AztecAddress.fromStringUnsafe(tuple.l2Token)
