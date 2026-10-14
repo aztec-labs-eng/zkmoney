@@ -264,6 +264,7 @@ export class ObsidionWallet extends BaseWallet {
     return {
       artifact: await this.getAccountArtifact(),
       contractName: this.getAccountContractName(),
+      pxe: this.pxe,
     }
   }
 

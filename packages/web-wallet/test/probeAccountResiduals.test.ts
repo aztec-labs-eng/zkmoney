@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   setupSipaDiscovery: vi.fn(),
   fetchSipaEvents: vi.fn(),
   frozenNotesBalance: vi.fn(),
+  historicChain: vi.fn(),
+  isSipaDepositClaimed: vi.fn(),
   serviceDeps: [] as unknown[],
 }))
 
@@ -34,7 +36,7 @@ vi.mock("@obsidion/sdk", () => ({
   getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: h.fetchSipaEvents,
   frozenNotesBalance: h.frozenNotesBalance,
-  isSipaDepositClaimed: vi.fn(),
+  isSipaDepositClaimed: h.isSipaDepositClaimed,
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ oxideProfile: {}, network: "sandbox", l1ChainId: 1 }),
@@ -46,6 +48,9 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => "0x01" }),
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+vi.mock("../src/features/migration/historicTokenContext", () => ({
+  historicChain: h.historicChain,
+}))
 vi.mock("../src/features/paylink/chainTime", () => ({ latestChainSeconds: h.latestChainSeconds }))
 vi.mock("../src/features/migration/historicResiduals", () => ({
   probeHistoricResiduals: h.probe,
@@ -82,6 +87,7 @@ beforeEach(() => {
   h.setupSipaDiscovery.mockResolvedValue({ broadcaster: "0xbroadcaster" })
   h.fetchSipaEvents.mockResolvedValue([])
   h.derive.mockResolvedValue([])
+  h.historicChain.mockResolvedValue(undefined)
 })
 
 describe("probeAccountResiduals — frozen sources", () => {
@@ -110,6 +116,24 @@ describe("probeAccountResiduals — frozen sources", () => {
     expect(h.frozenNotesBalance).toHaveBeenCalledWith(
       expect.objectContaining({ wallet, account, tuple }),
     )
+  })
+
+  it("reads deposits on another rollup through that rollup's wallet", async () => {
+    const source = { wallet: { node: {}, pxe: {} }, account }
+    h.historicChain.mockResolvedValue(source)
+    h.latestChainSeconds.mockResolvedValue(1234)
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.probe.mockResolvedValue([])
+    await probeAccountResiduals(wallet, account)
+    const { sipaDiscovery } = h.probe.mock.calls[0]![0]
+    await sipaDiscovery.sources(tuple)
+    expect(h.setupSipaDiscovery).toHaveBeenCalledWith(
+      expect.objectContaining({ pxe: source.wallet.pxe, node: source.wallet.node }),
+    )
+    expect(h.fetchSipaEvents.mock.calls[0]![0]).toBe(source.wallet)
+    const deposit = { messageSecret: "0x05", amount: 1n, messageLeafIndex: 0n }
+    await sipaDiscovery.claimed({ ...tuple, rollupVersion: "2" }, deposit)
+    expect(h.isSipaDepositClaimed.mock.calls[0]![0]).toBe(source.wallet.node)
   })
 })
 

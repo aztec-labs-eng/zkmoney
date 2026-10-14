@@ -42,7 +42,11 @@ The included runtime serves the pinned generation. Another source generation mus
 
 ## Detection
 
-When the pinned deployment publishes `updateMetadataSIPAImplementation`, the wallet moves every source through this flow; otherwise it keeps the intra-rollup migration. At boot it probes each retired deployment on the active rollup for residual funds and offers to continue an unfinished saved migration. On a frozen portal it counts what is still refundable, not the token balance, since a refund pays on L1 and leaves the L2 notes in place; an incomplete scan is reported as incomplete, not empty. With no retired deployment, an account whose destination record is outdated is offered an externally funded migration.
+When the pinned deployment publishes `updateMetadataSIPAImplementation`, the wallet moves every source through this flow; otherwise it keeps the intra-rollup migration. At boot it probes each retired deployment it can reach for residual funds and offers to continue an unfinished saved migration. On a frozen portal it counts what is still refundable, not the token balance, since a refund pays on L1 and leaves the L2 notes in place; an incomplete scan is reported as incomplete, not empty. With no retired deployment, an account whose destination record is outdated is offered an externally funded migration.
+
+## Another rollup
+
+A retired deployment on another rollup is reachable when the active manifest still lists it and a supported version in the active profile names its portal; that version's node is the source node. The wallet opens a second PXE on it, over the store this browser kept for that rollup, and reads and refunds the source there; the destination stays on the active wallet. Only a frozen source migrates across rollups, since a live withdrawal needs the destination's rollup. A deployment on a rollup with no node in the profile is not detected, though its account can still sign in. A source in another generation's profile document is not supported.
 
 ## Limits
 
