@@ -27,6 +27,7 @@ import {
 } from "../claimSponsor.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { buildSponsoredTeeOperation } from "../sponsoredTeeOperation.js"
+import { TokenService } from "../TokenService.js"
 import { buildOperationCall } from "./paylinkClaimSubmit.js"
 import { linkEscrow } from "./paylinkEscrow.js"
 import { assertLinkChain } from "./paylinkInlineCodec.js"
@@ -154,6 +155,7 @@ export async function exitPaylinkWithVoucher(
   await ensureContractRegisteredInPXE(args.wallet.pxe, args.wallet.node, args.tokenAddress, () =>
     Promise.resolve(tokenArtifact),
   )
+  await TokenService.ensureImmutablesStored(args.wallet, args.contractService, args.tokenAddress)
   const token = Contract.at(args.tokenAddress, tokenArtifact, args.wallet)
   const escrow = Contract.at(instance.address, artifact, args.wallet)
 

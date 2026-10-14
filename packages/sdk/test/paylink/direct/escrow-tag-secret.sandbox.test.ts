@@ -115,6 +115,7 @@ describe("escrow tag secret (creator absent from the reader's PXE)", () => {
     const reader = await ObsidionWalletTest.create(node, { dataDirectory: "pxe-tagprobe" })
     await reader.pxe.registerContractClass(tokenArtifact)
     await reader.pxe.registerContract((await node.getContract(tokenAddress))!)
+    await TokenService.ensureImmutablesStored(reader, contractService, tokenAddress)
     await registerPaylinkContractWithKeys({
       wallet: reader,
       instance: escrow,
