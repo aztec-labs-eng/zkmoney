@@ -42,9 +42,13 @@ export function LandingFeatureCards() {
     <div
       className="ww-landing-cards"
       style={{ zoom }}
-      aria-hidden
+      role="region"
+      aria-roledescription="carousel"
+      aria-label="Features"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
     >
       {/* Keyed by absolute position, so a card keeps its node and glides as pos moves. */}
       {[-2, -1, 0, 1, 2].map((offset) => {
@@ -54,6 +58,7 @@ export function LandingFeatureCards() {
           <div
             key={at}
             className="ww-landing-card"
+            aria-hidden={offset !== 0}
             style={{ transform: `translateY(calc(${offset} * (100% + 40px)))` }}
           >
             <div className="ww-landing-card__head">
@@ -70,7 +75,7 @@ export function LandingFeatureCards() {
         <button
           type="button"
           className="zkm-btn-reset ww-landing-cards__arrow"
-          tabIndex={-1}
+          aria-label="Previous feature"
           onClick={() => go(-1)}
         >
           <img src={arrow} alt="" width={16} height={16} style={{ transform: "rotate(90deg)" }} />
@@ -78,6 +83,7 @@ export function LandingFeatureCards() {
         {CARDS.map((card, i) => (
           <span
             key={card.title}
+            aria-hidden
             className={`ww-landing-cards__seg${i === index ? " is-active" : ""}`}
           >
             {i === index && (
@@ -93,7 +99,7 @@ export function LandingFeatureCards() {
         <button
           type="button"
           className="zkm-btn-reset ww-landing-cards__arrow"
-          tabIndex={-1}
+          aria-label="Next feature"
           onClick={() => go(1)}
         >
           <img src={arrow} alt="" width={16} height={16} style={{ transform: "rotate(-90deg)" }} />

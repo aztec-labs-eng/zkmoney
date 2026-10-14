@@ -2660,6 +2660,8 @@
   align-items: center;
   justify-content: center;
   width: 100%;
+  /* Keeps the pinned legal links clear of the form. */
+  padding-block: 40px;
 }
 .ww-landing-cards {
   display: none;
@@ -2808,9 +2810,14 @@
   }
 }
 
+/* No fill animation means no auto-advance; the arrows still work. */
 @media (prefers-reduced-motion: reduce) {
-  .ww-landing-card {
+  .ww-landing-card,
+  .ww-landing-cards__seg {
     transition: none;
+  }
+  .ww-landing-cards__fill {
+    animation: none;
   }
 }
 
