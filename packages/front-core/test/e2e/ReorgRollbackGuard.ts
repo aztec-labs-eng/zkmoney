@@ -1,7 +1,7 @@
 type SequencerController = {
   pauseSequencer: () => Promise<unknown>
   resumeSequencer: () => Promise<unknown>
-  /** Resolves once every build started before the pause has published and read its receipt. */
+  /** Resolves once in-flight block production has published and read its receipts. */
   drain: () => Promise<unknown>
 }
 

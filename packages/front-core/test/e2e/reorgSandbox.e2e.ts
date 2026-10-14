@@ -143,8 +143,7 @@ describe("reorg e2e (sandbox)", () => {
   const sequencer = {
     pauseSequencer: () => nodeAdmin.pauseSequencer(),
     resumeSequencer: () => nodeAdmin.resumeSequencer(),
-    // prove() runs on the automine sequencer's serial queue, so it waits for any build started
-    // before the pause.
+    // prove() runs on the automine sequencer's serial queue, behind in-flight block production.
     drain: async () => {
       await nodeDebug.prove()
       const tips = await node.getChainTips()
@@ -365,7 +364,7 @@ describe("reorg e2e (sandbox)", () => {
     )
     const anchorHash = (await rowFor(tx.hash)).blockHash
 
-    // Stop checkpoint production before draining nonce healing. Reversing these calls leaves a
+    // Stop block production before draining nonce healing. Reversing these calls leaves a
     // window in which the sequencer can submit a new checkpoint between the drain and the L1 hold;
     // rolling that submission back poisons the publisher nonce and starves every later scenario.
     await withPausedReorgWriters(sequencer, nonceHealer, async () => {
