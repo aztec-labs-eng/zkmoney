@@ -58,6 +58,7 @@ import { saveWalletIdentity } from "../identity/walletIdentity"
 import { mismatchVerdictOf, type Observation } from "../../platform/auth/WebAlphaAuthService"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
+  listRetiredUsertagCandidates,
   listUsertagCandidates,
   usertagFor,
   type RememberedAccount,
@@ -338,11 +339,29 @@ export function EnterAppScreen() {
   const prepareGen = useRef(0)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
+  // The accounts this browser remembers on earlier rollups, read once the screen shows. They follow
+  // this rollup's own, which win a duplicate.
+  const [retired, setRetired] = useState<RememberedAccount[]>([])
+  useEffect(() => {
+    if (!start) return
+    let cancelled = false
+    void listRetiredUsertagCandidates(config.rpId)
+      .then((found) => !cancelled && setRetired(found))
+      .catch((error) => console.warn("[sign-in] earlier rollups' accounts unread:", error))
+    return () => {
+      cancelled = true
+    }
+  }, [config.rpId, start])
   // The accounts this browser remembers, re-read whenever the screen shows.
   const candidates = useMemo(
-    () => listUsertagCandidates(config.rpId).filter((c) => c.credentialId !== avoid),
+    () => {
+      const seen = new Set<string>()
+      return [...listUsertagCandidates(config.rpId), ...retired].filter(
+        (c) => c.credentialId !== avoid && !seen.has(c.credentialId) && !!seen.add(c.credentialId),
+      )
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [config.rpId, avoid, start],
+    [config.rpId, avoid, start, retired],
   )
 
   // The running action. Starting another aborts it; so do the user's cancel and unmount. Every
