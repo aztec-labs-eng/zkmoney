@@ -2997,6 +2997,10 @@
   font-weight: 500;
   line-height: 1.3;
 }
+.zkm-btn-reset.ww-sign-in__alt {
+  display: block;
+  margin: 12px auto 0;
+}
 
 .ww-modal__close {
   display: flex;
