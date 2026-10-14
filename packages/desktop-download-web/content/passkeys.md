@@ -42,10 +42,12 @@ account), 1Password on Windows or Linux through its browser extension (in Chrome
 another Chromium browser; see
 [1Password on a computer: use the browser extension](#1password-extension)), 1Password on a Mac in
 Chrome, Edge, Brave or Safari 26.4 or later, through its browser extension or as the Mac's passkey
-provider, or Apple Passwords in Chrome, Edge or Brave on a Mac on macOS 15.7.5 or a later macOS 15,
-or on macOS 26.4.1 or later. Where 1Password is the only manager the browser can use, the sheet
+provider, or Apple Passwords on a Mac on macOS 15 or later, in Chrome, Edge, Brave, Safari 26.4 or
+later or Firefox 153 or later. Where 1Password is the only manager the browser can use, the sheet
 opens on the QR code with a **Have 1Password?** link, unless the 1Password extension is detected, in
-which case it opens on this computer. Other browsers and other Macs use the phone or a key.
+which case it opens on this computer. Other browsers and other Macs use the phone or a key. On
+macOS 15 or later, updating an older Safari or Firefox may let you save the passkey on the Mac with
+no QR code.
 
 **On a computer, at sign-in**, the browser offers whatever it can reach:
 
@@ -76,14 +78,9 @@ computer in Google Password Manager.
 ### <span id="save-somewhere-else"></span>"Save the passkey somewhere else"
 
 You chose to save the passkey on this computer, but the manager that took it can't hold a wallet's
-passkey here: Apple Passwords on a Mac outside the versions zk.money has measured to read the
-right secret key (macOS 15.7.5 or a later macOS 15, or macOS 26.4.1 or later): on macOS 14 or
-earlier Apple Passwords gives no secret key at all, and on earlier macOS 15 and macOS 26 releases it
-can read the wrong one from a synced passkey, an Apple bug described under
-[Your Mac's passkey does not open your wallet](#mac-wrong-key); Apple Passwords in Safari, which
-doesn't tell zk.money which macOS the Mac runs, so Apple Passwords is refused there whatever the
-version (Chrome on those macOS versions can save it with no QR code); or a manager the browser didn't
-name, which is how some password managers' browser extensions answer. Sign up again and pick one of the managers the
+passkey here: Apple Passwords on a Mac on macOS 14 or earlier, which gives no secret key at all
+(updating macOS is worth a try); or a manager the browser didn't name, which is how some password
+managers' browser extensions answer. Sign up again and pick one of the managers the
 card names, dismissing any other password manager's pop-up, or choose **Use my phone instead**. The
 passkey that was saved stays in that manager; see [A passkey is left over](#leftover-passkey).
 
@@ -106,7 +103,8 @@ on another device.
 ### <span id="old-browser"></span>"Update this browser, or use Chrome"
 
 On a Mac, signing up needs Safari 26 or later, or Firefox 139 or later. Older versions can still
-sign in. Safari updates apart from macOS, in **System Settings > General > Software Update**. Or
+sign in. On macOS 15 or later, Safari 26.4 or later and Firefox 153 or later can also save the
+passkey on the Mac in Apple Passwords, with no QR code. Safari updates apart from macOS, in **System Settings > General > Software Update**. Or
 sign up in Chrome, or on your phone. On an iPhone, zk.money needs iOS 18.4 or later, and shows a warning on older versions.
 Update iOS in Settings, or use another device.
 
@@ -186,8 +184,8 @@ use the 1Password app on your phone.
 
 On macOS 15 before 15.7.5, and on macOS 26.0 to 26.3, a Mac's copy of a passkey made on an iPhone
 can give the wrong secret key. This is an Apple bug. Macs updated to 15.7.5 or a later macOS 15, or
-to 26.4.1 or later, read it right in our tests; 26.4.0 was not tested, so zk.money does not create a
-wallet passkey in that Mac's Apple Passwords; the macOS 15 result rests on a small number of Macs.
+to 26.4.1 or later, read it right in our tests; 26.4.0 was not tested, and the macOS 15 result
+rests on a small number of Macs. A passkey made on the Mac itself has read right in every test.
 zk.money refuses the wrong secret key, so nothing is lost, and may say "This computer is
 returning the wrong key". Choose **Use my phone** and scan the QR code with your iPhone. After that
 you stay signed in until you sign out or this browser clears its data (Safari clears a site's data
