@@ -146,7 +146,7 @@ describe("sandboxDeployment", () => {
 
   it("parses with the wallet reader", () => {
     const entry = sandboxDeployment(
-      { ...outputs("1"), swapEscrowFactoryV2: L1("5") },
+      { ...outputs("1"), swapEscrowFactoryV2: L1("5"), updateMetadataSIPAImplementation: L1("6") },
       { ...META, gitSha: "A".repeat(40) },
     )
     const { tuple } = extractPinnedOxideEnvTuple(sandboxManifest([entry]), { portal: L1("1") })
@@ -157,6 +157,8 @@ describe("sandboxDeployment", () => {
     expect(tuple.sipaRecoveryProtocol).toBe("account")
     expect(tuple.plainWithdrawalExecutor).toBe(L1("7"))
     expect(tuple.l2Broadcaster).toBe(L2("b"))
+    // The wallet routes a migration through the metadata flow only when the entry names it.
+    expect(tuple.updateMetadataSIPAImplementation).toBe(L1("6"))
   })
 })
 
