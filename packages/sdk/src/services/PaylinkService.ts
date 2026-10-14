@@ -1115,9 +1115,9 @@ export class PaylinkService extends ServiceBase {
   ): Promise<ResolvedPaylink> {
     const { contract, instance, depositTxHash } = await this.reconstructPaylinkContract(params)
     const note = await this.readEscrowNote(contract, account)
-    const deposit = await this.registerToken(note.tokenAddress)
-      .then(() => this.readDepositMetaOf(instance, depositTxHash, note.tokenAddress))
-      .catch(() => undefined)
+    const deposit = await this.readDepositMetaOf(instance, depositTxHash, note.tokenAddress).catch(
+      () => undefined,
+    )
     return {
       note,
       txHash: depositTxHash?.toString(),
@@ -1141,7 +1141,10 @@ export class PaylinkService extends ServiceBase {
     return this.readDepositMetaOf(instance, depositTxHash)
   }
 
-  /** The PXE decrypts a token's Transfer events only once it holds that token contract. */
+  /**
+   * The PXE decrypts a token's Transfer events only once it holds that token contract and its
+   * immutables, which the token's `sync_state` reads.
+   */
   private async registerToken(token: AztecAddress): Promise<void> {
     const artifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.oxideToken,
@@ -1150,6 +1153,7 @@ export class PaylinkService extends ServiceBase {
     await ensureContractRegisteredInPXE(this.wallet.pxe, this.wallet.node, token, () =>
       Promise.resolve(artifact),
     )
+    await TokenService.ensureImmutablesStored(this.wallet, this.contractService, token)
   }
 
   private async readDepositMetaOf(
@@ -1157,6 +1161,7 @@ export class PaylinkService extends ServiceBase {
     txHash: TxHash | undefined,
     token: AztecAddress = this.tokenService.tokenAddress,
   ): Promise<DepositMeta | undefined> {
+    await this.registerToken(token)
     const events = await this.wallet.getPrivateEvents<TransferEvent>(
       OxideTokenContract.events.Transfer,
       {

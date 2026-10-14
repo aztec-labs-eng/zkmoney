@@ -102,6 +102,11 @@ describe("PaylinkService Encryption and URL Tests", () => {
         instance: { address: escrow },
         depositTxHash: txHash ? TxHash.fromString(txHash) : undefined,
       } as never)
+      // The token's registration reaches the PXE and its L1 portal; this test reads events only.
+      vi.spyOn(
+        service as unknown as { registerToken: () => Promise<void> },
+        "registerToken",
+      ).mockResolvedValue()
       const result = await service.readDepositMeta({
         secret: Fr.random(),
         paylinkType: DEFAULT_CONTRACTS.paylinkDirect,

@@ -202,7 +202,9 @@ export default defineConfig(({ mode }) => {
       webPasskeyBuildPlugin(env),
       metricsBuildPlugin("wallet"),
       react(),
-      nodePolyfills({ include: ["buffer", "assert", "util"] }),
+      // `path`: `@aztec-labs/ethereum`'s L1 deploy module joins a path at import (see the
+      // `node:module` shim below).
+      nodePolyfills({ include: ["buffer", "assert", "util", "path"] }),
       shimResolveFix,
       sqliteRuntimeAssets,
       bbWasmAsset(),
@@ -243,6 +245,8 @@ export default defineConfig(({ mode }) => {
         // addon. The classes actually used are pure JS; KZG is never called client-side.
         // Proper fix is upstream: oxide imports from `@aztec-labs/blob-lib/types` (pure subpath).
         "@crate-crypto/node-eth-kzg": path.resolve(__dirname, "src/shims/node-eth-kzg.ts"),
+        // The L1 deploy module `@oxide/l1-contracts` re-exports calls `createRequire` at import.
+        "node:module": path.resolve(__dirname, "src/shims/node-module.ts"),
       },
     },
   }

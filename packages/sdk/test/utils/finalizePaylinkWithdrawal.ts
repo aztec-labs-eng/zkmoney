@@ -56,7 +56,18 @@ export async function finalizePaylinkWithdrawal(
         },
         { burnTxHash, owner, tipRecipient: client.account.address },
       )
-      const hash = await client.sendTransaction({ to: call.to, data: call.data })
+      // The bare estimate leaves the executor's subsidy call short of gas. Buffer it like the
+      // wallet's L1 channel does.
+      const estimate = await publicClient.estimateGas({
+        account: client.account.address,
+        to: call.to,
+        data: call.data,
+      })
+      const hash = await client.sendTransaction({
+        to: call.to,
+        data: call.data,
+        gas: (estimate * 120n) / 100n,
+      })
       const receipt = await publicClient.waitForTransactionReceipt({ hash })
       expect(receipt.status).toBe("success")
       expect((await balance()) - before).toBe(expectedNet)
