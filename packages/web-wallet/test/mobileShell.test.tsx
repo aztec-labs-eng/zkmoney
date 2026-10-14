@@ -8,9 +8,9 @@ const state = vi.hoisted(() => ({
   unlocked: true,
   handle: "alice" as string | undefined,
   pending: false,
+  owed: false,
   blocked: false,
   onboarded: true,
-  admitted: true,
   launcher: false,
   phone: true,
   listeners: new Set<() => void>(),
@@ -24,11 +24,11 @@ vi.mock("../src/features/savings/savingsGateway", () => ({
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
 )
-vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
-  RegistrationDepositPrompt: () => null,
-}))
 vi.mock("../src/features/onboarding/openRegistration", () => ({
-  useRegistrationDepositOwed: () => false,
+  openRegistration: () => null,
+  useRegistrationTagChangeable: () => false,
+  useNameClaimPending: () => false,
+  useRegistrationDepositOwed: () => state.owed,
 }))
 vi.mock("@obsidion/front-core", () => ({
   INTERRUPTED_ERRORS: {},
@@ -41,6 +41,7 @@ vi.mock("@obsidion/front-core", () => ({
     markAllRead: state.markAllRead,
   }),
   useCachedRecords: () => ({ records: [] }),
+  useConfigValue: () => ({ value: true, setValue: async () => {} }),
   WithdrawalStorage: { get: () => null },
 }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -64,7 +65,6 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () =>
     state.onboarded ? { handle: state.handle, address: "0x123", pending: state.pending } : null,
 }))
-vi.mock("../src/features/identity/admission", () => ({ hasWalletEntry: () => state.admitted }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => new Uint8Array([1]) }),
 }))
@@ -189,9 +189,9 @@ beforeEach(() => {
   state.unlocked = true
   state.handle = "alice"
   state.pending = false
+  state.owed = false
   state.blocked = false
   state.onboarded = true
-  state.admitted = true
   state.launcher = false
   state.listeners.clear()
   state.markAllRead.mockClear()
@@ -283,6 +283,13 @@ describe("phone shell", () => {
     expect(host.querySelector(".ww-shell--tabbar")).not.toBeNull()
     act(() => tabs[3].click())
     expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Send")
+  })
+  it("sends a money route to Deposit while the name waits for its deposit", () => {
+    state.owed = true
+    render()
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>(".ww-tabbar button")]
+    act(() => tabs[3].click())
+    expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Deposit")
   })
   it("keeps the tab bar off desktop", () => {
     state.phone = false
@@ -509,7 +516,7 @@ describe("phone scanner entry guards", () => {
     click("Scan instead")
     expect(host.querySelector('[role="dialog"][aria-label="Scan QR code"]')).not.toBeNull()
   })
-  it.each(["phone", "unlocked", "onboarded", "admitted", "handle", "pending", "launcher"] as const)(
+  it.each(["phone", "unlocked", "onboarded", "handle", "pending", "launcher"] as const)(
     "does not expose Scan when %s fails its gate",
     (gate) => {
       if (gate === "handle") state.handle = undefined

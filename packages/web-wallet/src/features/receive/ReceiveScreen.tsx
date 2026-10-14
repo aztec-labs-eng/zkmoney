@@ -9,7 +9,6 @@ import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
 import { SharePaylinkModal } from "../requests/SharePaylinkModal"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationDepositOwed } from "../onboarding/openRegistration"
-import { openActivationPrompt } from "../onboarding/activationPrompt"
 import { RequestContactModal } from "./RequestContactModal"
 import { RequestPaylinkModal } from "./RequestPaylinkModal"
 import { recentContacts } from "./receiveView"
@@ -40,7 +39,7 @@ export function ReceiveScreen() {
         <button
           type="button"
           className="zkm-btn-reset zkm-pressable ww-send-option"
-          onClick={() => (awaitingActivation ? openActivationPrompt() : setPaylinkOpen(true))}
+          onClick={() => (awaitingActivation ? navigate("/deposit") : setPaylinkOpen(true))}
         >
           <span className="ww-send-option__body">
             <span className="ww-send-option__icon">

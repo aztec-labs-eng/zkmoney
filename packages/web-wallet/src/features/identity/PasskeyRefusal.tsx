@@ -131,9 +131,6 @@ export const REGISTRY_UNANCHORED = "RegistryUnanchoredError"
 
 /** The tag lists this passkey, but this attempt did not open the wallet. Never a divergence claim. */
 export const NOT_REPRODUCED_HERE = "NotReproducedHereError"
-// ponytail: transitional, kept for next's onboarding screens until part 7 replaces them
-export const QUEUED_REGISTRATION = "QueuedRegistrationError"
-export const ADMISSION_UNAVAILABLE = "AdmissionUnavailableError"
 
 /** The tag's complete key set does not hold this passkey. */
 export const DIFFERENT_PASSKEY = "DifferentPasskeyError"

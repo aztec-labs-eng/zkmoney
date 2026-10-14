@@ -793,23 +793,3 @@ export function GateStep({
     />
   )
 }
-
-// ponytail: transitional, kept for next's onboarding screens until part 7 replaces them
-/** The gold box on a sign-up step: what losing the passkey, or the key, means. */
-export function PasskeyWarn({
-  alert,
-  testId,
-  children,
-}: {
-  /** Announced to assistive technology when it appears. */
-  alert?: boolean
-  testId?: string
-  children: ReactNode
-}) {
-  return (
-    <div className="ww-passkey-warn" role={alert ? "alert" : undefined} data-testid={testId}>
-      <Icon name="alert-triangle" size={16} color="var(--accent-gold)" />
-      <div className="ww-passkey-warn__body">{children}</div>
-    </div>
-  )
-}

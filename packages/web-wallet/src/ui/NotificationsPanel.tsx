@@ -13,7 +13,6 @@ import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { rowTimestamp } from "./format"
 import { Modal } from "./Modal"
 import { usePhoneLayout } from "./usePhoneLayout"
-import { openActivationPrompt } from "../features/onboarding/activationPrompt"
 import { flowCopy } from "../features/operations/operationCopy"
 import { operationEntry, operationIdOf } from "../features/operations/operationEntries"
 import { openTicketClaimReview } from "../features/paylink/claimPrompt"
@@ -51,7 +50,7 @@ export interface NotificationRoute {
   to: string
   /** Router state the activity feed opens a detail modal from. */
   state?: Record<string, string>
-  /** Open the pending name's review on Home: the claim's step and status, or the activation sheet. */
+  /** Open the pending name's claim review on Home. */
   activate?: boolean
 }
 
@@ -107,7 +106,7 @@ export function useRouteOpener(): EntryOpener {
       const route = notificationRoute(entry)
       return route
         ? () => {
-            if (route.activate && !openTicketClaimReview()) openActivationPrompt()
+            if (route.activate) openTicketClaimReview()
             navigate(route.to, route.state ? { state: route.state } : undefined)
           }
         : null

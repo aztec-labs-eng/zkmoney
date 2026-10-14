@@ -166,15 +166,10 @@ describe("wallet usage events at the ingest route", () => {
         outcome: "succeeded",
         flow: "onboarding",
       })
-      analytics.fireSignupEvent({ event: "handoff_received", props: { receipt: "plain" } })
-      analytics.fireSignupEvent({
-        event: "handoff_adopted",
-        props: { key_source: "ceremony", material: "none" },
-      })
     }
     analytics.bindAnalyticsConsent(() => false)
     await settle()
-    expect(ingest.rows).toHaveLength(6)
+    expect(ingest.rows).toHaveLength(2)
     for (const row of ingest.rows) {
       expect(row.platform, row.event).toBe("web-signup")
       expect(geography(row.payload), row.event).toEqual({})

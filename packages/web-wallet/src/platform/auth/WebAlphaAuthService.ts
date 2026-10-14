@@ -40,9 +40,7 @@ import {
   runPasskeyAssertion,
   runPasskeyCreation,
   decodeUserHandle,
-  NoPrfError,
 } from "@obsidion/passkey-web"
-import type { HandoffMaterial } from "../storage/handoffMaterial"
 import {
   clearActiveCredentialId,
   clearActiveStorage,
@@ -1092,36 +1090,6 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /** `beginRecovery`, settled by the second assertion when the key is not known. */
-  // ponytail: transitional, kept for next's onboarding screens until part 7 replaces them
-  async recoverFromHandoffMaterial(material: HandoffMaterial): Promise<RecoverPasskeyResult> {
-    const record = await this.rootRecord(material.credentialId)
-    if (record && !sameHex(record.pubkey, material.pubkeyHex)) throw new RotatedCredentialError()
-    const candidates: RecoverPasskeyResult["candidates"] = {}
-    for (const slot of ["first", "second"] as const) {
-      const hex = material.candidates[slot]
-      if (!hex) continue
-      try {
-        candidates[slot] = Fr.fromHexString(hex)
-      } catch {
-        // A candidate that is not a field element is no candidate.
-      }
-    }
-    if (!candidates.first && !candidates.second) throw new NoPrfError()
-    const pubkey = material.pubkeyHex.replace(/^0x/i, "").toLowerCase()
-    return {
-      authProvider: this.providerFor({ credentialId: material.credentialId, pubkeyHex: pubkey }),
-      credentialId: material.credentialId,
-      pubkey,
-      candidates,
-      preferredSlot: record?.prfSlot ?? "first",
-      hasPersistedSlot: false,
-      candidateSource: "webauthn",
-      expectedAddress: record?.l2Address,
-      authenticatorType: record?.authenticatorType ?? "platform",
-      ...(material.transports ? { transports: material.transports } : {}),
-    }
-  }
-
   async recoverPasskey(request?: string | RecoverPasskeyRequest): Promise<WebRecoverResult> {
     const begun = await this.beginRecovery(request)
     return isUnsettled(begun) ? begun.settle() : begun

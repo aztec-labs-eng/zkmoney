@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { formatUnits } from "viem"
+import { DEFAULT_DECIMALS, REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import {
   ActivityListRow,
   GradientInitialAvatar,
@@ -127,10 +129,13 @@ import {
   type ActivityRowView,
   type SipaDepositIntentRow,
 } from "./activityView"
-import { DepositDetailModal } from "./DepositDetailModal"
+import { DepositDetailModal, TagPurchaseModal } from "./DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "./FreshWithdrawalDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
+
+const TAG_PRICE =
+  REGISTRATION_ASK_DEPOSIT_TOTAL.standard - REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag
 
 /** Feed-row wording per phase, from the shared copy table; a `done` withdrawal carries no status. */
 export const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(
@@ -586,6 +591,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // value: the tracker advances the record while the sheet is open and the ladder has to follow it.
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
   const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
+  const [tagDetailId, setTagDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
   const [cancelRequestId, setCancelRequestId] = useState<string | null>(null)
   const [removeLinkId, setRemoveLinkId] = useState<string | null>(null)
@@ -876,6 +882,12 @@ export function useActivityEntries(): ActivityEntriesState {
       item.record.sipaAddress.toLowerCase() === depositDetailId?.toLowerCase(),
   )
   const depositDetail = depositDetailItem?.record ?? null
+  const tagDetail = items.find(
+    (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
+      item.kind === "bridge.sipaDeposit" &&
+      item.record.sipaAddress.toLowerCase() === tagDetailId?.toLowerCase(),
+  )?.record
+  const tagDetailTag = tagDetail && registrationTagForDeposit(tagDetail.sipaAddress)
   const depositDetailProcessing = depositDetailItem?.processing
   const depositDetailExit = depositDetail
     ? depositDetailOffer(depositDetail, depositDetailProcessing)
@@ -1107,7 +1119,42 @@ export function useActivityEntries(): ActivityEntriesState {
         const ts = burn
           ? Math.max(pending ? 0 : bridgeItemTime(item), (burn.endTime ?? burn.startTime) + 1)
           : bridgeItemTime(item)
+        const openDetail = () => {
+          setNotice(undefined)
+          setDepositDetailId(item.record.sipaAddress)
+        }
+        const tag = registrationTagForDeposit(item.record.sipaAddress)
+        // The fee is the tag's price plus the registration fee; a free tag's fee is the latter alone.
+        const tagFee = BigInt(item.record.registrationFee ?? 0)
+        // The tag's price came out of the deposit before it reached L2; its own row says where it went.
+        const tagPurchase =
+          tag && tagFee > TAG_PRICE && item.record.phase === "claimed"
+            ? [
+                {
+                  id: `${item.record.sipaAddress}:tag`,
+                  ts: ts - 1,
+                  direction: "out" as const,
+                  pending: false,
+                  node: (
+                    <ActivityListRow
+                      key={`${item.record.sipaAddress}:tag`}
+                      counterparty="Tag purchase"
+                      counterpartyBadge={`@${tag}`}
+                      timestamp={rowTimestamp(ts)}
+                      amount={`-${usdFigure(formatUnits(TAG_PRICE, DEFAULT_DECIMALS))}`}
+                      avatarIcon="at"
+                      onClick={() => {
+                        setNotice(undefined)
+                        setTagDetailId(item.record.sipaAddress)
+                      }}
+                      ariaLabel="Open tag purchase details"
+                    />
+                  ),
+                },
+              ]
+            : []
         return [
+          ...tagPurchase,
           {
             id: item.record.sipaAddress,
             ts,
@@ -1116,18 +1163,11 @@ export function useActivityEntries(): ActivityEntriesState {
             node: (
               <DepositRow
                 key={item.record.sipaAddress}
-                row={sipaDepositIntentRow(
-                  item.record,
-                  registrationTagForDeposit(item.record.sipaAddress),
-                  !!burn,
-                )}
+                row={sipaDepositIntentRow(item.record, tag, !!burn)}
                 processing={item.processing}
                 arriving={pending ? { net: migrationAmounts(burn)?.netDisplay } : undefined}
                 time={burn ? ts : undefined}
-                onOpen={() => {
-                  setNotice(undefined)
-                  setDepositDetailId(item.record.sipaAddress)
-                }}
+                onOpen={openDetail}
                 onExit={() => openDepositExit(item.record, item.processing)}
               />
             ),
@@ -1257,6 +1297,14 @@ export function useActivityEntries(): ActivityEntriesState {
               setWithdrawalDetailId(record.localId)
             }}
             onClose={() => setWithdrawalDetailId(null)}
+          />
+        )}
+        {tagDetail && tagDetailTag && (
+          <TagPurchaseModal
+            record={tagDetail}
+            tag={tagDetailTag}
+            price={formatUnits(TAG_PRICE, DEFAULT_DECIMALS)}
+            onClose={() => setTagDetailId(null)}
           />
         )}
         {depositDetail && (
