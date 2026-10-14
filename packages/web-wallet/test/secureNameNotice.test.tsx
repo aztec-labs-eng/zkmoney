@@ -189,7 +189,7 @@ describe("SecureNameNoticeCard", () => {
   })
 
   it("names the tag free without a figure, and leads to the address", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms(
       registrationTerms({
@@ -220,7 +220,7 @@ describe("SecureNameNoticeCard", () => {
     // The portal cut is unread, so an earned tag has no total yet. What is already at the address
     // is the sheet's to name, not the hero's.
     h.deductions = undefined
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms(
       registrationTerms({
@@ -246,7 +246,7 @@ describe("SecureNameNoticeCard", () => {
 
   /** A registration whose rail record shows the sweep under way, its record not yet stamped. */
   const railSweeping = async (startTime = 1) => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     const rec = record()
     await act(async () => {
@@ -293,7 +293,7 @@ describe("SecureNameNoticeCard", () => {
     }
   })
   it("asks without a figure when nothing is waived, and holds once the deposit is seen", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms(
       registrationTerms({
@@ -319,7 +319,7 @@ describe("SecureNameNoticeCard", () => {
   })
 
   it("reads no schedule for a registration no claim was signed for", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     await act(async () => {
       await getPendingStore().upsert(ACCOUNT, {}, record())
@@ -339,8 +339,8 @@ describe("SecureNameNoticeCard — deposit admission", () => {
       saveRegistrationTerms(
         registrationTerms({
           deadline: state === "expired" ? 1 : 4102444800,
-          fee: "10000000000000000000",
-          minDeposit: "5000000000000000000",
+          fee: "5500000000000000000",
+          minDeposit: "3900000000000000000",
           feeWaived: false,
         }),
       )
@@ -368,7 +368,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
 
   it("asks for the deposit again once a refunded registration resumes", async () => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     const legacy = record({ fee: "500000000000000000" })
     await getPendingStore().upsert(ACCOUNT, {}, legacy)
     await seedRegistrationRail(
@@ -400,14 +400,14 @@ describe("SecureNameNoticeCard — deposit admission", () => {
     await getPendingStore().upsert(
       ACCOUNT,
       {},
-      record({ fee: "10000000000000000000", phase: "funded", fundedAt: 1 }),
+      record({ fee: "5500000000000000000", phase: "funded", fundedAt: 1 }),
     )
     saveRegistrationTerms({
       account: ACCOUNT,
       tag: "taga",
       deadline: 4102444800,
       fee: "0",
-      minDeposit: "5000000000000000000",
+      minDeposit: "3900000000000000000",
       feeWaived: true,
       earnedExpected: true,
     })
@@ -420,7 +420,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
 
   it("does not use another deposit address's receipt", async () => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     await getPendingStore().upsert(ACCOUNT, {}, record())
     recordDepositAdmission(
       { ...getPendingStore().current()!, sipaAddress: "0xother" },
@@ -441,13 +441,13 @@ describe("registration deposit entry — deposit admission", () => {
       saveRegistrationTerms(
         registrationTerms({
           deadline: Number(FAR_DEADLINE),
-          fee: "10000000000000000000",
-          minDeposit: "5000000000000000000",
+          fee: "5500000000000000000",
+          minDeposit: "3900000000000000000",
           feeWaived: false,
           depositAmount: "5000000000000000000",
         }),
       )
-      await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "10000000000000000000" }))
+      await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "5500000000000000000" }))
       const original = getPendingStore().current()!
       const saved = loadRegistrationTerms(ACCOUNT)
       recordDepositAdmission(
@@ -482,13 +482,13 @@ describe("registration deposit entry — deposit admission", () => {
     saveRegistrationTerms(
       registrationTerms({
         deadline: Number(FAR_DEADLINE),
-        fee: over.fee ?? "10000000000000000000",
-        minDeposit: over.minDeposit ?? "5000000000000000000",
+        fee: over.fee ?? "5500000000000000000",
+        minDeposit: over.minDeposit ?? "3900000000000000000",
         feeWaived: over.feeWaived ?? false,
         depositAmount: String(over.deposited),
       }),
     )
-    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: over.fee ?? "10000000000000000000" }))
+    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: over.fee ?? "5500000000000000000" }))
     await act(async () =>
       root.render(
         <MemoryRouter>
@@ -503,7 +503,7 @@ describe("registration deposit entry — deposit admission", () => {
   it("projects the credit once the deposit clears the floor", async () => {
     // The whole ask deposited, against a 10 DAI fee and the portal's cut: the sweep credits the rest.
     const amount = await feedRow({ deposited: askedTotal("standard") })
-    const credit = askedTotal("standard") - 10n * 10n ** 18n - h.deductions!.fpcCut
+    const credit = askedTotal("standard") - 55n * 10n ** 17n - h.deductions!.fpcCut
     expect(amount).toContain(formatUnits(credit, 18))
   })
 
@@ -678,7 +678,7 @@ describe("SecureNameNoticeCard — the lead line", () => {
   })
 
   it("asks without a lead where no deadline holds the quote", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms(registrationTerms({ deadline: 0, feeWaived: false }))
     await act(async () => {
@@ -718,7 +718,7 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
   ])(
     "an unpublished registration %s leads to the pending step's retry, not the payment sheet",
     async (_, over) => {
-      h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+      h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
       saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
       liveTerms()
       await getPendingStore().upsert(ACCOUNT, {}, record({ broadcast: false, ...over }))
@@ -740,7 +740,7 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
     ["published", { broadcast: true }],
     ["still being re-sent in the background", { broadcast: false, retries: 1 }],
   ])("a registration %s opens the payment sheet", async (_, over) => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     liveTerms()
     await getPendingStore().upsert(ACCOUNT, {}, record(over))
@@ -776,7 +776,7 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
 describe("SecureNameNoticeCard — swept deposit", () => {
   const SWEEP = `0x${"33".repeat(32)}` as Hex
   const paidName = (deadline = Math.floor((Date.now() + DAY) / 1000)) => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms(
       registrationTerms({
