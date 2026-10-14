@@ -97,7 +97,7 @@ The apply workflows pass only `-var environment`, so the switch is the variable'
 
 1. Make sure that the tier's wallet is live: `curl -sI https://wallet.<zone>/` answers `200`.
 2. Set the tier to `true` in the `campaign_closed` default, in a PR.
-3. Run `scripts/deployctl infra plan --target <env> --root launch-campaign`. Expect one function to create and the site and invite distributions to update in place. Stop if the plan destroys anything.
+3. Run `scripts/deployctl infra plan --target <env> --root launch-campaign --pr <number>`, with the PR from step 2: the campaign root only plans through a PR's plan comment. Expect one function to create and the site and invite distributions to update in place. Stop if the plan destroys anything.
 4. Merge and deploy. Each tier applies through `campaign-infra.yml`: staging on the push to `next`, dev through the branch deploy, prod from a release tag.
 5. After the distributions deploy, check both hosts:
 
