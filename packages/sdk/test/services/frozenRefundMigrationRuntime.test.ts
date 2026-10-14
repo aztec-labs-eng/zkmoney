@@ -6,6 +6,7 @@ import type { FrozenDepositDescriptor } from "@obsidion/core/types"
 const h = vi.hoisted(() => ({
   notesCircuit: { bytecode: "0x" } as { bytecode?: string },
   depositCircuit: { bytecode: "0x" } as { bytecode?: string },
+  unprocessedCircuit: { bytecode: "0x" } as { bytecode?: string },
   classify: vi.fn(),
 }))
 vi.mock("@oxide/refund-proof/frozen_notes_refund/artifact.js", () => ({
@@ -13,6 +14,9 @@ vi.mock("@oxide/refund-proof/frozen_notes_refund/artifact.js", () => ({
 }))
 vi.mock("@oxide/refund-proof/frozen_deposit_refund/artifact.js", () => ({
   FrozenDepositRefundCircuit: h.depositCircuit,
+}))
+vi.mock("@oxide/refund-proof/unprocessed_deposit_refund/artifact.js", () => ({
+  UnprocessedDepositRefundCircuit: h.unprocessedCircuit,
 }))
 vi.mock("@oxide/oxide-client/deposit_refund_eligibility.js", () => ({
   classifyDepositRefund: h.classify,
@@ -66,11 +70,12 @@ describe("FrozenRefundMigrationRuntime", () => {
   beforeEach(() => {
     h.notesCircuit.bytecode = "0x"
     h.depositCircuit.bytecode = "0x"
+    h.unprocessedCircuit.bytecode = "0x"
     h.classify.mockReset()
   })
 
   it("refuses a stub refund circuit before reading the chain", async () => {
-    for (const circuit of [h.notesCircuit, h.depositCircuit]) {
+    for (const circuit of [h.notesCircuit, h.depositCircuit, h.unprocessedCircuit]) {
       const { runtime: r, options } = runtime()
       circuit.bytecode = undefined
       await expect(r.validate(EthAddress.random().toString())).rejects.toThrow(
@@ -81,16 +86,20 @@ describe("FrozenRefundMigrationRuntime", () => {
     }
   })
 
-  it("keeps a frozen deposit and drops one claimed before the freeze or already refunded", async () => {
+  it("keeps a frozen deposit and a closed-tree unprocessed one, and drops one claimed before the freeze or refunded", async () => {
     h.classify.mockImplementation(async (_p, _i, _c, deposit: { messageLeafIndex: bigint }) => ({
       kind: ["frozen-deposit", "consumed", "refunded", "unprocessed-deposit"][
         Number(deposit.messageLeafIndex) - 1
       ],
       nullifier: new Fr(deposit.messageLeafIndex + 50n),
     }))
+    const inbox = (inProgress: bigint) => ({
+      getState: async () => ({ treeInProgress: inProgress }),
+      getMessageSentEvents: async () => [{ args: { leaf: new Fr(4), checkpointNumber: 9n } }],
+    })
     const found = await readRefundableFrozenDeposits({
       portal: {},
-      inbox: {},
+      inbox: inbox(10n),
       node: {},
       depositMetadata: {},
       descriptors: [1, 2, 3, 4, 1].map(descriptor),
@@ -99,9 +108,16 @@ describe("FrozenRefundMigrationRuntime", () => {
       ["frozen-deposit", new Fr(51n).toString()],
       ["unprocessed-deposit", new Fr(54n).toString()],
     ])
-    const { runtime: r } = runtime({ depositDescriptors: async () => [1, 4].map(descriptor) })
-    expect((await r.candidates()).candidates).toEqual([
+    const deposits = async () => [1, 4].map(descriptor)
+    // An unprocessed deposit waits while its Inbox tree is open: a later message would change the root.
+    const open = runtime({ depositDescriptors: deposits, inbox: inbox(9n) }).runtime
+    expect((await open.candidates()).candidates).toEqual([
       { id: new Fr(51n).toString(), amount: "1001", kind: "frozen-deposit" },
+    ])
+    const closed = runtime({ depositDescriptors: deposits, inbox: inbox(10n) }).runtime
+    expect((await closed.candidates()).candidates).toEqual([
+      { id: new Fr(51n).toString(), amount: "1001", kind: "frozen-deposit" },
+      { id: new Fr(54n).toString(), amount: "1004", kind: "unprocessed-deposit" },
     ])
   })
 
@@ -119,6 +135,19 @@ describe("FrozenRefundMigrationRuntime", () => {
     expect((await r.candidates()).candidates).toHaveLength(1)
     await r.candidates()
     expect(scan).toHaveBeenCalledTimes(2)
+  })
+
+  it("never reads a failed Inbox read as a waiting or refundable deposit", async () => {
+    h.classify.mockResolvedValue({ kind: "unprocessed-deposit", nullifier: Fr.ONE })
+    const inbox = {
+      getState: async () => Promise.reject(new Error("l1 down")),
+      getMessageSentEvents: async () => [],
+    }
+    await expect(runtime({ inbox }).runtime.candidates()).rejects.toThrow("l1 down")
+    inbox.getState = async () => ({ treeInProgress: 99n } as never)
+    await expect(runtime({ inbox }).runtime.candidates()).rejects.toThrow(
+      "no message for the deposit",
+    )
   })
 
   it("refuses a fresh scan whose sync resolves behind the source tip", async () => {

@@ -5,7 +5,7 @@
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  createDepositExitL1Reads,
+  createRefundDepositL1Reads,
   deploymentScanRange,
   deriveBootstrapKey,
   deriveRefundableSipaSources,
@@ -87,7 +87,7 @@ export async function sourceSweptDeposits(
   if (!sources.length) return { descriptors: [], inTransit: [] }
   return scanSweptDeposits({
     sources,
-    l1Reads: createDepositExitL1Reads(
+    l1Reads: createRefundDepositL1Reads(
       o.publicClient,
       o.tuple.portal as Address,
       await deploymentScanRange(o.publicClient, o.tuple, o.scanHead),

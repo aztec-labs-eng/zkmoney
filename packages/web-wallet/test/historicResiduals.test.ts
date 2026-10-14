@@ -77,7 +77,7 @@ describe("probeHistoricResiduals", () => {
   it("reports a frozen portal's refundable notes instead of its token balance", async () => {
     createMock.mockClear()
     const [summary] = await probeHistoricResiduals(
-      deps({ frozenSource: async () => ({ notes: 7n, deposits: 0 }) }),
+      deps({ frozenSource: async () => ({ notes: 7n, deposits: 0, waiting: 0 }) }),
     )
     expect(summary).toMatchObject({
       balance: 7n,
@@ -160,6 +160,7 @@ describe("probeHistoricResiduals", () => {
     const frozenSource = vi.fn(async (_tuple: unknown, descriptors: () => Promise<unknown[]>) => ({
       notes: 0n,
       deposits: (await descriptors()).length + 2,
+      waiting: 1,
     }))
     const [summary] = await probeHistoricResiduals(
       deps({
@@ -184,10 +185,18 @@ describe("probeHistoricResiduals", () => {
       frozen: true,
       sweptDeposits: 2,
       inTransitDeposits: 1,
+      waitingDeposits: 1,
       incomplete: false,
       hasResiduals: true,
     })
     expect(claimed).not.toHaveBeenCalled()
+  })
+
+  it("keeps a source whose only funds wait on an open Inbox tree as a residual", async () => {
+    const [summary] = await probeHistoricResiduals(
+      deps({ frozenSource: async () => ({ notes: 0n, deposits: 0, waiting: 1 }) }),
+    )
+    expect(summary).toMatchObject({ frozen: true, waitingDeposits: 1, hasResiduals: true })
   })
 
   it("reports an incomplete probe when the SIPA scan fails without counting it as a residual", async () => {

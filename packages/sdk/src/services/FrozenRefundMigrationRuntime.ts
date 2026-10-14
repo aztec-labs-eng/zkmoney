@@ -9,6 +9,7 @@ import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
 import {
   buildRefundFrozenDepositPortalCalldata,
   buildRefundFrozenNotesPortalCalldata,
+  buildRefundUnprocessedDepositPortalCalldata,
 } from "@oxide/oxide-client/atlatl/process_refund_requests.js"
 import {
   classifyDepositRefund,
@@ -22,8 +23,10 @@ import type {
 import { computeNoteNullifier } from "@oxide/oxide-lib/hash.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import type { InboxMessageSource } from "@oxide/oxide-client/inbox_sibling_path.js"
 import { FrozenDepositRefundCircuit } from "@oxide/refund-proof/frozen_deposit_refund/artifact.js"
 import { RefundCircuit } from "@oxide/refund-proof/frozen_notes_refund/artifact.js"
+import { UnprocessedDepositRefundCircuit } from "@oxide/refund-proof/unprocessed_deposit_refund/artifact.js"
 import { buildPlainExecutorCall } from "@oxide/oxide-lib/plain_withdrawal.js"
 import {
   deriveRefundOwnerAddress,
@@ -47,12 +50,15 @@ import { TokenService } from "./TokenService.js"
 /** The source PXE a fresh scan syncs before it may establish completion. */
 type SourcePxe = Pick<ObsidionWallet["pxe"], "sync" | "getSyncedBlockHeader">
 
+/** The source rollup's L1 Inbox: the classifier's reads, the sibling path's, and its tree state. */
+type SourceInbox = DepositInbox & InboxMessageSource & Pick<InboxContract, "getState">
+
 interface Options {
   node: AztecNode
   pxe: SourcePxe
   token: Contract
   portal: OxidePortalContract
-  inbox: DepositInbox
+  inbox: SourceInbox
   rollup: Address
   rollupVersion: bigint
   owner: RefundOwner
@@ -144,10 +150,13 @@ export async function readRefundableFrozenNotes(o: {
  * The owner's deposits that the frozen portal can still refund, keyed by refund nullifier. A deposit
  * an L2 transaction claimed before the freeze drops: its notes are frozen notes. Any classifier
  * error propagates, so a scan never reads as empty.
+ *
+ * An unprocessed deposit `waits` while its Inbox tree is open: the portal checks the Inbox's live
+ * root, so any later message into that tree would make a refund built now unexecutable.
  */
 export async function readRefundableFrozenDeposits(o: {
   portal: OxidePortalContract
-  inbox: DepositInbox
+  inbox: SourceInbox
   node: AztecNode
   depositMetadata: DepositSpendMetadata
   descriptors: FrozenDepositDescriptor[]
@@ -179,14 +188,31 @@ export async function readRefundableFrozenDeposits(o: {
     id: string
     kind: "frozen-deposit" | "unprocessed-deposit"
     descriptor: FrozenDepositDescriptor
+    waits: boolean
   }> = []
+  let inProgress: bigint | undefined
   for (const { descriptor, kind, nullifier } of classified) {
     const id = nullifier.toString()
     if ((kind !== "frozen-deposit" && kind !== "unprocessed-deposit") || seen.has(id)) continue
     seen.add(id)
-    out.push({ id, kind, descriptor })
+    let waits = false
+    if (kind === "unprocessed-deposit") {
+      inProgress ??= (await o.inbox.getState()).treeInProgress
+      waits = inProgress <= (await inboxCheckpoint(o.inbox, descriptor))
+    }
+    out.push({ id, kind, descriptor, waits })
   }
   return out
+}
+
+/** The Inbox tree a deposit's message went into, read from its own `MessageSent`. */
+async function inboxCheckpoint(inbox: SourceInbox, descriptor: FrozenDepositDescriptor) {
+  const block = BigInt(descriptor.l1BlockNumber)
+  const sent = (await inbox.getMessageSentEvents(block, block)).find((log) =>
+    log.args.leaf.equals(Fr.fromString(descriptor.messageKey)),
+  )
+  if (!sent) throw new Error("The L1 Inbox has no message for the deposit in its L1 block")
+  return BigInt(sent.args.checkpointNumber)
 }
 
 /**
@@ -223,7 +249,7 @@ export async function frozenSourceSummary(o: {
   tuple: OxideEnvTuple
   /** Read only once the portal is known frozen. */
   depositDescriptors: () => Promise<FrozenDepositDescriptor[]>
-}): Promise<{ notes: bigint; deposits: number } | undefined> {
+}): Promise<{ notes: bigint; deposits: number; waiting: number } | undefined> {
   const client = o.client as ViemClient
   const portal = new OxidePortalContract(client, o.tuple.portal as Address)
   if (!(await portal.isFrozen())) return undefined
@@ -257,7 +283,8 @@ export async function frozenSourceSummary(o: {
   ])
   return {
     notes: notes.reduce((sum, { note }) => sum + note.amount.toBigInt(), 0n),
-    deposits: deposits.length,
+    deposits: deposits.filter((d) => !d.waits).length,
+    waiting: deposits.filter((d) => d.waits).length,
   }
 }
 
@@ -285,8 +312,9 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
   async validate(destinationAsset: Address): Promise<void> {
     const o = this.o
     if (
-      typeof RefundCircuit.bytecode !== "string" ||
-      typeof FrozenDepositRefundCircuit.bytecode !== "string"
+      [RefundCircuit, FrozenDepositRefundCircuit, UnprocessedDepositRefundCircuit].some(
+        (circuit) => typeof circuit.bytecode !== "string",
+      )
     )
       throw new Error(
         "A frozen refund circuit is a build stub: run `pnpm --filter @obsidion/oxide-build build:refund-circuits`",
@@ -339,7 +367,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
         ...this.o,
         descriptors: await this.readDescriptors(fresh),
       })
-    ).filter((d): d is typeof d & { kind: "frozen-deposit" } => d.kind === "frozen-deposit")
+    ).filter((d) => !d.waits)
   }
 
   async candidates(opts: { fresh?: boolean } = {}): Promise<FrozenRefundCandidates> {
@@ -401,7 +429,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
         owner: o.owner,
         resolveSpendMetadata: o.resolveSpendMetadata,
       })
-    } else if (kind === "frozen-deposit") {
+    } else {
       const deposit =
         ids.length === 1 && (await this.deposits()).find((d) => d.id === ids[0] && d.kind === kind)
       if (!deposit) throw new Error("The selected frozen deposit is no longer refundable")
@@ -409,17 +437,25 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       amount = BigInt(descriptor.amount)
       if (relayerTip < 0n || amount <= relayerTip)
         throw new Error("Frozen refund cannot cover its relayer tip")
-      calldata = await buildRefundFrozenDepositPortalCalldata(ctx, {
+      const refund = {
         executorCall: this.executorCall(recipient, relayerTip),
         amount,
         sharedSecretSalt: Fr.fromString(descriptor.sharedSecretSalt),
         l2Recipient: o.owner,
         l2RecipientMasterNullifierHidingKey: o.depositMetadata.masterNullifierHidingKey,
-        messageKey: Fr.fromString(descriptor.messageKey),
         messageLeafIndex: BigInt(descriptor.messageLeafIndex),
-      })
-    } else {
-      throw new Error(`Unsupported frozen refund kind ${kind}`)
+      }
+      calldata =
+        deposit.kind === "frozen-deposit"
+          ? await buildRefundFrozenDepositPortalCalldata(ctx, {
+              ...refund,
+              messageKey: Fr.fromString(descriptor.messageKey),
+            })
+          : await buildRefundUnprocessedDepositPortalCalldata(ctx, {
+              ...refund,
+              l1BlockNumber: BigInt(descriptor.l1BlockNumber),
+              inbox: o.inbox,
+            })
     }
     return {
       amount,

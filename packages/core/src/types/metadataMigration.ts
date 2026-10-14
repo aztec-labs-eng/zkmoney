@@ -1,5 +1,5 @@
 /** What a frozen source refunds in one batch: notes together, a deposit alone. */
-export type FrozenRefundKind = "note" | "frozen-deposit"
+export type FrozenRefundKind = "note" | "frozen-deposit" | "unprocessed-deposit"
 
 /** A swept deposit's public refund inputs, as found on L1. Strings only; the shared secret salt is never logged. */
 export interface FrozenDepositDescriptor {

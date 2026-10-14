@@ -5,7 +5,9 @@
  * L1 `Sweep` + portal `Deposit` events supply refundable deposits. It requires no wallet records.
  * The record input remains as a compatibility surface for existing record-based callers.
  */
+import type { Address, Hex, PublicClient } from "viem"
 import type { FrozenDepositDescriptor } from "@obsidion/core/types"
+import { readDepositMessageKey, readSweepEvents } from "@obsidion/sdk"
 import type { SIPADepositPhase, SIPADepositRecord } from "./SIPADepositStore"
 
 /** The minimum secret-bearing identity needed to find refundable value on L1. */
@@ -34,6 +36,20 @@ export interface RefundDepositL1Reads<TFr> {
     sipaAddress: string,
   ): Promise<ReadonlyArray<{ index: bigint; amount: bigint; txHash: string; blockNumber?: bigint }>>
   readDepositMessageKey(sweepTxHash: string, inboxIndex: bigint): Promise<TFr | null>
+}
+
+/** `RefundDepositL1Reads` over a viem client and the relevant portal, within an optional scan range. */
+export function createRefundDepositL1Reads(
+  publicClient: PublicClient,
+  portal: Address,
+  range?: { fromBlock: bigint; toBlock: bigint },
+): RefundDepositL1Reads<{ toString(): string }> {
+  return {
+    readSweepEvents: (sipaAddress) =>
+      readSweepEvents(publicClient, sipaAddress as Address, range?.fromBlock, range?.toBlock),
+    readDepositMessageKey: (sweepTxHash, inboxIndex) =>
+      readDepositMessageKey(publicClient, portal, sweepTxHash as Hex, inboxIndex),
+  }
 }
 
 export interface RefundableDeposit<TFr> {
