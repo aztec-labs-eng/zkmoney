@@ -49,6 +49,9 @@ Deploys a second oxide portal stack on the **running** sandbox (same ERC20 / reg
 # Start the chain first
 anvil --odyssey --host 0.0.0.0 --port 8545 --chain-id 31337
 aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545
+# Once the node answers (see below)
+curl -s -X POST http://127.0.0.1:8545 -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","method":"anvil_removeBlockTimestampInterval","params":[],"id":1}'
 
 cd packages/tooling/sandbox-env
 pnpm oxide:sandbox:deploy
@@ -57,3 +60,7 @@ pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
 ```
 
 Because idempotency is against the chain, a restarted sandbox is handled on the next `deploy:contracts`: the recorded addresses no longer exist, so the whole graph deploys fresh.
+
+## L1 block timestamp interval
+
+The node's L1 deploy gives anvil a block timestamp interval of one Ethereum slot, and under automine every L1 transaction is its own block. A burst of L1 transactions while the sequencer is proposing then moves L1 time out of the slot it built for: the Rollup rejects the propose (`Publishing checkpoint at slot N failed with no error message`), the node rolls the proposed block back, and a PXE anchored on it fails with `Reference block … not found`. `pnpm sandbox:up` and the CI sandbox jobs (`.github/scripts/wait-for-sandbox.sh`) remove the interval once the node answers, so L1 time follows the wall clock between the sequencer's own slot warps. The removal goes once the Aztec pin moves to a release that stops setting the interval under the local network (ZKM-1506).
