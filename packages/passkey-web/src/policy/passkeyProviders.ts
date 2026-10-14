@@ -45,6 +45,8 @@ export const WINDOWS_HELLO = "Windows Hello"
  */
 const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }>> = {
   "adce0002-35bc-c60a-648b-0b25f1f05503": { name: "Chrome", slug: "chrome_profile" },
+  // Chromium's profile store on any build without Google branding, named for the commonest one.
+  "b5397666-4885-aa6b-cebf-e52262a439a2": { name: "Brave", slug: "other" },
   [APPLE_ICLOUD_AAGUID]: { name: "iCloud Keychain", slug: "icloud_keychain" },
   "dd4ec289-e01d-41c9-bb89-70fa845d4bf2": {
     name: "iCloud Keychain (managed)",

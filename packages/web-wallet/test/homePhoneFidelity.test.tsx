@@ -682,6 +682,34 @@ describe("Home quick actions", () => {
     expect(state.navigate).toHaveBeenLastCalledWith("/links/new")
   })
 
+  it("returns to the first slide when Savings and the fresh-address slide arrive later", async () => {
+    // Only the paylink slide exists at first paint; the row snaps to it. Once the other two are
+    // prepended, Chromium re-snaps to that same slide, now the last. jsdom keeps no scroll
+    // position, so the reset is observed through the setter.
+    const proto = HTMLElement.prototype as { scrollLeft?: number }
+    const scrollLeft = vi.fn()
+    Object.defineProperty(proto, "scrollLeft", {
+      configurable: true,
+      get: () => 724,
+      set: scrollLeft,
+    })
+    try {
+      await renderHome(false)
+      expect(labeled(FRESH)).toBeNull()
+      scrollLeft.mockClear()
+      state.fresh = true
+      state.savings = { ...state.savings, available: true }
+      await renderHome(false)
+      expect(labeled("Open Savings")!.textContent).toContain("1/3")
+      expect(labeled(PAYLINK)!.textContent).toContain("3/3")
+      const row = host.querySelector(".ww-quick__slides")!
+      expect(scrollLeft).toHaveBeenCalledWith(0)
+      expect(scrollLeft.mock.instances).toContain(row)
+    } finally {
+      delete proto.scrollLeft
+    }
+  })
+
   it("moves the row one slide per arrow click", async () => {
     // jsdom has no scrollBy and no layout.
     const proto = HTMLElement.prototype as { scrollBy?: unknown; clientWidth?: number }
