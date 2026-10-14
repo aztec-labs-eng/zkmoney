@@ -33,7 +33,7 @@ module "waf_cloudfront" {
   large_body_route = {
     host      = local.account_service_host
     method    = "POST"
-    uri_regex = "^/domain/(golden-ticket|eligibility/claim)$"
+    uri_regex = "^/domain/(golden-ticket|eligibility/(claim|grant))$"
   }
 
   log_retention_days = var.backend_waf_log_retention_days

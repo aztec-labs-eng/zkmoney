@@ -72,3 +72,13 @@ it("refuses another key, a stale timestamp, a self-referral and a registered inv
     expect((await call(base, friend, "ATTRIBUTE", { code })).status).toBe(409)
     expect((await pool.query("SELECT 1 FROM referrals")).rowCount).toBe(0)
   }))
+
+it("mints no code under a freeze, while status still reads", () => {
+  const frozen = express().use(express.json())
+  frozen.use("/domain", createInviteRouter(store, gate, disabledLimiters(), registered, true))
+  return withServer(frozen, async (base) => {
+    expect((await call(base, inviter, "CODE")).status).toBe(503)
+    expect((await call(base, inviter, "STATUS")).json).toEqual({ pending: 0, credited: 0 })
+    expect((await pool.query("SELECT 1 FROM invite_codes")).rowCount).toBe(0)
+  })
+})

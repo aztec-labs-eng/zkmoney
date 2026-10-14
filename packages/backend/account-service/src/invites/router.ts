@@ -34,8 +34,15 @@ export function createInviteRouter(
   gateDeps: Omit<CredentialGateOptions, "preimage">,
   limiters: Pick<AccountServiceLimiters, "inviteCode" | "inviteAttribute" | "inviteStatus">,
   inviteeRegistered: (subject: string) => Promise<boolean>,
+  frozen = false,
 ): Router {
   const router = Router()
+
+  // The service-wide freeze gate lets GETs through; this one writes a row on its first call.
+  const unlessFrozen: RequestHandler = (_req, res, next) => {
+    if (frozen) res.status(503).json({ error: "service frozen" })
+    else next()
+  }
 
   const signed = (route: InviteRoute, source: "query" | "body", schema: z.ZodTypeAny) => {
     const fields = (req: Request) => req[source] as Fields
@@ -75,6 +82,7 @@ export function createInviteRouter(
 
   router.get(
     "/invite",
+    unlessFrozen,
     limiters.inviteCode,
     ...signed("CODE", "query", Signed),
     handle("domain/invite", async (subject) => ({ code: await store.codeFor(subject) })),

@@ -88,7 +88,7 @@ afterAll(async () => {
 
 const KEYED = {
   eligibility_claim: { keyed: 1, unkeyed: 1 },
-  invite_link: { keyed: 2, unkeyed: 0, second: 1 },
+  invite_link: { keyed: 2, unkeyed: 0, aliases: 1 },
   invite_referral: { keyed: 1, unkeyed: 0 },
   entitlements: { keyed: 2, unkeyed: 1 },
 }
@@ -104,10 +104,13 @@ it("counts the rows it can key without writing any", async () => {
 })
 
 it("copies each row once", async () => {
-  expect(copy("--write")).toEqual(written([2, 1, 1, 2]))
+  expect(copy("--write")).toEqual(written([2, 2, 1, 2]))
   expect(copy("--write")).toEqual(written([0, 0, 0, 0]))
-  expect((await pool.query("SELECT code, subject FROM invite_codes")).rows).toEqual([
-    { code: "bcdfghj", subject: INVITER },
+  expect(
+    (await pool.query("SELECT code, subject, canonical FROM invite_codes ORDER BY code")).rows,
+  ).toEqual([
+    { code: "bcdfghj", subject: INVITER, canonical: true },
+    { code: "kmnpqrs", subject: INVITER, canonical: false },
   ])
   expect((await pool.query("SELECT subject, camp FROM entitlements ORDER BY camp")).rows).toEqual([
     { subject: INVITER, camp: "invites" },
@@ -130,6 +133,9 @@ it("takes each copied row to its terminal state", async () => {
   expect(await invites.attribute(stranger, "bcdfghj")).toBe(true)
   expect(await invites.credit(stranger)).toBe(true)
   expect(await invites.statusFor(INVITER)).toEqual({ pending: 0, credited: 2 })
+  // The campaign's other link, shared on X, still names its inviter.
+  expect(await invites.attribute(`0x${"5f".repeat(20)}`, "kmnpqrs")).toBe(true)
+  expect(await invites.statusFor(INVITER)).toEqual({ pending: 1, credited: 2 })
 
   expect((await sign()).terms).toMatchObject({ reduced: true, fee: "500", minDeposit: "4400" })
 })

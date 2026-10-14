@@ -332,18 +332,31 @@ export class PgNamePolicyStore {
     expiresAt: Date,
     nowSeconds: number,
     kind: "drawn" | "earned" = "drawn",
+    /** The past-user nullifier an earned grant is minted for. */
+    earnedBy?: Buffer,
   ): Promise<boolean> {
     return this.underNameLock(nameHash, async (client) => {
       const result = await client.query(
-        `INSERT INTO name_grants (token_hash, name_hash, kind, expires_at)
-         SELECT $1, $2, $5, $3
+        `INSERT INTO name_grants (token_hash, name_hash, kind, expires_at, earned_by)
+         SELECT $1, $2, $5, $3, $6
           WHERE NOT EXISTS (
             SELECT 1 FROM name_reservations WHERE name_hash = $2 AND deadline >= $4)
          ON CONFLICT DO NOTHING`,
-        [tokenHash, hexToBuf(nameHash), expiresAt, nowSeconds, kind],
+        [tokenHash, hexToBuf(nameHash), expiresAt, nowSeconds, kind, earnedBy ?? null],
       )
       return (result.rowCount ?? 0) > 0
     })
+  }
+
+  /** Voids the name's unspent earned grant that `earnedBy` minted; false when it holds none. */
+  async revokeEarnedGrant(nameHash: Hex, earnedBy: Buffer): Promise<boolean> {
+    const result = await this.pool.query(
+      `UPDATE name_grants SET revoked_at = now()
+        WHERE name_hash = $1 AND kind = 'earned' AND earned_by = $2
+          AND used_at IS NULL AND revoked_at IS NULL`,
+      [hexToBuf(nameHash), earnedBy],
+    )
+    return (result.rowCount ?? 0) > 0
   }
 
   /** Serializes the draw and the reservation of one name, so both cannot win it. */

@@ -295,11 +295,20 @@ export class DomainService {
     if (registered) throw taken
   }
 
+  /** A nullifier as the 32 bytes `name_grants.earned_by` stores. */
+  private nullifierBytes(n: bigint): Buffer {
+    return Buffer.from(n.toString(16).padStart(64, "0"), "hex")
+  }
+
   /**
    * Mints the grant a past zk.money user's proof earns for the tag they chose, before any passkey
    * exists. The grant holds the name and prices it as a drawn one; 409 when the name is not free.
+   * `earnedBy` is the proof's nullifier, which a lost reply re-issues against.
    */
-  async mintEarnedGrant(nameHash: Hex): Promise<{ grantToken: string; expiresAt: number }> {
+  async mintEarnedGrant(
+    nameHash: Hex,
+    earnedBy: bigint,
+  ): Promise<{ grantToken: string; expiresAt: number }> {
     await this.assertGrantable(nameHash)
     const nowSeconds = await this.nowSeconds(PROBE_CLOCK_FRESH_MS)
     const expiresAt = new Date(Date.now() + DRAWN_GRANT_TTL_SECONDS * 1000)
@@ -313,6 +322,7 @@ export class DomainService {
         expiresAt,
         nowSeconds,
         "earned",
+        this.nullifierBytes(earnedBy),
       )
     } catch {
       throw new HttpError(503, "name policy store unavailable")
@@ -323,6 +333,16 @@ export class DomainService {
       })
     }
     return { grantToken, expiresAt: Math.floor(expiresAt.getTime() / 1000) }
+  }
+
+  /** Voids the unspent earned grant `earnedBy` holds on `nameHash`, before it earns another; false
+   * when it holds none. */
+  async revokeEarnedGrant(nameHash: Hex, earnedBy: bigint): Promise<boolean> {
+    try {
+      return await this.policy.revokeEarnedGrant(nameHash, this.nullifierBytes(earnedBy))
+    } catch {
+      throw new HttpError(503, "name policy store unavailable")
+    }
   }
 
   async signName(input: SignNameInput): Promise<NameClaimResponse> {

@@ -38,6 +38,17 @@ describe("PgInviteStore", () => {
     expect(await store.statusFor(other)).toEqual({ pending: 0, credited: 0 })
   })
 
+  it("answers an alias code with its owner and keeps one canonical code", async () => {
+    const code = await store.codeFor(inviter)
+    await pool.query(
+      "INSERT INTO invite_codes (code, subject, canonical) VALUES ('kmnpqrs', $1, false)",
+      [inviter],
+    )
+    expect(await store.codeFor(inviter)).toBe(code)
+    expect(await store.attribute(friend, "kmnpqrs")).toBe(true)
+    expect(await store.statusFor(inviter)).toEqual({ pending: 1, credited: 0 })
+  })
+
   it("refuses self-referral and an unknown code", async () => {
     const code = await store.codeFor(inviter)
     await expect(store.attribute(inviter, code)).rejects.toMatchObject({ status: 403 })

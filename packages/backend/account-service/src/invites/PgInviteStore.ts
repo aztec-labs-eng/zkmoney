@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto"
-import type { Pool } from "pg"
+import type { Pool, PoolClient } from "pg"
 
 import { HttpError } from "../httpError.js"
 import type { IdentityHasher } from "../stores/identityHash.js"
@@ -42,7 +42,8 @@ export class PgInviteStore {
         `WITH created AS (
            INSERT INTO invite_codes (code, subject) VALUES ($2, $1) ON CONFLICT DO NOTHING RETURNING code
          )
-         SELECT code FROM created UNION ALL SELECT code FROM invite_codes WHERE subject = $1`,
+         SELECT code FROM created
+         UNION ALL SELECT code FROM invite_codes WHERE subject = $1 AND canonical`,
         [subject, this.draw()],
       )
       if (rows[0]) return rows[0].code
@@ -58,13 +59,39 @@ export class PgInviteStore {
     const inviter = rows[0]?.subject
     if (!inviter) throw new HttpError(404, "invite_code_unknown")
     if (inviter === subject) throw new HttpError(403, "self_referral")
-    const inserted = await this.pool.query(
-      `INSERT INTO referrals (invited_subject, code, inviter_subject)
-       SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM referrals WHERE invited_subject = $4)
-       ON CONFLICT DO NOTHING`,
-      [subject, code, inviter, this.digest(subject)],
-    )
-    return (inserted.rowCount ?? 0) > 0
+    const digest = this.digest(subject)
+    return this.underInviteeLock(digest, async (client) => {
+      const inserted = await client.query(
+        `INSERT INTO referrals (invited_subject, code, inviter_subject)
+         SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM referrals WHERE invited_subject = $4)
+         ON CONFLICT DO NOTHING`,
+        [subject, code, inviter, digest],
+      )
+      return (inserted.rowCount ?? 0) > 0
+    })
+  }
+
+  /** Serializes one invitee's attribution and credit: the credit rekeys the row to its digest, and
+   * an attribution reading the old key meanwhile would insert a second row. */
+  private async underInviteeLock<T>(
+    digest: string,
+    run: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    const client = await this.pool.connect()
+    try {
+      await client.query("BEGIN")
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `referrals:${digest}`,
+      ])
+      const result = await run(client)
+      await client.query("COMMIT")
+      return result
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => undefined)
+      throw err
+    } finally {
+      client.release()
+    }
   }
 
   async statusFor(inviter: string): Promise<{ pending: number; credited: number }> {
@@ -87,13 +114,12 @@ export class PgInviteStore {
   /** Marks the referral credited, keeps only a digest of the invitee, and grants the inviter's
    * entitlement, in one transaction. False when the referral was already credited or deleted. */
   async credit(invitee: string): Promise<boolean> {
-    const client = await this.pool.connect()
-    try {
-      await client.query("BEGIN")
+    const digest = this.digest(invitee)
+    return this.underInviteeLock(digest, async (client) => {
       const { rows } = await client.query<{ inviter_subject: string }>(
         `UPDATE referrals SET credited_at = now(), invited_subject = $2
           WHERE invited_subject = $1 AND credited_at IS NULL RETURNING inviter_subject`,
-        [invitee, this.digest(invitee)],
+        [invitee, digest],
       )
       if (rows[0]) {
         await client.query(
@@ -101,14 +127,8 @@ export class PgInviteStore {
           [rows[0].inviter_subject],
         )
       }
-      await client.query("COMMIT")
       return rows.length > 0
-    } catch (err) {
-      await client.query("ROLLBACK").catch(() => undefined)
-      throw err
-    } finally {
-      client.release()
-    }
+    })
   }
 
   async deleteExpiredPending(): Promise<number> {

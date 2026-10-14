@@ -60,6 +60,15 @@ export class PgEligibilityClaimStore {
     }
   }
 
+  /** What a nullifier was spent for: null when spent with no subject, undefined when unspent. */
+  async subjectOf(category: number, nullifier: bigint): Promise<string | null | undefined> {
+    const { rows } = await this.pool.query<{ subject: string | null }>(
+      `SELECT subject FROM eligibility_claims WHERE category = $1 AND nullifier = $2`,
+      [category, bytes32(nullifier)],
+    )
+    return rows[0]?.subject
+  }
+
   /** Records nullifiers the campaign burned, with the claimant when known; returns how many were new. */
   async importClaims(claims: (EligibilityClaim & { subject?: string | null })[]): Promise<number> {
     const result = await this.pool.query(

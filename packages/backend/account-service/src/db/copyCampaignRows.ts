@@ -77,15 +77,25 @@ async function readCampaign(url: string) {
 
 type Campaign = Awaited<ReturnType<typeof readCampaign>>
 
-function firstLinkPerPerson(links: Campaign["links"]) {
+/**
+ * Every link that keys to a person. The campaign gave each person one per source, and all were
+ * shared, so all stay valid; the first read (the general one) is the canonical code new links show.
+ */
+function keyedLinks(links: Campaign["links"]) {
   const seen = new Set<string>()
-  return links.filter((l) => l.address !== null && !seen.has(l.address) && seen.add(l.address))
+  return links
+    .filter((l): l is typeof l & { address: string } => l.address !== null)
+    .map((l) => {
+      const canonical = !seen.has(l.address)
+      seen.add(l.address)
+      return { ...l, canonical }
+    })
 }
 
 async function write(pool: Pool, campaign: Campaign, hasher: IdentityHasher) {
   const rowCount = async (sql: string, columns: unknown[][]) =>
     (await pool.query(sql, columns)).rowCount ?? 0
-  const links = firstLinkPerPerson(campaign.links)
+  const links = keyedLinks(campaign.links)
   const referrals = campaign.referrals.filter((r) => r.inviter && r.invitee)
   const entitlements = campaign.entitlements.filter((e) => e.address)
   const digest = (subject: string) =>
@@ -99,9 +109,15 @@ async function write(pool: Pool, campaign: Campaign, hasher: IdentityHasher) {
       })),
     ),
     invite_link: await rowCount(
-      `INSERT INTO invite_codes (code, subject, created_at)
-       SELECT * FROM unnest($1::text[], $2::text[], $3::timestamptz[]) ON CONFLICT DO NOTHING`,
-      [links.map((l) => l.code), links.map((l) => l.address), links.map((l) => l.created_at)],
+      `INSERT INTO invite_codes (code, subject, canonical, created_at)
+       SELECT * FROM unnest($1::text[], $2::text[], $3::boolean[], $4::timestamptz[])
+       ON CONFLICT DO NOTHING`,
+      [
+        links.map((l) => l.code),
+        links.map((l) => l.address),
+        links.map((l) => l.canonical),
+        links.map((l) => l.created_at),
+      ],
     ),
     invite_referral: await rowCount(
       `INSERT INTO referrals (invited_subject, code, inviter_subject, attributed_at, credited_at)
@@ -109,7 +125,7 @@ async function write(pool: Pool, campaign: Campaign, hasher: IdentityHasher) {
               CASE WHEN r.credited IS NULL THEN now() ELSE r.attributed END, r.credited
        FROM unnest($1::text[], $2::text[], $3::text[], $4::timestamptz[], $5::timestamptz[])
          AS r(invitee, digest, inviter, attributed, credited)
-       JOIN invite_codes c ON c.subject = r.inviter
+       JOIN invite_codes c ON c.subject = r.inviter AND c.canonical
        WHERE NOT EXISTS (SELECT 1 FROM referrals x WHERE x.invited_subject IN (r.invitee, r.digest))
        ON CONFLICT DO NOTHING`,
       [
@@ -141,7 +157,10 @@ function report(campaign: Campaign): Record<string, Record<string, number>> {
   const links = count(campaign.links, (l) => l.address !== null)
   return {
     eligibility_claim: count(campaign.claims, (c) => c.address !== null),
-    invite_link: { ...links, second: links.keyed - firstLinkPerPerson(campaign.links).length },
+    invite_link: {
+      ...links,
+      aliases: keyedLinks(campaign.links).filter((l) => !l.canonical).length,
+    },
     invite_referral: count(campaign.referrals, (r) => r.inviter !== null && r.invitee !== null),
     entitlements: count(campaign.entitlements, (e) => e.address !== null),
   }

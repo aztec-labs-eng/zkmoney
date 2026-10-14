@@ -85,6 +85,7 @@ const ACCOUNT_ROUTES = new Set([
   "/domain/invite/attribute",
   "/domain/invite/status",
   "/domain/eligibility/claim",
+  "/domain/eligibility/grant",
 ])
 
 function safeAccountRoute(path: string): string {
@@ -282,14 +283,18 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       if (!accountNamed) throw new HttpError(503, "name registry unavailable")
       return accountNamed(service.predictAccount(subject as Address))
     }
-    app.use("/domain", createInviteRouter(inviteStore, gateDeps, limiters, inviteeRegistered))
+    app.use(
+      "/domain",
+      createInviteRouter(inviteStore, gateDeps, limiters, inviteeRegistered, config.freeze),
+    )
     app.use(
       "/domain",
       createPastUserRouter(gateDeps, limiters.pastUser, {
         root: eligibilityRoot,
         store: new PgEligibilityClaimStore(pool),
-        mintGrant: (nameHash) => service.mintEarnedGrant(nameHash),
+        mintGrant: (nameHash, nullifier) => service.mintEarnedGrant(nameHash, nullifier),
         assertGrantable: (nameHash) => service.assertGrantable(nameHash),
+        revokeGrant: (nameHash, nullifier) => service.revokeEarnedGrant(nameHash, nullifier),
       }),
     )
   }
@@ -308,6 +313,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // deleting the rows that distinguish legitimate claims from forged ones.
   let retentionTimer: NodeJS.Timeout | undefined
   let inviteCreditTimer: NodeJS.Timeout | undefined
+  let inviteCreditPass: Promise<unknown> | undefined
   if (!config.freeze) {
     const sweep = (label: string, run: () => Promise<unknown>) =>
       run().catch((err) =>
@@ -324,16 +330,30 @@ export async function createApp(config: AccountServiceConfig): Promise<{
           ),
         ),
       )
+    // Batches until one comes back empty, so a burst of unused draws cannot outrun the sweep;
+    // the pass cap bounds one tick.
+    const drain = async (batch: () => Promise<number>, passes = 50) => {
+      let total = 0
+      for (let i = 0; i < passes; i++) {
+        const n = await batch()
+        total += n
+        if (n === 0) break
+      }
+      return total
+    }
     retentionTimer = setInterval(() => {
       void sweep("domain-claims", () => claimStore.cleanupExpired())
       void sweep("name-reservations", () => namePolicyStore.cleanupExpiredReservations())
-      void sweep("drawn-names", () => namePolicyStore.deleteExpiredDrawnGrants())
+      void sweep("drawn-names", () => drain(() => namePolicyStore.deleteExpiredDrawnGrants()))
     }, RETENTION_SWEEP_INTERVAL_MS)
     retentionTimer.unref()
     const registered = inviteeRegistered
     if (registered) {
+      // One pass at a time: a slow registry read must not stack passes over the same invitees.
       inviteCreditTimer = setInterval(() => {
-        void sweep("invite-credit", () => runInviteCreditPass(inviteStore, registered))
+        inviteCreditPass ??= sweep("invite-credit", () =>
+          runInviteCreditPass(inviteStore, registered),
+        ).finally(() => (inviteCreditPass = undefined))
       }, INVITE_CREDIT_INTERVAL_MS)
       inviteCreditTimer.unref()
     }
@@ -344,6 +364,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     // on a closed pool.
     if (retentionTimer) clearInterval(retentionTimer)
     if (inviteCreditTimer) clearInterval(inviteCreditTimer)
+    await inviteCreditPass
     await rateLimitStore?.shutdown()
     await Promise.all([pool.end(), limiterPool.end()])
   }
