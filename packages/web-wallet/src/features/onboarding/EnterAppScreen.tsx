@@ -93,7 +93,6 @@ import {
   type EnteredClaim,
   type EnterResult,
 } from "./oxideOnboarding"
-import { openActivationPrompt } from "./activationPrompt"
 import { boundNameGrantOwner, reservedNameHashes } from "./recoveryProbes"
 import { probeNameAvailability } from "./nameAvailability"
 import { saveRegistrationTerms } from "./registrationTerms"
@@ -516,12 +515,11 @@ export function EnterAppScreen() {
         ticket: null,
       }),
     )
-    // The activation sheet this opens shows the address and owes its broadcast.
+    // Home's "Add funds" card shows the address and owes its broadcast.
     if (!live()) return
     setObsidionAccount(result.account)
     await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)
     if (!live()) return
-    openActivationPrompt()
     navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })
   }
 

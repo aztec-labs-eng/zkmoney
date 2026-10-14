@@ -14,7 +14,6 @@ test("invitation page gates Create account on a valid handle", async ({ page }) 
   await expect(page.getByRole("heading", { name: "Pick your tag" })).toBeVisible({
     timeout: 15_000,
   })
-  await expect(page.getByText("EARLY ACCESS")).toBeVisible()
 
   const input = page.getByRole("textbox", { name: "Your tag" })
   const unlock = page.getByTestId("unlock-access")

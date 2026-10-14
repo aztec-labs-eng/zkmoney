@@ -1050,7 +1050,8 @@ describe("the pinned sign-in", () => {
     expect(h.claimTag).toHaveBeenCalledTimes(1)
     expect(h.claimTag.mock.calls[0]![0]).toBe("bob")
     expect(h.saveTerms).toHaveBeenCalledWith(expect.objectContaining({ tag: "bob" }))
-    expect(h.openActivationPrompt).toHaveBeenCalled()
+    // Home's card carries the deposit; nothing opens over the first screen.
+    expect(h.openActivationPrompt).not.toHaveBeenCalled()
     expect(loadWalletIdentity()).toMatchObject({ handle: "bob", address: L2, pending: true })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(refused()).toBeNull()

@@ -203,7 +203,7 @@ export function RegistrationDepositPrompt() {
               ? "Registration pending"
               : ready
               ? "Claim your payment"
-              : "Activate account"
+              : "Add funds"
           }
           reservedUntil={expired ? undefined : holdEnds}
           note={ticketNote}
@@ -263,7 +263,7 @@ export function RegistrationDepositPrompt() {
             ? "Registration needs recovery"
             : paused
             ? "Activation is paused"
-            : "Activate account"
+            : "Add funds"
         }
         reservedUntil={expired ? undefined : holdEnds}
         note={note}

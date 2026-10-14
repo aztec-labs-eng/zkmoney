@@ -1268,7 +1268,7 @@ describe("pending step — the broadcast behind the shown address", () => {
     expect(container.querySelector('[data-testid="registration-address-publishing"]')).toBeNull()
   })
 
-  it("a free name entering first owes nothing from the wizard: the activation sheet does", async () => {
+  it("a free name entering first owes nothing from the wizard, and nothing opens over Home: its card asks", async () => {
     resetActivationPrompt()
     claimUnpublished({ ...CLAIM, terms: TERMS })
     try {
@@ -1278,7 +1278,7 @@ describe("pending step — the broadcast behind the shown address", () => {
         await new Promise((resolve) => setTimeout(resolve, 1_600))
       })
       expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-      expect(isActivationPromptOpen()).toBe(true)
+      expect(isActivationPromptOpen()).toBe(false)
       expect(getBroadcastLedger().get(SIPA)).toBeNull()
     } finally {
       resetActivationPrompt()

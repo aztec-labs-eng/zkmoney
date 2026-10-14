@@ -7,9 +7,8 @@ import { getConfig } from "../../config/env"
 import inviteGradient from "../../assets/onboarding/invite-gradient.svg"
 
 /**
- * Full-bleed invitation frame (ULT-667): the designed gradient canvas, top bar with
- * the wordmark and the early-access pill, centered content. The modal steps of
- * the signup flow render over it.
+ * Full-bleed invitation frame (ULT-667): the designed gradient canvas, top bar with the wordmark
+ * and the endpoints pill, centered content. The modal steps of the signup flow render over it.
  */
 export function InvitationChrome({
   topBar = true,
@@ -30,10 +29,6 @@ export function InvitationChrome({
           <BrandLockup />
           <span className="ww-invite__topbar-end">
             <EndpointsPill />
-            <span className="ww-invite__pill" data-testid="early-access-pill">
-              EARLY ACCESS
-              <span className="ww-invite__pill-open">OPEN</span>
-            </span>
             {actions}
           </span>
         </header>

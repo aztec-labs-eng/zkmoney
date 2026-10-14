@@ -274,7 +274,7 @@ describe("RegistrationDepositPrompt", () => {
 
     // Asked for, it opens regardless of the dismissal.
     await act(async () => openActivationPrompt())
-    expect(container.textContent).toContain("Activate account")
+    expect(container.textContent).toContain("Add funds")
   })
 
   it("asks for the deposit with the account's own signed terms and the address it reserved", async () => {
@@ -290,7 +290,7 @@ describe("RegistrationDepositPrompt", () => {
     await render()
     await settleReads()
     const text = container.textContent!
-    expect(text).toContain("Activate account")
+    expect(text).toContain("Add funds")
     expect(text).toContain("@taga")
     expect(text).toContain("Reserved until")
     expect(text).toContain(asks(ask("standard")))
@@ -319,7 +319,7 @@ describe("RegistrationDepositPrompt", () => {
     })
     await render()
     await settleReads()
-    expect(container.textContent).toContain("Activate account")
+    expect(container.textContent).toContain("Add funds")
     expect(container.textContent).toContain("The tag is free.")
     expect(container.textContent).toContain("Tag priceWaived")
     expect(container.textContent).toContain(`Total to send${ask("earned_tag")}`)
@@ -481,7 +481,7 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     await render()
     await settleReads()
     const text = container.textContent!
-    expect(text).toContain("Activate account")
+    expect(text).toContain("Add funds")
     expect(text).toContain("Reserved until")
     expect(text).toContain("Your deposit address was not published")
     expect(text).not.toContain(asks(ask("standard")))
@@ -548,7 +548,7 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
     })
   const expectReported = () => {
     const text = container.textContent!
-    expect(text).toContain("Activate account")
+    expect(text).toContain("Add funds")
     expect(text).toContain("Deposit received")
     expect(text).toContain("Confirming your name")
     expect(text).not.toContain("Send $")

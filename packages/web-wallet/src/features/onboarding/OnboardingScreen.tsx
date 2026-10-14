@@ -99,7 +99,6 @@ import {
 import { reloadIfSessionSwitched, takeOnboardingResume } from "./sessionReload"
 import {
   boundTicketSignup,
-  pendingTicketRegistration,
   ticketActivation,
   ticketSignupRegistration,
   ticketHoldNotice,
@@ -147,7 +146,6 @@ import {
   registrationTermsAreInUse,
   runDetectionTick,
 } from "./webRegistration"
-import { activationPromptDismissed, openActivationPrompt } from "./activationPrompt"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { useRegistrationStage } from "./openRegistration"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
@@ -390,17 +388,9 @@ export function OnboardingScreen({
    * its broadcast. A name a payment link funds raises nothing: Home claims the link itself and the
    * hero carries it.
    */
+  // Home's "Add funds" card carries the deposit still owed; nothing opens over the first screen.
   const intoWallet = () => {
     go(peekClaimStash() ? "/" : next ?? "/")
-    const rec = getPendingStore().current()
-    if (
-      rec &&
-      (rec.phase === "awaiting_deposit" || rec.phase === "funded") &&
-      !activationPromptDismissed(rec) &&
-      !pendingTicketRegistration()
-    ) {
-      openActivationPrompt()
-    }
   }
 
   // Any open record lands on the pending step, whether or not its op reached the bundler: the tag
