@@ -105,6 +105,9 @@ export function TransferScannerMount(): null {
         const coordinator = new WalletSyncCoordinator({
           source: createWalletSyncSource({
             readBalance: () => tokenService.readBalanceAssumingSynced(),
+            prepareToken: async () => {
+              await tokenService.getTokenContract()
+            },
             wallet: obsidionWallet,
             tokenAddress: token.address,
             accountAddress: identity.address,

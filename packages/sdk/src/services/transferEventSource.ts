@@ -132,10 +132,13 @@ export function createWalletSyncSource(deps: {
   accountAddress: string
   contractService?: EscrowVerifier
   readBalance: () => Promise<bigint>
+  /** Stores the token's immutables in this PXE. Reading its events runs its sync, which needs them. */
+  prepareToken: () => Promise<void>
 }): WalletSyncSource {
   return {
     ...createTransferEventSource(deps),
     async readSnapshot(fromBlock, toBlockExclusive, opts) {
+      await deps.prepareToken()
       const { events, projection, anchorBlock } = await deps.wallet.getPrivateEventsSnapshot<
         TransferEvent,
         bigint
