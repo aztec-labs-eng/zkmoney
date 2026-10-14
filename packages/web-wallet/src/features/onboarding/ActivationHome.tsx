@@ -48,9 +48,12 @@ const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(REGISTRATION_ASK_DEPOSIT_TOTAL.
 const TITLES: Record<ActivationStep["id"], string> = {
   cypherpunk: "You’re a cypherpunk",
   tag: "Pick your tag",
+  passkey: "Create your passkey",
   deposit: "Activate your account",
 }
+const STEP_COUNT = Object.keys(TITLES).length
 const TAG_PITCH = "Get paid at @tag.zk.money."
+const PASSKEY_PITCH = "No password. Syncs across your devices"
 const depositPitch = (amount: string) => `Deposit ${amount} or more.`
 
 function StepsProgress({ steps }: { steps: ActivationStep[] }) {
@@ -136,7 +139,11 @@ function StepHero(props: { step: number; title: string; body: ReactNode; cta: Re
   return (
     <div className="ww-activation__hero">
       <GradientHeroCard
-        avatar={<span className="ww-activation__eyebrow">Step {props.step} of 3</span>}
+        avatar={
+          <span className="ww-activation__eyebrow">
+            Step {props.step} of {STEP_COUNT}
+          </span>
+        }
         title={props.title}
         subtitle={props.body}
         footer={props.cta}
@@ -159,6 +166,64 @@ function TagHero({ onPick }: { onPick: () => void }) {
           onClick={onPick}
         >
           Pick your tag
+          <Icon name="arrow-right" size={14} />
+        </button>
+      }
+    />
+  )
+}
+
+/** The drawn tag, kept in one click, or swapped for one of the visitor's own. */
+function DrawnTagHero(props: {
+  tag: string
+  free: boolean
+  onKeep: () => void
+  onChooseOwn: () => void
+}) {
+  return (
+    <StepHero
+      step={2}
+      title={TITLES.tag}
+      body={`We picked @${props.tag}.zk.money for you. Keep it for free, or choose your own.`}
+      cta={
+        <span className="ww-activation__ctas">
+          <button
+            type="button"
+            className="zkm-btn-reset ww-activation__cta"
+            data-testid="activation-keep-tag"
+            onClick={props.onKeep}
+          >
+            Keep @{props.tag}
+            <Icon name="arrow-right" size={14} />
+          </button>
+          <button
+            type="button"
+            className="zkm-btn-reset ww-activation__alt"
+            data-testid="activation-choose-own"
+            onClick={props.onChooseOwn}
+          >
+            {props.free ? "Choose my own for free" : "Choose my own"}
+          </button>
+        </span>
+      }
+    />
+  )
+}
+
+function PasskeyHero({ tag, onCreate }: { tag: string; onCreate: () => void }) {
+  return (
+    <StepHero
+      step={3}
+      title={TITLES.passkey}
+      body={`Your passkey secures @${tag}. ${PASSKEY_PITCH}`}
+      cta={
+        <button
+          type="button"
+          className="zkm-btn-reset ww-activation__cta"
+          data-testid="activation-create-passkey"
+          onClick={onCreate}
+        >
+          Create passkey
           <Icon name="arrow-right" size={14} />
         </button>
       }
@@ -331,47 +396,56 @@ function TagWelcomeModal(props: {
   )
 }
 
-/** Home before any account: the passkey follows the tag pick. */
-export function ActivationDraft(props: { onKeep: () => void; onChooseOwn: () => void }) {
-  const open = usePicking()
+/** Home before any account: the tag pick, then the passkey named after it. */
+export function ActivationDraft(props: {
+  /** The tag the claim server drew. */
+  drawn: string
+  /** The tag picked; the passkey step is next. */
+  chosen?: string
+  onKeep: () => void
+  onChooseOwn: () => void
+  onCreate: () => void
+}) {
   const verifying = useVerifyOpen()
-  // Verified and not yet spent: the own tag is free, so the pick goes straight to it.
+  // Verified and not yet spent: the own tag is free.
   const verified = usePastUserVerified()
   const free = verified !== undefined && verified.tag === undefined
-  const steps = activationSteps({ confirmed: false, deposited: false })
+  const steps = activationSteps({
+    confirmed: props.chosen !== undefined,
+    account: false,
+    deposited: false,
+  })
   return (
     <ActivationSteps
       testId="activation-draft"
       steps={steps}
       detail={{
         cypherpunk: "You showed up for private payments. That is step one, honestly.",
-        tag: TAG_PITCH,
+        tag: props.chosen ? `Get paid at @${props.chosen}.zk.money.` : TAG_PITCH,
+        passkey: PASSKEY_PITCH,
         deposit: depositPitch(RANDOM_TAG_DEPOSIT),
       }}
       current={
-        <WithPastUser banner={<PastUserBanner verified={free} />}>
-          <TagHero onPick={free ? props.onChooseOwn : () => setPicking(true)} />
-        </WithPastUser>
+        props.chosen ? (
+          <PasskeyHero tag={props.chosen} onCreate={props.onCreate} />
+        ) : (
+          <WithPastUser banner={<PastUserBanner verified={free} />}>
+            <DrawnTagHero
+              tag={props.drawn}
+              free={free}
+              onKeep={props.onKeep}
+              onChooseOwn={props.onChooseOwn}
+            />
+          </WithPastUser>
+        )
       }
     >
       {verifying && (
         <VerifyPastUserModal
           onChoose={props.onChooseOwn}
           onKeepRandom={props.onKeep}
-          onPickInstead={() => setPicking(true)}
-        />
-      )}
-      {open && (
-        <PickTagModal
-          onClose={() => setPicking(false)}
-          onRandom={() => {
-            setPicking(false)
-            props.onKeep()
-          }}
-          onChooseOwn={() => {
-            setPicking(false)
-            props.onChooseOwn()
-          }}
+          // Closing the modal leaves step 2's choices in view.
+          onPickInstead={() => {}}
         />
       )}
     </ActivationSteps>
@@ -405,6 +479,7 @@ export function ActivationHome() {
   const paidPending = route === "paid" && !confirmed
   const steps = activationSteps({
     confirmed: picked,
+    account: true,
     deposited: !depositOwed(open.stage),
     ticket: registrationOffer(terms).funding === "paylink",
   })
@@ -427,6 +502,7 @@ export function ActivationHome() {
           : picked
           ? `Get paid at @${record.tag}.zk.money.`
           : TAG_PITCH,
+        passkey: "Your passkey secures your account.",
         deposit: depositPitch(total),
       }}
       titles={pastUser ? { tag: `You’re @${record.tag}` } : undefined}
@@ -442,7 +518,7 @@ export function ActivationHome() {
           ask={(note) =>
             picked ? (
               <StepHero
-                step={3}
+                step={4}
                 title={TITLES.deposit}
                 body={
                   <>

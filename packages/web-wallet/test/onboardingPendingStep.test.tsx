@@ -3612,14 +3612,14 @@ describe("the wallet owns signup", () => {
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
       expect(container.textContent).toContain("Welcome")
-      // The drawn tag stays hidden until it is kept.
-      expect(document.body.textContent).not.toContain("brisk-otter")
-      await click("Pick your tag")
-      expect(document.body.textContent).not.toContain("brisk-otter")
+      // Step 2 offers the drawn tag, kept in one click.
+      expect(container.textContent).toContain("We picked @brisk-otter.zk.money for you.")
+      await click("Keep @brisk-otter")
+      await settleReads()
+      // Kept, the tag shows on its step; the passkey waits on its own.
+      expect(container.textContent).toContain("Get paid at @brisk-otter.zk.money.")
       expect(h.createAccount).not.toHaveBeenCalled()
-      await act(async () =>
-        [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(),
-      )
+      await click("Create passkey")
       await settleReads()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
       expect(h.claimTag.mock.calls[0][0]).toBe("brisk-otter")
@@ -3641,15 +3641,11 @@ describe("the wallet owns signup", () => {
     })
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      await click("Pick your tag")
-      await act(async () =>
-        document.querySelector<HTMLButtonElement>("[role='radio'][aria-checked='false']")!.click(),
-      )
-      await act(async () =>
-        [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(),
-      )
+      await click("Choose my own")
       await settleReads()
-      expect(document.querySelector("dialog[aria-label='Choose your zk.money @tag']")).not.toBeNull()
+      expect(
+        document.querySelector("dialog[aria-label='Choose your zk.money @tag']"),
+      ).not.toBeNull()
       expect(document.body.textContent).not.toContain("Invite a friend")
       expect(h.createAccount).not.toHaveBeenCalled()
 
@@ -3660,10 +3656,11 @@ describe("the wallet owns signup", () => {
         input.dispatchEvent(new Event("input", { bubbles: true }))
       })
       await act(async () =>
-        [...document.querySelectorAll("button")]
-          .find((b) => b.textContent === "Create account")!
-          .click(),
+        [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(),
       )
+      await settleReads()
+      expect(h.createAccount).not.toHaveBeenCalled()
+      await click("Create passkey")
       await settleReads()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
       expect(h.claimTag.mock.calls[0][0]).toBe("river")

@@ -1285,6 +1285,26 @@
   font-size: 13px;
   font-weight: 700;
 }
+.ww-activation__ctas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* Above the main CTA's card-wide hit area. */
+.ww-activation__hero .ww-activation__alt {
+  position: relative;
+  z-index: 1;
+  padding: 8px 14px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+.ww-activation__alt:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 3px;
+}
 .ww-activation__cta::after {
   content: "";
   position: absolute;

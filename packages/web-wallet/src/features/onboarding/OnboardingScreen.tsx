@@ -157,7 +157,7 @@ import {
 } from "./webRegistration"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { ActivationDraft } from "./ActivationHome"
-import { rememberTagWelcome, saveTagDraft, setPicking } from "./tagPick"
+import { rememberTagWelcome, saveTagDraft } from "./tagPick"
 import { OwnTagSheet } from "./OwnTagSheet"
 import { confirmRegistrationTag, useRegistrationStage } from "./openRegistration"
 import { InvitationChrome } from "./InvitationChrome"
@@ -469,6 +469,8 @@ export function OnboardingScreen({
   const pastUserVerified = usePastUserVerified()
   const verifying = useVerifyOpen()
   const [pickingName, setPickingName] = useState(false)
+  // The tag the visitor settled on; Home's passkey step creates the account under it.
+  const [chosenTag, setChosenTag] = useState<string>()
   const [drawnReady, setDrawnReady] = useState(false)
   const [step, setStepState] = useState<Step>(
     () =>
@@ -826,6 +828,11 @@ export function OnboardingScreen({
     // A past user's pick became the draft, so a reload keeps it free.
     setPastUserTag(draftTag !== undefined && loadPastUserVerified()?.tag === draftTag)
     setHandle(normalizeTag(draftTag ?? "") ?? "")
+    setChosenTag(draftTag)
+  }
+
+  /** Home's passkey step: the passkey and the claim run under the chosen tag. */
+  const createChosenAccount = () => {
     // An in-app browser holds at the terms sheet, which explains why no passkey can start.
     if (inAppHold) setStep("terms")
     else {
@@ -859,11 +866,7 @@ export function OnboardingScreen({
     setOwnTag(!free)
     setPastUserTag(free)
     setHandle(name)
-    if (inAppHold) setStep("terms")
-    else {
-      setStep("create")
-      setDrawnReady(true)
-    }
+    setChosenTag(name)
   }
 
   // Runs from the render that holds the drawn tag, so the claim reads it.
@@ -2768,7 +2771,7 @@ export function OnboardingScreen({
               draftTag && termsDismissible
                 ? () => {
                     closeToInvite()
-                    setPicking(true)
+                    setChosenTag(undefined)
                   }
                 : undefined
             }
@@ -3067,7 +3070,7 @@ export function OnboardingScreen({
       {pickingName && !verifying && (
         <OwnTagSheet
           free={pastUserVerified !== undefined && pastUserVerified.tag === undefined}
-          submitLabel="Create account"
+          submitLabel="Continue"
           onVerify={() => setVerifyOpen(true)}
           onClose={() => setPickingName(false)}
           onPick={pickOwnTag}
@@ -3076,8 +3079,11 @@ export function OnboardingScreen({
       )}
       {draftTag ? (
         <ActivationDraft
+          drawn={draftTag}
+          chosen={chosenTag}
           onKeep={keepDrawnTag}
           onChooseOwn={() => setPickingName(true)}
+          onCreate={createChosenAccount}
         />
       ) : freshStart ? (
         <CreateWalletStep
