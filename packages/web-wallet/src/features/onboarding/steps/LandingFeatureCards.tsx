@@ -136,9 +136,12 @@ function useLiveSavingsApy() {
   return apy
 }
 
-/** Scales the 489×577 card (plus its indicator) to fill most of the viewport height, capped by width. */
+/**
+ * Scales the 489×577 card (plus its indicator) to fill most of the viewport height, capped by its
+ * half of the width.
+ */
 function useFitZoom() {
-  const fit = () => Math.min((window.innerHeight * 0.8) / 577, (window.innerWidth * 0.42) / 549)
+  const fit = () => Math.min((window.innerHeight * 0.85) / 577, (window.innerWidth * 0.45) / 549)
   const [zoom, setZoom] = useState(fit)
   useEffect(() => {
     const onResize = () => setZoom(fit())
