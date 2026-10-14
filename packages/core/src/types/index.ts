@@ -462,28 +462,8 @@ export interface ZkProofClaimInput {
   }
 }
 
-// ── Exit-bundle protocol + generation manifest ──────────────────────
-// Cross-generation migration wire types. Pure data; the runtime GENERATIONS
-// manifest lives in constants and the wire version in front-core's
-// exitBundleCodec.
-export type {
-  ExitBundleRequest,
-  ExitBundleProceed,
-  ExitBundleHostMessage,
-  ExitBundleStage,
-  ExitBundleStatus,
-  ExitBundleNotesEnumerated,
-  ExitBundleResult,
-  ExitBundleError,
-  ExitBundleMessage,
-  GenerationStatus,
-  GenerationManifestEntry,
-  GenerationServices,
-} from "./exitBundle.js"
-
-// ── Generation stack (migration seam) ────────────────────────────────
-// Version-agnostic contract each generation's adapter implements.
-export type { GenerationStack, FrozenNotesEnumeration } from "./generationStack.js"
+// ── Generation manifest ──────────────────────────────────────────────
+export type { GenerationStatus, GenerationManifestEntry, GenerationServices } from "./generations.js"
 
 export type {
   RegistrationIntent,
