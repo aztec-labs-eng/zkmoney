@@ -49,9 +49,7 @@ env:
 jobs:
   build-contracts:
     name: Build Contracts
-    # Noir compilation is CPU-bound and nine jobs wait on it, so this is the one place in the
-    # workflow where cores buy wall clock. The e2e shards stay hosted: these AMIs carry Node 22
-    # and the bring-up needs 24.12.0.
+    # Noir compilation is CPU-bound and the test jobs wait on it.
     runs-on: gantry-aztec-8cpu
 
     steps:
@@ -129,7 +127,11 @@ jobs:
   sdk-tests:
     name: SDK Integration Tests (${{ matrix.index }}/4)
     needs: [build-contracts]
-    runs-on: ubuntu-latest
+    # This image bakes the Aztec toolchain. A hosted runner reinstalls it on every run (~2.5 min),
+    # because the repo's actions cache evicts it before the next one. On-Demand, not Spot: every
+    # extra concurrent Spot job raises the chance that AWS reclaims one mid-run.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
+    timeout-minutes: 20
     if: github.event_name == 'workflow_dispatch' || inputs.run_sdk
 
     strategy:
