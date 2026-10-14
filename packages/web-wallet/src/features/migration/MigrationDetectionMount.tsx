@@ -32,7 +32,11 @@ import {
   type MetadataMigrationRecord,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { PaylinkService, type MetadataMigrationService } from "@obsidion/sdk"
+import {
+  PaylinkService,
+  type MetadataMigrationService,
+  type MigrationSourceQuote,
+} from "@obsidion/sdk"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   ConfirmationSheetDetailRow,
@@ -203,14 +207,19 @@ export function MigrationDetectionMount() {
 
   // A destination with the metadata-update SIPA settles every source through it.
   const metadataFlow = !!current?.updateMetadataSIPAImplementation
-  // Through the metadata flow a source moves only what its first batch can afford. A result
-  // belongs to the scan it was checked for; a newer scan's sources are unchecked until it lands.
+  // Through the metadata flow a source moves what its batches afford, quoted from chain. A quote
+  // belongs to the scan it was taken for; a newer scan's sources are unquoted until it lands.
   const [checked, setChecked] = useState<{
     residuals: HistoricResidualSummary[]
-    movable: ReadonlyMap<string, boolean>
+    quotes: ReadonlyMap<string, MigrationSourceQuote>
     failed: boolean
   }>()
+  // Past the saved run's first refund, its source's rest pays only ordinary deposit fees.
+  const settledPortal =
+    resumeSource && firstRefundSettled(metadataRecord) ? resumeSource.portal.toLowerCase() : ""
   useEffect(() => {
+    // A running migration moves the funds it would quote; it quotes them again once it stops.
+    if (migrating) return
     const sources = residuals.filter(holdsFunds)
     if (
       !sources.length ||
@@ -226,7 +235,7 @@ export function MigrationDetectionMount() {
     }
     let cancelled = false
     void (async () => {
-      const next = new Map<string, boolean>()
+      const next = new Map<string, MigrationSourceQuote>()
       let failed = false
       for (const r of sources) {
         try {
@@ -238,31 +247,47 @@ export function MigrationDetectionMount() {
             historic: r.tuple,
             current,
           })
-          next.set(r.tuple.portal.toLowerCase(), await session.service.movable())
+          const portal = r.tuple.portal.toLowerCase()
+          next.set(
+            portal,
+            await session.service.quote({ firstBatchSettled: portal === settledPortal }),
+          )
         } catch (error) {
           failed = true
-          console.warn(`[migration] movable check failed for ${r.tuple.portal}:`, error)
+          console.warn(`[migration] quote failed for ${r.tuple.portal}:`, error)
         }
       }
       if (cancelled) return
-      setChecked({ residuals, movable: next, failed })
+      setChecked({ residuals, quotes: next, failed })
     })()
     return () => {
       cancelled = true
     }
-  }, [residuals, metadataFlow, obsidionWallet, obsidionAccount, current, tokenService, contractService])
+  }, [
+    residuals,
+    metadataFlow,
+    settledPortal,
+    migrating,
+    obsidionWallet,
+    obsidionAccount,
+    current,
+    tokenService,
+    contractService,
+  ])
+  const quoted = checked?.residuals === residuals ? checked : undefined
+  const quoteOf = (r: HistoricResidualSummary) =>
+    metadataFlow ? quoted?.quotes.get(r.tuple.portal.toLowerCase()) : undefined
   // Without the metadata flow a live balance moves whole, and nothing moves a frozen source.
-  const movable = checked?.residuals === residuals ? checked : undefined
   const movableState = (r: HistoricResidualSummary) =>
     !metadataFlow
       ? !r.frozen && r.balance > 0n
       : holdsFunds(r)
-        ? movable?.movable.get(r.tuple.portal.toLowerCase())
+        ? quoteOf(r) && quoteOf(r)!.movable > 0n
         : false
   const migratable = residuals.find((r) => movableState(r) === true)
   // A source still being checked is neither offered nor written off yet.
   const checkingMovable = residuals.some((r) => movableState(r) === undefined)
-  const scanFailed = residuals.some((r) => r.incomplete) || !!movable?.failed
+  const scanFailed = residuals.some((r) => r.incomplete) || !!quoted?.failed
   // Only a complete inventory with nothing to move or resume falls through to the registration
   // update, so an unreadable source never reads as an empty one.
   const nothingToMove =
@@ -318,10 +343,12 @@ export function MigrationDetectionMount() {
     setDismissed(false)
     setRequested(true)
   }, [request])
-  const amount =
-    migratable && migratable.balance > 0n
-      ? usd(Number(formatUnits(migratable.balance, DEFAULT_DECIMALS)))
-      : ""
+  // The source this run moves, and what it moves: the quote, or a live balance moved whole.
+  const executing = residuals.find(
+    (r) => !!source && r.tuple.portal.toLowerCase() === source.portal.toLowerCase(),
+  )
+  const moving = (executing && (metadataFlow ? quoteOf(executing)?.movable : migratable?.balance)) ?? 0n
+  const amount = moving > 0n ? usd(dollars(moving)) : ""
   // Read per deployment pair; a failed read shows no fee and blocks nothing.
   const fee = useQuery({
     queryKey: ["migration-fee", migratable?.tuple.portal, current?.portal],
@@ -341,17 +368,14 @@ export function MigrationDetectionMount() {
   const feeValue = (display: string | undefined) =>
     fee.isPending ? "…" : display ? `~${usd(Number(display))}` : undefined
 
-  const stranded = (r: HistoricResidualSummary) =>
-    (r.frozen || metadataFlow) && movableState(r) === false
-      ? metadataFlow
-        ? ("small" as const)
-        : ("frozen" as const)
-      : undefined
-  const notes = residuals.flatMap((r) => residualItems(r, stranded(r)).map(itemNote))
-  // What can't move now. Residuals with nothing to do (a deposit in transit, a paylink still in its
-  // claim window) are a notification, not a boot modal: the modal asks only for an action.
-  const stuck = residuals.flatMap((r) => residualItems(r, stranded(r), movableState(r) === true))
-  const description = stuck.map(itemNote).join(" · ")
+  // What this run won't move: "Also there", and the notification. Residuals with nothing to do (a
+  // deposit in transit, a paylink still in its claim window) are a notification, not a boot modal:
+  // the modal asks only for an action.
+  const stuck = residuals.flatMap((r) =>
+    residualItems(r, { metadataFlow, quote: quoteOf(r), executing: r === executing }),
+  )
+  const notes = stuck.map(itemNote)
+  const description = notes.join(" · ")
   // Only a complete scan judges the row; an incomplete one leaves it as it is.
   const scanComplete = scanned && !scanFailed && !checkingMovable && !chainTimeUnknown
   useEffect(() => {
@@ -434,10 +458,11 @@ export function MigrationDetectionMount() {
           if (record?.phase === "done") {
             setResumeSource(null)
             await loadAssets()
-            await refresh()
           }
         } finally {
           unsubscribe()
+          // The run moved funds the last scan counted: scan again rather than quote over it.
+          await refresh()
         }
         return
       }
@@ -659,62 +684,103 @@ export function MigrationDetectionMount() {
   )
 }
 
+/**
+ * Whether the saved run's first refund has executed on L1: the deposit it funds has reached the
+ * destination, which the run waits for before it activates sponsorship.
+ */
+function firstRefundSettled(record: MetadataMigrationRecord | null): boolean {
+  return !!record && ["subscribing", "recovering", "done"].includes(record.phase)
+}
+
 /** Funds a source's first batch could move: a balance, or a frozen source's unclaimed deposits. */
 function holdsFunds(r: HistoricResidualSummary): boolean {
   return r.balance > 0n || (r.frozen && r.sweptDeposits > 0)
 }
 
-/** One kind of fund left on a retired version. */
+/** One kind of fund left on a retired version; `amount` in dollars when known. */
 type ResidualItem =
-  | { kind: "balance"; amount: bigint; stranded: "small" | "frozen" }
-  | { kind: "unclaimed" | "transit" | "waiting" | "link"; count: number }
-  | { kind: "locked"; count: number; until: string }
+  | { kind: "balance"; amount: number; stranded: "small" | "frozen" }
+  | { kind: "other"; amount: number }
+  | { kind: "unclaimed" | "transit" | "waiting" | "link"; count: number; amount?: number }
+  | { kind: "locked"; count: number; amount?: number; until: string }
+
+const dollars = (amount: bigint) => Number(formatUnits(amount, DEFAULT_DECIMALS))
+// Dust under a cent still counts: never show it as nothing.
+const money = (amount: number) => (amount > 0 && amount < 0.005 ? "<$0.01" : usd(amount))
+
+/** A payment link's amount is its row's; one without a known amount leaves the total unknown. */
+function linkTotal(rows: HistoricResidualSummary["paylinkCandidates"]): number | undefined {
+  if (rows.some((row) => !row.token || row.token.hasUnknownAmount)) return undefined
+  return rows.reduce((sum, row) => sum + row.token!.amount, 0)
+}
 
 /**
- * What a residual holds, kind by kind. A balance is listed only when `stranded`: no first batch can
- * afford it, or the destination cannot take a frozen source. A source that is `moving` leaves out
- * what Move funds takes: its balance and, when frozen, its unclaimed deposits.
+ * What a residual holds that a run won't move now, kind by kind. A quoted source shows what no batch
+ * affords, and, unless the run takes it (`executing`), what it moves later. A live balance already
+ * counts its unspent deposits, and a quote counts a frozen source's.
  */
 function residualItems(
   r: HistoricResidualSummary,
-  stranded?: "small" | "frozen",
-  moving = false,
+  v: { metadataFlow: boolean; quote?: MigrationSourceQuote; executing: boolean },
 ): ResidualItem[] {
   const items: ResidualItem[] = []
-  if (stranded && r.balance > 0n) items.push({ kind: "balance", amount: r.balance, stranded })
-  if (r.sweptDeposits > 0 && !(moving && r.frozen))
+  if (v.quote) {
+    if (!v.executing && v.quote.movable > 0n)
+      items.push({ kind: "other", amount: dollars(v.quote.movable) })
+    if (v.quote.stranded > 0n)
+      items.push({ kind: "balance", amount: dollars(v.quote.stranded), stranded: "small" })
+  } else if (r.balance > 0n && r.frozen) {
+    const stranded = v.metadataFlow ? "small" : "frozen"
+    items.push({ kind: "balance", amount: dollars(r.balance), stranded })
+  } else if (r.balance > 0n && !v.executing) {
+    items.push({ kind: "other", amount: dollars(r.balance) })
+  }
+  if (r.frozen && r.sweptDeposits > 0 && !v.quote)
     items.push({ kind: "unclaimed", count: r.sweptDeposits })
-  if (r.inTransitDeposits > 0) items.push({ kind: "transit", count: r.inTransitDeposits })
-  if (r.waitingDeposits > 0) items.push({ kind: "waiting", count: r.waitingDeposits })
+  if (r.inTransitDeposits > 0) {
+    const amount = r.inTransitAmount > 0n ? dollars(r.inTransitAmount) : undefined
+    items.push({ kind: "transit", count: r.inTransitDeposits, amount })
+  }
+  // A quote reads the Inbox later than the scan did, so a quoted source's waiting is its quote's.
+  const waiting = v.quote ? v.quote.waiting : r.waitingAmount
+  if (r.waitingDeposits > 0 && (!v.quote || waiting > 0n)) {
+    const amount = waiting > 0n ? dollars(waiting) : undefined
+    items.push({ kind: "waiting", count: r.waitingDeposits, amount })
+  }
   // With the chain clock unread, a still-escrowed link is neither refundable nor locked yet.
-  const links = r.paylinkCandidates.length - r.lockedPaylinks.length
-  if (links > 0) items.push({ kind: "link", count: links })
+  const open = r.paylinkCandidates.filter((row) => !r.lockedPaylinks.includes(row))
+  if (open.length > 0) items.push({ kind: "link", count: open.length, amount: linkTotal(open) })
   if (r.lockedPaylinks.length > 0) {
-    const until = lockedUntilLabel(r.lockedPaylinks)
-    items.push({ kind: "locked", count: r.lockedPaylinks.length, until })
+    items.push({
+      kind: "locked",
+      count: r.lockedPaylinks.length,
+      amount: linkTotal(r.lockedPaylinks),
+      until: lockedUntilLabel(r.lockedPaylinks),
+    })
   }
   return items
 }
 
-const usdOf = (amount: bigint) => usd(Number(formatUnits(amount, DEFAULT_DECIMALS)))
-
 /** A few words each, for the bell and "Also there". */
 function itemNote(item: ResidualItem): string {
+  const sum = item.amount === undefined ? undefined : money(item.amount)
   switch (item.kind) {
     case "balance":
-      return item.stranded === "small"
-        ? `${usdOf(item.amount)} too small to move`
-        : `${usdOf(item.amount)} on a frozen version`
+      return item.stranded === "small" ? `${sum} too small to move` : `${sum} on a frozen version`
+    case "other":
+      return `${sum} on another old version`
     case "unclaimed":
-      return `${item.count} unclaimed deposit(s)`
+      return sum ? `${sum} in unclaimed deposits` : `${item.count} unclaimed deposit(s)`
     case "transit":
-      return `${item.count} deposit(s) in transit`
+      return sum ? `${sum} in transit` : `${item.count} deposit(s) in transit`
     case "waiting":
-      return `${item.count} deposit(s) waiting on the old network`
+      return sum
+        ? `${sum} waiting on the old network`
+        : `${item.count} deposit(s) waiting on the old network`
     case "link":
-      return `${item.count} open paylink(s)`
+      return sum ? `${sum} in open paylink(s)` : `${item.count} open paylink(s)`
     case "locked":
-      return `${item.count} paylink(s) locked until ${item.until}`
+      return `${sum ? `${sum} in` : item.count} paylink(s) locked until ${item.until}`
   }
 }
 
@@ -724,26 +790,33 @@ const links = (n: number) => (n === 1 ? "a payment link" : `${n} payment links`)
 /** Why each kind is still there, for the dialog's list. */
 function itemLine(item: ResidualItem): string {
   const one = "count" in item && item.count === 1
+  const sum = item.amount === undefined ? undefined : money(item.amount)
   switch (item.kind) {
     case "balance":
-      return `${usdOf(item.amount)} can't be moved now`
+      return `${sum} can't be moved now`
+    case "other":
+      return `${sum} is on another old version`
     case "unclaimed":
-      return `${
-        one ? "An unclaimed deposit" : `${item.count} unclaimed deposits`
-      } can't be moved now`
+      return sum
+        ? `${sum} in unclaimed deposits can't be moved now`
+        : `${one ? "An unclaimed deposit" : `${item.count} unclaimed deposits`} can't be moved now`
     case "transit":
-      return `${deposits(item.count)} in transit: the old network hasn't credited ${
+      return `${sum ?? deposits(item.count)} in transit: the old network hasn't credited ${
         one ? "it" : "them"
       } yet`
     case "waiting":
-      return `${deposits(item.count)} waiting: the old network must close its Inbox tree before ${
-        one ? "it" : "they"
-      } can move`
+      return `${
+        sum ?? deposits(item.count)
+      } waiting: the old network must close its Inbox tree before ${one ? "it" : "they"} can move`
     case "link":
-      return `Funds are still in ${links(item.count)} on the old version`
+      return sum
+        ? `${sum} is still in ${links(item.count)} on the old version`
+        : `Funds are still in ${links(item.count)} on the old version`
     case "locked":
-      return `${one ? "A payment link is" : `${item.count} payment links are`} locked until ${
-        item.until
-      }`
+      return sum
+        ? `${sum} in ${links(item.count)} locked until ${item.until}`
+        : `${one ? "A payment link is" : `${item.count} payment links are`} locked until ${
+            item.until
+          }`
   }
 }

@@ -213,11 +213,12 @@ describe("live migration withdrawal durability", () => {
   )
 })
 
-describe("live migration movability", () => {
+describe("live migration quote", () => {
   // The fixture's exit is the relayer tip plus a funding cut of 5.
   const exit = WITHDRAW_RELAYER_TIP + 5n
+  const minimums = { first: 100n, later: 2n }
 
-  it("is movable exactly when prepare can take a first batch", async () => {
+  it("quotes the whole balance exactly when prepare can take a first batch", async () => {
     const f = fixture()
     const saved: MigrationFundingBatch[] = []
     f.batches.get.mockResolvedValue(undefined)
@@ -226,20 +227,32 @@ describe("live migration movability", () => {
     })
     vi.spyOn(f.source, "restore").mockResolvedValue({ netAmount: 100n })
     f.balance.mockResolvedValue(100n + exit)
-    expect(await f.source.movable(100n)).toBe(true)
+    expect(await f.source.quote(minimums)).toEqual({
+      movable: 100n + exit,
+      stranded: 0n,
+      waiting: 0n,
+    })
     await f.source.prepare(f.recipient, 100n)
     expect(BigInt(saved[0]!.amount) - BigInt(saved[0]!.exitFee)).toBe(100n)
     f.balance.mockResolvedValue(99n + exit)
-    expect(await f.source.movable(100n)).toBe(false)
+    expect(await f.source.quote(minimums)).toEqual({
+      movable: 0n,
+      stranded: 99n + exit,
+      waiting: 0n,
+    })
     await expect(f.source.prepare(f.recipient, 100n)).rejects.toThrow("do not cover")
   })
 
-  it("is not movable below its exit fee or once empty", async () => {
+  it("quotes a balance above the withdrawal cap in full", async () => {
     const f = fixture()
-    f.balance.mockResolvedValue(exit - 1n)
-    expect(await f.source.movable(1n)).toBe(false)
+    f.balance.mockResolvedValue(3n * TX_AMOUNT_CAP)
+    expect((await f.source.quote(minimums)).movable).toBe(3n * TX_AMOUNT_CAP)
+  })
+
+  it("quotes nothing once empty", async () => {
+    const f = fixture()
     vi.mocked(f.source.state).mockResolvedValue("empty")
     f.balance.mockResolvedValue(10n * exit)
-    expect(await f.source.movable(1n)).toBe(false)
+    expect(await f.source.quote(minimums)).toEqual({ movable: 0n, stranded: 0n, waiting: 0n })
   })
 })

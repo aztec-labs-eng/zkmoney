@@ -45,8 +45,12 @@ export interface HistoricResidualSummary {
   sweptDeposits: number
   /** Broadcast SIPAs on the historic deployment that still hold L1 funds awaiting a sweep. */
   inTransitDeposits: number
+  /** What those SIPAs hold (raw units). */
+  inTransitAmount: bigint
   /** Unprocessed deposits a frozen portal refunds once the old network closes their Inbox tree. */
   waitingDeposits: number
+  /** What those deposits hold (raw units). */
+  waitingAmount: bigint
   /** Creator paylink escrows on the historic token the creator can refund now. */
   paylinkEscrows: number
   /** Creator paylinks on the historic token still inside their claim window — not refundable yet. */
@@ -68,7 +72,9 @@ export interface HistoricResidualDeps {
   frozenSource?(
     tuple: OxideEnvTuple,
     depositDescriptors: () => Promise<FrozenDepositDescriptor[]>,
-  ): Promise<{ notes: bigint; deposits: number; waiting: number } | undefined>
+  ): Promise<
+    { notes: bigint; deposits: number; waiting: number; waitingAmount: bigint } | undefined
+  >
   /**
    * Chain/PXE-only SIPA discovery for one historic deployment. The caller binds note sync, the
    * retiring token balance, and the L2 nullifier check because those need the unlocked wallet/node.
@@ -113,7 +119,9 @@ export async function probeHistoricResiduals(
       let incomplete = false
       let sweptDeposits = 0
       let inTransitDeposits = 0
+      let inTransitAmount = 0n
       let waitingDeposits = 0
+      let waitingAmount = 0n
       // A frozen portal refunds a deposit whatever its L2 state, so its scan skips the claim check.
       let swept: ReturnType<typeof scanSweptDeposits> | undefined
       const sweptScan = () =>
@@ -140,7 +148,10 @@ export async function probeHistoricResiduals(
           balance = refundable.notes
           sweptDeposits = refundable.deposits
           waitingDeposits = refundable.waiting
-          inTransitDeposits = (await sweptScan()).inTransit.length
+          waitingAmount = refundable.waitingAmount
+          const { inTransit } = await sweptScan()
+          inTransitDeposits = inTransit.length
+          inTransitAmount = inTransit.reduce((sum, d) => sum + d.balance, 0n)
         }
       } catch (error) {
         incomplete = true
@@ -183,6 +194,7 @@ export async function probeHistoricResiduals(
             })
             sweptDeposits = scan.refundable.length
             inTransitDeposits = scan.inTransit.length
+            inTransitAmount = scan.inTransit.reduce((sum, d) => sum + d.balance, 0n)
           }
         } catch (error) {
           incomplete = true
@@ -224,7 +236,9 @@ export async function probeHistoricResiduals(
         frozen,
         sweptDeposits,
         inTransitDeposits,
+        inTransitAmount,
         waitingDeposits,
+        waitingAmount,
         paylinkEscrows,
         lockedPaylinks,
         paylinkCandidates,

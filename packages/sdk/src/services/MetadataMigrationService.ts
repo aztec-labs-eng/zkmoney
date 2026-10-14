@@ -78,8 +78,21 @@ export interface MetadataMigrationSource {
   /** Existing source recovery adapter, restricted to ordinary DepositSIPAs after bootstrap. */
   recoverRemaining(): Promise<void>
   remainingComplete(): Promise<boolean>
-  /** Whether one batch nets more than `minimumNetAmount` after the source's exit fee. */
-  movable?(minimumNetAmount: bigint): Promise<boolean>
+  /**
+   * What a run moves from here now, by the rule each batch applies: the first must net at least
+   * `first` after the source's exit, each later one at least `later`.
+   */
+  quote?(minimums: { first: bigint; later: bigint }): Promise<MigrationSourceQuote>
+}
+
+/** Funds still on the source, read from chain. A refund counts until it executes on L1. */
+export interface MigrationSourceQuote {
+  /** What a run moves now. */
+  movable: bigint
+  /** What no batch can afford. */
+  stranded: bigint
+  /** What the source can't refund yet. */
+  waiting: bigint
 }
 
 type FpcOptions = MigrationBootstrapOptions["fpc"]
@@ -307,11 +320,22 @@ export class MetadataMigrationService {
     return { skipped, minimum: fee + 1n }
   }
 
-  /** Whether the source can fund its next step now, by the rule `prepare` applies. */
-  async movable(): Promise<boolean> {
+  /**
+   * What a run moves from the source now, by the rules `prepare` and recovery apply. Once the saved
+   * run's first refund has settled (`firstBatchSettled`), the rest pays only ordinary deposit fees.
+   */
+  async quote(opts: { firstBatchSettled?: boolean } = {}): Promise<MigrationSourceQuote> {
     const o = this.options
-    if (!o.source.movable) throw new Error("This migration source cannot report movable funds")
-    return o.source.movable((await this.firstBatch(() => o.source.state())).minimum)
+    if (!o.source.quote) throw new Error("This migration source cannot quote its funds")
+    const later = (await readOrdinaryDepositFee(o.client, o.destination)) + 1n
+    const first = opts.firstBatchSettled
+      ? later
+      : (await this.firstBatch(() => o.source.state())).minimum
+    return o.source.quote({ first, later })
+  }
+
+  async movable(): Promise<boolean> {
+    return (await this.quote()).movable > 0n
   }
 
   private async recurring(): Promise<boolean> {
