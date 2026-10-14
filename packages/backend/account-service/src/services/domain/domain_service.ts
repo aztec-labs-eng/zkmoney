@@ -155,8 +155,9 @@ export class DomainService {
   /**
    * Read-only availability probe for /domain/available. The grant-bearing POST also checks whether
    * the token is active for this name and whether it is already bound. Liveness uses the chain clock.
-   * A reservation lapses after its hold while a registered name stays taken, so a name on the
-   * Registry reads `reserved`. Without a Registry reader only the DB answers.
+   * A reservation lapses after its hold while a registered name stays taken, so a name the DB
+   * calls available is checked against the Registry and reads `reserved` when it is on chain.
+   * Without a Registry reader only the DB answers.
    */
   async checkAvailability(
     nameHash: Hex,
@@ -167,23 +168,26 @@ export class DomainService {
     const tokenHash = grantToken
       ? createHash("sha256").update(grantToken, "utf8").digest()
       : undefined
-    const [result, registered] = await Promise.all([
-      this.policy
-        .checkAvailability(
-          nameHash,
-          nowSeconds,
-          tokenHash,
-          bootstrap ? `bootstrap-key:${bootstrap.toLowerCase()}` : undefined,
-        )
-        .catch(() => {
-          throw new HttpError(503, "name policy store unavailable")
-        }),
-      this.nameRegistered?.(nameHash).catch(() => {
-        throw new HttpError(503, "name registry unavailable", {
-          retryAfterSec: RETRY_AFTER_CLOCK_SEC,
-        })
-      }),
-    ])
+    let result: AvailabilityResult
+    try {
+      result = await this.policy.checkAvailability(
+        nameHash,
+        nowSeconds,
+        tokenHash,
+        bootstrap ? `bootstrap-key:${bootstrap.toLowerCase()}` : undefined,
+      )
+    } catch {
+      throw new HttpError(503, "name policy store unavailable")
+    }
+    if (result.status !== "available" || !this.nameRegistered) return result
+    let registered: boolean
+    try {
+      registered = await this.nameRegistered(nameHash)
+    } catch {
+      throw new HttpError(503, "name registry unavailable", {
+        retryAfterSec: RETRY_AFTER_CLOCK_SEC,
+      })
+    }
     return registered ? { ...result, status: "reserved" } : result
   }
 

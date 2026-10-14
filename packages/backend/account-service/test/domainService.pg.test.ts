@@ -466,6 +466,20 @@ describe("DomainService — availability probe (unauthenticated, read-only)", ()
     expect(nameRegistered).toHaveBeenCalledWith(NAME_HASH)
   })
 
+  it.each(["reserved", "blocked"] as const)(
+    "skips the Registry when the DB already reports %s",
+    async (status) => {
+      const nameRegistered = vi.fn(async () => true)
+      const result = { status, blocked: status === "blocked" }
+      const { service } = makeService(undefined, undefined, {
+        checkAvailability: result,
+        nameRegistered,
+      })
+      await expect(service.checkAvailability(NAME_HASH)).resolves.toEqual(result)
+      expect(nameRegistered).not.toHaveBeenCalled()
+    },
+  )
+
   it("answers from the DB alone without a Registry reader", async () => {
     const { service } = makeService(undefined, undefined, {
       checkAvailability: { status: "available", blocked: false },
