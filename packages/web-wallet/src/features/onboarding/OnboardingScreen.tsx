@@ -136,6 +136,14 @@ import {
   type PasskeyHints,
 } from "./oxideOnboarding"
 import { clearNameGrant, scopeNameGrant, setDrawnOfferTag, stashDrawnGrant } from "./nameGrant"
+import { grantPastUser, PastUserAlreadyUsedError } from "./pastUserClaim"
+import {
+  pastUserClaimedAtGrant,
+  setVerifyOpen,
+  usePastUserVerified,
+  useVerifyOpen,
+} from "./usePastUserCheck"
+import { loadPastUserVerified, savePastUserVerified } from "./pastUserCheck"
 import { drawTag, routeGrantIsCurrent } from "./nameAvailability"
 import {
   abandonPendingRegistration,
@@ -149,7 +157,7 @@ import {
 } from "./webRegistration"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { ActivationDraft } from "./ActivationHome"
-import { rememberTagWelcome, setPicking } from "./tagPick"
+import { rememberTagWelcome, saveTagDraft, setPicking } from "./tagPick"
 import { OwnTagSheet } from "./OwnTagSheet"
 import { confirmRegistrationTag, useRegistrationStage } from "./openRegistration"
 import { InvitationChrome } from "./InvitationChrome"
@@ -456,6 +464,10 @@ export function OnboardingScreen({
   // The drawn tag waiting on keep-or-choose: the passkey is named after the tag the visitor settles on.
   // How the visitor got a tag of their own instead of the drawn one: paid, or a past user's grant.
   const [ownTag, setOwnTag] = useState(false)
+  // The own tag came free through a past user's grant, so it claims like a kept drawn tag.
+  const [pastUserTag, setPastUserTag] = useState(false)
+  const pastUserVerified = usePastUserVerified()
+  const verifying = useVerifyOpen()
   const [pickingName, setPickingName] = useState(false)
   const [drawnReady, setDrawnReady] = useState(false)
   const [step, setStepState] = useState<Step>(
@@ -811,6 +823,8 @@ export function OnboardingScreen({
     // Back from the terms sheet can return here after an own pick.
     setDrawn(true)
     setOwnTag(false)
+    // A past user's pick became the draft, so a reload keeps it free.
+    setPastUserTag(draftTag !== undefined && loadPastUserVerified()?.tag === draftTag)
     setHandle(normalizeTag(draftTag ?? "") ?? "")
     // An in-app browser holds at the terms sheet, which explains why no passkey can start.
     if (inAppHold) setStep("terms")
@@ -820,11 +834,30 @@ export function OnboardingScreen({
     }
   }
 
-  /** Swaps the drawn tag for one the visitor picked, at the paid price; a past user verifies later. */
-  const pickOwnTag = (name: string) => {
+  /**
+   * Swaps the drawn tag for one the visitor picked: free when a past user's verification earns its
+   * grant, else at the paid price.
+   */
+  const pickOwnTag = async (name: string) => {
+    const verified = loadPastUserVerified()
+    const free = verified !== undefined && verified.tag === undefined
+    if (free) {
+      try {
+        stashDrawnGrant(name, await grantPastUser(verified, name))
+      } catch (err) {
+        // A spent proof never earns a grant: the pick falls back to the paid price.
+        if (!(err instanceof PastUserAlreadyUsedError)) throw err
+        pastUserClaimedAtGrant()
+        return
+      }
+      savePastUserVerified({ ...verified, tag: name })
+      // The drawn tag's grant is gone: the pick is what a reload resumes.
+      setDrawnOfferTag(name)
+    }
     setPickingName(false)
-    setDrawn(false)
-    setOwnTag(true)
+    setDrawn(free)
+    setOwnTag(!free)
+    setPastUserTag(free)
     setHandle(name)
     if (inAppHold) setStep("terms")
     else {
@@ -900,7 +933,10 @@ export function OnboardingScreen({
       addressRef.current = keys.account.getAddress().toString()
       if (gen !== opGen.current) return
       if (handle && (fromPaylink || drawn || ownTag)) {
-        rememberRegistrationRoute(handle, fromPaylink ? "ticket" : ownTag ? "paid" : "random")
+        rememberRegistrationRoute(
+          handle,
+          fromPaylink ? "ticket" : pastUserTag ? "past_user" : ownTag ? "paid" : "random",
+        )
       }
       if (resumeTicketWithKeys(keys, previousStorageId)) return
       if (reloadIfSessionSwitched(previousStorageId, addressRef.current)) return abandonOp()
@@ -910,11 +946,10 @@ export function OnboardingScreen({
       // Kept at signup: the tag is settled, so its address may be broadcast.
       const claimed = drawn ? currentRegistration() : null
       if (claimed) confirmRegistrationTag(claimed)
-      if (claimed && draftTag) rememberTagWelcome(claimed.tag)
-      // An own tag waits on register-or-verify before its address is broadcast.
-      if (ownTag) setPicking(true)
+      if (claimed && draftTag && !pastUserTag) rememberTagWelcome(claimed.tag)
       // The account is entered: Home stops hosting the signup and opens on it.
       if (draftTag && loadOnboardedIdentity()) setDrawnOfferTag(undefined)
+      saveTagDraft("")
     } catch (err) {
       if (gen !== opGen.current || isGateCancelled(err)) return
       // Its own scope ended it, as when the screen left: whatever it threw, nothing failed.
@@ -3029,12 +3064,11 @@ export function OnboardingScreen({
           <LostRegistrationNoticeCard />
         </>
       )}
-      {pickingName && (
+      {pickingName && !verifying && (
         <OwnTagSheet
-          onBack={() => {
-            setPickingName(false)
-            setPicking(true)
-          }}
+          free={pastUserVerified !== undefined && pastUserVerified.tag === undefined}
+          submitLabel="Create account"
+          onVerify={() => setVerifyOpen(true)}
           onClose={() => setPickingName(false)}
           onPick={pickOwnTag}
           onLogIn={logIn}

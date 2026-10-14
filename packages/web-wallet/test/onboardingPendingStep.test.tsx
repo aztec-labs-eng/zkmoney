@@ -3661,7 +3661,7 @@ describe("the wallet owns signup", () => {
       })
       await act(async () =>
         [...document.querySelectorAll("button")]
-          .find((b) => b.textContent === "Sign up with passkey")!
+          .find((b) => b.textContent === "Create account")!
           .click(),
       )
       await settleReads()

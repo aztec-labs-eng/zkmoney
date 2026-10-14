@@ -563,7 +563,8 @@ export function HomeScreen() {
           card
         )}
 
-        {!phone && (
+        {/* The onboarding takes the full width until the name is claimed. */}
+        {!phone && !claimPending && (
           <aside className="ww-home__rail">
             <QuickActions />
 

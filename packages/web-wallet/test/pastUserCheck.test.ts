@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it } from "vitest"
 import {
   pastUserReducer,
-  pastUserRows,
+  recallPastUser,
+  rememberPastUser,
   type PastUserEvent,
   type PastUserState,
 } from "../src/features/onboarding/pastUserCheck"
@@ -9,39 +10,23 @@ import {
 const OLD = `0x3f${"00".repeat(17)}a91c` as const
 const run = (...events: PastUserEvent[]) =>
   events.reduce(pastUserReducer, { step: "connect" } as PastUserState)
-const view = (state: PastUserState) =>
-  pastUserRows(state).map((row) => [row.label, row.status, row.detail])
 
-describe("past-user steps", () => {
+describe("past-user check", () => {
   it("walks connect, sign and check to a confirmed past user", () => {
-    expect(view(run())).toEqual([
-      ["Connect your old wallet", "active", undefined],
-      ["Sign the message", "waiting", undefined],
-      ["Checking privately in your browser", "waiting", undefined],
-    ])
-    expect(view(run({ type: "connected", account: OLD }, { type: "signed" }))).toEqual([
-      ["Wallet connected", "done", "0x3f00…a91c"],
-      ["Message signed", "done", undefined],
-      ["Checking privately in your browser", "active", undefined],
-    ])
-    const confirmed = run(
-      { type: "connected", account: OLD },
-      { type: "signed" },
-      { type: "confirmed" },
-    )
-    expect(confirmed.step).toBe("confirmed")
-    expect(view(confirmed)[2]).toEqual(["Past user confirmed", "done", undefined])
+    expect(run({ type: "connected", account: OLD })).toEqual({ step: "sign", account: OLD })
+    expect(run({ type: "connected", account: OLD }, { type: "signed" }).step).toBe("check")
+    expect(
+      run({ type: "connected", account: OLD }, { type: "signed" }, { type: "confirmed" }),
+    ).toEqual({ step: "confirmed", account: OLD })
   })
 
-  it("marks the step that failed and moves no further", () => {
+  it("holds a failed step and moves no further", () => {
     const state = run(
       { type: "connected", account: OLD },
+      { type: "failed", error: "no signature" },
       { type: "signed" },
-      { type: "failed", error: "This address was already used" },
-      { type: "confirmed" },
     )
-    expect(state).toMatchObject({ step: "check", error: "This address was already used" })
-    expect(view(state)[2]).toEqual(["Checking privately in your browser", "failed", undefined])
+    expect(state).toEqual({ step: "sign", account: OLD, error: "no signature" })
   })
 
   it("ignores a step out of order, and starts over for a new wallet", () => {
@@ -52,5 +37,36 @@ describe("past-user steps", () => {
       step: "sign",
       account: OLD,
     })
+  })
+
+  it("ends on a wallet that is not on the list or already claimed, and resets from there", () => {
+    const checking = run({ type: "connected", account: OLD }, { type: "signed" })
+    expect(pastUserReducer(checking, { type: "ended", step: "not_found" })).toEqual({
+      step: "not_found",
+      account: OLD,
+    })
+    const claimed = pastUserReducer(checking, { type: "ended", step: "claimed" })
+    expect(claimed.step).toBe("claimed")
+    expect(pastUserReducer(claimed, { type: "reset" })).toEqual({ step: "connect" })
+  })
+})
+
+describe("past-user check across reloads", () => {
+  const OWNER = "0xowner"
+  beforeEach(() => sessionStorage.clear())
+
+  it("recalls a passed check only", () => {
+    rememberPastUser(OWNER, { step: "check", account: OLD })
+    expect(recallPastUser(OWNER)).toEqual({ step: "connect" })
+    rememberPastUser(OWNER, { step: "confirmed", account: OLD })
+    expect(recallPastUser(OWNER)).toEqual({ step: "confirmed", account: OLD })
+  })
+
+  it("never recalls a failed check saved by an earlier build as passed", () => {
+    sessionStorage.setItem(
+      `zkm.pastUserCheck.${OWNER}`,
+      JSON.stringify({ step: "check", account: OLD, error: "This address was already used" }),
+    )
+    expect(recallPastUser(OWNER)).toEqual({ step: "connect" })
   })
 })
