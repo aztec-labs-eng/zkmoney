@@ -52,24 +52,6 @@ export async function pendingRegistrationRecord(
 }
 
 /**
- * The pending step's revealed registration deposit address. The reveal waits on the passkey
- * ceremony + the NameClaim (and on PXE boot when it is still coming up), so the poll is generous.
- */
-export async function revealedDepositAddress(page: Page, timeoutMs = 300_000): Promise<string> {
-  // The row shows the address abbreviated so it can be eyeballed against a wallet's own display,
-  // and carries the full 40 hex characters on the copy control instead. Read it there: the visible
-  // text has no complete address to scrape.
-  // Two waits, because they fail for different reasons. The row itself is a render, so a minute
-  // is generous; the address inside it waits on the ceremony, the PXE boot and the claim. Folding
-  // them into one long wait is what let a wrong locator take five minutes to report.
-  await expect(page.locator(".ww-send-to")).toBeVisible({ timeout: 60_000 })
-  const copy = page.getByRole("button", { name: /^Copy deposit address 0x[0-9a-fA-F]{40}$/ })
-  await expect(copy).toBeVisible({ timeout: timeoutMs })
-  const label = (await copy.getAttribute("aria-label")) ?? ""
-  return label.match(/0x[0-9a-fA-F]{40}/)![0]
-}
-
-/**
  * The registration sheet is open and showing this tag.
  *
  * The heading names the route the tag takes, waived or bought, and the tag sits beside it in its
