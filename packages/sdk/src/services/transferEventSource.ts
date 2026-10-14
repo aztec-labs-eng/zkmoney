@@ -9,6 +9,7 @@
  */
 
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { BlockNumber } from "@aztec/foundation/branded-types"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
@@ -178,17 +179,27 @@ async function verifyPayout(
   if (!lane) return event
   const { paylinkPayout: _, ...plain } = event
   if (!contractService) return plain
+  let current: ContractInstanceWithAddress
   try {
-    const escrows = await escrowInstancesForKnownClasses(
+    current = await paylinkEscrowInstance(
       contractService,
-      paylinkTypeOf(lane.flavor),
-      await paylinkEscrowInstance(contractService, lane.flavor, lane.secret, lane.fallbackKeyHash),
+      lane.flavor,
+      lane.secret,
+      lane.fallbackKeyHash,
     )
-    const payer = AztecAddress.fromStringUnsafe(event.from)
-    return escrows.some((escrow) => escrow.address.equals(payer)) ? event : plain
   } catch {
     return plain
   }
+  const payer = AztecAddress.fromStringUnsafe(event.from)
+  if (current.address.equals(payer)) return event
+  // Only an earlier class needs the catalog. Failing to read it fails the tick: dropping the lane
+  // would store a plain receive the cursor then moves past.
+  const escrows = await escrowInstancesForKnownClasses(
+    contractService,
+    paylinkTypeOf(lane.flavor),
+    current,
+  )
+  return escrows.some((escrow) => escrow.address.equals(payer)) ? event : plain
 }
 
 function decodeEvent({ event, metadata }: PrivateEvent<TransferEvent>): ScannedTransferEvent {

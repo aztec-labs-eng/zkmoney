@@ -414,18 +414,17 @@ export class PaylinkService extends ServiceBase {
     if (!lane) return null
     const paylinkType = paylinkTypeOf(lane.flavor)
     const funded = AztecAddress.fromStringUnsafe(event.to)
-    const instance = (
-      await escrowInstancesForKnownClasses(
-        this.contractService,
-        paylinkType,
-        await paylinkEscrowInstance(
-          this.contractService,
-          lane.flavor,
-          lane.secret,
-          lane.fallbackKeyHash,
-        ),
-      )
-    ).find((candidate) => candidate.address.equals(funded))
+    const current = await paylinkEscrowInstance(
+      this.contractService,
+      lane.flavor,
+      lane.secret,
+      lane.fallbackKeyHash,
+    )
+    const instance = current.address.equals(funded)
+      ? current
+      : (await escrowInstancesForKnownClasses(this.contractService, paylinkType, current)).find(
+          (candidate) => candidate.address.equals(funded),
+        )
     if (!instance) return null
     const keys = await findPaylinkKeysForDay(masterSecret, lane.day, lane.secret, paylinkType)
     if (!keys?.fallbackKeyHash.equals(lane.fallbackKeyHash)) return null
