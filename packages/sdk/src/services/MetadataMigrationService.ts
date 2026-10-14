@@ -21,6 +21,7 @@ import {
   assertMetadataUpdateFresh,
   readMetadataDestinationState,
   readMetadataUpdateFee,
+  readOrdinaryDepositFee,
   type PreparedMetadataUpdate,
 } from "./metadataMigration.js"
 import {
@@ -77,6 +78,8 @@ export interface MetadataMigrationSource {
   /** Existing source recovery adapter, restricted to ordinary DepositSIPAs after bootstrap. */
   recoverRemaining(): Promise<void>
   remainingComplete(): Promise<boolean>
+  /** Whether one batch nets more than `minimumNetAmount` after the source's exit fee. */
+  movable?(minimumNetAmount: bigint): Promise<boolean>
 }
 
 type FpcOptions = MigrationBootstrapOptions["fpc"]
@@ -203,11 +206,7 @@ export class MetadataMigrationService {
     })
     const sourceState = await o.source.state()
     // A current destination record publishes no bootstrap, so its refund would never be broadcast.
-    const settled =
-      sourceState === "frozen" &&
-      (await this.recurring()) &&
-      (await readMetadataDestinationState(o.client, o.destination, o.owner)) ===
-        userRecordStateHash(o.record)
+    const settled = sourceState === "frozen" && (await this.bootstrapSkipped())
     const batch =
       sourceState === "empty" || settled
         ? undefined
@@ -283,6 +282,26 @@ export class MetadataMigrationService {
       false,
     )
     return { plan, resolution, sipa, metadata: undefined }
+  }
+
+  /** A current destination record with recurring sponsorship needs no bootstrap: recovery is ordinary deposits. */
+  private async bootstrapSkipped(): Promise<boolean> {
+    const o = this.options
+    return (
+      (await this.recurring()) &&
+      (await readMetadataDestinationState(o.client, o.destination, o.owner)) ===
+        userRecordStateHash(o.record)
+    )
+  }
+
+  /** Whether the source can fund its next step now: the bootstrap's metadata fee, or an ordinary deposit fee. */
+  async movable(): Promise<boolean> {
+    const o = this.options
+    if (!o.source.movable) throw new Error("This migration source cannot report movable funds")
+    const fee = (await this.bootstrapSkipped())
+      ? await readOrdinaryDepositFee(o.client, o.destination)
+      : await readMetadataUpdateFee(o.client, o.destination)
+    return o.source.movable(fee + 1n)
   }
 
   private async recurring(): Promise<boolean> {

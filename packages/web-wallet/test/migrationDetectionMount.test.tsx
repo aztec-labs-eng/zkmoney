@@ -234,6 +234,75 @@ describe("MigrationDetectionMount — metadata external funding", () => {
   })
 })
 
+describe("MigrationDetectionMount — frozen sources", () => {
+  const current = {
+    ...incomplete.tuple,
+    portal: "0x" + "02".repeat(20),
+    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+  }
+  const frozen = (over: Partial<HistoricResidualSummary>): HistoricResidualSummary => ({
+    ...incomplete,
+    frozen: true,
+    incomplete: false,
+    ...over,
+  })
+  const session = (movable: boolean) =>
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: { movable: async () => movable, needsMigration: async () => false },
+    })
+  const probe = (residual: HistoricResidualSummary) =>
+    h.probe.mockResolvedValue({
+      current,
+      historic: [residual.tuple],
+      residuals: [residual],
+      pendingWithdrawals: 0,
+    })
+
+  it("offers Move funds for a source holding only deposits, with no amount it cannot show", async () => {
+    withTokenService()
+    session(true)
+    probe(frozen({ sweptDeposits: 2 }))
+    await render()
+    expect(detectedModal()?.textContent).toContain("Your funds sit on a retired version")
+    expect(detectedModal()?.textContent).not.toContain("Amount")
+    expect(button("Move funds")).toBeDefined()
+  })
+
+  it("names a balance no refund batch can afford instead of offering to move it", async () => {
+    withTokenService()
+    session(false)
+    probe(frozen({ balance: 5n * 10n ** 17n, sweptDeposits: 1 }))
+    await render()
+    expect(detectedModal()).toBeNull()
+    expect(residualsRow()).toMatchObject({
+      description: "$0.50 too small to move · 1 unclaimed deposit(s)",
+    })
+  })
+
+  it("names a frozen balance a destination without the metadata flow cannot take", async () => {
+    withTokenService()
+    h.probe.mockResolvedValue({
+      current: { ...current, updateMetadataSIPAImplementation: undefined },
+      historic: [incomplete.tuple],
+      residuals: [frozen({ balance: 5n * 10n ** 17n })],
+      pendingWithdrawals: 0,
+    })
+    await render()
+    expect(detectedModal()).toBeNull()
+    expect(h.metadataSession).not.toHaveBeenCalled()
+    expect(residualsRow()).toMatchObject({ description: "$0.50 on a frozen version" })
+  })
+
+  it("reads a failed check as incomplete, never as nothing to move", async () => {
+    withTokenService()
+    h.metadataSession.mockRejectedValue(new Error("source node down"))
+    probe(frozen({ sweptDeposits: 1 }))
+    await render()
+    expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+  })
+})
+
 describe("MigrationDetectionMount — metadata resume", () => {
   it("starts only on consent, ignores duplicate clicks and exposes a resumable service error", async () => {
     withTokenService()

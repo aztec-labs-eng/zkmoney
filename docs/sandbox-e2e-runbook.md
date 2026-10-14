@@ -96,7 +96,7 @@ A dead resolver or relayer never shows in the UI: the deposit is accepted and ne
    ```shell
    pnpm fund:sipa --sipa <deposit address> --amount 15
    ```
-   It prints `sendEmptyTx` lines while it drives blocks until the sweep; that is expected.
+   It prints `sendEmptyTx` lines while it drives blocks until the sweep; that is expected. What the registration fee leaves is a deposit to the account; a frozen-source migration refunds it like any other.
 5. Browser: **All set!** → **Help improve zk.money** → **No thanks** → Home.
 
 ## 5. Fund
@@ -138,23 +138,27 @@ It needs `swapEscrowLayout: "v2"` and prints `SWAP_OUTPUT_DELTA` and `RELAYER_TI
 
 ## 6b. Worked example: migrate from a frozen portal (one rollup)
 
-The wallet refunds its notes from frozen portal A and settles them on portal B.
+The wallet refunds its notes and deposits from frozen portal A and settles them on portal B.
 
 1. [A] §2 step 1 (fresh chain) and §2b step 3 (refund circuits).
 2. §4 onboard, §5 fund.
-3. Browser: **Create payment link** → `20` → **Next** → **Confirm** → **Create paylink**. Wait until the balance shows at least $80. A frozen-notes refund covers notes only, and the link's spend turns the funding deposit into a note of change.
-4. [A] Retire A, deploy B, point the wallet at B, and publish B's metadata-update SIPA:
+3. Browser: **Create payment link** → `20` → **Next** → **Confirm** → **Create paylink**. Wait until the balance shows at least $80. The link's spend turns the funding deposit into notes of change.
+4. [A] Leave a deposit on A that nothing spends before the freeze, so it refunds as a frozen deposit:
+   ```shell
+   pnpm fund:sipa --tag <handle> --amount 10
+   ```
+5. [A] Retire A, deploy B, point the wallet at B, and publish B's metadata-update SIPA:
    ```shell
    OXIDE_SANDBOX_METADATA_MIGRATION=1 pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal
    ```
-5. [A] Freeze A once the funds are in a proven block (`--after-tx <L2 tx hash>` waits on one send):
+6. [A] Freeze A once the funds are in a proven block (`--after-tx <L2 tx hash>` waits on one send):
    ```shell
    pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal
    ```
-6. Browser: reload → **Move funds** → approve two passkey prompts (the metadata update, then the refund).
-7. Browser: reload. There is no migration prompt.
+7. Browser: reload → **Move funds** → approve the passkey once for the metadata update and once per refund batch (three here: the metadata update, the notes, the deposit).
+8. Browser: reload. There is no migration prompt.
 
-Expect the migration to settle about a minute after **Move funds**, and the funds to reach B about two minutes later. B receives the notes less one relayer tip per refund, the metadata fee and a deposit fee per remainder. The registration remainder (an unspent deposit) and the open link stay on A; the dialog lists them under "Also there".
+Expect the migration to settle about two and a half minutes after **Move funds**, and the funds to reach B about two minutes later. B receives the notes and the deposit less one relayer tip per refund batch, the metadata fee and a deposit fee per remainder. The open link stays on A; the dialog lists it under "Also there".
 
 **Verify the payout independently:** [A]
 ```shell
@@ -170,14 +174,14 @@ cast logs --from-block 0 --address $A 'WithdrawalOrRefund(uint8 indexed,bytes32 
 cast logs --from-block 0 --address $B 'Deposit(bytes32 indexed,uint256,bytes32,uint256)' --rpc-url $RPC
 cast call $DAI 'balanceOf(address)(uint256)' $A --rpc-url $RPC
 ```
-`WithdrawalOrRefund`'s first topic is the flow (`1` = frozen-notes refund). A deposit's third `Deposit` field is its key; feed it to `node_getL1ToL2MessageCheckpoint` (below) — a checkpoint at or below the freeze checkpoint means a frozen deposit, no result means unprocessed:
+`WithdrawalOrRefund`'s first topic is the flow (`1` = frozen-notes refund, `2` = frozen-deposit refund). A deposit's third `Deposit` field is its key; feed it to `node_getL1ToL2MessageCheckpoint` (below) — the checkpoint its message is assigned to, built or not. At or below the freeze checkpoint means a frozen deposit, above it unprocessed:
 ```shell
 curl -s localhost:8080 -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","method":"node_getL1ToL2MessageCheckpoint","params":["<KEY>"],"id":1}'
 ```
 `cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Three relations must hold:
 - Per refund batch, B's deposit = A's refund minus the relayer tip, minus the metadata fee for the first batch or the deposit fee for each later one.
-- A's DAI balance = everything A ever deposited minus everything A ever refunded (open links plus unspent deposits).
+- A's DAI balance = everything A ever deposited minus everything A ever refunded (open links plus unprocessed deposits).
 - No SIPA with `swept() == true` still holds a balance — a stuck swept deposit shows up here.
 
 Automated: [A] `METADATA_FROZEN_SOURCE=1 pnpm --filter @obsidion/front-core test:e2e:metadata-settlement`.
@@ -186,7 +190,7 @@ Automated: [A] `METADATA_FROZEN_SOURCE=1 pnpm --filter @obsidion/front-core test
 
 Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user signs in on rollup 2 with an account still bound to rollup 1, and the wallet refunds A's notes through rollup 1's node.
 
-1. §6b steps 1–3.
+1. §6b steps 1–4.
 2. [C] Start rollup 2, its own L1 deployment on the same anvil:
    ```shell
    packages/tooling/sandbox-env/scripts/destinationRollup.sh
@@ -210,17 +214,17 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
    curl -s localhost:8083/profiles/sandbox.json | jq '.current, (.versions | map_values(.nodeUrl))'
    ```
 7. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. The migration dialog opens.
-8. Browser: **Move funds** → approve two passkey prompts.
+8. Browser: **Move funds** → approve three passkey prompts.
 9. Browser: reload. There is no migration prompt.
 
-Expect steps 2–4 to take under three minutes, the migration to settle about 75 s after **Move funds**, and the funds to reach rollup 2 about two minutes later.
+Expect steps 2–4 to take under three minutes, the migration to settle about 150 s after **Move funds**, and the funds to reach rollup 2 about two minutes later.
 
 Verify the payout: §6b's **Verify the payout independently**, unchanged — A and B's L1 state lives on the one anvil both rollups share.
 
 To stop: Ctrl-C [D] and [C], then [A] `pnpm sandbox:down`, which stops both networks. A later `sandbox:up` writes a one-version profile again.
 
 Automated:
-- [A] All of §6c, operator steps included, in a browser (about 7 min):
+- [A] All of §6c, operator steps included, in a browser (about 9 min):
   ```shell
   pnpm sandbox:down --wipe && pnpm sandbox:up --no-ticker
   pnpm --filter @obsidion/web-wallet test:e2e:qa:two-rollup

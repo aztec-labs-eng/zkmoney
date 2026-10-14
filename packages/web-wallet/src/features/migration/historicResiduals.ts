@@ -7,7 +7,8 @@
  * closes, so the modal only announces it and the pending-migration store waits it out. The
  * migration-detected modal shows iff any historic deployment reports residuals — re-checked every
  * boot until drained, so there is no persisted "seen" state to go stale. On a frozen portal the
- * balance is what is still refundable: a refund pays on L1 and leaves the L2 notes in place.
+ * balance and the deposits are what is still refundable: a refund pays on L1 and leaves the L2
+ * notes in place, and a deposit claimed on L2 after the freeze still refunds.
  *
  * Each probe runs in its own try/catch: one failing deployment or probe must not hide residuals
  * the other probes found. A failed SIPA scan is reported as `incomplete`; it never opens the modal
@@ -15,12 +16,13 @@
  * when the modal is open for another reason it shows the failure and offers a retry.
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import { TokenService, type ObsidionWallet } from "@obsidion/sdk"
 import type { Account } from "@aztec/aztec.js/account"
 import {
   createDepositExitL1Reads,
   scanRefundableDeposits,
+  scanSweptDeposits,
   paylinkRefundEligibility,
   type RefundableDeposit,
   type RefundableSipaSource,
@@ -40,7 +42,7 @@ export interface HistoricResidualSummary {
   /** Private balance on the historic l2Token (raw units); on a frozen portal, the refundable notes. */
   balance: bigint
   frozen: boolean
-  /** Swept-but-unclaimed SIPA deposits attributable to the historic portal. */
+  /** Swept SIPA deposits still unclaimed on L2, or on a frozen portal still refundable. */
   sweptDeposits: number
   /** Broadcast SIPAs on the historic deployment that still hold L1 funds awaiting a sweep. */
   inTransitDeposits: number
@@ -61,8 +63,11 @@ export interface HistoricResidualDeps {
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
   rows: Transaction[]
-  /** Refundable frozen-note total, or `undefined` while the portal is live. */
-  frozenNotes?(tuple: OxideEnvTuple): Promise<bigint | undefined>
+  /** What a frozen portal can still refund, or `undefined` while it is live. */
+  frozenSource?(
+    tuple: OxideEnvTuple,
+    depositDescriptors: () => Promise<FrozenDepositDescriptor[]>,
+  ): Promise<{ notes: bigint; deposits: number } | undefined>
   /**
    * Chain/PXE-only SIPA discovery for one historic deployment. The caller binds note sync, the
    * retiring token balance, and the L2 nullifier check because those need the unlocked wallet/node.
@@ -105,16 +110,38 @@ export async function probeHistoricResiduals(
       let balance = 0n
       let frozen = false
       let incomplete = false
+      let sweptDeposits = 0
+      let inTransitDeposits = 0
+      // A frozen portal refunds a deposit whatever its L2 state, so its scan skips the claim check.
+      let swept: ReturnType<typeof scanSweptDeposits> | undefined
+      const sweptScan = () =>
+        (swept ??= (async () => {
+          const sources = (await deps.sipaDiscovery?.sources(tuple)) ?? []
+          if (!sources.length) return { descriptors: [], inTransit: [] }
+          return scanSweptDeposits({
+            sources,
+            l1Reads: createDepositExitL1Reads(
+              deps.publicClient,
+              tuple.portal as Address,
+              await deps.sipaDiscovery!.scanRange(tuple),
+            ),
+            readSipaBalance: (address: string) => deps.sipaDiscovery!.balance(tuple, address),
+          })
+        })())
       try {
-        const refundable = await deps.frozenNotes?.(tuple)
+        const refundable = await deps.frozenSource?.(
+          tuple,
+          async () => (await sweptScan()).descriptors,
+        )
         frozen = refundable !== undefined
-        if (refundable !== undefined) balance = refundable
+        if (refundable !== undefined) {
+          balance = refundable.notes
+          sweptDeposits = refundable.deposits
+          inTransitDeposits = (await sweptScan()).inTransit.length
+        }
       } catch (error) {
         incomplete = true
-        console.warn(
-          `[migration] frozen-note probe failed for historic portal ${tuple.portal}:`,
-          error,
-        )
+        console.warn(`[migration] frozen probe failed for historic portal ${tuple.portal}:`, error)
       }
       if (!frozen && !incomplete) {
         try {
@@ -134,9 +161,7 @@ export async function probeHistoricResiduals(
         }
       }
 
-      let sweptDeposits = 0
-      let inTransitDeposits = 0
-      if (deps.sipaDiscovery) {
+      if (deps.sipaDiscovery && !frozen && !incomplete) {
         try {
           const sources = await deps.sipaDiscovery.sources(tuple)
           if (sources.length > 0) {

@@ -21,6 +21,7 @@ import { keccak256, zeroAddress, zeroHash, type Address, type Hex, type PublicCl
 import { quotedDepositFee } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { readDepositFee } from "./sipaClaim.js"
+import { readDepositSIPAImplementation } from "./sipaIntents.js"
 
 export interface MetadataDestination {
   chainId: bigint
@@ -223,4 +224,16 @@ export function readMetadataUpdateFee(
   destination: MetadataDestination,
 ): Promise<bigint> {
   return readQuotedDepositFee(client, destination.portal, destination.implementation)
+}
+
+/** What an ordinary DepositSIPA on the destination pays before its deposit. */
+export async function readOrdinaryDepositFee(
+  client: PublicClient,
+  destination: Pick<MetadataDestination, "factory" | "portal">,
+): Promise<bigint> {
+  return readQuotedDepositFee(
+    client,
+    destination.portal,
+    await readDepositSIPAImplementation(client, destination.factory, destination.portal),
+  )
 }

@@ -526,4 +526,8 @@ export type SIPADepositPhase =
   | "failed" // Terminal.
   | "recoverable" // sweep cannot proceed (e.g. sub-fee funding, or ETH) — recoverERC20/recoverETH is the exit
   | "recovered" // recoverERC20/recoverETH completed. Terminal.
-export type { MigrationFundingBatch } from "./metadataMigration.js"
+export type {
+  FrozenDepositDescriptor,
+  FrozenRefundKind,
+  MigrationFundingBatch,
+} from "./metadataMigration.js"

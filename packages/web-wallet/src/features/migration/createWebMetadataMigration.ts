@@ -17,6 +17,7 @@ import { collectOnboardingKeys } from "../onboarding/oxideOnboarding"
 import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { historicChain, historicTokenContext } from "./historicTokenContext"
+import { sourceSweptDeposits } from "./sourceSipaSources"
 
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
@@ -111,6 +112,17 @@ export async function createWebMetadataMigration(params: {
         batches,
         source: { tuple: params.historic, tokenService: sourceToken },
         sourceChain,
+        depositDescriptors: async () =>
+          (
+            await sourceSweptDeposits({
+              chain: sourceChain ?? { wallet: params.wallet, account: params.account },
+              tuple: params.historic,
+              current: params.current,
+              publicClient: client,
+              masterSecret: keys.secretKey,
+              scanHead: await client.getBlockNumber({ cacheTime: 0 }),
+            })
+          ).descriptors,
         sourceSponsor: () =>
           claimSponsorContext(
             {
