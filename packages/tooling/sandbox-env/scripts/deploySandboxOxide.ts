@@ -74,6 +74,7 @@ import {
   MockV3AggregatorBytecode,
   MockWETH9Abi,
   MockWETH9Bytecode,
+  NamePortalAbi,
   TestERC20Abi,
   TestERC20Bytecode,
   RegistrationControllerAbi,
@@ -842,9 +843,7 @@ async function deploySharedContracts(c: {
   if (!token) throw new Error("TestERC20 deployment returned no contract address")
   // Registration wiring (registration-by-deposit). Beneficiary id 0 is the domain owner; the operator
   // adds the real FPC funder later via addBeneficiary.
-  const domainOwner = privateKeyToAccount(c.domainOwnerKey)
-  const domainOwnerAddress = domainOwner.address
-  const registrationMin = registrationScheduleMin()
+  const domainOwnerAddress = privateKeyToAccount(c.domainOwnerKey).address
   const registrationFee = registrationScheduleFee()
   if (registrationFee < registrationSweepFee()) {
     throw new Error(
@@ -859,39 +858,13 @@ async function deploySharedContracts(c: {
     sipaFactory,
     sipaResolver,
   } = await deployNameRegistryStack(walletClient, publicClient, verifier, domainOwnerAddress)
-  // Payment policy, owner consent, and the 4337 account deploy live in the RegistrationController;
-  // the registry is registration-agnostic until its owner blesses one via
-  // updateRegistrationController. Registration sweeps resolve it live
-  // (registry.registrationController()), so an unblessed registry cannot register.
-  // The NamePortal relays a claimed name to the L2 address a registration names. The controller
-  // binds it immutably, so it must exist before the controller.
-  const namePortal = await deployNamePortal(walletClient, publicClient, registry, c.aztecRegistry)
-  const registrationController = await deployRegistrationController(
-    walletClient,
-    publicClient,
+  const { namePortal, registrationController } = await deployNameRelay({
+    ...c,
     registry,
     sipaFactory,
     accountFactory,
-    namePortal,
     token,
-    registrationMin,
-    registrationFee,
-    domainOwnerAddress,
-  )
-  // `updateRegistrationController` is Ownable-gated, and deployNameRegistryStack passes the
-  // deployer as the registry owner (the domain owner only signs name claims).
-  await updateRegistrationController(
-    walletClient as any,
-    publicClient as any,
-    registry,
-    registrationController,
-  )
-  const domainOwnerClient = createWalletClient({
-    account: domainOwner,
-    chain: foundry,
-    transport: http(c.l1RpcUrl),
   })
-  await seedFeeBeneficiary(publicClient, c.l1RpcUrl, domainOwner, registrationController)
   const nitroValidator = await deployMockNitroValidator(extendedClient)
   return {
     token,
@@ -907,6 +880,56 @@ async function deploySharedContracts(c: {
     registrationController,
     namePortal,
   }
+}
+
+/**
+ * Payment policy, owner consent, and the 4337 account deploy live in the RegistrationController;
+ * the registry is registration-agnostic until its owner blesses one via
+ * updateRegistrationController. Registration sweeps resolve it live
+ * (registry.registrationController()), so an unblessed registry cannot register.
+ * The NamePortal relays a claimed name to the L2 address a registration names, on a rollup of
+ * `aztecRegistry`. The controller binds it immutably, so it must exist before the controller.
+ */
+async function deployNameRelay(c: {
+  l1RpcUrl: string
+  relayerKey: Hex
+  domainOwnerKey: Hex
+  aztecRegistry: Address
+  registry: Address
+  sipaFactory: Address
+  accountFactory: Address
+  token: Address
+}): Promise<{ namePortal: Address; registrationController: Address }> {
+  const publicClient = createPublicClient({ chain: foundry, transport: http(c.l1RpcUrl) })
+  const walletClient = createWalletClient({
+    account: privateKeyToAccount(c.relayerKey),
+    chain: foundry,
+    transport: http(c.l1RpcUrl),
+  })
+  const domainOwner = privateKeyToAccount(c.domainOwnerKey)
+  const namePortal = await deployNamePortal(walletClient, publicClient, c.registry, c.aztecRegistry)
+  const registrationController = await deployRegistrationController(
+    walletClient,
+    publicClient,
+    c.registry,
+    c.sipaFactory,
+    c.accountFactory,
+    namePortal,
+    c.token,
+    registrationScheduleMin(),
+    registrationScheduleFee(),
+    domainOwner.address,
+  )
+  // `updateRegistrationController` is Ownable-gated, and deployNameRegistryStack passes the
+  // deployer as the registry owner (the domain owner only signs name claims).
+  await updateRegistrationController(
+    walletClient as any,
+    publicClient as any,
+    c.registry,
+    registrationController,
+  )
+  await seedFeeBeneficiary(publicClient, c.l1RpcUrl, domainOwner, registrationController)
+  return { namePortal, registrationController }
 }
 
 /**
@@ -1017,7 +1040,7 @@ export async function deployLocalOxideSandbox(params: {
   // Shared L1 contracts: adopt the v4 band's set (both bands then share one token/registry/
   // factory set — the migration reclaim needs the exited token to be the v5 portal's underlying),
   // or deploy fresh when running a standalone band.
-  const shared =
+  let shared =
     params.adoptShared ??
     (await deploySharedContracts({
       l1RpcUrl: params.l1RpcUrl,
@@ -1029,6 +1052,31 @@ export async function deployLocalOxideSandbox(params: {
     }))
   if (params.adoptShared) {
     console.log(`Adopting shared L1 contracts (token ${shared.token}, registry ${shared.registry})`)
+    // A NamePortal reaches only its own Aztec registry's rollups, so a rollup it can't reach gets
+    // its own portal and controller.
+    const reached = shared.namePortal
+      ? await publicClient.readContract({
+          address: shared.namePortal as Address,
+          abi: NamePortalAbi,
+          functionName: "AZTEC_REGISTRY",
+        })
+      : undefined
+    if (reached && !l1.registryAddress.equals(EthAddress.fromString(reached as string))) {
+      console.log("The adopted NamePortal relays to another rollup; deploying one for this rollup")
+      shared = {
+        ...shared,
+        ...(await deployNameRelay({
+          l1RpcUrl: params.l1RpcUrl,
+          relayerKey,
+          domainOwnerKey,
+          aztecRegistry: l1.registryAddress.toString() as Address,
+          registry: shared.registry as Address,
+          sipaFactory: shared.sipaFactory as Address,
+          accountFactory: shared.accountFactory as Address,
+          token: shared.token as Address,
+        })),
+      }
+    }
   }
   const accountMetadataRegistry = shared.accountMetadataRegistry
   const token = shared.token
@@ -1208,6 +1256,23 @@ export async function loadManifestJson(urlOrPath: string): Promise<unknown> {
   return JSON.parse(readFileSync(path, "utf8"))
 }
 
+/** The resolver-service settings a deployment owns; a portal roll rewrites only these. */
+export function resolverDeploymentEnv(
+  outputs: OxideSandboxOutputs,
+  aztecNodeUrl: string,
+): Record<string, string> {
+  return {
+    OXIDE_RESOLVER_AZTEC_NODE_URL: aztecNodeUrl,
+    OXIDE_RESOLVER_OPERATION_EXECUTOR: outputs.operationExecutor,
+    OXIDE_RESOLVER_BROADCASTER_ADDRESS: outputs.l2Broadcaster,
+    OXIDE_RESOLVER_DEPOSIT_SUBSIDY: outputs.depositSubsidy,
+    // The watcher persists an L1 scan cursor here, and a fresh chain's tip sits behind the old
+    // deployment's cursor — the watcher then refuses to scan ("chain tip N is over 64 blocks behind
+    // the scan cursor M").
+    OXIDE_RESOLVER_DATA_DIR: `data/sandbox-resolver.${outputs.l2Token.slice(2, 10).toLowerCase()}`,
+  }
+}
+
 export function atomicWrite(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true })
   const tmp = `${path}.${process.pid}.tmp`
@@ -1346,14 +1411,11 @@ is already set, it skips deployment and only writes config from those supplied a
     atomicWrite(
       RESOLVER_ENV_PATH,
       envFile({
-        OXIDE_RESOLVER_AZTEC_NODE_URL: aztecNodeUrl,
+        ...resolverDeploymentEnv(outputs, aztecNodeUrl),
         OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
         OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: outputs.registry,
         OXIDE_RESOLVER_ADDRESS: outputs.sipaResolver,
         OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: outputs.sipaFactory,
-        OXIDE_RESOLVER_OPERATION_EXECUTOR: outputs.operationExecutor,
-        OXIDE_RESOLVER_BROADCASTER_ADDRESS: outputs.l2Broadcaster,
-        OXIDE_RESOLVER_DEPOSIT_SUBSIDY: outputs.depositSubsidy,
         OXIDE_RESOLVER_L2_ACCOUNT_SECRET: env(
           "OXIDE_RESOLVER_L2_ACCOUNT_SECRET",
           DEFAULT_RESOLVER_L2_ACCOUNT_SECRET,
@@ -1364,12 +1426,6 @@ is already set, it skips deployment and only writes config from those supplied a
         ),
         OXIDE_RESOLVER_HTTP_HOST: "0.0.0.0",
         OXIDE_RESOLVER_HTTP_PORT: port(5070),
-        // Deployment-scoped: the watcher persists an L1 scan cursor here, and a fresh chain's tip
-        // sits behind the old deployment's cursor — the watcher then refuses to scan ("chain tip N
-        // is over 64 blocks behind the scan cursor M"). Roll the dir with the deployment.
-        OXIDE_RESOLVER_DATA_DIR: `data/sandbox-resolver.${outputs.l2Token
-          .slice(2, 10)
-          .toLowerCase()}`,
         // Must be the same keypair registered as this resolver's stealthPublicKey (see
         // ensureSandboxResolver) — the gateway proves with this key, and Registry.resolveWithProof
         // binds the proof's resolver pubkey to the on-chain record.
