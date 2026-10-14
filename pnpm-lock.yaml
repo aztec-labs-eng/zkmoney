@@ -688,6 +688,9 @@ importers:
       '@oxide/oxide-client':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-client
+      '@oxide/tee-enclave':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/tee-enclave
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130

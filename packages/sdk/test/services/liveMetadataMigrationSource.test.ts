@@ -3,6 +3,25 @@ import { TxExecutionResult } from "@aztec/stdlib/tx"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
+
+const SIPA = "0x00000000000000000000000000000000000000aa"
+vi.mock("../../src/services/migrationDeposit.js", () => ({
+  migrationSipaCoordinates: () => ({ day: 3, nonce: 4 }),
+  resolveMigrationDeposit: async () => ({ sipaAddress: SIPA, resolution: {} }),
+  migrationDepositCalls: async () => [],
+  receiveMigrationSweeps: async () => false,
+}))
+vi.mock("../../src/services/sipaIntents.js", () => ({
+  readDepositSIPAImplementation: async () => SIPA,
+}))
+vi.mock("../../src/services/metadataMigration.js", () => ({ readQuotedDepositFee: async () => 1n }))
+vi.mock("../../src/feePaymentMethod/claimSponsoredCall.js", () => ({
+  buildClaimSponsorPayload: async () => ({}),
+}))
+vi.mock("../../src/feePaymentMethod/claimFpcBatchGas.js", () => ({
+  claimFpcSponsoredFee: () => ({}),
+}))
+
 import {
   LiveMetadataMigrationSource,
   type LiveMetadataMigrationSourceOptions,
@@ -14,7 +33,10 @@ function fixture() {
   const account = { getAddress: () => AztecAddress.ZERO }
   let stored: MigrationFundingBatch
   const batches = {
-    get: vi.fn(async () => JSON.parse(JSON.stringify(stored)) as MigrationFundingBatch),
+    get: vi.fn(
+      async (_id?: string): Promise<MigrationFundingBatch | undefined> =>
+        JSON.parse(JSON.stringify(stored)),
+    ),
     set: vi.fn(async (_id: string, next: MigrationFundingBatch) => {
       stored = JSON.parse(JSON.stringify(next))
     }),
@@ -32,13 +54,19 @@ function fixture() {
   const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
     functionName === "FPC_FUNDING_CUT" ? cut() : false,
   )
+  const balance = vi.fn(async () => 0n)
+  const sendTx = vi.fn()
   const options = {
-    client: { readContract },
-    wallet: { node: { getTxReceipt: receipt } },
+    client: { readContract, getBlockNumber: async () => 7n },
+    wallet: { node: { getTxReceipt: receipt }, sendTx },
     account,
     source: {
       tuple: { portal: recipient },
-      tokenService: { tokenAddress: AztecAddress.ZERO, exitToL1PrivateSponsored: withdraw },
+      tokenService: {
+        tokenAddress: AztecAddress.ZERO,
+        exitToL1PrivateSponsored: withdraw,
+        getBalance: balance,
+      },
     },
     destination: { portal: recipient, factory: recipient, rollupVersion: 5n },
     registered: { user: AztecAddress.ZERO },
@@ -58,7 +86,7 @@ function fixture() {
     exitFee: String(WITHDRAW_RELAYER_TIP + 5n),
     fromBlock: "1",
   }
-  return { source, make, recipient, txHash, withdraw, receipt, cut, batches }
+  return { source, make, recipient, txHash, withdraw, receipt, cut, batches, balance, sendTx }
 }
 
 describe("live migration withdrawal durability", () => {
@@ -91,6 +119,49 @@ describe("live migration withdrawal durability", () => {
     ).rejects.toThrow("does not match")
     f.cut.mockResolvedValue(6n)
     await expect(f.source.fund("first", f.recipient)).rejects.toThrow("exit fee increased")
+    expect(f.withdraw).not.toHaveBeenCalled()
+  })
+
+  it("resumes a later batch without repeating a completed withdrawal", async () => {
+    const f = fixture()
+    const first = { ...(await f.batches.get())!, received: true }
+    const later = { ...first, received: false, burnTx: f.txHash }
+    f.batches.get.mockImplementation(async (id?: string) =>
+      id === "remaining" ? first : id === "remaining-1" ? later : undefined,
+    )
+    expect(await f.source.remainingComplete()).toBe(false)
+    f.receipt.mockResolvedValue({ executionResult: TxExecutionResult.SUCCESS })
+    await f.source.fund("remaining-1", f.recipient)
+    expect(f.withdraw).not.toHaveBeenCalled()
+    later.received = true
+    vi.mocked(f.source.state).mockResolvedValue("empty")
+    expect(await f.source.remainingComplete()).toBe(true)
+  })
+
+  it("starts the next batch from the balance left after a received one", async () => {
+    const f = fixture()
+    const first = { ...(await f.batches.get())!, received: true, broadcastTx: f.txHash }
+    const saved = new Map<string, MigrationFundingBatch>([["remaining", first]])
+    f.batches.get.mockImplementation(async (id?: string) => saved.get(id!))
+    f.batches.set.mockImplementation(async (id: string, next: MigrationFundingBatch) => {
+      saved.set(id, JSON.parse(JSON.stringify(next)))
+    })
+    const left = 10n * WITHDRAW_RELAYER_TIP
+    f.balance.mockResolvedValue(left)
+    const broadcast = `0x${"22".repeat(32)}`
+    f.sendTx.mockImplementation(async (_payload, options) => options.onTxHash(broadcast))
+    await f.source.recoverRemaining()
+    expect(saved.get("remaining")).toEqual(first)
+    expect(saved.get("remaining-1")).toMatchObject({
+      recipient: SIPA,
+      amount: String(left),
+      exitFee: String(WITHDRAW_RELAYER_TIP + 5n),
+      fromBlock: "7",
+      day: 3,
+      nonce: 4,
+      broadcastTx: broadcast,
+    })
+    // The burn waits for the broadcast to be included.
     expect(f.withdraw).not.toHaveBeenCalled()
   })
 })
