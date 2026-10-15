@@ -209,7 +209,7 @@ export async function waitForSandboxL1ToL2Message(
   const debug = createAztecNodeDebugClient(AZTEC_NODE_URL)
   await retryUntil(
     async () => {
-      if (await isL1ToL2MessageReady(wallet.node as never, messageHash as never)) return true
+      if (await isL1ToL2MessageReady(wallet.node, messageHash)) return true
       await debug.warpL2TimeAtLeastBy(1).catch((error: Error) => {
         if (WARP_SLOT_TAKEN.test(error.message)) return
         if (!WARP_UNSUPPORTED.test(error.message)) throw error
