@@ -98,7 +98,7 @@ async function readLiveSavingsApy(): Promise<number | undefined> {
 }
 
 /** How long the landing waits on the live rate before it shows without one. */
-const LIVE_APY_WAIT_MS = 5_000
+const LIVE_APY_WAIT_MS = 2_000
 
 type LiveApy = { settled: false } | { settled: true; apy: number | undefined }
 const liveApy = createExternalState<LiveApy>({ settled: false })
