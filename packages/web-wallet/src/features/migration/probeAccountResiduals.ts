@@ -24,11 +24,11 @@ import {
 } from "@obsidion/sdk"
 import { erc20Abi, type Address } from "viem"
 import { getConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { getOtherManifestSources, l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
-import { historicChain } from "./historicTokenContext"
+import { isReadableSource, sourceChain } from "./historicTokenContext"
 import { sourceSipaSources } from "./sourceSipaSources"
 import {
   countPendingWithdrawals,
@@ -74,12 +74,22 @@ export async function probeAccountResiduals(
 } | null> {
   const config = getConfig()
   const publicClient = l1PublicClient(config)
-  const { current, historic } = await IntraRollupMigrationService.detectHistoricDeployments({
-    ...config.oxideProfile,
-    network: config.network,
-    publicClient,
-    reachable: new Set(config.sourceRollupNodes?.keys()),
+  const otherSources = await getOtherManifestSources(config).catch((error) => {
+    // Under-report; next boot retries.
+    console.warn("[migration] another generation's manifest failed to load:", error)
+    return []
   })
+  const { current, historic: listed } = await IntraRollupMigrationService.detectHistoricDeployments(
+    {
+      ...config.oxideProfile,
+      network: config.network,
+      publicClient,
+      reachable: new Set(config.sourceRollupNodes?.keys()),
+      otherSources,
+    },
+  )
+  const readable = await Promise.all(listed.map((tuple) => isReadableSource(current, tuple)))
+  const historic = listed.filter((_, i) => readable[i])
   if (historic.length === 0) {
     console.info("[migration] no historic deployments in manifest")
     return { current, historic, residuals: [], pendingWithdrawals: 0, chainTimeUnknown: false }
@@ -98,8 +108,7 @@ export async function probeAccountResiduals(
   )(recipient as never)
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
   // A retired deployment on another rollup is read through that rollup's node and PXE.
-  const chainFor = async (tuple: OxideEnvTuple) =>
-    (await historicChain(account, current, tuple)) ?? { wallet, account }
+  const chainFor = (tuple: OxideEnvTuple) => sourceChain({ wallet, account }, current, tuple)
   const found = await probeHistoricResiduals({
     wallet,
     account,
@@ -108,13 +117,13 @@ export async function probeAccountResiduals(
     historic,
     rows: await transactions.getTransactions(),
     nowSec: chainSec,
-    frozenSource: async (tuple, depositDescriptors) =>
-      frozenSourceSummary({
-        client: publicClient,
-        ...(await chainFor(tuple)),
-        tuple,
-        depositDescriptors,
-      }),
+    frozenSource: async (tuple, depositDescriptors) => {
+      const chain = await chainFor(tuple)
+      if (chain.kind === "pxe")
+        return frozenSourceSummary({ client: publicClient, ...chain, tuple, depositDescriptors })
+      const summary = await chain.session.frozenSummary({ tuple, depositDescriptors })
+      return summary && { ...summary, notes: BigInt(summary.notes) }
+    },
     sipaDiscovery: {
       scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
       sources: async (tuple) =>
@@ -133,15 +142,19 @@ export async function probeAccountResiduals(
           functionName: "balanceOf",
           args: [sipaAddress as Address],
         }),
-      claimed: async (tuple, deposit) =>
-        isSipaDepositClaimed((await chainFor(tuple)).wallet.node as never, {
+      claimed: async (tuple, deposit) => {
+        const chain = await chainFor(tuple)
+        // Another generation's deployment is read only once frozen, and a frozen scan skips this.
+        if (chain.kind !== "pxe") throw new Error("A live source of another generation is not read")
+        return isSipaDepositClaimed(chain.wallet.node as never, {
           portalDomain: await portalDomain(tuple.portal as Address),
           recipient,
           messageSecret: Fr.fromString(deposit.messageSecret),
           amount: deposit.amount,
           inboxIndex: deposit.messageLeafIndex,
           masterNullifierHidingKey: depositMetadata.masterNullifierHidingKey as never,
-        }),
+        })
+      },
     },
   })
   const withdrawals = WithdrawalStorage.get(webStorage)

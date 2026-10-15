@@ -4,7 +4,10 @@ import {
   createArtifactCatalog,
   resolveWalletProfile,
   retiredRollupNodes,
+  retiredRollupVersions,
+  toContractServiceConfig,
   type ConfigProfileErrorCode,
+  type RetiredRollupVersion,
   type ConfigVersion,
   type WalletProfileBoot,
   type ResolveWalletProfileInput,
@@ -27,7 +30,11 @@ import {
   PASSKEY_RP_NAME,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
-import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
+import type {
+  ContractServiceConfig,
+  ContractServiceOptions,
+  OxideEnvProfile,
+} from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import type { PredicateScreeningConfig } from "@obsidion/front-core"
 import { http } from "viem"
@@ -72,6 +79,8 @@ export type WebWalletConfig = {
   oxideProfile: OxideEnvProfile
   /** Node of each lowercase portal that a cutover moved off this rollup; absent means none. */
   sourceRollupNodes?: ReadonlyMap<string, string>
+  /** The rollups a cutover left, each with its version's contracts. */
+  sourceRollups?: readonly (RetiredRollupVersion & { contracts: ContractServiceConfig })[]
   /** L1 chain the accounts and the Registry live on. */
   l1ChainId: number
   /** Viem chain for `l1ChainId` (TEE signer source, injected-wallet clients). */
@@ -430,6 +439,10 @@ function mergeProfileConfig(
     xmtpEnv: boot.profile.shared.xmtpEnv,
     oxideProfile,
     sourceRollupNodes: retiredRollupNodes(boot.profile),
+    sourceRollups: retiredRollupVersions(boot.profile).map((version) => ({
+      ...version,
+      contracts: toContractServiceConfig(boot.profile, version.versionId),
+    })),
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
   }

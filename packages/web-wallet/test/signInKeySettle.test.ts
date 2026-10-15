@@ -316,6 +316,7 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
       config,
       expect.objectContaining({ rollupVersion: "1" }),
       undefined,
+      expect.any(Function),
     )
   })
 
