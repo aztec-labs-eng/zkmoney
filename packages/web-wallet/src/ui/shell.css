@@ -6707,6 +6707,23 @@ details[open] .ww-withdraw__warning-chevron {
   flex-direction: column;
   gap: 8px;
 }
+.ww-activity__foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 40px 24px;
+}
+@media (max-width: 640px) {
+  .ww-activity__foot {
+    padding-inline: 16px;
+  }
+}
+.ww-activity__export {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
 
 /* Send panel: paylink option row + "or select a contact" divider. */
 .ww-send-option {
