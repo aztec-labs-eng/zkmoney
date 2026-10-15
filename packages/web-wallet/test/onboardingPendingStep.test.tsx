@@ -18,6 +18,8 @@ import {
 import type { GateOptions, SheetVariant } from "../src/features/identity/ceremonyGate"
 import { setActiveCredentialId } from "../src/platform/storage/activeStorage"
 import { askedTotal } from "../src/features/onboarding/registrationAsk"
+import { PAID, PAID_ASK, RANDOM, RANDOM_ASK } from "./support/registrationPrices"
+import { PAY_PRICE } from "../src/features/onboarding/ChooseNameSheet"
 import {
   DEPOSIT_TERMS_PENDING,
   formatDepositAmount,
@@ -489,7 +491,6 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
 }))
 
 const { OnboardingScreen } = await import("../src/features/onboarding/OnboardingScreen")
-const { TAG_CHOICE } = await import("../src/features/onboarding/activationSteps")
 const { PaylinkVisitorScreen } = await import("../src/features/paylink/PaylinkVisitorScreen")
 const { WithdrawalStorage } = await import("@obsidion/front-core")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
@@ -555,9 +556,9 @@ const seedRecord = (over: Partial<PendingRegistrationRecord> = {}) =>
   getPendingStore().upsert(ACCOUNT, {}, baseRecord(over))
 
 /** The reduced schedule an earned tag signs: the tag price waived, the relayer's 0.5 cut kept. */
-const REDUCED_FEE = String(5n * 10n ** 17n)
+const REDUCED_FEE = String(RANDOM.fee)
 /** The reduced schedule a waived claim carries. */
-const TERMS = earnedTerms({ fee: REDUCED_FEE })
+const TERMS = earnedTerms({ fee: REDUCED_FEE, minDeposit: String(RANDOM.min) })
 
 /** A live claim the service signed without a schedule — the one state the controller prices. */
 const unsignedTerms = () =>
@@ -1307,14 +1308,15 @@ describe("pending step: the waiting block under the address", () => {
   })
 
   it("a partial deposit puts the shortfall on the line", async () => {
-    h.balance = 5n * 10n ** 18n
+    const partial = PAID_ASK / 2n
+    h.balance = partial
     await seedRecord()
     await render()
     await settleReads()
     // The landed deposit nudges a check, so the line also says when.
     expect(line()).toBe(
-      `${seen(5n * 10n ** 18n)} of ${ask("standard")} received · Send at least ${due(
-        askedTotal("standard") - 5n * 10n ** 18n,
+      `${seen(partial)} of ${ask("standard")} received · Send at least ${due(
+        askedTotal("standard") - partial,
       )} more · Last checked 0s ago`,
     )
   })
@@ -2477,8 +2479,8 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   // The earned ask carries headroom over the earned floor; only a floor that outgrew the ask is a
   // mismatch, and the deposit panel stands for everything under it.
   it.each([
-    { minDeposit: "4400000000000000000", mismatch: false },
-    { minDeposit: "5000000000000000000", mismatch: true },
+    { minDeposit: String(RANDOM.min), mismatch: false },
+    { minDeposit: String(RANDOM_ASK), mismatch: true },
   ])("reads a signed earned floor against the earned ask: %s", async ({ minDeposit, mismatch }) => {
     await seedRecord({ phase: "awaiting_deposit", broadcast: false })
     h.balance = 0n
@@ -2486,7 +2488,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       account: ACCOUNT,
       tag: "taga",
       deadline: 4102444800,
-      fee: "500000000000000000",
+      fee: String(RANDOM.fee),
       minDeposit,
       feeWaived: true,
       earnedExpected: true,
@@ -2648,7 +2650,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(getPendingStore().current()?.sipaAddress).toBe(newAddress)
     expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({
       fee: TERMS.fee,
-      minDeposit: "4500000000000000000",
+      minDeposit: String(RANDOM.min),
     })
     expect(termsValue("total")).toBe(ask("earned_tag"))
     expect(button("Sweep manually")).toBeDefined()
@@ -2816,7 +2818,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   })
 
   it("keeps a paid registration on its own terms after a recovery: no earned restart", async () => {
-    await seedRecord({ fee: "5500000000000000000", broadcast: true, retries: 3 })
+    await seedRecord({ fee: String(PAID.fee), broadcast: true, retries: 3 })
     const original = getPendingStore().current()!
     const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
     const rail = SIPADepositStore.get(webStorage)
@@ -2842,7 +2844,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: original.fee,
-      minDeposit: "3900000000000000000",
+      minDeposit: String(PAID.min),
       feeWaived: false,
     })
     await render("/claim/taga?recovery=1")
@@ -3049,7 +3051,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: REDUCED_FEE,
-      minDeposit: "4500000000000000000",
+      minDeposit: String(RANDOM.min),
       feeWaived: true,
       earnedExpected: true,
     })
@@ -3071,6 +3073,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   })
 
   it("offers recovery for a deposit short of admission at an old-price address", async () => {
+    // A legacy 10 + 5 quote: the old price itself is the point.
     await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
     saveRegistrationTerms({
@@ -3082,11 +3085,13 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       feeWaived: false,
       earnedExpected: true,
     })
-    h.balance = 10n ** 18n
+    // Admission is the earned ask, so anything under it is short.
+    const short = RANDOM_ASK / 2n
+    h.balance = short
     await render("/claim/taga")
     await settleReads()
     expect(container.textContent).toContain("Recover deposit for @taga")
-    expect(container.textContent).toContain("Deposit detected: $1.00")
+    expect(container.textContent).toContain(`Deposit detected: ${seen(short)}`)
     expect(container.textContent).not.toContain("Your wallet is open")
     expect(termsValue("total")).toBeUndefined()
     expect(button("Recover deposit")).toBeDefined()
@@ -3145,23 +3150,24 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: REDUCED_FEE,
-      minDeposit: "4500000000000000000",
+      minDeposit: String(RANDOM.min),
       feeWaived: true,
     })
     await render()
     const text = container.textContent!
     expect(text).toContain("Tag priceWaived")
     expect(termsValue("network-fee")).toBeUndefined()
-    expect(termsValue("network-funding")).toBe(usd(75n * 10n ** 16n))
-    expect(termsValue("opening-balance")).toBe(usd(425n * 10n ** 16n))
+    const funding = 75n * 10n ** 16n
+    expect(termsValue("network-funding")).toBe(usd(funding))
+    expect(termsValue("opening-balance")).toBe(usd(RANDOM_ASK - funding))
     expect(termsValue("total")).toBe(ask("earned_tag"))
     expect(summary()).toContain(
       `Send at least ${ask("earned_tag")} to activate your account. The tag is free, and ${usd(
-        75n * 10n ** 16n,
+        funding,
       )} is network funding.`,
     )
     // The ask, never the signed floor.
-    expect(termsValue("total")).not.toBe(due(45n * 10n ** 17n))
+    expect(termsValue("total")).not.toBe(due(RANDOM.fee + RANDOM.min))
 
     await click("Enter now, deposit later")
     expect(loadWalletIdentity()).toMatchObject({
@@ -3176,18 +3182,18 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
 describe("pending step — deposit feedback", () => {
   it("a landed deposit shows as received with its amount and nudges one forced tick", async () => {
     vi.useFakeTimers()
-    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
+    h.amounts = { ...PAID }
     await seedRecord()
     unsignedTerms()
     await render()
     expect(container.textContent).toContain("@taga is reserved for you")
 
-    h.balance = 10n * 10n ** 18n
+    h.balance = PAID_ASK
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
     expect(container.textContent).toContain("Deposit received for @taga")
-    expect(container.textContent).toContain("Deposit received: $10.00")
+    expect(container.textContent).toContain(`Deposit received: ${seen(PAID_ASK)}`)
     expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
     expect(h.runDetectionTick.mock.calls[0][1]).toMatchObject({ force: true })
     h.balance = 0n
@@ -3204,38 +3210,37 @@ describe("pending step — deposit feedback", () => {
     expect(termsValue("total")).toBe(ask("standard"))
     expect(termsValue("tag-price")).toBe(DEPOSIT_TERMS_PENDING)
 
-    h.balance = 6n * 10n ** 18n
+    h.balance = PAID_ASK / 2n
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
     // Under the ask with no floor to weigh it against: no verdict, so the panel keeps asking.
     expect(container.textContent).not.toContain("Deposit received")
 
-    h.balance = 10n * 10n ** 18n
+    h.balance = PAID_ASK
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
     // The whole ask covers any floor it was priced to, so the panel reports it.
-    expect(container.textContent).toContain(`Deposit received: ${seen(10n * 10n ** 18n)}`)
+    expect(container.textContent).toContain(`Deposit received: ${seen(PAID_ASK)}`)
     h.balance = 0n
   })
 
   it("a deposit short of the quote prices the top-up and keeps the address, no celebration", async () => {
     vi.useFakeTimers()
-    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
+    h.amounts = { ...PAID }
     await seedRecord()
     unsignedTerms()
     await render()
 
-    h.balance = 5n * 10n ** 18n
+    const partial = PAID_ASK / 2n
+    h.balance = partial
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
     // The ask is the quoted deposit; the top-up is priced to it, not to the chain's own floor.
-    expect(summary()).toContain(
-      `${seen(5n * 10n ** 18n)} of ${ask("standard")} received. Send at least`,
-    )
-    expect(summary()).toContain(due(askedTotal("standard") - 5n * 10n ** 18n))
+    expect(summary()).toContain(`${seen(partial)} of ${ask("standard")} received. Send at least`)
+    expect(summary()).toContain(due(askedTotal("standard") - partial))
     expect(container.textContent).not.toContain("Deposit received")
     expect(container.textContent).not.toContain("Confirming your name")
     await act(async () => {
@@ -3245,11 +3250,11 @@ describe("pending step — deposit feedback", () => {
     })
     expect(h.l1.connect).toHaveBeenCalledTimes(1)
 
-    h.balance = 10n * 10n ** 18n
+    h.balance = PAID_ASK
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
-    expect(container.textContent).toContain("Deposit received: $10.00")
+    expect(container.textContent).toContain(`Deposit received: ${seen(PAID_ASK)}`)
     h.balance = 0n
     h.amounts = { min: 0n, fee: 0n }
   })
@@ -3259,7 +3264,7 @@ describe("pending step — a reload with no signed quote left", () => {
   it("a stored expectation quotes the earned ask without inventing a signed waiver", async () => {
     // The record outlives the quote: freshClaim is memory-only and the stored copy can be absent.
     // Reading that as "you pay" reprices a free tag at the full total.
-    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
+    h.amounts = { ...PAID }
     await seedRecord()
     saveRegistrationTerms({ account: ACCOUNT, tag: "taga", deadline: 0, earnedExpected: true })
     await render("/claim/taga")
@@ -3281,7 +3286,7 @@ describe("pending step — a reload with no signed quote left", () => {
   })
 
   it("without a stored expectation it stays priced, rather than inventing a waiver", async () => {
-    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
+    h.amounts = { ...PAID }
     await seedRecord()
     unsignedTerms()
     await render("/claim/taga")
@@ -3289,7 +3294,7 @@ describe("pending step — a reload with no signed quote left", () => {
     expect(termsValue("total")).toBe(ask("standard"))
     // The claim carried no schedule, so the controller's immutables are what price it.
     expect(h.scheduleReads).toBeGreaterThan(0)
-    expect(termsValue("tag-price")).toBe(usd(5n * 10n ** 18n))
+    expect(termsValue("tag-price")).toBe(usd(PAID.fee - h.skim))
   })
 
   it("drops the split once the controller answers a fee this address is not committed to", async () => {
@@ -3308,7 +3313,7 @@ describe("pending step — a reload with no signed quote left", () => {
   })
 
   it("a registration whose sign never landed asks the total alone and reads no schedule", async () => {
-    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
+    h.amounts = { ...PAID }
     await seedRecord()
     await render("/claim/taga")
     await settleReads()
@@ -3358,7 +3363,7 @@ describe("pending step — a reload with no signed quote left", () => {
   it("a schedule read that failed keeps checking, and prices the rows once one lands", async () => {
     vi.useFakeTimers()
     h.scheduleFails = true
-    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
+    h.amounts = { ...PAID }
     await seedRecord()
     unsignedTerms()
     await render("/claim/taga")
@@ -3370,7 +3375,7 @@ describe("pending step — a reload with no signed quote left", () => {
     h.scheduleFails = false
     await tick(CHAIN_READ_RETRY_MS + 1_000)
     expect(h.scheduleReads).toBeGreaterThan(reads)
-    expect(termsValue("tag-price")).toBe(usd(5n * 10n ** 18n))
+    expect(termsValue("tag-price")).toBe(usd(PAID.fee - h.skim))
   })
 })
 
@@ -3407,7 +3412,7 @@ describe("pending step — a quote past its deadline", () => {
   })
 
   it("a still-free name is re-claimed through the re-broadcast branch, with the new deadline kept", async () => {
-    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
+    h.amounts = { ...PAID }
     await seedRecord()
     expiredTerms()
     await render()
@@ -3450,7 +3455,7 @@ describe("pending step — a quote past its deadline", () => {
       tag: "taga",
       deadline: Math.floor(Date.now() / 1000) - 60,
       fee: REDUCED_FEE,
-      minDeposit: "4500000000000000000",
+      minDeposit: String(RANDOM.min),
       feeWaived: true,
       earnedExpected: true,
     })
@@ -3464,7 +3469,10 @@ describe("pending step — a quote past its deadline", () => {
     h.buildRetrySignDeps.mockReturnValue({
       accountService: {
         signDomain: vi.fn(async () =>
-          nameClaim({ deadline: freshDeadline, terms: earnedTerms({ deadline: freshDeadline }) }),
+          nameClaim({
+            deadline: freshDeadline,
+            terms: earnedTerms({ deadline: freshDeadline, minDeposit: String(RANDOM.min) }),
+          }),
         ),
       },
     })
@@ -3612,11 +3620,9 @@ describe("the wallet owns signup", () => {
     })
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      expect(container.textContent).toContain("@brisk-otter.zk.money")
-      if (TAG_CHOICE) await click("Keep this tag")
-      expect(container.textContent).toContain("Welcome, @brisk-otter")
+      expect(container.textContent).toContain("Hi, you’re@brisk-otter")
       expect(h.createAccount).not.toHaveBeenCalled()
-      await click("Create passkey")
+      await click("Add passkey")
       await settleReads()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
       expect(h.claimTag.mock.calls[0][0]).toBe("brisk-otter")
@@ -3627,10 +3633,14 @@ describe("the wallet owns signup", () => {
         tag: "brisk-otter",
         route: "random",
       })
+      expect(h.fireEvent).toHaveBeenCalledWith(
+        "onboarding_account_created",
+        expect.objectContaining({ mode: "create", route: "random" }),
+      )
     })
   })
 
-  it.skipIf(!TAG_CHOICE)("ignores a draw that lands after the tag is kept", async () => {
+  it("ignores a draw that lands after the tag is kept", async () => {
     sessionStorage.setItem("obsidion.drawn-offer", "brisk-otter")
     sessionStorage.setItem("obsidion.name-grant", "draw-token")
     let land!: (draw: Awaited<ReturnType<typeof h.drawTag>>) => void
@@ -3640,7 +3650,7 @@ describe("the wallet owns signup", () => {
       await act(async () =>
         document.querySelector<HTMLButtonElement>('[data-testid="activation-reroll-tag"]')!.click(),
       )
-      await click("Keep this tag")
+      await click("Add passkey")
       await act(async () =>
         land({
           tag: "late-lynx",
@@ -3650,17 +3660,47 @@ describe("the wallet owns signup", () => {
         }),
       )
       await settleReads()
-      expect(sessionStorage.getItem("obsidion.drawn-offer")).toBe("brisk-otter")
-      expect(sessionStorage.getItem("obsidion.name-grant")).toBe("draw-token")
-      expect(container.textContent).toContain("Welcome, @brisk-otter")
+      expect(sessionStorage.getItem("obsidion.drawn-offer")).not.toBe("late-lynx")
+      expect(sessionStorage.getItem("obsidion.name-grant")).not.toBe("late-token")
+      expect(h.claimTag.mock.calls[0]?.[0]).toBe("brisk-otter")
     })
   })
 
-  it.skipIf(TAG_CHOICE)("offers its own tag only to a verified past user", async () => {
+  it("ignores a shuffle that lands after a retried passkey on the kept tag", async () => {
+    sessionStorage.setItem("obsidion.drawn-offer", "brisk-otter")
+    sessionStorage.setItem("obsidion.name-grant", "draw-token")
+    h.createAccount.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    let land!: (draw: Awaited<ReturnType<typeof h.drawTag>>) => void
+    h.drawTag.mockImplementationOnce(() => new Promise((resolve) => (land = resolve)))
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      expect(document.body.textContent).toContain("Used the old zk.money?")
-      expect(button("Choose your own tag")).toBeUndefined()
+      await click("Add passkey")
+      await settleReads()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>('[data-testid="activation-reroll-tag"]')!.click(),
+      )
+      await click("Add passkey")
+      await act(async () =>
+        land({
+          tag: "late-lynx",
+          nameHash: `0x${"e1".repeat(32)}`,
+          grantToken: "late-token",
+          expiresAt: 0,
+        }),
+      )
+      await settleReads()
+      expect(sessionStorage.getItem("obsidion.drawn-offer")).not.toBe("late-lynx")
+      expect(sessionStorage.getItem("obsidion.name-grant")).not.toBe("late-token")
+      expect(h.claimTag.mock.calls[0]?.[0]).toBe("brisk-otter")
+    })
+  })
+
+  it("prices its own tag, free for a verified past user", async () => {
+    await withStubbedAssign(async () => {
+      await render("/claim", DraftHome)
+      expect(document.body.textContent).toContain("Used zk.money before?")
+      expect(button(`Choose your own · ${PAY_PRICE}`)).toBeDefined()
     })
     act(() => root.unmount())
     root = createRoot(container)
@@ -3671,7 +3711,7 @@ describe("the wallet owns signup", () => {
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
       expect(document.body.textContent).toContain("Verified as past zk.money user")
-      await click("Choose your own tag")
+      await click("Choose your own for free")
       await settleReads()
       expect(
         document.querySelector("dialog[aria-label='Choose your zk.money @tag']"),
@@ -3680,57 +3720,55 @@ describe("the wallet owns signup", () => {
     })
   })
 
-  it.skipIf(!TAG_CHOICE)(
-    "picks its own tag from Home in the name sheet, and names the passkey after it",
-    async () => {
-      h.claimTag.mockImplementation(async (tag: string) => {
-        await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
-        return { kind: "pending", claim: { ...CLAIM, terms: TERMS }, oxideAccount: ACCOUNT }
-      })
-      await withStubbedAssign(async () => {
-        await render("/claim", DraftHome)
-        await click("Choose your own · $5")
-        await settleReads()
-        expect(
-          document.querySelector("dialog[aria-label='Choose your zk.money @tag']"),
-        ).not.toBeNull()
-        expect(document.body.textContent).not.toContain("Invite a friend")
-        expect(h.createAccount).not.toHaveBeenCalled()
+  it("picks its own tag from Home in the name sheet, and names the passkey after it", async () => {
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: { ...CLAIM, terms: TERMS }, oxideAccount: ACCOUNT }
+    })
+    await withStubbedAssign(async () => {
+      await render("/claim", DraftHome)
+      await click(`Choose your own · ${PAY_PRICE}`)
+      await settleReads()
+      expect(
+        document.querySelector("dialog[aria-label='Choose your zk.money @tag']"),
+      ).not.toBeNull()
+      expect(document.body.textContent).not.toContain("Invite a friend")
+      expect(h.createAccount).not.toHaveBeenCalled()
 
-        await act(async () => {
-          const input = document.querySelector<HTMLInputElement>("input[aria-label='Your tag']")!
-          const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!
-            .set!
-          setValue.call(input, "river")
-          input.dispatchEvent(new Event("input", { bubbles: true }))
-        })
-        await act(async () =>
-          [...document.querySelectorAll("button")]
-            .find((b) => b.textContent === "Continue")!
-            .click(),
-        )
-        await settleReads()
-        expect(h.createAccount).not.toHaveBeenCalled()
-        // A reload at the passkey step keeps the pick and its price.
-        act(() => root.unmount())
-        root = createRoot(container)
-        await render("/claim", DraftHome)
-        expect(container.textContent).toContain("Welcome, @river")
-        await click("Create passkey")
-        await settleReads()
-        expect(h.createAccount).toHaveBeenCalledTimes(1)
-        expect(h.claimTag.mock.calls[0][0]).toBe("river")
-        // Not the drawn tag: the paid price.
-        expect(h.claimTag.mock.calls[0][5]).toBe(false)
-        // Home asks for the deposit, so the identity is saved here rather than at a deposit step.
-        expect(loadWalletIdentity()).toMatchObject({ handle: "river", pending: true })
-        expect(JSON.parse(walletStorage.getItem("webwallet.registration.route")!)).toEqual({
-          tag: "river",
-          route: "paid",
-        })
+      await act(async () => {
+        const input = document.querySelector<HTMLInputElement>("input[aria-label='Your tag']")!
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+        setValue.call(input, "river")
+        input.dispatchEvent(new Event("input", { bubbles: true }))
       })
-    },
-  )
+      await act(async () =>
+        [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(),
+      )
+      await settleReads()
+      expect(h.createAccount).not.toHaveBeenCalled()
+      // A reload at the passkey step keeps the pick and its price.
+      act(() => root.unmount())
+      root = createRoot(container)
+      await render("/claim", DraftHome)
+      expect(container.textContent).toContain("Hi, you’re@river")
+      // Every choice stays open until the passkey exists.
+      expect(button("Shuffle tag")).toBeDefined()
+      expect(button(`Choose your own · ${PAY_PRICE}`)).toBeDefined()
+      expect(document.body.textContent).toContain("Used zk.money before?")
+      await click("Add passkey")
+      await settleReads()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.claimTag.mock.calls[0][0]).toBe("river")
+      // Not the drawn tag: the paid price.
+      expect(h.claimTag.mock.calls[0][5]).toBe(false)
+      // Home asks for the deposit, so the identity is saved here rather than at a deposit step.
+      expect(loadWalletIdentity()).toMatchObject({ handle: "river", pending: true })
+      expect(JSON.parse(walletStorage.getItem("webwallet.registration.route")!)).toEqual({
+        tag: "river",
+        route: "paid",
+      })
+    })
+  })
 
   it("reports each Get started click and the drawn tag on the onboarding stream", async () => {
     const onboarding = () =>
@@ -4186,7 +4224,7 @@ describe("deposit terms step — before any passkey prompt", () => {
   })
 
   it("quotes a paid tag's ask alone before the claim, with no schedule read behind it", async () => {
-    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
+    h.amounts = { ...PAID }
     await render("/claim/taga")
     await click("landing-signin")
     await settleReads()
@@ -4200,17 +4238,17 @@ describe("deposit terms step — before any passkey prompt", () => {
 
   it("a link stashed for an ordinary claim on Home leaves the signup on its own schedule", async () => {
     sessionStorage.setItem(CLAIM_STASH_KEY, "paylink-frag")
-    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
+    h.amounts = { ...PAID }
     try {
       await render("/claim/taga")
       await click("landing-signin")
       await settleReads()
       const text = container.textContent!
       expect(text).toContain("Get instant access")
-      expect(text).toContain("Total to send$10.00")
+      expect(text).toContain(`Total to send${ask("standard")}`)
       expect(text).not.toContain("This payment covers your account")
       expect(text).not.toContain("Welcome")
-      expect(button("Deposit $10.00")).toBeTruthy()
+      expect(button(`Deposit ${ask("standard")}`)).toBeTruthy()
       expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
     } finally {
       h.amounts = { min: 0n, fee: 0n }
@@ -5533,8 +5571,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       ticketStash({ amount: 20n * ONE })
       const PAID_CLAIM = nameClaim({
         terms: earnedTerms({
-          fee: "5500000000000000000",
-          minDeposit: "3900000000000000000",
+          fee: String(PAID.fee),
+          minDeposit: String(PAID.min),
           reduced: false,
         }),
       })
@@ -5556,7 +5594,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
       expect(getPendingStore().current()?.phase).toBe("awaiting_deposit")
       const terms = loadRegistrationTerms(ACCOUNT, "taga")
-      expect(terms).toMatchObject({ fee: "5500000000000000000", feeWaived: false })
+      expect(terms).toMatchObject({ fee: String(PAID.fee), feeWaived: false })
       expect(terms?.paylinkFunded).toBeUndefined()
       expect(terms?.paylinkId).toBeUndefined()
     })

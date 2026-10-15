@@ -20,6 +20,10 @@
     "./coordinator": {
       "types": "./dist/coordinator.d.ts",
       "import": "./dist/coordinator.js"
+    },
+    "./proven": {
+      "types": "./dist/proven.d.ts",
+      "import": "./dist/proven.js"
     }
   },
   "scripts": {

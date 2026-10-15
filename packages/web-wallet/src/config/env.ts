@@ -1,8 +1,9 @@
 import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { Network, createClassArtifactResolver } from "@obsidion/sdk"
 import {
-  createArtifactPinResolver,
+  createArtifactCatalog,
   resolveWalletProfile,
+  retiredRollupNodes,
   type ConfigProfileErrorCode,
   type ConfigVersion,
   type WalletProfileBoot,
@@ -69,6 +70,8 @@ export type WebWalletConfig = {
    * Resolved once here so no call site re-derives a manifest URL.
    */
   oxideProfile: OxideEnvProfile
+  /** Node of each lowercase portal that a cutover moved off this rollup; absent means none. */
+  sourceRollupNodes?: ReadonlyMap<string, string>
   /** L1 chain the accounts and the Registry live on. */
   l1ChainId: number
   /** Viem chain for `l1ChainId` (TEE signer source, injected-wallet clients). */
@@ -426,6 +429,7 @@ function mergeProfileConfig(
     accountServiceUrl: accountServiceFrom(boot),
     xmtpEnv: boot.profile.shared.xmtpEnv,
     oxideProfile,
+    sourceRollupNodes: retiredRollupNodes(boot.profile),
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
   }
@@ -545,16 +549,14 @@ export async function resolveBootConfig(
     boot,
     input.readEndpointOverrides ?? readEndpointOverrides,
   )
-  const resolveClassArtifact = createClassArtifactResolver(
-    createArtifactPinResolver({
-      profileUrl,
-      profileId: boot.profile.profileId,
-      versionId: boot.versionId,
-      expectedSha256: boot.version.artifactManifestSha256,
-      fetchImpl: input.fetchImpl,
-    }),
-    input.fetchImpl,
-  )
+  const artifacts = createArtifactCatalog({
+    profileUrl,
+    profileId: boot.profile.profileId,
+    versionId: boot.versionId,
+    expectedSha256: boot.version.artifactManifestSha256,
+    fetchImpl: input.fetchImpl,
+  })
+  const resolveClassArtifact = createClassArtifactResolver(artifacts.resolvePin, input.fetchImpl)
   setWebClassArtifactResolver(resolveClassArtifact)
   return seed(request, input.fetchImpl, {
     config: merged,
@@ -562,6 +564,7 @@ export async function resolveBootConfig(
       source: "profile",
       config: boot.snapshot,
       resolveClassArtifact,
+      listClassIds: artifacts.classIds,
       // The same pointer `getConfig()` now serves, so ContractService and every other oxide
       // consumer read one value.
       oxideEnvProfile: merged.oxideProfile,

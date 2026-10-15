@@ -575,6 +575,7 @@ if [ -n "$UNHEALTHY" ]; then
 fi
 echo "Stack is up. Next:"
 echo "  cd packages/web-wallet"
-echo "  VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \\"
+echo "  ACCOUNT_SERVICE_TARGET=http://localhost:5060 \\"
+echo "    VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \\"
 echo "    VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox pnpm dev   # app on :5173"
 echo "  pnpm test:e2e:onboarding   # or test:e2e:paylink / test:e2e"

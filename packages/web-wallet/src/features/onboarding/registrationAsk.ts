@@ -114,6 +114,9 @@ export function askedTotal(kind: RegistrationKind): bigint {
   return bigintEnv(askOverride(kind), REGISTRATION_ASK_DEPOSIT_TOTAL[kind])
 }
 
+/** What choosing your own tag adds to the deposit a drawn tag is asked for. */
+export const askedTagPrice = () => askedTotal("standard") - askedTotal("earned_tag")
+
 /**
  * The one place the earned schedule's two other names become the kind: `reduced` on the claim
  * server's wire terms, `feeWaived` on the stored record.

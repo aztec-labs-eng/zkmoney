@@ -19,7 +19,7 @@ pnpm deploy:contracts
 # Mint local L1 sandbox tokens and transfer them to a SIPA deposit address
 pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
 
-# Same-rollup roll: deploy portal B on the running sandbox, push A into history
+# Roll: deploy portal B on the running sandbox, push A into history
 pnpm oxide:sandbox:roll-portal
 ```
 
@@ -39,9 +39,11 @@ pnpm oxide:sandbox:roll-portal
 
 For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the local `TestERC20` to the sandbox token-owner EOA, transfers it to the provided SIPA address, and verifies the amount is above the manifest `depositSIPAImplementation`'s `depositFee()` floor. It uses the generated sandbox manifest to find the token and implementation addresses, so no MetaMask custom network setup is required. `pnpm oxide:sandbox:fund-resolver` tops up the resolver's L2 account, which pays for every `broadcast_sipa`.
 
-## Same-rollup portal roll (`pnpm oxide:sandbox:roll-portal`)
+## Portal roll (`pnpm oxide:sandbox:roll-portal`)
 
 Deploys a second oxide portal stack on the **running** sandbox (same ERC20 / registry), appends it to `deployments[]` under its own label (`sandbox-<n>`), writes `sandbox.historic.json` holding portal A alone for a second relayer that still finalizes withdrawals there, and moves the sandbox pin (`OXIDE_PORTAL` in `oxide-relayer/.env.sandbox`) to B. Fund private notes on A **before** rolling — `fund-sipa` / `fund-asserted` read the pinned tuple and would hit B afterwards. Do not re-run `oxide:sandbox:deploy` or restart `mock-oxide-tee`.
+
+B goes on `AZTEC_NODE_URL`'s rollup. On a second rollup (`scripts/destinationRollup.sh`, :8081), the roll also deploys the Obsidion contracts and a NamePortal there, keeps A's profile version beside B's, and runs each relayer against its own portal's node (`--source-node`, default :8080, for A). The [runbook](../../../docs/sandbox-e2e-runbook.md) §6c walks it.
 
 ## From scratch
 

@@ -21,6 +21,7 @@ import {
   assertMetadataUpdateFresh,
   readMetadataDestinationState,
   readMetadataUpdateFee,
+  readOrdinaryDepositFee,
   type PreparedMetadataUpdate,
 } from "./metadataMigration.js"
 import {
@@ -77,6 +78,8 @@ export interface MetadataMigrationSource {
   /** Existing source recovery adapter, restricted to ordinary DepositSIPAs after bootstrap. */
   recoverRemaining(): Promise<void>
   remainingComplete(): Promise<boolean>
+  /** Whether one batch nets more than `minimumNetAmount` after the source's exit fee. */
+  movable?(minimumNetAmount: bigint): Promise<boolean>
 }
 
 type FpcOptions = MigrationBootstrapOptions["fpc"]
@@ -202,11 +205,15 @@ export class MetadataMigrationService {
       signConsent: o.signConsent,
     })
     const sourceState = await o.source.state()
+    // A current destination record publishes no bootstrap, so its refund would never be broadcast.
+    const settled = sourceState === "frozen" && (await this.bootstrapSkipped())
     const batch =
-      sourceState === "empty" ? undefined : await o.source.prepare(metadata.sipa, metadata.fee + 1n)
+      sourceState === "empty" || settled
+        ? undefined
+        : await o.source.prepare(metadata.sipa, metadata.fee + 1n)
     if (batch && batch.netAmount <= metadata.fee)
       throw new Error("The first batch cannot fund the migration fee and a positive deposit")
-    if (sourceState === "frozen" && !batch?.operation)
+    if (sourceState === "frozen" && !settled && !batch?.operation)
       throw new Error("Frozen migration requires a source refund operation")
     if (sourceState === "live" && batch?.operation)
       throw new Error("A live source must use its withdrawal path")
@@ -277,6 +284,26 @@ export class MetadataMigrationService {
     return { plan, resolution, sipa, metadata: undefined }
   }
 
+  /** A current destination record with recurring sponsorship needs no bootstrap: recovery is ordinary deposits. */
+  private async bootstrapSkipped(): Promise<boolean> {
+    const o = this.options
+    return (
+      (await this.recurring()) &&
+      (await readMetadataDestinationState(o.client, o.destination, o.owner)) ===
+        userRecordStateHash(o.record)
+    )
+  }
+
+  /** Whether the source can fund its next step now: the bootstrap's metadata fee, or an ordinary deposit fee. */
+  async movable(): Promise<boolean> {
+    const o = this.options
+    if (!o.source.movable) throw new Error("This migration source cannot report movable funds")
+    const fee = (await this.bootstrapSkipped())
+      ? await readOrdinaryDepositFee(o.client, o.destination)
+      : await readMetadataUpdateFee(o.client, o.destination)
+    return o.source.movable(fee + 1n)
+  }
+
   private async recurring(): Promise<boolean> {
     const o = this.options
     if (
@@ -343,6 +370,8 @@ export class MetadataMigrationService {
     const { plan, resolution, metadata, sipa } = await this.restore(raw, true)
     if ((await o.source.state()) !== plan.sourceState)
       throw new Error("Source state changed; prepare migration again")
+    if (plan.sourceState === "frozen" && !plan.sourceBatch)
+      throw new Error("Destination metadata changed; prepare migration again")
     const batch = plan.sourceBatch ? await o.source.restore(plan.sourceBatch, sipa) : undefined
     if (batch && batch.netAmount <= metadata!.fee)
       throw new Error("Source batch no longer covers migration funding")
@@ -427,12 +456,12 @@ export class MetadataMigrationService {
         (message?.status === "consumable" || recurringSponsorship),
       recurringSponsorship,
       // A verified sweep + imported message + locally stored deposit establishes the receipt.
-      // Storing is repeatable and always uses chain events, including after a PXE restart.
+      // Storing is repeatable and always uses chain events, including after a PXE restart. A
+      // destination record that was already current published no bootstrap, so no first deposit.
       complete:
         metadataSettled &&
-        depositReady &&
         recurringSponsorship &&
-        (await this.claim(record.plan)) &&
+        (!record.bootstrapTx || (depositReady && (await this.claim(record.plan)))) &&
         (await o.source.remainingComplete()),
     }
   }
@@ -503,10 +532,11 @@ export class MetadataMigrationService {
     )
   }
 
-  async recoverRemaining(raw: string): Promise<void> {
+  async recoverRemaining(raw: string, published: boolean): Promise<void> {
     await this.restore(raw)
     if (!(await this.recurring())) throw new Error("Recurring sponsorship is not available")
-    if (!(await this.claim(raw))) throw new Error("The first migration deposit is not available")
+    if (published && !(await this.claim(raw)))
+      throw new Error("The first migration deposit is not available")
     await this.options.source.recoverRemaining()
   }
 }
