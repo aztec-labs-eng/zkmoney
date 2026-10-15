@@ -91,6 +91,8 @@ export type SandboxTeePortalStackOptions = {
   tokenSymbol?: string
   /** Binds the portal to this underlying ERC20 instead of a fresh test token. */
   existingTestToken?: Address
+  /** Signs the stack's L1 txs; the minter of `existingTestToken`. Default: a fresh funded key. */
+  relayerPrivateKey?: Hex
 }
 
 /**
@@ -115,10 +117,10 @@ export async function tryDeploySandboxTeePortalStack(
   const l1Wiring = aztecL1WiringFromNodeInfo(nodeInfo)
 
   const publicClient = createPublicClient({ chain: foundry, transport: http(httpUrl) })
-  const relayerPrivateKey = sharedStack()
-    ? (process.env.E2E_L1_PRIVATE_KEY as Hex)
-    : generatePrivateKey()
-  if (!sharedStack())
+  const relayerPrivateKey =
+    options.relayerPrivateKey ??
+    (sharedStack() ? (process.env.E2E_L1_PRIVATE_KEY as Hex) : generatePrivateKey())
+  if (!options.relayerPrivateKey && !sharedStack())
     await publicClient.request({
       method: "anvil_setBalance",
       params: [privateKeyToAccount(relayerPrivateKey).address, `0x${(10n ** 21n).toString(16)}`],
