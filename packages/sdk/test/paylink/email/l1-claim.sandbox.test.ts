@@ -44,7 +44,7 @@ import { generateZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture.
 import {
   escrowBalance,
   escrowInstance,
-  readL1ClaimRequests,
+  readEscrowL1Claim,
   waitForBalance,
   ZERO_TIPS,
   type L1ClaimTips,
@@ -265,7 +265,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
     const { txHash, instance } = await claimToL1(params, fixture, L1_RECIPIENT)
 
     expect(await isClaimed(params)).toBe(true)
-    const published = await readL1ClaimRequests(sandbox, txHash)
+    const published = await readEscrowL1Claim(sandbox, txHash, params, receiverWallet)
     expect(published).toHaveLength(1)
     const w = published[0]!
     expect(w.recipient.toString().toLowerCase()).toBe(L1_RECIPIENT.toString().toLowerCase())

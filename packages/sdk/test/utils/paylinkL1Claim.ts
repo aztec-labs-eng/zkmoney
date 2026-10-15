@@ -2,7 +2,7 @@
  * Assertions around a burn to L1: that it made a withdrawal the enclave actually signed, plus
  * balance helpers for the escrow and the creator.
  */
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
@@ -18,12 +18,12 @@ import { buildWithdrawalOperationDigest } from "@oxide/tee-enclave/digest.js"
 import { k1NoteSignatureToRS } from "@oxide/tee-enclave/signer.js"
 import { verifyEcdsa } from "@oxide/tee-enclave/libsecp256k1_signer.js"
 
-import { FinalizationRequestSource } from "@oxide/oxide-client/finalization_request_source.js"
 import type { VerifiedWithdrawalInTx } from "@oxide/oxide-client/withdrawal_in_tx.js"
 
 import { recoverBurnWithdrawals } from "../../src/oxide/burnWithdrawals.js"
 import type { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 import type { PaylinkService, PaylinkParams } from "../../src/services/PaylinkService.js"
+import { registerEscrow } from "../../src/services/paylink/paylinkVoucher.js"
 import type { TokenService } from "../../src/services/TokenService.js"
 import type { OxideTokenSandbox } from "./oxideTokenSandbox.js"
 
@@ -53,7 +53,7 @@ export type L1ClaimWithdrawal = {
 
 type ClaimSandbox = Pick<
   OxideTokenSandbox,
-  "wallet" | "node" | "portalDomain" | "localTeeSigner" | "withdrawal"
+  "wallet" | "node" | "portalDomain" | "localTeeSigner" | "contractService"
 >
 
 /**
@@ -72,22 +72,19 @@ export async function readL1Claim(
 }
 
 /**
- * The withdrawals of a paylink `claim_to_l1` burn. A paylink escrow emits no recovery events, so they
- * come from the finalization requests the burn tx broadcasts.
+ * The withdrawals of a paylink `claim_to_l1` burn. The escrow is the `from` of the token's
+ * `withdraw`, so the token delivers the recovery events to the escrow. `wallet` must hold the
+ * escrow's keys, as the wallet that sent the claim does; default `sandbox.wallet`.
  */
-export async function readL1ClaimRequests(
+export async function readEscrowL1Claim(
   sandbox: ClaimSandbox,
   txHash: TxHash,
+  params: PaylinkParams,
+  wallet: ObsidionWallet = sandbox.wallet,
 ): Promise<L1ClaimWithdrawal[]> {
-  const { node, portalDomain, withdrawal } = sandbox
-  const broadcaster = withdrawal.tuple?.l2Broadcaster
-  if (!broadcaster) throw new Error("The sandbox withdrawal tuple names no L2 broadcaster")
-  const source = new FinalizationRequestSource(
-    node,
-    portalDomain,
-    AztecAddress.fromStringUnsafe(broadcaster),
-  )
-  return describeWithdrawals(sandbox, txHash, await source.requestsFor(txHash))
+  const { contractService } = sandbox
+  const { instance } = await registerEscrow({ wallet, contractService }, params)
+  return readL1Claim(sandbox, txHash, instance.address, wallet)
 }
 
 /**
