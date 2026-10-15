@@ -1391,8 +1391,8 @@ export function OnboardingScreen({
    * A reduced (earned) schedule with no deposit intent enters now, and the deposit screen asks
    * for a deposit still owed. Only a signup that chose the deposit up front waits on the wizard's own pending step.
    *
-   * A ticket-funded signup enters at once too: Home claims the link, funding the registration and
-   * publishing its address in one batch, and the bell carries the claim. Every
+   * A ticket-funded signup enters at once too: Home claims the link, publishing the registration's
+   * address and funding it, and the bell carries the claim. Every
    * other reduced (earned) signup enters the wallet at once when the user chose to deposit later,
    * reminded to deposit the signed total before the claim deadline.
    */
@@ -2765,7 +2765,7 @@ export function OnboardingScreen({
     !registrationsPaused &&
     !!record &&
     gateState.kind !== "awaiting-action"
-  // A payment link funds the address instead: its claim publishes it in the same batch.
+  // A payment link funds the address instead: its claim on this tab publishes it.
   useOweRegistrationBroadcast(mock ? null : record, pendingAddressShown, { confirmed: true })
 
   // The terms and passkey sheet close like their X: outside, Escape, or the X itself.

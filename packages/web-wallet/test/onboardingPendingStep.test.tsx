@@ -5695,13 +5695,39 @@ describe("deposit terms step — before any passkey prompt", () => {
       ticketStash({ amount: 20n * ONE })
       await render("/claim")
       await settleReads()
-      // The claim's batch publishes the address, so nothing waits on a broadcast first.
+      // The claim publishes the address, so nothing waits on a broadcast first.
       expect(container.textContent).not.toContain("being published")
       expect(container.textContent).not.toContain("Send 10 DAI")
       expect(button("Claim your payment")?.disabled).toBe(false)
       expect(button("Retry")).toBeUndefined()
       await settleReads()
       expect(getBroadcastLedger().get(getPendingStore().current()!.sipaAddress)).toBeNull()
+    })
+
+    it("owes the broadcast of an unpublished ticket address it shows without the bound link", async () => {
+      resetBroadcastsForTests()
+      screenProps = {}
+      await seedRecord({ broadcast: false })
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      await render("/claim")
+      await settleReads()
+      // Nothing on this tab claims the link, so the address shown for a deposit is the ledger's.
+      expect(container.textContent).toContain("Send the deposit to the address below")
+      expect(button("Claim your payment")).toBeUndefined()
+      await vi.waitFor(() =>
+        expect(getBroadcastLedger().get(getPendingStore().current()!.sipaAddress)).toMatchObject({
+          kind: "registration",
+        }),
+      )
     })
 
     it("re-reads the activation at the click: a burn already out claims nothing", async () => {

@@ -191,14 +191,6 @@ export function saveRegistrationTerms(terms: RegistrationTerms): Promise<void> {
 }
 
 /**
- * A ticket-funded registration's address is published by its claim batch, which pays for the
- * broadcast with the link's voucher. Nothing else owes that broadcast.
- */
-export function publishedByClaim(record: { account: string; tag: string }): boolean {
-  return registrationOffer(loadRegistrationTerms(record.account, record.tag)).funding === "paylink"
-}
-
-/**
  * The stored quote for one claim, identified by both halves of what it priced. The account alone
  * does not identify it: an OxideAccount is CREATE2-derived from the passkey, so every claim from
  * one device shares an account, and matching on that hands the previous tag's quote to the next

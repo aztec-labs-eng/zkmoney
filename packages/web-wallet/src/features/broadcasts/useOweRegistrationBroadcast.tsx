@@ -1,14 +1,15 @@
 import { useEffect } from "react"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import { useRegistrationTagConfirmed } from "../onboarding/openRegistration"
-import { publishedByClaim } from "../onboarding/registrationTerms"
+import { claimPublishesAddress } from "../paylink/ticketContinuation"
 import { registrationAddressPublished } from "../onboarding/webRegistration"
 import { oweRegistrationBroadcast } from "./broadcasts"
 
 /**
  * A surface that shows a registration's address owes its broadcast once the tag is confirmed: the
- * ledger publishes it from there. Nothing else starts one, and a ticket-funded registration's claim
- * publishes its own. `confirmed`: the surface itself settles the tag (a setup step).
+ * ledger publishes it from there. Nothing else starts one, except a ticket signup's claim on the tab
+ * holding its link, which publishes the address itself. `confirmed`: the surface itself settles the
+ * tag (a setup step).
  */
 export function useOweRegistrationBroadcast(
   record: PendingRegistrationRecord | null | undefined,
@@ -22,7 +23,7 @@ export function useOweRegistrationBroadcast(
     confirmed &&
     !!record &&
     !registrationAddressPublished(record) &&
-    !publishedByClaim(record)
+    !claimPublishesAddress(record)
   const account = record?.account
   const sipaAddress = record?.sipaAddress
   useEffect(() => {

@@ -26,12 +26,8 @@ import {
   type ResumeOptions,
 } from "@obsidion/front-core"
 import { readNameClaimLog } from "@obsidion/sdk"
-import {
-  loadRegistrationTerms,
-  publishedByClaim,
-  scheduleSource,
-  signedSchedule,
-} from "./registrationTerms"
+import { loadRegistrationTerms, scheduleSource, signedSchedule } from "./registrationTerms"
+import { claimPublishesAddress } from "../paylink/ticketContinuation"
 import type { Address, Hex, PublicClient } from "viem"
 
 import {
@@ -228,10 +224,10 @@ export async function buildWebDetectionDeps(
     }),
     pendingStore: getPendingStore(),
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
-    // Owing is a ledger write; the ledger proves it once the wallet is up. A ticket's claim
-    // publishes its own address, so it only keeps the fresh payload for that batch.
+    // Owing is a ledger write; the ledger proves it once the wallet is up. A ticket's claim on this
+    // tab publishes the address itself, so it only keeps the fresh payload for that claim.
     oweBroadcast: async (record, owed) => {
-      if (!publishedByClaim(record)) return oweRegistrationBroadcast(record, owed)
+      if (!claimPublishesAddress(record)) return oweRegistrationBroadcast(record, owed)
       if (owed?.payload) rememberRegistrationPayload(record.sipaAddress, owed.payload)
     },
     // The boot tick passes no extras and stays unlock-free; the wallet-bound loop and the pending
