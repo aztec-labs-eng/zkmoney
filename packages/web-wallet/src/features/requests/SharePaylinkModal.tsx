@@ -74,7 +74,7 @@ export function SharePaylinkModal({
             <div className="ww-share-modal__buttons">
               <PrimaryGradientButton title="Cancel request" buttonStyle="dark" onClick={onCancel} />
               <PrimaryGradientButton
-                title={phone ? "Share" : copied ? "Copied!" : "Copy link"}
+                title={copied ? "Copied!" : phone ? "Share" : "Copy link"}
                 onClick={() => void (phone ? share() : copy())}
               />
             </div>
@@ -88,9 +88,18 @@ export function SharePaylinkModal({
               {phone && <PrimaryGradientButton title="Share" onClick={() => void share()} />}
             </div>
           ) : (
-            <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-              This older request cannot be shared again.
-            </span>
+            <>
+              <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
+                This older request cannot be shared again.
+              </span>
+              {onCancel && (
+                <PrimaryGradientButton
+                  title="Cancel request"
+                  buttonStyle="dark"
+                  onClick={onCancel}
+                />
+              )}
+            </>
           ))}
 
         <div className="ww-review-card">

@@ -48,7 +48,7 @@ export function CancelRequestLinkModal({
         }}
       >
         <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-          Cancel this request?
+          Cancel request?
         </span>
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
@@ -56,15 +56,14 @@ export function CancelRequestLinkModal({
         {gone ? (
           <>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              This request is no longer on your list. It was paid, or already cancelled.
+              This request was already paid or cancelled.
             </p>
             <PrimaryGradientButton title="Close" buttonStyle="dark" onClick={onClose} />
           </>
         ) : (
           <>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              It leaves your list. The link itself stays payable until it expires, and anything paid
-              to it still reaches you.
+              Anyone with the link can still pay it until it expires.
             </p>
             <PrimaryGradientButton
               title={busy ? "Cancelling…" : "Cancel request"}

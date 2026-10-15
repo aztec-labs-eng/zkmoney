@@ -265,6 +265,31 @@ describe("SharePaylinkModal", () => {
     expect(onCancel).toHaveBeenCalledOnce()
   })
 
+  it("keeps Cancel on an older link that cannot be shared, and confirms a copied share", async () => {
+    layout.phone = true
+    Object.defineProperty(navigator, "share", { configurable: true, value: undefined })
+    const onCancel = vi.fn()
+    const view = (overrides: Partial<PaymentRequest>) => (
+      <SharePaylinkModal
+        request={{ ...request, ...overrides }}
+        requesterTag="alice"
+        onCancel={onCancel}
+        onClose={() => {}}
+      />
+    )
+    const titles = () => [...container.querySelectorAll("button")].map((b) => b.textContent)
+    await act(async () => root.render(view({ networkId: undefined })))
+    expect(container.textContent).toContain("cannot be shared again")
+    expect(titles()).toContain("Cancel request")
+
+    await act(async () => root.render(view({})))
+    await act(async () => {
+      ;[...container.querySelectorAll("button")].find((b) => b.textContent === "Share")?.click()
+    })
+    expect(writeText).toHaveBeenCalledOnce()
+    expect(titles()).toContain("Copied!")
+  })
+
   it("opens link-request details from the activity row, with Share reusing the open path", async () => {
     const onOpen = vi.fn()
     const onCancel = vi.fn()

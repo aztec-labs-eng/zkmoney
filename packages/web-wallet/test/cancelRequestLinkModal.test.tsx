@@ -92,7 +92,7 @@ describe("CancelRequestLinkModal", () => {
 
     await click("Cancel request")
     expect(onClose).not.toHaveBeenCalled()
-    expect(container.textContent).toContain("no longer on your list")
+    expect(container.textContent).toContain("already paid or cancelled")
     expect(button("Cancel request")).toBeUndefined()
 
     await click("Close")
