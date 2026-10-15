@@ -222,7 +222,7 @@ function shownL1Rpc(config: WebWalletConfig): string {
 const isCorrupt = (e: unknown): boolean =>
   e instanceof SqliteCorruptionError || (e instanceof AggregateError && e.errors.some(isCorrupt))
 
-/** Titles name the endpoint at fault — the node, or the L1 RPC — so the user knows which to change. */
+/** A title names the endpoint at fault, when the boot knows it, so the user knows which to change. */
 export function describeBootError(e: unknown): BootError {
   if (e instanceof NodeIdentityMismatchError) {
     // The chain id is the network's constant, which L1 need not have answered.
@@ -279,8 +279,8 @@ export function describeBootError(e: unknown): BootError {
   if (e instanceof NodeUnreachableError) {
     return {
       kind: "unreachable",
-      title: `The node at ${getConfig().nodeUrl} did not answer`,
-      message: "Check the URL and your connection, then retry.",
+      title: "zk.money cannot reach the network",
+      message: "Check your internet connection, then retry.",
     }
   }
   if (isCorrupt(e)) {

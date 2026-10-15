@@ -242,7 +242,7 @@ describe("verifiedIdentity", () => {
     h.getNodeInfo.mockRejectedValue(new TypeError("Failed to fetch"))
     const { error } = await check()
     expect(error?.kind).toBe("unreachable")
-    expect(error?.title).toContain(NODE_URL)
+    expect(error?.title).toBe("zk.money cannot reach the network")
   })
 
   it("a node that accepts the connection but never answers is unreachable once the deadline passes", async () => {
@@ -439,7 +439,7 @@ describe("BootErrorScreen", () => {
     "node-mismatch": NODE_URL,
     "wrong-chain": RPC_HOST,
     "l1-unavailable": RPC_HOST,
-    "unreachable": NODE_URL,
+    "unreachable": "zk.money cannot reach the network",
     "other": "zk.money failed to start",
   }
 
@@ -685,8 +685,9 @@ describe("BootHold", () => {
   ])("%s while the wallet builds is an unreachable node, with no report", async (_, fetch) => {
     const panel = await bootWithNodeFetch(fetch)
     expect(panel.dataset.kind).toBe("unreachable")
-    expect(panel.textContent).toContain(`The node at ${NODE_URL} did not answer`)
-    expect(panel.textContent).toContain("Check the URL and your connection, then retry.")
+    expect(panel.textContent).toContain("zk.money cannot reach the network")
+    expect(panel.textContent).toContain("Check your internet connection, then retry.")
+    expect(panel.textContent).not.toContain(NODE_URL)
     expect(bootFailedCode()).toBe("unreachable")
     expect(h.showReportableError).not.toHaveBeenCalled()
   })
