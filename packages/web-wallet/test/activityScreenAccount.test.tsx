@@ -16,6 +16,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/features/requests/RequestsUnavailableNotice", () => ({
   RequestsUnavailableNotice: () => <p>Requests unavailable</p>,
 }))
+vi.mock("../src/features/requests/NonContactRequestsScreen", () => ({
+  NonContactRequestsEntry: () => <p>Requests from people not in your contacts</p>,
+}))
 vi.mock("../src/ui/screens/useActivityEntries", () => ({
   useActivityEntries: () => ({
     entries: [
@@ -86,5 +89,14 @@ describe("ActivityScreen account", () => {
     expect(downloads).toEqual([
       expect.stringMatching(/^zkmoney-savings-activity-\d{4}-\d{2}-\d{2}\.csv$/),
     ])
+  })
+
+  it("lists the outside-contacts inbox and See all contacts under Pending only", () => {
+    open("/activity")
+    expect(host.textContent).not.toContain("See all contacts")
+    const pending = [...host.querySelectorAll("button")].find((b) => b.textContent === "Pending")!
+    act(() => pending.click())
+    expect(host.textContent).toContain("Requests from people not in your contacts")
+    expect(host.textContent).toContain("See all contacts")
   })
 })

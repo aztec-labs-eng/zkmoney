@@ -28,7 +28,7 @@ Any host of this bundle must do all of these. The desktop launcher's local serve
 | --- | --- | --- |
 | COOP `same-origin` and COEP `require-corp` on every response | Enables `SharedArrayBuffer` for threaded proving; the X sign-in popup relies on COOP exactly | Proving fails; X sign-in breaks |
 | SPA fallback only for paths without an extension | Missing `/assets/*` or `*.wasm` must 404 | `index.html` is served as wasm and the PXE hangs at boot |
-| `/link` and `/request` serve `link.html` and `request.html` | Shared payment links get their own preview card | Link previews describe the wrong page |
+| `/link`, `/request` and `/pay/<tag>` serve `link.html`, `request.html` and `pay.html` | Shared payment links and pay pages get their own preview card | Link previews describe the wrong page |
 | `.wasm` served as `application/wasm` | Set as S3 metadata by the publish script | PXE hangs at boot |
 | `/svc/*` proxied on the same origin, allowlisted paths only | Predicate has no CORS; keys stay server-side | Screening and analytics fail |
 | No Content-Security-Policy | A strict CSP blocks wasm proving | Proving fails |
@@ -49,11 +49,11 @@ Every path ends in [`.github/scripts/web-wallet-publish.sh`](../../.github/scrip
 
 The script:
 
-1. Checks the bundle has `index.html`, `link.html`, `request.html` and the sqlite pair.
+1. Checks the bundle has `index.html`, `link.html`, `request.html`, `pay.html` and the sqlite pair.
 2. Rolls the svc proxy Lambda code from `iac/modules/app-tier/modules/web-wallet/lambda/index.mjs`.
-3. Uploads hashed assets (immutable), then the sqlite pair (no-cache), then other root files, then `link.html` and `request.html`, then `index.html` last.
+3. Uploads hashed assets (immutable), then the sqlite pair (no-cache), then other root files, then `link.html`, `request.html` and `pay.html`, then `index.html` last.
 4. Removes any maintenance-page copies.
-5. Invalidates `/`, `/index.html`, `/link`, `/link.html`, `/request`, `/request.html` and the sqlite pair.
+5. Invalidates `/`, `/index.html`, `/link`, `/link.html`, `/request`, `/request.html`, `/pay/*`, `/pay.html` and the sqlite pair.
 
 Every published build compiles Oxide's refund circuits with the pinned Aztec toolchain (`OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps`): a frozen-source migration proves with them, and the wallet refuses a stub. A workstation build sets the variable itself.
 
@@ -87,13 +87,13 @@ DIST=$(.github/scripts/read-ssm-facts.sh $ENV web-wallet/distribution-id)
 aws s3api list-object-versions --bucket "$BUCKET" --prefix index.html --max-items 5 \
   --query 'Versions[].[VersionId,LastModified,IsLatest]' --output table
 # Repeat for each page with the version from the same release:
-for page in index.html link.html request.html; do
+for page in index.html link.html request.html pay.html; do
   aws s3api copy-object --bucket "$BUCKET" --key "$page" \
     --copy-source "$BUCKET/$page?versionId=<version-id-for-$page>" \
     --content-type "text/html; charset=utf-8" --cache-control no-cache --metadata-directive REPLACE
 done
 aws cloudfront create-invalidation --distribution-id "$DIST" \
-  --paths / /index.html /link /link.html /request /request.html
+  --paths / /index.html /link /link.html /request /request.html '/pay/*' /pay.html
 ```
 
 If the sqlite runtime changed between the two releases, restore `assets/sqlite3.wasm` and `assets/sqlite3-opfs-async-proxy.js` the same way, or use the simple way.
@@ -240,7 +240,7 @@ account_is "${target}" &&
   seed_link_pages "$(.github/scripts/read-ssm-facts.sh "${target}" web-wallet/bucket)" "" no-cache replace &&
   aws cloudfront create-invalidation --no-cli-pager \
     --distribution-id "$(.github/scripts/read-ssm-facts.sh "${target}" web-wallet/distribution-id)" \
-    --paths / /index.html /link /link.html /request /request.html
+    --paths / /index.html /link /link.html /request /request.html '/pay/*' /pay.html
 ```
 
 </details>

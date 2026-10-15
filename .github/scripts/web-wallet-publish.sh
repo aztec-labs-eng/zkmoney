@@ -31,7 +31,7 @@ case "${3:-}" in
 esac
 DIST="packages/web-wallet/dist"
 # index.html's copies with a link card (packages/web-wallet/socialPreview.ts).
-ROUTE_PAGES=(link.html request.html)
+ROUTE_PAGES=(link.html request.html pay.html)
 LAMBDA_SRC="iac/modules/app-tier/modules/web-wallet/lambda"
 
 if [ -n "${PREVIEW}" ]; then
@@ -156,7 +156,7 @@ if [ -n "${PREVIEW}" ]; then
   echo "preview publish needs no invalidation"
 else
   aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
-    --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" \
+    --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" "/pay/*" "/pay.html" \
     "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
     --no-cli-pager >/dev/null
 fi

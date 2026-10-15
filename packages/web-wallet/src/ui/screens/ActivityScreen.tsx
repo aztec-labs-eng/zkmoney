@@ -1,7 +1,8 @@
 import { useState } from "react"
-import { useSearchParams } from "react-router-dom"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import { activityCsv, activityCsvFileName, formatDateLabel, savingsCsv } from "@obsidion/front-core"
 import { GradientText, Icon } from "@obsidion/web-ds"
+import { NonContactRequestsEntry } from "../../features/requests/NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../../features/requests/RequestsUnavailableNotice"
 import { ActivityListSkeleton } from "../Skeletons"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
@@ -41,6 +42,7 @@ function downloadCsv(csv: string, fileName: string): void {
  */
 export function ActivityScreen() {
   const activity = useActivityEntries()
+  const navigate = useNavigate()
   const savings = useSearchParams()[0].get("account") === "savings"
   const { requestsUnavailable, detailModals, csvSources, savingsCsvSources } = activity
   const entries = savings ? activity.savingsEntries : activity.entries
@@ -73,6 +75,10 @@ export function ActivityScreen() {
           })}
         </div>
         {!savings && hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
+        {/* Pending lists the requests: the ones from outside the contacts collapse into their inbox. */}
+        {!savings && filter === "Pending" && (
+          <NonContactRequestsEntry className="ww-activity__requests-entry" />
+        )}
         {!hydrated && <ActivityListSkeleton rows={5} />}
         {hydrated && visible.length > 0 && (
           <div className="ww-activity__list">
@@ -92,6 +98,15 @@ export function ActivityScreen() {
                 : `No ${filter.toLowerCase()} transactions yet.`}
             </span>
           </div>
+        )}
+        {!savings && filter === "Pending" && (
+          <button
+            type="button"
+            className="zkm-btn-reset ww-activity__contacts"
+            onClick={() => navigate("/contacts")}
+          >
+            See all contacts
+          </button>
         )}
       </div>
       {hydrated && entries.length > 0 && (

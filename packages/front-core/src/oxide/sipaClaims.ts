@@ -18,9 +18,10 @@
  * funding attribution (funder address + tx) and fires the deposit-attested
  * contact hook — read once per SIPA, then never again.
  *
- * Known SIPAs keep being scanned: a re-used/topped-up SIPA is re-swept but
- * never re-broadcast, so later `Sweep` events are visible only here; claims
- * dedup by inbox index. A funded SIPA whose balance is at or below the deposit
+ * Known SIPAs keep being scanned, since a claimed SIPA can be paid again; claims dedup by inbox
+ * index. The relayer sweeps an address once per publish, so new funds on a claimed SIPA reopen
+ * its record and ask the caller to publish it again (`onSweptAddressFunded`); an address that is
+ * not resweepable can only be recovered. A funded SIPA whose balance is at or below the deposit
  * floor — the relayer's sweep fee plus the portal's funding cut — can never be
  * swept, so it flips to `recoverable`, surfacing the `recoverERC20` exit.
  *
@@ -113,8 +114,8 @@ const SCAN_REORG_OVERLAP_BLOCKS = 128n
 const FRESH_SCAN_WINDOW_MS = 10 * 60_000
 
 /**
- * Slow-lane cadence. These SIPAs are still scanned — a re-used one is re-swept with no
- * new broadcast to announce it — just not every tick.
+ * Slow-lane cadence. These SIPAs are still scanned, since a claimed one can be paid again,
+ * just not every tick.
  */
 const SLOW_SCAN_INTERVAL_MS = 5 * 60_000
 
@@ -214,6 +215,11 @@ export interface SipaDepositSyncDeps {
    * look-back. Without it those scans take the look-back, which misses an older deposit.
    */
   historyStartBlock?: () => Promise<bigint>
+  /**
+   * A claimed SIPA holds new funds. The relayer sweeps it again only after a newer publish on
+   * Aztec, so the caller publishes it again. Fired once, when the record reopens.
+   */
+  onSweptAddressFunded?: (sipaAddress: Address) => Promise<void>
 }
 
 export interface SipaDepositSyncResult {
@@ -914,6 +920,9 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
       lastScanAt: run.now,
       ...(due.historyScanned ? { historyScanned: true } : {}),
     }
+    const before = deps.store.get(sipaAddress) ?? record
+    const paidAgain = funding.balance > 0n && !!before && claimedBefore(before)
+    const resweepable = (before?.origin ?? fallback.origin)?.resweepable !== false
     if (unsweepable && funding.balance > 0n) {
       // recoverERC20 is the only exit and it owes nothing to the fee reads, so this outranks an
       // unpriced pass — holding here would pin the record short of every recovery entry point.
@@ -925,15 +934,40 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
       result.recoverable += 1
     } else if (undecided && funding.balance > 0n) {
       await deps.store.upsert(sipaAddress, { phase, ...funded, ...scanned }, fallback)
-    } else if (funding.balance > 0n && !funding.sweepable) {
+    } else if (funding.balance > 0n && (!funding.sweepable || (paidAgain && !resweepable))) {
       // Outside the sweep window — the balance is at or below the sweep fee plus the portal's
-      // funding cut, or what clears both exceeds the per-transaction cap. No sweep moves it.
+      // funding cut, or what clears both exceeds the per-transaction cap — or a second payment to
+      // an address that refuses a second sweep. No sweep moves it.
       await deps.store.upsert(
         sipaAddress,
         { phase: "recoverable", ...funded, ...scanned },
         fallback,
       )
       result.recoverable += 1
+    } else if (paidAgain) {
+      // Publish first: the record keeps its claim until then, so a failed publish retries next scan.
+      try {
+        await deps.onSweptAddressFunded?.(sipaAddress)
+      } catch (err) {
+        logger.warn(`[sipaClaims] ${sipaAddress} republish failed, retrying next scan:`, err)
+        return
+      }
+      // The record now tracks the new payment: the stuck clock starts now, with no sweep yet.
+      await deps.store.upsert(
+        sipaAddress,
+        {
+          phase: "sweeping",
+          ...funded,
+          ...scanned,
+          startTime: run.now,
+          endTime: undefined,
+          netAmount: undefined,
+          sweepTxHash: undefined,
+          claimTxHash: undefined,
+          reorgEpoch: before?.reorgEpoch,
+        },
+        fallback,
+      )
     } else if (funding.balance > 0n) {
       await deps.store.upsert(sipaAddress, { phase: "sweeping", ...funded, ...scanned }, fallback)
     } else {
@@ -1191,6 +1225,23 @@ function unledgeredSweeps(record: SIPADepositRecord): boolean {
 function withSweep(sweeps: readonly SIPASweep[] | undefined, entry: SIPASweep): SIPASweep[] {
   return [...(sweeps ?? []).filter((s) => s.inboxIndex !== entry.inboxIndex), entry].sort((a, b) =>
     BigInt(a.inboxIndex) < BigInt(b.inboxIndex) ? -1 : 1,
+  )
+}
+
+/**
+ * Whether the funds now at this SIPA come after a claimed sweep. Besides `claimed`, a `sweeping`
+ * record still stamped with its claimed sweep (settled time, claimed inbox index) qualifies: a
+ * second payment once left the record so, with no stuck clock and no exit.
+ */
+function claimedBefore(
+  record: Pick<SIPADepositRecord, "phase" | "endTime" | "inboxIndex" | "claimedInboxIndexes">,
+): boolean {
+  if (record.phase === "claimed") return true
+  return (
+    record.phase === "sweeping" &&
+    !!record.endTime &&
+    !!record.inboxIndex &&
+    !!record.claimedInboxIndexes?.includes(record.inboxIndex)
   )
 }
 

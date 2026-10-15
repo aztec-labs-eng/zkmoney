@@ -105,9 +105,8 @@ export interface SIPADepositRecord {
   /** Sweep log values — the claim inputs. Strings for JSON-safe bigints. */
   inboxIndex?: string
   /**
-   * Inbox indexes already claimed off this SIPA. A re-used/topped-up SIPA is
-   * re-swept (never re-broadcast), so later `Sweep` events surface only via
-   * the known-SIPA scan and each claims independently — this is its dedup.
+   * Inbox indexes already claimed off this SIPA. A SIPA paid again is swept again once it is
+   * published again, and each sweep claims independently — this is its dedup.
    */
   claimedInboxIndexes?: string[]
   /** Every claimed sweep, in inbox order. */
