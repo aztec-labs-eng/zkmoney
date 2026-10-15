@@ -47,8 +47,7 @@ const TITLES: Record<ActivationStep["id"], string> = {
   deposit: "Deposit funds",
 }
 const TAG_PITCH = "Complete these 2 steps to use private payments."
-const PASSKEY_PITCH =
-  "Set up a passkey to secure your account. No password or seed phrases. Syncs across all your devices."
+const PASSKEY_PITCH = "No password, syncs across your devices."
 const depositPitch = (amount: string) => `Activate your account with a ${amount} deposit.`
 
 /**
