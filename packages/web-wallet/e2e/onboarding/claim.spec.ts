@@ -43,7 +43,10 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   // The wipe took the consent answer with the records, and the sign-in below has to report: the
   // answer alone is seeded back, so the recovery still starts from nothing.
   await page.addInitScript(() => {
-    window.__zkmWalletSeed = { "obsidion.obsidion_config:analyticsConsent": "true" }
+    window.__zkmWalletSeed = {
+      ...window.__zkmWalletSeed,
+      "obsidion.obsidion_config:analyticsConsent": "true",
+    }
   })
   const posted: Record<string, unknown>[] = []
   await interceptEvents(page, (method, body) => {

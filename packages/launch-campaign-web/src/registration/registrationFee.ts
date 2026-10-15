@@ -5,7 +5,10 @@
  * and `VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL` override it per deployment.
  */
 
-import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
+import {
+  REGISTRATION_ASK_DEPOSIT_TOTAL,
+  REGISTRATION_SCHEDULE_DEFAULTS,
+} from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { formatUnits } from "viem"
 
@@ -52,7 +55,11 @@ const askedTotal = (kind: RegistrationKind) =>
  * What the standard deposit pays for the tag: the signed fee less the sweep fee, in the token's
  * base units. `VITE_REGISTRATION_TAG_PRICE_TOTAL` overrides it per deployment.
  */
-const tagPrice = () => bigintEnv(import.meta.env.VITE_REGISTRATION_TAG_PRICE_TOTAL, 5n * 10n ** 18n)
+const tagPrice = () =>
+  bigintEnv(
+    import.meta.env.VITE_REGISTRATION_TAG_PRICE_TOTAL,
+    REGISTRATION_SCHEDULE_DEFAULTS.standard.fee - REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.fee,
+  )
 
 /**
  * What every registration pays the network: the sweep fee plus the portal's cut, in the token's
@@ -86,7 +93,7 @@ export function depositAmount(kind: RegistrationKind = "standard"): string | nul
 }
 
 /**
- * "$10 total · $5 tag + $0.60 fees + $4.40 opening balance", under the Buy CTA; null when this
+ * "$5 total · $3.75 tag + $0.60 fees + $0.65 opening balance", under the Buy CTA; null when this
  * build asks for no deposit. An earned tag names its total alone: its tag price is waived.
  */
 export function buyTagHelper(kind: RegistrationKind = "standard"): string | null {

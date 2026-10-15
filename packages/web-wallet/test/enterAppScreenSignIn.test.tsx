@@ -108,7 +108,7 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
   peekAuthService: () => undefined,
 }))
 vi.mock("../src/features/onboarding/webRegistration", () => ({
-  getPendingStore: () => ({ list: () => [] }),
+  getPendingStore: () => ({ list: () => [], get: () => null }),
 }))
 vi.mock("../src/features/paylink/claimStash", () => ({ peekClaimStash: () => undefined }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))

@@ -103,7 +103,8 @@ export type AnalyticsEvent =
  */
 export type OnboardingEvent =
   | "onboarding_started"
-  // Each "Get started" click (`attempt` 1 or 2+), and the claim server's drawn tag.
+  // Each "Get started" click (`attempt` 1 or 2+), and the claim server's drawn tag (`shuffle` on a
+  // re-roll).
   | "onboarding_create_attempted"
   | "onboarding_tag_drawn"
   // A signup step (`step` draw, account or claim) ended without its result. Passkey failures are
@@ -114,6 +115,7 @@ export type OnboardingEvent =
   | "name_sheet_opened"
   | "name_route_chosen"
   | "onboarding_handle_checked"
+  // The passkey exists; `route` is how its tag was got.
   | "onboarding_account_created"
   // `tag_claimed` means CONFIRMED on the Registry; `tag_custody` means the bundler holds the op
   // (optimistic path). The confirmed event for a submitted op fires from the detection tick with

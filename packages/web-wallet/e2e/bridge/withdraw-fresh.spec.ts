@@ -185,7 +185,8 @@ test("fresh address: one sponsored burn lands USDC and ETH for gas", async ({ co
   expect(await usdcBalance()).toBe(BigInt(burn!.swapEstimatedOut!))
   expect(await l1.getBalance({ address: recipient })).toBe(BigInt(burn!.swapEstimatedGasOut!))
 
-  // The feed shows the withdrawal to the named address.
-  await navigateTo(page, "Home")
+  // The feed shows the withdrawal to the named address. Home previews three rows, and the
+  // signup's deposit, registration and tag purchase can fill them.
+  await navigateTo(page, "Activity")
   await expect(page.getByText(WALLET_NAME).first()).toBeVisible({ timeout: 60_000 })
 })
