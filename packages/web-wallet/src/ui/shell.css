@@ -10,7 +10,11 @@
   --ww-safe-area-right: env(safe-area-inset-right, 0px);
   --ww-safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --ww-safe-area-left: env(safe-area-inset-left, 0px);
-  /* Inherited by every scroller. A scroller inside rounded chrome stops short of the corners. */
+}
+
+/* scrollbar-width does not inherit, so it goes on every element. `*` has zero specificity: a scroller can opt out.
+   A scroller inside rounded chrome stops short of the corners. */
+* {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
 }
