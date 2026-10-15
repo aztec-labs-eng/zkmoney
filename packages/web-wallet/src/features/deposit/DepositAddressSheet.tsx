@@ -113,7 +113,7 @@ export function DepositAddressSheet({
   capacityNote,
   arrivalMinutes,
   onPayWithWallet,
-  walletLabel = "Pay with wallet",
+  walletLabel = "Or connect a wallet to fund",
   readError = false,
   problem,
   limitLabel,
@@ -147,8 +147,8 @@ export function DepositAddressSheet({
   swapInto?: string
   /** The `$` figure that fits right now, on the limits row. */
   limitNow: string
-  /** The limits drawer's rows. */
-  limits: ReactNode
+  /** The limits drawer's rows; no drawer without them. */
+  limits?: ReactNode
   /** Why capacity holds a deposit sent now: zero, short, or unreadable. */
   capacityNote?: string
   /** Minutes from spotted to credited; unknown until the chain's timing is read. */
@@ -399,12 +399,11 @@ export function DepositAddressSheet({
               {onPayWithWallet && (
                 <button
                   type="button"
-                  className="zkm-btn-reset ww-deposit-sheet__check"
+                  className="zkm-btn-reset ww-deposit-sheet__wallet"
                   disabled={!canCopy}
                   onClick={onPayWithWallet}
                   data-testid="deposit-pay-with-wallet"
                 >
-                  <Icon name="wallet" size={11} />
                   {walletLabel}
                 </button>
               )}
@@ -420,7 +419,7 @@ export function DepositAddressSheet({
               </button>
             </>
           )}
-          {phase !== "waiting" && (
+          {phase !== "waiting" && limits && (
             <div className="ww-deposit-sheet__limits" data-testid="address-limits">
               <button
                 type="button"

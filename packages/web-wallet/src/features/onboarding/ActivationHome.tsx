@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "./steps/TagAvailabilityNotes"
-import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { depositOwed, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { GradientHeroCard, GradientSpinner, Icon } from "@obsidion/web-ds"
@@ -38,6 +37,7 @@ import {
 import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
 import { saveTagDraft } from "./tagPick"
 import { VerifyPastUserModal } from "./VerifyPastUserModal"
+import { DepositScreen } from "../deposit/DepositScreen"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
 const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag, 18))
@@ -310,7 +310,6 @@ export function ActivationDraft(props: {
 
 /** Home's lead while the account is unfunded: the passkey done and the deposit at hand. */
 export function ActivationHome() {
-  const navigate = useNavigate()
   const open = useOpenRegistration()
   const confirmed = useRegistrationTagConfirmed(open?.record ?? null)
   const ask = useRegistrationAsk()
@@ -321,6 +320,7 @@ export function ActivationHome() {
   const { obsidionAccount } = useAccountContext()
   const { obsidionWallet } = useAztecContext()
   const [own, setOwn] = useState(false)
+  const [depositing, setDepositing] = useState(false)
   if (!open || open.stage === "failed") return null
   const { record } = open
   const route = registrationRouteFor(record.tag)
@@ -390,7 +390,7 @@ export function ActivationHome() {
                   data-testid="activation-deposit"
                   onClick={() => {
                     if (!confirmed) confirmRegistrationTag(record)
-                    navigate("/deposit")
+                    setDepositing(true)
                   }}
                 >
                   Deposit{" "}
@@ -405,6 +405,7 @@ export function ActivationHome() {
         />
       }
     >
+      {depositing && <DepositScreen onClose={() => setDepositing(false)} />}
       {verifying && (
         <VerifyPastUserModal
           tag={paidPending ? record.tag : undefined}

@@ -36,10 +36,12 @@ import { registrationAddressPublished } from "../onboarding/webRegistration"
 import { noteRegistrationDepositSeen } from "../onboarding/registrationRailSync"
 import { OweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import { RegistrationAskLine, useRegistrationAsk } from "../onboarding/RegistrationAskLine"
+import { formatDepositDue } from "../onboarding/steps/DepositTermsRows"
 import { ChooseNameSheet } from "../onboarding/ChooseNameSheet"
 import { confirmRegistrationTag, useRegistrationTagConfirmed } from "../onboarding/openRegistration"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
 import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
+import { DepositCoinModal } from "./DepositCoinModal"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { isDemoMode } from "../../dev/demoFlag"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
@@ -106,6 +108,7 @@ const COIN_ORDER = ["USDC", "USDT", "DAI"]
 
 /** The coin row's subtitle. */
 const COIN_NAMES: Record<string, string> = { USDT: "Tether" }
+const coinName = (token: DepositTokenOption) => COIN_NAMES[token.symbol] ?? token.symbol
 
 const DEPOSIT_INFO_POINTS: OneTimeAddressPoint[] = [
   {
@@ -155,9 +158,10 @@ function coinOrder(tokens: DepositTokenOption[]): DepositTokenOption[] {
  * Deposit: pick a coin, then a sheet hands out a single-use SIPA address for THIS wallet's
  * `<tag>.<ensDomain>` to copy or scan, or funds it from a connected wallet. Anything sent there is
  * discovered and credited automatically by the SIPA sync loop mounted in WalletGate; the screen
- * watches the address itself so the sheet can say when funds are spotted.
+ * watches the address itself so the sheet can say when funds are spotted. With `onClose` it is a
+ * modal over Home instead of a page: the coin pick, then the same address sheet.
  */
-export function DepositScreen() {
+export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
   const navigate = useNavigate()
   const handle = loadWalletIdentity()?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
@@ -175,8 +179,11 @@ export function DepositScreen() {
   const wasOwed = useRef(owed)
   useEffect(() => {
     if (owed) wasOwed.current = true
-    else if (wasOwed.current) navigate("/", { replace: true })
-  }, [owed, navigate])
+    else if (wasOwed.current) {
+      if (onClose) onClose()
+      else navigate("/", { replace: true })
+    }
+  }, [owed, navigate, onClose])
   const { obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()
@@ -764,6 +771,15 @@ export function DepositScreen() {
           token.decimals,
         )
       : undefined
+  // The least to send, before the address: a registration's ask, less what its address holds.
+  const askLeft = registrationAddress
+    ? registrationAsk?.remaining ?? registrationAsk?.total
+    : undefined
+  const depositMinimum = !registrationAddress
+    ? MINIMUM_DEPOSIT
+    : askLeft === undefined
+    ? QUOTE_PENDING
+    : formatDepositDue(askLeft, settlement.decimals).replace(/\.00$/, "")
   const arriving =
     !swap && funded != null && depositFee != null
       ? usdFigureGrouped(
@@ -771,6 +787,11 @@ export function DepositScreen() {
         )
       : undefined
   const tagLabel = handle ? `@${handle}` : "your @tag"
+  const walletLabel = l1.account
+    ? `Deposit from ${l1.walletName ?? "wallet"} · ${shortAddr(l1.account)}`
+    : bridgeMode
+    ? "Or deposit from your browser"
+    : "Or connect a wallet to fund"
   const connectLink = (
     <p className="ww-deposit__note">
       <button
@@ -787,11 +808,7 @@ export function DepositScreen() {
           beginFunding()
         }}
       >
-        {l1.account
-          ? `Deposit from ${l1.walletName ?? "wallet"} · ${shortAddr(l1.account)}`
-          : bridgeMode
-          ? "Or deposit from your browser"
-          : "Or connect a wallet to fund"}
+        {walletLabel}
       </button>
       {l1.account && (
         <>
@@ -804,179 +821,92 @@ export function DepositScreen() {
     </p>
   )
 
-  return (
-    <div className="ww-panel ww-deposit">
-      {registration && <OweRegistrationBroadcast record={registration} />}
-      <div className="ww-deposit__stealth ww-deposit__stealth--top">
-        <GradientText size={24} weight={700}>
-          Deposit funds
-        </GradientText>
-
-        {claiming && !registrationAddress ? (
-          <>
-            {/* Web has no background re-sign; the claim page owns the status check. */}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-banner ww-banner--activate ww-deposit__claiming"
-              data-testid="deposit-claiming"
-              onClick={() => navigate(handle ? `/claim/${handle}` : "/claim")}
-            >
-              <span className="ww-banner__text">
-                <span className="ww-banner__title">
-                  {owed ? "Registration needs a check" : `Claiming ${tagLabel}`}
-                </span>
-                <span className="ww-banner__body">
-                  {owed
-                    ? `Check on ${tagLabel} before you deposit.`
-                    : `Your tag is still being claimed. ${
-                        escalated
-                          ? "This is taking longer than usual. Check on it."
-                          : "This usually takes about a minute."
-                      }`}
-                </span>
-              </span>
-              <img src={paylinkCoins} alt="" />
-              <span className="ww-banner__chevron">
-                {owed || escalated ? (
-                  <Icon name="chevron-right" size={12} color="#fff" />
-                ) : (
-                  <Spinner size={12} color="#fff" />
-                )}
-              </span>
-            </button>
-            <p className="ww-deposit__note">
-              Deposit addresses will be available here once {tagLabel} is successfully registered.
-            </p>
-          </>
-        ) : hold.status !== "none" ? (
-          <div
-            className="ww-deposit__unresolved"
-            role="status"
-            data-testid="deposit-send-unresolved"
-          >
-            {unresolved ? (
-              <>
-                <b>Waiting for your browser wallet</b>
-                <p>
-                  A transfer to {shortAddr(unresolved.address)} may still be sent from your browser
-                  wallet. If it is, the deposit appears in your activity.
-                </p>
-              </>
-            ) : (
-              <>
-                <b>Deposit state unavailable</b>
-                <p>This browser's saved deposit state can't be read.</p>
-              </>
-            )}
-            <p>New deposits are paused here so the same funds are not sent twice.</p>
-            {holdError && (
-              <p data-testid="deposit-send-unresolved-error">
-                This browser couldn't update its saved state. Try again.
-              </p>
-            )}
-            <div className="ww-deposit__unresolved-actions">
-              <button
-                type="button"
-                className="zkm-btn-reset ww-deposit__link"
-                onClick={() =>
-                  unresolved
-                    ? navigate("/activity")
-                    : setHold(readUnresolvedSend(network, unresolvedScope))
-                }
-              >
-                {unresolved ? "View activity" : "Check again"}
-              </button>
-              <button
-                type="button"
-                className="zkm-btn-reset ww-deposit__link"
-                data-testid="deposit-send-unresolved-restart"
-                onClick={startNewDeposit}
-              >
-                Start a new deposit
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <div className="ww-deposit__fields">
-              {owed && (
-                <div className="ww-deposit__tag" data-testid="deposit-tag-row">
-                  <span>Your name</span>
-                  <b>@{handle}</b>
-                  {tagConfirmed ? (
-                    <Icon name="lock" size={14} color="var(--text-secondary)" />
-                  ) : (
-                    <button
-                      type="button"
-                      className="zkm-btn-reset ww-deposit__link"
-                      onClick={() => setChoosingName(true)}
-                    >
-                      Choose your own
-                    </button>
-                  )}
-                </div>
-              )}
-              {owed && !tagConfirmed && registration && (
-                <div className="ww-deposit__confirm" data-testid="deposit-confirm-tag">
-                  <p>
-                    Keep @{handle} or choose your own. Once you confirm, your name can&apos;t change
-                    while it registers.
-                  </p>
-                  <PrimaryGradientButton
-                    title={`Keep @${handle}`}
-                    onClick={() => confirmRegistrationTag(registration)}
-                  />
-                </div>
-              )}
-              {owed && <RegistrationAskLine />}
-              {(!owed || tagConfirmed) && (
-                <>
-                  <p className="ww-deposit__label">Which token are you sending?</p>
-                  <div className="ww-deposit__coins">
-                    {coins.map((t) => (
-                      <button
-                        key={t.symbol}
-                        type="button"
-                        className="zkm-btn-reset ww-deposit__coin"
-                        data-testid={`deposit-coin-${t.symbol}`}
-                        disabled={busy && !shown}
-                        onClick={() => openSheet(t)}
-                      >
-                        <CoinIcon token={t} />
-                        <span className="ww-deposit__coin-name">
-                          {t.symbol}
-                          <small>{COIN_NAMES[t.symbol] ?? t.symbol}</small>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="ww-deposit__network">
-                    <span>
-                      Network
-                      <Icon name="lock" size={14} />
-                    </span>
-                    <b>{chainName}</b>
-                  </div>
-                </>
-              )}
-            </div>
-            <section className="ww-deposit__info">
-              <button
-                type="button"
-                className="zkm-btn-reset ww-deposit__info-head"
-                aria-expanded={infoOpen}
-                onClick={() => setInfoOpen((o) => !o)}
-              >
-                Important information
-                <Icon name={infoOpen ? "chevron-up" : "chevron-down"} size={16} />
-              </button>
-              {infoOpen && <OneTimeAddressPoints points={DEPOSIT_INFO_POINTS} />}
-            </section>
-            {connectLink}
-          </>
-        )}
+  // Web has no background re-sign; the claim page owns the status check.
+  const claimingBlock = claiming && !registrationAddress && (
+    <>
+      <button
+        type="button"
+        className="zkm-btn-reset ww-banner ww-banner--activate ww-deposit__claiming"
+        data-testid="deposit-claiming"
+        onClick={() => navigate(handle ? `/claim/${handle}` : "/claim")}
+      >
+        <span className="ww-banner__text">
+          <span className="ww-banner__title">
+            {owed ? "Registration needs a check" : `Claiming ${tagLabel}`}
+          </span>
+          <span className="ww-banner__body">
+            {owed
+              ? `Check on ${tagLabel} before you deposit.`
+              : `Your tag is still being claimed. ${
+                  escalated
+                    ? "This is taking longer than usual. Check on it."
+                    : "This usually takes about a minute."
+                }`}
+          </span>
+        </span>
+        <img src={paylinkCoins} alt="" />
+        <span className="ww-banner__chevron">
+          {owed || escalated ? (
+            <Icon name="chevron-right" size={12} color="#fff" />
+          ) : (
+            <Spinner size={12} color="#fff" />
+          )}
+        </span>
+      </button>
+      <p className="ww-deposit__note">
+        Deposit addresses will be available here once {tagLabel} is successfully registered.
+      </p>
+    </>
+  )
+  const holdBlock = hold.status !== "none" && (
+    <div className="ww-deposit__unresolved" role="status" data-testid="deposit-send-unresolved">
+      {unresolved ? (
+        <>
+          <b>Waiting for your browser wallet</b>
+          <p>
+            A transfer to {shortAddr(unresolved.address)} may still be sent from your browser
+            wallet. If it is, the deposit appears in your activity.
+          </p>
+        </>
+      ) : (
+        <>
+          <b>Deposit state unavailable</b>
+          <p>This browser's saved deposit state can't be read.</p>
+        </>
+      )}
+      <p>New deposits are paused here so the same funds are not sent twice.</p>
+      {holdError && (
+        <p data-testid="deposit-send-unresolved-error">
+          This browser couldn't update its saved state. Try again.
+        </p>
+      )}
+      <div className="ww-deposit__unresolved-actions">
+        <button
+          type="button"
+          className="zkm-btn-reset ww-deposit__link"
+          onClick={() =>
+            unresolved
+              ? navigate("/activity")
+              : setHold(readUnresolvedSend(network, unresolvedScope))
+          }
+        >
+          {unresolved ? "View activity" : "Check again"}
+        </button>
+        <button
+          type="button"
+          className="zkm-btn-reset ww-deposit__link"
+          data-testid="deposit-send-unresolved-restart"
+          onClick={startNewDeposit}
+        >
+          Start a new deposit
+        </button>
       </div>
+    </div>
+  )
+  const shownCoin = (!owed || tagConfirmed) && !claimingBlock && !holdBlock
 
+  const sheets = (
+    <>
       {sheetOpen && (
         <DepositAddressSheet
           token={token}
@@ -1008,7 +938,7 @@ export function DepositScreen() {
             }
             beginFunding()
           }}
-          walletLabel={bridgeMode ? "Pay from your browser" : "Pay with wallet"}
+          walletLabel={walletLabel}
           readError={readError}
           problem={spottedProblem}
           limitLabel={formatPublicLimit()}
@@ -1017,9 +947,11 @@ export function DepositScreen() {
           onClose={() => {
             setSheetOpen(false)
             // Funds spotted: the deposit carries on in Activity, so the screen is done.
-            if (phase === "spotted") return navigate("/")
+            if (phase === "spotted") return onClose ? onClose() : navigate("/")
             // A copy's pending hand-off is dropped; a sheet already waiting keeps waiting.
             clearTimeout(waitTimer.current)
+            // Over Home there is no page behind the sheet.
+            onClose?.()
           }}
         />
       )}
@@ -1087,15 +1019,6 @@ export function DepositScreen() {
 
       {sentRecord && <DepositDetailModal record={sentRecord} onClose={() => setSent(undefined)} />}
 
-      {choosingName && handle && (
-        <ChooseNameSheet tag={handle} onClose={() => setChoosingName(false)} />
-      )}
-
-      {/* The fresh-address model applies to deposits, not the registration address. */}
-      {disclaimer && !owed && (
-        <DepositPrivacyDisclaimer handle={handle} onClose={() => setDisclaimer(false)} />
-      )}
-
       {aboutLimits && (
         <WalletAboutLimitsSheet
           topic={aboutLimits}
@@ -1104,6 +1027,159 @@ export function DepositScreen() {
           settlementSymbol={settlement.symbol}
           onClose={() => setAboutLimits(undefined)}
         />
+      )}
+    </>
+  )
+
+  if (onClose)
+    return (
+      <>
+        {registration && <OweRegistrationBroadcast record={registration} />}
+        {!sheetOpen && !fundOpen && !sentRecord && !discovered && (
+          <DepositCoinModal
+            title={owed ? "Deposit to activate your account" : "Deposit funds"}
+            coins={coins}
+            coinName={coinName}
+            token={token}
+            onPick={setToken}
+            rows={
+              <>
+                <LimitsRow
+                  label="Fee"
+                  value={
+                    depositFee != null
+                      ? usdFigure(depositFee)
+                      : quoteFailed
+                      ? "Unavailable"
+                      : QUOTE_PENDING
+                  }
+                  testId="deposit-fee"
+                  info={
+                    <InfoButton
+                      label="About the deposit fee"
+                      onClick={() => setAboutLimits("limit")}
+                    />
+                  }
+                />
+                <LimitsRow
+                  label="Minimum deposit"
+                  value={depositMinimum}
+                  info={
+                    <InfoButton
+                      label="About the deposit limit"
+                      onClick={() => setAboutLimits("limit")}
+                    />
+                  }
+                />
+              </>
+            }
+            status={claimingBlock || holdBlock || undefined}
+            canContinue={shownCoin && !(busy && !shown)}
+            onContinue={() => openSheet(token)}
+            onClose={onClose}
+          />
+        )}
+        {sheets}
+      </>
+    )
+
+  return (
+    <div className="ww-panel ww-deposit">
+      {registration && <OweRegistrationBroadcast record={registration} />}
+      <div className="ww-deposit__stealth ww-deposit__stealth--top">
+        <GradientText size={24} weight={700}>
+          Deposit funds
+        </GradientText>
+
+        {claimingBlock || holdBlock || (
+          <>
+            <div className="ww-deposit__fields">
+              {owed && (
+                <div className="ww-deposit__tag" data-testid="deposit-tag-row">
+                  <span>Your name</span>
+                  <b>@{handle}</b>
+                  {tagConfirmed ? (
+                    <Icon name="lock" size={14} color="var(--text-secondary)" />
+                  ) : (
+                    <button
+                      type="button"
+                      className="zkm-btn-reset ww-deposit__link"
+                      onClick={() => setChoosingName(true)}
+                    >
+                      Choose your own
+                    </button>
+                  )}
+                </div>
+              )}
+              {owed && !tagConfirmed && registration && (
+                <div className="ww-deposit__confirm" data-testid="deposit-confirm-tag">
+                  <p>
+                    Keep @{handle} or choose your own. Once you confirm, your name can&apos;t change
+                    while it registers.
+                  </p>
+                  <PrimaryGradientButton
+                    title={`Keep @${handle}`}
+                    onClick={() => confirmRegistrationTag(registration)}
+                  />
+                </div>
+              )}
+              {owed && <RegistrationAskLine />}
+              {(!owed || tagConfirmed) && (
+                <>
+                  <p className="ww-deposit__label">Which token are you sending?</p>
+                  <div className="ww-deposit__coins">
+                    {coins.map((t) => (
+                      <button
+                        key={t.symbol}
+                        type="button"
+                        className="zkm-btn-reset ww-deposit__coin"
+                        data-testid={`deposit-coin-${t.symbol}`}
+                        disabled={busy && !shown}
+                        onClick={() => openSheet(t)}
+                      >
+                        <CoinIcon token={t} />
+                        <span className="ww-deposit__coin-name">
+                          {t.symbol}
+                          <small>{coinName(t)}</small>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="ww-deposit__network">
+                    <span>
+                      Network
+                      <Icon name="lock" size={14} />
+                    </span>
+                    <b>{chainName}</b>
+                  </div>
+                </>
+              )}
+            </div>
+            <section className="ww-deposit__info">
+              <button
+                type="button"
+                className="zkm-btn-reset ww-deposit__info-head"
+                aria-expanded={infoOpen}
+                onClick={() => setInfoOpen((o) => !o)}
+              >
+                Important information
+                <Icon name={infoOpen ? "chevron-up" : "chevron-down"} size={16} />
+              </button>
+              {infoOpen && <OneTimeAddressPoints points={DEPOSIT_INFO_POINTS} />}
+            </section>
+            {connectLink}
+          </>
+        )}
+      </div>
+
+      {sheets}
+      {choosingName && handle && (
+        <ChooseNameSheet tag={handle} onClose={() => setChoosingName(false)} />
+      )}
+
+      {/* The fresh-address model applies to deposits, not the registration address. */}
+      {disclaimer && !owed && (
+        <DepositPrivacyDisclaimer handle={handle} onClose={() => setDisclaimer(false)} />
       )}
     </div>
   )
