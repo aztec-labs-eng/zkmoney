@@ -158,7 +158,7 @@ import {
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
 import { authorizeSponsoredBatch } from "../../src/services/claimSponsor.js"
-import { Contract } from "@aztec/aztec.js/contracts"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { plainUserPayload, type WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
 
 function paylinkKeyMaterial() {
