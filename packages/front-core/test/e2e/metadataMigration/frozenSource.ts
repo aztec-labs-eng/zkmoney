@@ -37,14 +37,13 @@ class PasskeyAccountWallet extends ObsidionWalletTest {
  */
 export async function createPasskeyUsers(
   chains: Array<Pick<SourceChain, "wallet" | "node">>,
+  { secret, passkey } = { secret: Fr.random(), passkey: new SoftwareWebauthnKey() },
 ): Promise<ObsidionAccount[]> {
-  const secret = Fr.random()
-  const key = new SoftwareWebauthnKey()
   return Promise.all(
     chains.map(async ({ wallet, node }) => {
       const user = await new PasskeyAccountWallet(wallet.pxe, node).createObsidionAccount(
         secret,
-        key.provider(),
+        passkey.provider(),
       )
       await wallet.setAccounts([user], "alpha")
       return user

@@ -20,6 +20,8 @@ import {
   createLocalMetadataMigrationSource,
   frozenSourceSummary,
 } from "../../../sdk/src/services/FrozenRefundMigrationRuntime.js"
+import { FrozenMetadataMigrationSource } from "../../../sdk/src/services/FrozenMetadataMigrationSource.js"
+import { frozenRuntimeFromSourceGeneration } from "../../../sdk/src/services/sourceGenerationRuntime.js"
 import { hasClaimFpcSubscription } from "../../../sdk/src/services/claimSponsor.js"
 import { SipaSelfResolver } from "../../../sdk/src/services/sipaSelfResolve.js"
 import { deriveStealthKey, selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
@@ -34,6 +36,7 @@ import {
 } from "../../../sdk/src/services/migrationDeposit.js"
 import { waitForSandboxL1ToL2Message } from "../../../sdk/src/utils/helper.js"
 import { mintTestTokens } from "../../../sdk/test/utils/tee/oxidePortalHarness.js"
+import { SoftwareWebauthnKey } from "../../../sdk/test/utils/softwareWebauthn.js"
 import { setupAdditionalPXE } from "../../../sdk/test/utils/helper.js"
 import type { OxideTokenSandbox } from "../../../sdk/test/utils/oxideTokenSandbox.js"
 import {
@@ -62,6 +65,7 @@ import { replaceMetadataRegistry } from "./metadataMigration/registry"
 import { prepareLiveMetadataSource } from "./metadataMigration/liveSource"
 import { createPasskeyUsers, FROZEN_NOTES, prepareFrozenMetadataSource } from "./metadataMigration/frozenSource"
 import type { SourceChain } from "./metadataMigration/liveSource"
+import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/v5Source"
 
 /**
  * Funded metadata migration through the wallet's durable controller and Oxide's relayer: the bootstrap broadcast,
@@ -82,11 +86,19 @@ import type { SourceChain } from "./metadataMigration/liveSource"
  * after `pnpm --filter @obsidion/oxide-build build:refund-circuits`. `two-rollup-frozen` puts that frozen portal on
  * another rollup: set `METADATA_SOURCE_NODE_URL` to the source rollup's node, and `AZTEC_NODE_URL` and
  * `AZTEC_NODE_ADMIN_URL` to the destination's, two local networks on one anvil (`destinationRollup.sh` in sandbox-env).
+ *
+ * `v5-frozen` (`METADATA_V5_SOURCE=1`) migrates from the Oxide v5 release on Aztec 5.2.0. Oxide's pinned source runner
+ * runs it on the sandbox's anvil, and the web wallet's v5 bundle (`@obsidion/generation-v5`, built or fetched) reads
+ * and refunds it in a headless browser. The test makes two deposits for the account's v5 address, which the freeze
+ * archive holds. The runner artifact comes from Oxide's private `migration-sources` release through `gh`, or from
+ * `MIGRATION_SOURCE_ARTIFACTS`.
  */
 
 const SOURCE_NODE_URL = process.env.METADATA_SOURCE_NODE_URL
 const MODES = SOURCE_NODE_URL
   ? (["two-rollup-frozen"] as const)
+  : process.env.METADATA_V5_SOURCE === "1"
+    ? (["v5-frozen"] as const)
   : process.env.METADATA_FROZEN_SOURCE === "1"
     ? (["frozen-source", "frozen-deposits"] as const)
     : process.env.METADATA_LIVE_SOURCE === "1"
@@ -95,6 +107,7 @@ const MODES = SOURCE_NODE_URL
 /** Anvil account 3: the destination record's resolver operator. */
 const DESTINATION_RESOLVER_KEY =
   "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
+const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 
 /** The frozen source's rollup, read through its own test wallet: another node on the same L1. */
 async function sourceRollupChain(nodeUrl: string): Promise<SourceChain> {
@@ -119,6 +132,7 @@ describe("funded metadata migration through the real relayer", () => {
   let sweep: Awaited<ReturnType<typeof deployMigrationSweep>>
   let relayer: MigrationRelayer | undefined
   let sourceWallet: SourceChain["wallet"] | undefined
+  let v5Source: V5FrozenSource | undefined
   beforeAll(async () => {
     sandbox = await setupMigrationSandbox()
     sweep = await deployMigrationSweep(sandbox)
@@ -128,6 +142,8 @@ describe("funded metadata migration through the real relayer", () => {
     relayer = undefined
     await sourceWallet?.stop()
     sourceWallet = undefined
+    await v5Source?.stop()
+    v5Source = undefined
   })
   afterAll(async () => {
     await sandbox?.wallet.stop()
@@ -139,9 +155,12 @@ describe("funded metadata migration through the real relayer", () => {
     const admin = accounts[0]!
     const sourceChain = mode === "two-rollup-frozen" ? await sourceRollupChain(SOURCE_NODE_URL!) : undefined
     sourceWallet = sourceChain?.wallet
+    // One secret and passkey: the account on the destination, and its own address on Aztec v5.
+    const v5Keys =
+      mode === "v5-frozen" ? { secret: Fr.random(), passkey: new SoftwareWebauthnKey() } : undefined
     const [user, sourceUser] =
-      mode === "frozen-source" || mode === "frozen-deposits" || sourceChain
-        ? await createPasskeyUsers(sourceChain ? [sandbox, sourceChain] : [sandbox])
+      mode === "frozen-source" || mode === "frozen-deposits" || sourceChain || v5Keys
+        ? await createPasskeyUsers(sourceChain ? [sandbox, sourceChain] : [sandbox], v5Keys)
         : [await wallet.createObsidionAccount(Fr.random(), new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer()))]
     const broadcasterAddress = sandbox.withdrawal.tuple!.l2Broadcaster!
     const broadcaster = BroadcasterContract.at(
@@ -177,7 +196,7 @@ describe("funded metadata migration through the real relayer", () => {
     }
     const destinationResolver = createWalletClient({
       chain: foundry,
-      transport: http("http://localhost:8545"),
+      transport: http(L1_URL),
       account: privateKeyToAccount(DESTINATION_RESOLVER_KEY),
     })
     await operator(d.accountMetadataRegistry, destinationResolver)
@@ -270,7 +289,8 @@ describe("funded metadata migration through the real relayer", () => {
             mode === "frozen-deposits" ? "deposits" : "notes",
           )
         : undefined
-    const sourceFunds = liveSource ?? frozenSource
+    if (v5Keys) v5Source = await prepareV5FrozenSource(sandbox, v5Keys)
+    const sourceFunds = liveSource ?? frozenSource ?? v5Source
     const sourceBalance = () =>
       publicClient.readContract({
         address: d.testToken,
@@ -280,8 +300,17 @@ describe("funded metadata migration through the real relayer", () => {
       })
     const sourceBefore = sourceFunds && (await sourceBalance())
     let sourceOptions: ConstructorParameters<typeof LiveMetadataMigrationSource>[0] | undefined
-    if (sourceFunds) {
-      expect(await sourceFunds.portal.isFrozen()).toBe(!!frozenSource)
+    const localFunds = liveSource ?? frozenSource
+    if (v5Source) {
+      expect(await v5Source.portal.isFrozen()).toBe(true)
+      expect(await v5Source.bundle.frozenSummary(v5Source.tuple)).toEqual({
+        notes: "0",
+        deposits: v5Source.descriptors.length,
+        waiting: 0,
+      })
+    }
+    if (localFunds) {
+      expect(await localFunds.portal.isFrozen()).toBe(!!frozenSource)
       if (frozenSource)
         expect(frozenSource.notes.map(({ note }) => note.amount.toBigInt()).sort()).toEqual(
           mode === "frozen-deposits" ? [] : [...FROZEN_NOTES].sort(),
@@ -299,7 +328,7 @@ describe("funded metadata migration through the real relayer", () => {
       sourceOptions = {
         ...context,
         account: user,
-        source: { tuple: sourceFunds.tuple, tokenService: sourceFunds.tokenService },
+        source: { tuple: localFunds.tuple, tokenService: localFunds.tokenService },
         batches,
         sourceSponsor: async () => ({
           fpcAddress: sourceFpc.fpcAddress,
@@ -320,15 +349,27 @@ describe("funded metadata migration through the real relayer", () => {
       }
     }
     // Each wallet restart rebuilds the source, service and controller from storage alone.
+    // The v5 bundle refunds to the destination executor, as the web wallet's migration does.
+    const v5Runtime = async () =>
+      frozenRuntimeFromSourceGeneration(
+        await v5Source!.bundle.refundRuntime(v5Source!.tuple, destination.operationExecutor),
+      )
     const session = async () => {
-      const source: MetadataMigrationSource | undefined = frozenSource
-        ? await createLocalMetadataMigrationSource({
-            ...sourceOptions!,
-            teeSigner: frozenSource.signer,
-            sourceChain: sourceChain && { wallet: sourceChain.wallet, account: sourceUser! },
-            depositDescriptors: async () => frozenSource.descriptors,
+      const source: MetadataMigrationSource | undefined = v5Source
+        ? new FrozenMetadataMigrationSource({
+            ...context,
+            batches,
+            runtime: await v5Runtime(),
+            destinationAsset: d.testToken,
           })
-        : sourceOptions && new LiveMetadataMigrationSource(sourceOptions)
+        : frozenSource
+          ? await createLocalMetadataMigrationSource({
+              ...sourceOptions!,
+              teeSigner: frozenSource.signer,
+              sourceChain: sourceChain && { wallet: sourceChain.wallet, account: sourceUser! },
+              depositDescriptors: async () => frozenSource.descriptors,
+            })
+          : sourceOptions && new LiveMetadataMigrationSource(sourceOptions)
       const service = new MetadataMigrationService({
         ...context,
         record: {
@@ -420,7 +461,7 @@ describe("funded metadata migration through the real relayer", () => {
     )
     if (!migrationSource) expect(sipaSweep.amount).toBe(gross - funding.fee)
     else expect(sipaSweep.amount).toBeGreaterThan(0n)
-    if (frozenSource) {
+    if (frozenSource || v5Source) {
       // The refund has executed; restart both sides before the destination receipt is processed.
       await relayer.restart()
       controller = await restartWallet()
@@ -494,7 +535,17 @@ describe("funded metadata migration through the real relayer", () => {
         sourceFunds!.total - exits - funding.fee - ordinaryFee * BigInt(remainders),
       )
       expect(sourceBefore! - (await sourceBalance())).toBe(sourceFunds!.total)
-      expect(await sourceFunds!.portal.isFrozen()).toBe(!!frozenSource)
+      expect(await sourceFunds!.portal.isFrozen()).toBe(!!frozenSource || !!v5Source)
+      if (v5Source) {
+        const ids = [...stored.values()].flatMap((b) => b.sourceSelection ?? [])
+        expect(await (await v5Runtime()).refunded(ids)).toBe(true)
+        // A restarted wallet sees nothing left to migrate.
+        expect(await v5Source.bundle.frozenSummary(v5Source.tuple)).toEqual({
+          notes: "0",
+          deposits: 0,
+          waiting: 0,
+        })
+      }
       if (frozenSource) {
         for (const id of [...stored.values()].flatMap((b) => b.sourceSelection ?? []))
           expect(await frozenSource.portal.isRefundNullifierSpent(Fr.fromString(id))).toBe(true)
