@@ -18,12 +18,15 @@ import {
  * macOS 15. Safari and Firefox cannot report the version: they admit Apple from the browser version
  * that labels the answer truthfully (Safari 26.4) or names its provider (Firefox 153), and an
  * Apple answer there that brings no key is refused after creation. Google Password Manager lives
- * in Chrome. 1Password needs
- * only a browser whose attachment label is trusted: its extension and the macOS passkey sheet
- * both answer under its id with key material, while its Windows app returns none and is refused
- * after creation. Firefox on Windows and Linux sends no Client Hints, so its row, 1Password alone
- * through the extension, is read from the user-agent string. The sheet decides where it opens; the
- * row only says what is admitted.
+ * in Chrome. 1Password's extension and the macOS passkey window both answer under its id with key
+ * material, while its Windows app returns none and is refused after creation. It needs no trusted
+ * attachment label: the Mac's window offers no phone for a creation on this Mac, so a 1Password
+ * answer on Firefox's Mac row is this Mac's, and one without its key is refused with no follow-up.
+ * Its Firefox extension gives up on production's related-origin requests, so that row offers
+ * 1Password through the Mac's window alone (`extensionWithdrawn`), and Firefox on Windows and
+ * Linux, which sends no Client Hints and whose row (1Password alone through the extension) is read
+ * from the user-agent string, ships withdrawn. The sheet decides where it opens; the row only says
+ * what is admitted.
  */
 
 export type LocalManager = "apple" | "gpm" | "1password"
@@ -61,6 +64,8 @@ export type LaptopCreation =
       withdrawn: readonly LocalManager[]
       /** Set on a row left with 1Password alone, for the sheet's Chrome tip. */
       chromeTip?: ChromeTip
+      /** The sheet offers no extension-backed 1Password option: the Mac's window is its surface. */
+      extensionWithdrawn?: true
     }
 
 /** A `LaptopCreation` that offers the local route. */
@@ -82,6 +87,13 @@ export const WITHDRAWN: Withdrawn = {
   linuxEdgeBrave: [],
   linuxFirefox: ["1password"],
 }
+
+/**
+ * Rows whose 1Password surface is the Mac's passkey window alone: 1Password's Firefox extension
+ * (8.12.41) gives up on production's related-origin requests. Lifted with the Firefox entries in
+ * `WITHDRAWN`.
+ */
+export const EXTENSION_WITHDRAWN: readonly Row[] = ["macFirefox"]
 
 /** The first Firefox that reports the provider's id for a passkey made on a Mac; older ones zero it. */
 export const MAC_FIREFOX_PROVIDER_ID_FLOOR = "153"
@@ -120,6 +132,9 @@ function row(
     managers,
     withdrawn: base.filter((m) => gone.includes(m)),
     ...(alone && chromeTip ? { chromeTip } : {}),
+    ...(managers.includes("1password") && EXTENSION_WITHDRAWN.includes(key)
+      ? { extensionWithdrawn: true as const }
+      : {}),
   }
 }
 
@@ -162,7 +177,7 @@ export function laptopCreationFor(
       ua.browserFamily === "firefox" &&
       atLeast(ua.browserVersionReported, MAC_FIREFOX_PROVIDER_ID_FLOOR)
     if (ua.osFamily === "macos" && firefoxNamesProvider) {
-      return row("macos", "macFirefox", ["apple"], withdrawn)
+      return row("macos", "macFirefox", ["apple", "1password"], withdrawn)
     }
     return PHONE
   }

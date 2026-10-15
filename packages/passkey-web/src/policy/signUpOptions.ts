@@ -75,6 +75,9 @@ const FALLBACK: Readonly<Record<SignUpChoice, readonly SignUpChoice[]>> = {
 }
 
 const names = (managers: readonly LocalManager[]) => managers.map((m) => SUPPORTED_NAMES[m])
+/** "A", "A or B", "A, B or C". */
+const either = (xs: readonly string[]) =>
+  xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`
 
 const MANAGER_NAMES: readonly string[] = Object.values(SUPPORTED_NAMES)
 const ALL_SUPPORTED = PHONE_STEPS_COPY.supported.providers
@@ -102,10 +105,14 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   const mac = row?.os === "macos"
   const listsOnePassword = row?.managers.includes("1password") ?? false
   const onePasswordAlone = row !== undefined && own.length === 0
-  // With no extension, a Mac's passkey window offers 1Password; elsewhere its app gives no key.
-  const macWindow = mac && onePasswordAlone && !extension
+  // A row whose extension surface is withdrawn offers 1Password through the Mac's window alone, as
+  // a Mac with no extension does; off a Mac its app gives no key.
+  const viaExtension = extension && !row?.extensionWithdrawn
+  // With no 1Password option beside it, This Mac reaches 1Password through the Mac's window.
+  const macOnePassword = mac && listsOnePassword && !viaExtension
+  const macWindow = macOnePassword && onePasswordAlone
   const offersComputer = own.length > 0 || macWindow
-  const offersOnePassword = extension && listsOnePassword
+  const offersOnePassword = viaExtension && listsOnePassword
   const phone = reach === "no-hybrid" ? undefined : ignoresHints ? "phone-or-key" : "phone"
   const computerLabel = mac ? copy.computer.macLabel : copy.computer.label
   const crossDevice = extension && PHONE_STEPS_COPY.extension
@@ -122,15 +129,16 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
     })
   }
   if (own.length > 0) {
+    const managers = names(macOnePassword ? [...own, "1password"] : own)
     options.push({
       id: "computer",
       label: computerLabel,
-      description: `${copy.computer.savedIn} ${names(own).join(" or ")}`,
+      description: `${copy.computer.savedIn} ${either(managers)}`,
       advice: lines(
         extension ? localCopy.extension : listsOnePassword && !mac && localCopy.installExtension,
         refusedOften && localCopy.refusedOften,
       ),
-      supported: names(own),
+      supported: managers,
     })
   } else if (macWindow) {
     options.push({

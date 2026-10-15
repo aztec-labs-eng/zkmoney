@@ -715,49 +715,46 @@ describe("signup create on this computer — passkey telemetry", () => {
     )
   })
 
-  it.each([
-    [
-      "Safari's row: Try again opens This Mac, now 1Password through the Mac's window",
-      ["apple", "1password"],
-      { local: true, os: "macos", row: "macSafari", managers: ["1password"], withdrawn: [] },
-      "computer",
-    ],
-    [
-      "Firefox's row: Try again opens the phone",
-      ["apple"],
-      { local: false, chromeTip: false },
-      "phone",
-    ],
-  ] as const)("an Apple answer with no key on %s", async (_, managers, after, opens) => {
-    const row = managers.length > 1 ? "macSafari" : "macFirefox"
-    const before: LaptopCreation = { local: true, os: "macos", row, managers, withdrawn: [] }
-    // The service stops offering Apple Passwords once it was refused on this page.
-    let refused = false
-    h.probeLaptopCreation.mockImplementation(async () => (refused ? after : before))
-    refusedCreate(APPLE_ANSWER, () => {
-      refused = true
-      return markPasskeyWritten(
-        new LaptopPasskeyRefusedError(
-          "apple",
-          managers.filter((m) => m !== "apple"),
-        ),
-      )
-    })
-    await toLocalSheet()
-    await continueAtSteps()
-    expect(byTestId("create-refused")!.dataset.reason).toBe("LaptopPasskeyRefusedError")
-    expect(byTestId("passkey-apple-floor")).not.toBeNull()
-    expect(byTestId("passkey-phone")!.className).not.toContain("ww-invite-pill")
-    expect(byTestId("create-refused")!.textContent).not.toMatch(/choose Apple Passwords/)
-    heldCreate()
-    await press(() => byTestId("create-retry"))
-    expect(choice()).toBe(opens)
-    // The probe dropped Apple Passwords, so the option it opens on no longer names it.
-    expect(byTestId("phone-steps-choice")!.textContent).not.toContain("iCloud Keychain")
-    await continueAtSteps()
-    expect(h.useLaptopCreation).toHaveBeenLastCalledWith(after, opens)
-    expect(createRoute(1)).toBe(opens === "computer" ? "this-device" : "phone")
-  })
+  it.each(["macSafari", "macFirefox"] as const)(
+    "an Apple answer with no key on %s: Try again opens This Mac, now 1Password through the Mac's window",
+    async (row) => {
+      const managers = ["apple", "1password"] as const
+      const before: LaptopCreation = { local: true, os: "macos", row, managers, withdrawn: [] }
+      const after: LaptopCreation = {
+        local: true,
+        os: "macos",
+        row,
+        managers: ["1password"],
+        withdrawn: [],
+      }
+      // The service stops offering Apple Passwords once it was refused on this page.
+      let refused = false
+      h.probeLaptopCreation.mockImplementation(async () => (refused ? after : before))
+      refusedCreate(APPLE_ANSWER, () => {
+        refused = true
+        return markPasskeyWritten(
+          new LaptopPasskeyRefusedError(
+            "apple",
+            managers.filter((m) => m !== "apple"),
+          ),
+        )
+      })
+      await toLocalSheet()
+      await continueAtSteps()
+      expect(byTestId("create-refused")!.dataset.reason).toBe("LaptopPasskeyRefusedError")
+      expect(byTestId("passkey-apple-floor")).not.toBeNull()
+      expect(byTestId("passkey-phone")!.className).not.toContain("ww-invite-pill")
+      expect(byTestId("create-refused")!.textContent).not.toMatch(/choose Apple Passwords/)
+      heldCreate()
+      await press(() => byTestId("create-retry"))
+      expect(choice()).toBe("computer")
+      // The probe dropped Apple Passwords, so the option it opens on no longer names it.
+      expect(byTestId("phone-steps-choice")!.textContent).not.toContain("iCloud Keychain")
+      await continueAtSteps()
+      expect(h.useLaptopCreation).toHaveBeenLastCalledWith(after, "computer")
+      expect(createRoute(1)).toBe("this-device")
+    },
+  )
 
   describe("the 1Password advice", () => {
     const credentials = Object.getOwnPropertyDescriptor(navigator, "credentials")

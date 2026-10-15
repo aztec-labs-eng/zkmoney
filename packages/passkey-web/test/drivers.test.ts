@@ -243,30 +243,40 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     }
   })
 
-  describe("Firefox's row: Apple alone, behind a label that is not trusted", () => {
-    const firefox = (fake: FakeCeremonyOptions, managers: LocalManager[] = ["apple"]) =>
+  describe("Firefox's Mac row: Apple Passwords and 1Password, behind a label that is not trusted", () => {
+    const firefox = (
+      fake: FakeCeremonyOptions,
+      managers: LocalManager[] = ["apple", "1password"],
+    ) =>
       create(
         "laptop",
         { route: "local", ...fake },
         { localCreation: { managers }, attachmentLabelTrusted: false },
       )
 
-    it("binds an Apple answer that brings its key, from the local slot", async () => {
-      const { ceremony, run } = firefox({ manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID })
-      const result = await run
-      expect(result.slot).toBe("second")
-      expect(bytesToHex(result.prfOutput)).toBe(
-        bytesToHex(ceremony.prfFor(result.created.credentialId, "second")),
-      )
+    it("binds an Apple or a 1Password answer that brings its key, from the local slot", async () => {
+      const answers = [
+        { manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID },
+        { manager: "1password", aaguid: ONEPASSWORD_AAGUID },
+      ] as const
+      for (const answer of answers) {
+        const { ceremony, run } = firefox(answer)
+        const result = await run
+        expect(result.slot).toBe("second")
+        expect(bytesToHex(result.prfOutput)).toBe(
+          bytesToHex(ceremony.prfFor(result.created.credentialId, "second")),
+        )
+        expect(ceremony.assertRequests).toHaveLength(0)
+      }
     })
 
-    it("refuses a zero id as unnamed, and other managers' ids as unsupported", async () => {
+    it("refuses a zero id as unnamed, and another manager's id as unsupported", async () => {
       await expect(firefox({ aaguid: ZERO_AAGUID }).run).rejects.toThrow(
         expect.objectContaining({ kind: "unnamed" }),
       )
-      for (const aaguid of [GPM_AAGUID, ONEPASSWORD_AAGUID]) {
-        await expect(firefox({ aaguid }).run).rejects.toThrow(named("UnsupportedProviderError"))
-      }
+      await expect(firefox({ aaguid: GPM_AAGUID }).run).rejects.toThrow(
+        named("UnsupportedProviderError"),
+      )
     })
 
     it("never asks again for an Apple answer without its key: the Apple refusal, nothing bound", async () => {
@@ -278,7 +288,11 @@ describe("runPasskeyCreation on the laptop's own route", () => {
         divergent: true,
       })
       await expect(run).rejects.toThrow(
-        expect.objectContaining({ name: "LaptopPasskeyRefusedError", kind: "apple", managers: [] }),
+        expect.objectContaining({
+          name: "LaptopPasskeyRefusedError",
+          kind: "apple",
+          managers: ["1password"],
+        }),
       )
       expect(ceremony.assertRequests).toHaveLength(0)
     })
@@ -305,11 +319,12 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       expect(ceremony.assertRequests).toHaveLength(0)
     })
 
-    it("refuses another admitted manager's answer without its key with no browser named", async () => {
-      const { ceremony, run } = firefox(
-        { manager: "1password", aaguid: ONEPASSWORD_AAGUID, prfAtCreate: false },
-        ["apple", "1password"],
-      )
+    it("refuses a 1Password answer without its key, with no follow-up and no browser named", async () => {
+      const { ceremony, run } = firefox({
+        manager: "1password",
+        aaguid: ONEPASSWORD_AAGUID,
+        prfAtCreate: false,
+      })
       await expect(run).rejects.toThrow(
         expect.objectContaining({
           name: "IncompleteCreationError",
@@ -329,7 +344,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
           transports: ["usb"],
           prfAtCreate: false,
         },
-        { localCreation: { managers: ["apple"] }, attachmentLabelTrusted: false },
+        { localCreation: { managers: ["apple", "1password"] }, attachmentLabelTrusted: false },
       )
       const result = await run
       expect(result.securityKey).toBe(true)

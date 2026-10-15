@@ -354,7 +354,7 @@ export const SIGN_UP_SHEET_COPY = {
   computer: {
     label: "This computer",
     macLabel: "This Mac",
-    /** Followed by the row's managers other than 1Password, joined by "or". */
+    /** Followed by the managers This computer reaches, joined by "or". */
     savedIn: "Saved in",
     /** A Mac row with 1Password alone and no extension. */
     macWindow: "Saved in 1Password through your Mac's passkey window",
