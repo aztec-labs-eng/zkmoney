@@ -771,9 +771,11 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
           token.decimals,
         )
       : undefined
-  // The least to send, before the address: a registration's ask, less what its address holds.
+  // The least to send, before the address: a registration's ask, less what its address holds in the
+  // picked coin, since the sweep floors each coin on its own.
   const askLeft = registrationAddress
-    ? registrationAsk?.remaining ?? registrationAsk?.total
+    ? (token.symbol === settlement.symbol ? registrationAsk?.remaining : undefined) ??
+      registrationAsk?.total
     : undefined
   const depositMinimum = !registrationAddress
     ? MINIMUM_DEPOSIT
@@ -1064,6 +1066,7 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
                 <LimitsRow
                   label="Minimum deposit"
                   value={depositMinimum}
+                  testId="deposit-minimum"
                   info={
                     <InfoButton
                       label="About the deposit limit"
