@@ -84,7 +84,6 @@ import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import {
   computeEscrowTagSecret,
-  registerEscrowTagSecret,
   registerPaylinkContractWithKeys,
   deriveDeterministicPaylinkKeys,
   findPaylinkKeysForDay,
@@ -99,9 +98,9 @@ import {
   paylinkEscrowInstance,
   paylinkTypeOf,
 } from "./paylink/paylinkEscrow.js"
+import { escrowDepositTx, registerEscrow, sharedNoteRead } from "./paylink/escrowRegistration.js"
 import {
   findDepositTxHash,
-  findEscrowDepositTx,
   PAYLINK_NONCE_EPOCH_DAY,
   scanPaylinkEscrows,
 } from "./paylink/paylinkRecovery.js"
@@ -615,29 +614,12 @@ export class PaylinkService extends ServiceBase {
     /** Undefined until the deposit is mined; the spend then anchors on the note's creation tx. */
     depositTxHash?: TxHash
   }> {
-    const { artifact, keys, instance } = await linkEscrow(this.contractService, params)
-    assertLinkChain(params, await linkChainInfo(this.wallet))
-
-    await registerPaylinkContractWithKeys({
-      wallet: this.wallet,
-      instance,
-      artifact,
-      keyMaterial: keys,
-    })
-    // The escrow tags its own PaylinkNote (`with_sender(self.address)` in `deposit`); this is what
-    // makes that tag scannable here. PXE skips it when the escrow is already a local account.
-    await this.wallet.registerSender(instance.address)
-    // The escrow's token note is tagged by whoever created the link, whom this PXE does not know;
-    // the link's pre-shared point is the only route to it.
-    if (params.escrowTagSecret) {
-      await registerEscrowTagSecret({
-        wallet: this.wallet,
-        escrow: instance.address,
-        secret: params.escrowTagSecret,
-      })
-    }
+    const { artifact, keys, instance } = await registerEscrow(
+      { wallet: this.wallet, contractService: this.contractService },
+      params,
+    )
     const contract = Contract.at(instance.address, artifact, this.wallet)
-    const deposit = await findEscrowDepositTx(this.wallet.node, instance)
+    const deposit = await escrowDepositTx(this.wallet, instance)
     return { contract, instance, keys, depositTxHash: deposit?.txHash }
   }
 
@@ -1086,11 +1068,13 @@ export class PaylinkService extends ServiceBase {
     }
     // Visitors have no account. ZERO is only a placeholder, not a valid note-discovery scope.
     const from = account.getAddress()
-    const sim = await contract.methods.sync_note!().simulate({
-      from: from.equals(AztecAddress.ZERO) ? NO_FROM : from,
-      additionalScopes: [contract.address],
+    return sharedNoteRead(this.wallet, contract.address, async () => {
+      const sim = await contract.methods.sync_note!().simulate({
+        from: from.equals(AztecAddress.ZERO) ? NO_FROM : from,
+        additionalScopes: [contract.address],
+      })
+      return buildPaylinkNoteView(sim.result)
     })
-    return buildPaylinkNoteView(sim.result)
   }
 
   /**
