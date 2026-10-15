@@ -4,6 +4,7 @@ import { TxHash, TxExecutionResult } from "@aztec/stdlib/tx"
 import type { ViemClient } from "@aztec/ethereum/types"
 import { OxidePortalContract } from "@oxide/l1-contracts"
 import { plainWithdrawalExecutorAmount } from "@oxide/oxide-lib/plain_withdrawal.js"
+import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import { keccak256, toHex, type Address } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch, OxideEnvTuple } from "@obsidion/core/types"
@@ -118,6 +119,13 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
     return (await this.options.source.tokenService.getBalance(this.options.account)) > 0n
       ? "live"
       : "empty"
+  }
+
+  /** Whether the first batch nets `minimumNetAmount` after its exit, by the rule `prepare` enforces. */
+  async movable(minimumNetAmount: bigint): Promise<boolean> {
+    if ((await this.state()) !== "live") return false
+    const balance = await this.options.source.tokenService.getBalance(this.options.account)
+    return balance >= minimumNetAmount + (await this.exitFee(balance))
   }
 
   /** What leaves a withdrawal of `amount` before it reaches its recipient. */
@@ -253,13 +261,17 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
     let batch = saved
     if (!batch) {
       if ((await this.state()) === "empty") return
-      const [amount, fee] = await Promise.all([
+      const [balance, fee] = await Promise.all([
         o.source.tokenService.getBalance(o.account),
         this.ordinaryFee(),
       ])
-      const exitFee = await this.exitFee(amount)
-      if (amount <= exitFee + fee)
+      const exitFee = await this.exitFee(balance)
+      if (balance <= exitFee + fee)
         throw new Error("Remaining funds do not currently cover their exit and deposit fees")
+      // One withdrawal is capped. Later batches take the rest, and each must cover its own fees.
+      let amount = balance < TX_AMOUNT_CAP ? balance : TX_AMOUNT_CAP
+      if (balance - amount > 0n && balance - amount <= exitFee + fee)
+        amount = balance - exitFee - fee - 1n
       const coordinates = migrationSipaCoordinates()
       const resolved = await this.resolve(coordinates)
       batch = {

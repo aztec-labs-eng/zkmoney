@@ -206,14 +206,14 @@ export class MetadataMigrationService {
     })
     const sourceState = await o.source.state()
     // A current destination record publishes no bootstrap, so its refund would never be broadcast.
-    const settled = sourceState === "frozen" && (await this.bootstrapSkipped())
+    const first = await this.firstBatch(async () => sourceState)
     const batch =
-      sourceState === "empty" || settled
+      sourceState === "empty" || first.skipped
         ? undefined
-        : await o.source.prepare(metadata.sipa, metadata.fee + 1n)
+        : await o.source.prepare(metadata.sipa, first.minimum)
     if (batch && batch.netAmount <= metadata.fee)
       throw new Error("The first batch cannot fund the migration fee and a positive deposit")
-    if (sourceState === "frozen" && !settled && !batch?.operation)
+    if (sourceState === "frozen" && !first.skipped && !batch?.operation)
       throw new Error("Frozen migration requires a source refund operation")
     if (sourceState === "live" && batch?.operation)
       throw new Error("A live source must use its withdrawal path")
@@ -294,14 +294,24 @@ export class MetadataMigrationService {
     )
   }
 
-  /** Whether the source can fund its next step now: the bootstrap's metadata fee, or an ordinary deposit fee. */
+  /**
+   * The source's first batch. A frozen source skips it once the destination record is current,
+   * and recovers through ordinary deposits. Every other first batch funds the metadata update.
+   */
+  private async firstBatch(state: () => ReturnType<MetadataMigrationSource["state"]>) {
+    const o = this.options
+    const skipped = (await this.bootstrapSkipped()) && (await state()) === "frozen"
+    const fee = skipped
+      ? await readOrdinaryDepositFee(o.client, o.destination)
+      : await readMetadataUpdateFee(o.client, o.destination)
+    return { skipped, minimum: fee + 1n }
+  }
+
+  /** Whether the source can fund its next step now, by the rule `prepare` applies. */
   async movable(): Promise<boolean> {
     const o = this.options
     if (!o.source.movable) throw new Error("This migration source cannot report movable funds")
-    const fee = (await this.bootstrapSkipped())
-      ? await readOrdinaryDepositFee(o.client, o.destination)
-      : await readMetadataUpdateFee(o.client, o.destination)
-    return o.source.movable(fee + 1n)
+    return o.source.movable((await this.firstBatch(() => o.source.state())).minimum)
   }
 
   private async recurring(): Promise<boolean> {

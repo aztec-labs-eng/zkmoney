@@ -11,9 +11,8 @@
  * notes in place, and a deposit claimed on L2 after the freeze still refunds.
  *
  * Each probe runs in its own try/catch: one failing deployment or probe must not hide residuals
- * the other probes found. A failed SIPA scan is reported as `incomplete`; it never opens the modal
- * on its own (a retired broadcaster class this build cannot simulate would nag every boot), but
- * when the modal is open for another reason it shows the failure and offers a retry.
+ * the other probes found. A failed balance read or SIPA scan is reported as `incomplete`, so an
+ * unread source never reads as an empty one.
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
@@ -147,7 +146,8 @@ export async function probeHistoricResiduals(
         incomplete = true
         console.warn(`[migration] frozen probe failed for historic portal ${tuple.portal}:`, error)
       }
-      if (!frozen && !incomplete) {
+      const live = !frozen && !incomplete
+      if (live) {
         try {
           // Explicit-address pin — a service created without one captures the live registry slot.
           const tokenService = await TokenService.create(
@@ -157,7 +157,7 @@ export async function probeHistoricResiduals(
           )
           balance = await tokenService.getBalance(deps.account)
         } catch (error) {
-          // Under-report; next boot retries.
+          incomplete = true
           console.warn(
             `[migration] balance probe failed for historic token ${tuple.l2Token}:`,
             error,
@@ -165,7 +165,7 @@ export async function probeHistoricResiduals(
         }
       }
 
-      if (deps.sipaDiscovery && !frozen && !incomplete) {
+      if (deps.sipaDiscovery && live) {
         try {
           const sources = await deps.sipaDiscovery.sources(tuple)
           if (sources.length > 0) {

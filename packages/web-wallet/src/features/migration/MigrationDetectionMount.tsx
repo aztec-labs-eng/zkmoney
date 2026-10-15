@@ -56,6 +56,7 @@ import { runUserFlow, useUserFlowActive } from "../provingGate"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import "./migration.css"
 import { createWebMetadataMigration, webMetadataMigrationKey } from "./createWebMetadataMigration"
+import { setRegistrationMigrationNeeded, useMigrationDialogRequest } from "./migrationDialog"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 
@@ -103,6 +104,10 @@ export function MigrationDetectionMount() {
   const busyLabel = useBusyLabel()
   const [resumeSource, setResumeSource] = useState<OxideEnvTuple | null>(null)
   const [metadataRecord, setMetadataRecord] = useState<MetadataMigrationRecord | null>(null)
+  // No unfinished migration record was found for this account.
+  const [recordChecked, setRecordChecked] = useState(false)
+  // Nothing on a retired version can move, and the account still has to update its registration.
+  const [registrationOnly, setRegistrationOnly] = useState(false)
   const [funding, setFunding] = useState<Awaited<ReturnType<MetadataMigrationService["funding"]>>>()
   const migrationRun = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
@@ -177,27 +182,12 @@ export function MigrationDetectionMount() {
         setMetadataRecord(record)
         return
       }
-      if (
-        historic.length === 0 &&
-        current.updateMetadataSIPAImplementation &&
-        tokenService &&
-        contractService
-      ) {
-        const session = await createWebMetadataMigration({
-          wallet: obsidionWallet,
-          account: obsidionAccount,
-          contractService,
-          toTokenService: tokenService,
-          historic: current,
-          current,
-        })
-        if ((await session.service.needsMigration()) && !cancelled) setResumeSource(current)
-      }
+      setRecordChecked(true)
     })().catch((error) => console.warn("[migration] metadata probe failed:", error))
     return () => {
       cancelled = true
     }
-  }, [obsidionWallet, obsidionAccount, current, historic, tokenService, contractService])
+  }, [obsidionWallet, obsidionAccount, current, historic])
 
   useEffect(() => {
     if (!obsidionWallet) return
@@ -208,13 +198,17 @@ export function MigrationDetectionMount() {
 
   // A destination with the metadata-update SIPA settles every source through it.
   const metadataFlow = !!current?.updateMetadataSIPAImplementation
-  // A frozen source moves through the metadata flow, and only what one refund batch can afford.
-  const [movable, setMovable] = useState<ReadonlyMap<string, boolean>>(new Map())
-  const [movableFailed, setMovableFailed] = useState(false)
+  // Through the metadata flow a source moves only what its first batch can afford. A result
+  // belongs to the scan it was checked for; a newer scan's sources are unchecked until it lands.
+  const [checked, setChecked] = useState<{
+    residuals: HistoricResidualSummary[]
+    movable: ReadonlyMap<string, boolean>
+    failed: boolean
+  }>()
   useEffect(() => {
-    const frozen = residuals.filter((r) => r.frozen && (r.balance > 0n || r.sweptDeposits > 0))
+    const sources = residuals.filter(holdsFunds)
     if (
-      !frozen.length ||
+      !sources.length ||
       !metadataFlow ||
       !obsidionWallet ||
       !obsidionAccount ||
@@ -222,15 +216,14 @@ export function MigrationDetectionMount() {
       !tokenService ||
       !contractService
     ) {
-      setMovable(new Map())
-      setMovableFailed(false)
+      setChecked(undefined)
       return
     }
     let cancelled = false
     void (async () => {
       const next = new Map<string, boolean>()
       let failed = false
-      for (const r of frozen) {
+      for (const r of sources) {
         try {
           const session = await createWebMetadataMigration({
             wallet: obsidionWallet,
@@ -247,27 +240,78 @@ export function MigrationDetectionMount() {
         }
       }
       if (cancelled) return
-      setMovable(next)
-      setMovableFailed(failed)
+      setChecked({ residuals, movable: next, failed })
     })()
     return () => {
       cancelled = true
     }
   }, [residuals, metadataFlow, obsidionWallet, obsidionAccount, current, tokenService, contractService])
-  // Without the metadata flow nothing moves a frozen source.
+  // Without the metadata flow a live balance moves whole, and nothing moves a frozen source.
+  const movable = checked?.residuals === residuals ? checked : undefined
   const movableState = (r: HistoricResidualSummary) =>
-    !r.frozen
-      ? r.balance > 0n
-      : metadataFlow
-        ? movable.get(r.tuple.portal.toLowerCase())
+    !metadataFlow
+      ? !r.frozen && r.balance > 0n
+      : holdsFunds(r)
+        ? movable?.movable.get(r.tuple.portal.toLowerCase())
         : false
   const migratable = residuals.find((r) => movableState(r) === true)
-  // A frozen source still being checked is neither offered nor written off yet.
-  const checkingMovable = residuals.some(
-    (r) => r.frozen && (r.balance > 0n || r.sweptDeposits > 0) && movableState(r) === undefined,
-  )
-  const source = resumeSource ?? migratable?.tuple
-  const scanFailed = residuals.some((r) => r.incomplete) || movableFailed
+  // A source still being checked is neither offered nor written off yet.
+  const checkingMovable = residuals.some((r) => movableState(r) === undefined)
+  const scanFailed = residuals.some((r) => r.incomplete) || !!movable?.failed
+  // Only a complete inventory with nothing to move or resume falls through to the registration
+  // update, so an unreadable source never reads as an empty one.
+  const nothingToMove =
+    scanned && recordChecked && !scanFailed && !checkingMovable && !migratable && !resumeSource
+  useEffect(() => {
+    if (
+      !nothingToMove ||
+      !metadataFlow ||
+      !obsidionWallet ||
+      !obsidionAccount ||
+      !current ||
+      !tokenService ||
+      !contractService
+    ) {
+      setRegistrationOnly(false)
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      const session = await createWebMetadataMigration({
+        wallet: obsidionWallet,
+        account: obsidionAccount,
+        contractService,
+        toTokenService: tokenService,
+        historic: current,
+        current,
+      })
+      const needed = await session.service.needsMigration()
+      if (!cancelled) setRegistrationOnly(needed)
+    })().catch((error) => console.warn("[migration] registration check failed:", error))
+    return () => {
+      cancelled = true
+    }
+  }, [
+    nothingToMove,
+    metadataFlow,
+    obsidionWallet,
+    obsidionAccount,
+    current,
+    tokenService,
+    contractService,
+  ])
+  const source = resumeSource ?? migratable?.tuple ?? (registrationOnly ? current : undefined)
+  // The metadata flow is what registers the account on this version.
+  const registrationUpdate = metadataFlow && !!source
+  useEffect(() => setRegistrationMigrationNeeded(registrationUpdate), [registrationUpdate])
+  useEffect(() => () => setRegistrationMigrationNeeded(false), [])
+  const request = useMigrationDialogRequest()
+  const seenRequest = useRef(request)
+  useEffect(() => {
+    if (request === seenRequest.current) return
+    seenRequest.current = request
+    setDismissed(false)
+  }, [request])
   const amount =
     migratable && migratable.balance > 0n
       ? usd(Number(formatUnits(migratable.balance, DEFAULT_DECIMALS)))
@@ -294,7 +338,7 @@ export function MigrationDetectionMount() {
   // Residuals with nothing to do right now (a deposit in transit, a paylink still in its claim
   // window) are a notification, not a boot modal: the modal asks only for an action.
   const notes = residuals.flatMap((r) => {
-    const stuck = r.frozen && movableState(r) === false
+    const stuck = (r.frozen || metadataFlow) && movableState(r) === false
     return residualNotes(r, !stuck ? undefined : metadataFlow ? "small" : "frozen")
   })
   const description = notes.join(" · ")
@@ -564,6 +608,11 @@ export function MigrationDetectionMount() {
       </div>
     </Modal>
   )
+}
+
+/** Funds a source's first batch could move: a balance, or a frozen source's unclaimed deposits. */
+function holdsFunds(r: HistoricResidualSummary): boolean {
+  return r.balance > 0n || (r.frozen && r.sweptDeposits > 0)
 }
 
 /**
