@@ -16,16 +16,19 @@ import type { ReactNode } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { SqliteCorruptionError, type AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
 import type { Hex } from "viem"
+import { useLocation } from "react-router-dom"
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState } from "react"
 import { getConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
+import { loadWalletIdentity } from "../features/identity/walletIdentity"
 import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
 import { isActiveTab } from "../platform/storage/activeTab"
 import { reloadPage } from "../platform/storage/walletStorage"
 
-type BootStatus = "booting" | "ready" | "error"
+/** `idle`: the boot waits for a screen that needs it (`bootWaitsForDemand`). */
+type BootStatus = "idle" | "booting" | "ready" | "error"
 
 export type BootErrorKind =
   | "mismatch"
@@ -50,11 +53,14 @@ interface PxeBootState {
   bootError?: BootError
   /** Retry a failed boot, by reloading the page. */
   retryBoot: () => void
+  /** Start an idle boot. */
+  demandBoot: () => void
 }
 
 const PxeBootContext = createContext<PxeBootState>({
   bootStatus: "booting",
   retryBoot: () => {},
+  demandBoot: () => {},
 })
 
 export function usePxeBoot() {
@@ -339,6 +345,18 @@ export type PxeBootTarget =
       attempts: number
     }
 
+/** The pay page, and the older request-link entry. */
+export const isPayPath = (pathname: string): boolean =>
+  /^\/(?:pay\/[^/]+|request)\/?$/.test(pathname)
+
+/**
+ * A signed-out visitor on a pay page shows nothing the PXE serves, so the boot waits until a screen
+ * needs it. Reads the wallet database, so only once it is open.
+ */
+export function bootWaitsForDemand(pathname = location.pathname): boolean {
+  return isPayPath(pathname) && !loadWalletIdentity()
+}
+
 /**
  * Kicks off PXE init on the store the active tab opened. MUST sit inside ObsidionCoreProvider but
  * OUTSIDE ObsidionAppProvider: the app provider renders null until the contract service exists,
@@ -355,7 +373,10 @@ export function PxeBootProvider({
   children: ReactNode
 }) {
   const { currentNetwork, initializePXE } = useAztecContext()
-  const [state, setState] = useState<Omit<PxeBootState, "retryBoot">>({ bootStatus: "booting" })
+  const [demanded, setDemanded] = useState(() => pxeBoot.kind === "demo" || !bootWaitsForDemand())
+  const [state, setState] = useState<Omit<PxeBootState, "retryBoot" | "demandBoot">>({
+    bootStatus: demanded ? "booting" : "idle",
+  })
 
   useEffect(() => {
     // Demo mode opens no store and boots no PXE — its fixtures are already in storage.
@@ -365,7 +386,8 @@ export function PxeBootProvider({
     }
     // initializePXE silently no-ops until AztecProvider has loaded the network
     // from storage — wait for it or the boot "succeeds" with no wallet.
-    if (!currentNetwork) return
+    if (!currentNetwork || !demanded) return
+    setState((s) => (s.bootStatus === "idle" ? { bootStatus: "booting" } : s))
     let cancelled = false
     bootOnce(initializePXE, node, pxeBoot)
       // A tab another tab took over while this one booted publishes nothing: it is reloading, and
@@ -380,14 +402,27 @@ export function PxeBootProvider({
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- boot once the network is known
-  }, [currentNetwork])
+  }, [currentNetwork, demanded])
 
   // A failed boot may have half-built the wallet's services, which live for the page.
   const retryBoot = useCallback(() => void reloadPage(), [])
+  const demandBoot = useCallback(() => setDemanded(true), [])
 
   return (
-    <PxeBootContext.Provider value={{ ...state, retryBoot }}>{children}</PxeBootContext.Provider>
+    <PxeBootContext.Provider value={{ ...state, retryBoot, demandBoot }}>
+      {children}
+    </PxeBootContext.Provider>
   )
+}
+
+/** Inside the router: demands the boot on any route where it does not wait. */
+export function BootDemand() {
+  const { pathname } = useLocation()
+  const { bootStatus, demandBoot } = usePxeBoot()
+  useEffect(() => {
+    if (bootStatus === "idle" && !bootWaitsForDemand(pathname)) demandBoot()
+  }, [bootStatus, pathname, demandBoot])
+  return null
 }
 
 const mountedSplashes: { inShell: boolean }[] = []

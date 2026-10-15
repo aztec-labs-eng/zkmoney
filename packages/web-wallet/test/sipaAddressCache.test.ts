@@ -116,6 +116,14 @@ describe("sipa pool", () => {
     expect(await takeFromSipaPool(KEY)).toBeNull()
   })
 
+  it("take with an age bound skips older entries and leaves them pooled", async () => {
+    appendToSipaPool(KEY, entry({ nonce: 1, day: DAY - 5, published: true }))
+    appendToSipaPool(KEY, entry({ nonce: 2, address: OTHER, published: true }))
+    expect((await takeFromSipaPool(KEY, 2 * 86_400_000))?.nonce).toBe(2)
+    expect(await takeFromSipaPool(KEY, 2 * 86_400_000)).toBeNull()
+    expect(readSipaPool(KEY).map((e) => e.nonce)).toEqual([1])
+  })
+
   it("hands out no address when its move from the pool to the slot is not saved", async () => {
     appendToSipaPool(KEY, entry({ nonce: 1, published: true }))
     await walletStorage.flush()
