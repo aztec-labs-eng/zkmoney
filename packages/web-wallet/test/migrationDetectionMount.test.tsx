@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   contracts: { contractService: {} },
   migrate: vi.fn(),
   fee: vi.fn(),
+  tokenCreate: vi.fn(),
 }))
 
 // A real notification store on memory, so a dismiss and the next scan's upsert meet as they would.
@@ -77,6 +78,7 @@ vi.mock("@obsidion/web-ds", () => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   PaylinkService: class {},
+  TokenService: { create: h.tokenCreate },
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/config/env", () => ({
@@ -293,6 +295,32 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(detectedModal()).toBeNull()
     expect(h.metadataSession).not.toHaveBeenCalled()
     expect(residualsRow()).toMatchObject({ description: "$0.50 on a frozen version" })
+  })
+
+  it("moves a source of another asset into that asset's product, in its units", async () => {
+    withTokenService()
+    session(true)
+    const savings = { ...current, portal: "0x" + "03".repeat(20), l2Token: "0x" + "04".repeat(32) }
+    h.tokenCreate.mockResolvedValue("savings-token-service")
+    const residual = frozen({ balance: 25n * 10n ** 17n })
+    h.probe.mockResolvedValue({
+      current,
+      historic: [residual.tuple],
+      destinations: new Map([
+        [residual.tuple.portal.toLowerCase(), { tuple: savings, symbol: "sUSDS" }],
+      ]),
+      residuals: [residual],
+      pendingWithdrawals: 0,
+    })
+    await render()
+    expect(detectedModal()?.textContent).toContain("2.5 sUSDS sits on a retired version")
+    expect(h.metadataSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        historic: residual.tuple,
+        current: savings,
+        toTokenService: "savings-token-service",
+      }),
+    )
   })
 
   it("names deposits that wait for L1 finality", async () => {

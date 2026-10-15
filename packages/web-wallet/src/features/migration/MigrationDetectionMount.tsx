@@ -32,7 +32,14 @@ import {
   type MetadataMigrationRecord,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { PaylinkService, type MetadataMigrationService } from "@obsidion/sdk"
+import {
+  PaylinkService,
+  TokenService,
+  type MetadataMigrationService,
+  type ObsidionAccount,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   ConfirmationSheetDetailRow,
@@ -47,7 +54,11 @@ import { showReportableError } from "../../errors/errorModal"
 import { usd } from "../../ui/format"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { HistoricResidualSummary } from "./historicResiduals"
-import { probeAccountResiduals, reconcilePendingPaylinks } from "./probeAccountResiduals"
+import {
+  probeAccountResiduals,
+  reconcilePendingPaylinks,
+  type ResidualDestination,
+} from "./probeAccountResiduals"
 import { watchForFreeze } from "./freezeWatch"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
 import { migrationSummary } from "./migrationArrival"
@@ -89,6 +100,9 @@ export function MigrationDetectionMount() {
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [historic, setHistoric] = useState<OxideEnvTuple[]>()
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
+  const [destinations, setDestinations] = useState<ReadonlyMap<string, ResidualDestination>>(
+    new Map(),
+  )
   const [pendingWithdrawals, setPendingWithdrawals] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const [migrating, setMigrating] = useState(false)
@@ -107,6 +121,16 @@ export function MigrationDetectionMount() {
   const [funding, setFunding] = useState<Awaited<ReturnType<MetadataMigrationService["funding"]>>>()
   const migrationRun = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
+
+  // A source moves into the pinned deployment, or into the product of its asset.
+  const destinationOf = useCallback(
+    (tuple: OxideEnvTuple) => destinations.get(tuple.portal.toLowerCase())?.tuple ?? current,
+    [destinations, current],
+  )
+  const metadataFlowOf = (tuple: OxideEnvTuple) =>
+    !!destinationOf(tuple)?.updateMetadataSIPAImplementation
+  const amountOf = (tuple: OxideEnvTuple, balance: bigint) =>
+    formatAmount(balance, destinations.get(tuple.portal.toLowerCase()), current)
 
   const checkSpent = useMemo(
     () =>
@@ -137,6 +161,7 @@ export function MigrationDetectionMount() {
       return
     }
     setCurrent(found.current)
+    setDestinations(found.destinations ?? new Map())
     setResiduals(found.residuals)
     setPendingWithdrawals(found.pendingWithdrawals)
   }, [obsidionWallet, obsidionAccount])
@@ -153,6 +178,7 @@ export function MigrationDetectionMount() {
       setScanned(!!found)
       if (!found) return
       setCurrent(found.current)
+      setDestinations(found.destinations ?? new Map())
       setResiduals(found.residuals)
       setPendingWithdrawals(found.pendingWithdrawals)
       setHistoric(found.historic ?? [])
@@ -168,7 +194,7 @@ export function MigrationDetectionMount() {
     void (async () => {
       for (const source of [...historic, current]) {
         const raw = await webStorage.getItem(
-          webMetadataMigrationKey(current, source, obsidionAccount),
+          webMetadataMigrationKey(destinationOf(source) ?? current, source, obsidionAccount),
         )
         if (cancelled) return
         if (!raw) continue
@@ -198,7 +224,15 @@ export function MigrationDetectionMount() {
     return () => {
       cancelled = true
     }
-  }, [obsidionWallet, obsidionAccount, current, historic, tokenService, contractService])
+  }, [
+    obsidionWallet,
+    obsidionAccount,
+    current,
+    historic,
+    destinationOf,
+    tokenService,
+    contractService,
+  ])
 
   useEffect(() => {
     if (!obsidionWallet) return
@@ -207,16 +241,19 @@ export function MigrationDetectionMount() {
     )
   }, [obsidionWallet, checkSpent, scanRevision])
 
-  // A destination with the metadata-update SIPA settles every source through it.
-  const metadataFlow = !!current?.updateMetadataSIPAImplementation
   // A frozen source moves through the metadata flow, and only what one refund batch can afford.
   const [movable, setMovable] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [movableFailed, setMovableFailed] = useState(false)
   useEffect(() => {
-    const frozen = residuals.filter((r) => r.frozen && (r.balance > 0n || r.sweptDeposits > 0))
+    // A destination with the metadata-update SIPA settles every source through it.
+    const frozen = residuals.filter(
+      (r) =>
+        r.frozen &&
+        (r.balance > 0n || r.sweptDeposits > 0) &&
+        !!destinationOf(r.tuple)?.updateMetadataSIPAImplementation,
+    )
     if (
       !frozen.length ||
-      !metadataFlow ||
       !obsidionWallet ||
       !obsidionAccount ||
       !current ||
@@ -233,13 +270,20 @@ export function MigrationDetectionMount() {
       let failed = false
       for (const r of frozen) {
         try {
+          const destination = destinationOf(r.tuple)!
           const session = await createWebMetadataMigration({
             wallet: obsidionWallet,
             account: obsidionAccount,
             contractService,
-            toTokenService: tokenService,
+            toTokenService: await destinationTokenService(
+              obsidionWallet,
+              obsidionAccount,
+              destination,
+              current,
+              tokenService,
+            ),
             historic: r.tuple,
-            current,
+            current: destination,
           })
           next.set(r.tuple.portal.toLowerCase(), await session.service.movable())
         } catch (error) {
@@ -254,15 +298,23 @@ export function MigrationDetectionMount() {
     return () => {
       cancelled = true
     }
-  }, [residuals, metadataFlow, obsidionWallet, obsidionAccount, current, tokenService, contractService])
+  }, [
+    residuals,
+    destinationOf,
+    obsidionWallet,
+    obsidionAccount,
+    current,
+    tokenService,
+    contractService,
+  ])
   // Without the metadata flow nothing moves a frozen source, and nothing moves a source awaiting
-  // its freeze.
+  // its freeze. A live source moves only into the pinned deployment.
   const movableState = (r: HistoricResidualSummary) =>
     r.awaitingFreeze
       ? false
       : !r.frozen
-        ? r.balance > 0n
-        : metadataFlow
+        ? r.balance > 0n && destinationOf(r.tuple) === current
+        : metadataFlowOf(r.tuple)
           ? movable.get(r.tuple.portal.toLowerCase())
           : false
 
@@ -284,10 +336,11 @@ export function MigrationDetectionMount() {
     (r) => r.frozen && (r.balance > 0n || r.sweptDeposits > 0) && movableState(r) === undefined,
   )
   const source = resumeSource ?? migratable?.tuple
+  const metadataFlow = !!source && metadataFlowOf(source)
   const scanFailed = residuals.some((r) => r.incomplete) || movableFailed
   const amount =
     migratable && migratable.balance > 0n
-      ? usd(Number(formatUnits(migratable.balance, DEFAULT_DECIMALS)))
+      ? amountOf(migratable.tuple, migratable.balance)
       : ""
   // Read per deployment pair; a failed read shows no fee and blocks nothing.
   const fee = useQuery({
@@ -312,7 +365,11 @@ export function MigrationDetectionMount() {
   // window) are a notification, not a boot modal: the modal asks only for an action.
   const notes = residuals.flatMap((r) => {
     const stuck = r.frozen && movableState(r) === false
-    return residualNotes(r, !stuck ? undefined : metadataFlow ? "small" : "frozen")
+    return residualNotes(
+      r,
+      amountOf(r.tuple, r.balance),
+      !stuck ? undefined : metadataFlowOf(r.tuple) ? "small" : "frozen",
+    )
   })
   const description = notes.join(" · ")
   useEffect(() => {
@@ -368,13 +425,20 @@ export function MigrationDetectionMount() {
     left.current = false
     try {
       if (metadataFlow) {
+        const destination = destinationOf(source)!
         const session = await createWebMetadataMigration({
           wallet: obsidionWallet,
           account: obsidionAccount,
           contractService,
-          toTokenService: tokenService,
+          toTokenService: await destinationTokenService(
+            obsidionWallet,
+            obsidionAccount,
+            destination,
+            current,
+            tokenService,
+          ),
           historic: source,
-          current,
+          current: destination,
         })
         const unsubscribe = session.controller.subscribe(() => {
           if (!run.signal.aborted) setMetadataRecord(session.controller.getSnapshot())
@@ -587,14 +651,16 @@ export function MigrationDetectionMount() {
  * What a residual that needs no action right now amounts to, in a few words each. A frozen balance
  * stays when no refund batch can afford it, or when the destination cannot take a frozen source.
  */
-function residualNotes(r: HistoricResidualSummary, stranded?: "small" | "frozen"): string[] {
+function residualNotes(
+  r: HistoricResidualSummary,
+  amount: string,
+  stranded?: "small" | "frozen",
+): string[] {
   const notes: string[] = []
   if (r.awaitingFreeze && r.balance > 0n) {
-    const amount = usd(Number(formatUnits(r.balance, DEFAULT_DECIMALS)))
     notes.push(`${amount} on the previous version, ready to move when it freezes`)
   }
   if (stranded && r.balance > 0n) {
-    const amount = usd(Number(formatUnits(r.balance, DEFAULT_DECIMALS)))
     notes.push(stranded === "small" ? `${amount} too small to move` : `${amount} on a frozen version`)
   }
   if (r.sweptDeposits > 0) notes.push(`${r.sweptDeposits} unclaimed deposit(s)`)
@@ -609,4 +675,29 @@ function residualNotes(r: HistoricResidualSummary, stranded?: "small" | "frozen"
     )
   }
   return notes
+}
+
+/** A balance in dollars when it moves into the pinned deployment, else in its asset's units. */
+function formatAmount(
+  balance: bigint,
+  destination: ResidualDestination | undefined,
+  current: OxideEnvTuple | null,
+): string {
+  const units = formatUnits(balance, DEFAULT_DECIMALS)
+  if (!destination || destination.tuple === current || !destination.symbol)
+    return usd(Number(units))
+  const count = Number(units).toLocaleString(undefined, { maximumFractionDigits: 4 })
+  return `${count} ${destination.symbol}`
+}
+
+/** The destination's token service: the wallet's own for the pinned deployment. */
+async function destinationTokenService(
+  wallet: ObsidionWallet,
+  account: ObsidionAccount,
+  destination: OxideEnvTuple,
+  current: OxideEnvTuple,
+  tokenService: TokenService,
+): Promise<TokenService> {
+  if (destination === current) return tokenService
+  return TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(destination.l2Token))
 }

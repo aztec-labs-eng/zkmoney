@@ -288,6 +288,59 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
     expect(found.historic.map((t) => t.portal)).toEqual([PORTAL_A, v5.portal])
   })
 
+  describe("with a product of another asset on the pinned rollup", () => {
+    const savings = { ...TUPLE_C, rollupVersion: "7" }
+    const v5 = (portal: string) =>
+      ({
+        portal,
+        l2Token: L2_TOKEN_C,
+        rollupVersion: "5",
+        plainWithdrawalExecutor: "0x" + "ab".repeat(20),
+      }) as OxideEnvTuple
+    const V5_DAI = "0x" + "c5".repeat(20)
+    const V5_SUSDS = "0x" + "d5".repeat(20)
+    const V5_OTHER = "0x" + "f5".repeat(20)
+    const detect = async () => {
+      const { current } = await IntraRollupMigrationService.detectHistoricDeployments({
+        publicClient: sameUnderlying,
+        manifestUrl: MANIFEST_URL,
+        portal: PORTAL_B,
+        network: Network.SANDBOX,
+        fetchImpl: fetchReturning(manifest(TUPLE_B)),
+      })
+      const product = { ...current, portal: PORTAL_C }
+      const found = await IntraRollupMigrationService.detectHistoricDeployments({
+        publicClient: underlyings({
+          [PORTAL_C]: SUSDS,
+          [V5_SUSDS]: SUSDS,
+          [V5_OTHER]: "0x" + "99".repeat(20),
+        }),
+        manifestUrl: MANIFEST_URL,
+        portal: PORTAL_B,
+        network: Network.SANDBOX,
+        fetchImpl: fetchReturning(manifest(TUPLE_A, TUPLE_B, savings)),
+        reachable: new Set([V5_DAI, V5_SUSDS, V5_OTHER]),
+        otherSources: [v5(V5_DAI), v5(V5_SUSDS), v5(V5_OTHER)],
+        products: [product],
+      })
+      return { found, product }
+    }
+
+    it("moves another rollup's deployment of that asset into the product", async () => {
+      const { found, product } = await detect()
+      expect(found.historic.map((t) => t.portal)).toEqual([PORTAL_A, V5_DAI, V5_SUSDS])
+      expect(found.destinations.get(V5_SUSDS)).toBe(product)
+      expect(found.destinations.get(V5_DAI)).toBe(found.current)
+      expect(found.destinations.get(PORTAL_A.toLowerCase())).toBe(found.current)
+    })
+
+    it("never lists the product, and drops an asset no product holds", async () => {
+      const { found } = await detect()
+      expect(found.historic.map((t) => t.portal)).not.toContain(PORTAL_C)
+      expect(found.historic.map((t) => t.portal)).not.toContain(V5_OTHER)
+    })
+  })
+
   it("reads no L1 state when the pin stands alone", async () => {
     const noReads = {
       readContract: async () => {
