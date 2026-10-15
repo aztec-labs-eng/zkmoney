@@ -2516,6 +2516,43 @@ describe("syncSipaDeposits balance refresh", () => {
     expect(globalEventEmitter.isSyncCatchingUp()).toBe(false)
   })
 
+  it.each([
+    ["claims", () => {}],
+    [
+      "reconciles",
+      (tokenService: ReturnType<typeof makeDeps>["tokenService"]) =>
+        tokenService.claimSweptDeposit.mockRejectedValueOnce(
+          new Error("Assertion failed: deposit already stored"),
+        ),
+    ],
+  ])(
+    "%s a deposit counted as arriving, and records it claimed only after the balance refresh",
+    async (_, claimOutcome) => {
+      const store = makeStore()
+      store.records.set(SIPA_A, {
+        phase: "pendingClaim",
+        startTime: Date.now(),
+        messageSecret: SECRET_A.toString(),
+        netAmount: "990000",
+        lastScanAt: Date.now(),
+      })
+      const { deps, tokenService } = makeDeps(store)
+      claimOutcome(tokenService)
+      sweptEvent()
+      let land: () => void = () => {}
+      const refreshBalance = vi.fn(() => new Promise<void>((resolve) => (land = resolve)))
+
+      const pass = syncSipaDeposits({ ...deps, refreshBalance })
+      await vi.waitFor(() => expect(refreshBalance).toHaveBeenCalledTimes(1))
+      expect(store.records.get(SIPA_A)?.phase).toBe("pendingClaim")
+
+      land()
+
+      await pass
+      expect(store.records.get(SIPA_A)?.phase).toBe("claimed")
+    },
+  )
+
   it("completes a pass whose refresh rejects", async () => {
     const { deps } = makeDeps()
     sweptEvent()

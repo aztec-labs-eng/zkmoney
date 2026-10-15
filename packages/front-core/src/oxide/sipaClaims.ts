@@ -173,8 +173,9 @@ export interface SipaDepositSyncDeps {
   wallet: Pick<Wallet, "getPrivateEvents">
   tokenService: Pick<TokenService, "claimSweptDeposit">
   /**
-   * Syncs the wallet's chain view after a claim lands in the PXE; called once per claim without
-   * blocking the pass, and the pass waits for the last call before ending its catch-up hold.
+   * Reads the balance after a claim lands in the PXE. The claim is recorded once this settles, so
+   * the balance holds the deposit before its record reads `claimed`. A failed read is logged and the
+   * claim recorded anyway.
    */
   refreshBalance?: () => Promise<void>
   /** Items the pass has checked, once its events are read and the total is known. */
@@ -343,7 +344,6 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       logger.warn("[sipaClaims] history start read failed, using the default look-back:", err)
       return undefined
     }))
-  const refreshes: Promise<void>[] = []
   const run: SyncRunContext = {
     head,
     now,
@@ -352,12 +352,11 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     fpcFundingCut,
     fundingTokens,
     historyStart,
-    claimed: () => {
-      const refresh = deps.refreshBalance?.()
-      if (refresh) {
-        refreshes.push(
-          refresh.catch((err) => logger.warn("[sipaClaims] balance refresh failed:", err)),
-        )
+    claimed: async () => {
+      try {
+        await deps.refreshBalance?.()
+      } catch (err) {
+        logger.warn("[sipaClaims] balance refresh failed:", err)
       }
     },
   }
@@ -453,7 +452,6 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       }
     }
   } finally {
-    await Promise.all(refreshes)
     end?.()
   }
 
@@ -604,8 +602,8 @@ interface SyncRunContext {
   fundingTokens: SipaFundingToken[]
   /** `deps.historyStartBlock`, read at most once per run; undefined when unavailable. */
   historyStart: () => Promise<bigint | undefined>
-  /** Called once per claim; starts a chain-view refresh the pass waits for at the end. */
-  claimed: () => void
+  /** `deps.refreshBalance`; never rejects. */
+  claimed: () => Promise<void>
 }
 
 /** `local` is the recorded address of a self-initiated SIPA; it overrides the event's derivation. */
@@ -1083,6 +1081,8 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
 
     const markClaimed = async () => {
       claimedIndexes.add(indexKey)
+      const fees = await feeBreakdown()
+      await run.claimed()
       const stored = deps.store.get(sipaAddress)
       await deps.store.upsert(sipaAddress, {
         phase: "claimed",
@@ -1098,12 +1098,11 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
         tokenSymbol: deps.token.symbol,
         tokenDecimals: deps.token.decimals,
         sweepTxHash: sweep.txHash,
-        ...(await feeBreakdown()),
+        ...fees,
         ...(swept ? { fundingTokenSymbol: swept.token.symbol } : {}),
         // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
         reorgEpoch: stored?.reorgEpoch,
       })
-      run.claimed()
     }
 
     try {
