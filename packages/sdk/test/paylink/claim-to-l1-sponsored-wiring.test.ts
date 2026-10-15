@@ -9,7 +9,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
+import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import {
   PROOF_FIELD_COUNT,
   VKEY_FIELD_COUNT,

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { FrozenDepositDescriptor } from "@obsidion/core/types"
 
 const h = vi.hoisted(() => ({
@@ -40,6 +40,9 @@ const descriptor = (n: number): FrozenDepositDescriptor => ({
   amount: String(1000 + n),
 })
 
+/** An L1 client whose finalized block is `finalized`. */
+const l1 = (finalized: bigint) => ({ getBlock: vi.fn(async () => ({ number: finalized })) })
+
 function runtime(over: Record<string, unknown> = {}) {
   const address = EthAddress.random()
   const owner = { address: { equals: () => true } }
@@ -52,8 +55,7 @@ function runtime(over: Record<string, unknown> = {}) {
       })),
     },
     token: { address },
-    portal: { address },
-    inbox: {},
+    portal: { address, client: l1(7n), getTxAmountCap: async () => 5_000n },
     rollup: address.toString(),
     rollupVersion: 1n,
     owner,
@@ -86,43 +88,50 @@ describe("FrozenRefundMigrationRuntime", () => {
     }
   })
 
-  it("keeps a frozen deposit and a closed-tree unprocessed one, and drops one claimed before the freeze or refunded", async () => {
-    h.classify.mockImplementation(async (_p, _i, _c, deposit: { messageLeafIndex: bigint }) => ({
+  it("keeps a frozen deposit and an unprocessed one, and drops one claimed before the freeze or refunded", async () => {
+    h.classify.mockImplementation(async (_p, _c, deposit: { messageLeafIndex: bigint }) => ({
       kind: ["frozen-deposit", "consumed", "refunded", "unprocessed-deposit"][
         Number(deposit.messageLeafIndex) - 1
       ],
       nullifier: new Fr(deposit.messageLeafIndex + 50n),
     }))
-    const inbox = (inProgress: bigint) => ({
-      getState: async () => ({ treeInProgress: inProgress }),
-      getMessageSentEvents: async () => [{ args: { leaf: new Fr(4), checkpointNumber: 9n } }],
-    })
     const found = await readRefundableFrozenDeposits({
-      portal: {},
-      inbox: inbox(10n),
+      portal: { client: l1(7n) },
       node: {},
       depositMetadata: {},
       descriptors: [1, 2, 3, 4, 1].map(descriptor),
     } as never)
-    expect(found.map(({ kind, id }) => [kind, id])).toEqual([
+    expect(found.refundable.map(({ kind, id }) => [kind, id])).toEqual([
       ["frozen-deposit", new Fr(51n).toString()],
       ["unprocessed-deposit", new Fr(54n).toString()],
     ])
-    const deposits = async () => [1, 4].map(descriptor)
-    // An unprocessed deposit waits while its Inbox tree is open: a later message would change the root.
-    const open = runtime({ depositDescriptors: deposits, inbox: inbox(9n) }).runtime
-    expect(await open.candidates()).toMatchObject({
-      candidates: [{ id: new Fr(51n).toString(), amount: "1001", kind: "frozen-deposit" }],
-      waiting: 1004n,
-    })
-    const closed = runtime({ depositDescriptors: deposits, inbox: inbox(10n) }).runtime
-    expect(await closed.candidates()).toMatchObject({
+    expect(found.waiting).toBe(0)
+    const { runtime: r } = runtime({ depositDescriptors: async () => [1, 4].map(descriptor) })
+    expect(await r.candidates()).toEqual({
+      maxNotesPerBatch: expect.any(Number),
+      maxBatchAmount: 5_000n,
+      waiting: 0n,
       candidates: [
         { id: new Fr(51n).toString(), amount: "1001", kind: "frozen-deposit" },
         { id: new Fr(54n).toString(), amount: "1004", kind: "unprocessed-deposit" },
       ],
-      waiting: 0n,
     })
+  })
+
+  it("leaves a deposit in an L1 block that is not final waiting, unclassified", async () => {
+    h.classify.mockResolvedValue({ kind: "unprocessed-deposit", nullifier: Fr.ONE })
+    const found = await readRefundableFrozenDeposits({
+      portal: { client: l1(6n) },
+      node: {},
+      depositMetadata: {},
+      descriptors: [1, 1].map(descriptor),
+    } as never)
+    expect(found).toEqual({ refundable: [], waiting: 1, waitingAmount: 1001n })
+    expect(h.classify).not.toHaveBeenCalled()
+    const { runtime: r } = runtime({
+      portal: { address: EthAddress.random(), client: l1(6n), getTxAmountCap: async () => 5_000n },
+    })
+    expect(await r.candidates()).toMatchObject({ candidates: [], waiting: 1001n })
   })
 
   it("never reads a failed classification or scan as empty, and does not memoize a failed scan", async () => {
@@ -141,17 +150,13 @@ describe("FrozenRefundMigrationRuntime", () => {
     expect(scan).toHaveBeenCalledTimes(2)
   })
 
-  it("never reads a failed Inbox read as a waiting or refundable deposit", async () => {
+  it("never reads a failed L1 read as a waiting or refundable deposit", async () => {
     h.classify.mockResolvedValue({ kind: "unprocessed-deposit", nullifier: Fr.ONE })
-    const inbox = {
-      getState: async () => Promise.reject(new Error("l1 down")),
-      getMessageSentEvents: async () => [],
-    }
-    await expect(runtime({ inbox }).runtime.candidates()).rejects.toThrow("l1 down")
-    inbox.getState = async () => ({ treeInProgress: 99n } as never)
-    await expect(runtime({ inbox }).runtime.candidates()).rejects.toThrow(
-      "no message for the deposit",
-    )
+    const client = { getBlock: async () => Promise.reject(new Error("l1 down")) }
+    const { runtime: r } = runtime({
+      portal: { address: EthAddress.random(), client, getTxAmountCap: async () => 5_000n },
+    })
+    await expect(r.candidates()).rejects.toThrow("l1 down")
   })
 
   it("refuses a fresh scan whose sync resolves behind the source tip", async () => {

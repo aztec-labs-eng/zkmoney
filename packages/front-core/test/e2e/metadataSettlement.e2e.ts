@@ -7,8 +7,7 @@ import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/sdk"
-import { quotedDepositFee } from "@obsidion/core/constants"
-import { OxidePortalAbi, setResolverOperator } from "@oxide/l1-contracts"
+import { setResolverOperator } from "@oxide/l1-contracts"
 import { createWalletClient, erc20Abi, getContractAddress, http, keccak256, toBytes, toHex, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
@@ -99,13 +98,6 @@ const MODES = SOURCE_NODE_URL
 /** Anvil account 3: the destination record's resolver operator. */
 const DESTINATION_RESOLVER_KEY =
   "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
-
-const readFpcFundingCut = (client: OxideTokenSandbox["oxideStack"]["publicClient"], portal: Hex) =>
-  client.readContract({
-    address: portal,
-    abi: OxidePortalAbi,
-    functionName: "FPC_FUNDING_CUT",
-  }) as Promise<bigint>
 
 /** The frozen source's rollup, read through its own test wallet: another node on the same L1. */
 async function sourceRollupChain(nodeUrl: string): Promise<SourceChain> {
@@ -484,12 +476,9 @@ describe("funded metadata migration through the real relayer", () => {
       const exits = [
         ...new Map([...stored].map(([id, b]) => [b.sourceSelection?.join() ?? id, BigInt(b.exitFee)])).values(),
       ].reduce((sum, fee) => sum + fee, 0n)
-      const ordinaryFee = quotedDepositFee(
-        await readDepositFee(
-          publicClient,
-          await readDepositSIPAImplementation(publicClient, d.sipaFactory, d.tokenPortal),
-        ),
-        await readFpcFundingCut(publicClient, d.tokenPortal),
+      const ordinaryFee = await readDepositFee(
+        publicClient,
+        await readDepositSIPAImplementation(publicClient, d.sipaFactory, d.tokenPortal),
       )
       expect(await sandbox.tokenService.getBalance(user)).toBe(
         sourceFunds!.total - exits - funding.fee - ordinaryFee * BigInt(remainders),

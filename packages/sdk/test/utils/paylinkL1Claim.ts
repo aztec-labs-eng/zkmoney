@@ -13,7 +13,7 @@ import {
   extractTeeNotes,
   extractWithdrawalMessageHashes,
 } from "@oxide/oxide-lib/da_extractors.js"
-import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
+import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { buildWithdrawalOperationDigest } from "@oxide/tee-enclave/digest.js"
 import { k1NoteSignatureToRS } from "@oxide/tee-enclave/signer.js"
 import { verifyEcdsa } from "@oxide/tee-enclave/libsecp256k1_signer.js"

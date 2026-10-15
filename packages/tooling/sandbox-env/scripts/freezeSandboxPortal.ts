@@ -4,8 +4,8 @@
  * block of `--after-tx`. AZTEC_NODE_URL names the portal's rollup node.
  *
  * `--unprocessed-after <L1 tx>` leaves the portal deposit of that L1 transaction (a SIPA sweep, say) unprocessed:
- * it mines until the deposit's Inbox tree closes, so its root is fixed, and freezes before a checkpoint absorbs it.
- * It then mines L1 past the deposit's finality, which the refund classifier requires.
+ * it freezes before a checkpoint absorbs the deposit, then mines L1 past the deposit's finality, which the refund
+ * classifier requires.
  *
  * Usage:
  *   pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal [--portal <address>] [--after-tx <L2 tx hash>]
@@ -15,11 +15,9 @@ import { existsSync, readFileSync } from "fs"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
 import dotenv from "dotenv"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { Fr } from "@aztec/aztec.js/fields"
-import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { InboxContract } from "@aztec/ethereum/contracts"
-import { TxHash } from "@aztec/stdlib/tx"
+import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
+import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
+import { TxHash } from "@aztec-labs/stdlib/tx"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
 import { OxidePortalContract } from "@oxide/l1-contracts"
 import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
@@ -96,11 +94,6 @@ export async function freezeSandboxPortal(options: {
   const unprocessed = options.unprocessedAfter
     ? await unprocessedDeposit(l1Client, portal, node, options.unprocessedAfter as Hex)
     : undefined
-  if (unprocessed) {
-    await unprocessed.closeTree(nodeDebug(nodeUrl))
-    // The block that closed the tree does not absorb it. Proving it first keeps freeze()'s gas estimate valid.
-    target = Math.max(target, await node.getBlockNumber())
-  }
   console.log(`Waiting until L2 block ${target} is proven...`)
   await waitForProvenBlock(node, nodeDebug(nodeUrl), target)
 
@@ -130,7 +123,7 @@ export async function freezeSandboxPortal(options: {
   }
 }
 
-/** The portal deposit of an L1 transaction, and how to close its Inbox tree before a checkpoint absorbs it. */
+/** The portal deposit of an L1 transaction, which no checkpoint has absorbed yet. */
 async function unprocessedDeposit(
   l1Client: ReturnType<typeof createExtendedL1Client>,
   portal: OxidePortalContract,
@@ -140,30 +133,11 @@ async function unprocessedDeposit(
   const receipt = await l1Client.getTransactionReceipt({ hash: txHash })
   const deposit = OxidePortalContract.parseDepositEvent(receipt, portal.address)
   if (!deposit) throw new Error(`L1 tx ${txHash} made no deposit into portal ${portal.address}`)
-  const inbox = new InboxContract(l1Client, await portal.getInbox())
-  const sent = (await inbox.getMessageSentEvents(receipt.blockNumber, receipt.blockNumber)).find(
-    (log) => log.args.leaf.equals(deposit.messageKey),
-  )
-  if (!sent) throw new Error(`The L1 Inbox has no message for the deposit of ${txHash}`)
-  const tree = BigInt(sent.args.checkpointNumber)
-  // The node names a message's checkpoint before it is built; only a witness shows a built checkpoint holds it.
-  const absorbed = async (key: Fr) =>
-    (await node.getL1ToL2MessageMembershipWitness("latest", key)) !== undefined
-  if (await absorbed(deposit.messageKey))
+  if ((await node.getL1ToL2MessageMembershipWitness("latest", deposit.messageKey)) !== undefined)
     throw new Error(
       `A checkpoint already absorbed the deposit of ${txHash}; it can only freeze as a frozen deposit`,
     )
-  return {
-    leafIndex: deposit.leafIndex,
-    async closeTree(debug: ReturnType<typeof nodeDebug>) {
-      for (let mined = 0; (await inbox.getState()).treeInProgress <= tree; mined++) {
-        if (mined === 10) throw new Error(`Inbox tree ${tree} did not close after ${mined} blocks`)
-        await debug.mineBlock()
-        if (await absorbed(deposit.messageKey))
-          throw new Error(`A checkpoint absorbed the deposit of ${txHash} before its tree closed`)
-      }
-    },
-  }
+  return { leafIndex: deposit.leafIndex }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

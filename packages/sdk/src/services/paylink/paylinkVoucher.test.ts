@@ -4,7 +4,7 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
-import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
+import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 
 const AMOUNT = 10n ** 18n

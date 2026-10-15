@@ -19,6 +19,7 @@ import type { Timeouts } from "@oxide/oxide-client/enclave_transport.js"
 import { FleetSigner } from "@oxide/oxide-client/fleet_signer.js"
 import {
   assertRecoveryChunksFitInTx,
+  buildRecoveryData,
   buildSignedFinalizationData,
   buildSimulationFinalizationData,
 } from "@oxide/oxide-client/submitted_withdrawal.js"
@@ -241,7 +242,10 @@ export async function buildTeeBatchCalls(args: {
   const { buildOperationCall, declared, finalizationData } = args
   const capsules = [
     ...args.capsules,
-    ...(await buildRecoveryChunkCapsules(args.tokenContract.address, finalizationData)),
+    ...(await buildRecoveryChunkCapsules(
+      args.tokenContract.address,
+      buildRecoveryData(declared, finalizationData),
+    )),
   ]
   const operationCalls = args.operations.map((op) => buildOperationCall(op, capsules))
   const finalizationRequests = declared.flatMap((withdrawal, k) =>

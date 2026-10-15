@@ -3,13 +3,11 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxHash, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { OxidePortalContract } from "@oxide/l1-contracts"
-import { plainWithdrawalExecutorAmount } from "@oxide/oxide-lib/plain_withdrawal.js"
-import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import { withdrawalExecutionAmount } from "@oxide/oxide-lib/executor.js"
 import { keccak256, toHex, type Address } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch, OxideEnvTuple } from "@obsidion/core/types"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
-import { readPortalWithdrawalState } from "../oxide/plainWithdrawal.js"
 import type {
   MetadataMigrationSource,
   MetadataMigrationServiceOptions,
@@ -17,8 +15,7 @@ import type {
 } from "./MetadataMigrationService.js"
 import type { TokenService } from "./TokenService.js"
 import type { ClaimSponsorContext } from "./claimSponsor.js"
-import { readDepositSIPAImplementation } from "./sipaIntents.js"
-import { readQuotedDepositFee } from "./metadataMigration.js"
+import { readOrdinaryDepositFee } from "./metadataMigration.js"
 import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
 import {
@@ -89,8 +86,8 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
       destinationRollup,
     ] = await Promise.all([
       o.wallet.node.getNodeInfo(),
-      source.getL2Portal(),
-      destination.getL2Portal(),
+      source.getL2Token(),
+      destination.getL2Token(),
       source.getUnderlying(),
       destination.getUnderlying(),
       source.getRollup(),
@@ -135,22 +132,11 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
 
   /** What leaves a withdrawal of `amount` before it reaches its recipient. */
   private async exitFee(amount: bigint): Promise<bigint> {
-    const o = this.options
-    const { fpcFundingCut, frozen } = await readPortalWithdrawalState(
-      o.client,
-      o.source.tuple.portal as Address,
-    )
-    const executorAmount = plainWithdrawalExecutorAmount(amount, 0n, fpcFundingCut, frozen)
-    return amount - executorAmount + WITHDRAW_RELAYER_TIP
+    return amount - withdrawalExecutionAmount(amount, 0n) + WITHDRAW_RELAYER_TIP
   }
 
   private async ordinaryFee() {
-    const { client, destination } = this.options
-    return readQuotedDepositFee(
-      client,
-      destination.portal,
-      await readDepositSIPAImplementation(client, destination.factory, destination.portal),
-    )
+    return readOrdinaryDepositFee(this.options.client, this.options.destination)
   }
 
   private async read(id: string, recipient?: Address) {
@@ -222,10 +208,7 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
       {
         userAccount: o.account,
         useRawAmount: true,
-        withdrawal: {
-          tuple: o.source.tuple,
-          portal: await readPortalWithdrawalState(o.client, o.source.tuple.portal as Address),
-        },
+        withdrawal: { tuple: o.source.tuple },
         onTxHash: async (hash) => {
           signal?.throwIfAborted()
           batch.burnTx = hash
@@ -267,15 +250,16 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
     let batch = saved
     if (!batch) {
       if ((await this.state()) === "empty") return
-      const [balance, fee] = await Promise.all([
+      const [balance, fee, cap] = await Promise.all([
         o.source.tokenService.getBalance(o.account),
         this.ordinaryFee(),
+        this.portal(o.source.tuple.portal).getTxAmountCap(),
       ])
       const exitFee = await this.exitFee(balance)
       if (balance <= exitFee + fee)
         throw new Error("Remaining funds do not currently cover their exit and deposit fees")
       // One withdrawal is capped. Later batches take the rest, and each must cover its own fees.
-      let amount = balance < TX_AMOUNT_CAP ? balance : TX_AMOUNT_CAP
+      let amount = balance < cap ? balance : cap
       if (balance - amount > 0n && balance - amount <= exitFee + fee)
         amount = balance - exitFee - fee - 1n
       const coordinates = migrationSipaCoordinates()

@@ -40,7 +40,7 @@ export interface FrozenRefundCandidates {
   /** The portal's per-refund amount cap. */
   maxBatchAmount: bigint
   candidates: FrozenRefundCandidate[]
-  /** Unprocessed deposits the portal refunds only once the old network closes their Inbox tree. */
+  /** What deposits the portal refunds once their L1 block is final hold. */
   waiting?: bigint
 }
 

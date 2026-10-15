@@ -47,7 +47,7 @@ export interface HistoricResidualSummary {
   inTransitDeposits: number
   /** What those SIPAs hold (raw units). */
   inTransitAmount: bigint
-  /** Unprocessed deposits a frozen portal refunds once the old network closes their Inbox tree. */
+  /** Deposits a frozen portal refunds once their L1 block is final. */
   waitingDeposits: number
   /** What those deposits hold (raw units). */
   waitingAmount: bigint

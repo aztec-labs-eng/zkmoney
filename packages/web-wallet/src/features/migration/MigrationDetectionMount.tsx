@@ -1040,9 +1040,9 @@ function itemLine(item: ResidualItem): string {
         one ? "it" : "them"
       } yet`
     case "waiting":
-      return `${
-        sum ?? deposits(item.count)
-      } waiting: the old network must close its Inbox tree before ${one ? "it" : "they"} can move`
+      return `${sum ?? deposits(item.count)} waiting: Ethereum hasn't finalized ${
+        one ? "it" : "them"
+      } yet`
     case "link":
       return sum
         ? `${sum} is still in ${links(item.count)} on the old version`

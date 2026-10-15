@@ -42,8 +42,8 @@ import type {
 } from "../oxide/index.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import {
-  publishOxideTokenOf,
-  registerOxideTokenOf,
+  publishAndLockOxideTokenWithArtifact,
+  registerOxideTokenWithArtifact,
 } from "@oxide/oxide-client/token_registration.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
 import { buildTokenOperationCall } from "./tokenOperationCall.js"
@@ -302,7 +302,7 @@ export class TokenService extends ServiceContractBase {
           DEFAULT_CONTRACTS.oxideToken,
           token,
         )
-        await registerOxideTokenOf(wallet, artifact, await source(token), token)
+        await registerOxideTokenWithArtifact(wallet, artifact, await source(token), token)
       })()
       byToken.set(key, pending)
       pending.catch(() => {
@@ -1114,7 +1114,12 @@ export class TokenService extends ServiceContractBase {
     await this.ensureContractsRegistered()
     const deployer = (options?.deployerAccount ?? this.account).getAddress()
     const artifact = await this.contractService.getArtifactForContract(this.contractName)
-    const token = await publishOxideTokenOf(this.wallet, artifact, immutables, deployer)
+    const token = await publishAndLockOxideTokenWithArtifact(
+      this.wallet,
+      artifact,
+      immutables,
+      deployer,
+    )
 
     this.bridgeContract = OxideTokenContract.at(token.address, artifact, this.wallet)
     this.contractAddress = token.address

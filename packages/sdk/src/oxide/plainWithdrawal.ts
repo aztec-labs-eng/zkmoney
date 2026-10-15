@@ -5,7 +5,7 @@ import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import {
   assertPlainWithdrawalTip,
   decodePlainWithdrawalPayload,
-} from "@oxide/oxide-lib/plain_withdrawal.js"
+} from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 
 import type { Operation } from "./l2_operations.js"
 

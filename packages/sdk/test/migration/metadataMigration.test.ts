@@ -55,8 +55,6 @@ function fixture() {
         return addr(10)
       case "depositFee":
         return 500_000_000_000_000_000n
-      case "FPC_FUNDING_CUT":
-        return 50_000_000_000_000_000n
       case "isValidSignature":
         return state.consent
       default:
@@ -94,7 +92,7 @@ describe("metadata migration destination adapter", () => {
       expect(decoded.expectedStateHash).toBe(hash)
       expect(decodeUserRecordMetadata(decoded.metadata)).toEqual(args.record)
       expect(prepared.deployArgs.resweepable).toBe(false)
-      expect(prepared.fee).toBe(550_000_000_000_000_000n)
+      expect(prepared.fee).toBe(500_000_000_000_000_000n)
       expect(readContract.mock.calls.every(([call]) => call.functionName !== "userRecords")).toBe(
         true,
       )

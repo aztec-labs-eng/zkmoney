@@ -22,7 +22,7 @@ import { resolveTxCheckpointArchive } from "@oxide/oxide-client/archive_ref.js"
 import { buildWithdrawalFinalizationCalldata } from "@oxide/oxide-client/atlatl/withdrawal_finalization.js"
 import { EnclaveUnavailable } from "@oxide/oxide-client/errors.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
-import { encodePlainRelayerPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
+import { encodeExecutorRelayerPayload } from "@oxide/oxide-lib/executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 
 import { decodeFunctionData, type Address, type Hex, type PublicClient } from "viem"
@@ -140,7 +140,7 @@ export async function buildWithdrawFinalizationCall(
     )
   }
 
-  const relayerPayload = encodePlainRelayerPayload({
+  const relayerPayload = encodeExecutorRelayerPayload({
     tipRecipient: EthAddress.fromString(args.tipRecipient),
   })
 

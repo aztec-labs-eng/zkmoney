@@ -358,7 +358,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(residualsRow()).toMatchObject({ description: "$0.50 on a frozen version" })
   })
 
-  it("names unprocessed deposits that wait for the old network to close their Inbox tree", async () => {
+  it("names deposits that wait for L1 finality", async () => {
     withTokenService()
     session({})
     probe(frozen({ waitingDeposits: 2, waitingAmount: 20n * 10n ** 18n }))
@@ -498,7 +498,7 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
     expect(listModal()).toBeNull()
     await act(async () => openMigrationDialog())
     expect(listModal()?.textContent).toContain(
-      "A deposit waiting: the old network must close its Inbox tree before it can move",
+      "A deposit waiting: Ethereum hasn't finalized it yet",
     )
     expect(listModal()?.textContent).toContain(
       "2 deposits in transit: the old network hasn't credited them yet",

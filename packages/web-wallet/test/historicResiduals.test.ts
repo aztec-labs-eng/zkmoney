@@ -203,7 +203,7 @@ describe("probeHistoricResiduals", () => {
     expect(claimed).not.toHaveBeenCalled()
   })
 
-  it("keeps a source whose only funds wait on an open Inbox tree as a residual", async () => {
+  it("keeps a source whose only funds wait on L1 finality as a residual", async () => {
     const [summary] = await probeHistoricResiduals(
       deps({
         frozenSource: async () => ({ notes: 0n, deposits: 0, waiting: 1, waitingAmount: 9n }),

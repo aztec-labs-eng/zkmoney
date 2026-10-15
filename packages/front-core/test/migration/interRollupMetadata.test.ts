@@ -122,8 +122,6 @@ function fixture() {
           return args?.[0] === destination.implementation ? metadataSipa : depositSipa
         case "depositFee":
           return address === destination.implementation ? 5n : 2n
-        case "FPC_FUNDING_CUT":
-          return 0n
         // The deposit subsidy deploys and sweeps the SIPA it derives from these.
         case "PORTAL":
           return destination.portal
