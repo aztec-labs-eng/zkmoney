@@ -57,11 +57,12 @@ export function rememberRegistrationPayload(
 
 /**
  * Owe a registration's broadcast. `payload` is the session's own, so the first attempt reuses it;
- * `now` drops a backoff, for the user's own retry.
+ * `now` drops a backoff, for the user's own retry. `scope` is the account whose session sends it,
+ * the active one unless the record was minted for the next account (a tag change).
  */
 export async function oweRegistrationBroadcast(
   record: Pick<PendingRegistrationRecord, "account" | "sipaAddress">,
-  opts: { payload?: RegistrationBroadcastPayload; now?: boolean } = {},
+  opts: { payload?: RegistrationBroadcastPayload; now?: boolean; scope?: string } = {},
 ): Promise<void> {
   const address = record.sipaAddress.toLowerCase()
   if (opts.payload) freshPayloads.set(address, opts.payload)
@@ -69,7 +70,7 @@ export async function oweRegistrationBroadcast(
   await ledger.enqueue({
     address,
     kind: "registration",
-    scope: getActiveStorageId(),
+    scope: opts.scope ?? getActiveStorageId(),
     source: { type: "registration", account: record.account },
   })
   if (opts.now) await ledger.retryNow(address)

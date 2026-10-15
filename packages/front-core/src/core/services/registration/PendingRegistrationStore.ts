@@ -163,7 +163,8 @@ export class PendingRegistrationStore {
   private static instance: PendingRegistrationStore | null = null
   private store: RecordStorage<PendingRegistrationRecord>
 
-  private constructor(storage: IStorageAdapter) {
+  /** A direct instance scopes to storage `get()`'s does not: another account's. */
+  constructor(storage: IStorageAdapter) {
     this.store = new RecordStorage<PendingRegistrationRecord>({
       storage,
       storageKey: PENDING_REGISTRATION_STORAGE_KEY,

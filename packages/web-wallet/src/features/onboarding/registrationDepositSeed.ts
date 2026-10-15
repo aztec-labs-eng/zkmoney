@@ -31,12 +31,11 @@ export async function seededRegistrationSalt(sipaAddress: Address): Promise<Hex 
 }
 
 /** Seed claim inputs or backfill a missing fee without replacing an existing deposit's progress. */
-export function makeRegistrationDepositSeeder(env: {
-  feeToken: string
-  l1ChainId: number
-}): (seed: RegistrationSipaSeed) => Promise<void> {
+export function makeRegistrationDepositSeeder(
+  env: { feeToken: string; l1ChainId: number },
+  store = SIPADepositStore.get(webStorage),
+): (seed: RegistrationSipaSeed) => Promise<void> {
   return async (seed) => {
-    const store = SIPADepositStore.get(webStorage)
     await store.load()
     const existing = store.get(seed.sipaAddress as Address)
     if (existing?.registrationFee !== undefined) return

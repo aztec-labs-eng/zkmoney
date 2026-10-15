@@ -57,6 +57,7 @@ import {
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
+import type { RegistrationScope } from "./registrationScope"
 import {
   claimTerms,
   readRegistrationSchedule,
@@ -288,6 +289,15 @@ export async function collectOnboardingKeys(account: ObsidionAccount): Promise<O
   if (!secretKey || !authProvider) {
     throw new Error("wallet is locked — cannot continue onboarding")
   }
+  return onboardingKeysFor(account, secretKey, authProvider)
+}
+
+/** The same key material for keys the session has not committed (a tag change's next account). */
+export async function onboardingKeysFor(
+  account: ObsidionAccount,
+  secretKey: Fr,
+  authProvider: AlphaAuthProvider,
+): Promise<OnboardingKeys> {
   const [x, y] = await authProvider.getPubkeys()
   return { account, secretKey, authProvider, pubkeyHex: pubkeyHexFrom(x, y) }
 }
@@ -720,12 +730,14 @@ async function requireCredentialId(): Promise<string> {
   return credentialId
 }
 
-/** Assemble the deposit-driven registration session deps (shared by claimTag + the retry sign deps). */
+/** Assemble the deposit-driven registration session deps (shared by claimTag + the retry sign deps).
+ *  `scope` registers for an account the session has not switched to: its passkey and its stores. */
 async function registrationSessionDeps(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
   onStage?: (stage: OxideRegistrationStage) => void,
+  scope?: RegistrationScope,
 ): Promise<OxideRegistrationSessionDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
@@ -740,7 +752,7 @@ async function registrationSessionDeps(
     scheduleFee: () => readRegistrationSchedule(config).then((schedule) => schedule.fee),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
-    credentialId: await requireCredentialId(),
+    credentialId: scope?.credentialId ?? (await requireCredentialId()),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,
@@ -748,11 +760,11 @@ async function registrationSessionDeps(
       tuple,
       network: config.network,
     }),
-    seedSipaDeposit: makeRegistrationDepositSeeder({
-      feeToken: env.feeToken,
-      l1ChainId: env.l1ChainId,
-    }),
-    pendingStore: getPendingStore(),
+    seedSipaDeposit: makeRegistrationDepositSeeder(
+      { feeToken: env.feeToken, l1ChainId: env.l1ChainId },
+      scope?.deposits,
+    ),
+    pendingStore: scope?.pendingStore ?? getPendingStore(),
     onStage,
   }
 }
@@ -850,6 +862,7 @@ export async function claimTag(
   refundedRecord?: PendingRegistrationRecord,
   replacedRecord?: PendingRegistrationRecord,
   ticket: TicketSignupStash | null = null,
+  scope?: RegistrationScope,
 ): Promise<ClaimTagOutcome> {
   let ticketUnavailable = false
   let entry: PendingRegistrationRecord["refundedEntry"]
@@ -870,7 +883,7 @@ export async function claimTag(
     }
     entry = refundedEntry(refundedRecord, refund, fpcCut)
   }
-  const deps = await registrationSessionDeps(handle, keys, config, onStage)
+  const deps = await registrationSessionDeps(handle, keys, config, onStage, scope)
   // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
   // be rebuilt from an address that holds nothing, and a session that dies after the checkpoint
   // must not lose it.

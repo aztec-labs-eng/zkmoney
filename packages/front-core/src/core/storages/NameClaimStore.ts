@@ -43,7 +43,8 @@ export class NameClaimStore {
   private static instance: NameClaimStore | null = null
   private readonly store: RecordStorage<NameClaimRecord>
 
-  private constructor(storage: IStorageAdapter) {
+  /** A direct instance scopes to storage `get()`'s does not: another account's. */
+  constructor(storage: IStorageAdapter) {
     this.store = new RecordStorage<NameClaimRecord>({
       storage,
       storageKey: NAME_CLAIM_STORAGE_KEY,

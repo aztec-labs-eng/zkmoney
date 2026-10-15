@@ -32,10 +32,15 @@ const isGlobal = (key: string) => GLOBAL_KEYS.has(key) || key.startsWith(CONFIG_
  * stay under `obsidion.`. The namespace is the active storage id (`activeStorage.ts`), read per
  * call so a commit or a sign-out moves every instance at once. No cross-tab notifications: one
  * document holds the database.
+ *
+ * `scope` pins an instance to another account's namespace: records written for an account the
+ * session has not switched to (a tag change mints the next account from the current one).
  */
 export class WebStorageAdapter implements IStorageAdapter {
+  constructor(private readonly scope: () => string | null = getActiveStorageId) {}
+
   private scoped(key: string): string {
-    const id = isGlobal(key) ? null : getActiveStorageId()
+    const id = isGlobal(key) ? null : this.scope()
     return WEB_STORAGE_PREFIX + (id ? `${id}.` : "") + key
   }
 
@@ -51,9 +56,9 @@ export class WebStorageAdapter implements IStorageAdapter {
     await walletStorage.commitRemove(this.scoped(key))
   }
 
-  /** Wipes the active account's namespace, not other accounts' or the global keys. No-op without an account. */
+  /** Wipes this scope's namespace, not other accounts' or the global keys. No-op without an account. */
   async clear(): Promise<void> {
-    const id = getActiveStorageId()
+    const id = this.scope()
     if (!id) return
     const prefix = `${WEB_STORAGE_PREFIX}${id}.`
     await walletStorage.batch(() => {

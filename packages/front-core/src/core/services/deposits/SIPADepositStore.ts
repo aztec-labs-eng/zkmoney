@@ -209,7 +209,8 @@ export class SIPADepositStore {
   private static instance: SIPADepositStore | null = null
   private store: RecordStorage<SIPADepositRecord>
 
-  private constructor(storage: IStorageAdapter) {
+  /** A direct instance scopes to storage `get()`'s does not: another account's. */
+  constructor(storage: IStorageAdapter) {
     this.store = new RecordStorage<SIPADepositRecord>({
       storage,
       storageKey: KEY_SIPA_DEPOSITS,
