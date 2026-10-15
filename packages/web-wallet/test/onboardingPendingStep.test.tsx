@@ -3624,6 +3624,10 @@ describe("the wallet owns signup", () => {
         tag: "brisk-otter",
         route: "random",
       })
+      expect(h.fireEvent).toHaveBeenCalledWith(
+        "onboarding_account_created",
+        expect.objectContaining({ mode: "create", route: "random" }),
+      )
     })
   })
 
