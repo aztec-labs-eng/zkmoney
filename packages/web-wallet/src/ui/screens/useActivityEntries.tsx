@@ -51,6 +51,8 @@ import {
   withoutAnsweredRequests,
   worstWithdrawalPhase,
   WITHDRAWAL_TERMINAL_PHASES,
+  type ActivityCsvSources,
+  type SavingsCsvSources,
   type ActivityItem,
   type BridgeActivityItem,
   type PaymentRequest,
@@ -71,6 +73,7 @@ import {
 } from "@obsidion/front-core"
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
+import { unlistedCodeRequestIds } from "../../features/receive/receiveCode"
 import { DepositExitModal } from "../../features/deposit/DepositExitModal"
 import {
   isStuckSweep,
@@ -380,8 +383,11 @@ export function RequestRow({
   onRemind,
   onRemove,
   onOpen,
+  compact = false,
 }: {
   row: RequestRowView
+  /** No action buttons: the row opens its detail. */
+  compact?: boolean
   reminded: boolean
   onDecline: (id: string) => void
   onSend: (row: RequestRowView) => void
@@ -429,7 +435,7 @@ export function RequestRow({
           />
         ) : undefined
       }
-      actions={actions}
+      actions={compact ? [] : actions}
       onClick={onOpen}
       ariaLabel={onOpen ? "Open request details" : undefined}
     />
@@ -447,6 +453,8 @@ export interface ActivityEntry {
   /** A request nobody has paid yet: Pending only, never Sent or Received, until money moves. */
   unpaidRequest?: boolean
   node: ReactNode
+  /** An unpaid request as a plain row that opens its detail, for the Requests list. */
+  compactNode?: ReactNode
 }
 
 export interface ActivityEntriesState {
@@ -464,6 +472,10 @@ export interface ActivityEntriesState {
   /** The contacts could not be read, so incoming requests are hidden. The directory retries. */
   requestsUnavailable: boolean
   detailModals: ReactNode
+  /** The stored records behind the feed, for the accounting export. */
+  csvSources: ActivityCsvSources
+  /** The Savings feed's moves and their burns, for its export. */
+  savingsCsvSources: SavingsCsvSources
 }
 
 /**
@@ -755,9 +767,12 @@ export function useActivityEntries(): ActivityEntriesState {
   const contactsCurrent = directory.hydrated && !directory.failed
   const requestRows = useMemo(() => {
     const contactTags = approvedContactTags(directory.contacts)
+    const unlisted = unlistedCodeRequestIds()
     return buildRequestRows(
-      withoutAnsweredRequests(requests, transactions).filter((r) =>
-        contactsCurrent ? !isFromNonContact(r, contactTags) : r.direction !== "incoming",
+      withoutAnsweredRequests(requests, transactions).filter(
+        (r) =>
+          !unlisted.has(r.id.toLowerCase()) &&
+          (contactsCurrent ? !isFromNonContact(r, contactTags) : r.direction !== "incoming"),
       ),
       Date.now(),
       sipaRecords,
@@ -903,6 +918,29 @@ export function useActivityEntries(): ActivityEntriesState {
         item.kind === "bridge.withdrawal" && item.record.localId === withdrawalDetailId,
     )?.record ?? null
 
+  const requestRowNode = (row: RequestRowView, compact: boolean) => (
+    <RequestRow
+      key={row.id}
+      row={row}
+      compact={compact}
+      reminded={remindedIds.has(row.id)}
+      onDecline={onDecline}
+      onSend={onSend}
+      onCancel={onCancel}
+      onRemind={onRemind}
+      onRemove={row.kind === "outgoingLink" ? setRemoveLinkId : undefined}
+      onOpen={
+        row.kind === "outgoingLink"
+          ? () => openLinkDetail(row.id)
+          : row.kind === "incoming"
+          ? () => setIncomingDetailId(row.id)
+          : row.contactTag
+          ? () => navigate(`/contacts/${encodeURIComponent(row.contactTag!)}`)
+          : undefined
+      }
+    />
+  )
+
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
       id: row.id,
@@ -911,27 +949,8 @@ export function useActivityEntries(): ActivityEntriesState {
       pending: true,
       unpaidRequest: true,
       incomingRequest: row.kind === "incoming",
-      node: (
-        <RequestRow
-          key={row.id}
-          row={row}
-          reminded={remindedIds.has(row.id)}
-          onDecline={onDecline}
-          onSend={onSend}
-          onCancel={onCancel}
-          onRemind={onRemind}
-          onRemove={row.kind === "outgoingLink" ? setRemoveLinkId : undefined}
-          onOpen={
-            row.kind === "outgoingLink"
-              ? () => openLinkDetail(row.id)
-              : row.kind === "incoming"
-              ? () => setIncomingDetailId(row.id)
-              : row.contactTag
-              ? () => navigate(`/contacts/${encodeURIComponent(row.contactTag!)}`)
-              : undefined
-          }
-        />
-      ),
+      node: requestRowNode(row, false),
+      compactNode: requestRowNode(row, true),
     })),
     ...paidLinkRows.map((row) => ({
       id: row.id,
@@ -1263,6 +1282,8 @@ export function useActivityEntries(): ActivityEntriesState {
       (directory.hydrated || directory.failed) &&
       !catchingUp,
     requestsUnavailable: directory.failed,
+    csvSources: { transactions, items, requests },
+    savingsCsvSources: { moves: savingsMoves, burns },
     detailModals: (
       <>
         {registrationDeposit?.modal}

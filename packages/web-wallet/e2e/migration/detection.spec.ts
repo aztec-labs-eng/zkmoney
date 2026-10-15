@@ -221,7 +221,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
     await expect(modal).toBeVisible({ timeout: 240_000 })
     await expect(modal.getByText("Move your funds", { exact: true })).toBeVisible()
     await expect(modal.getByText(/sits on a retired version of the network/)).toBeVisible()
-    await expect(modal.getByText(/unclaimed deposit|deposit\(s\) in transit/)).toBeVisible()
+    await expect(modal.getByText(/unclaimed deposit|in transit/)).toBeVisible()
     // The prompt prices the move off both deployments; the sweep below must bring at least that.
     await expect(modal).toContainText(/You'll receive\s*~\$\d/, { timeout: 60_000 })
     const quoted = Number(

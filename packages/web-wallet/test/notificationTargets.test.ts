@@ -94,8 +94,8 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(entry({ type: "contact.added" }))).toBeNull()
   })
 
-  it("opens the Activity screen for funds left on an old version", () => {
-    expect(notificationRoute(entry({ type: "migration.residuals" }))).toEqual({ to: "/activity" })
+  it("opens the migration dialog, in place, for funds left on an old version", () => {
+    expect(notificationRoute(entry({ type: "migration.residuals" }))).toEqual({ migration: true })
   })
 
   it("opens the claim screen for a registration in flight", () => {

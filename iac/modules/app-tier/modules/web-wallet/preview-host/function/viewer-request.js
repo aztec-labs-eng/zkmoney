@@ -1,10 +1,10 @@
 // Prod-backed preview distribution: wallet-pr-<n> → previews/<label>/, launch-pr-<n> →
 // campaign/previews/<label>/, other hosts 404. KVS "preview-basic-auth" arms the gate. Campaign
 // hosts mirror iac/launch-campaign's edge (admission/card/unsubscribe paths ungated, API requests stamped with
-// "origin-secret"); wallet hosts exempt GET/HEAD of exactly /og.png, /favicon.png, /link and /request
-// for the crawler behind a shared link's chat card and the wallet app fetching the WalletConnect icon
-// (same list as the canonical wallet function). Wallet /link and /request serve link.html and
-// request.html, as on the canonical host. Cross-app paths 404.
+// "origin-secret"); wallet hosts exempt GET/HEAD of exactly /og.png, /favicon.png, /link, /request and
+// /pay/<tag> for the crawler behind a shared link's chat card and the wallet app fetching the WalletConnect
+// icon (same list as the canonical wallet function). Wallet /link, /request and /pay/<tag> serve link.html,
+// request.html and pay.html, as on the canonical host. Cross-app paths 404.
 // The cookie viewer-response.js issues after a header login passes the gate in place of the header.
 import crypto from 'crypto';
 import cf from 'cloudfront';
@@ -13,6 +13,8 @@ const kvs = cf.kvs();
 
 const WALLET_LABEL = /^wallet-pr-\d+$/;
 const CAMPAIGN_LABEL = /^launch-pr-\d+$/;
+// Same pattern as the canonical wallet function.
+const PAY_PAGE = /^\/pay\/[A-Za-z0-9_-]+$/;
 const BASIC_AUTH_REQUIRED = '${basic_auth_required}' !== 'false';
 const PREVIEW_KEY = 'preview-basic-auth';
 const ORIGIN_SECRET_KEY = 'origin-secret';
@@ -81,7 +83,8 @@ function isCampaignPublicPath(request) {
 function isWalletLinkPreview(request) {
   const uri = request.uri;
   return (request.method === 'GET' || request.method === 'HEAD') &&
-    (uri === '/og.png' || uri === '/favicon.png' || uri === '/link' || uri === '/request');
+    (uri === '/og.png' || uri === '/favicon.png' || uri === '/link' || uri === '/request' ||
+      PAY_PAGE.test(uri));
 }
 
 function spaRewrite(prefix, uri) {
@@ -91,6 +94,7 @@ function spaRewrite(prefix, uri) {
 }
 
 function walletRewrite(prefix, uri) {
+  if (PAY_PAGE.test(uri)) return prefix + '/pay.html';
   return uri === '/link' || uri === '/request' ? prefix + uri + '.html' : spaRewrite(prefix, uri);
 }
 

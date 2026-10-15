@@ -11,9 +11,8 @@
  * notes in place, and a deposit claimed on L2 after the freeze still refunds.
  *
  * Each probe runs in its own try/catch: one failing deployment or probe must not hide residuals
- * the other probes found. A failed SIPA scan is reported as `incomplete`; it never opens the modal
- * on its own (a retired broadcaster class this build cannot simulate would nag every boot), but
- * when the modal is open for another reason it shows the failure and offers a retry.
+ * the other probes found. A failed balance read or SIPA scan is reported as `incomplete`, so an
+ * unread source never reads as an empty one.
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
@@ -46,8 +45,12 @@ export interface HistoricResidualSummary {
   sweptDeposits: number
   /** Broadcast SIPAs on the historic deployment that still hold L1 funds awaiting a sweep. */
   inTransitDeposits: number
+  /** What those SIPAs hold (raw units). */
+  inTransitAmount: bigint
   /** Unprocessed deposits a frozen portal refunds once the old network closes their Inbox tree. */
   waitingDeposits: number
+  /** What those deposits hold (raw units). */
+  waitingAmount: bigint
   /** Creator paylink escrows on the historic token the creator can refund now. */
   paylinkEscrows: number
   /** Creator paylinks on the historic token still inside their claim window — not refundable yet. */
@@ -69,7 +72,9 @@ export interface HistoricResidualDeps {
   frozenSource?(
     tuple: OxideEnvTuple,
     depositDescriptors: () => Promise<FrozenDepositDescriptor[]>,
-  ): Promise<{ notes: bigint; deposits: number; waiting: number } | undefined>
+  ): Promise<
+    { notes: bigint; deposits: number; waiting: number; waitingAmount: bigint } | undefined
+  >
   /**
    * Chain/PXE-only SIPA discovery for one historic deployment. The caller binds note sync, the
    * retiring token balance, and the L2 nullifier check because those need the unlocked wallet/node.
@@ -114,7 +119,9 @@ export async function probeHistoricResiduals(
       let incomplete = false
       let sweptDeposits = 0
       let inTransitDeposits = 0
+      let inTransitAmount = 0n
       let waitingDeposits = 0
+      let waitingAmount = 0n
       // A frozen portal refunds a deposit whatever its L2 state, so its scan skips the claim check.
       let swept: ReturnType<typeof scanSweptDeposits> | undefined
       const sweptScan = () =>
@@ -141,13 +148,17 @@ export async function probeHistoricResiduals(
           balance = refundable.notes
           sweptDeposits = refundable.deposits
           waitingDeposits = refundable.waiting
-          inTransitDeposits = (await sweptScan()).inTransit.length
+          waitingAmount = refundable.waitingAmount
+          const { inTransit } = await sweptScan()
+          inTransitDeposits = inTransit.length
+          inTransitAmount = inTransit.reduce((sum, d) => sum + d.balance, 0n)
         }
       } catch (error) {
         incomplete = true
         console.warn(`[migration] frozen probe failed for historic portal ${tuple.portal}:`, error)
       }
-      if (!frozen && !incomplete) {
+      const live = !frozen && !incomplete
+      if (live) {
         try {
           // Explicit-address pin — a service created without one captures the live registry slot.
           const tokenService = await TokenService.create(
@@ -157,7 +168,7 @@ export async function probeHistoricResiduals(
           )
           balance = await tokenService.getBalance(deps.account)
         } catch (error) {
-          // Under-report; next boot retries.
+          incomplete = true
           console.warn(
             `[migration] balance probe failed for historic token ${tuple.l2Token}:`,
             error,
@@ -165,7 +176,7 @@ export async function probeHistoricResiduals(
         }
       }
 
-      if (deps.sipaDiscovery && !frozen && !incomplete) {
+      if (deps.sipaDiscovery && live) {
         try {
           const sources = await deps.sipaDiscovery.sources(tuple)
           if (sources.length > 0) {
@@ -183,6 +194,7 @@ export async function probeHistoricResiduals(
             })
             sweptDeposits = scan.refundable.length
             inTransitDeposits = scan.inTransit.length
+            inTransitAmount = scan.inTransit.reduce((sum, d) => sum + d.balance, 0n)
           }
         } catch (error) {
           incomplete = true
@@ -224,7 +236,9 @@ export async function probeHistoricResiduals(
         frozen,
         sweptDeposits,
         inTransitDeposits,
+        inTransitAmount,
         waitingDeposits,
+        waitingAmount,
         paylinkEscrows,
         lockedPaylinks,
         paylinkCandidates,

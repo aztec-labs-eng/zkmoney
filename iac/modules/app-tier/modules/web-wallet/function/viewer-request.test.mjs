@@ -157,13 +157,14 @@ test("the bucket root is served on the exact wallet alias only", async () => {
   }
 })
 
-test("link previews: GET and HEAD of /og.png, /favicon.png, /link and /request pass without the credential on hosts serving a wallet", async () => {
+test("link previews: GET and HEAD of /og.png, /favicon.png, /link, /request and /pay/<tag> pass without the credential on hosts serving a wallet", async () => {
   const PREVIEW = "wallet-pr-12.staging.zk.money"
   const served = [
     ["/og.png", "/og.png"],
     ["/favicon.png", "/favicon.png"],
     ["/link", "/link.html"],
     ["/request", "/request.html"],
+    ["/pay/river", "/pay.html"],
   ]
   // Gated, key missing, key unreadable: the exemption never reads
   // the credential, so the preview paths serve while every protected path still fails closed.
@@ -221,6 +222,11 @@ test("link previews: GET and HEAD of /og.png, /favicon.png, /link and /request p
     "/requests",
     "/request/",
     "/request/x",
+    "/pay",
+    "/pay/",
+    "/pay/river/",
+    "/pay/river/x",
+    "/pay.html",
     "/og.png/",
     "/OG.png",
     "/assets/og.png",
@@ -241,7 +247,8 @@ test("link previews: GET and HEAD of /og.png, /favicon.png, /link and /request p
   for (const [host, prefix] of [[CANONICAL, ""], [PREVIEW, "/previews/wallet-pr-12"]]) {
     assert.equal((await handler(request(host, "/link", CREDENTIAL))).uri, `${prefix}/link.html`)
     assert.equal((await handler(request(host, "/request", CREDENTIAL))).uri, `${prefix}/request.html`)
-    for (const path of ["/link/", "/link/x", "/request/x", "/links"]) {
+    assert.equal((await handler(request(host, "/pay/river", CREDENTIAL))).uri, `${prefix}/pay.html`)
+    for (const path of ["/link/", "/link/x", "/request/x", "/links", "/pay", "/pay/river/x"]) {
       assert.equal((await handler(request(host, path, CREDENTIAL))).uri, `${prefix}/index.html`, `${host}${path}`)
     }
     assert.equal((await handler(request(host, "/link.html", CREDENTIAL))).uri, `${prefix}/link.html`)

@@ -24,8 +24,8 @@ resource "aws_s3_bucket_public_access_block" "this" {
   restrict_public_buckets = true
 }
 
-# Versioning is the rollback path: restore the previous index.html, link.html and request.html
-# (they pin the previous hashed assets, which the publish never deletes) + invalidate.
+# Versioning is the rollback path: restore the previous index.html, link.html, request.html and
+# pay.html (they pin the previous hashed assets, which the publish never deletes) + invalidate.
 resource "aws_s3_bucket_versioning" "this" {
   bucket = aws_s3_bucket.this.id
   versioning_configuration { status = "Enabled" }

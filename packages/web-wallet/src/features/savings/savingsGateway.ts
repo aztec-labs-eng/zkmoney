@@ -88,14 +88,38 @@ export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple 
   return tuple
 }
 
-/** Sky's live savings rate, with no account: what the landing advertises. */
-export async function readLiveSavingsApy(): Promise<number | undefined> {
+async function readLiveSavingsApy(): Promise<number | undefined> {
   const config = getConfig()
   const tuple = await getSavingsTuple(config)
   if (!tuple) return undefined
   const client = l1PublicClient(config)
   const vault = await readSavingsVault(client, tupleField(tuple, "portal"))
   return readSavingsApy(client, vault, { l1ChainId: config.l1ChainId })
+}
+
+/** How long the landing waits on the live rate before it shows without one. */
+const LIVE_APY_WAIT_MS = 2_000
+
+type LiveApy = { settled: false } | { settled: true; apy: number | undefined }
+const liveApy = createExternalState<LiveApy>({ settled: false })
+let liveApyStarted = false
+
+/**
+ * Sky's live savings rate, with no account: what the landing advertises. Read once per page, as
+ * soon as the config is up, so the landing it holds usually has it by the time the PXE is.
+ */
+export function prefetchLiveSavingsApy(): void {
+  if (liveApyStarted) return
+  liveApyStarted = true
+  withTimeout(readLiveSavingsApy(), LIVE_APY_WAIT_MS).then(
+    (apy) => liveApy.set({ settled: true, apy }),
+    () => liveApy.set({ settled: true, apy: undefined }),
+  )
+}
+
+export function useLiveSavingsApy(): LiveApy {
+  prefetchLiveSavingsApy()
+  return useSyncExternalStore(liveApy.subscribe, liveApy.get)
 }
 
 /**

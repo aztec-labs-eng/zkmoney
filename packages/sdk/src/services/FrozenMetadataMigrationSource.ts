@@ -5,7 +5,7 @@ import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldat
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { FrozenRefundKind, MigrationFundingBatch } from "@obsidion/core/types"
 import { keccak256, toHex, type Address } from "viem"
-import type { MetadataMigrationSource } from "./MetadataMigrationService.js"
+import type { MetadataMigrationSource, MigrationSourceQuote } from "./MetadataMigrationService.js"
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
@@ -35,6 +35,8 @@ export interface FrozenRefundCandidates {
   /** The portal's per-refund amount cap. */
   maxBatchAmount: bigint
   candidates: FrozenRefundCandidate[]
+  /** Unprocessed deposits the portal refunds only once the old network closes their Inbox tree. */
+  waiting?: bigint
 }
 
 /** Implemented inside the source generation. No source Aztec objects cross this boundary. */
@@ -201,6 +203,27 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     await this.o.runtime.validate(this.o.destinationAsset)
     const candidates = await this.o.runtime.candidates({ fresh })
     return !!selectFrozenBatch({ ...candidates, minimumNetAmount, tip: WITHDRAW_RELAYER_TIP })
+  }
+
+  /** Every batch a run takes, chosen as `prepare` and recovery choose them. */
+  async quote(minimums: { first: bigint; later: bigint }): Promise<MigrationSourceQuote> {
+    await this.o.runtime.validate(this.o.destinationAsset)
+    const { candidates, waiting = 0n, ...limits } = await this.o.runtime.candidates()
+    let left = candidates
+    let movable = 0n
+    for (let minimumNetAmount = minimums.first; ; minimumNetAmount = minimums.later) {
+      const batch = selectFrozenBatch({
+        ...limits,
+        candidates: left,
+        minimumNetAmount,
+        tip: WITHDRAW_RELAYER_TIP,
+      })
+      if (!batch) break
+      movable += batch.amount
+      left = left.filter((c) => !batch.ids.includes(c.id))
+    }
+    const stranded = left.reduce((sum, c) => sum + BigInt(c.amount), 0n)
+    return { movable, stranded, waiting }
   }
 
   /** Keys a proof by what it commits to, so a batch stored under another id reuses it. */
