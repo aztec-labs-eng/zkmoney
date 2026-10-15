@@ -9,7 +9,13 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { walletStorage } from "../src/platform/storage/walletStorage"
+import {
+  closeWalletStore,
+  openWalletStore,
+  walletStorage,
+} from "../src/platform/storage/walletStorage"
+import { sandboxProfile } from "./fixtures/sandboxProfile"
+import { testWalletDbs } from "./support/fakeWalletDb"
 import type { SignInStart } from "../src/features/onboarding/steps/ConfirmTagModal"
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -854,6 +860,71 @@ describe("the remembered accounts", () => {
     })
     await click("sign-in-account")
     expect(byTestId("confirm-tag")?.dataset.handle).toBe("alice")
+  })
+})
+
+describe("the accounts from earlier rollups", () => {
+  /** A root record another rollup's database remembers. */
+  function rememberOn(version: string, credentialId: string, usertag: string, createdAt = 1) {
+    const db = testWalletDbs().db(version)
+    const raw = db.state.get(MAP_KEY)
+    const map = raw ? JSON.parse(raw) : { version: 1, entries: {} }
+    map.entries[credentialId] = {
+      credentialId,
+      rpId: "localhost",
+      l2Address: L2,
+      pubkey: `0x${"CD".repeat(64)}`,
+      isMskRoot: true,
+      createdAt,
+      usertag,
+    }
+    db.state.set(MAP_KEY, JSON.stringify(map))
+  }
+  const persistent = async () => {
+    await closeWalletStore()
+    await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: true })
+  }
+  const tags = () =>
+    Array.from(
+      container.querySelectorAll('[data-testid="sign-in-account"]'),
+      (row) => (row as HTMLElement).dataset.tag,
+    )
+
+  it("are listed after this rollup's own, which win a duplicate", async () => {
+    await persistent()
+    remember("cred-alice", "alice")
+    rememberOn("1000000001", "cred-alice", "alice-before")
+    rememberOn("1000000001", "cred-bob", "bob", 5)
+    await arrive()
+    expect(tags()).toEqual(["alice", "bob"])
+  })
+
+  it("pin a tapped row's passkey, as this rollup's rows do", async () => {
+    await persistent()
+    rememberOn("1000000001", "cred-bob", "bob")
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce(named("bob"))
+    await click("sign-in-account")
+    expect(h.lookup).not.toHaveBeenCalled()
+    expect(h.enterWithPasskey).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      "bob",
+      expect.objectContaining({ hints: { credentialId: "cred-bob", pubkeyHex: "cd".repeat(64) } }),
+    )
+    expect(walletStorage.getItem(MAP_KEY)).toBeNull()
+  })
+
+  it("are not read from a store that is not persistent", async () => {
+    rememberOn("1000000001", "cred-bob", "bob")
+    const list = vi.spyOn(testWalletDbs(), "list")
+    try {
+      await arrive()
+      expect(tags()).toEqual([])
+      expect(list).not.toHaveBeenCalled()
+    } finally {
+      list.mockRestore()
+    }
   })
 })
 
