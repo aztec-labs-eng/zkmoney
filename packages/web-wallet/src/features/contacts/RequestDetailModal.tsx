@@ -42,9 +42,6 @@ export function CancelRequestConfirmModal({
         <div className="ww-cancel-confirm">
           <img src={cancelArt} alt="" width={139} height={140} />
           <span className="ww-cancel-confirm__title">Cancel request?</span>
-          <span className="ww-cancel-confirm__sub">
-            The user will no longer see this request if you cancel it
-          </span>
         </div>
         <button
           type="button"

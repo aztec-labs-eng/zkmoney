@@ -3647,12 +3647,6 @@
   font-size: 20px;
   font-weight: 700;
 }
-.ww-cancel-confirm__sub {
-  max-width: 260px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
 /* Share @tag sheet: centered title block over the QR card, no hero badge. */
 .ww-share-tag {
   text-align: center;

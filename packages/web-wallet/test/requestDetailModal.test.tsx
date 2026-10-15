@@ -164,7 +164,6 @@ describe("RequestDetailModal", () => {
     await render()
     await act(async () => button("Cancel request")?.click())
     expect(container.textContent).toContain("Cancel request?")
-    expect(container.textContent).toContain("The user will no longer see this request")
 
     await act(async () => button("Cancel request")?.click())
     expect(cancelRequestById).toHaveBeenCalledWith("req-1")
