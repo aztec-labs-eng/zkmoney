@@ -110,15 +110,32 @@ async function readSettledPaylinkNote(
 }
 
 /**
+ * The witness with everything but the owner and the threshold: the escrow rebuilt in this PXE, its
+ * settled note, and the note's membership path under one block's note-tree root. Nothing here needs
+ * the redeemer's key, so it can be read before the passkey exists.
+ */
+export interface PreparedGoldenTicketWitness {
+  /** ABI inputs without `owner` and `threshold`. */
+  inputs: Record<string, unknown>
+  root: Fr
+  blockNumber: number
+  token: AztecAddress
+  classIds: [Fr, Fr]
+  uniqueNoteHash: Fr
+  nullifier: Fr
+  amount: bigint
+}
+
+/**
  * Rebuild the escrow in this PXE, read its settled paylink note, and fetch the note's membership
  * path under the block's note-tree root. `blockNumber` defaults to the node's latest block. Throws
  * `GoldenTicketWitnessError` while the chain disagrees with the PXE.
  */
-export async function buildGoldenTicketWitness(
+export async function prepareGoldenTicketWitness(
   deps: GoldenTicketDeps,
   params: PaylinkParams,
-  opts: { threshold: bigint; owner: EthAddress; blockNumber?: number },
-): Promise<GoldenTicketWitness> {
+  opts: { blockNumber?: number } = {},
+): Promise<PreparedGoldenTicketWitness> {
   const { instance, keys, artifact } = await registerEscrow(deps, params)
   const escrow = instance.address
   const dao = await readSettledPaylinkNote(deps.wallet.pxe, escrow)
@@ -151,23 +168,13 @@ export async function buildGoldenTicketWitness(
 
   const classIds = await paylinkClassIds(deps.contractService)
   const classId = (await getContractClassFromArtifact(artifact)).id
-  const note = paylinkNoteInput(dao)
-  const publicInputs: GoldenTicketPublicInputs = {
-    root,
-    blockNumber,
-    threshold: opts.threshold,
-    token: AztecAddress.fromFieldUnsafe(dao.note.items[6]!),
-    classIds,
-    owner: opts.owner,
-  }
+  const token = AztecAddress.fromFieldUnsafe(dao.note.items[6]!)
   const pk = keys.publicKeys
   const inputs: Record<string, unknown> = {
     root: hex(root),
-    threshold: `0x${opts.threshold.toString(16)}`,
-    token: { inner: hex(publicInputs.token.toField()) },
+    token: { inner: hex(token.toField()) },
     class_ids: classIds.map(hex),
-    owner: hex(opts.owner.toField()),
-    note,
+    note: paylinkNoteInput(dao),
     randomness: hex(dao.randomness),
     note_nonce: hex(dao.noteNonce),
     witness: {
@@ -188,11 +195,49 @@ export async function buildGoldenTicketWitness(
   }
   return {
     inputs,
-    publicInputs,
+    root,
+    blockNumber,
+    token,
+    classIds,
     uniqueNoteHash,
     nullifier: await goldenTicketNullifier(uniqueNoteHash),
     amount: unpackPaylinkData(dao.note.items[2]!).amount,
   }
+}
+
+/** Binds a prepared witness to the redeemer and the threshold the service asks for. */
+export function finishGoldenTicketWitness(
+  prepared: PreparedGoldenTicketWitness,
+  opts: { threshold: bigint; owner: EthAddress },
+): GoldenTicketWitness {
+  const { inputs, root, blockNumber, token, classIds, uniqueNoteHash, nullifier, amount } = prepared
+  return {
+    inputs: {
+      ...inputs,
+      threshold: `0x${opts.threshold.toString(16)}`,
+      owner: hex(opts.owner.toField()),
+    },
+    publicInputs: {
+      root,
+      blockNumber,
+      threshold: opts.threshold,
+      token,
+      classIds,
+      owner: opts.owner,
+    },
+    uniqueNoteHash,
+    nullifier,
+    amount,
+  }
+}
+
+/** {@link prepareGoldenTicketWitness} then {@link finishGoldenTicketWitness}, in one call. */
+export async function buildGoldenTicketWitness(
+  deps: GoldenTicketDeps,
+  params: PaylinkParams,
+  opts: { threshold: bigint; owner: EthAddress; blockNumber?: number },
+): Promise<GoldenTicketWitness> {
+  return finishGoldenTicketWitness(await prepareGoldenTicketWitness(deps, params, opts), opts)
 }
 
 /** Packed `PaylinkNote` items in declaration order. */

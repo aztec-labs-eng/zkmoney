@@ -26,7 +26,10 @@ import {
   formatDepositDue,
   formatDepositSeen,
 } from "../src/features/onboarding/steps/DepositTermsRows"
-import { CHAIN_READ_RETRY_MS } from "../src/features/onboarding/registrationTerms"
+import {
+  CHAIN_READ_RETRIES,
+  CHAIN_READ_RETRY_MS,
+} from "../src/features/onboarding/registrationTerms"
 import { REGISTRATIONS_PAUSED_NOTICE } from "../src/features/onboarding/onboardingErrorCopy"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Hex } from "viem"
@@ -84,6 +87,7 @@ const h = vi.hoisted(() => ({
   setObsidionAccount: vi.fn(),
   getAuthService: vi.fn(),
   claimSponsoredLink: vi.fn(async () => "0xclaim"),
+  prewarmGoldenTicket: vi.fn(),
   viewLink: vi.fn(),
   obtainEmailClaimProof: vi.fn(),
   paylinkDeps: { wallet: true } as { wallet: boolean } | undefined,
@@ -401,6 +405,11 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async (importOriginal) => 
   reusePasskeyAccount: h.reusePasskeyAccount,
   buildRetrySignDeps: h.buildRetrySignDeps,
 }))
+// The tag step's warm-up loads the prover and reads the chain; here it is only observed.
+vi.mock("../src/features/onboarding/goldenTicket", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/goldenTicket")>()),
+  prewarmGoldenTicket: h.prewarmGoldenTicket,
+}))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   claimSponsoredLink: h.claimSponsoredLink,
   viewLink: h.viewLink,
@@ -445,6 +454,9 @@ vi.mock("../src/features/paylink/registrationProverTip", async () => {
         },
         outcome: { proverTip: 0n },
         proverTip: tip,
+        settle: () => {
+          if (active && tip === undefined) onCommit(0n, "standard")
+        },
       }
     },
   }
@@ -4347,7 +4359,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       }
     })
 
-    it("prices the split at the tip it commits, keeps that tip for the terms, and holds while it is quoted", async () => {
+    it("prices the split at the tip it commits, keeps that tip for the terms, and at Standard while it is quoted", async () => {
       ticketStash({ amount: 20n * ONE })
       const split = (id: string) =>
         container.querySelector(`[data-testid="paylink-signup-${id}"]`)?.textContent ?? ""
@@ -4369,12 +4381,109 @@ describe("deposit terms step — before any passkey prompt", () => {
           (10n ** 18n).toString(),
         )
 
+        // The quote refines the split once it answers; until then nothing holds on it.
         splitTip.value = undefined
         await render("/claim")
-        expect(split("network-fee")).toBe(DEPOSIT_TERMS_PENDING)
+        expect(parseFloat(split("network-fee"))).toBeCloseTo(fee)
+        expect(parseFloat(split("balance-after"))).toBeCloseTo(kept)
       } finally {
         splitTip.value = 10n ** 18n
       }
+    })
+
+    describe("after the tag, before and after the passkey", () => {
+      const claimCta = () => buttons().find((b) => /^Claim (@|tag)/.test(b.textContent ?? ""))
+
+      it("starts the ticket's proof setup and the registration env on the tag step", async () => {
+        ticketStash({ amount: 20n * ONE })
+        const { oxideEnvFor } = await import("../src/config/oxideTuple")
+        await render("/claim")
+        expect(h.prewarmGoldenTicket).toHaveBeenCalledWith(h.aztec.obsidionWallet, "paylink-frag")
+        expect(oxideEnvFor).toHaveBeenCalled()
+        expect(h.createAccount).not.toHaveBeenCalled()
+      })
+
+      it("an ordinary signup warms nothing", async () => {
+        screenProps = {}
+        await render("/claim")
+        expect(h.prewarmGoldenTicket).not.toHaveBeenCalled()
+      })
+
+      it("enables the claim before the tip quote answers, and a passkey then commits Standard", async () => {
+        ticketStash({ amount: 20n * ONE })
+        pendingClaim(TICKET_CLAIM)
+        try {
+          splitTip.value = undefined
+          await render("/claim")
+          await typeTag("taga")
+          await settleReads()
+          expect(claimCta()?.disabled).toBe(false)
+          await walkToPasskey()
+          expect(h.createAccount).toHaveBeenCalledTimes(1)
+          expect(JSON.parse(sessionStorage.getItem(TICKET_STASH_KEY)!)).toMatchObject({
+            proverTip: "0",
+            speed: "standard",
+          })
+          expect(h.claimTag.mock.calls[0]?.[8]).toMatchObject({ proverTip: "0", speed: "standard" })
+        } finally {
+          splitTip.value = 10n ** 18n
+        }
+      })
+
+      it("names each stage of the claim after the passkey instead of one label", async () => {
+        ticketStash({ amount: 20n * ONE })
+        let stage!: (s: string) => void
+        h.claimTag.mockImplementationOnce(
+          (_tag: string, _keys: unknown, _config: unknown, _wallet: unknown, onStage: never) => {
+            stage = onStage
+            return new Promise(() => {})
+          },
+        )
+        await walkToPasskey()
+        const text = () => container.textContent ?? ""
+        expect(text()).toContain("Checking your payment…")
+        await act(async () => stage("claim"))
+        expect(text()).toContain("Checking your payment…")
+        await act(async () => stage("ticket_prove"))
+        expect(text()).toContain("Proving your ticket…")
+        await act(async () => stage("reserve"))
+        expect(text()).toContain("Reserving @taga…")
+        await act(async () => stage("derive"))
+        expect(text()).toContain("Setting up @taga…")
+        expect(text()).not.toContain("Using your paylink")
+        // Analytics keeps the registration session's own stages.
+        const stages = h.fireEvent.mock.calls
+          .filter(([event]) => event === "onboarding_oxide_stage")
+          .map(([, props]) => (props as { stage: string }).stage)
+        expect(stages).toEqual(["claim", "derive"])
+      })
+
+      it("says when the network fee stays unread, and reads it again on Try again", async () => {
+        ticketStash({ amount: 20n * ONE })
+        const skim = h.skim
+        vi.useFakeTimers()
+        try {
+          h.skim = undefined as unknown as bigint
+          await render("/claim")
+          await typeTag("taga")
+          expect(claimCta()?.disabled).toBe(true)
+          expect(container.textContent).not.toContain("network fee…")
+          await act(async () => void (await vi.advanceTimersByTimeAsync(CHAIN_READ_RETRY_MS + 50)))
+          expect(container.textContent).toContain("Still checking the network fee…")
+          for (let tick = 1; tick < CHAIN_READ_RETRIES; tick++) {
+            await act(async () => void (await vi.advanceTimersByTimeAsync(CHAIN_READ_RETRY_MS)))
+          }
+          expect(container.textContent).toContain("Couldn't check the network fee.")
+          expect(claimCta()?.disabled).toBe(true)
+
+          h.skim = skim
+          await click("Try again")
+          expect(container.textContent).not.toContain("network fee")
+          expect(claimCta()?.disabled).toBe(false)
+        } finally {
+          h.skim = skim
+        }
+      })
     })
 
     describe("the threshold, before any passkey", () => {
@@ -5854,6 +5963,44 @@ describe("deposit terms step — before any passkey prompt", () => {
       await act(async () => tick())
       await settleReads()
       expect(button("Claim your payment")?.disabled).toBe(false)
+    })
+
+    it("holds the review's claim until the tip quote answers, so it burns the tip it shows", async () => {
+      screenProps = {}
+      await seedRecord()
+      const committed = (3n * 10n ** 18n).toString()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+        proverTip: committed,
+        speed: "faster",
+      })
+      ticketStash({ amount: 20n * ONE })
+      const split = (id: string) =>
+        container.querySelector(`[data-testid="paylink-signup-${id}"]`)?.textContent ?? ""
+      try {
+        splitTip.value = undefined
+        await render("/claim")
+        await settleReads()
+        expect(button("Claim your payment")?.disabled).toBe(true)
+        expect(split("network-fee")).toBe(DEPOSIT_TERMS_PENDING)
+        expect(loadRegistrationTerms(ACCOUNT, "taga")?.proverTip).toBe(committed)
+
+        splitTip.value = 10n ** 18n
+        await render("/claim")
+        await settleReads()
+        expect(button("Claim your payment")?.disabled).toBe(false)
+        expect(split("network-fee")).not.toBe(DEPOSIT_TERMS_PENDING)
+        expect(loadRegistrationTerms(ACCOUNT, "taga")?.proverTip).toBe((10n ** 18n).toString())
+      } finally {
+        splitTip.value = 10n ** 18n
+      }
     })
 
     /**
