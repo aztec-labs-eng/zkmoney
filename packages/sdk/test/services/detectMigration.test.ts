@@ -3,6 +3,7 @@
  * diff, no sandbox. The manifest shapes mirror the oxide env registry schema v4.
  */
 
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PublicClient } from "viem"
 import { describe, expect, it } from "vitest"
 
@@ -264,6 +265,27 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
       fetchImpl: fetchReturning(manifest(TUPLE_A, TUPLE_B, TUPLE_C)),
     })
     expect(found.historic.map((t) => t.portal)).toEqual([PORTAL_A])
+  })
+
+  it("adds another manifest's deployments the caller can reach, once each", async () => {
+    const v5 = {
+      portal: "0x" + "c5".repeat(20),
+      l2Token: L2_TOKEN_C,
+      rollupVersion: "5",
+      plainWithdrawalExecutor: "0x" + "ab".repeat(20),
+    } as OxideEnvTuple
+    const unreachable = { ...v5, portal: "0x" + "d5".repeat(20) }
+    const noExecutor = { ...v5, portal: "0x" + "e5".repeat(20), plainWithdrawalExecutor: undefined }
+    const found = await IntraRollupMigrationService.detectHistoricDeployments({
+      publicClient: sameUnderlying,
+      manifestUrl: MANIFEST_URL,
+      portal: PORTAL_B,
+      network: Network.SANDBOX,
+      fetchImpl: fetchReturning(manifest(TUPLE_A, TUPLE_B)),
+      reachable: new Set([v5.portal, noExecutor.portal, PORTAL_A.toLowerCase()]),
+      otherSources: [v5, unreachable, noExecutor, { ...v5 }],
+    })
+    expect(found.historic.map((t) => t.portal)).toEqual([PORTAL_A, v5.portal])
   })
 
   it("reads no L1 state when the pin stands alone", async () => {

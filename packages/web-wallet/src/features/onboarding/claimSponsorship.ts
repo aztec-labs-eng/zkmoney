@@ -57,6 +57,7 @@ import {
   type RegistrationPending,
 } from "./registrationRail"
 import { loadOxideGenerations } from "./oxideGenerations"
+import { generationAddresses } from "./generationAddresses"
 import { cacheNameClaimFromLog } from "./webRegistration"
 
 export interface SponsorLegDeps {
@@ -305,7 +306,12 @@ async function verifiedIdentityFor(
   const l2Address = deps.account.getAddress().toString()
   const generations = await loadOxideGenerations(deps.wallet, deps.contractService, config)
   return requireVerifiedIdentity(
-    await resolveOxideIdentity(generations, deriveBootstrapKey(keys.secretKey).address, l2Address),
+    await resolveOxideIdentity(
+      generations,
+      deriveBootstrapKey(keys.secretKey).address,
+      l2Address,
+      generationAddresses(config, keys.pubkeyHex)(keys.secretKey, l2Address),
+    ),
   )
 }
 
