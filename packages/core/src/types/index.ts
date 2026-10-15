@@ -543,3 +543,4 @@ export type {
   SourceRefundCandidates,
   SourceRefundRuntime,
 } from "./sourceGeneration.js"
+export { SOURCE_GENERATION_PROTOCOL } from "./sourceGeneration.js"

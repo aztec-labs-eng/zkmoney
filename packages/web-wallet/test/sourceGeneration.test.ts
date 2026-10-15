@@ -16,7 +16,7 @@ vi.mock("../src/config/env", () => ({
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
 
-const { isOtherGeneration, loadSourceGeneration, nodeAztecMajor } = await import(
+const { checkedModule, isOtherGeneration, loadSourceGeneration, nodeAztecMajor } = await import(
   "../src/platform/sourceGeneration"
 )
 
@@ -67,5 +67,23 @@ describe("the active node's probe", () => {
 describe("loadSourceGeneration", () => {
   it("refuses a version this build ships no bundle for", async () => {
     await expect(loadSourceGeneration("4")).rejects.toThrow(/cannot read an Aztec 4 network/)
+  })
+})
+
+describe("checkedModule", () => {
+  const bundle = (protocol: number, aztecVersion: string) =>
+    ({ protocol, aztecVersion }) as never
+
+  it("takes a bundle of this protocol and major version", () => {
+    const module = bundle(1, "5.2.0")
+    expect(checkedModule("5", module)).toBe(module)
+  })
+
+  it("refuses a bundle of another protocol", () => {
+    expect(() => checkedModule("5", bundle(2, "5.2.0"))).toThrow(/speaks protocol 2, not 1/)
+  })
+
+  it("refuses a bundle of another major version", () => {
+    expect(() => checkedModule("5", bundle(1, "6.0.0"))).toThrow(/built for Aztec 6.0.0/)
   })
 })
