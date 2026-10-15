@@ -166,8 +166,7 @@ export function NonContactRequestsScreen() {
       <div className="ww-panel__scroll">
         <p className="ww-noncontacts__explainer">
           <Icon name="information-line" size={16} />
-          These people are not in your contacts. Their requests stay here and never show in Activity
-          or notifications. Paying a request adds the person to your contacts.
+          These people are not in your contacts.
         </p>
         {unavailable ? (
           <RequestsUnavailableNotice />
