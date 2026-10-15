@@ -24,6 +24,7 @@ export function ClaimReviewStep({
   error,
   notices,
   claimable = true,
+  settled = false,
   onClaim,
   onClose,
   speed,
@@ -43,6 +44,8 @@ export function ClaimReviewStep({
   notices?: ReactNode
   /** False while the claim is refused for a reason `error` gives; Close is the only way out. */
   claimable?: boolean
+  /** The claim is at work or went out: `status` says what follows, and nothing is left to claim. */
+  settled?: boolean
   onClaim: () => void
   onClose: () => void
 }) {
@@ -101,11 +104,13 @@ export function ClaimReviewStep({
           >
             Close
           </button>
-          <PrimaryGradientButton
-            title="Claim"
-            isDisabled={quote === undefined || quote.covers === false || !claimable}
-            onClick={onClaim}
-          />
+          {!settled && (
+            <PrimaryGradientButton
+              title="Claim"
+              isDisabled={quote === undefined || quote.covers === false || !claimable}
+              onClick={onClaim}
+            />
+          )}
         </div>
       )}
     </OnboardingCard>

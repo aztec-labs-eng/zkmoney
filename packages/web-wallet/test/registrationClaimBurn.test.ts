@@ -23,6 +23,22 @@ const h = vi.hoisted(() => ({
   getTxReceipt: vi.fn(async () => ({ status: "success", blockNumber: 42 })),
   watch: vi.fn(async (_record: unknown) => {}),
   portal: { address: `0x${"11".repeat(20)}` },
+  // The registration's own broadcast, as the ledger would build it.
+  payload: vi.fn(async (..._args: unknown[]) => ({
+    payload: { sipaAddress: "payload" },
+    account: { getAddress: () => "0xme" },
+  })),
+  cacheClaim: vi.fn(async (..._args: unknown[]) => {}),
+  broadcastCalls: vi.fn(async (..._args: unknown[]) => [{ __fake: "notify" }, { __fake: "sweep" }]),
+  sendAlone: vi.fn(async (..._args: unknown[]) => "0xbroadcast"),
+}))
+vi.mock("../src/features/broadcasts/registrationExecutor", () => ({
+  registrationBroadcastPayload: h.payload,
+}))
+vi.mock("../src/features/onboarding/webRegistrationBroadcast", () => ({
+  cacheFreshClaim: h.cacheClaim,
+  registrationBroadcastCalls: h.broadcastCalls,
+  createWebRegistrationBroadcaster: () => h.sendAlone,
 }))
 vi.mock("@obsidion/sdk", async (original) => ({
   ...(await original<typeof import("@obsidion/sdk")>()),
@@ -85,6 +101,10 @@ const { claimSponsoredLink, RegistrationFundingError } = await import(
   "../src/features/paylink/sponsoredPaylink"
 )
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
+const { getBroadcastLedger, freshPayloads, resetBroadcastsForTests } = await import(
+  "../src/features/broadcasts/broadcasts"
+)
+const { ClaimBatchFullError } = await import("@obsidion/sdk")
 const { getOperationStore } = await import("../src/features/operations/operations")
 
 const account = `0x${"aa".repeat(20)}`
@@ -123,10 +143,11 @@ const terms = (overrides: Partial<Parameters<typeof saveRegistrationTerms>[0]> =
 const fund = () =>
   claimSponsoredLink(deps, "fixture", undefined, undefined, { fundRegistration: true })
 const withdrawals = () => getWithdrawalStore().list()
-const sdkOptions = () =>
-  h.claimSdk.mock.calls[0]?.[2] as {
+const sdkOptions = (call = 0) =>
+  h.claimSdk.mock.calls[call]?.[2] as {
     operationId: string
     voucher?: { railId: number; withdraw?: Record<string, unknown> }
+    broadcasts?: unknown[]
   }
 
 let portals = 0
@@ -241,14 +262,85 @@ describe("a registration-funding claim's burn record", () => {
     expect(h.watch).not.toHaveBeenCalled()
   })
 
-  it("is refused, with nothing seeded, while the terms lapsed or the address is unpublished", async () => {
+  it("is refused, with nothing seeded, while the terms lapsed", async () => {
     terms({ deadline: Math.floor(Date.now() / 1000) - 60 })
     await expect(fund()).rejects.toMatchObject({ reason: "expired" })
-    terms()
-    await pending.upsert(account, { broadcast: false })
-    await expect(fund()).rejects.toBeInstanceOf(RegistrationFundingError)
     expect(withdrawals()).toHaveLength(0)
     expect(h.claimSdk).not.toHaveBeenCalled()
+  })
+
+  describe("for an address not yet published", () => {
+    beforeEach(async () => {
+      resetBroadcastsForTests()
+      await pending.upsert(account, { broadcast: false })
+    })
+    const owe = (over: Record<string, unknown> = {}) =>
+      getBroadcastLedger().enqueue({
+        address: sipaAddress,
+        kind: "registration",
+        scope: null,
+        source: { type: "registration", account },
+        ...over,
+      })
+
+    it("publishes it in the claim's own batch, and stamps it once that lands", async () => {
+      // A job an earlier page owed: this batch sends its broadcast, so the ledger does not.
+      await owe()
+      freshPayloads.set(sipaAddress, {} as never)
+      expect(await fund()).toBe(HASH)
+      expect(h.payload).toHaveBeenCalledWith(
+        (deps as { wallet: unknown }).wallet,
+        expect.anything(),
+        expect.objectContaining({ sipaAddress }),
+      )
+      expect(h.cacheClaim).toHaveBeenCalledWith(expect.objectContaining({ handle: "alice" }), {
+        sipaAddress: "payload",
+      })
+      expect(sdkOptions().broadcasts).toEqual([{ __fake: "notify" }, { __fake: "sweep" }])
+      expect(sdkOptions().voucher?.withdraw).toMatchObject({ amount: BURN })
+      expect(h.sendAlone).not.toHaveBeenCalled()
+      expect(pending.current(l2Address)?.broadcast).toBe(true)
+      expect(getBroadcastLedger().get(sipaAddress)).toBeNull()
+      expect(freshPayloads.has(sipaAddress)).toBe(false)
+    })
+
+    it("waits out a broadcast a page is already sending", async () => {
+      await owe({ txHash: "0xsent" })
+      await expect(fund()).rejects.toMatchObject({ reason: "unpublished" })
+      expect(h.claimSdk).not.toHaveBeenCalled()
+      expect(withdrawals()).toHaveLength(0)
+    })
+
+    it("is refused when its broadcast cannot be built yet, with nothing seeded", async () => {
+      h.payload.mockRejectedValueOnce(new Error("Waiting for unlock"))
+      const refused = await fund().catch((err: unknown) => err)
+      expect(refused).toBeInstanceOf(RegistrationFundingError)
+      expect(refused).toMatchObject({ reason: "unpublished" })
+      expect(h.claimSdk).not.toHaveBeenCalled()
+      expect(withdrawals()).toHaveLength(0)
+    })
+
+    it("sends the broadcast on its own first when the batch has no room for it", async () => {
+      h.claimSdk.mockRejectedValueOnce(new ClaimBatchFullError("no room"))
+      expect(await fund()).toBe(HASH)
+      expect(h.sendAlone).toHaveBeenCalledWith({ sipaAddress: "payload" })
+      expect(h.claimSdk).toHaveBeenCalledTimes(2)
+      expect(sdkOptions(1).broadcasts).toBeUndefined()
+      expect(sdkOptions(1).voucher?.withdraw).toMatchObject({ amount: BURN })
+      expect(pending.current(l2Address)?.broadcast).toBe(true)
+    })
+
+    it("leaves the ledger watching a claim the node took, to re-send only if it drops", async () => {
+      h.claimSdk.mockImplementation(async (_params, _sponsor, options) => {
+        const { operationId } = options as { operationId: string }
+        provingProgress.emitStageStart(ProvingStage.Mining, operationId, HASH)
+        throw new Error("Receipt timed out")
+      })
+      h.getTxReceipt.mockRejectedValue(new Error("node away"))
+      await expect(fund()).rejects.toMatchObject({ name: "TxInFlightError", txHash: HASH })
+      expect(getBroadcastLedger().get(sipaAddress)).toMatchObject({ state: "sent", txHash: HASH })
+      expect(pending.current(l2Address)?.broadcast).toBe(false)
+    })
   })
 
   it("fails the record with the send's error, and drops it on a cancel", async () => {

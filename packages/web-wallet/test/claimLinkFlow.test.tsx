@@ -99,6 +99,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
     (...a: Parameters<typeof claimSponsoredLink>) => claimSponsoredLink(...a),
     "paylink-claim",
   ),
+  VoucherReadError: class VoucherReadError extends Error {},
 }))
 const obtainEmailClaimProof = vi.fn(
   async (_account: unknown, _params: unknown, _s: Stage) => "proof",
@@ -130,8 +131,11 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => paylinkDeps,
 }))
 const clearClaimStash = vi.fn()
+/** The visitor page's read of the link, as the ticket marker carries it to Home. */
+const ticketMarker: { value: Record<string, unknown> | null } = { value: null }
 vi.mock("../src/features/paylink/claimStash", () => ({
   clearClaimStash: (fragment?: string) => clearClaimStash(fragment),
+  peekTicketSignup: () => ticketMarker.value,
 }))
 /** The ticket signup this account left at its review, or null for an ordinary claim. */
 const continuation: { value: unknown } = { value: null }
@@ -155,25 +159,15 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
       ? "this payment's ticket did not waive the tag price"
       : state === "renew"
       ? `The reservation for @${tag} needs a fresh quote`
-      : state === "unpublished"
-      ? "Your deposit address is not published yet"
       : state === "submitted"
       ? "This payment is already claimed"
       : undefined,
-}))
-const publishStalled = { value: false }
-vi.mock("../src/features/onboarding/webRegistration", () => ({
-  useRegistrationPublishStalled: () => publishStalled.value,
 }))
 const oweBroadcast = vi.hoisted(() => vi.fn())
 vi.mock("../src/features/broadcasts/useOweRegistrationBroadcast", () => ({
   useOweRegistrationBroadcast: oweBroadcast,
 }))
-vi.mock("../src/features/broadcasts/BroadcastStatusRow", () => ({
-  BroadcastStatusRow: ({ address }: { address: string }) => (
-    <span data-testid="broadcast-status">{address}</span>
-  ),
-}))
+
 const withdrawals: { list: unknown[] } = { list: [] }
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
   getWithdrawalStore: () => ({ list: () => withdrawals.list, onListChanged: () => () => {} }),
@@ -224,6 +218,7 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     error,
     notices,
     claimable = true,
+    settled = false,
     busy = false,
     status,
     onClaim,
@@ -234,6 +229,7 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     error?: string
     notices?: React.ReactNode
     claimable?: boolean
+    settled?: boolean
     busy?: boolean
     status?: string
     onClaim: () => void
@@ -254,9 +250,11 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
       ) : (
         <>
           <button onClick={onClose}>Close</button>
-          <button disabled={!claimable} onClick={onClaim}>
-            Claim
-          </button>
+          {!settled && (
+            <button disabled={!claimable} onClick={onClaim}>
+              Claim
+            </button>
+          )}
         </>
       )}
     </div>
@@ -291,6 +289,11 @@ const { useClaimLinkFlow, resetRunningClaimsForTests } = await import(
   "../src/features/paylink/useClaimLinkFlow"
 )
 const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
+const { VoucherReadError } = (await import(
+  "../src/features/paylink/sponsoredPaylink"
+)) as unknown as {
+  VoucherReadError: new (message: string) => Error
+}
 const { EmailMismatchError } = await import("@obsidion/sdk")
 const { TxInFlightError } = (await import("@obsidion/front-core")) as unknown as {
   TxInFlightError: new (txHash: string, cause?: unknown) => Error
@@ -341,7 +344,6 @@ describe("useClaimLinkFlow", () => {
     document.body.appendChild(container)
     root = createRoot(container)
     decodeLink.mockReturnValue(directLink)
-    publishStalled.value = false
     delete aztec.obsidionWallet
     delete contracts.contractService
     claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
@@ -349,6 +351,7 @@ describe("useClaimLinkFlow", () => {
     chainNowRef.now = 1_000
     isWindowRevert.mockReturnValue(false)
     continuation.value = null
+    ticketMarker.value = null
     fireEvent.mockClear()
     resetRunningClaimsForTests()
   })
@@ -949,8 +952,8 @@ describe("useClaimLinkFlow", () => {
       }
     })
 
-    it("claims once the address is published, on the registrations' own change", async () => {
-      held("unpublished")
+    it("claims once a renewal makes the signup ready, on the registrations' own change", async () => {
+      held("renew")
       await render()
       expect(claimSponsoredLink).not.toHaveBeenCalled()
       expect(review()).toBeNull()
@@ -960,6 +963,89 @@ describe("useClaimLinkFlow", () => {
       await act(async () => registrationListeners.forEach((listener) => listener()))
       expect(claimSponsoredLink).toHaveBeenCalledOnce()
       expect(onDone).toHaveBeenCalledOnce()
+    })
+
+    it("claims off the visitor page's read of the link, without waiting on its own", async () => {
+      entered()
+      // Home's own read has not answered; the marker carries the window the visitor page read.
+      decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined, amount: undefined })
+      viewLink.mockReturnValue(new Promise(() => {}))
+      ticketMarker.value = { fragment: "frag", amount: (20n * ONE).toString(), claimableFrom: 0 }
+      await render()
+      expect(claimSponsoredLink).toHaveBeenCalledOnce()
+      expect(onDone).toHaveBeenCalledOnce()
+    })
+
+    it("says which gate holds the automatic claim, once per change", async () => {
+      const info = vi.spyOn(console, "info").mockImplementation(() => {})
+      try {
+        committed.value = true
+        entered()
+        decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
+        let resolveView: (v: unknown) => void = () => {}
+        viewLink.mockReturnValue(new Promise((r) => (resolveView = r)))
+        await render()
+        await render()
+        const lines = () => info.mock.calls.map(([line]) => String(line))
+        expect(lines()).toEqual(["[paylink] automatic claim held: claim window not read yet"])
+        await act(async () => resolveView(directLink))
+        expect(lines()).toContain("[paylink] automatic claim starting")
+        expect(claimSponsoredLink).toHaveBeenCalledOnce()
+      } finally {
+        committed.value = false
+        info.mockRestore()
+      }
+    })
+
+    it("tries twice more after a voucher read that timed out, then hands the review back", async () => {
+      vi.useFakeTimers()
+      const info = vi.spyOn(console, "info").mockImplementation(() => {})
+      try {
+        entered()
+        claimSponsoredLink
+          .mockRejectedValueOnce(new VoucherReadError("slow"))
+          .mockRejectedValueOnce(new VoucherReadError("slow"))
+        await render()
+        await act(async () => vi.advanceTimersByTimeAsync(0))
+        expect(claimSponsoredLink).toHaveBeenCalledTimes(1)
+        // Still Home's claim while it waits: nothing reopens the review, nothing starts it again.
+        expect(takeClaimPromptRequest()).toBeNull()
+        await act(async () => vi.advanceTimersByTimeAsync(5_000))
+        expect(claimSponsoredLink).toHaveBeenCalledTimes(2)
+        await act(async () => vi.advanceTimersByTimeAsync(10_000))
+        expect(claimSponsoredLink).toHaveBeenCalledTimes(3)
+        expect(takeClaimPromptRequest()).toBeNull()
+        expect(showReportableError).not.toHaveBeenCalled()
+
+        // A read that keeps timing out is reported once the tries are spent.
+        resetRunningClaimsForTests()
+        claimSponsoredLink.mockClear()
+        claimSponsoredLink.mockRejectedValue(new VoucherReadError("slow"))
+        await render(null)
+        await render()
+        await act(async () => vi.advanceTimersByTimeAsync(20_000))
+        expect(claimSponsoredLink).toHaveBeenCalledTimes(3)
+        expect(takeClaimPromptRequest()).toBe("frag")
+        expect(showReportableError).toHaveBeenCalledOnce()
+      } finally {
+        claimSponsoredLink.mockReset()
+        info.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("never retries a failure that will not pass on its own", async () => {
+      vi.useFakeTimers()
+      try {
+        entered()
+        claimSponsoredLink.mockRejectedValueOnce(new Error("Transaction simulation failed"))
+        await render()
+        await act(async () => vi.advanceTimersByTimeAsync(20_000))
+        expect(claimSponsoredLink).toHaveBeenCalledOnce()
+        expect(takeClaimPromptRequest()).toBe("frag")
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it("an email-locked link waits for the tap: its sign-in needs the gesture", async () => {
@@ -998,44 +1084,29 @@ describe("useClaimLinkFlow", () => {
       expect(claimSponsoredLink).not.toHaveBeenCalled()
     })
 
-    it("owes the broadcast of a ticket's address that is not published, so Home can claim into it", async () => {
-      held("unpublished")
+    it("owes no broadcast: an unpublished ticket's own claim publishes its address", async () => {
+      entered()
+      continuation.value = { ...ready, record: { ...ready.record, broadcast: false } }
       await render()
-      expect(oweBroadcast).toHaveBeenLastCalledWith(ready.record, true, { confirmed: true })
-      held("ready")
-      await render()
-      expect(oweBroadcast).toHaveBeenLastCalledWith(ready.record, false, { confirmed: true })
+      expect(oweBroadcast).not.toHaveBeenCalled()
+      expect(claimSponsoredLink).toHaveBeenCalledOnce()
     })
 
-    it("a review asked for while the address publishes shows where the broadcast stands, not the hold", async () => {
-      held("unpublished")
-      continuation.value = {
-        ...ready,
-        activation: { state: "unpublished", stash: ready.stash },
-        record: { ...ready.record, sipaAddress: "0xsipa" },
-      }
+    it("a review asked for once the burn is out says so as its status, with nothing to claim", async () => {
+      held("submitted")
       await render(null)
       await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
       await settle()
-      expect(container.querySelector('[data-testid="broadcast-status"]')?.textContent).toBe(
-        "0xsipa",
-      )
-      expect(container.textContent).not.toContain("Your deposit address is not published yet")
-      expect(button("Check registration")).toBeUndefined()
-      expect(button("Claim")?.disabled).toBe(true)
-
-      // A stalled publish no longer retries itself: the hold sends the user to the registration.
-      publishStalled.value = true
-      await render(null)
-      await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
-      await settle()
-      expect(container.querySelector('[data-testid="broadcast-status"]')).toBeNull()
-      expect(container.textContent).toContain("Your deposit address is not published yet")
-      expect(button("Check registration")).toBeDefined()
+      expect(review()).not.toBeNull()
+      expect(container.textContent).toContain("This payment is already claimed")
+      // A status, not an error: the claim went out.
+      expect(container.querySelector('[role="alert"]')).toBeNull()
+      expect(button("Claim")).toBeUndefined()
+      expect(button("Close")).toBeDefined()
     })
 
-    it("a blocked, lapsed, unpublished or already-burning signup claims nothing and shows nothing: the hero says why", async () => {
-      for (const state of ["blocked", "renew", "unpublished", "submitted"]) {
+    it("a blocked, lapsed or already-burning signup claims nothing and shows nothing: the hero says why", async () => {
+      for (const state of ["blocked", "renew", "submitted"]) {
         held(state)
         await render()
         expect(review()).toBeNull()

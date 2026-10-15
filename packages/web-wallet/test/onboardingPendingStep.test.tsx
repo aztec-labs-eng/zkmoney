@@ -5678,7 +5678,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(button("Enter now, deposit later")).toBeUndefined()
     })
 
-    it("holds the claim of a bound link while the address is unpublished, and owes its broadcast", async () => {
+    it("offers the claim of a bound link whose address is unpublished, and owes no broadcast", async () => {
       resetBroadcastsForTests()
       screenProps = {}
       await seedRecord({ broadcast: false })
@@ -5695,16 +5695,13 @@ describe("deposit terms step — before any passkey prompt", () => {
       ticketStash({ amount: 20n * ONE })
       await render("/claim")
       await settleReads()
-      expect(container.textContent).toContain("being published")
+      // The claim's batch publishes the address, so nothing waits on a broadcast first.
+      expect(container.textContent).not.toContain("being published")
       expect(container.textContent).not.toContain("Send 10 DAI")
-      expect(button("Claim your payment")?.disabled).toBe(true)
-      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
-      // The claim it holds needs the address published, so the step owes its broadcast.
-      await vi.waitFor(() =>
-        expect(getBroadcastLedger().get(getPendingStore().current()!.sipaAddress)).toMatchObject({
-          kind: "registration",
-        }),
-      )
+      expect(button("Claim your payment")?.disabled).toBe(false)
+      expect(button("Retry")).toBeUndefined()
+      await settleReads()
+      expect(getBroadcastLedger().get(getPendingStore().current()!.sipaAddress)).toBeNull()
     })
 
     it("re-reads the activation at the click: a burn already out claims nothing", async () => {

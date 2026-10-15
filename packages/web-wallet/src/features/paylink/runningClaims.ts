@@ -36,7 +36,32 @@ export function useClaimRunning(fragment: string | null): boolean {
   )
 }
 
+/**
+ * Links whose automatic claim on Home is over on this page without a claim: it failed past its
+ * retries, or it cannot run (an email link's sign-in needs the tap, or the claim window could not be
+ * read). Until then the activation surfaces report the claim as under way.
+ */
+const gaveUp = new Set<string>()
+
+export function autoClaimGaveUp(fragment: string): void {
+  if (gaveUp.has(fragment)) return
+  gaveUp.add(fragment)
+  emit()
+}
+
+/** Live: whether Home's automatic claim of this link is over on this page. */
+export function useAutoClaimGaveUp(fragment: string | null): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => fragment !== null && gaveUp.has(fragment),
+  )
+}
+
 /** Test seam. */
 export function resetRunningClaims(): void {
   running.clear()
+  gaveUp.clear()
 }

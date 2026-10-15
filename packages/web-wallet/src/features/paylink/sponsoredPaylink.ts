@@ -10,6 +10,7 @@ import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
  */
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
+import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxHash } from "@aztec/stdlib/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
@@ -33,6 +34,7 @@ import {
   paylinkVoucherUses,
   readClaimFpcAllowance,
   UnknownRailError,
+  ClaimBatchFullError,
   type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -64,10 +66,12 @@ import {
   withdrawalAmounts,
   withdrawalRecipients,
   PendingRegistrationStore,
+  recordRegistrationBroadcastSent,
   goldenTicketCoverage,
   withRefundInFlight,
   allowanceCovers,
   deriveAllowanceState,
+  type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import {
   committedProverTip,
@@ -123,6 +127,15 @@ import {
 } from "../withdraw/withdrawGateway"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
+import { freshPayloads, getBroadcastLedger } from "../broadcasts/broadcasts"
+import { registrationBroadcastPayload } from "../broadcasts/registrationExecutor"
+import {
+  cacheFreshClaim,
+  createWebRegistrationBroadcaster,
+  registrationBroadcastCalls,
+} from "../onboarding/webRegistrationBroadcast"
+import { getPendingStore } from "../onboarding/webRegistration"
+import { getActiveStorageId } from "../../platform/storage/activeStorage"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
@@ -131,8 +144,10 @@ const GRACE_PERIOD_OVERRIDE = import.meta.env.VITE_E2E_PAYLINK_GRACE_SECONDS as 
 const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
 /** Cap on `viewLink`'s escrow-note read; see the call site. */
 const NOTE_READ_TIMEOUT_MS = 20_000
-/** Cap on the allowance reads behind `voucherAvailable`; a stalled read must not pin the review sheet. */
+/** Cap on the voucher and allowance reads a sheet waits on; a stalled read must not pin it. */
 const VOUCHER_CHECK_TIMEOUT_MS = 8_000
+/** Cap on a registration claim's voucher read: nothing waits on it but the claim, queued behind Home's reads. */
+const REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS = 30_000
 
 export interface SponsoredPaylinkDeps {
   wallet: ObsidionWallet
@@ -490,6 +505,7 @@ async function voucherSponsor(
 async function linkVoucher(
   deps: SponsoredPaylinkDeps,
   params: ReturnType<typeof decodePaylinkInline>,
+  timeoutMs = VOUCHER_CHECK_TIMEOUT_MS,
 ): Promise<ClaimSponsorContext | undefined> {
   const sponsor = await voucherSponsor(deps)
   if (!sponsor) return undefined
@@ -500,7 +516,7 @@ async function linkVoucher(
         { wallet: deps.wallet, contractService: deps.contractService, sponsor },
         params,
       ),
-      VOUCHER_CHECK_TIMEOUT_MS,
+      timeoutMs,
     )
   } catch (err) {
     throw new VoucherReadError(err)
@@ -769,6 +785,7 @@ async function claimSponsoredLinkFlow(
   onStage?.("proving")
   let txHash: string
   let burn: Awaited<ReturnType<typeof seedRegistrationBurn>> | undefined
+  let publish: Awaited<ReturnType<typeof registrationPublish>> | undefined
   // The claim is saved once its row holds the hash, and the burn riding it its record.
   const submission = trackSubmission(operationId, async (hash) => {
     await saveRowTxHash(queueId)(hash)
@@ -776,9 +793,10 @@ async function claimSponsoredLinkFlow(
   })
   try {
     const slice = await registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration))
+    publish = slice?.unpublished ? await registrationPublish(deps, slice.unpublished) : undefined
     burn = slice ? await seedRegistrationBurn(deps, params, slice, operationId) : undefined
-    try {
-      txHash = await svc.claimSponsoredPaylink(params, sponsor, {
+    const send = (broadcasts?: ContractFunctionInteraction[]) =>
+      svc.claimSponsoredPaylink(params, sponsor, {
         operationId,
         ...(isEmail ? { zkProof } : {}),
         ...(voucherRail
@@ -792,14 +810,29 @@ async function claimSponsoredLinkFlow(
           : slice
           ? { withdraw: burnArgs(slice) }
           : {}),
+        // The address the burn pays is published by the same batch, so neither lands alone.
+        ...(broadcasts ? { broadcasts } : {}),
       })
+    try {
+      try {
+        txHash = await send(publish?.calls)
+      } catch (err) {
+        if (!publish || !(err instanceof ClaimBatchFullError)) throw err
+        // A batch with no room for the broadcast: it goes first, on its own, and the burn after.
+        await publish.sendAlone()
+        await publish.landed()
+        publish = undefined
+        txHash = await send()
+      }
     } catch (err) {
       // A batch that went out is a claim that went out: the burn's record keeps its hash, and the
       // chain settles both.
       const broadcast = burn ? await burn.recover(err) : null
       if (!broadcast) throw err
+      await publish?.inFlight(broadcast)
       throw new TxInFlightError(broadcast, err)
     }
+    await publish?.landed()
     await burn?.mined(txHash)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
@@ -856,6 +889,8 @@ export interface RegistrationSlice {
   target: bigint
   /** How the burn settles; its release broadcast rides the claim batch. */
   withdrawal: WithdrawalOptions
+  /** The registration whose address is not published yet: its broadcast rides the batch too. */
+  unpublished?: PendingRegistrationRecord
 }
 
 /** The burn as the batch takes it. */
@@ -877,7 +912,7 @@ export async function claimRail(
   fundRegistration: boolean,
 ): Promise<{ sponsor: ClaimSponsorContext; voucherRail: ClaimSponsorContext | undefined }> {
   if (fundRegistration) {
-    const voucherRail = await linkVoucher(deps, params)
+    const voucherRail = await linkVoucher(deps, params, REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS)
     if (!voucherRail)
       throw new Error("this link's voucher is spent, so it cannot pay for the account")
     return { sponsor: voucherRail, voucherRail }
@@ -897,8 +932,8 @@ export async function claimRail(
  * tag. The quote is `goldenTicketCoverage` off the signed schedule, the portal's live cut on both
  * legs and the prover tip the review committed, none when it committed nothing. Undefined leaves an
  * ordinary claim as it was; a required burn that cannot be priced or covered refuses the claim, as
- * does one the SIPA cannot take yet: lapsed terms need a renewal and an unpublished address its
- * broadcast before a burn to it is swept, and the burn is the irreversible half.
+ * do lapsed terms, which need a renewal before the irreversible burn. An address not yet published
+ * is published by the same batch.
  */
 export async function registrationSlice(
   deps: SponsoredPaylinkDeps,
@@ -931,12 +966,6 @@ export async function registrationSlice(
     throw new RegistrationFundingError(
       "expired",
       "the registration's reservation lapsed; renew it before the link funds it",
-    )
-  }
-  if (!record.broadcast) {
-    throw new RegistrationFundingError(
-      "unpublished",
-      "the registration's deposit address is not published yet, so a burn to it would not be swept",
     )
   }
   const schedule = signedSchedule(terms)
@@ -989,6 +1018,68 @@ export async function registrationSlice(
     fundingCut: cut,
     target: coverage.sipaTarget,
     withdrawal,
+    ...(record.broadcast ? {} : { unpublished: record }),
+  }
+}
+
+/**
+ * A ticket signup's registration broadcast, ready to ride its claim batch: the claim is the only
+ * thing that publishes its address. A queued ledger job for the address is dropped, since this
+ * batch sends it; one a page is already sending is waited out.
+ */
+async function registrationPublish(deps: SponsoredPaylinkDeps, record: PendingRegistrationRecord) {
+  const config = getConfig()
+  const address = record.sipaAddress.toLowerCase()
+  const ledger = getBroadcastLedger()
+  await ledger.load()
+  const job = ledger.get(address)
+  if (job && (job.state === "proving" || job.state === "sent")) {
+    throw new RegistrationFundingError(
+      "unpublished",
+      "the registration's deposit address is being published; claim once it lands",
+    )
+  }
+  let built: Awaited<ReturnType<typeof registrationBroadcastPayload>>
+  try {
+    built = await registrationBroadcastPayload(deps.wallet, config, record)
+  } catch (err) {
+    throw new RegistrationFundingError(
+      "unpublished",
+      `the registration's deposit address cannot be published yet: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    )
+  }
+  const sender = {
+    wallet: deps.wallet,
+    account: built.account,
+    contractService: deps.contractService,
+    config,
+    handle: record.tag,
+  }
+  await cacheFreshClaim(sender, built.payload)
+  const calls = await registrationBroadcastCalls(sender, built.payload)
+  if (job) await ledger.remove(address)
+  return {
+    calls,
+    /** For a claim batch with no room: the broadcast as its own tx, before the claim. */
+    sendAlone: () => createWebRegistrationBroadcaster(sender)(built.payload),
+    /** The tx carrying the broadcast landed: the record says so, and no ledger job is left owing. */
+    async landed(): Promise<void> {
+      freshPayloads.delete(address)
+      await recordRegistrationBroadcastSent(getPendingStore(), record.account, address)
+      if (ledger.get(address)) await ledger.markLanded(address)
+    },
+    /** The tx carrying it reached the node: the ledger watches that hash, and re-sends if it drops. */
+    async inFlight(txHash: string): Promise<void> {
+      await ledger.enqueue({
+        address,
+        kind: "registration",
+        scope: getActiveStorageId(),
+        source: { type: "registration", account: record.account },
+        txHash,
+      })
+    },
   }
 }
 
@@ -1034,9 +1125,7 @@ async function seedRegistrationBurn(
   const arm = (record: WithdrawalRecord) =>
     ensureWithdrawalTracker(deps.wallet)
       .then((tracker) => tracker?.watch(record))
-      .catch((e) =>
-        console.warn("registration burn: watcher arm failed, resumed on next load", e),
-      )
+      .catch((e) => console.warn("registration burn: watcher arm failed, resumed on next load", e))
   return {
     /** Whether the burn's hash stamp persisted. */
     saved: () => submission.saved(),
