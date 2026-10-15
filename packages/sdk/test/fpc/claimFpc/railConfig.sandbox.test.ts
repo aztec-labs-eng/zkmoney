@@ -14,7 +14,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { FunctionCall, type ContractArtifact } from "@aztec/stdlib/abi"
 import { ExecutionPayload, type TxHash } from "@aztec/stdlib/tx"
-import { createAztecNodeDebugClient } from "@aztec/stdlib/interfaces/client"
 import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { keccak256, toBytes, type Hex } from "viem"
 import {
@@ -54,9 +53,9 @@ import {
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { SANDBOX_URL, TIMEOUT, deployTestToken, getChainTimestamp } from "../../utils/index.js"
+import { TIMEOUT, deployTestToken, getChainTimestamp } from "../../utils/index.js"
 import { setupTest } from "../../utils/helper.js"
-import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
+import { waitForSandboxL1ToL2Message, warpSandboxTimeTo } from "../../../src/utils/helper.js"
 import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
@@ -238,7 +237,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       )
 
       const start = await getChainTimestamp(wallet.node)
-      await createAztecNodeDebugClient(SANDBOX_URL).warpL2TimeAtLeastBy(REFILL_SECONDS)
+      await warpSandboxTimeTo(wallet.node, start + REFILL_SECONDS)
       expect(await getChainTimestamp(wallet.node)).toBeGreaterThanOrEqual(start + REFILL_SECONDS)
 
       // The refill grants a fresh allowance (2 -> this use leaves 1).

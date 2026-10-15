@@ -190,6 +190,30 @@ export const sendEmptyTxs = async (
 
 const WARP_SLOT_TAKEN = /is expired: L1 synced to/
 
+type SandboxWarpOptions = { timeoutSeconds?: number; nodeUrl?: string }
+
+const ignoreLostSlot = (error: Error) => {
+  if (!WARP_SLOT_TAKEN.test(error.message)) throw error
+}
+
+async function warpSandboxUntil(
+  ready: () => Promise<boolean>,
+  description: string,
+  options?: SandboxWarpOptions,
+): Promise<void> {
+  const debug = createAztecNodeDebugClient(options?.nodeUrl ?? AZTEC_NODE_URL)
+  await retryUntil(
+    async () => {
+      if (await ready()) return true
+      await debug.warpL2TimeAtLeastBy(1).catch(ignoreLostSlot)
+      return undefined
+    },
+    description,
+    options?.timeoutSeconds ?? 300,
+    1,
+  )
+}
+
 /**
  * Sandbox-only: advance blocks until an L1→L2 inbox message is consumable.
  *
@@ -199,20 +223,30 @@ const WARP_SLOT_TAKEN = /is expired: L1 synced to/
 export async function waitForSandboxL1ToL2Message(
   node: AztecNode,
   messageHash: Fr,
-  options?: { timeoutSeconds?: number; nodeUrl?: string },
+  options?: SandboxWarpOptions,
 ): Promise<void> {
-  const debug = createAztecNodeDebugClient(options?.nodeUrl ?? AZTEC_NODE_URL)
-  await retryUntil(
-    async () => {
-      if (await isL1ToL2MessageReady(node, messageHash)) return true
-      await debug.warpL2TimeAtLeastBy(1).catch((error: Error) => {
-        if (!WARP_SLOT_TAKEN.test(error.message)) throw error
-      })
-      return undefined
-    },
+  await warpSandboxUntil(
+    () => isL1ToL2MessageReady(node, messageHash),
     `L1→L2 message ${messageHash}`,
-    options?.timeoutSeconds ?? 300,
-    1,
+    options,
+  )
+}
+
+export async function warpSandboxTimeTo(
+  node: AztecNode,
+  timestamp: number,
+  options?: SandboxWarpOptions,
+): Promise<void> {
+  await createAztecNodeDebugClient(options?.nodeUrl ?? AZTEC_NODE_URL)
+    .warpL2TimeAtLeastTo(timestamp)
+    .catch(ignoreLostSlot)
+  await warpSandboxUntil(
+    async () => {
+      const latest = (await node.getBlockData("latest"))?.header.globalVariables.timestamp
+      return latest !== undefined && latest >= BigInt(timestamp)
+    },
+    `L2 time ${timestamp}`,
+    options,
   )
 }
 
