@@ -77,7 +77,7 @@ import {
   NATIVE_ETH,
   readFirstFunding,
   readSipaFunding,
-  readSweptToken,
+  readSweptFunding,
   type SipaFundingToken,
 } from "./sipaFunding"
 import {
@@ -89,6 +89,7 @@ import {
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
   type SIPADepositRecord,
+  type SIPASweep,
   type SIPADepositStore,
 } from "../core/services/deposits/SIPADepositStore"
 import { globalEventEmitter } from "../core/services/GlobalEventEmitter"
@@ -464,10 +465,6 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   return result
 }
 
-function isAttributed(record: SIPADepositRecord | null | undefined): boolean {
-  return !!record?.fundingFromAddress && record.fundingAmount != null
-}
-
 /** Stamp the funder + funding tx off the first observed `Transfer(to = sipa)` and fire the contact hook. */
 async function attributeFunding(
   deps: SipaDepositSyncDeps,
@@ -489,8 +486,6 @@ async function attributeFunding(
     fundingTxHash: first.txHash,
     fundingFromAddress: first.from,
     fundingTokenSymbol: fundedWith.symbol,
-    fundingAmount: first.amount.toString(),
-    fundingTokenDecimals: fundedWith.decimals,
   }
   // Attribution can arrive after a sweep or claim; keep the credited token in that case.
   if (current?.netAmount == null) {
@@ -571,7 +566,7 @@ async function readDueScans(
   }
   const windows = due.map((d) => ({ sipa: d.sipaAddress, fromBlock: d.fromBlock }))
   const unattributed = due
-    .filter((d) => !isAttributed(d.record))
+    .filter((d) => !d.record?.fundingFromAddress)
     .map((d) => ({ sipa: d.sipaAddress, fromBlock: d.fromBlock }))
   const [sweeps, fundings] = await Promise.all([
     soft(() => readSweepEventsMany(deps.publicClient, windows, run.head)),
@@ -729,14 +724,13 @@ async function syncOneEvent(
 
   // Resume where the last scan stopped. A SIPA never scanned, or a replayed one still unfunded,
   // reads from the account's history start once. The reader chunks the range itself, so a cursor
-  // far behind the head still reaches it in one tick.
+  // far behind the head still reaches it in one tick. A record claimed before the ledger existed
+  // reads from the start, whatever earlier scans covered, until every claimed sweep has its entry.
   const scannedThrough = record?.lastScannedBlock ? BigInt(record.lastScannedBlock) : undefined
-  // An attribution written before the funding amount was recorded reads it from the start too.
   const fromStart =
     scannedThrough === undefined ||
-    (!record?.historyScanned &&
-      ((!!record?.replayed && isUnfundedSipaDeposit(record)) ||
-        (!!record?.fundingFromAddress && record.fundingAmount == null)))
+    (!!record?.replayed && isUnfundedSipaDeposit(record) && !record.historyScanned) ||
+    (!!record && unledgeredSweeps(record))
   const start = fromStart ? await run.historyStart() : undefined
   const fromBlock =
     start ??
@@ -772,7 +766,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
   // alongside the sweep scan on its window and stops reading once stamped, so it
   // costs nothing at steady state.
   // Isolated: attribution is auxiliary and must not fail the claim path.
-  const funding = isAttributed(record)
+  const funding = record?.fundingFromAddress
     ? undefined
     : attributeFunding(deps, sipaAddress, fallback, fromBlock, run, reads).catch((err) => {
         logger.warn("[sipaClaims] funding attribution failed (will retry next sync):", err)
@@ -1026,37 +1020,76 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
 
   for (const sweep of sweeps) {
     const indexKey = sweep.index.toString()
-    if (claimedIndexes.has(indexKey)) {
+    const claimed = claimedIndexes.has(indexKey)
+    if (claimed && deps.store.get(sipaAddress)?.sweeps?.some((s) => s.inboxIndex === indexKey)) {
       await repriceIfUnpriced()
       continue
     }
 
-    // A replayed deposit settles at its sweep block whether this device claims it or an earlier one
-    // did; a deposit already on record settles when its claim lands.
-    const settledAt = discovered
-      ? await readBlockTimeMs(deps.publicClient, sweep.blockNumber)
-      : undefined
-    // The token this sweep took out of the SIPA. A re-used address can be funded again in another
-    // token, and attribution stamps only its first funding, so the sweep names its own. One
-    // accepted token needs no read. Read before anything is written: a failed read leaves the sweep
-    // for the next tick, like the message-key read off the same receipt.
-    const sweptToken = async (): Promise<Partial<SIPADepositRecord>> => {
-      const stored = deps.store.get(sipaAddress)
-      if (stored?.fundingTokenSymbol && stored.sweepTxHash === sweep.txHash) return {}
-      const token =
-        run.fundingTokens.length === 1
-          ? run.fundingTokens[0]
-          : await readSweptToken(deps.publicClient, sweep.txHash, sipaAddress, run.fundingTokens)
-      return token ? { fundingTokenSymbol: token.symbol } : {}
+    // The sweep's block dates its ledger entry. A replayed deposit also settles there, whether this
+    // device claims it or an earlier one did; a deposit already on record settles when its claim
+    // lands.
+    const sweptAt = await readBlockTimeMs(deps.publicClient, sweep.blockNumber)
+    const settledAt = discovered ? sweptAt : undefined
+    // What the sweep took out of the SIPA: which token, since a re-used address can be funded again
+    // in another one and attribution names only its first funding, and how much, every funding
+    // transfer it settled. Read before anything is written: a failed read leaves the sweep for the
+    // next tick, like the message-key read off the same receipt. One accepted token needs no read
+    // for its name, so a failed read then only leaves the gross unknown.
+    const readSwept = async (): Promise<
+      { token: SipaFundingToken; gross?: bigint } | undefined
+    > => {
+      const read = readSweptFunding(deps.publicClient, sweep.txHash, sipaAddress, run.fundingTokens)
+      const single = run.fundingTokens.length === 1 ? run.fundingTokens[0] : undefined
+      if (!single) return read
+      const found = await read.catch(() => undefined)
+      return { token: single, gross: found?.gross }
     }
-    let swept: Partial<SIPADepositRecord> = {}
+    let swept: { token: SipaFundingToken; gross?: bigint } | undefined
+    const ledgerEntry = (): SIPASweep => ({
+      inboxIndex: indexKey,
+      sweepTxHash: sweep.txHash,
+      netAmount: sweep.amount.toString(),
+      ...(sweptAt === undefined ? {} : { settledAt: sweptAt }),
+      ...(swept?.gross === undefined
+        ? {}
+        : {
+            grossAmount: swept.gross.toString(),
+            fundingTokenSymbol: swept.token.symbol,
+            fundingTokenDecimals: swept.token.decimals,
+          }),
+    })
+
+    // A sweep claimed before the ledger existed gets its entry from the reads a claim makes.
+    // Isolated: the ledger only reports, and a failed read leaves it to the next scan from the start.
+    if (claimed) {
+      await repriceIfUnpriced()
+      try {
+        swept = await readSwept()
+        const stored = deps.store.get(sipaAddress)
+        await deps.store.upsert(sipaAddress, {
+          phase: stored?.phase ?? phase,
+          sweeps: withSweep(stored?.sweeps, ledgerEntry()),
+          reorgEpoch: stored?.reorgEpoch,
+        })
+      } catch (err) {
+        logger.warn(
+          `[sipaClaims] sweep ${indexKey}: ledger read failed (will retry next sync):`,
+          err,
+        )
+      }
+      continue
+    }
+
     const markClaimed = async () => {
       claimedIndexes.add(indexKey)
+      const stored = deps.store.get(sipaAddress)
       await deps.store.upsert(sipaAddress, {
         phase: "claimed",
         ...(settledAt === undefined ? {} : { endTime: settledAt }),
         inboxIndex: indexKey,
         claimedInboxIndexes: Array.from(claimedIndexes),
+        sweeps: withSweep(stored?.sweeps, ledgerEntry()),
         netAmount: sweep.amount.toString(),
         amount: formatUnits(sweep.amount, deps.token.decimals),
         // The sweep swapped-and-credited in `deps.token`, so the amounts are in its units; the
@@ -1066,9 +1099,9 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
         tokenDecimals: deps.token.decimals,
         sweepTxHash: sweep.txHash,
         ...(await feeBreakdown()),
-        ...swept,
+        ...(swept ? { fundingTokenSymbol: swept.token.symbol } : {}),
         // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
-        reorgEpoch: deps.store.get(sipaAddress)?.reorgEpoch,
+        reorgEpoch: stored?.reorgEpoch,
       })
       run.claimed()
     }
@@ -1085,7 +1118,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
           `sweep tx ${sweep.txHash} has no portal Deposit event for inbox index ${indexKey}`,
         )
       }
-      swept = await sweptToken()
+      swept = await readSwept()
 
       if (!(await isSweepMessageReady(deps.node, messageKey as never))) {
         logger.log(
@@ -1104,7 +1137,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
           tokenDecimals: deps.token.decimals,
           sweepTxHash: sweep.txHash,
           ...(await feeBreakdown()),
-          ...swept,
+          ...(swept ? { fundingTokenSymbol: swept.token.symbol } : {}),
         })
         result.pendingSettlement += 1
         leaveForRetry(sweep.blockNumber)
@@ -1145,6 +1178,21 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
     lastScanAt: run.now,
     ...(due.historyScanned ? { historyScanned: true } : {}),
   })
+}
+
+/** A claimed sweep the ledger has no entry for: the record was claimed before the ledger existed. */
+function unledgeredSweeps(record: SIPADepositRecord): boolean {
+  const claimed =
+    record.claimedInboxIndexes ??
+    (record.phase === "claimed" && record.inboxIndex ? [record.inboxIndex] : [])
+  return claimed.some((index) => !record.sweeps?.some((s) => s.inboxIndex === index))
+}
+
+/** The ledger with `entry` in place of any earlier entry for its sweep, in inbox order. */
+function withSweep(sweeps: readonly SIPASweep[] | undefined, entry: SIPASweep): SIPASweep[] {
+  return [...(sweeps ?? []).filter((s) => s.inboxIndex !== entry.inboxIndex), entry].sort((a, b) =>
+    BigInt(a.inboxIndex) < BigInt(b.inboxIndex) ? -1 : 1,
+  )
 }
 
 function bigMax(a: bigint, b: bigint): bigint {

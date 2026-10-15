@@ -36,6 +36,26 @@ export type SipaOrigin = {
     }
 )
 
+/**
+ * One claimed sweep of a SIPA. The record's amount fields describe the latest; the ledger keeps
+ * every one, since a re-used address is swept again and the export reports each.
+ */
+export interface SIPASweep {
+  inboxIndex: string
+  sweepTxHash: Hash
+  /** ms epoch of the sweep's L1 block. */
+  settledAt?: number
+  /** Credited on L2, raw units of the credited token. */
+  netAmount: string
+  /**
+   * What the sweep took out of the SIPA, raw units of `fundingTokenDecimals`: every funding
+   * transfer it settled. Unset when the sweep tx moved more than one token out.
+   */
+  grossAmount?: string
+  fundingTokenSymbol?: string
+  fundingTokenDecimals?: number
+}
+
 export interface SIPADepositRecord {
   /** Counterfactual SIPA address (canonical key, lowercased on store). */
   sipaAddress: Address
@@ -90,6 +110,8 @@ export interface SIPADepositRecord {
    * the known-SIPA scan and each claims independently — this is its dedup.
    */
   claimedInboxIndexes?: string[]
+  /** Every claimed sweep, in inbox order. */
+  sweeps?: SIPASweep[]
   /** Net amount forwarded to the portal (gross − fee), raw token units. */
   netAmount?: string
   /** Deductions between the gross and L2 credit, raw token units. */
@@ -130,9 +152,6 @@ export interface SIPADepositRecord {
    * when several accepted tokens were sent. `tokenSymbol` is the credited token once swept.
    */
   fundingTokenSymbol?: string
-  /** The first funding transfer's amount, raw units of `fundingTokenDecimals`: what was sent. */
-  fundingAmount?: string
-  fundingTokenDecimals?: number
   /**
    * Sender-wallet display identity: the connected wallet on self-initiated
    * deposits, backfilled from `fundingFromAddress` on third-party ones once

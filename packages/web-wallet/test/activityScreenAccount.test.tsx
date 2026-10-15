@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
+  Icon: ({ name }: { name: string }) => <i data-icon={name} />,
 }))
 vi.mock("../src/features/requests/RequestsUnavailableNotice", () => ({
   RequestsUnavailableNotice: () => <p>Requests unavailable</p>,

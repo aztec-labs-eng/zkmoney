@@ -6,7 +6,10 @@
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import type { SIPADepositRecord } from "../../../src/core/services/deposits/SIPADepositStore"
+import type {
+  SIPADepositRecord,
+  SIPASweep,
+} from "../../../src/core/services/deposits/SIPADepositStore"
 import type { ActivityItem } from "../../../src/core/services/bridge/BridgeActivityFeed"
 import type { Transaction } from "../../../src/types/transactions"
 import {
@@ -66,6 +69,28 @@ function withdrawal(extra: Partial<WithdrawalRecord> = {}): ActivityItem {
   }
 }
 
+/** A claimed sweep that took `gross` DAI off the address and credited `net`; no gross when never read. */
+function sweep(
+  inboxIndex: string,
+  gross: string | undefined,
+  net: string,
+  extra: Partial<SIPASweep> = {},
+): SIPASweep {
+  return {
+    inboxIndex,
+    sweepTxHash: `0xsweep${inboxIndex}` as SIPASweep["sweepTxHash"],
+    netAmount: parseUnits(net, 18).toString(),
+    ...(gross === undefined
+      ? {}
+      : {
+          grossAmount: parseUnits(gross, 18).toString(),
+          fundingTokenSymbol: "DAI",
+          fundingTokenDecimals: 18,
+        }),
+    ...extra,
+  }
+}
+
 function deposit(extra: Partial<SIPADepositRecord> = {}): ActivityItem {
   return {
     kind: "bridge.sipaDeposit",
@@ -77,10 +102,11 @@ function deposit(extra: Partial<SIPADepositRecord> = {}): ActivityItem {
       tokenSymbol: "DAI",
       phase: "claimed",
       startTime: T0,
+      inboxIndex: "7",
+      claimedInboxIndexes: ["7"],
+      sweeps: [sweep("7", "20", "19")],
       fundingFromAddress: "0x00000000000000000000000000000000000000cc",
       fundingTokenSymbol: "DAI",
-      fundingAmount: parseUnits("20", 18).toString(),
-      fundingTokenDecimals: 18,
       fundingTxHash: "0xfund",
       claimTxHash: "0xclaim",
       ...extra,
@@ -271,14 +297,48 @@ describe("deposits", () => {
     expect(rows.map((r) => r.type)).toEqual([type])
   })
 
-  it("receives the gross funded, with the fee taken out of it", () => {
+  it("receives what the sweep took off the address, with the fee taken out of it", () => {
     const row = only({ items: [deposit()] })
     expect(row?.sent).toBeUndefined()
     expect(row).toMatchObject({
+      timestampMs: T0,
       received: { amount: "20", currency: "DAI" },
       fee: { amount: "1", currency: "DAI" },
+      aztecTxHash: "0xclaim",
       ethereumTxHash: "0xfund",
     })
+  })
+
+  it("a re-used address has one row per sweep, each dated at its sweep", () => {
+    const rows = buildActivityCsvRows({
+      ...EMPTY,
+      items: [
+        deposit({
+          inboxIndex: "9",
+          claimedInboxIndexes: ["7", "9"],
+          sweeps: [
+            sweep("7", "20", "19", { settledAt: T0 + 1000 }),
+            sweep("9", "5", "4.5", { settledAt: T0 + 5000 }),
+          ],
+        }),
+      ],
+    })
+    expect(rows).toMatchObject([
+      {
+        timestampMs: T0 + 1000,
+        received: { amount: "20", currency: "DAI" },
+        fee: { amount: "1", currency: "DAI" },
+        ethereumTxHash: "0xfund",
+      },
+      {
+        timestampMs: T0 + 5000,
+        received: { amount: "5", currency: "DAI" },
+        fee: { amount: "0.5", currency: "DAI" },
+        aztecTxHash: "0xclaim",
+        ethereumTxHash: "0xsweep9",
+      },
+    ])
+    expect(rows[0]?.aztecTxHash).toBeUndefined()
   })
 })
 
@@ -288,8 +348,7 @@ describe("registrations", () => {
       items: [
         deposit({
           intent: "registration",
-          fundingAmount: parseUnits("7", 18).toString(),
-          netAmount: parseUnits("2", 18).toString(),
+          sweeps: [sweep("7", "7", "2")],
         }),
       ],
     })
@@ -313,7 +372,15 @@ describe("fees come from chain amounts only", () => {
   it("a deposit sent in another token receives only the net, with no fee", () => {
     const row = only({
       items: [
-        deposit({ fundingTokenSymbol: "USDC", fundingAmount: "20000000", fundingTokenDecimals: 6 }),
+        deposit({
+          sweeps: [
+            sweep("7", undefined, "19", {
+              grossAmount: "20000000",
+              fundingTokenSymbol: "USDC",
+              fundingTokenDecimals: 6,
+            }),
+          ],
+        }),
       ],
     })
     expect(row?.received).toEqual({ amount: "19", currency: "DAI" })
@@ -321,9 +388,20 @@ describe("fees come from chain amounts only", () => {
     expect(row?.fee).toBeUndefined()
   })
 
-  it("a deposit whose funding amount was never read receives the net, with no fee", () => {
-    const row = only({ items: [deposit({ fundingAmount: undefined })] })
+  it("a sweep whose gross was never read receives the net, with no fee", () => {
+    const row = only({ items: [deposit({ sweeps: [sweep("7", undefined, "19")] })] })
     expect(row?.received).toEqual({ amount: "19", currency: "DAI" })
+    expect(row?.fee).toBeUndefined()
+  })
+
+  it("a deposit claimed before the ledger existed receives its latest net, with no fee", () => {
+    const row = only({ items: [deposit({ sweeps: undefined })] })
+    expect(row).toMatchObject({
+      timestampMs: T0,
+      received: { amount: "19", currency: "DAI" },
+      aztecTxHash: "0xclaim",
+      ethereumTxHash: "0xfund",
+    })
     expect(row?.fee).toBeUndefined()
   })
 

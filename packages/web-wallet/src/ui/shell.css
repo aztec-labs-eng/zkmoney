@@ -6701,9 +6701,6 @@ details[open] .ww-withdraw__warning-chevron {
     padding-left: 8px;
     padding-right: 8px;
   }
-  .ww-activity__foot {
-    padding-inline: 16px;
-  }
 }
 .ww-activity__group {
   display: flex;
@@ -6714,6 +6711,11 @@ details[open] .ww-withdraw__warning-chevron {
   display: flex;
   justify-content: flex-end;
   padding: 0 40px 24px;
+}
+@media (max-width: 640px) {
+  .ww-activity__foot {
+    padding-inline: 16px;
+  }
 }
 .ww-activity__export {
   display: flex;

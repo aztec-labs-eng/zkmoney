@@ -582,8 +582,12 @@ export class WithdrawalTrackingService {
       const withdrawalId = record.withdrawalId!
       const spent = await reader.isSpent(withdrawalId)
       if (!spent) return
-      // Best-effort explorer link — never blocks `done`, omitted when ambiguous.
-      const fromBlock = await this.l1BlockAt?.(record.startTime).catch(() => undefined)
+      // Best-effort explorer link — never blocks `done`, omitted when ambiguous. The search starts
+      // at the burn's time, unless a rebuild stamped its own clock there: a release before that
+      // would be missed, so the reader's own look-back stands.
+      const fromBlock = record.startTimeEstimated
+        ? undefined
+        : await this.l1BlockAt?.(record.startTime).catch(() => undefined)
       const l1TxHash = await (fromBlock === undefined
         ? reader.resolveL1TxHash(withdrawalId)
         : reader.resolveL1TxHash(withdrawalId, { fromBlock })

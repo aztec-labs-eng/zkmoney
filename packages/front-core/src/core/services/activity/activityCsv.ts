@@ -16,7 +16,7 @@ import type { PaymentRequest } from "../../storages/RequestStorage"
 import type { ActivityItem } from "../bridge/BridgeActivityFeed"
 import type { WithdrawalRecord } from "../bridge/types"
 import { withdrawalAmounts } from "../bridge/withdrawalAmounts"
-import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
+import type { SIPADepositRecord, SIPASweep } from "../deposits/SIPADepositStore"
 
 export const ACTIVITY_CSV_COLUMNS = [
   "Date",
@@ -206,7 +206,7 @@ const ITEM_KIND: Record<ActivityItem["kind"], ItemRows | null> = {
       : [],
   "bridge.sipaDeposit": (item, ctx) =>
     item.kind === "bridge.sipaDeposit" && DEPOSIT_SETTLED[item.record.phase]
-      ? [depositRow(item.record, ctx)]
+      ? depositRows(item.record, ctx)
       : [],
   "p2p": null,
   "paylink": null,
@@ -331,7 +331,16 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   }
 }
 
-function depositRow(record: SIPADepositRecord, ctx: ItemContext): ActivityCsvRow {
+/** The sweeps a deposit is reported from. A record claimed before the ledger existed has its latest, with no gross. */
+function settledSweeps(record: SIPADepositRecord): readonly Partial<SIPASweep>[] {
+  if (record.sweeps?.length) return record.sweeps
+  return [
+    { inboxIndex: record.inboxIndex, sweepTxHash: record.sweepTxHash, netAmount: record.netAmount },
+  ]
+}
+
+/** One row per claimed sweep: a re-used address is credited once per sweep. */
+function depositRows(record: SIPADepositRecord, ctx: ItemContext): ActivityCsvRow[] {
   const address = record.sipaAddress.toLowerCase()
   const type =
     DEPOSIT_TYPE[
@@ -343,24 +352,29 @@ function depositRow(record: SIPADepositRecord, ctx: ItemContext): ActivityCsvRow
           : "deposit")
     ]
   const currency = record.tokenSymbol || WALLET_TOKEN_SYMBOL
-  const sentCurrency = record.fundingTokenSymbol ?? currency
-  const sentDecimals = record.fundingTokenDecimals ?? DEFAULT_DECIMALS
-  const sent = record.fundingAmount != null ? BigInt(record.fundingAmount) : undefined
-  const net = record.netAmount != null ? BigInt(record.netAmount) : undefined
-  // A deposit swapped into another token has no fee in one currency: it reports the net alone.
-  const gross =
-    sent !== undefined && net !== undefined && sentCurrency === currency
-      ? sent * 10n ** BigInt(DEFAULT_DECIMALS - sentDecimals)
-      : undefined
-  return {
-    timestampMs: record.startTime,
-    type,
-    received: money(gross ?? net ?? 0n, DEFAULT_DECIMALS, currency),
-    fee: gross === undefined ? undefined : money(gross - net!, DEFAULT_DECIMALS, currency),
-    counterparty: record.fundingFromAddress
-      ? { address: record.fundingFromAddress, network: "Ethereum" }
-      : undefined,
-    aztecTxHash: record.claimTxHash,
-    ethereumTxHash: record.fundingTxHash ?? record.sweepTxHash,
-  }
+  const counterparty: Counterparty | undefined = record.fundingFromAddress
+    ? { address: record.fundingFromAddress, network: "Ethereum" }
+    : undefined
+  return settledSweeps(record).map((sweep, i) => {
+    const sentCurrency = sweep.fundingTokenSymbol ?? currency
+    const sentDecimals = sweep.fundingTokenDecimals ?? DEFAULT_DECIMALS
+    const sent = sweep.grossAmount != null ? BigInt(sweep.grossAmount) : undefined
+    const net = sweep.netAmount != null ? BigInt(sweep.netAmount) : undefined
+    // A sweep swapped into another token has no fee in one currency: it reports the net alone.
+    const gross =
+      sent !== undefined && net !== undefined && sentCurrency === currency
+        ? sent * 10n ** BigInt(DEFAULT_DECIMALS - sentDecimals)
+        : undefined
+    return {
+      // Dated at the sweep, when the funds it settled left the address and were credited.
+      timestampMs: sweep.settledAt ?? record.startTime,
+      type,
+      received: money(gross ?? net ?? 0n, DEFAULT_DECIMALS, currency),
+      fee: gross === undefined ? undefined : money(gross - net!, DEFAULT_DECIMALS, currency),
+      counterparty,
+      aztecTxHash: sweep.inboxIndex === record.inboxIndex ? record.claimTxHash : undefined,
+      // The funding transfer is the user's own transaction, and it belongs to the first sweep.
+      ethereumTxHash: (i === 0 ? record.fundingTxHash : undefined) ?? sweep.sweepTxHash,
+    }
+  })
 }
