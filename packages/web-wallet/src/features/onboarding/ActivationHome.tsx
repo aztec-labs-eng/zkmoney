@@ -209,11 +209,11 @@ function PastUserBanner(props: { verified: boolean }) {
         src={props.verified ? pastUserVerifiedArt : pastUserArt}
         alt=""
       />
-      <b>{props.verified ? "Verified as past zk.money user" : "Used the old zk.money?"}</b>
+      <b>{props.verified ? "Verified as past zk.money user" : "Used zk.money before?"}</b>
       <span>
         {props.verified
           ? "Welcome back old friend, activate your account to continue."
-          : "Verify your old wallet and pick your own tag for free."}
+          : "Verify your old wallet and choose your own tag for free."}
       </span>
       {!props.verified && (
         <button
@@ -222,7 +222,7 @@ function PastUserBanner(props: { verified: boolean }) {
           data-testid="past-user-verify"
         >
           {checking ? "Checking…" : "Verify"}
-          {checking ? <GradientSpinner size={12} /> : <Icon name="wallet" size={12} />}
+          {checking ? <GradientSpinner size={12} /> : <Icon name="wallet" size={14} />}
         </button>
       )}
     </div>
