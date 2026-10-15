@@ -31,6 +31,7 @@ import { latestChainSeconds } from "../paylink/chainTime"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
 import { sourceSipaSources } from "./sourceSipaSources"
 import {
+  awaitingFreezeResidual,
   countPendingWithdrawals,
   probeHistoricResiduals,
   type HistoricResidualSummary,
@@ -90,7 +91,8 @@ export async function probeAccountResiduals(
   )
   const readable = await Promise.all(listed.map((tuple) => isReadableSource(current, tuple)))
   const historic = listed.filter((_, i) => readable[i])
-  if (historic.length === 0) {
+  const awaiting = listed.filter((_, i) => !readable[i])
+  if (historic.length === 0 && awaiting.length === 0) {
     console.info("[migration] no historic deployments in manifest")
     return { current, historic, residuals: [], pendingWithdrawals: 0, chainTimeUnknown: false }
   }
@@ -157,6 +159,18 @@ export async function probeAccountResiduals(
       },
     },
   })
+  const awaitingFreeze = await Promise.all(
+    awaiting.map(async (tuple) => {
+      try {
+        const chain = await chainFor(tuple)
+        if (chain.kind !== "generation") throw new Error("A live source of this generation is read")
+        return awaitingFreezeResidual(tuple, BigInt(await chain.session.balance({ tuple })), false)
+      } catch (error) {
+        console.warn(`[migration] balance probe failed for live portal ${tuple.portal}:`, error)
+        return awaitingFreezeResidual(tuple, 0n, true)
+      }
+    }),
+  )
   const withdrawals = WithdrawalStorage.get(webStorage)
   await withdrawals.load()
   await pendingPaylinks.recordPending(found.flatMap((r) => r.paylinkCandidates))
@@ -164,7 +178,7 @@ export async function probeAccountResiduals(
     current,
     historic,
     // An incomplete scan stays visible, so an empty result never reads as drained.
-    residuals: found.filter((r) => r.hasResiduals || r.incomplete),
+    residuals: [...found, ...awaitingFreeze].filter((r) => r.hasResiduals || r.incomplete),
     pendingWithdrawals: countPendingWithdrawals(withdrawals.list()),
     chainTimeUnknown: chainSec === null,
   }
