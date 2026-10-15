@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import { normalizeTag, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { Modal } from "../../ui/Modal"
@@ -12,13 +11,13 @@ import { usdFigure } from "../../ui/format"
 import { chooseOwnName } from "./chooseOwnName"
 import { confirmRegistrationTag, openRegistration } from "./openRegistration"
 import { useNameAvailability, type NameAvailability } from "./nameAvailability"
+import { askedTotal } from "./registrationAsk"
 import { rememberRegistrationRoute, type RegistrationRoute } from "./registrationFunnel"
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
 import { setVerifyOpen, usePastUserCheck, useVerifyOpen } from "./usePastUserCheck"
 import { VerifyPastUserModal } from "./VerifyPastUserModal"
 
-const { standard, earned_tag } = REGISTRATION_ASK_DEPOSIT_TOTAL
-export const PAY_PRICE = usdFigure(formatUnits(standard - earned_tag, 18))
+export const PAY_PRICE = usdFigure(formatUnits(askedTotal("standard"), 18))
 const VERDICTS: Partial<Record<NameAvailability, string>> = {
   "available": "available",
   "reserved": "taken",
@@ -37,19 +36,7 @@ const REGISTRATION_ROUTES: Record<"invite" | "past-user" | "pay", RegistrationRo
 }
 
 /** Picks a name of the user's own before the first deposit, in place of the drawn `tag`. */
-export function ChooseNameSheet({
-  tag,
-  closeLabel,
-  onBack,
-  onClose,
-}: {
-  tag: string
-  /** The close link's label. Set it when the user has not seen the drawn tag, so the sheet never names it. */
-  closeLabel?: string
-  /** Back to the step that opened the sheet. */
-  onBack?: () => void
-  onClose: () => void
-}) {
+export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => void }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { obsidionAccount } = useAccountContext()
@@ -110,15 +97,6 @@ export function ChooseNameSheet({
       label="Choose your name"
       onClose={busy ? undefined : onClose}
     >
-      {onBack && (
-        <div className="ww-deposit-warning__back">
-          <TopNavIconButton
-            icon="chevron-left"
-            ariaLabel="Back"
-            onClick={busy ? undefined : onBack}
-          />
-        </div>
-      )}
       <div className="ww-deposit-warning__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={busy ? undefined : onClose} />
       </div>
@@ -198,7 +176,7 @@ export function ChooseNameSheet({
       {route === "invite" ? (
         <InviteFriendActions
           invite={invite}
-          depositLabel={closeLabel ? "Deposit now" : `Deposit now as @${tag}`}
+          depositLabel={`Deposit now as @${tag}`}
           name={available ? name : null}
           busy={busy}
           onClaim={() => void claim(true)}
@@ -209,7 +187,7 @@ export function ChooseNameSheet({
           <PrimaryGradientButton
             title={
               route === "pay"
-                ? `Add ${PAY_PRICE} to my deposit`
+                ? `Make my deposit ${PAY_PRICE}`
                 : verified
                 ? `Claim ${name ? `@${name} ` : ""}for free`
                 : "Verify to claim for free"
@@ -228,7 +206,7 @@ export function ChooseNameSheet({
             disabled={busy}
             onClick={onClose}
           >
-            {closeLabel ?? `Keep @${tag}`}
+            Keep @{tag}
           </button>
         </>
       )}

@@ -1394,11 +1394,23 @@ describe("POST /events", () => {
         await postHandoff({
           event: "onboarding_account_created",
           platform: "web-signup",
-          props: { mode: "create", duration_ms: 1234.6, step: "draw", viewport: "sm" },
+          props: {
+            mode: "create",
+            duration_ms: 1234.6,
+            route: "paid",
+            step: "draw",
+            viewport: "sm",
+          },
+        })
+        await postHandoff({
+          event: "onboarding_tag_drawn",
+          platform: "web-signup",
+          props: { shuffle: true, tag: "alice" },
         })
         expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual([
           { step: "draw", code: "tag_taken" },
-          { mode: "create", duration_ms: 1235 },
+          { mode: "create", duration_ms: 1235, route: "paid" },
+          { shuffle: true },
         ])
       })
     })

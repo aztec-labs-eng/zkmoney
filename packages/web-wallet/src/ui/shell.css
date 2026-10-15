@@ -1102,51 +1102,65 @@
   flex-direction: column;
   gap: 10px;
 }
+/* The font sits here so the chips' row can match the tag's line height. */
 .ww-activation__title {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: 12px;
+  font-size: 28px;
+  line-height: 1.15;
 }
 .ww-activation__welcome {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 28px;
+  font-size: inherit;
   font-weight: 700;
-  line-height: 1.15;
   letter-spacing: -0.02em;
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }
-.ww-activation__status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.ww-activation__lede {
+  max-width: 440px;
+  margin: 0;
   font-size: 14px;
   color: var(--text-secondary);
 }
-.ww-activation__progress {
+/* Shuffle and own-tag chips beside the drawn tag. */
+.ww-activation__tag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 1.15em;
+}
+.zkm-btn-reset.ww-activation__chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-left: auto;
-}
-.ww-activation__segment {
-  width: 28px;
-  height: 6px;
+  padding: 4px 12px;
   border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.12);
-}
-.ww-activation__segment[data-done] {
-  background: var(--gradient-brand);
-  box-shadow: 0 0 12px rgba(160, 0, 255, 0.45);
-}
-.ww-activation__count {
-  margin-left: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: #fff;
   font-size: 12px;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
+  transition: background 200ms ease;
+}
+.ww-activation__chip:disabled {
+  cursor: progress;
+}
+.ww-activation__chip:disabled svg {
+  animation: zkm-spin 0.8s linear infinite;
+}
+.ww-activation__chip:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 3px;
+}
+@media (hover: hover) {
+  .ww-activation__chip:not(:disabled):hover {
+    background: rgba(255, 255, 255, 0.18);
+  }
 }
 .ww-activation__list {
   display: flex;
@@ -1158,17 +1172,13 @@
   display: flex;
   gap: 8px;
 }
-.ww-activation__pair[data-banner-first] {
-  flex-direction: row-reverse;
-}
 .ww-activation__pair > .ww-activation__hero,
 .ww-activation__pair > .ww-activation__step {
   flex: 1;
   min-width: 0;
 }
 @media (max-width: 720px) {
-  .ww-activation__pair,
-  .ww-activation__pair[data-banner-first] {
+  .ww-activation__pair {
     flex-direction: column;
   }
 }
@@ -1186,7 +1196,7 @@
   box-sizing: border-box;
   overflow: hidden;
   border-radius: 12px;
-  box-shadow: inset 0 0 0 1px rgba(253, 253, 253, 0.12), 0 18px 40px -24px rgba(160, 0, 255, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(253, 253, 253, 0.12);
   color: #fff;
   transition: transform 200ms ease, box-shadow 200ms ease;
 }
@@ -1208,14 +1218,13 @@
   position: relative;
 }
 .ww-past-user > b {
-  max-width: 154px;
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 600;
   line-height: 1.2;
 }
 .ww-past-user > span {
-  max-width: 149px;
-  font-size: 11px;
+  max-width: 170px;
+  font-size: 12px;
   line-height: 1.3;
   opacity: 0.75;
 }
@@ -1223,13 +1232,14 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 24px;
+  height: 28px;
   margin-top: 8px;
-  padding: 0 24px;
+  padding: 0 28px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.1);
   color: #fff;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -1248,8 +1258,7 @@
   width: 100%;
   min-height: 188px;
   border-radius: inherit;
-  background: url("../assets/home/paylink-coins.webp") right -28px bottom -18px / 172px no-repeat,
-    radial-gradient(90% 120% at 0% 0%, rgba(160, 0, 255, 0.7) 0%, rgba(160, 0, 255, 0) 70%),
+  background: radial-gradient(90% 120% at 0% 0%, rgba(160, 0, 255, 0.7) 0%, rgba(160, 0, 255, 0) 70%),
     linear-gradient(135deg, #2a0b5c 0%, #1c1a5e 55%, #0a4a8f 100%);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
@@ -1286,116 +1295,10 @@
   gap: 6px;
   padding: 8px 14px;
   border-radius: var(--radius-full);
-  background: #fff;
-  color: #120a24;
-  font-size: 13px;
-  font-weight: 700;
-}
-.ww-activation__ctas {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-/* The drawn tag as the step's subject, with its re-roll inside. */
-.ww-activation__tag-chip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  margin-top: 6px;
-  padding: 6px 6px 6px 14px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
-  font-size: 16px;
-  color: rgba(255, 255, 255, 0.6);
-}
-.ww-activation__tag-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ww-activation__tag-name b {
-  font-weight: 700;
-  color: #fff;
-}
-/* Only the button keeps the tag: the card holds other controls. */
-.ww-activation__hero .ww-activation__cta--local::after {
-  content: none;
-}
-.ww-activation__hero .ww-activation__link {
-  position: relative;
-  z-index: 1;
-  padding: 8px 4px;
-  color: rgba(255, 255, 255, 0.8);
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-color: rgba(255, 255, 255, 0.35);
-}
-@media (hover: hover) {
-  .ww-activation__hero .ww-activation__link:hover {
-    color: #fff;
-    text-decoration-color: currentColor;
-  }
-}
-.ww-activation__link:focus-visible {
-  outline: 2px solid var(--blue-400);
-  outline-offset: 3px;
-  border-radius: 6px;
-}
-/* Above the main CTA's card-wide hit area. */
-.ww-activation__hero .ww-activation__alt {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.14);
+  background: linear-gradient(90deg, #9c04ff, #0693ff);
   color: #fff;
   font-size: 13px;
   font-weight: 700;
-}
-.ww-activation__hero .ww-activation__reroll {
-  position: relative;
-  z-index: 1;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-  transition: background 200ms ease, color 200ms ease;
-}
-.ww-activation__reroll svg {
-  transition: transform 300ms ease;
-}
-.ww-activation__reroll:disabled {
-  cursor: progress;
-  overflow: hidden;
-}
-.ww-activation__reroll:disabled::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
-  animation: ww-reroll-shimmer 1s ease-in-out infinite;
-}
-@keyframes ww-reroll-shimmer {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(100%);
-  }
 }
 .ww-tag-swap {
   display: inline-block;
@@ -1408,32 +1311,11 @@
     filter: blur(4px);
   }
 }
-.ww-activation__reroll:disabled svg {
-  animation: zkm-spin 0.8s linear infinite;
-}
-@media (hover: hover) {
-  .ww-activation__reroll:not(:disabled):hover {
-    background: rgba(255, 255, 255, 0.22);
-    color: #fff;
-  }
-  .ww-activation__reroll:not(:disabled):hover svg {
-    transform: rotate(180deg);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .ww-activation__reroll svg,
-  .ww-activation__reroll:disabled svg,
-  .ww-activation__reroll:disabled::after,
-  .ww-tag-swap {
-    transition: none;
+  .ww-tag-swap,
+  .ww-activation__chip svg {
     animation: none;
   }
-}
-.ww-activation__reroll:focus-visible,
-.ww-activation__alt:focus-visible,
-.ww-activation__reroll:focus-visible {
-  outline: 2px solid var(--blue-400);
-  outline-offset: 3px;
 }
 .ww-activation__cta::after {
   content: "";
@@ -1445,19 +1327,11 @@
   outline: 2px solid var(--blue-400);
   outline-offset: 3px;
 }
-.ww-activation__cta,
-.ww-activation__alt {
+.ww-activation__cta {
   transition: background 200ms ease, color 200ms ease;
 }
 .ww-activation__cta svg {
   transition: transform 200ms ease, width 200ms ease, opacity 200ms ease, margin 200ms ease;
-}
-/* The arrow marks the option under the pointer. */
-.ww-activation__alt svg {
-  width: 0;
-  margin-left: -6px;
-  opacity: 0;
-  transition: width 200ms ease, opacity 200ms ease, margin 200ms ease, transform 200ms ease;
 }
 .ww-activation__note {
   display: block;
@@ -1466,8 +1340,7 @@
   color: rgba(255, 255, 255, 0.6);
 }
 @media (hover: hover) {
-  /* Only a card that is one big button lifts. */
-  .ww-activation__hero:not(:has(.ww-activation__cta--local)):hover {
+  .ww-activation__hero:hover {
     transform: translateY(-2px);
     box-shadow: 0 24px 48px -20px rgba(160, 0, 255, 0.8);
   }
@@ -1478,37 +1351,15 @@
     transform: translateY(-2px);
     box-shadow: inset 0 0 0 1px rgba(253, 253, 253, 0.12), 0 24px 48px -20px rgba(160, 0, 255, 0.8);
   }
-  .ww-activation__hero:not(:has(.ww-activation__cta--local)):hover .ww-activation__cta svg,
-  .ww-activation__cta--local:hover svg {
+  .ww-activation__hero:hover .ww-activation__cta svg {
     transform: translateX(3px);
-  }
-  .ww-activation__hero .ww-activation__alt:hover {
-    background: #fff;
-    color: #120a24;
-  }
-  .ww-activation__alt:hover svg {
-    width: 14px;
-    margin-left: 0;
-    opacity: 1;
-    transform: translateX(3px);
-  }
-  .ww-activation__hero .ww-activation__ctas:has(.ww-activation__alt:hover) .ww-activation__cta {
-    background: rgba(255, 255, 255, 0.14);
-    color: #fff;
-  }
-  .ww-activation__ctas:has(.ww-activation__alt:hover) .ww-activation__cta svg {
-    width: 0;
-    margin-left: -6px;
-    opacity: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .ww-activation__hero,
   .ww-past-user,
   .ww-activation__cta,
-  .ww-activation__alt,
-  .ww-activation__cta svg,
-  .ww-activation__alt svg {
+  .ww-activation__cta svg {
     transition: none;
   }
 }
@@ -1908,7 +1759,7 @@
   background-color: rgba(255, 255, 255, 0.16);
 }
 @media (max-width: 640px) {
-  .ww-activation__welcome {
+  .ww-activation__title {
     font-size: 24px;
   }
 }
@@ -1923,15 +1774,6 @@
   }
 }
 @container (max-width: 420px) {
-  .ww-activation__status {
-    flex-wrap: wrap;
-  }
-  .ww-activation__status > span:nth-child(2) {
-    white-space: nowrap;
-  }
-  .ww-activation__segment {
-    width: 20px;
-  }
   .ww-shell .ww-activation .ww-banner--activate .ww-banner__title {
     font-size: 18px;
   }
@@ -2803,21 +2645,22 @@
     width: 489px;
     height: 577px;
     /* Room for the indicator, which sits outside the box. */
-    margin-right: 60px;
+    margin-left: 36px;
   }
+  /* Two halves: the cards centered in the left, the form in the right. */
   .ww-landing {
-    justify-content: flex-start;
-    padding-left: 2vw;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-items: center;
     box-sizing: border-box;
   }
-  /* Centered in the space the cards leave. */
   .ww-landing__form {
-    margin-inline: auto;
     width: 435px;
     align-items: flex-start;
     text-align: left;
   }
-  .ww-landing__form .ww-invite__footer {
+  .ww-landing__form .ww-invite__footer,
+  .ww-landing__form .ww-invite-cancel {
     align-self: center;
   }
 }
@@ -2847,7 +2690,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 32px;
+  gap: 40px;
   padding: 24px 50px;
   box-sizing: border-box;
   border: 1px solid rgba(253, 253, 253, 0.12);
@@ -2885,16 +2728,9 @@
   font-size: 16.7px;
   line-height: 1.3;
 }
-.ww-landing-card__caption {
-  color: #bfc2d7;
-  font-size: 12px;
-  text-align: center;
-  white-space: pre-line;
-}
-
 .ww-landing-cards__nav {
   position: absolute;
-  left: calc(100% + 36px);
+  right: calc(100% + 12px);
   top: 50%;
   transform: translateY(-50%);
   display: flex;
@@ -2996,6 +2832,10 @@
   font-size: 14px;
   font-weight: 500;
   line-height: 1.3;
+}
+.zkm-btn-reset.ww-sign-in__alt {
+  display: block;
+  margin: 12px auto 0;
 }
 
 .ww-modal__close {
@@ -5321,6 +5161,21 @@
 .ww-deposit-sheet__status--spotted .ww-deposit-sheet__status-text {
   font-size: 12px;
 }
+.zkm-btn-reset.ww-deposit-sheet__wallet {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: color 200ms ease;
+}
+.ww-deposit-sheet__wallet:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (hover: hover) {
+  .ww-deposit-sheet__wallet:not(:disabled):hover {
+    color: var(--text-primary);
+  }
+}
 .zkm-btn-reset.ww-deposit-sheet__check {
   display: inline-flex;
   align-items: center;
@@ -5374,6 +5229,63 @@
   gap: 8px;
   padding: 12px 16px 16px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+/* The coin step before the address: the pick, the fee and the minimum. */
+.ww-deposit-coin__icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--gradient-brand);
+  box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
+}
+.ww-deposit-coin__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+.ww-deposit-coin__field {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+.zkm-btn-reset.ww-deposit-coin__select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  text-align: left;
+}
+.ww-deposit-coin__select .ww-deposit__coin-name {
+  flex: 1;
+}
+.ww-deposit-coin__select:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+.ww-deposit__picker.ww-deposit-coin__list {
+  top: calc(100% + 4px);
+  left: 0;
+  width: 100%;
+}
+.ww-deposit-coin__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #2c2c2c;
 }
 .ww-deposit-sheet__row {
   display: flex;
