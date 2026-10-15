@@ -333,6 +333,23 @@ function Harness({
   return <div>{useClaimLinkFlow(fragment, onDone, requested).modal}</div>
 }
 
+/** Home's own wiring: the stashed link, and whether an activation surface asked for its review. */
+function HomeHarness({ onDone, asked: askedFirst }: { onDone: () => void; asked: boolean }) {
+  const [fragment, setFragment] = React.useState<string | null>("frag")
+  const [asked, setAsked] = React.useState(askedFirst)
+  const flow = useClaimLinkFlow(
+    fragment,
+    () => {
+      onDone()
+      setFragment(null)
+      setAsked(false)
+    },
+    asked,
+    () => setAsked(false),
+  )
+  return <div>{flow.modal}</div>
+}
+
 describe("useClaimLinkFlow", () => {
   let container: HTMLDivElement
   let root: Root
@@ -1070,6 +1087,25 @@ describe("useClaimLinkFlow", () => {
       await act(async () => button("Try again")!.click())
       expect(viewLink).toHaveBeenCalledTimes(2)
       // The window read open, Home's own claim starts with no tap.
+      expect(claimSponsoredLink).toHaveBeenCalledOnce()
+      expect(onDone).toHaveBeenCalledOnce()
+    })
+
+    it("closing a review asked for before Home's own try leaves that try to run", async () => {
+      entered({ ...directLink, claimableFrom: 1_800_000_100 })
+      decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
+      const home = () => act(async () => root.render(<HomeHarness onDone={onDone} asked />))
+      await home()
+      await settle()
+      expect(review()).not.toBeNull()
+      await act(async () => button("Close")!.click())
+      expect(review()).toBeNull()
+      expect(onDone).not.toHaveBeenCalled()
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+
+      // The window opens: Home claims by itself, as the hero said it would.
+      chainNowRef.now = 1_800_000_130
+      await home()
       expect(claimSponsoredLink).toHaveBeenCalledOnce()
       expect(onDone).toHaveBeenCalledOnce()
     })

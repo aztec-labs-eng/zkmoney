@@ -12,6 +12,8 @@ const READ_CACHE_PREFIX = "obsidion.link-read:"
 
 /** What a read of the escrow note says that never changes: the amount, the window, the memo, the funding tx. */
 type NoteRead = Pick<PaymentLink, "amount" | "claimableFrom" | "claimableUntil" | "memo" | "txHash">
+/** A note read with the link's token, which only the signup's marker carries. */
+type KnownRead = NoteRead & Pick<PaymentLink, "tokenAddress">
 
 function noteRead(link: Partial<PaymentLink>): NoteRead | null {
   if (link.claimableFrom == null) return null
@@ -42,7 +44,8 @@ function writeRead(fragment: string, read: NoteRead | null): void {
   const key = cacheKey(fragment)
   if (!key) return
   try {
-    if (read) sessionStorage.setItem(key, JSON.stringify(read))
+    const kept = read && noteRead(read)
+    if (kept) sessionStorage.setItem(key, JSON.stringify(kept))
     else sessionStorage.removeItem(key)
   } catch {
     // A tab without storage reads the link again on the next page.
@@ -50,10 +53,10 @@ function writeRead(fragment: string, read: NoteRead | null): void {
 }
 
 /** What the visitor page read before a ticket signup, off its marker. */
-function markerRead(fragment: string): NoteRead | null {
+function markerRead(fragment: string): KnownRead | null {
   const marker = peekTicketSignup()
   if (!marker || marker.fragment !== fragment) return null
-  return noteRead({
+  const read = noteRead({
     amount:
       marker.amount === undefined
         ? undefined
@@ -63,6 +66,14 @@ function markerRead(fragment: string): NoteRead | null {
     memo: marker.memo,
     txHash: marker.txHash,
   })
+  return read && marker.tokenAddress ? { ...read, tokenAddress: marker.tokenAddress } : read
+}
+
+/** What this tab knows of the note before reading it: its own last read over the signup's marker. */
+function knownRead(fragment: string): KnownRead | null {
+  const marker = markerRead(fragment)
+  const cached = cachedRead(fragment)
+  return marker || cached ? { ...marker, ...cached } : null
 }
 
 /**
@@ -71,7 +82,7 @@ function markerRead(fragment: string): NoteRead | null {
  */
 export function seededLink(fragment: string): PaymentLink {
   const link = decodeLink(fragment)
-  const read = cachedRead(fragment) ?? markerRead(fragment)
+  const read = knownRead(fragment)
   return read ? { ...link, ...read } : link
 }
 
@@ -91,7 +102,7 @@ export function watchLink(
 ): () => void {
   let cancelled = false
   let timer: ReturnType<typeof setTimeout> | undefined
-  let known = cachedRead(fragment) ?? markerRead(fragment)
+  let known = knownRead(fragment)
   const read = (attempt: number) =>
     viewLink(deps, fragment)
       .then((fresh) => {

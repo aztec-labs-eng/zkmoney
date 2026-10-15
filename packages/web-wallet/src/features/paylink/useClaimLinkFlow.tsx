@@ -88,16 +88,16 @@ export interface ClaimLinkFlow {
  * Either flavor can instead burn to Ethereum: that runs as a withdrawal, whose stored record
  * carries its own live row.
  *
- * A link that paid for this account's signup is claimed by Home itself, with the registration
- * slice burned and the address published in the batch: the signup entered the wallet as soon as
- * its name was reserved, so the claim starts once the link's window is open and hands off to the
- * bell at once, with no review. That happens once per page and link, with two more tries after a
- * read that timed out; a claim that failed or was cancelled shows the review with its Claim for
- * the retry, as does an email-locked link, whose sign-in needs the tap. Closing the review keeps
- * the link stashed — the signup's funding waits for its claim. A signup whose renewed quote the
- * link can no longer pay, whose reservation lapsed or whose burn already went out claims nothing
- * and shows nothing here: the hero on Home says why, and the link is still that signup's, never an
- * ordinary claim, until the signup is renewed or abandoned.
+ * A link that paid for this account's signup is claimed by Home itself, publishing the
+ * registration's address and burning its slice: the signup entered the wallet as soon as its name
+ * was reserved, so the claim starts once the link's window is open and hands off to the bell at
+ * once, with no review. That happens once per page and link, with two more tries after a read that
+ * timed out; a claim that failed or was cancelled shows the review with its Claim for the retry, as
+ * does an email-locked link, whose sign-in needs the tap. Closing the review keeps the link stashed
+ * — the signup's funding waits for its claim, and Home's own try still runs. A signup whose renewed
+ * quote the link can no longer pay, whose reservation lapsed or whose burn already went out claims
+ * nothing and shows nothing here: the hero on Home says why, and the link is still that signup's,
+ * never an ordinary claim, until the signup is renewed or abandoned.
  */
 
 /** Links Home has tried to claim on its own in this page. */
@@ -170,11 +170,14 @@ async function runClaim(
 /**
  * `requested`: an activation surface asked for this link's review, so it opens whatever the claim's
  * state, as the place that reports it, rather than only once Home's own try has been made.
+ * `onReviewClosed`: that review closed while Home's own try is still to come, so only the request
+ * ends and the link stays for that try.
  */
 export function useClaimLinkFlow(
   fragment: string | null,
   onDone: () => void,
   requested = false,
+  onReviewClosed?: () => void,
 ): ClaimLinkFlow {
   const { obsidionWallet, rollupAddress } = useAztecContext()
   const { contractService } = useContractServiceContext()
@@ -458,6 +461,13 @@ export function useClaimLinkFlow(
   useEffect(() => {
     if (autoBlocked && fragment) autoClaimGaveUp(fragment)
   }, [autoBlocked, fragment])
+  // Home's own try of this link is still to come on this page, and the hero says so.
+  const autoDue =
+    fragment !== null &&
+    continuation?.activation.state === "ready" &&
+    link?.flavor === "direct" &&
+    !autoBlocked &&
+    !autoClaimed.has(fragment)
   useEffect(() => {
     if (autoHeld !== undefined || !fragment) return
     autoClaimed.add(fragment)
@@ -669,7 +679,7 @@ export function useClaimLinkFlow(
           !running
         }
         onClaim={() => claim()}
-        onClose={onDone}
+        onClose={autoDue && onReviewClosed ? onReviewClosed : onDone}
       />
     ) : (
       <ClaimLinkModal

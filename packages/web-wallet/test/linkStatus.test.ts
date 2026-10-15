@@ -161,14 +161,30 @@ describe("the tab's read of a link", () => {
       schedule: { fee: "1", minDeposit: "0" },
       amount: (25n * 10n ** 18n).toString(),
       claimableFrom: 1_800_000_100,
+      tokenAddress: "0xtoken",
       txHash: "0xfund",
     })
     expect(seededLink("frag")).toMatchObject({
       amount: "25",
       claimableFrom: 1_800_000_100,
+      tokenAddress: "0xtoken",
       txHash: "0xfund",
     })
     // Another link's marker seeds nothing.
     expect(seededLink("other").claimableFrom).toBeUndefined()
+  })
+
+  it("keeps the marker's token under this tab's own later read, and caches the read without it", async () => {
+    stashTicketSignup({
+      fragment: "frag",
+      schedule: { fee: "1", minDeposit: "0" },
+      claimableFrom: 1_800_000_100,
+      tokenAddress: "0xtoken",
+    })
+    viewLink.mockResolvedValueOnce({ ...known, amount: "25" })
+    watchLink(deps, "frag", vi.fn(), vi.fn())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(seededLink("frag")).toMatchObject({ amount: "25", tokenAddress: "0xtoken" })
+    expect(sessionStorage.getItem("obsidion.link-read:id:frag")).not.toContain("0xtoken")
   })
 })
