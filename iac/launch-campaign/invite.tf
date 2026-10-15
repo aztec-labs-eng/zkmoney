@@ -56,7 +56,7 @@ resource "aws_cloudfront_distribution" "invite" {
 
     function_association {
       event_type   = "viewer-request"
-      function_arn = aws_cloudfront_function.invite_viewer_request[0].arn
+      function_arn = local.campaign_closed ? aws_cloudfront_function.closed_redirect[0].arn : aws_cloudfront_function.invite_viewer_request[0].arn
     }
 
     function_association {

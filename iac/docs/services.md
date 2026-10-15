@@ -56,11 +56,11 @@ Compare `profileId`, `versionId` and `network` with the profile; `registry`, `re
 
 ### Set the registration schedule
 
-Amounts are in fee-token base units (18 decimals). Example values: $4.90 fee, $9.50 minimum, $4.40 reduced minimum.
+Amounts are in fee-token base units (18 decimals). Example values: $5.50 fee, $3.90 minimum, $4.40 reduced minimum.
 
 ```sh
-iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_FEE       # 4900000000000000000
-iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_MIN       # 9500000000000000000
+iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_FEE       # 5500000000000000000
+iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_MIN       # 3900000000000000000
 iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_EARNED_MIN # 4400000000000000000
 ```
 

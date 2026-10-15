@@ -63,16 +63,22 @@ engineers who don't need the full harness context.
   **anchor** (the local record, the L1 Registry, the campaign's record, account-service's claim
   ledger) decide which candidate is the account. At **sign-in** a laptop admits whichever device the
   browser's own prompt offers — this computer's synced copy, a phone over QR, or a security key —
-  and the anchors decide as always. At **creation** a laptop still never binds from its own synced copy: an
-  unmeasured local route could bind a value no other device reproduces, and there is no anchor to
-  catch it before the account exists.
+  and the anchors decide as always. At **creation** a laptop binds from its own password manager
+  only where that manager was measured to read its own copy right — Apple Passwords on Chromium
+  reporting macOS 15.7.5 or a later macOS 15, or 26.4.1 or later, Google Password Manager in Chrome on a
+  Mac, Windows or Linux, 1Password in Chromium browsers on Windows and Linux through its browser
+  extension, and on a Mac in Chromium browsers and Safari 26.4 or later through its extension or the
+  macOS passkey sheet ([Laptop creation](#laptop-creation)) — and otherwise through a phone over QR or a
+  security key: there is no anchor to catch a wrong value before the account exists, so the local
+  route is admitted per manager, browser and OS, never in general.
 - **Providers admitted at creation:** iCloud Keychain, Google Password Manager, 1Password, and
   recognized YubiKey 5 security keys. **Refused when the provider surfaces an id we have not
   measured:** Proton Pass, LastPass, Bitwarden, Dashlane, NordPass, Samsung Pass, Windows Hello, … .
   The check runs on the id the provider reports, and an absent or all-zero id is admitted, because
   iCloud reports zeros on iOS and Chromium zeros every roaming key's — so where a browser withholds
   the id the provider check is steering rather than a gate, and the backup, PRF and route gates
-  carry the weight.
+  carry the weight. A laptop's own password manager is the exception: there the id must name a
+  manager the laptop's row admits, so an absent or all-zero id is refused.
 - **At rest, the MSK is cached in the clear** in the rollup's wallet database on OPFS and proved
   against the stored account before it is used again (see
   [Where the MSK lives at rest](#where-the-msk-lives-at-rest)).
@@ -147,7 +153,9 @@ it again before its HMAC sees it. The wallet never computes the MSK from `C` dir
 - The reduction maps the 32 uniform PRF bytes into the field by a plain modulo. That is not uniform
   (a 256-bit value into a ~254-bit field), but it loses well under a bit of min-entropy, which is
   irrelevant for a secret key. The MSK path requires **exactly 32 bytes** — a shorter or malformed
-  value is rejected rather than silently reduced.
+  value is rejected rather than silently reduced. A PRF result is read only from byte data (a
+  buffer, a view over one, or a plain list of byte values, which is how a password manager's
+  extension can return it); a number, or a list of anything else, is a missing result, never zeros.
 
 The wallet defines the label, the salt bytes, and the accepted-provider AAGUIDs once, in
 [`packages/core/src/constants/index.ts`](../../packages/core/src/constants/index.ts), with the salt
@@ -209,9 +217,46 @@ and Google Password Manager. With `eval.first = C` and `eval.second = K(C)`, the
 
 Measured in `prf-compat` (2026-06) and `prf-compat-v2` (2026-08/09): the platform column from
 phone-browser reads, the cross-device column from Chrome-initiated QR reads on the same credentials,
-and the GPM cross-device cell confirmed live on iOS 26.5.2. Android-made GPM credentials, Safari as
-the laptop side, and a physical security key on the web are unmeasured (see
-[Real-device results](#real-device-results)).
+and the GPM cross-device cell confirmed live on iOS 26.5.2. The phone in every cell is an iPhone.
+On Android, Google Password Manager answered a QR read from Windows Chrome with the same pair it
+returns in the phone's own browser, with no extra hash (`prf-compat-v4`, 2026-10-09, one run: a
+Pixel 7 Pro on Android 16, Chrome 154). Safari as the laptop side and a physical security key on the
+web are unmeasured (see [Real-device results](#real-device-results)).
+
+A laptop's own manager reading its own copy is a third column, measured per manager because each is
+its own code path, and only the measured cells are admitted at creation ([Laptop creation](#laptop-creation)):
+
+- **Google Password Manager, Chrome on a Mac** (`prf-compat-v2`, 2026-10-08, Intel Mac on macOS
+  15.2, Chrome 155): a passkey created on the Mac's own manager and read from the iPhone (iOS
+  27.0.1) matched on `first`, the cross-device cell `G(K²(C))` the Mac bound as its `second`.
+  Chrome on Windows matched in one run (`prf-compat-v4`, 2026-10-09, Windows 11, Chrome 155): a
+  passkey made in the PC's own manager read back the same in both slots on the Android phone above
+  and on an iPhone in Chrome (iOS 27.0.1; the harness cannot yet prove the iPhone's own copy
+  answered), and the Android-made passkey read back the same on the PC's own copy. The release gate
+  still runs on the wallet. Chrome on Linux has no run: it is admitted on the Mac and Windows
+  readings of the same manager.
+- **Apple Passwords** (`prf-compat-v3`, 2026-10): a Mac reading its own copy of an iPhone-made
+  passkey returned the right value 12 of 12 times on 5 Apple silicon Macs at macOS 26.4.1 or later,
+  2 of 2 on one M3 Max at 15.7.5 (2026-05) and 3 of 3 on one Intel Mac at 15.8.1 after an in-place
+  update (2026-10), and the wrong one 11 of 19 times below 26.4, on Apple silicon and Intel alike,
+  and on macOS 15 below 15.7.5 (15.2, 15.6.1, 15.7.4); a fresh 15.8.1 install and a 15.7.7 volume of
+  unrecorded lineage, both Intel, read wrong and are parked as test-rig paths. A Mac-made passkey
+  read on the iPhone matched 10 of 10, including passkeys made on Macs that read wrong. No Intel Mac
+  on macOS 26 has been read, and the Tahoe floor admits one on the Apple silicon reads. Chrome, Edge
+  and Brave on a Mac at either floor are release gates; the Sequoia cells are owner-run and waivable.
+- **1Password, the browser extension** (`prf-compat-v4`, 2026-10-12, a Mac on macOS 26.4.1, Chrome
+  154, extension 8.12.41): a passkey the extension made returned PRF at creation under 1Password's
+  id, and read back the same in both slots on the Mac's extension, in an Android phone's own browser
+  and in an iPhone's; an Android-made passkey read the same through the Mac's extension and over
+  QR. On Windows the extension returned PRF in Chrome, Firefox and Brave (2026-10-10, one machine,
+  no read on a second device). The Windows and Linux rows are admitted on those readings: Edge has
+  no run, and Linux has a report with no recorded run. In Safari 26.4 (2026-10-13, the same Mac) the
+  extension's passkey read the same on the Mac, in an Android phone's own browser and on an iPhone,
+  and an Android-made passkey read the same through the extension; the macOS passkey sheet, with
+  1Password as the Mac's provider and the extension off, made a passkey under 1Password's id with
+  both slots that the same Mac read back, its phone read left to the release gate. Chromium
+  browsers reaching that sheet, and Mac Edge and Brave with the extension, have no run of their
+  own and ride on those. The release gates run on the wallet.
 
 What the table says:
 
@@ -222,6 +267,7 @@ What the table says:
   cross-device column: a cross-device reader hashes whatever it sends, so reproducing 1Password's
   `H(C)` would need a SHA-256 preimage. Likewise GPM's cross-device `second`, `G(K³(C))`, appears
   nowhere in the platform column. A wallet bound to either of those cells opens on one route only.
+  GPM on Android is the exception: over QR it returns the same pair as in the phone's own browser.
 - **No single salt matches every provider on every route**, and **the browser cannot tell which
   provider answered** — an assertion carries no AAGUID, and at creation the id is self-reported and
   sometimes withheld. So the rule cannot be per provider. Sending both salts in one ceremony is what
@@ -262,7 +308,9 @@ values everywhere. The two are siblings of one credential: they differ only in t
 the credential's public key is committed into the address they share a partial address, so anyone
 holding both complete addresses can tell they share a credential (accepted; only one sibling is ever
 used). A security key is always a cross-device answer, on a phone too, so it always
-binds `first` = `K(C)` and is one account wherever it was made.
+binds `first` = `K(C)` and is one account wherever it was made. Google Password Manager on Android
+returns the same pair on both routes, so there too a phone-made and a QR-made account are two
+accounts, and each opens on both routes.
 
 - **Fail closed is the safety property.** A route the browser declined to name, or a provider whose
   contextualization is unmeasured, would risk a wallet no browser can ever reproduce — silent,
@@ -281,9 +329,11 @@ binds `first` = `K(C)` and is one account wherever it was made.
 **Route rules.** These apply to every **PRF-reading** ceremony — creation, its chained assertion,
 and the sign-in that derives the key. A ceremony that reads no PRF (the public-key resolution
 assertion, transaction signing) sends no salts and carries no route check; a laptop's synced copy
-may answer those. A laptop asks for a `cross-platform` authenticator at creation and refuses a
-local answer there — a synced copy of the passkey will reach the laptop and the browser will offer
-it, so the refusal is the wallet's own check on the response, not something WebAuthn enforces. At
+may answer those. A laptop creating through a phone or a security key asks for a `cross-platform`
+authenticator and refuses a local answer there — a synced copy of the passkey will reach the laptop
+and the browser will offer it, so the refusal is the wallet's own check on the response, not
+something WebAuthn enforces. A laptop creating on its own password manager
+([Laptop creation](#laptop-creation)) asks for a `platform` authenticator and refuses the rest. At
 sign-in a laptop admits a local answer and the anchors verify it before commit; the browser's own
 prompt is where the device is picked. A phone asks for nothing at creation, so its sheet can offer its own
 passkey or a security key held against it, and refuses another device's answer at creation (a phone
@@ -291,6 +341,8 @@ user who picks "use another device" in the sheet gets a loud refusal rather than
 read, a phone accepts whichever route answered and lets the anchor decide. The device guess (user
 agent, Client Hints) only chooses which class to _request_; the attachment on the response is what
 picks the slot.
+
+<span id="laptop-creation"></span>**Laptop creation.** A laptop may create on its own password manager where the browser's Client Hints put it on a measured row, decided once per attempt before the sheet opens (`laptopCreationFor`): Chrome on Windows and on Linux admits Google Password Manager and 1Password (Linux hints carry no OS version, so the platform's name is its proof of Client Hints, and no Google Password Manager run of its own stands behind the row); Edge, Brave and another Chromium on Windows and Linux admit 1Password alone, having no Google Password Manager; Chrome on a Mac admits Google Password Manager and 1Password, and Apple Passwords when the hints report macOS 15.7.5 or a later macOS 15, or 26.4.1 or later (the Tahoe reads are all Apple silicon, so an Intel Mac on macOS 26 is admitted unmeasured; on Sequoia an Intel Mac at 15.8.1 read right after an in-place update); Edge and Brave on a Mac admit Apple Passwords on those same ranges and 1Password everywhere. Safari 26.4 or later on a Mac has a row of its own with 1Password alone: 1Password needs only the attachment label Safari trusts from 26.4 (`trustsAttachmentLabel`), while Apple Passwords needs the macOS version, which Safari cannot report. On a Mac 1Password answers through its browser extension or through the macOS passkey sheet, under the same id with key material either way, and both are admitted. A row left with 1Password alone opens on the phone, or the key where no phone can be reached, unless a script answers the page's passkey creation (`extensionAnswersPasskeys`), in which case it opens on this computer; the phone variant carries a "Have 1Password?" link to this computer, and every control that leads there on such a row reads the same. That check decides where the sheet opens and nothing else: it never changes a row's managers, any extension makes it true, and the answer is still held to the row by its provider id and the PRF gate. The sheet decides its opening once per mount, so an extension that appears later moves nothing. On this computer's variant, where no extension answers, a note says where 1Password answers: on a Mac, on a row with 1Password alone, pick 1Password when the browser asks where to save; on Windows and Linux, on every row that lists 1Password, install its browser extension first, since the Windows passkey window returns no key material and Linux has no system provider. A row with 1Password alone carries the Chrome tip its phone variant shows, Apple Passwords on Safari and Google Password Manager elsewhere, named only while that system's Chrome row still admits the manager. Everything else keeps phone creation: Firefox and Safari below 26.4 on a Mac (they freeze the macOS version, so Apple's floor cannot be read there — such a Mac is told Chrome can save in Apple Passwords), and ChromeOS. The Chrome rows need the Google Chrome brand in Client Hints, since Google Password Manager lives only there: a Chromium that carries Chrome's user-agent token without that brand (plain Chromium, Opera) takes the Edge and Brave row of its system. A browser that reports the Google Chrome brand without being Chrome cannot be told apart and takes the Chrome rows; the gates run on Chrome itself. Where another browser on Windows or Linux keeps phone creation, the sheet says Chrome can save in Google Password Manager, and a refusal for saving on the computer says so again. 1Password is admitted by its provider id and the PRF gate, whichever surface answered. Its browser extension answers inside the page under 1Password's id, with PRF. Its Windows app, answering in the Windows passkey window under the same id, returns no key material: the chained assertion is asked as for any creation without it, the value binds if the extension answers that assertion for the passkey, and otherwise the creation is refused, the passkey left behind. Where that refusal names 1Password as the manager that made the passkey, on a Windows row that admits it, the refusal card adds a line pointing at the extension's pop-up, worded by whether a script answers the page (use the pop-up, or install the extension first); it is advice, never admission. Another password manager's extension is offered the same sheet and refused after its passkey is saved, the accepted cost of an offer the page cannot narrow to one extension. The auth service counts, per browser, the creations on this computer refused because a manager the row does not admit answered while a script answers the page (an unsupported or unnamed manager, an answer from another device, Apple Passwords withdrawn from the row); 1Password's own missing key material does not count, and an accepted creation clears the count. Above two, the sheet stops leading with that route: a row with another manager adds a line pointing at the supported passkeys, and a row with 1Password alone opens on the phone, or on the security key where no phone is reachable, with this computer a switch away. The count changes no request. On the local route the request asks for `platform` with the `client-device` hint and names no key, so the managers can answer, and keeps the browser's default timeout. The answer is admitted only when it is `platform` (or a security key, which stays a key on every route) **and** its provider id names a manager the row admits; an absent or all-zero id is refused (`provider_unnamed`), an Apple id on a row that does not admit Apple — a Mac outside the ranges, Safari, Windows — is refused after creation (`apple_below_floor`: the orphan passkey is the accepted cost, and the user is told where it is; on Safari's row the card adds that Safari cannot report the macOS version, so the refusal is not about this Mac, and names Chrome while Mac Chrome still admits Apple), another device's answer that is not a key is refused (`local_route_mismatch`), and an unreported attachment is refused as on the phone route. A `platform` answer binds `second`, the cell the same manager reproduces on the phone. The backup and PRF gates run as on every route. The chained assertion, when creation returns no key material, is pinned to the created credential, asked with the same hint, held to `platform`, and must answer with that credential: a different passkey's key material is never bound to the public key just made (`IncompleteCreationError`, the passkey signalled). Each row is a release gate run on real managers before it ships to users, and a row that fails its gate is withdrawn per manager (`WITHDRAWN`), which drops the manager from the row and turns the sheet back to phone creation when the row has none left. The sheet's "Supported passkeys" tip lists the row's managers.
 
 **Safari's mislabel.** macOS Safari from 18.6 up to 26 reports a phone-over-QR or security-key
 answer as `platform` ([thread 749424](https://developer.apple.com/forums/thread/749424),
@@ -304,7 +356,8 @@ provider id is the only route evidence and is self-reported, so a manager report
 from its local copy would pass and bind a cell no QR read reproduces. That is the accepted limit of
 the gate, and why the real-device gate records the provider actually chosen. In practice no such
 local answer reaches it: Google Password Manager is not a Safari provider, and 1Password's browser
-extension stands aside because every laptop creation hint list names a security key. Inside the
+extension stands aside because every laptop creation over the phone route names a security key
+(inside the window Safari gets no local route, so it never sends the hint list that lets a manager answer). Inside the
 window the
 route check cannot refuse such a creation; the provider, backup and PRF gates are what remain. An
 absent or zero id, an unmeasured provider's, or transports without `hybrid`, are left as they were:
@@ -324,11 +377,12 @@ closes neither the responder-side phone divergence nor the Mac's own reader-side
 What the browser can attest is the attachment, the backup-eligible flag and the transports the
 authenticator supports, so what the wallet enforces on a laptop is "an authenticator that is not
 this device, and either backup-eligible or a security key". It cannot prove a phone answered, and
-it checks eligibility, not whether a backup has happened. A laptop creation names both routes the
-policy accepts, a phone over QR first and a security key beside it (`hybrid`, `security-key`), or
-the key alone where the browser reports no route to a phone. Naming the key is what keeps a password
-manager's extension from answering the creation on the laptop. The e2e build sends no hints at all
-([Test mode](./README.md#test-mode)). At sign-in a laptop picks no
+it checks eligibility, not whether a backup has happened. A laptop creation over the phone route
+names both routes the policy accepts there, a phone over QR first and a security key beside it
+(`hybrid`, `security-key`), or the key alone where the browser reports no route to a phone. Naming
+the key is what keeps a password manager's extension from answering that creation on the laptop;
+this computer's route names no key (`client-device`), since the manager is the device asked. The
+e2e build sends no hints at all ([Test mode](./README.md#test-mode)). At sign-in a laptop picks no
 route: the sheet is asked to open on this computer's copy first (`client-device`), and a security
 key is named beside it only for a credential this browser recorded as one, so a password manager's
 extension answers for a synced passkey and stands aside for a key; the browser's own prompt offers
@@ -461,9 +515,21 @@ wallet refuses if it fails.
 
 | Provider · phone OS               | Create on phone, open on Mac Chrome and Mac Safari over QR | Create on Mac over QR, open in the phone's browser | Create on phone, open on the Mac's own synced copy                 | Mandatory |
 | --------------------------------- | ---------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------ | --------- |
-| iCloud Keychain · iOS 26.x        | —                                                          | —                                                  | — (macOS 26.4+; a Mac below 26.4 is the wrong-key card)            | yes       |
-| 1Password · iOS 26.x              | —                                                          | —                                                  | 2026-09-18 ✅ Mac Chrome through the 1Password extension: PRF returned, a transaction signed (phone OS unrecorded) | yes       |
+| iCloud Keychain · iOS 26.x        | —                                                          | —                                                  | — (right on 26.4.1 or later, and on 15.7.5 or later within macOS 15 after an in-place update; wrong on 26.0–26.3 and on macOS 15 before 15.7.5, where verify-before-commit shows the wrong-key card; 26.4.0 unmeasured)            | yes       |
+| 1Password · iOS 26.x              | —                                                          | —                                                  | 2026-09-18 ✅ Mac Chrome: PRF returned, a transaction signed (the Mac surface that answered and the phone OS unrecorded); 2026-10-07 ✅ a Mac through the macOS passkey sheet with 1Password as its provider (account made over QR); 2026-10-12 ✅ a laptop Chrome through the extension opened an account made in iOS Chrome (staging) | yes       |
 | Google Password Manager · Android | —                                                          | —                                                  | — (Chrome on a Mac signed into the same account)                   | no        |
+
+The Sequoia floor's creation cells run the other way, a Mac making the passkey and the phone
+reading it: on the owner's 2019 Intel MacBook Pro at 15.8.1 (updated in place), owner-run, waivable
+by the owner. Pass = a `platform` answer, the slot bound `second`, and the phone opening the account
+from its own `second`.
+
+| Browser · Apple Passwords on 15.8.1 | Attachment label | Bound slot | Phone opens the account | Result | Date |
+| ----------------------------------- | ---------------- | ---------- | ----------------------- | ------ | ---- |
+| Chrome                              | —                | —          | —                       | pending | —   |
+| Edge                                | —                | —          | —                       | pending | —   |
+| Brave                               | —                | —          | —                       | pending | —   |
+| Chrome on a 15.7.4-or-lower volume  | —                | —          | —                       | pending (expected: refused after creation, `apple_below_floor`) | — |
 
 Also to record: the prompt count on the laptop creation route (whether hybrid `create()` returns PRF
 or the chained assertion runs), a physical YubiKey 5 creating on a laptop and reopening on another
@@ -491,12 +557,22 @@ Keychain_ credential, the spec says PRF must be byte-equal across devices (`Cred
 per-credential, constant). In practice some OS versions produce a value for the "same" credential
 that matches **neither** slot. Two classes are documented:
 
-- **Reader-side, a synced copy on a Mac.** A Mac on **macOS 26.0–26.3** or **macOS 15.6.1–15.7.4**
-  reading its synced copy of a credential minted on an iOS 26.x phone diverges intermittently
-  (per-credential, not per-version: one tester recovering three credentials on a single 26.2.0 Mac
-  had one diverge and the rest match). **macOS 26.4 and 15.7.5 are the fix lines**: no divergence
-  observed on or above them. Every divergent read in the `prf-compat` samples matched neither slot,
-  so verify-before-commit catches it.
+- **Reader-side, a synced copy on a Mac.** A Mac on **macOS 26.0–26.3** or **macOS 15 before
+  15.7.5** reading its synced copy of a credential minted on an iOS 26.x phone diverges
+  intermittently (per-credential, not per-version: one tester recovering three credentials on a
+  single 26.2.0 Mac had one diverge and the rest match). macOS 15.7.5 and 26.4 shipped the same day
+  (2026-03-24; 26.4.1 on 2026-04-09) and Apple's notes say nothing about it; the floors are what was
+  measured. **Tahoe: 26.4.1 is the first version measured right**, 12 of 12 reads on 5 Macs, all
+  Apple silicon (`prf-compat-v3`, 2026-10); 26.4.0 is unmeasured. **Sequoia: 15.7.5 is the first
+  version measured right**, 2 of 2 reads on one M3 Max (2026-05), and an Intel Mac read right 3 of
+  3 on 15.8.1 once its 15.2 system was updated in place (2026-10); no in-place read exists between
+  those two versions. Below 15.7.5, Apple silicon read wrong on 15.6.1 and 15.7.4 and Intel on 15.2.
+  At or above it, the same Intel Mac read wrong on a fresh install of 15.8.1, and a 15.7.7 volume of
+  unrecorded lineage read one passkey right and one wrong; whether the update or the time since
+  creation corrected the in-place copy is not settled. Intel Macs on 26.4 or later are unmeasured.
+  A Mac-made passkey read on the iPhone matched in every run, including passkeys made on Macs that
+  read wrong. Every divergent read in the `prf-compat` samples matched neither slot, so
+  verify-before-commit catches it.
 - **Responder-side, a phone answering a QR.** An iPhone on **iOS 18.0–18.3** answering a hybrid
   request returned a different value than it returns locally
   ([Apple forum thread 764730](https://developer.apple.com/forums/thread/764730)); fixed in iOS 18.4
@@ -506,8 +582,9 @@ that matches **neither** slot. Two classes are documented:
 **Direction: iPhone-minted, Mac-read only.** `prf-compat-v2` ran the opposite direction —
 credentials minted on a Mac and read on an iPhone — and saw no divergence; every divergent read in
 both studies was an iOS-minted credential read on a Mac. Create side: in the `prf-compat` sample
-every divergent read came from an iOS 26.x-minted credential (no iOS-18-minted credential diverged;
-the lowest real iOS version in that sample was 18.6). A forum report of an iOS 18.6.2 phone
+nearly every divergent read came from an iOS 26.x-minted credential; one iOS-18-minted credential
+diverged too (`dapper-lotus`, macOS 15.6.1, 2026-07), so the create-side iOS version is not a
+floor. A forum report of an iOS 18.6.2 phone
 diverging on an iOS 26.5.2-minted passkey — and matching after upgrading — shows the reader-side
 pattern is not Mac-only. 1Password and GPM have not been observed to diverge; their cross-route
 differences are Layer 1, and their failures are no-PRF or no-sign-in (below). The samples are small
@@ -520,11 +597,14 @@ per-credential — the lethal class for a key derived solely from PRF.
 
 **Mitigations:**
 
-1. **Never _create_ from a laptop's synced copy; a sign-in read is verified.** Creation binds with
-   no anchor to catch a diverged value, so a laptop still mints only through a phone (QR-to-phone
-   tunnels CTAP2 to the original authenticator) or a security key. On its own that only removes the
-   reader-side class: the responder-side class (iOS 18.0–18.3) still applies, and for third-party
-   managers the cross-device route returns the Layer-1 value, not the local one. A sign-in read is
+1. **_Create_ from a laptop's own manager only where that read was measured right; a sign-in read
+   is verified.** Creation binds with no anchor to catch a diverged value, so a laptop mints on its
+   own manager only on the rows in [Laptop creation](#laptop-creation) — Apple Passwords on
+   Chromium reporting macOS 15.7.5 or a later macOS 15, or 26.4.1 or later, Google Password
+   Manager in Chrome — and otherwise through a phone (QR-to-phone tunnels CTAP2 to the original authenticator) or a
+   security key. On its own that only removes the reader-side class: the responder-side class (iOS
+   18.0–18.3) still applies, and for third-party managers the cross-device route returns the
+   Layer-1 value, not the local one. A sign-in read is
    different: the anchors catch a diverged value before it commits, so a laptop may read its own
    copy there and the user picks it. Divergence is named with certainty where this browser holds
    the account's own record (or on the unlock path), and on a pinned sign-in by tag when the pin's
@@ -538,30 +618,33 @@ per-credential — the lethal class for a key derived solely from PRF.
    candidate MSKs from both slots and checks the resulting address against a stored or on-chain
    anchor _before_ committing, so a diverged or wrong-route PRF fails loud instead of binding a
    wrong key. This is the mitigation that holds regardless of which class or version is involved.
-3. **OS floors where the version is observable.** A macOS floor for a browser's local read is not
-   enforceable — Safari 26 freezes the reported macOS version, so the wallet cannot tell a bad-band
-   Mac from a fixed one — which is why a laptop still never _creates_ from its local copy and a
-   sign-in leans on verify-before-commit instead of a floor. On the phone the floor is iOS 18.4, and
+3. **OS floors where the version is observable.** A macOS floor is enforceable only on Chromium,
+   whose Client Hints carry the full version — which is why Apple Passwords is admitted
+   at creation there and only there (from 15.7.5 on macOS 15, from 26.4.1 on Tahoe), while Safari
+   and Firefox, which freeze the reported macOS version, never admit it at creation (Safari 26.4 and
+   later admits 1Password, which needs no floor) and a sign-in leans on verify-before-commit instead
+   of a floor. On the phone the floor is iOS 18.4, and
    it is a warning rather than a block: over QR the wallet cannot see the phone's version at all, and
    the phone's own browser freezes the iOS token too, so verify-before-commit is the backstop there
    as well.
 
-> **Practically:** a laptop never creates from its local copy, a sign-in evaluates both salts and
-> commits only a candidate an anchor names, and the user picks which device answers
-> ([web policy](#slot-selection-fail-closed-and-persistence)).
+> **Practically:** a laptop creates on its own manager only on a measured row and otherwise on a
+> phone or a key, a sign-in evaluates both salts and commits only a candidate an anchor names, and
+> the user picks which device answers ([web policy](#slot-selection-fail-closed-and-persistence)).
 
 ---
 
 ## Known PRF issues
 
-Three distinct failures have been measured or confirmed. They are different problems with different
+Four distinct failures have been measured or confirmed. They are different problems with different
 symptoms; a reader that conflates them will apply the wrong fix.
 
 | #   | Issue                                                | Where it shows                                                                                                                                                                                                                                                       | Symptom                                                                                                                                                                                                                                           | Fix / status                                                                                               | How the wallet handles it                                                                                                                             |
 | --- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | **Reader-side divergence** (Apple `CredRandom` sync) | A Mac reading its synced iCloud copy of a credential minted on iOS 26.x, on macOS 26.0–26.3 or 15.6.1–15.7.4. iPhone-minted, Mac-read only: Mac-minted credentials read on iPhones never diverged (`prf-compat-v2`). One forum report of an iOS 18.6.2 phone reader. | PRF matches **neither** slot; intermittent per credential. Measured in `prf-compat` (7 of 7 affected users, ~88% of in-window recoveries).                                                                                                        | Apple, undocumented. Clean from macOS 26.4 and 15.7.5. Not observable in Safari 26 (frozen version token). | Creation never binds from a laptop's local copy; at sign-in the user may pick it, and verify-before-commit refuses a diverged value wherever one appears. Divergence is named with certainty where this browser holds the account's own record (or on the unlock path), and on a pinned sign-in by tag whose key matched, was answered by this computer, was evaluated on both slots, and is the account's only key; the unpinned tag diagnosis never asserts it, since the chain marks no root. |
+| 1   | **Reader-side divergence** (Apple `CredRandom` sync) | A Mac reading its synced iCloud copy of a credential minted on iOS 26.x, on macOS 26.0–26.3 or macOS 15 before 15.7.5 (26.4.0 is unmeasured and stays out; a fresh macOS 15 install read wrong above the floor too). iPhone-minted, Mac-read only: Mac-minted credentials read on iPhones never diverged (`prf-compat-v2`). One forum report of an iOS 18.6.2 phone reader. | PRF matches **neither** slot; intermittent per credential. Measured in `prf-compat` (7 of 7 affected users, ~88% of in-window recoveries).                                                                                                        | Apple, undocumented; 15.7.5 and 26.4 shipped the same day. First versions measured right: 26.4.1 (12 of 12 reads, all Apple silicon) and 15.7.5 (one M3 Max, 2 reads; an Intel Mac right on 15.8.1 after an in-place update, 3 reads; no in-place read between). Wrong below those: Apple silicon on 15.6.1 and 15.7.4, Intel on 15.2. Wrong at or above, on Intel: a fresh 15.8.1 install, and a 15.7.7 volume of unrecorded lineage (one right, one wrong). Intel Macs on 26.4+ are unmeasured. Not observable in Safari 26 (frozen version token). | Creation binds from a laptop's own Apple Passwords only on Chromium reporting macOS 15.7.5 or a later macOS 15, or 26.4.1 or later ([Laptop creation](#laptop-creation)), and an Apple answer outside those ranges is refused after creation; at sign-in the user may pick the local copy, and verify-before-commit refuses a diverged value wherever one appears. Divergence is named with certainty where this browser holds the account's own record (or on the unlock path), and on a pinned sign-in by tag whose key matched, was answered by this computer, was evaluated on both slots, and is the account's only key; the unpinned tag diagnosis never asserts it, since the chain marks no root. |
 | 2   | **Responder-side divergence over hybrid**            | An iPhone on iOS 18.0–18.3 answering a QR / hybrid request.                                                                                                                                                                                                          | The phone returns a different value over hybrid than it returns locally. [Apple thread 764730](https://developer.apple.com/forums/thread/764730); the Safari-initiated side in [thread 774112](https://developer.apple.com/forums/thread/774112). | Fixed in iOS 18.4 / macOS 15.4.                                                                            | Over hybrid the wallet cannot see the phone's version, so verify-before-commit is the backstop; the phone's own browser shows an iOS 18.4 warning.   |
-| 3   | **No PRF at all** (1Password desktop extension)      | 1Password's browser extension on macOS as the authenticator.                                                                                                                                                                                                         | The ceremony succeeds and `prf.results` is absent. Measured in `prf-compat`: 9 of 9 ceremonies, three testers. Not a wrong value — nothing to derive from.                                                                                        | Provider-side; returned PRF when re-measured 2026-09-18 (a laptop sign-in through the extension opened the account and signed a transaction on staging). The phone-side 1Password app returns PRF normally. | A laptop sign-in lets the extension answer for a synced passkey (no security key is named), which is how a current extension gets measured; an answer without PRF is refused with the no-PRF card. Absence anywhere else is a hard stop, never zeros. |
+| 3   | **No PRF at all** (1Password's Windows app)          | 1Password's Windows app answering in the Windows passkey window, instead of its browser extension.                                                                                                                                                                   | The ceremony succeeds and `prf.results` is absent. Measured 2026-10-10 on Windows 11 in Chrome, Firefox and Brave, a passkey the extension had made included. Not a wrong value — nothing to derive from. | Provider-side and surface-specific: the browser extension returns PRF for the same passkey, and a laptop sign-in through it opened a phone-made account on staging (2026-09-18, 2026-10-12). On a Mac the macOS passkey sheet with 1Password as its provider returned PRF on a wallet sign-in (2026-10-07) and, in Safari, made a passkey with both slots that the same Mac read back (2026-10-13); its phone read is a release gate, and Chromium browsers reaching that sheet are unmeasured. The nine Mac-browser reads without PRF that `prf-compat` recorded in 2026-06, and the `prf-compat-v2` reading of 2026-10-08, were a harness misread: it counted only `ArrayBuffer` results, and the extension returns its bytes as a plain list. The phone-side 1Password app returns PRF normally. | A laptop sign-in lets either surface answer for a synced passkey (no security key is named); an answer without PRF is refused with the no-PRF card, which on Windows points at the extension. Absence anywhere else is a hard stop, never zeros. |
+| 4   | **No PRF from Apple Passwords on an older Mac**      | A Mac on macOS 14 or below, or Chrome before 132, answering from its own iCloud Keychain copy.                                                                                                                                                                       | The ceremony succeeds and `prf.results` is absent. Production telemetry since launch (as of 2026-10-07): 3 laptop sign-ins on macOS 14, Chrome 150 and 154, ended `no_prf`.                                                                        | Apple and Chromium: Apple Passwords gained PRF in macOS 15, reached from Safari 18, Chrome 132 and Firefox 139.                                                                                                       | No macOS or Chromium floor at sign-in: the user gets the no-PRF card and can answer from a phone over QR. Laptop creation never asks Apple Passwords outside the measured ranges, macOS 15.7.5 or a later macOS 15, or 26.4.1 or later ([Laptop creation](#laptop-creation)). |
 
 Not on this list because it is not a bug: the route-dependent contextualization of 1Password and GPM
 (Layer 1). A report filed as FB22434584 (GPM on iOS 26.3.1 answering Windows Chrome over QR) is that
@@ -578,9 +661,9 @@ detect-and-fail-closed**.
 
 | Provider                                                            | Status                   | Notes                                                                                                                                                                                                                                                                                                                         |
 | ------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **iCloud Keychain**                                                 | ✅ Supported             | The default Apple path. Returns the same pair on both routes. A phone-made and a QR-made account are different accounts (`K²(C)` vs `K(C)`); each opens on both routes. Reading the synced copy on a macOS < 26.4 Mac is subject to the Apple sync bug (Layer 2), which is why a laptop never creates from it; a sign-in read there is verified before commit. |
-| **Google Password Manager**                                         | ✅ Supported             | The account's value is `G(K²(C))` on both routes: `second` in the phone's browser, `first` over QR. **Desktop availability is doubly-gated** (the Google sync-passphrase + iOS→desktop propagation lag), which on the web only touches a sign-in on this computer: a copy that has not arrived answers nothing, and the user picks the phone instead. Android-made passkeys unmeasured. |
-| **1Password**                                                       | ✅ Supported             | The account's value is `H(K(C))` on both routes: `second` in the phone's browser, `first` over QR. The desktop browser extension returned **no PRF** in every ceremony measured in 2026-06 (9 of 9, three testers) and **PRF** on 2026-09-18, when a laptop sign-in through it opened a phone-made account and signed a transaction on staging; a laptop sign-in lets it answer for a synced passkey, and an answer without PRF still gets the no-PRF refusal. |
+| **iCloud Keychain**                                                 | ✅ Supported             | The default Apple path. Returns the same pair on both routes. A phone-made and a QR-made account are different accounts (`K²(C)` vs `K(C)`); each opens on both routes. Reading the synced copy on macOS 26.0–26.3 or macOS 15 before 15.7.5 is subject to the Apple sync bug (Layer 2), and 26.4.0 is unmeasured, which is why a laptop creates from it only on Chromium reporting macOS 15.7.5 or a later macOS 15, or 26.4.1 or later ([Laptop creation](#laptop-creation)); a sign-in read there is verified before commit. |
+| **Google Password Manager**                                         | ✅ Supported             | With an iPhone, the account's value is `G(K²(C))` on both routes: `second` in the phone's browser, `first` over QR. **Desktop availability is doubly-gated** (the Google sync-passphrase + iOS→desktop propagation lag), which on the web only touches a sign-in on this computer: a copy that has not arrived answers nothing, and the user picks the phone instead. An Android-made passkey read back the same on a Windows PC's own copy and over QR in one run (2026-10-09); over QR an Android phone returns its own pair, so a phone-made account is found in `second`. |
+| **1Password**                                                       | ✅ Supported             | The account's value is `H(K(C))` on both routes: `second` in the phone's browser, `first` over QR. On a computer its browser extension returns **PRF**: a laptop sign-in through it opened a phone-made account on staging (2026-09-18, 2026-10-12), and a Mac extension, an Android app and an iPhone app returned the same pair for one passkey (2026-10-12). Its Windows app, answering in the Windows passkey window, returns **no PRF** (2026-10-10). On a Mac the macOS passkey sheet with 1Password as its provider returned PRF on a wallet sign-in (2026-10-07) and, in Safari 26.4, a creation with both slots that the same Mac read back (2026-10-13); the Safari extension's creation read the same on an Android phone and an iPhone the same day. The sheet's phone read is a release gate; Chromium reaching the sheet is unmeasured. The Mac-browser reads without PRF recorded in 2026-06 and on 2026-10-08 were a harness misread. A laptop sign-in lets either surface answer for a synced passkey, and an answer without PRF still gets the no-PRF refusal. |
 | **FIDO2 security keys (YubiKey 5)**                                 | ✅ Signup verified       | Recognized by transports, admitted by the YubiKey 5 AAGUID set, exempt from the backup gate, binds `first`. Signup verified on the web 2026-09-19 with a YubiKey 5 NFC from a laptop and from a phone's Chrome — see [below](#security-keys-yubikey).                                                                          |
 | **Proton Pass / LastPass**                                          | ❌ Refused (fail-closed) | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                            |
 | **Bitwarden, Dashlane, NordPass, Samsung Pass**                     | ❌ Refused (fail-closed) | Software managers; unmeasured contextualization → fail closed.                                                                                                                                                                                                                                                                |
@@ -625,12 +708,13 @@ What's true about the security-key path on the web:
   written.
 - **The key IS the credential — single source of truth, by design.** No sync, no backup, no escrow.
   Lose the key, lose the funds — _intended_ (the deliberate hardware-wallet model; the counterpart
-  to the platform path, where the manager's sync **is** the backup). Every sign-up step on both web
-  fronts says there is no account recovery. A laptop that takes the sheet's own security-key link,
-  or the key-only sheet of a browser that reaches no phone, also reads before the ceremony that the
-  key keeps the only copy, that a second key is no backup, and that YubiKey 5 series keys are the
-  supported ones; a laptop that picks a key inside the browser's QR prompt, and a phone that picks
-  one in its browser's sheet, read the loss line only.
+  to the platform path, where the manager's sync **is** the backup). The security-key sheet is the
+  one sign-up step that says so: a laptop that takes the sheet's own security-key link, or the
+  key-only sheet of a browser that reaches no phone, reads before the ceremony that the key keeps
+  the only copy, that a second key is no backup, that there is no account recovery, and that
+  YubiKey 5 series keys are the supported ones. The local and phone variants, and a phone's own
+  sign-up button, carry no loss warning: a laptop that picks a key inside the browser's QR prompt,
+  and a phone that picks one in its browser's sheet, are not warned before the ceremony.
 
 ---
 
@@ -646,7 +730,7 @@ on).
   Safari 18 (measured on 18.6, 2026-09-23/24) returns no PRF from a creation over QR; a follow-up
   assertion over QR returns it but is labelled `platform`, which an answer from this Mac's synced
   copy also carries, so nothing at creation could rule that copy out. Safari 26.4 returns both
-  slots at creation, labelled `cross-platform`. A sign-in still runs, and the browser's prompt offers this computer's own copy or a security key. A phone browser that
+  slots at creation, labelled `cross-platform`. A sign-in still runs, and the browser's prompt offers this computer's own copy or a security key. Firefox and Safari below 26.4 on a Mac keep phone creation, and no Safari admits Apple Passwords: without Client Hints the macOS version its floor needs cannot be read; Safari 26.4 and later admits 1Password alone ([Laptop creation](#laptop-creation)). A phone browser that
   reports an iOS below 18.4 gets a warning, not a block: PRF is absent below iOS 18 and divergent
   over hybrid on 18.0–18.3, but the reported version is unreliable (Safari 26 freezes it), so the
   PRF-absent check and the anchors are the enforcement.
@@ -770,8 +854,12 @@ What bounds it:
   not a _lost_ one. There is no on-chain recovery entrypoint
   ([`README.md` › Credential loss](./README.md#credential-loss)).
 - **Layer-2 cross-device divergence is outside our control** — an Apple sync bug, mitigated (not
-  fixed) by verify-before-commit and by never creating from a laptop's synced copy; a sign-in read
-  there is verified before commit.
+  fixed) by verify-before-commit and by creating from a laptop's Apple Passwords only on the
+  measured rows (Chromium, macOS 15.7.5 or a later macOS 15, or 26.4.1 or later); a sign-in
+  read elsewhere is verified before commit. The rows rest on a version the browser claims: Tahoe on 12 reads across 5
+  Apple silicon Macs (no Intel Mac on macOS 26 among them), Sequoia on one M3 Max at 15.7.5 and one
+  Intel Mac at 15.8.1 updated in place. Chrome on Linux is admitted
+  for Google Password Manager with no measurement of its own.
 - **The Safari correction trusts a user-agent window and self-reported evidence.** Inside 18.6–26 a
   creation binds `first` on the provider's word about its id, with the transports only ruling out a
   security key, and a sign-in reads this Mac's own copy and lets the anchors decide. A Safari that fixes the label
@@ -784,9 +872,10 @@ What bounds it:
 - **Both PRF slots are consumed by the MSK design.** Neither output is a spare, route-stable secret
   for another purpose; a second key that must be independent of the MSK needs its own salt pair,
   its own ceremony, and its own anchor.
-- **Some providers may return no PRF at all** (1Password's desktop browser extension did in every
-  ceremony measured in 2026-06, and returned it in 2026-09). The wallet must treat absence as a hard
-  stop and steer to another provider, never as a value to derive from.
+- **Some providers may return no PRF at all** (1Password's Windows app, answering in the Windows
+  passkey window, returns none, while its browser extension returns it for the same passkey; Apple
+  Passwords below macOS 15). The wallet must treat absence as a hard stop and steer to another
+  provider, never as a value to derive from.
 - **Provider fail-closed is a UX cliff** for non-supported defaults — softened (not removed) by the
   refusal copy, which names the provider where the id is known and steers to a supported one.
 - **The AAGUID is a self-reported hint** under `attestation: "none"`, absent on assertions and
@@ -804,6 +893,7 @@ What bounds it:
 | Salt label and bytes, accepted-provider AAGUIDs, RP name, `PrfSlot` type                       | [`core/constants`](../../packages/core/src/constants/index.ts) (salt pinned by core's test), [`core/types`](../../packages/core/src/types/index.ts)                                                                                                                                                                  |
 | `K(x)` contextualize, both salts, Aztec-free MSK reduction                                     | [`passkey-web/src/policy/derivation.ts`](../../packages/passkey-web/src/policy/derivation.ts); pinned to sdk's `Fr` derivation in [`sdk mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts) by [`mskPrfParity.json`](../../test/fixtures/mskPrfParity.json)                                        |
 | Route → slot, route rules, security-key class, transports and hints                            | [`passkey-web/src/policy/slotRule.ts`](../../packages/passkey-web/src/policy/slotRule.ts)                                                                                                                                                                                                                             |
+| Laptop creation: which laptops may create on their own manager, with which, and the withdrawals | [`passkey-web/src/policy/laptopCreation.ts`](../../packages/passkey-web/src/policy/laptopCreation.ts)                                                                                                                                                                                                                 |
 | Backup / PRF gates, both-slot candidates, preferred slot                                        | [`passkey-web/src/policy/evidence.ts`](../../packages/passkey-web/src/policy/evidence.ts)                                                                                                                                                                                                                             |
 | Provider allowlist, display names, refusal kind                                                | [`passkey-web/src/policy/passkeyProviders.ts`](../../packages/passkey-web/src/policy/passkeyProviders.ts)                                                                                                                                                                                                             |
 | Creation and sign-in ceremony sequences (chained assertion, key cleanup)                        | [`passkey-web/src/policy/drivers.ts`](../../packages/passkey-web/src/policy/drivers.ts)                                                                                                                                                                                                                               |

@@ -90,6 +90,17 @@ variable "invite_domain" {
   default     = null
 }
 
+variable "campaign_closed" {
+  description = "Per tier: true sends every page of the site and invite hosts to the tier's wallet with a 302; /api/* stays open. CI applies with no -var, so flip a tier by editing this default (README)."
+  type        = map(bool)
+  default = {
+    dev     = false
+    staging = true
+    prod    = false
+  }
+  nullable = false
+}
+
 variable "basic_auth_required" {
   description = "Whether the front end answers 503 without its KeyValueStore basic-auth key. Null permits a missing key in every environment. A present key still gates the site."
   type        = bool

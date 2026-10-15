@@ -56,7 +56,7 @@ export type CampaignProps = Record<string, string | number | boolean | undefined
 export type InAppCardWhen = "up_front" | "after_miss"
 /** The platform and app whose built-in browser showed the card. */
 export type InAppBrowser = "ios_x" | "ios_other" | "android_x" | "android_other"
-export type InAppCardControl = "open_link" | "copy_link"
+export type InAppCardControl = "open_link" | "copy_link" | "update_link"
 export type InAppCardProps = { when: InAppCardWhen; in_app: InAppBrowser }
 
 /**

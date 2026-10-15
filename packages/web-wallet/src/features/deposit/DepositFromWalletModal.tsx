@@ -89,6 +89,8 @@ export function DepositFromWalletModal({
   deposit,
   token,
   fee,
+  registration = false,
+  minimum: minimumToReceive,
   valuation,
   onClose,
   onSent,
@@ -104,6 +106,11 @@ export function DepositFromWalletModal({
   token: DepositTokenOption
   /** Protocol fee in display units; the modal cannot submit until it is known. */
   fee?: string
+  /** A registration address: `fee` is the registration's own, fixed by its record, not re-read. */
+  registration?: boolean
+  /** The least to receive, in display units, when the address needs more than the usual $1: a
+   * registration's floor less what it already holds. */
+  minimum?: string
   /** Prices `token` for the published limit; nothing can be sent without it. */
   valuation?: UsdValuation
   onClose: () => void
@@ -155,7 +162,7 @@ export function DepositFromWalletModal({
   }
 
   const parsed = parseAmount(amount)
-  const minimum = 1
+  const minimum = Math.max(1, Number(minimumToReceive ?? 0))
   // The typed amount is what lands; the wallet sends that plus the fee. The published limit counts
   // the send; the protocol ceiling counts the credit, which only the settlement token states up front.
   const limits =
@@ -248,7 +255,7 @@ export function DepositFromWalletModal({
             required,
             unknownCapacity: UNKNOWN_CAPACITY,
             shownFee: fee,
-            freshFee: fresh.feeDisplay,
+            freshFee: registration ? fee : fresh.feeDisplay,
           }),
         onSubmitted: (txHash) => {
           submitted = true

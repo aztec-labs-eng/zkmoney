@@ -72,8 +72,8 @@ export function mockOnboarding(): {
   return {
     ...mock,
     handle: q.get("handle") ?? "honktheg00se",
-    min: parseUnits(q.get("min") ?? (earned ? "4.4" : "9.5"), 18),
-    fee: parseUnits(q.get("fee") ?? (earned ? "0.5" : "4.9"), 18),
+    min: parseUnits(q.get("min") ?? (earned ? "4.4" : "3.9"), 18),
+    fee: parseUnits(q.get("fee") ?? (earned ? "0.5" : "5.5"), 18),
     cut: parseUnits(q.get("cut") ?? "0.1", 18),
     tokenSymbol: (TOKENS as readonly string[]).includes(token) ? token : "DAI",
     received: received === null ? undefined : parseUnits(received, 18),

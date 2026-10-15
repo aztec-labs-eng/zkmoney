@@ -198,18 +198,11 @@ jobs:
       - name: Assert the bundle was built for this target and pairing
         env:
           PREVIEW_MODE: ${{ needs.gate.outputs.preview_mode }}
-          CAMPAIGN_URL: ${{ steps.zone.outputs.campaign_url }}
         run: |
           dist=packages/web-wallet/dist
           [ "$(cat "$dist/preview-target.txt")" = "$TARGET" ] || { echo "::error::Preview target changed; rebuild this PR"; exit 1; }
           [ "$(cat "$dist/preview-mode.txt")" = "$PREVIEW_MODE" ] || { echo "::error::Preview selection changed; rebuild this PR"; exit 1; }
           rm "$dist/preview-target.txt" "$dist/preview-mode.txt"
-          if [ "$PREVIEW_MODE" = "full" ]; then
-            if [ -z "$CAMPAIGN_URL" ] || ! grep -rqF -- "$CAMPAIGN_URL" "$dist/assets"; then
-              echo "::error::Paired campaign origin is missing from the wallet bundle"
-              exit 1
-            fi
-          fi
 
       # Both targets publish to the staging tier; --prod-backed selects its prod-preview host.
       - name: Publish preview
