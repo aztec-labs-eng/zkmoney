@@ -1,6 +1,4 @@
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { Hex } from "viem"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
@@ -94,8 +92,6 @@ export async function prepareFrozenMetadataSource(
       recipient: user.getAddress(),
       amount,
       sharedSecretFr: Fr.random(),
-      l1ChainId: 31337n,
-      teeSigner: source.signer,
       tokenContract: source.tokenContract,
       adminUrl: chain.adminUrl,
     })
@@ -143,10 +139,7 @@ export async function prepareFrozenMetadataSource(
     await send(FROZEN_NOTES[0] + FROZEN_NOTES[1] + SPENT_AFTER_FREEZE / 2n)
     const spent = descriptors[1]!
     const consumed = await isSipaDepositClaimed(chain.node, {
-      l1Portal: source.tuple.portal as Hex,
-      l1ChainId: 31337n,
-      l2Token: AztecAddress.fromStringUnsafe(source.tuple.l2Token),
-      rollupVersion: chain.rollupVersion,
+      portalDomain: await source.portal.getPortalDomain(),
       recipient: user.getAddress(),
       messageSecret: Fr.fromString(spent.sharedSecretSalt),
       amount: BigInt(spent.amount),

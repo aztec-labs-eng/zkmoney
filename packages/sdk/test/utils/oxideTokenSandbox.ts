@@ -89,6 +89,8 @@ export type SandboxTeePortalStackOptions = {
   caps?: PortalCapsOpts
   tokenName?: string
   tokenSymbol?: string
+  /** Binds the portal to this underlying ERC20 instead of a fresh test token. */
+  existingTestToken?: Address
 }
 
 /**
@@ -154,6 +156,7 @@ export async function tryDeploySandboxTeePortalStack(
       caps: options.caps,
       tokenName: options.tokenName,
       tokenSymbol: options.tokenSymbol,
+      existingTestToken: options.existingTestToken,
       publishL2Token: options.publishL2Token,
     },
   )
