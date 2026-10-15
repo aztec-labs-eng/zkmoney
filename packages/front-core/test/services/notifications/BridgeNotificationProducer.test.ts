@@ -405,6 +405,15 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       expect(titles).not.toContain("Deposit complete")
     })
 
+    it("reports an upgrade's first refund, which has no exit record, as a move", async () => {
+      producer.start()
+      feed.emit([sipaDeposit({ phase: "claimed", intent: "metadata", endTime: 1_200 })])
+      await producer.flush()
+      const titles = notifications.list().map((e) => e.title)
+      expect(titles).toContain("Migration complete")
+      expect(titles).not.toContain("Deposit complete")
+    })
+
     it("walks the real feed from leaving to arriving to complete, one live row at a time", async () => {
       resetSingleton(ActivityFeed as unknown as { instance: ActivityFeed | null })
       resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
