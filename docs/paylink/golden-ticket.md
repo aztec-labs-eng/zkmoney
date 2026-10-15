@@ -38,11 +38,12 @@ flow). Prerequisite reading: [`paylinks.md`](./paylinks.md) for the escrow lifec
    registration SIPA.
 5. Review the claim (11118:54014): the payment, its memo, the tag price waived, the network fee
    (with the prover tip when the review commits one) and what opens the wallet, priced from the note
-   the witness read. Claim runs one
-   voucher batch of five calls: the account authorizes the two intents, the escrow claims, the token
-   withdraws the slice to the SIPA, the Broadcaster publishes the withdrawal's release operation, and
-   the token publishes the batch's DA. The account's address commits to its
-   passkey, so it authorizes with that key and needs no setup call. An email link proves its
+   the witness read. For a direct link whose escrow class has `claim_with_withdrawal`, Claim runs one
+   voucher batch of three calls: the escrow claims, sending the slice to the SIPA and the rest to the
+   account, the Broadcaster publishes the withdrawal's release operation, and the token publishes the
+   batch's DA. The account signs nothing, so there is no passkey assertion. An email link, or a direct
+   link of an earlier escrow class, claims with the five-call batch in §4.1, which the account
+   authorizes with one passkey assertion. An email link proves its
    claimer-bound zkJWT here. The stash is cleared and the wallet opens. Close enters the wallet with
    the payment unclaimed; Home leads back to the claim.
 6. The withdrawal is proven and finalized on L1, the relayer sweeps the SIPA and `register` runs
@@ -96,11 +97,15 @@ Every price a ticket surface shows or acts on needs the live cut and, for the ta
 
 ### 4.1 The claim batch
 
-`claimSponsoredPaylink(params, sponsor, { voucher: { withdraw }, withdraw })` runs `[account.authorize_intents, escrow.claim, token.withdraw, broadcaster.broadcast_l1_operation_2k, token.publish_da]` on the voucher rail with the escrow as the ClaimFPC user. That is five calls, which is `MAX_SPONSORED_CALLS`, so the batch is full. The burn settles into the plain withdrawal executor with the SIPA as the payload's recipient, and the broadcast is its release operation (see [Withdrawals](../bridge/withdrawals.md)). The recipient's account contributes the first call, authorizing both intents under one passkey signature: its address commits to that key, so it can sign before it is initialized and the batch needs no setup call. The rail's policy is open (a single `ByAny`
-entry), so no policy leaf changes. The claim's note is spent in the same transaction and oxide's
-collector squashes it as transient, so the TEE attests the escrow spend and the burn. `withdraw` may
-also ride a non-voucher claim, though a paylink signup always has a voucher because the account is
-fresh.
+`claimSponsoredPaylink(params, sponsor, { voucher: { withdraw } })` runs `[escrow.claim_with_withdrawal, broadcaster.broadcast_l1_operation_2k, token.publish_da]` on the voucher rail with the escrow as the ClaimFPC user. The escrow burns the slice into the plain withdrawal executor with the SIPA as the payload's recipient and pays the rest to the account; the broadcast is the burn's release operation (see [Withdrawals](../bridge/withdrawals.md)). No call is the account's, so the claim needs no passkey assertion. The escrow's change note is spent in the same transaction and oxide's collector squashes it as transient, so the TEE attests the escrow spend, the payout and the burn. The rail's policy is open (a single `ByAny`
+entry), so no policy leaf changes.
+
+An escrow class without `claim_with_withdrawal` ([paylink-contracts.md §5c](paylink-contracts.md))
+claims with `[account.authorize_intents, escrow.claim, token.withdraw, broadcaster.broadcast_l1_operation_2k, token.publish_da]`,
+five calls, which is `MAX_SPONSORED_CALLS`. The account authorizes the claim and the burn under one
+passkey signature; its address commits to that key, so it can sign before it is initialized and the
+batch needs no setup call. `withdraw` may also ride a non-voucher claim, which takes the same
+five-call shape, though a paylink signup always has a voucher because the account is fresh.
 
 The web flow asks for the burn explicitly through
 `claimSponsoredLink(..., { fundRegistration: true })`. In that mode a missing reservation, an

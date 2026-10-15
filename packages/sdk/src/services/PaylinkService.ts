@@ -25,6 +25,7 @@ import { buildTokenOperationCall } from "./tokenOperationCall.js"
 import type { Operation } from "../oxide/index.js"
 import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylink/paylinkL1Claim.js"
 import { makePaylinkSpendMetadataResolver } from "./paylink/paylinkSpendMetadata.js"
+import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
 import { TokenService } from "./TokenService.js"
@@ -1439,6 +1440,11 @@ export class PaylinkService extends ServiceBase {
     }
     const prepared = await this.prepareSponsoredEscrow(claimParams, sponsor)
     const { escrow, user, meta } = prepared
+    const voucherBurn = options?.voucher?.withdraw
+    if (!isEmail && voucherBurn && escrow.methods.claim_with_withdrawal) {
+      return (await this.claimWithWithdrawal(prepared, voucherBurn, sponsor, options?.operationId))
+        .txHash
+    }
 
     let claimInteraction
     if (isEmail) {
@@ -1524,6 +1530,62 @@ export class PaylinkService extends ServiceBase {
     })
   }
 
+  /**
+   * A voucher claim whose escrow burns the registration slice itself: `claim_with_withdrawal` pays
+   * `withdraw` to L1 and the rest to this account, so the batch has no account call and no passkey
+   * assertion. Only escrow classes carrying that function take this path.
+   */
+  private async claimWithWithdrawal(
+    prepared: Awaited<ReturnType<PaylinkService["prepareSponsoredEscrow"]>>,
+    withdraw: PaylinkClaimWithdraw,
+    sponsor: PaylinkSponsorContext,
+    operationId?: string,
+  ): Promise<{ txHash: string; blockNumber: number }> {
+    const { escrow, user, meta } = prepared
+    const payout = await planPayout(
+      this.wallet,
+      this.contractService,
+      (
+        await this.tokenService.getTokenContract()
+      ).address,
+      {
+        from: escrow.address,
+        recipient: withdraw.l1Recipient,
+        amount: withdraw.amount,
+        proverTip: withdraw.proverTip,
+      },
+      withdraw.withdrawal,
+    )
+    const interaction = escrow.methods.claim_with_withdrawal!(
+      user,
+      withdraw.amount,
+      payout.plainWithdrawal.executor,
+      getUserPayloadHash(payout.userPayload),
+      withdraw.proverTip,
+      meta,
+    )
+    return this.sendSponsoredEscrowCall(
+      prepared,
+      interaction,
+      sponsor,
+      { operationId, voucher: { railId: sponsor.railId } },
+      {
+        accountFree: true,
+        teeUnsignedInteractions: payout.broadcasts,
+        plainWithdrawal: payout.plainWithdrawal,
+        withdrawals: [
+          {
+            executor: payout.plainWithdrawal.executor,
+            userPayload: payout.userPayload,
+            amount: withdraw.amount,
+            proverTip: withdraw.proverTip,
+          },
+        ],
+        expectedWithdrawalAmount: withdraw.amount,
+      },
+    )
+  }
+
   /** Rebuild the escrow in this PXE and register what a sponsored call on it needs. */
   private async prepareSponsoredEscrow(claimParams: PaylinkParams, sponsor: PaylinkSponsorContext) {
     const account = this.asObsidionAccount()
@@ -1556,7 +1618,11 @@ export class PaylinkService extends ServiceBase {
     extra?: Pick<
       SponsoredTeeOperationArgs,
       "teeUnsignedInteractions" | "expectedWithdrawalAmount" | "plainWithdrawal"
-    > & { withdrawals?: PlainWithdrawalOperation[] },
+    > & {
+      withdrawals?: PlainWithdrawalOperation[]
+      /** The escrow pays and its call needs no authwit, so the account authorizes nothing. */
+      accountFree?: boolean
+    },
   ): Promise<{ txHash: string; blockNumber: number }> {
     const { account, user, instance, keys, depositTxHash, fpcArtifact } = prepared
     const { chainId, version } = await chainInfoFields(this.wallet)
@@ -1591,16 +1657,18 @@ export class PaylinkService extends ServiceBase {
         ),
       )
     }
-    const authorized = await authorizeSponsoredBatch(
-      this.wallet,
-      this.contractService,
-      sponsor,
-      user,
-      account.getAuthProvider(),
-      intentHashes,
-      { chainId, version },
-    )
-    // The voucher is the escrow's note, so the escrow pays; the account still authorizes.
+    const authorized = extra?.accountFree
+      ? undefined
+      : await authorizeSponsoredBatch(
+          this.wallet,
+          this.contractService,
+          sponsor,
+          user,
+          account.getAuthProvider(),
+          intentHashes,
+          { chainId, version },
+        )
+    // The voucher is the escrow's note, so the escrow pays; the account still authorizes its calls.
     const payer = options?.voucher ? instance.address : user
     const op = await buildSponsoredTeeOperation(
       {
@@ -1615,7 +1683,7 @@ export class PaylinkService extends ServiceBase {
         railId: sponsor.railId,
         policy: sponsor.policy,
         user: payer,
-        intentsAccount: user,
+        ...(authorized && { intentsAccount: user, ...authorized }),
         tokenContract: token,
         signer: this.getTeeSigner(),
         operations: [
@@ -1636,7 +1704,6 @@ export class PaylinkService extends ServiceBase {
           await contractClassWitness(instance),
           ...(withdrawOp ? [undefined] : []),
         ],
-        ...authorized,
         gate: sponsor.subscribe?.gate,
         teeUnsignedInteractions: [
           ...(extra?.teeUnsignedInteractions ?? []),
