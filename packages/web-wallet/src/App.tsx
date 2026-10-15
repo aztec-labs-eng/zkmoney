@@ -52,6 +52,7 @@ import {
   useRegistrationDepositOwed,
 } from "./features/onboarding/openRegistration"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
+import { prefetchLiveSavingsApy } from "./features/savings/savingsGateway"
 import { drawnOfferTag, subscribeDrawnOffer } from "./features/onboarding/nameGrant"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
@@ -413,6 +414,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
       // Bound before first render so even pre-route events (PXE boot) are consent-gated.
       bindAnalyticsConsent(() => services.configService.get("analyticsConsent"))
       wireTxTimingAnalytics()
+      prefetchLiveSavingsApy()
       setConfigReady(true)
     })
   }, [services])
