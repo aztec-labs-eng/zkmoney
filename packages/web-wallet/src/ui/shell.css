@@ -6570,6 +6570,122 @@ details[open] .ww-withdraw__warning-chevron {
   text-decoration: underline;
 }
 
+/* Where the new passkey lives: the chosen option as a card, the options in a list over the content
+   below it. A lone option is the same card, unoutlined, as it is not a control. */
+.ww-choice {
+  position: relative;
+  align-self: stretch;
+}
+.ww-choice__card {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 11px 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+  font-family: var(--font-body);
+  text-align: left;
+  color: var(--text-primary);
+}
+/* Beats `.zkm-btn-reset { border; background; padding }`. */
+.zkm-btn-reset.ww-choice__trigger {
+  padding: 11px 14px;
+  border: 1.5px solid rgba(173, 51, 255, 0.75);
+  background: rgba(160, 0, 255, 0.1);
+  text-align: left;
+}
+.zkm-btn-reset.ww-choice__trigger:focus-visible,
+.ww-choice__list:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.zkm-btn-reset.ww-choice__trigger:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ww-choice__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+}
+.ww-choice__text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.ww-choice__text b {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.ww-choice__text small {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+.ww-choice__chevron,
+.ww-choice__check {
+  flex: none;
+  display: grid;
+  margin-left: auto;
+}
+.ww-choice__chevron {
+  color: var(--text-secondary);
+  transition: transform 0.15s;
+}
+.ww-choice__trigger[aria-expanded="true"] .ww-choice__chevron {
+  transform: rotate(180deg);
+}
+.ww-choice__check {
+  width: 18px;
+  color: #c47bff;
+}
+.ww-choice__list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 18px;
+  background: #2b2b2b;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+.ww-choice__option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: var(--radius-12);
+  cursor: pointer;
+}
+.ww-choice__option[data-active] {
+  background: rgba(255, 255, 255, 0.06);
+}
+.ww-choice__option[aria-selected="true"] {
+  background: rgba(160, 0, 255, 0.12);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-choice__chevron {
+    transition: none;
+  }
+}
+
 /* Sign-in has no modal behind it, so its passkey states take their own sheet instead of sitting
    as loose text on the gradient. */
 .ww-passkey-sheet {
