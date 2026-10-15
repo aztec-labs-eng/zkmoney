@@ -52,34 +52,6 @@ export async function pendingRegistrationRecord(
 }
 
 /**
- * The pending step's revealed registration deposit address. The reveal waits on the passkey
- * ceremony + the NameClaim (and on PXE boot when it is still coming up), so the poll is generous.
- */
-export async function revealedDepositAddress(page: Page, timeoutMs = 300_000): Promise<string> {
-  // The row shows the address abbreviated so it can be eyeballed against a wallet's own display,
-  // and carries the full 40 hex characters on the copy control instead. Read it there: the visible
-  // text has no complete address to scrape.
-  // Two waits, because they fail for different reasons. The row itself is a render, so a minute
-  // is generous; the address inside it waits on the ceremony, the PXE boot and the claim. Folding
-  // them into one long wait is what let a wrong locator take five minutes to report.
-  await expect(page.locator(".ww-send-to")).toBeVisible({ timeout: 60_000 })
-  const copy = page.getByRole("button", { name: /^Copy deposit address 0x[0-9a-fA-F]{40}$/ })
-  await expect(copy).toBeVisible({ timeout: timeoutMs })
-  const label = (await copy.getAttribute("aria-label")) ?? ""
-  return label.match(/0x[0-9a-fA-F]{40}/)![0]
-}
-
-/**
- * Drive the full onboarding flow and land on the wallet home. Each stage transition is an on-chain
- * assertion: the register dialog is reached after a live Registry claim-status read; the deposit
- * address is revealed once the durable record + signed NameClaim exist; funding the address on L1
- * is what the deposit watch turns into instant access ("All set!" → home). Confirmation
- * — the relayer's sweep writing the Registry — is proven separately below, by waiting for the
- * background detection tick to settle the identity and cache the NameClaim artifacts.
- *
- * Returns the account's L2 address from the persisted identity.
- */
-/**
  * The registration sheet is open and showing this tag.
  *
  * The heading names the route the tag takes, waived or bought, and the tag sits beside it in its
@@ -97,6 +69,16 @@ export async function expectRegistrationSheet(
   await expect(page.getByText(`@${handle}`, { exact: true })).toBeVisible()
 }
 
+/**
+ * Drive the full onboarding flow and land on the wallet home. Each stage transition is an on-chain
+ * assertion: the register dialog is reached after a live Registry claim-status read; the claim
+ * enters the wallet, whose activation card keeps the tag and opens the deposit screen, which
+ * broadcasts the registration address; funding it on L1 is what the relayer sweeps. Confirmation
+ * — the sweep writing the Registry — is proven by waiting for the background detection tick to
+ * settle the identity and cache the NameClaim artifacts.
+ *
+ * Returns the account's L2 address from the persisted identity.
+ */
 export async function onboard(
   page: Page,
   handle: string,
@@ -117,23 +99,29 @@ export async function onboard(
   await page.getByTestId("unlock-access").click()
   await expectRegistrationSheet(page, handle)
   // Deposit: real passkey ceremony, then the claim chains automatically on the same spinner and
-  // the pending step reveals the registration deposit address. A laptop holds at the phone steps
-  // first; a phone's own passkey opens at once.
+  // enters the wallet. A laptop holds at the phone steps first; a phone's passkey opens at once.
   await page.getByRole("button", { name: /^Deposit/ }).click()
   if (opts?.posture !== "phone") {
     if (opts?.route === "local")
       await page.getByTestId("phone-steps-local").click({ timeout: 60_000 })
     else await continuePastPhoneSteps(page)
   }
-  const depositAddress = await revealedDepositAddress(page)
+  // Home's activation card: keep the claimed tag (the pick's default), then open the deposit
+  // screen, which broadcasts the registration address.
+  await page.getByTestId("activation-pick-tag").click({ timeout: 180_000 })
+  await page.getByTestId("pick-tag-continue").click()
+  // The pick's Continue sits on the card's bottom edge, where its hover lift never settles.
+  await page.mouse.move(0, 0)
+  await page.getByTestId("activation-deposit").click()
   // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
   // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
   await expect
     .poll(async () => (await pendingRegistrationRecord(page))?.broadcast, { timeout: 180_000 })
     .toBe(true)
+  const depositAddress = (await pendingRegistrationRecord(page))!.sipaAddress
   await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
-  // The deposit covers the quote, so entry is instant — before the relayer's sweep. Home's balance
-  // label: the word, or the account pill where the profile lists a savings asset.
+  // Once the deposit is seen the deposit screen hands back to Home — before the relayer's sweep.
+  // Home's balance label: the word, or the account pill where the profile lists a savings asset.
   await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: 180_000 })
   const address = (
     JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as { address: string }
@@ -154,14 +142,15 @@ export async function onboard(
   expect(await hasCachedNameClaim(page, address, 120_000)).toBe(true)
   // Onboarding ends at the confirmed tag, and the wallet then asks once about usage analytics.
   // Decline by default so other specs send no usage events.
-  await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible({
-    timeout: flowTimeout,
-  })
+  const consent = page.getByRole("heading", { name: "Help improve zk.money" })
+  await expect(consent).toBeVisible({ timeout: flowTimeout })
   await page
     .getByRole("button", {
       name: (opts?.consent ?? "decline") === "grant" ? "Share anonymous data" : "No thanks",
     })
     .click()
+  // The dialog closes once the answer is stored; a reload before that loses it.
+  await expect(consent).toBeHidden()
   return address
 }
 
