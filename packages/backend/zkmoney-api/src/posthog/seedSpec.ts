@@ -106,6 +106,12 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "registration_deposit_opened",
   "name_sheet_opened",
   "name_route_chosen",
+  "tag_change_opened",
+  "tag_change_route_chosen",
+  "tag_change_confirmed",
+  "tag_change_funded",
+  "tag_change_registered",
+  "tag_change_abandoned",
   "passkey_by_tag_lookup_resolved",
   // Campaign waitlist pings (ULT-774).
   "campaign_landing_view",
@@ -187,6 +193,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "simulation_ms",
   "since_confirm_ms",
   "source",
+  "speed",
   "stage",
   "status",
   "step",
@@ -784,6 +791,51 @@ group by route order by accounts desc`,
           "Availability verdicts the sheet showed, once per distinct name: available, taken or blocked.",
         query: trends([ev("onboarding_handle_checked", { label: "Name checks" })], {
           breakdown: ["status"],
+        }),
+      },
+      {
+        name: "Tag changes by day",
+        description:
+          "Daily counts, not people, of a registered user changing tag from Settings: opened, a route chosen in the sheet, Change tag confirmed, the funding batch mined, and the new tag registered. abandoned is every exit; Tag-change exits splits it. Rows are counted once by uuid.",
+        query: hogql(
+          `
+select toStartOfDay(timestamp) as day,
+  countIf(event = 'tag_change_opened') as opened,
+  countIf(event = 'tag_change_route_chosen') as routes_chosen,
+  countIf(event = 'tag_change_confirmed') as confirmed,
+  countIf(event = 'tag_change_funded') as funded,
+  countIf(event = 'tag_change_registered') as registered,
+  countIf(event = 'tag_change_abandoned') as abandoned
+from (
+  select distinct uuid, event, timestamp
+  from events
+  where event in ('tag_change_opened', 'tag_change_route_chosen', 'tag_change_confirmed',
+      'tag_change_funded', 'tag_change_registered', 'tag_change_abandoned')
+    and {filters}
+)
+group by day order by day desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Tag-change routes and confirmations",
+        description:
+          "Tag changes by the route chosen in the sheet (pay, invite or past_user), and confirmations by the balance's amount range and the speed picked.",
+        query: trends(
+          [
+            ev("tag_change_route_chosen", { label: "Routes chosen" }),
+            ev("tag_change_confirmed", { label: "Confirmed" }),
+          ],
+          { breakdown: ["route", "amount_bucket", "speed"] },
+        ),
+      },
+      {
+        name: "Tag-change exits",
+        description:
+          "Tag changes that stopped, by step (sheet, confirm, account or funding) and reason: cancelled by the user, a funding-guard refusal (balance_short, records_pending, savings_held, allowance_short), passkey_refused or failed.",
+        query: trends([ev("tag_change_abandoned", { label: "Exits" })], {
+          breakdown: ["step", "reason"],
         }),
       },
       {

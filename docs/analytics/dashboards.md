@@ -85,6 +85,9 @@ Every signup's steps, from the "Create wallet" screen to the confirmed tag (see 
 | Deposit addresses by route | Trends, breakdown by `route` (`random` \| `paid` \| `invite` \| `past_user` \| `ticket`) — how the tag whose deposit address showed was got. A registration this browser did not start reports no route; a ticket signup asks no deposit | `registration_deposit_shown` |
 | Name sheet opens and routes | Trends — Choose your name sheets opened, by `screen` (`activation` \| `deposit` \| `settings`), and names chosen through it, by `route` (`pay` \| `invite` \| `past_user`) | `name_sheet_opened`, `name_route_chosen` |
 | Name sheet verdicts | Trends, breakdown by `status` (`available` \| `taken` \| `blocked`), once per distinct name the sheet checked | `onboarding_handle_checked` |
+| Tag changes by day | HogQL table: one count per tag-change step per UTC day, counted once by `uuid` — opened from Settings, route chosen, Change tag confirmed, funding batch mined, new tag registered, and every exit | `tag_change_opened`, `_route_chosen`, `_confirmed`, `_funded`, `_registered`, `_abandoned` |
+| Tag-change routes and confirmations | Trends — routes chosen by `route` (`pay` \| `invite` \| `past_user`), and confirmations by `amount_bucket` (the balance's range) and `speed` (`standard` \| `faster`) | `tag_change_route_chosen`, `tag_change_confirmed` |
+| Tag-change exits | Trends, breakdown by `step` (`sheet` \| `confirm` \| `account` \| `funding`) and `reason` (`cancelled`, the funding guard's `balance_short` \| `records_pending` \| `savings_held` \| `allowance_short`, `passkey_refused`, `failed`) | `tag_change_abandoned` |
 | Failed signup steps | Trends, breakdown by `step` (`draw` \| `account` \| `claim`) and `code`. Passkey failures are on the Passkeys dashboard | `onboarding_failed` |
 
 ### 2. Send (contact send + pay-a-request)
