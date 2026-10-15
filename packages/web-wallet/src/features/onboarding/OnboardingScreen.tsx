@@ -838,7 +838,10 @@ export function OnboardingScreen({
       if (gen === inviteGen.current) setInviteBusy(false)
     }
   }
-  /** Swaps the drawn tag for another draw; the shown tag stays if the draw fails. */
+  /**
+   * Swaps the shown tag for another draw, dropping any kept or picked one; the shown tag stays if the
+   * draw fails.
+   */
   const rerollDrawnTag = async () => {
     const gen = ++drawGen.current
     try {
@@ -847,6 +850,7 @@ export function OnboardingScreen({
       fireOnboardingEvent("onboarding_tag_drawn")
       stashDrawnGrant(tag, grantToken)
       setDrawnOfferTag(tag)
+      setChosenTag(undefined)
     } catch (err) {
       fireEvent("action_failed", { action: "draw_tag", code: failureCode(err) })
     }
@@ -865,6 +869,8 @@ export function OnboardingScreen({
 
   /** Home's passkey step: the passkey and the claim run under the chosen tag. */
   const createChosenAccount = () => {
+    // A shuffle still in flight would replace the grant the claim spends.
+    drawGen.current++
     // An in-app browser holds at the terms sheet, which explains why no passkey can start.
     if (inAppHold) setStep("terms")
     else {
