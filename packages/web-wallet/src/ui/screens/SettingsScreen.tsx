@@ -30,6 +30,13 @@ import { useHideBalances } from "../prefs"
 import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/onboarding/openRegistration"
 import { ChooseNameSheet } from "../../features/onboarding/ChooseNameSheet"
+import type { TagChangeRoute } from "../../features/onboarding/tagChange"
+import { TagChangeConfirmModal } from "../../features/onboarding/TagChangeConfirmModal"
+import {
+  reportTagChangeAbandoned,
+  reportTagChangeOpened,
+  reportTagChangeRouteChosen,
+} from "../../features/onboarding/tagChangeFunnel"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"
@@ -80,8 +87,12 @@ export function SettingsScreen() {
     | "recover"
     | "config"
     | "name"
+    | "change"
   >()
+  const [pick, setPick] = useState<{ name: string; route: TagChangeRoute }>()
   const tagChangeable = useRegistrationTagChangeable()
+  // An unpaid registration renames in place; a settled one moves to a new account.
+  const settled = !!identity?.handle && !identity.pending
   const allowance = useSponsoredAllowance()
   useEffect(() => {
     // Uses change with every sponsored batch, so each visit reads again.
@@ -148,11 +159,15 @@ export function SettingsScreen() {
             trailing={
               <>
                 <Trailing>{identity ? `@${identity.handle}` : "—"}</Trailing>
-                {tagChangeable ? (
+                {tagChangeable || settled ? (
                   <button
                     type="button"
                     className="zkm-btn-reset ww-deposit__link"
-                    onClick={() => setModal("name")}
+                    onClick={() => {
+                      if (tagChangeable) return setModal("name")
+                      reportTagChangeOpened()
+                      setModal("change")
+                    }}
                   >
                     Change
                   </button>
@@ -291,6 +306,31 @@ export function SettingsScreen() {
       {modal === "recover" && <StrandedRecoveryModal onClose={() => setModal(undefined)} />}
       {modal === "name" && identity?.handle && (
         <ChooseNameSheet tag={identity.handle} onClose={() => setModal(undefined)} />
+      )}
+      {modal === "change" && identity?.handle && !pick && (
+        <ChooseNameSheet
+          tag={identity.handle}
+          mode="change"
+          onClose={() => {
+            reportTagChangeAbandoned("sheet", "cancelled")
+            setModal(undefined)
+          }}
+          onChoose={(name, route) => {
+            reportTagChangeRouteChosen(route === "past-user" ? "past_user" : route)
+            setPick({ name, route })
+          }}
+        />
+      )}
+      {modal === "change" && identity?.handle && pick && (
+        <TagChangeConfirmModal
+          from={identity.handle}
+          to={pick.name}
+          route={pick.route}
+          onClose={() => {
+            setPick(undefined)
+            setModal(undefined)
+          }}
+        />
       )}
     </div>
   )

@@ -4730,6 +4730,11 @@
 .ww-choose-name__label {
   color: var(--text-secondary);
 }
+.ww-tag-change__warning {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
 .ww-deposit__confirm {
   display: flex;
   flex-direction: column;

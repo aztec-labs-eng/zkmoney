@@ -25,6 +25,8 @@ export type TagChangeRoute = "pay" | "invite" | "past-user"
 export interface TagChangeAccount {
   keys: OnboardingKeys
   credentialId: string
+  pubkey: string
+  authenticatorType?: "platform" | "security-key"
   storageId: string
   l2Address: string
   record: PendingRegistrationRecord
@@ -39,6 +41,8 @@ export async function mintTagChangeAccount(
   route: TagChangeRoute,
   wallet: ObsidionWallet,
   onStatus?: (status: string) => void,
+  /** Runs once the new keys exist and before the claim: the earned routes' entitlement carry. */
+  beforeClaim?: (keys: OnboardingKeys) => Promise<void>,
 ): Promise<TagChangeAccount> {
   const config = getConfig()
   const auth = getAuthService()
@@ -59,6 +63,7 @@ export async function mintTagChangeAccount(
   const keys = await onboardingKeysFor(account, created.secretKey, created.authProvider)
   const storageId = await storageIdFromSecret(new Uint8Array(created.secretKey.toBuffer()))
   const scope = await registrationScope(storageId, created.credentialId)
+  await beforeClaim?.(keys)
   onStatus?.("Claiming your new tag...")
   const outcome = await claimTag(
     tag,
@@ -91,6 +96,8 @@ export async function mintTagChangeAccount(
   return {
     keys,
     credentialId: created.credentialId,
+    pubkey: created.pubkey,
+    authenticatorType: created.authenticatorType,
     storageId,
     l2Address,
     record,

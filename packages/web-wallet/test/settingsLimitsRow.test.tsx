@@ -33,16 +33,26 @@ vi.mock("@obsidion/front-core", () => ({
   useConfigValue: () => ({ value: false, setValue: vi.fn() }),
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-const name = vi.hoisted(() => ({ owed: false }))
+const name = vi.hoisted(() => ({ owed: false, pending: false }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
-  loadWalletIdentity: () => ({ handle: "brave-otter-42" }),
+  loadWalletIdentity: () => ({ handle: "brave-otter-42", pending: name.pending }),
 }))
 vi.mock("../src/features/onboarding/openRegistration", () => ({
   useNameClaimPending: () => false,
   useRegistrationTagChangeable: () => name.owed,
 }))
 vi.mock("../src/features/onboarding/ChooseNameSheet", () => ({
-  ChooseNameSheet: ({ tag }: { tag: string }) => <div data-testid="choose-name">{tag}</div>,
+  ChooseNameSheet: ({ tag, mode = "claim" }: { tag: string; mode?: string }) => (
+    <div data-testid="choose-name">{`${mode}:${tag}`}</div>
+  ),
+}))
+vi.mock("../src/features/onboarding/TagChangeConfirmModal", () => ({
+  TagChangeConfirmModal: () => null,
+}))
+vi.mock("../src/features/onboarding/tagChangeFunnel", () => ({
+  reportTagChangeAbandoned: () => {},
+  reportTagChangeOpened: () => {},
+  reportTagChangeRouteChosen: () => {},
 }))
 vi.mock("../src/lib/analytics", () => ({ appVersion: "0.0.0" }))
 vi.mock("../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
@@ -207,6 +217,7 @@ describe("SettingsScreen Tag row", () => {
     )
   afterEach(() => {
     name.owed = false
+    name.pending = false
   })
 
   it("offers Change while the registration is owed its deposit, and it opens the name sheet", async () => {
@@ -214,12 +225,22 @@ describe("SettingsScreen Tag row", () => {
     await render()
     await act(async () => change()!.click())
     expect(container.querySelector('[data-testid="choose-name"]')?.textContent).toBe(
-      "brave-otter-42",
+      "claim:brave-otter-42",
     )
   })
 
-  it("keeps the tag locked once the first deposit has landed", () => {
+  it("keeps the tag locked while a paid registration confirms", async () => {
+    name.pending = true
+    await render()
     expect(container.querySelector('[data-row="Tag"]')?.textContent).toBe("Tag@brave-otter-42")
     expect(change()).toBeUndefined()
+  })
+
+  it("offers Change for a settled tag, and it opens the sheet in change mode", async () => {
+    await render()
+    await act(async () => change()!.click())
+    expect(container.querySelector('[data-testid="choose-name"]')?.textContent).toBe(
+      "change:brave-otter-42",
+    )
   })
 })

@@ -700,7 +700,7 @@ export type ClaimTagOutcome =
  * The bootstrap-key request-auth provider for `/domain/sign` (front-core `BootstrapKeyProvider`,
  * PR #1174): the wallet's own bootstrap key signs the request's `clientDataHash` directly.
  */
-function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): BootstrapKeyProvider {
+export function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): BootstrapKeyProvider {
   return bootstrapKeyProvider(deriveBootstrapKey(masterSecret))
 }
 

@@ -14,6 +14,7 @@ import { useNameAvailability, type NameAvailability } from "./nameAvailability"
 import { askedTotal } from "./registrationAsk"
 import { rememberRegistrationRoute, type RegistrationRoute } from "./registrationFunnel"
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
+import type { TagChangeRoute } from "./tagChange"
 import { setVerifyOpen, usePastUserCheck, useVerifyOpen } from "./usePastUserCheck"
 import { VerifyPastUserModal } from "./VerifyPastUserModal"
 
@@ -35,8 +36,23 @@ const REGISTRATION_ROUTES: Record<"invite" | "past-user" | "pay", RegistrationRo
   "pay": "paid",
 }
 
-/** Picks a name of the user's own before the first deposit, in place of the drawn `tag`. */
-export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => void }) {
+/**
+ * Picks a name of the user's own before the first deposit, in place of the drawn `tag`. In
+ * `change` mode the identity is settled: the pick goes to `onChoose`, which prices and runs the
+ * tag change.
+ */
+export function ChooseNameSheet({
+  tag,
+  onClose,
+  mode = "claim",
+  onChoose,
+}: {
+  tag: string
+  onClose: () => void
+  mode?: "claim" | "change"
+  onChoose?: (name: string, route: TagChangeRoute) => void
+}) {
+  const changing = mode === "change"
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { obsidionAccount } = useAccountContext()
@@ -53,6 +69,7 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
   const { status, checking } = useNameAvailability(typed, fresh)
   const available = fresh && !checking && status === "available"
   useEffect(() => {
+    if (changing) return
     fireOnboardingEvent("name_sheet_opened", {
       screen: pathname === "/deposit" ? "deposit" : "settings",
     })
@@ -72,6 +89,7 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
   }
 
   const claim = async (earned: boolean) => {
+    if (changing && available && name) return onChoose?.(name, route)
     if (!available || !name || !obsidionAccount || !obsidionWallet) return
     setBusy(true)
     setError(undefined)
@@ -94,14 +112,14 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
     <Modal
       variant="bare"
       className="ww-deposit-warning ww-deposit-sheet ww-choose-name"
-      label="Choose your name"
+      label={changing ? "Change your tag" : "Choose your name"}
       onClose={busy ? undefined : onClose}
     >
       <div className="ww-deposit-warning__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={busy ? undefined : onClose} />
       </div>
       <GradientText size={24} weight={700}>
-        Choose your name
+        {changing ? "Change your tag" : "Choose your name"}
       </GradientText>
       <div className="ww-choose-name__name">
         <span className="ww-invite-field__input ww-choose-name__field">
@@ -176,18 +194,20 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
       {route === "invite" ? (
         <InviteFriendActions
           invite={invite}
-          depositLabel={`Deposit now as @${tag}`}
+          depositLabel={changing ? `Keep @${tag}` : `Deposit now as @${tag}`}
           name={available ? name : null}
           busy={busy}
           onClaim={() => void claim(true)}
-          onDeposit={deposit}
+          onDeposit={changing ? onClose : deposit}
         />
       ) : (
         <>
           <PrimaryGradientButton
             title={
               route === "pay"
-                ? `Make my deposit ${PAY_PRICE}`
+                ? changing
+                  ? `Pay ${PAY_PRICE} from my balance`
+                  : `Make my deposit ${PAY_PRICE}`
                 : verified
                 ? `Claim ${name ? `@${name} ` : ""}for free`
                 : "Verify to claim for free"
