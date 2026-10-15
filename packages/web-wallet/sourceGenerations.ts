@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto"
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import path from "node:path"
 import type { Plugin } from "vite"
+import { dist as v5Dist, pinnedManifest, readBundle } from "@obsidion/generation-v5/check"
 
 /** Each source generation's bundle, served at `generations/v<major>/`. */
-const GENERATIONS = [{ major: "5", dist: path.resolve(__dirname, "../generation-v5/dist") }]
+const GENERATIONS = [{ major: "5", dist: v5Dist }]
 
 const CONTENT_TYPES: Record<string, string> = {
   ".js": "text/javascript",
@@ -12,36 +12,28 @@ const CONTENT_TYPES: Record<string, string> = {
   ".json": "application/json",
 }
 
-/** The bundle's files by served path, checked against the digests its build recorded. */
-function bundleFiles(dist: string): Map<string, string> | undefined {
-  const manifestFile = path.join(dist, "manifest.json")
-  if (!existsSync(manifestFile)) return undefined
-  const { files } = JSON.parse(readFileSync(manifestFile, "utf8")) as {
-    files: Record<string, string>
-  }
-  const out = new Map([["manifest.json", manifestFile]])
-  for (const [name, digest] of Object.entries(files)) {
-    const file = path.join(dist, name)
-    if (createHash("sha256").update(readFileSync(file)).digest("hex") !== digest)
-      throw new Error(`${file} does not match its bundle manifest; rebuild the generation`)
-    out.set(name, file)
-  }
-  return out
-}
-
 /**
  * Emits and serves the source generation bundles. A build without one cannot read that
- * generation's rollup; `REQUIRE_SOURCE_GENERATIONS=true` makes that a build failure.
+ * generation's rollup. `REQUIRE_SOURCE_GENERATIONS=true` makes a missing or unpinned bundle a build
+ * failure.
  */
 export function sourceGenerations(): Plugin {
   const load = () =>
     GENERATIONS.flatMap(({ major, dist }) => {
-      const files = bundleFiles(dist)
-      if (files) return [{ major, files }]
-      const missing = `The Aztec v${major} source generation is not built at ${dist}`
-      if (process.env.REQUIRE_SOURCE_GENERATIONS === "true") throw new Error(missing)
-      console.warn(`${missing}: this build cannot read Aztec v${major} rollups`)
-      return []
+      const required = process.env.REQUIRE_SOURCE_GENERATIONS === "true"
+      const bundle = readBundle(dist)
+      if (!bundle) {
+        const missing = `The Aztec v${major} source generation is not built at ${dist}`
+        if (required) throw new Error(missing)
+        console.warn(`${missing}: this build cannot read Aztec v${major} rollups`)
+        return []
+      }
+      if (bundle.manifestSha256 !== pinnedManifest()) {
+        const unpinned = `The Aztec v${major} bundle at ${dist} is not the one pin.json names`
+        if (required) throw new Error(unpinned)
+        console.warn(`${unpinned}: serving it for this local build`)
+      }
+      return [{ major, files: bundle.files }]
     })
   return {
     name: "obsidion-source-generations",
