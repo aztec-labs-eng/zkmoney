@@ -36,6 +36,7 @@ The paylink-web landing beacon, the campaign pings and the hand-off diagnostics 
 So every device panel counts consenting browsers, and a missing usage step is not drop-off unless the same browser had consented before that step. In particular:
 
 - A first boot is invisible: `pxe_boot_completed` for a new wallet fires before its consent answer, so its first recorded session starts at a later boot.
+- A new account's registration deposit is almost never on the device panels. Its claim sends `deposit_swept` like any deposit, but consent is asked only after the tag stops being pending, which is after the sweep. The Signup funnel dashboard (§1c) counts it as `registration_deposit_swept`.
 - A visitor without an account is never asked. Their link open, route choice and cash-out to Ethereum report only if the browser consented earlier (for example, it holds or held another wallet). A pending cash-out report is kept with the browser's active account data, so one that signs up or in before the burn mines is not reported.
 - A golden-ticket signup claims its link during signup, so that claim is not sent.
 - A returning user who signs in on a new browser is asked once their identity holds no pending tag.
@@ -152,7 +153,7 @@ shape; the view carries the number.
 Across flows: does a device reach funding and a send, and how fast. Real
 per-device reads — every step carries the persistent anonymous device id. Week-active devices anchor
 on `pxe_boot_completed` (fires every wallet boot), which keeps the identifier-free campaign/paylink
-streams out of the denominator. A new wallet is first seen at its first boot after consent, which is asked once onboarding ends; its signup steps are on the Signup funnel dashboard (§1c). "First" in these panels means first observed: a first event is looked up over all exported history, and events before consent or from another browser are not seen. The HogQL panels follow the dashboard date and property filters for the rows they report (boot weeks, or the week of the first observed funding), never for the first-event lookups.
+streams out of the denominator. A new wallet is first seen at its first boot after consent, which is asked once onboarding ends; its signup steps and its registration deposit are on the Signup funnel dashboard (§1c). "First" in these panels means first observed: a first event is looked up over all exported history, and events before consent or from another browser are not seen. The HogQL panels follow the dashboard date and property filters for the rows they report (boot weeks, or the week of the first observed funding), never for the first-event lookups.
 
 | Panel                       | Insight                                                                                                                                                                                                  | Events                                                    |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |

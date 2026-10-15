@@ -72,6 +72,18 @@ describe("createClaimSweepReporter", () => {
     expect(createClaimSweepReporter(SINCE + 10_000)([history, settledNow])).toEqual([])
   })
 
+  // Why the device panels still miss it: docs/analytics/dashboards.md, "What consent lets the dashboards see".
+  it("reports a registration deposit's claim like any deposit", () => {
+    const registration = record({
+      sipaAddress: "0xregistration",
+      intent: "registration",
+      registrationFee: "5500000000000000000",
+      startTime: SINCE,
+      endTime: SINCE + 5_000,
+    })
+    expect(createClaimSweepReporter(SINCE)([registration])).toEqual([registration])
+  })
+
   it("treats a claimed record with no endTime as history", () => {
     const report = createClaimSweepReporter(SINCE)
     expect(report([record({ sipaAddress: "0xnoend", endTime: undefined })])).toEqual([])

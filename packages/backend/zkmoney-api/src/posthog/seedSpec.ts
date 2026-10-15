@@ -1050,7 +1050,7 @@ group by week order by week desc`,
   {
     name: "Deposit (SIPA)",
     description:
-      "Deposits to a SIPA address (docs/analytics/dashboards.md §4). The main funnel counts every deposit, wherever its address came from. The resolve and publish events only time the Generate fallback, used when the address pool is empty.",
+      "Deposits to a SIPA address (docs/analytics/dashboards.md §4). The main funnel counts every deposit sent with consent, wherever its address came from. A new account's registration deposit is almost never among them: consent is asked after it sweeps, so it is on the Signup funnel dashboard instead. The resolve and publish events only time the Generate fallback, used when the address pool is empty.",
     insights: [
       {
         name: "Deposit funnel",
@@ -1271,7 +1271,7 @@ group by week order by week desc`,
   {
     name: "Activation",
     description:
-      "Whether a device reaches a deposit and a send, and how fast (docs/analytics/dashboards.md §6). Per device, using the wallet's anonymous device id, from browsers that agreed to analytics. A new wallet is first seen at its first boot after consent, which is asked once onboarding ends; its signup is on the Signup funnel dashboard. First means first observed: events before consent or from another browser are not seen.",
+      "Whether a device reaches a deposit and a send, and how fast (docs/analytics/dashboards.md §6). Per device, using the wallet's anonymous device id, from browsers that agreed to analytics. A new wallet is first seen at its first boot after consent, which is asked once onboarding ends; its signup and its registration deposit are on the Signup funnel dashboard, and the panels here exclude that deposit. First means first observed: events before consent or from another browser are not seen.",
     insights: [
       {
         name: "Wallet boot → deposit → send (30 days)",
