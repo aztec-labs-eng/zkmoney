@@ -77,7 +77,9 @@ describe("probeHistoricResiduals", () => {
   it("reports a frozen portal's refundable notes instead of its token balance", async () => {
     createMock.mockClear()
     const [summary] = await probeHistoricResiduals(
-      deps({ frozenSource: async () => ({ notes: 7n, deposits: 0, waiting: 0 }) }),
+      deps({
+        frozenSource: async () => ({ notes: 7n, deposits: 0, waiting: 0, waitingAmount: 0n }),
+      }),
     )
     expect(summary).toMatchObject({
       balance: 7n,
@@ -150,7 +152,12 @@ describe("probeHistoricResiduals", () => {
       }),
     )
 
-    expect(summary).toMatchObject({ sweptDeposits: 0, inTransitDeposits: 1, hasResiduals: true })
+    expect(summary).toMatchObject({
+      sweptDeposits: 0,
+      inTransitDeposits: 1,
+      inTransitAmount: 55n,
+      hasResiduals: true,
+    })
     expect(getContractEvents).toHaveBeenCalledWith(
       expect.objectContaining({ fromBlock: 10n, toBlock: 20n }),
     )
@@ -162,6 +169,7 @@ describe("probeHistoricResiduals", () => {
       notes: 0n,
       deposits: (await descriptors()).length + 2,
       waiting: 1,
+      waitingAmount: 9n,
     }))
     const [summary] = await probeHistoricResiduals(
       deps({
@@ -186,7 +194,9 @@ describe("probeHistoricResiduals", () => {
       frozen: true,
       sweptDeposits: 2,
       inTransitDeposits: 1,
+      inTransitAmount: 55n,
       waitingDeposits: 1,
+      waitingAmount: 9n,
       incomplete: false,
       hasResiduals: true,
     })
@@ -195,7 +205,9 @@ describe("probeHistoricResiduals", () => {
 
   it("keeps a source whose only funds wait on an open Inbox tree as a residual", async () => {
     const [summary] = await probeHistoricResiduals(
-      deps({ frozenSource: async () => ({ notes: 0n, deposits: 0, waiting: 1 }) }),
+      deps({
+        frozenSource: async () => ({ notes: 0n, deposits: 0, waiting: 1, waitingAmount: 9n }),
+      }),
     )
     expect(summary).toMatchObject({ frozen: true, waitingDeposits: 1, hasResiduals: true })
   })

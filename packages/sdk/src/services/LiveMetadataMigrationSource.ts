@@ -13,6 +13,7 @@ import { readPortalWithdrawalState } from "../oxide/plainWithdrawal.js"
 import type {
   MetadataMigrationSource,
   MetadataMigrationServiceOptions,
+  MigrationSourceQuote,
 } from "./MetadataMigrationService.js"
 import type { TokenService } from "./TokenService.js"
 import type { ClaimSponsorContext } from "./claimSponsor.js"
@@ -121,11 +122,15 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
       : "empty"
   }
 
-  /** Whether the first batch nets `minimumNetAmount` after its exit, by the rule `prepare` enforces. */
-  async movable(minimumNetAmount: bigint): Promise<boolean> {
-    if ((await this.state()) !== "live") return false
+  /**
+   * The whole balance moves once the first batch nets `first` after its exit, the rule `prepare`
+   * enforces: the batches after it never leave a remainder that can't pay its own way.
+   */
+  async quote({ first }: { first: bigint }): Promise<MigrationSourceQuote> {
+    if ((await this.state()) !== "live") return { movable: 0n, stranded: 0n, waiting: 0n }
     const balance = await this.options.source.tokenService.getBalance(this.options.account)
-    return balance >= minimumNetAmount + (await this.exitFee(balance))
+    const movable = balance >= first + (await this.exitFee(balance)) ? balance : 0n
+    return { movable, stranded: balance - movable, waiting: 0n }
   }
 
   /** What leaves a withdrawal of `amount` before it reaches its recipient. */
