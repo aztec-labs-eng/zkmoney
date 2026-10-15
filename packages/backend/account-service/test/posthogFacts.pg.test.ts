@@ -3,6 +3,7 @@ import { afterAll, beforeEach, expect, it } from "vitest"
 import { SETTLE_MS, forwardFacts, type FactEvent } from "../src/analytics/posthogFacts.js"
 import { createPool } from "../src/db/pool.js"
 import { IdentityHasher } from "../src/stores/identityHash.js"
+import { PgNamePolicyStore } from "../src/stores/PgNamePolicyStore.js"
 import { TEST_PEPPER } from "./harness/config.js"
 
 const pool = createPool()
@@ -129,4 +130,26 @@ it("leaves every stream to the replica already forwarding", async () => {
     await other.query("ROLLBACK")
     other.release()
   }
+})
+
+it("keeps an expired draw until it is sent, for at most a week past expiry", async () => {
+  const policy = new PgNamePolicyStore(pool)
+  const draw = (name: string, expiredAgo: string) =>
+    pool.query(
+      `INSERT INTO name_grants (token_hash, name_hash, kind, expires_at)
+       VALUES (sha256($1::bytea), sha256($1::bytea), 'drawn', now() - $2::interval)`,
+      [Buffer.from(name), expiredAgo],
+    )
+  // Forwarding off: no cursor, nothing waits.
+  await draw("off", "1 hour")
+  expect(await policy.deleteExpiredDrawnGrants()).toBe(1)
+
+  await pool.query(`INSERT INTO posthog_facts_cursor VALUES ('tag_drawn', '-infinity', '')`)
+  await draw("unsent", "1 hour")
+  await draw("stale", "8 days")
+  expect(await policy.deleteExpiredDrawnGrants()).toBe(1)
+
+  await forwardFacts(pool, record, hasher, later())
+  expect(sent().map((e) => e.event)).toEqual(["account_tag_drawn"])
+  expect(await policy.deleteExpiredDrawnGrants()).toBe(1)
 })

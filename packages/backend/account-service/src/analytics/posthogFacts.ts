@@ -8,7 +8,7 @@
  * first pass: older rows, the ones copied from the campaign among them, went out as campaign_*.
  */
 
-import type { Pool } from "pg"
+import type { Pool, PoolClient } from "pg"
 
 import type { IdentityHasher } from "../stores/identityHash.js"
 
@@ -68,8 +68,10 @@ export function posthogFactsSender(env: NodeJS.ProcessEnv = process.env): FactsS
   const host = (env.POSTHOG_HOST?.trim() || "https://us.i.posthog.com").replace(/\/$/, "")
   const environment = production ? "production" : "staging"
   return async (events) => {
+    // A followed redirect can turn the POST into a GET that still answers 200.
     const res = await fetch(`${host}/batch/`, {
       method: "POST",
+      redirect: "error",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         api_key: key,
@@ -89,6 +91,9 @@ export function posthogFactsSender(env: NodeJS.ProcessEnv = process.env): FactsS
       signal: AbortSignal.timeout(10_000),
     })
     if (!res.ok) throw new Error(`posthog batch failed: ${res.status}`)
+    const body = (await res.json().catch(() => null)) as { status?: unknown } | null
+    if (body?.status !== 1 && body?.status !== "Ok")
+      throw new Error("posthog batch not acknowledged")
   }
 }
 
@@ -116,8 +121,9 @@ export async function forwardFacts(
   const sent: Record<string, number> = {}
   const failed: string[] = []
   for (const stream of STREAMS) {
-    const client = await pool.connect()
+    let client: PoolClient | undefined
     try {
+      client = await pool.connect()
       await client.query("BEGIN")
       const lock = await client.query<{ held: boolean }>(
         "SELECT pg_try_advisory_xact_lock($1) AS held",
@@ -174,10 +180,10 @@ export async function forwardFacts(
       }
       await client.query("COMMIT")
     } catch (err) {
-      await client.query("ROLLBACK").catch(() => undefined)
+      await client?.query("ROLLBACK").catch(() => undefined)
       failed.push(`${stream.name} (${err instanceof Error ? err.message : String(err)})`)
     } finally {
-      client.release()
+      client?.release()
     }
   }
   if (failed.length > 0) throw new Error(`facts forwarding failed for ${failed.join(", ")}`)

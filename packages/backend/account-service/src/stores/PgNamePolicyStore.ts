@@ -392,7 +392,8 @@ export class PgNamePolicyStore {
     return result.rows.length > 0
   }
 
-  /** Deletes a batch of drawn grants that expired unspent, freeing their names for another draw. */
+  /** Deletes a batch of drawn grants that expired unspent, freeing their names for another draw. A
+   *  draw the PostHog forwarder has not sent yet waits for it, for at most a week past expiry. */
   async deleteExpiredDrawnGrants(limit = CLEANUP_BATCH): Promise<number> {
     const result = await this.pool.query(
       `DELETE FROM name_grants g
@@ -400,6 +401,9 @@ export class PgNamePolicyStore {
            SELECT token_hash FROM name_grants
             WHERE kind IN ('drawn', 'earned') AND used_at IS NULL AND revoked_at IS NULL
               AND expires_at < now()
+              AND NOT (kind = 'drawn' AND expires_at > now() - interval '7 days' AND EXISTS (
+                SELECT 1 FROM posthog_facts_cursor c
+                 WHERE c.stream = 'tag_drawn' AND (created_at, id::text) > (c.last_ts, c.last_id)))
             LIMIT $1
             FOR UPDATE SKIP LOCKED
          ) victim
