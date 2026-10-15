@@ -12,10 +12,8 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { OxidePortalAbi } from "@oxide/l1-contracts"
 import { EnclaveUnavailable } from "@oxide/oxide-client/errors.js"
-import {
-  decodePlainRelayerPayload,
-  encodePlainWithdrawalPayload,
-} from "@oxide/oxide-lib/plain_withdrawal.js"
+import { decodeExecutorRelayerPayload } from "@oxide/oxide-lib/executor.js"
+import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { OxideTokenContract } from "@obsidion/contracts"
 
 const mocks = vi.hoisted(() => ({
@@ -204,7 +202,7 @@ describe("buildWithdrawFinalizationCall", () => {
   it("pays the relayer tip to the caller's tip recipient", async () => {
     await buildWithdrawFinalizationCall(scenario().deps, ARGS)
     const [, built] = mocks.buildWithdrawalFinalizationCalldata.mock.calls[0]!
-    const { tipRecipient } = decodePlainRelayerPayload(built.relayerPayload)
+    const { tipRecipient } = decodeExecutorRelayerPayload(built.relayerPayload)
     expect(tipRecipient.equals(EthAddress.fromString(TIP_RECIPIENT))).toBe(true)
   })
 

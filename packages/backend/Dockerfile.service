@@ -109,7 +109,7 @@ ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable && corepack prepare pnpm@9.14.4 --activate && corepack prepare yarn@4.5.2 --activate
 
 # Foundry (forge) is needed by build-oxide-tee.mjs to compile
-# vendor/oxide/l1-contracts/ and its nested nitro-validator/. Pin to the
+# vendor/oxide/l1-contracts/ and its .deps/ checkouts. Pin to the
 # nightly tag at commit 99634144b6c9371982dcfc551a7975c5dbf9fad8 (2025-06-06)
 # — this is the forge build-oxide-tee.mjs's author developed and tested
 # against. v1.2.3 release was tried but compiles different files than this

@@ -110,8 +110,8 @@ import {
 import { deployNameRegistryStack } from "@obsidion/sdk/test"
 import { deriveSchnorrSigningKey } from "@oxide/oxide-client/account_keys.js"
 import {
-  predictOxideTokenInstanceOf,
-  publishOxideTokenOf,
+  predictOxideTokenInstanceWithArtifact,
+  publishAndLockOxideTokenWithArtifact,
   readOxideTokenImmutables,
 } from "@oxide/oxide-client/token_registration.js"
 import { hashPcr0 } from "@oxide/oxide-lib/attestation/pcr0.js"
@@ -503,7 +503,7 @@ export async function deployPortalWithToken(params: {
     params.client.readContract({ ...underlying, functionName: "decimals" }),
   ])
   const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken)
-  const l2Token = await publishOxideTokenOf(
+  const l2Token = await publishAndLockOxideTokenWithArtifact(
     params.wallet,
     artifact,
     {
@@ -519,7 +519,7 @@ export async function deployPortalWithToken(params: {
   const { portal } = await params.factory.deployPortal(params.args, l2Token.address, {
     waitForReceipt: true,
   })
-  const registered = await predictOxideTokenInstanceOf(
+  const registered = await predictOxideTokenInstanceWithArtifact(
     artifact,
     await readOxideTokenImmutables(portal),
   )

@@ -16,7 +16,7 @@ import {
   L1OperationCondition,
   type BroadcastL1Operation,
 } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { buildPlainExecutorCall } from "@oxide/oxide-lib/plain_withdrawal.js"
+import { buildPlainExecutorCall } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import {
   encodeFunctionData,
   getContractAddress,

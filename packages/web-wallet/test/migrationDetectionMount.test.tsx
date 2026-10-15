@@ -294,7 +294,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(residualsRow()).toMatchObject({ description: "$0.50 on a frozen version" })
   })
 
-  it("names unprocessed deposits that wait for the old network to close their Inbox tree", async () => {
+  it("names deposits that wait for L1 finality", async () => {
     withTokenService()
     session(false)
     probe(frozen({ waitingDeposits: 2 }))

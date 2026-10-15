@@ -5,7 +5,6 @@ import {
   metadataUpdateDigest,
   oxideAccountPersonalSignDigest,
   OxideAccountAbi,
-  OxidePortalAbi,
   predictSIPA,
   readAccountMetadataRegistry,
   readMetadataStateHash,
@@ -18,7 +17,6 @@ import {
   type UserRecordArg,
 } from "@oxide/l1-contracts"
 import { keccak256, zeroAddress, zeroHash, type Address, type Hex, type PublicClient } from "viem"
-import { quotedDepositFee } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { readDepositFee } from "./sipaClaim.js"
 import { readDepositSIPAImplementation } from "./sipaIntents.js"
@@ -202,28 +200,11 @@ export async function assertMetadataUpdateFresh(
   }
 }
 
-/** What funding a SIPA pays before its deposit: the implementation's sweep fee and the portal's funding cut. */
-export async function readQuotedDepositFee(
-  client: PublicClient,
-  portal: Address,
-  implementation: Address,
-): Promise<bigint> {
-  const [depositFee, fpcFundingCut] = await Promise.all([
-    readDepositFee(client, implementation),
-    client.readContract({
-      address: portal,
-      abi: OxidePortalAbi,
-      functionName: "FPC_FUNDING_CUT",
-    }) as Promise<bigint>,
-  ])
-  return quotedDepositFee(depositFee, fpcFundingCut)
-}
-
 export function readMetadataUpdateFee(
   client: PublicClient,
   destination: MetadataDestination,
 ): Promise<bigint> {
-  return readQuotedDepositFee(client, destination.portal, destination.implementation)
+  return readDepositFee(client, destination.implementation)
 }
 
 /** What an ordinary DepositSIPA on the destination pays before its deposit. */
@@ -231,9 +212,8 @@ export async function readOrdinaryDepositFee(
   client: PublicClient,
   destination: Pick<MetadataDestination, "factory" | "portal">,
 ): Promise<bigint> {
-  return readQuotedDepositFee(
+  return readDepositFee(
     client,
-    destination.portal,
     await readDepositSIPAImplementation(client, destination.factory, destination.portal),
   )
 }

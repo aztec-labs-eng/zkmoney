@@ -46,7 +46,7 @@ export interface HistoricResidualSummary {
   sweptDeposits: number
   /** Broadcast SIPAs on the historic deployment that still hold L1 funds awaiting a sweep. */
   inTransitDeposits: number
-  /** Unprocessed deposits a frozen portal refunds once the old network closes their Inbox tree. */
+  /** Deposits a frozen portal refunds once their L1 block is final. */
   waitingDeposits: number
   /** Creator paylink escrows on the historic token the creator can refund now. */
   paylinkEscrows: number

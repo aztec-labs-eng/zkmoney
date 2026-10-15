@@ -65,7 +65,7 @@ Each step names the terminal it runs in:
    ```
 2. [A] Only if the oxide pin moved or an oxide build was interrupted:
    ```shell
-   rm -f vendor/oxide/l1-contracts/out/.vendor-sha && node scripts/build-oxide-tee.mjs
+   rm -f vendor/oxide/dist/l1_contracts/artifacts/.vendor-sha && node scripts/build-oxide-tee.mjs
    ```
 3. [A] Frozen-source refunds only (§6b, §6c), once per oxide pin, then step 1. A plain build stubs missing refund circuits, and the wallet refuses to prove with a stub. Compiled circuits survive later plain builds.
    ```shell
@@ -155,7 +155,7 @@ The wallet refunds its notes and deposits from frozen portal A and settles them 
    ```shell
    pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal
    ```
-   `--unprocessed-after <L1 tx hash>` instead leaves that transaction's portal deposit unprocessed: it closes the deposit's Inbox tree, freezes before a checkpoint absorbs it, mines L1 past its finality, and prints whether it froze unprocessed. It refuses once a checkpoint has absorbed the deposit. On one rollup, step 5's deploys are L2 activity after any earlier deposit, so §6c is where to leave one unprocessed.
+   `--unprocessed-after <L1 tx hash>` instead leaves that transaction's portal deposit unprocessed: it freezes before a checkpoint absorbs the deposit, mines L1 past its finality, and prints whether it froze unprocessed. It refuses once a checkpoint has absorbed the deposit. On one rollup, step 5's deploys are L2 activity after any earlier deposit, so §6c is where to leave one unprocessed.
 7. Browser: reload → **Move funds** → approve the passkey once for the metadata update and once per refund batch (three here: the metadata update, the notes, the deposit).
 8. Browser: reload. There is no migration prompt.
 
@@ -182,7 +182,7 @@ curl -s localhost:8080 -H 'Content-Type: application/json' \
 ```
 `cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Three relations must hold:
 - Per refund batch, B's deposit = A's refund minus the relayer tip, minus the metadata fee for the first batch or the deposit fee for each later one.
-- A's DAI balance = everything A ever deposited minus everything A ever refunded (open links, plus deposits waiting on an open Inbox tree).
+- A's DAI balance = everything A ever deposited minus everything A ever refunded (open links, plus deposits waiting on L1 finality).
 - No SIPA with `swept() == true` still holds a balance — a stuck swept deposit shows up here.
 
 Automated: [A] `METADATA_FROZEN_SOURCE=1 pnpm --filter @obsidion/front-core test:e2e:metadata-settlement`.

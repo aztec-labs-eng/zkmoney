@@ -1,6 +1,5 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { InboxContract } from "@aztec-labs/ethereum/contracts"
 import type { Hex } from "viem"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
@@ -115,8 +114,7 @@ export async function prepareFrozenMetadataSource(
     nodeDebug(chain.nodeUrl),
     Number(await chain.node.getBlockNumber()),
   )
-  // One block closes the unprocessed deposit's Inbox tree, which fixes its root, and the freeze comes before a
-  // checkpoint absorbs it.
+  // The freeze comes before a checkpoint absorbs this deposit.
   const unprocessed = await l1PortalDeposit({
     oxideStack: source.stack,
     recipient: user.getAddress(),
@@ -125,36 +123,20 @@ export async function prepareFrozenMetadataSource(
   })
   descriptors.push(unprocessed)
   const { publicClient } = source.stack
-  const inbox = new InboxContract(publicClient as never, await source.portal.getInbox())
-  const block = BigInt(unprocessed.l1BlockNumber)
-  const tree = BigInt(
-    (await inbox.getMessageSentEvents(block, block)).find((log) =>
-      log.args.leaf.equals(Fr.fromString(unprocessed.messageKey)),
-    )!.args.checkpointNumber,
-  )
-  for (let mined = 0; (await inbox.getState()).treeInProgress <= tree; mined++) {
-    if (mined === 10) throw new Error(`Inbox tree ${tree} did not close`)
-    await nodeDebug(chain.nodeUrl).mineBlock()
-  }
-  // The block that closed the tree does not absorb it. Proving it first keeps freeze()'s gas estimate valid.
-  await waitForProvenBlock(
-    chain.node,
-    nodeDebug(chain.nodeUrl),
-    Number(await chain.node.getBlockNumber()),
-  )
   await source.portal.freeze({ waitForReceipt: true })
   await (publicClient as never as { request(args: unknown): Promise<unknown> }).request({
     method: "anvil_mine",
     params: [`0x${FINALITY_BLOCKS.toString(16)}`],
   })
-  const [classified] = await readRefundableFrozenDeposits({
+  const {
+    refundable: [classified],
+  } = await readRefundableFrozenDeposits({
     portal: source.portal,
-    inbox,
     node: chain.node,
     depositMetadata: await (await user.makeDepositSpendMetadataResolver())(user.getAddress()),
     descriptors: [unprocessed],
   })
-  if (classified?.kind !== "unprocessed-deposit" || classified.waits)
+  if (classified?.kind !== "unprocessed-deposit")
     throw new Error(`The freeze left the deposit ${classified?.kind ?? "unrefundable"}`)
   if (funds === "notes") {
     // Spending more than the notes hold consumes the deposit, after the freeze archive.

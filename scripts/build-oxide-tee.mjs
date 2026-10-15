@@ -10,9 +10,9 @@
 // Builds the full subset needed by oxide-client::submit():
 //   1. `yarn install` inside vendor/oxide/l1-contracts (pulls @aztec-foundation/l1-artifacts
 //      whose sources @oxide/l1-contracts and OxidePortal.sol consume via remappings).
-//   2. `forge build` inside vendor/oxide/l1-contracts/lib/nitro-validator/
-//      (produces CertManager.json + NitroValidator.json that gen_abis.mjs reads).
-//   3. `forge build` inside vendor/oxide/l1-contracts/ (OxidePortal artifacts).
+//   2. Check out the git dependencies under vendor/oxide/l1-contracts/.deps/ at the commits
+//      oxide's `setup_l1_dependencies` pins (nitro-validator, solidity-lib).
+//   3. `forge build` inside vendor/oxide/l1-contracts/ (artifacts in vendor/oxide/dist/l1_contracts/).
 //   4. `node gen_abis.mjs` inside vendor/oxide/yarn-project/l1-contracts/
 //      (emits src/abis/*.ts from the Foundry JSON).
 //   5. The three refund circuits under
@@ -42,7 +42,23 @@ const REPO_ROOT = resolve(HERE, "..")
 const VENDOR_ROOT = resolve(REPO_ROOT, "vendor/oxide")
 const YARN_PROJECT = resolve(VENDOR_ROOT, "yarn-project")
 const L1_CONTRACTS = resolve(VENDOR_ROOT, "l1-contracts")
-const NITRO = resolve(L1_CONTRACTS, "lib/nitro-validator")
+const L1_DEPS = resolve(L1_CONTRACTS, ".deps")
+const FOUNDRY_OUT = resolve(VENDOR_ROOT, "dist/l1_contracts/artifacts")
+
+// oxide's deployer clones each L1 git dependency at a pinned commit; read the pins from its source so
+// they cannot drift from the vendored oxide.
+const SETUP_L1_DEPS = resolve(VENDOR_ROOT, "deployer/src/contracts/setup_l1_dependencies.ts")
+const L1_GIT_DEPS = (() => {
+  const src = readFileSync(SETUP_L1_DEPS, "utf8")
+  const deps = [...src.matchAll(/\['([\w-]+)',\s*'(https:[^']+)',\s*'([0-9a-f]{40})'\]/g)].map(
+    ([, name, url, commit]) => ({ name, url, commit }),
+  )
+  if (deps.length === 0) {
+    console.error(`ERROR: could not derive L1 git dependencies from ${SETUP_L1_DEPS}`)
+    process.exit(1)
+  }
+  return deps
+})()
 
 // The ABI .ts files gen_abis.mjs writes — derived from its own TARGETS map so
 // the sentinel never under-covers when oxide adds a contract. gen_abis.mjs
@@ -68,8 +84,7 @@ const ABI_DIR = resolve(YARN_PROJECT, "l1-contracts/src/abis")
 // Sentinel files that mark each upstream-build step as done.
 const SENTINELS = {
   yarnInstall: resolve(L1_CONTRACTS, "node_modules/.yarn-state.yml"),
-  nitroForge: resolve(NITRO, "out/CertManager.sol/CertManager.json"),
-  l1Forge: resolve(L1_CONTRACTS, "out/OxidePortal.sol/OxidePortal.json"),
+  l1Forge: resolve(FOUNDRY_OUT, "OxidePortal.sol/OxidePortal.json"),
 }
 
 const NOIR_PROJECTS = resolve(VENDOR_ROOT, "noir-projects")
@@ -120,7 +135,7 @@ function run(cmd, args, cwd) {
 // stale artifacts either, since the stage starts clean. So a missing SHA means
 // "nothing to invalidate", not a build failure. `OXIDE_VENDOR_SHA` supplies it
 // where git is unavailable but the stamp is still wanted.
-const VENDOR_SHA_STAMP = resolve(L1_CONTRACTS, "out/.vendor-sha")
+const VENDOR_SHA_STAMP = resolve(FOUNDRY_OUT, ".vendor-sha")
 const exportManifest = resolve(REPO_ROOT, "EXPORT-MANIFEST.json")
 const vendorSha =
   process.env.OXIDE_VENDOR_SHA?.trim() ||
@@ -143,8 +158,7 @@ if (
   console.error(`vendor/oxide pin moved (or first build) — clearing forge outputs, ABIs and dest/`)
   // The pin can move the l1-contracts dependencies (e.g. the l1-artifacts that forge remaps to).
   rmSync(SENTINELS.yarnInstall, { force: true })
-  rmSync(resolve(L1_CONTRACTS, "out"), { recursive: true, force: true })
-  rmSync(resolve(NITRO, "out"), { recursive: true, force: true })
+  rmSync(FOUNDRY_OUT, { recursive: true, force: true })
   rmSync(ABI_DIR, { recursive: true, force: true })
   // tsc emits into dest/ without pruning it, so a module the old pin had and the new one dropped
   // survives as an orphan importing symbols the regenerated modules no longer export — and the
@@ -163,9 +177,28 @@ if (!existsSync(SENTINELS.yarnInstall)) {
   run("yarn", ["install"], L1_CONTRACTS)
 }
 
-if (!existsSync(SENTINELS.nitroForge)) {
-  console.error("vendor/oxide/l1-contracts/lib/nitro-validator: forge build")
-  run("forge", ["build"], NITRO)
+for (const { name, url, commit } of L1_GIT_DEPS) {
+  const dir = resolve(L1_DEPS, name)
+  const head = (() => {
+    try {
+      return execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim()
+    } catch {
+      return ""
+    }
+  })()
+  if (head === commit) continue
+  console.error(`vendor/oxide/l1-contracts/.deps/${name}: check out ${commit}`)
+  if (!existsSync(resolve(dir, ".git"))) {
+    mkdirSync(dir, { recursive: true })
+    run("git", ["init", "-q"], dir)
+    run("git", ["remote", "add", "origin", url], dir)
+  }
+  run("git", ["fetch", "--depth", "1", "origin", commit], dir)
+  run("git", ["checkout", "--detach", "-q", commit], dir)
+  rmSync(FOUNDRY_OUT, { recursive: true, force: true })
 }
 
 if (!existsSync(SENTINELS.l1Forge)) {

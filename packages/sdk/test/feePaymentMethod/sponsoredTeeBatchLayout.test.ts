@@ -12,7 +12,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec-labs/stdlib/abi"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
-import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
+import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 
 const { sponsorSpy, feeSpy } = vi.hoisted(() => ({
   sponsorSpy: vi.fn(async (_opts: unknown) => ({ shape: "payload" })),
