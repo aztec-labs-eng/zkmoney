@@ -7,7 +7,7 @@ import {
   ScreeningProvider,
   passThroughScreener,
 } from "@obsidion/front-core"
-import type { Hex } from "viem"
+import { formatUnits, type Hex } from "viem"
 import type { DepositAddress } from "../src/features/deposit/sipaGateway"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
@@ -146,6 +146,7 @@ const { getBroadcastLedger, resetBroadcastsForTests } = await import(
 const { getConfig } = await import("../src/config/env")
 const { saveRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
 import { seedBootConfig } from "./seedBootConfig"
+import { usdFigure } from "../src/ui/format"
 import { PAID_ASK, RANDOM, RANDOM_ASK, usd } from "./support/registrationPrices"
 
 /**
@@ -467,7 +468,7 @@ describe("DepositScreen — claiming gate", () => {
         tag: "alice",
         deadline: 0,
         feeWaived: true,
-        depositAmount: (4n * 10n ** 18n).toString(),
+        depositAmount: (RANDOM_ASK / 2n).toString(),
       })
       await act(async () => {
         root.render(
@@ -480,14 +481,15 @@ describe("DepositScreen — claiming gate", () => {
       })
       const minimum = () =>
         document.querySelector("[data-testid='deposit-minimum']")?.textContent ?? ""
-      expect(minimum()).toBe("$1")
+      const dollars = (amount: bigint) => usdFigure(formatUnits(amount, 18))
+      expect(minimum()).toBe(dollars(RANDOM_ASK - RANDOM_ASK / 2n))
       await act(async () =>
         document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-select']")!.click(),
       )
       await act(async () =>
         document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-USDC']")!.click(),
       )
-      expect(minimum()).toBe("$5")
+      expect(minimum()).toBe(dollars(RANDOM_ASK))
     } finally {
       extraCoins.length = 0
     }
