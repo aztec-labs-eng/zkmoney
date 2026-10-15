@@ -106,7 +106,7 @@ describe("the line a refusal adds after its message", () => {
 
   it("names the exact host to exclude", () => {
     expect(advice).toBe(
-      "To stop Bitwarden answering here, add wallet.test.zk.money to Bitwarden's excluded " +
+      "To stop Bitwarden popping up here, add wallet.test.zk.money to Bitwarden's excluded " +
         "domains, then try again.",
     )
   })

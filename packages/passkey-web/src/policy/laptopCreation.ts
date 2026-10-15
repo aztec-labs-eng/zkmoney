@@ -59,7 +59,7 @@ export type LaptopCreation =
       managers: readonly LocalManager[]
       /** Managers a failed release gate removed from this row. */
       withdrawn: readonly LocalManager[]
-      /** Set on a row left with 1Password alone, for the phone variant it may open on. */
+      /** Set on a row left with 1Password alone, for the sheet's Chrome tip. */
       chromeTip?: ChromeTip
     }
 

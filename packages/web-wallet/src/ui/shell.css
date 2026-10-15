@@ -6209,60 +6209,6 @@ details[open] .ww-withdraw__warning-chevron {
   vertical-align: -3px;
   margin-right: 7px;
 }
-
-/* The other routes: links under the card, so the common answer stays the obvious one. Padded to a
-   32px target, since a sheet with three routes stacks two of them. */
-.zkm-btn-reset.ww-phone-steps__alt {
-  min-height: 24px;
-  padding: 0 8px;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: normal;
-  text-align: center;
-  text-decoration: underline;
-  color: var(--text-primary);
-  cursor: pointer;
-}
-.ww-phone-steps__alt + .ww-phone-steps__alt {
-  margin-top: -20px;
-}
-/* The local variant's alternatives: equal-weight outlined pills side by side, wrapping on a narrow
-   sheet, so Continue stays the one filled button. */
-.ww-phone-steps__alts {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-}
-.ww-phone-steps__alts .zkm-btn-reset.ww-phone-steps__alt {
-  flex: 1 1 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 16px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  font-size: 13px;
-  text-decoration: none;
-  white-space: nowrap;
-  color: var(--text-secondary);
-  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
-}
-.ww-phone-steps__alts .zkm-btn-reset.ww-phone-steps__alt:not(:disabled):hover {
-  border-color: rgba(255, 255, 255, 0.28);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-primary);
-}
-.ww-phone-steps__alts .ww-phone-steps__alt + .ww-phone-steps__alt {
-  margin-top: 0;
-}
-.zkm-btn-reset.ww-phone-steps__alt:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
 .ww-phone-steps__hero-title {
   margin: 0;
   font-size: 16px;
@@ -6281,9 +6227,8 @@ details[open] .ww-withdraw__warning-chevron {
   text-align: center;
 }
 
-/* The creation sheet mirrors the campaign's sign-up sheet: a key badge, the title and its promise,
-   the variant's button (the blurred QR preview on the phone variant) with the supported-passkeys
-   label and docs link under it, the links to the other variants, the terms. */
+/* The creation sheet: a key badge, the title, the picker and the picked option's advice, Continue
+   with the supported-passkeys label and docs link under it, the terms. */
 .ww-phone-steps--create {
   gap: 20px;
   padding-top: 0;
@@ -6311,15 +6256,19 @@ details[open] .ww-withdraw__warning-chevron {
   padding: 4px 12px;
   font-size: 14px;
 }
-/* The local variant: what to do with an extension's pop-up, under the button, and the reason box
-   below; the line wraps at phone width without pushing the button down. */
-.ww-phone-steps__managers {
-  margin: -8px 0 0;
-  width: 100%;
-  font-size: 12px;
-  line-height: 1.4;
-  text-align: center;
+.ww-phone-steps__picker-label {
+  align-self: stretch;
+  margin: 0 0 -12px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--text-secondary);
+}
+/* The picked option's advice, and the key warning's line under it. */
+.ww-phone-steps__advice {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .ww-phone-steps__unfinished {
   box-sizing: border-box;
@@ -6338,101 +6287,11 @@ details[open] .ww-withdraw__warning-chevron {
   justify-content: center;
   margin-bottom: -8px;
 }
-.ww-phone-steps > .ww-phone-steps__facts,
-.ww-phone-steps > .ww-phone-steps__facts .zkm-btn-reset.ww-phone-steps__tiprow-label {
+.ww-phone-steps > .ww-phone-steps__facts {
   font-size: 11px;
 }
-/* Mirrors the close button in the opposite corner. */
-.ww-phone-steps__back {
-  position: absolute;
-  top: 20px;
-  left: 20px;
-  z-index: 1;
-}
-.ww-phone-steps__back button:disabled {
-  opacity: 0.4;
-}
-.ww-phone-steps__preview {
-  box-sizing: border-box;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 12px;
-  background: #303030;
-  text-align: left;
-}
-/* The browser's QR dialog, cropped to the code: a rounded window on the white strip. The strip
-   hides the code's lower part, so it cannot be scanned from the screen. */
-.ww-phone-steps__shot {
-  position: relative;
-  height: 140px;
-  overflow: hidden;
-  /* Rounded once, over the strip and the layer on it, so no white shows at the corners. */
-  clip-path: inset(0 round 8px);
-  background: #fff;
-}
-.ww-phone-steps__crop {
-  position: absolute;
-  left: 50%;
-  top: 8.5px;
-  width: 180px;
-  height: 176px;
-  overflow: hidden;
-  transform: translateX(-50%);
-  border-radius: 17px;
-}
-.ww-phone-steps__crop img {
-  position: absolute;
-  left: -62px;
-  top: -95px;
-  width: 304px;
-  height: 333px;
-  max-width: none;
-}
-/* The phone route. The whole strip is the button, dimmed and blurred so the picture under it is not
-   taken for the code to scan. */
-.zkm-btn-reset.ww-phone-steps__show {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
-  /* The frame's background blur of 6; a design-tool blur is twice the CSS radius. */
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
-}
-/* Drawn inside the strip, which clips anything outside it. */
-.zkm-btn-reset.ww-phone-steps__show:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: -4px;
-}
-.zkm-btn-reset.ww-phone-steps__show:disabled {
-  cursor: default;
-}
-.ww-phone-steps__pill {
-  padding: 6px 16px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #9c04ff 0%, #0693ff 100%);
-  box-shadow: 0 0 8px 8px rgba(0, 0, 0, 0.25);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
-  color: #fff;
-}
-.ww-phone-steps__show:not(:disabled):hover .ww-phone-steps__pill {
-  filter: brightness(1.12);
-}
-.ww-phone-steps__show:disabled .ww-phone-steps__pill {
-  opacity: 0.4;
-}
-/* Under a variant's button: the supported-passkeys label and the docs link, one row. The row is the
-   tip's anchor, so a press opens it above the row, over the blurred preview. */
+/* Under Continue: the docs link. */
 .ww-phone-steps__facts {
-  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -6449,7 +6308,9 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__docs:hover {
   color: var(--text-primary);
 }
+/* Each tip opens over its own line, never against a far ancestor. */
 .ww-phone-steps__tiprow {
+  position: relative;
   display: inline-flex;
 }
 .zkm-btn-reset.ww-phone-steps__tiprow-label {
@@ -6503,25 +6364,6 @@ details[open] .ww-withdraw__warning-chevron {
   font-weight: 700;
   color: var(--accent-green);
 }
-.ww-phone-steps__tip ul {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin: 0 0 8px;
-  padding: 0;
-  list-style: none;
-}
-.ww-phone-steps__tip li {
-  position: relative;
-  padding-left: 18px;
-}
-.ww-phone-steps__tip li::before {
-  content: "✓";
-  position: absolute;
-  left: 1px;
-  font-weight: 700;
-  color: var(--accent-green);
-}
 .ww-phone-steps__tip p {
   margin: 0;
   color: var(--text-secondary);
@@ -6557,6 +6399,10 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__note > svg {
   flex: none;
   margin-top: 1px;
+}
+.ww-phone-steps__note strong {
+  font-weight: 600;
+  color: var(--text-primary);
 }
 .ww-phone-steps__legal {
   margin: 4px 0 0;

@@ -1005,15 +1005,111 @@ describe("WebAlphaAuthService.createPasskey", () => {
       return made
     }
 
-    it("asks this device for its own managers, names no key, and binds slot second", async () => {
+    it("asks this device for its own managers, names a key so 1Password's extension stands aside, and binds slot second", async () => {
       const { service, ceremony } = held()
       const result = await service.createPasskey("@alice", undefined, { route: "this-device" })
       expect(result.prfSlot).toBe("second")
       expect(result.secretKey.toString()).toBe(msk(ceremony.prfFor(result.credentialId, "second")))
       const request = ceremony.creates[0]!
       expect(request.authenticatorAttachment).toBe("platform")
-      expect(request.hints).toEqual(["client-device"])
+      expect(request.hints).toEqual(["client-device", "security-key"])
       expect(request.timeoutMs).toBeUndefined()
+    })
+
+    it.each([
+      ["This computer", "computer", ["client-device", "security-key"]],
+      [
+        "1Password, whose extension answers only a request that names no key,",
+        "1password",
+        ["client-device"],
+      ],
+    ] as const)("%s sends its own hints", async (_, choice, hints) => {
+      const { service, ceremony } = held()
+      service.useLaptopCreation(WINDOWS, choice)
+      await service.createPasskey("@alice", undefined, { route: "this-device" })
+      expect(ceremony.creates[0]!.hints).toEqual(hints)
+    })
+
+    it.each([
+      ["computer", "this-device", "local", ["client-device", "security-key"], "mac_local"],
+      ["1password", "this-device", "local", ["client-device"], "mac_local"],
+      ["phone", "phone", "cross-device", ["hybrid", "security-key"], "mac_qr"],
+      ["phone-or-key", "phone", "cross-device", ["hybrid", "security-key"], "mac_qr"],
+      ["key", "security-key", "cross-device", ["security-key"], "mac_key"],
+    ] as const)(
+      "the %s option asks for the %s route and writes its route into the handle",
+      async (choice, route, answers, hints, context) => {
+        const { service, ceremony } = makeService({
+          posture: "laptop",
+          route: answers,
+          aaguid: GPM_AAGUID,
+          trustsAttachmentLabel: true,
+          userAgent: () => Promise.resolve(parseUserAgent({ userAgent: MAC_CHROME_UA })),
+        })
+        service.useLaptopCreation(
+          {
+            local: true,
+            os: "macos",
+            row: "macChrome",
+            managers: ["apple", "gpm", "1password"],
+            withdrawn: [],
+          },
+          choice,
+        )
+        // Only the request is asserted: what answers it is the driver suite's.
+        await service.createPasskey("@alice", undefined, { route }).catch(() => undefined)
+        const request = ceremony.creates[0]!
+        expect(request.hints).toEqual(hints)
+        expect(request.provenance?.context).toBe(context)
+      },
+    )
+
+    it("takes the snapshot before its first wait, so a later one serves only the next creation", async () => {
+      let release!: () => void
+      const reading = new Promise<UserAgentInfo>((resolve) => {
+        release = () => resolve(parseUserAgent({ userAgent: MAC_CHROME_UA }))
+      })
+      const { service, ceremony } = makeService({
+        posture: "laptop",
+        route: "local",
+        aaguid: GPM_AAGUID,
+        trustsAttachmentLabel: true,
+        userAgent: () => reading,
+      })
+      service.useLaptopCreation(WINDOWS, "1password")
+      const first = service.createPasskey("@alice", undefined, { route: "this-device" })
+      service.useLaptopCreation(WINDOWS, "computer")
+      release()
+      await first
+      expect(ceremony.creates[0]!.hints).toEqual(["client-device"])
+      await service.createPasskey("@alice", undefined, { route: "this-device" })
+      expect(ceremony.creates[1]!.hints).toEqual(["client-device", "security-key"])
+    })
+
+    it("a cancelled creation leaves nothing held", async () => {
+      let release!: () => void
+      const reading = new Promise<UserAgentInfo>((resolve) => {
+        release = () => resolve(parseUserAgent({ userAgent: MAC_CHROME_UA }))
+      })
+      const { service, ceremony } = makeService({
+        posture: "laptop",
+        route: "local",
+        aaguid: GPM_AAGUID,
+        userAgent: () => reading,
+      })
+      service.useLaptopCreation(WINDOWS, "1password")
+      const controller = new AbortController()
+      const creating = service.createPasskey("@alice", undefined, {
+        route: "this-device",
+        signal: controller.signal,
+      })
+      controller.abort(new DOMException("the screen left", "AbortError"))
+      release()
+      await expect(creating).rejects.toMatchObject({ name: "AbortError" })
+      await expect(
+        service.createPasskey("@alice", undefined, { route: "this-device" }),
+      ).rejects.toThrow("laptop creation was not offered")
+      expect(ceremony.creates).toHaveLength(0)
     })
 
     it("the snapshot serves one creation: the next on this route is refused before any prompt", async () => {

@@ -1,5 +1,5 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
-import type { LaptopCreation, LocalCreation, LocalManager } from "./laptopCreation.js"
+import type { LocalManager } from "./laptopCreation.js"
 import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "./passkeyCapabilities.js"
 import {
   type UserAgentInfo,
@@ -149,7 +149,8 @@ const USE_PHONE = "Use my phone"
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
  * phone or on a security key and the screens cannot tell which, so the steps name both routes
- * rather than send half the users after the wrong one.
+ * rather than send half the users after the wrong one. The variants named below are the campaign
+ * sheet's; the wallet's laptop sign-up sheet is `SIGN_UP_SHEET_COPY`.
  */
 export const PHONE_STEPS_COPY = {
   hero: { glyph: "phone", title: "Have your phone or security key ready" } as StepsHero,
@@ -222,43 +223,25 @@ export const PHONE_STEPS_COPY = {
       "key keeps the only copy of what it holds. If a phone holds your passkey, open zk.money on a " +
       "computer that can reach it.",
   },
-  /**
-   * The local variant: shown where `laptopCreationFor` lets this laptop create on its own password
-   * manager.
-   */
+  /** This computer's lines on the laptop sign-up sheet; `signUpOptionsFor` picks among them. */
   local: {
     title: "Create your passkey",
     /** Under Continue, to the help page's list of the passkeys that work. */
     docs: { label: "Supported passkeys and how they work", anchor: "which-passkeys-work" },
-    routes: [
-      { hint: "client-device", label: "Continue" },
-      { hint: "hybrid", label: USE_PHONE },
-      { hint: "security-key", label: USE_SECURITY_KEY },
-    ] as readonly StepsRoute[],
-    /** Back from the phone or key variant to this one. */
-    back: "Back",
-    /** On the phone variant, where this laptop could have created on its own manager. */
-    switchToLocal: "Use this computer",
-    /** Every control leading to this computer on a row with 1Password alone. */
-    switchToOnePassword: "Have 1Password?",
-    /** Above this computer's button where no extension answers; see `localNoteFor`. */
+    /** A Mac row with 1Password alone, where the Mac's passkey window offers it. */
     pickOnePassword: "When your browser asks where to save the passkey, pick 1Password.",
     /** Under it where a phone is reachable: the Mac's provider may be Apple Passwords alone. */
     noOnePasswordHere: "If the Mac doesn't offer 1Password, use your phone.",
     installExtension: "To use 1Password, install its browser extension and reload this page.",
     /** Shown when the sheet re-opens after the browser's prompt closed with nothing created. */
     unfinished: "Setup didn't finish. Try again, or use your phone.",
-    /** Where a password manager's extension answers passkeys; see `extensionLineFor`. */
+    /** Where a password manager's extension answers passkeys. */
     extension: "If a password manager pops up, dismiss it and use your browser's own prompt.",
-    extensionOnePassword:
-      "If 1Password pops up, save the passkey there. Dismiss any other password manager.",
-    /** Added once a manager the row cannot use kept answering; see `repeatedRefusalLineFor`. */
-    refusedOften:
-      "A passkey zk.money can't use keeps being saved here. Save it in one of the managers named " +
-      "above.",
+    /** Added once a manager the row cannot use kept answering. */
+    refusedOften: "Failed to save passkey. Please use one of the supported password managers.",
     /**
-     * Why the sheet opened on another variant: a manager this row cannot use kept answering on
-     * this computer. Keyed by the variant it opened on.
+     * Why the sheet opened on another device: a manager this row cannot use kept answering on
+     * this computer. Keyed by the option it opened on.
      */
     steered: {
       phone: "A passkey zk.money can't use keeps being saved here, so the phone comes first.",
@@ -286,36 +269,7 @@ export const CHROME_REFUSAL_COPY = "Or sign up in Chrome and save it in Google P
  * the exact host, so the line names the page's own.
  */
 export const bitwardenLineFor = (host: string): string =>
-  `To stop Bitwarden answering here, add ${host} to Bitwarden's excluded domains, then try again.`
-
-/**
- * The line above this computer's button where no extension answers. On a Mac either 1Password
- * surface returns key material, so only a row with 1Password alone needs a word; on Windows and
- * Linux the extension is the surface that does, so every row that lists 1Password says so.
- */
-export function localNoteFor(creation: LocalCreation): string | undefined {
-  if (!creation.managers.includes("1password")) return undefined
-  if (creation.os !== "macos") return PHONE_STEPS_COPY.local.installExtension
-  return creation.managers.length === 1 ? PHONE_STEPS_COPY.local.pickOnePassword : undefined
-}
-
-/**
- * The line under this computer's button where an extension answers. A row that lists 1Password
- * saves in its pop-up; any other extension's passkey is refused, so its pop-up is dismissed.
- */
-export function extensionLineFor(creation: LocalCreation): string {
-  const { extension, extensionOnePassword } = PHONE_STEPS_COPY.local
-  return creation.managers.includes("1password") ? extensionOnePassword : extension
-}
-
-/**
- * Added under the local variant once a manager the row cannot use kept answering. None where
- * 1Password is the row's only manager: the sheet opens on another variant instead.
- */
-export function repeatedRefusalLineFor(creation: LocalCreation): string | undefined {
-  const alone = creation.managers.every((m) => m === "1password")
-  return alone ? undefined : PHONE_STEPS_COPY.local.refusedOften
-}
+  `To stop Bitwarden popping up here, add ${host} to Bitwarden's excluded domains, then try again.`
 
 /** How the sheet names each manager. */
 export const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
@@ -330,18 +284,6 @@ export type SupportedCopy = {
   title: string
   providers: readonly string[]
   refused: string
-}
-
-/**
- * The tip for a variant: the phone variant lists every manager a phone creation admits; the local
- * variant lists only the managers this row admits, and the key.
- */
-export function supportedFor(creation?: LaptopCreation): SupportedCopy {
-  if (!creation?.local) return PHONE_STEPS_COPY.supported
-  return {
-    ...PHONE_STEPS_COPY.supported,
-    providers: [...creation.managers.map((m) => SUPPORTED_NAMES[m]), "YubiKey 5 security key"],
-  }
 }
 
 /**
@@ -524,22 +466,10 @@ export const APPROVE_AGAIN_COPY = {
 type PhoneStepsCopy = typeof PHONE_STEPS_COPY | typeof PHONE_STEPS_COPY.noPhone
 
 /**
- * The steps to show for what the browser said about reaching a phone, and for whether this laptop
- * may create on its own manager. Both fronts call this rather than matching on the reach
- * themselves, so the two never drift. The local variant drops its phone route where no phone can
- * be reached, keeping the key. A front that passes no creation never gets the local variant.
+ * The steps to show for what the browser said about reaching a phone. A front calls this rather
+ * than matching on the reach itself, so the two never drift.
  */
-export function stepsCopyFor(reach: PhoneReach): PhoneStepsCopy
-export function stepsCopyFor(
-  reach: PhoneReach,
-  creation: LaptopCreation | undefined,
-): PhoneStepsCopy | typeof PHONE_STEPS_COPY.local
-export function stepsCopyFor(reach: PhoneReach, creation?: LaptopCreation) {
-  if (creation?.local) {
-    const local = PHONE_STEPS_COPY.local
-    if (reach !== "no-hybrid") return local
-    return { ...local, routes: local.routes.filter((r) => r.hint !== "hybrid") }
-  }
+export function stepsCopyFor(reach: PhoneReach): PhoneStepsCopy {
   return reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
 }
 
