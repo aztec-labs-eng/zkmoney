@@ -137,7 +137,8 @@ export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): str
 export const DOMAIN_RESERVATION_PREIMAGE = (subject: string, timestamp: number): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:${subject.toLowerCase()}:${timestamp}`
 
-export type InviteRoute = "CODE" | "ATTRIBUTE" | "STATUS"
+/** TRANSFER is the moving subject's signature, ACCEPT the new subject's counter-signature. */
+export type InviteRoute = "CODE" | "ATTRIBUTE" | "STATUS" | "TRANSFER" | "ACCEPT"
 
 export const INVITE_PREIMAGE = (
   route: InviteRoute,
@@ -525,6 +526,34 @@ export class AccountServiceClient {
   /** GET /domain/invite/status — the caller's referrals, by credit state. */
   async inviteStatus(): Promise<InviteStatus> {
     return this.signedInvite("/domain/invite/status", "STATUS")
+  }
+
+  /**
+   * POST /domain/invite/transfer — on a tag change, carries this subject's invite code, referrals,
+   * entitlement and past-user claim to `next`, the new passkey's bootstrap key, which counter-signs.
+   * Safe to resend: a repeat answers "repeat".
+   */
+  async transferEntitlements(
+    next: BootstrapKeyProvider,
+  ): Promise<{ status: "created" | "repeat" }> {
+    const path = "/domain/invite/transfer"
+    if (this.readOnly) throw new ReadOnlyClientError(path)
+    if (!this.bootstrapProvider)
+      throw new Error(`AccountServiceClient: ${path} needs a bootstrap provider`)
+    const keyId = this.bootstrapProvider.subject.toLowerCase()
+    const newKeyId = next.subject.toLowerCase()
+    const timestamp = Math.floor(Date.now() / 1000)
+    const sign = (provider: BootstrapKeyProvider, preimage: string) =>
+      provider.signClientDataHash(sha256(Buffer.from(preimage, "utf-8")))
+    const [signature, newSignature] = await Promise.all([
+      sign(this.bootstrapProvider, INVITE_PREIMAGE("TRANSFER", keyId, timestamp, newKeyId)),
+      sign(next, INVITE_PREIMAGE("ACCEPT", newKeyId, timestamp, keyId)),
+    ])
+    return this.post(
+      path,
+      { keyId, timestamp, newKeyId, newSignature },
+      { [BOOTSTRAP_SIGNATURE_HEADER]: signature },
+    )
   }
 
   private async signedInvite<T>(path: string, route: InviteRoute, code?: string): Promise<T> {

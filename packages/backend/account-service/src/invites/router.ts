@@ -1,4 +1,6 @@
+import { createHash } from "crypto"
 import { Router, type Request, type RequestHandler } from "express"
+import { recoverAddress, type Hex } from "viem"
 import { z } from "zod"
 
 import {
@@ -12,7 +14,8 @@ import { validateRequest } from "../middleware/validation.js"
 import { RESERVATION_FRESHNESS_SECONDS } from "../services/domain/router.js"
 import { INVITE_CODE, type PgInviteStore } from "./PgInviteStore.js"
 
-type InviteRoute = "CODE" | "ATTRIBUTE" | "STATUS"
+/** TRANSFER is the moving subject's signature, ACCEPT the new subject's counter-signature. */
+type InviteRoute = "CODE" | "ATTRIBUTE" | "STATUS" | "TRANSFER" | "ACCEPT"
 
 export const INVITE_PREIMAGE = (
   route: InviteRoute,
@@ -21,13 +24,19 @@ export const INVITE_PREIMAGE = (
   code = "",
 ) => `OBSIDION_ACCT_AUTH_V1:INVITE_${route}:${subject.toLowerCase()}:${timestamp}:${code}`
 
-const Signed = z.object({
-  keyId: z.string().regex(/^0x[0-9a-f]{40}$/, "keyId must be the lowercased bootstrap address"),
-  timestamp: z.coerce.number().int(),
-})
+const Subject = z
+  .string()
+  .regex(/^0x[0-9a-f]{40}$/, "keyId must be the lowercased bootstrap address")
+const Signed = z.object({ keyId: Subject, timestamp: z.coerce.number().int() })
 const Attribute = Signed.extend({ code: z.string().regex(INVITE_CODE) })
+const Transfer = Signed.extend({
+  newKeyId: Subject,
+  newSignature: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]{130}$/, "newSignature must be a 65-byte signature"),
+})
 
-type Fields = { keyId: string; timestamp: number; code?: string }
+type Fields = { keyId: string; timestamp: number; code?: string; newKeyId?: string }
 
 export function createInviteRouter(
   store: PgInviteStore,
@@ -58,8 +67,8 @@ export function createInviteRouter(
         ...gateDeps,
         subjectFrom: (req) => fields(req).keyId,
         preimage: (req) => {
-          const { keyId, timestamp, code } = fields(req)
-          return INVITE_PREIMAGE(route, keyId, timestamp, code)
+          const { keyId, timestamp, code, newKeyId } = fields(req)
+          return INVITE_PREIMAGE(route, keyId, timestamp, code ?? newKeyId)
         },
       }),
     ]
@@ -80,12 +89,19 @@ export function createInviteRouter(
       }
     }
 
+  const notMoved = async (subject: string) => {
+    if (await store.movedTo(subject)) throw new HttpError(409, "subject_moved")
+  }
+
   router.get(
     "/invite",
     unlessFrozen,
     limiters.inviteCode,
     ...signed("CODE", "query", Signed),
-    handle("domain/invite", async (subject) => ({ code: await store.codeFor(subject) })),
+    handle("domain/invite", async (subject) => {
+      await notMoved(subject)
+      return { code: await store.codeFor(subject) }
+    }),
   )
   router.post(
     "/invite/attribute",
@@ -101,6 +117,27 @@ export function createInviteRouter(
     limiters.inviteStatus,
     ...signed("STATUS", "query", Signed),
     handle("domain/invite/status", (subject) => store.statusFor(subject)),
+  )
+
+  // One request carries both signatures over the same (old, new, timestamp): the move is one-shot,
+  // so a replay inside the freshness window only answers "repeat".
+  router.post(
+    "/invite/transfer",
+    unlessFrozen,
+    limiters.inviteCode,
+    ...signed("TRANSFER", "body", Transfer),
+    handle("domain/invite/transfer", async (subject, req) => {
+      const { newKeyId, newSignature, timestamp } = req.body as z.infer<typeof Transfer>
+      const hash = createHash("sha256")
+        .update(INVITE_PREIMAGE("ACCEPT", newKeyId, timestamp, subject))
+        .digest("hex")
+      const signer = await recoverAddress({
+        hash: `0x${hash}`,
+        signature: newSignature as Hex,
+      }).catch(() => undefined)
+      if (signer?.toLowerCase() !== newKeyId) throw new HttpError(401, "counter_signature_mismatch")
+      return { status: await store.transfer(subject, newKeyId) }
+    }),
   )
 
   return router

@@ -84,6 +84,7 @@ const ACCOUNT_ROUTES = new Set([
   "/domain/invite",
   "/domain/invite/attribute",
   "/domain/invite/status",
+  "/domain/invite/transfer",
   "/domain/eligibility/claim",
   "/domain/eligibility/grant",
 ])

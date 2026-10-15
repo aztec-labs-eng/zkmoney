@@ -14,6 +14,7 @@ import {
   DOMAIN_RESERVATION_PREIMAGE,
   DOMAIN_SIGN_PREIMAGE,
   INVITE_PREIMAGE,
+  type InviteRoute,
   ReadOnlyClientError,
   isClaimConflict,
   PAST_USER_PREIMAGE,
@@ -590,7 +591,7 @@ describe("AccountServiceClient invites", () => {
     vi.unstubAllGlobals()
   })
 
-  const signed = (route: "CODE" | "ATTRIBUTE" | "STATUS", code?: string) =>
+  const signed = (route: InviteRoute, code?: string) =>
     expect(signClientDataHash).toHaveBeenCalledWith(
       sha256(Buffer.from(INVITE_PREIMAGE(route, SUBJECT, 1_789_500_000, code), "utf-8")),
     )
@@ -635,6 +636,26 @@ describe("AccountServiceClient invites", () => {
       code: "k7q2m9x",
     })
     signed("ATTRIBUTE", "k7q2m9x")
+  })
+
+  it("transfers to a new subject that counter-signs", async () => {
+    const NEXT = `0x${"cd".repeat(20)}`
+    const nextSign = vi.fn(async (_hash: Uint8Array) => `0x${"dd".repeat(65)}` as Hex)
+    fetchMock.mockResolvedValueOnce(json({ status: "created" }))
+    await client().transferEntitlements({ subject: NEXT, signClientDataHash: nextSign })
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe("https://as.example.com/domain/invite/transfer")
+    expect(init.headers[BOOTSTRAP_SIGNATURE_HEADER]).toBe(SIG)
+    expect(JSON.parse(init.body)).toEqual({
+      keyId: SUBJECT,
+      timestamp: 1_789_500_000,
+      newKeyId: NEXT,
+      newSignature: `0x${"dd".repeat(65)}`,
+    })
+    signed("TRANSFER", NEXT)
+    expect(nextSign).toHaveBeenCalledWith(
+      sha256(Buffer.from(INVITE_PREIMAGE("ACCEPT", NEXT, 1_789_500_000, SUBJECT), "utf-8")),
+    )
   })
 
   it("refuses without a bootstrap key", async () => {

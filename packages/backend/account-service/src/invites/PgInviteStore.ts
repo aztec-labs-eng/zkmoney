@@ -131,6 +131,81 @@ export class PgInviteStore {
     })
   }
 
+  /** Where `subject` moved on a tag change, or undefined. */
+  async movedTo(subject: string): Promise<string | undefined> {
+    const { rows } = await this.pool.query<{ moved_to: string }>(
+      `SELECT moved_to FROM subject_moves WHERE subject = $1`,
+      [subject],
+    )
+    return rows[0]?.moved_to
+  }
+
+  /**
+   * Carries `from`'s invite codes, referrals, entitlement and past-user claims to `to` and marks
+   * `from` moved, in one transaction. "repeat" when `from` already moved to `to`. A referral's
+   * credit and this move serialize on the referral row, so a credit lands on whichever subject
+   * holds it.
+   */
+  async transfer(from: string, to: string): Promise<"created" | "repeat"> {
+    if (from === to) throw new HttpError(400, "transfer_to_self")
+    const client = await this.pool.connect()
+    try {
+      await client.query("BEGIN")
+      // Both ends, in a fixed order: A→B and B→C at once would strand A's rows on a moved B.
+      for (const subject of [from, to].sort()) {
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+          `subject-move:${subject}`,
+        ])
+      }
+      const { rows } = await client.query<{ subject: string; moved_to: string }>(
+        `SELECT subject, moved_to FROM subject_moves WHERE subject IN ($1, $2)`,
+        [from, to],
+      )
+      const prior = rows.find((r) => r.subject === from)
+      if (prior?.moved_to === to) {
+        await client.query("COMMIT")
+        return "repeat"
+      }
+      if (prior) throw new HttpError(409, "subject_moved")
+      if (rows.length > 0) throw new HttpError(409, "target_moved")
+
+      await client.query(`INSERT INTO subject_moves (subject, moved_to) VALUES ($1, $2)`, [
+        from,
+        to,
+      ])
+      // The shared code stays canonical unless `to` already has one.
+      await client.query(
+        `UPDATE invite_codes SET subject = $2,
+                canonical = canonical AND NOT EXISTS
+                  (SELECT 1 FROM invite_codes WHERE subject = $2 AND canonical)
+          WHERE subject = $1`,
+        [from, to],
+      )
+      await client.query(`UPDATE referrals SET inviter_subject = $2 WHERE inviter_subject = $1`, [
+        from,
+        to,
+      ])
+      await client.query(
+        `INSERT INTO entitlements (subject, camp, granted_at)
+         SELECT $2, camp, granted_at FROM entitlements WHERE subject = $1
+         ON CONFLICT (subject) DO NOTHING`,
+        [from, to],
+      )
+      await client.query(`DELETE FROM entitlements WHERE subject = $1`, [from])
+      await client.query(`UPDATE eligibility_claims SET subject = $2 WHERE subject = $1`, [
+        from,
+        to,
+      ])
+      await client.query("COMMIT")
+      return "created"
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => undefined)
+      throw err
+    } finally {
+      client.release()
+    }
+  }
+
   async deleteExpiredPending(): Promise<number> {
     const result = await this.pool.query(
       `DELETE FROM referrals WHERE credited_at IS NULL AND attributed_at < now() - interval '30 days'`,

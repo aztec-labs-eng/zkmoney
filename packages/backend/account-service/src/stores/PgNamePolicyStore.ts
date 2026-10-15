@@ -423,11 +423,13 @@ export class PgNamePolicyStore {
     return (result.rowCount ?? 0) > 0
   }
 
-  /** The camp `subject` earned, or undefined. Read on every sign to price the name. */
+  /** The camp `subject` earned, or undefined once it moved. Read on every sign to price the name. */
   async entitlementFor(subject: string): Promise<string | undefined> {
-    const result = await this.pool.query(`SELECT camp FROM entitlements WHERE subject = $1`, [
-      subject.toLowerCase(),
-    ])
+    const result = await this.pool.query(
+      `SELECT camp FROM entitlements WHERE subject = $1
+          AND NOT EXISTS (SELECT 1 FROM subject_moves WHERE subject = $1)`,
+      [subject.toLowerCase()],
+    )
     return result.rows.length > 0 ? (result.rows[0] as { camp: string }).camp : undefined
   }
 
