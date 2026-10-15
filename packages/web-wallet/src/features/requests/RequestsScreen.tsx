@@ -35,6 +35,19 @@ export function RequestsScreen() {
     </button>
   )
 
+  const tab = (value: Box, label: string, icon: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={box === value}
+      className="zkm-btn-reset ww-request-who__tab"
+      onClick={() => setBox(value)}
+    >
+      <Icon name={icon} size={18} />
+      {label}
+    </button>
+  )
+
   return (
     <div className="ww-panel ww-receive ww-requests">
       <div className="ww-panel__head">
@@ -54,13 +67,14 @@ export function RequestsScreen() {
             {chip("New request", true, () => navigate("/receive"))}
           </div>
         </div>
-        <div className="ww-chip-row ww-requests__boxes">
-          {chip("Sent", box === "Sent", () => setBox("Sent"))}
-          {chip(
-            receivedCount ? `Received · ${receivedCount}` : "Received",
-            box === "Received",
-            () => setBox("Received"),
-          )}
+        <div
+          className="ww-request-who"
+          role="tablist"
+          aria-label="Requests"
+          data-who={box === "Received" ? "received" : "sent"}
+        >
+          {tab("Sent", "Sent", "send")}
+          {tab("Received", receivedCount ? `Received · ${receivedCount}` : "Received", "receive")}
         </div>
         {box === "Received" && hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
         {!hydrated && <ActivityListSkeleton rows={3} />}

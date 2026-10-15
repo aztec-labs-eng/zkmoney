@@ -9348,7 +9348,8 @@ details[open] .ww-withdraw__warning-chevron {
   transition: transform 0.2s ease;
   will-change: transform;
 }
-.ww-request-who[data-who="anyone"]::before {
+.ww-request-who[data-who="anyone"]::before,
+.ww-request-who[data-who="received"]::before {
   transform: translateX(100%);
 }
 .zkm-btn-reset.ww-request-who__tab {
