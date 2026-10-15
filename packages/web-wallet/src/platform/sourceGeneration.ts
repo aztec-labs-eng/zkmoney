@@ -1,4 +1,5 @@
 import {
+  connectSourceGeneration,
   SOURCE_GENERATION_PROTOCOL,
   type SourceAccountKeys,
   type SourceGenerationModule,
@@ -8,8 +9,8 @@ import { createNode, WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@ob
 import { getConfig } from "../config/env"
 import { getAuthService } from "./auth/useAuthenticator"
 
-/** Where the build serves each source generation's bundle, by Aztec major version. */
-const BUNDLES: Readonly<Record<string, string>> = { "5": "generations/v5/index.js" }
+/** Where the build serves each source generation's worker, by Aztec major version. */
+const BUNDLES: Readonly<Record<string, string>> = { "5": "generations/v5/worker.js" }
 
 const majorOf = (version: string) => version.replace(/^v/, "").split(".")[0]!
 
@@ -56,9 +57,14 @@ async function importBundle(major: string): Promise<SourceGenerationModule> {
   if (!path) throw new Error(`This build cannot read an Aztec ${major} network`)
   // From the app's root, not the current route's.
   const root = new URL(import.meta.env.BASE_URL, window.location.origin)
-  const module = (await import(
-    /* @vite-ignore */ new URL(path, root).href
-  )) as SourceGenerationModule
+  // The generation runs in its own worker, so its PXE and proving stay off the page's thread.
+  const worker = new Worker(new URL(path, root), { type: "module", name: `aztec-v${major}` })
+  const failed = new Promise<never>((_, reject) =>
+    worker.addEventListener("error", (event) =>
+      reject(new Error(`The Aztec ${major} worker failed to start: ${event.message}`)),
+    ),
+  )
+  const module = await Promise.race([connectSourceGeneration(worker), failed])
   return checkedModule(major, module)
 }
 

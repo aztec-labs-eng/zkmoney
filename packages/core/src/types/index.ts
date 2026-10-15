@@ -544,3 +544,10 @@ export type {
   SourceRefundRuntime,
 } from "./sourceGeneration.js"
 export { SOURCE_GENERATION_PROTOCOL } from "./sourceGeneration.js"
+export {
+  connectSourceGeneration,
+  isSourceGenerationMessage,
+  serveSourceGeneration,
+  type SourceGenerationMessage,
+  type SourceGenerationPort,
+} from "./sourceGenerationWire.js"

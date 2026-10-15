@@ -84,6 +84,13 @@ writeFileSync(
   path.join(adapter, "protocol.ts"),
   boundary.replace('"./index.js"', '"@obsidion/core/types"'),
 )
+writeFileSync(
+  path.join(adapter, "wire.ts"),
+  readFileSync(
+    path.join(repo, "packages/core/src/types/sourceGenerationWire.ts"),
+    "utf8",
+  ).replace('"./sourceGeneration.js"', '"./protocol"'),
+)
 // The Noir artifacts embed the absolute paths of their sources. The bundle names them from fixed
 // roots instead, so its manifest digest does not depend on the checkout or the home directory.
 const pathRoots = [

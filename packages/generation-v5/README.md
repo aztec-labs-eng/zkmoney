@@ -7,7 +7,9 @@ The Aztec v5 source generation: wallet code built for Aztec 5.2.0 that the v6 we
 1. Install the v5 toolchain: `aztec-up install 5.2.0`.
 2. Run `pnpm --filter @obsidion/generation-v5 build:bundle`.
 
-The build checks out the wallet commit in `source.json` at `.source/`, builds it with the v5 toolchain, and writes the bundle and its manifest to `dist/`. Set `GENERATION_V5_SOURCE` to build in another checkout of that commit, and `AZTEC_V5_HOME` to use a toolchain outside `~/.aztec/versions/5.2.0`.
+The build checks out the wallet commit in `source.json` at `.source/`, builds it with the v5 toolchain, and writes the bundle and its manifest to `dist/`. The bundle is one worker script, `worker.js`, that serves `SourceGenerationModule` over the messages in `packages/core/src/types/sourceGenerationWire.ts`. The build copies that file beside the adapter.
+
+The bundle holds only what a refund needs. The build replaces the paylink, password FPC, OIDC registry and test account artifacts, and the private kernel circuits, with stubs that throw if a path loads them. A refund proves on L1, so the bundle never proves an L2 transaction. The build also drops images that no chunk names. Set `GENERATION_V5_SOURCE` to build in another checkout of that commit, and `AZTEC_V5_HOME` to use a toolchain outside `~/.aztec/versions/5.2.0`.
 
 To move the pin, change `walletCommit` to a v5 commit and rebuild. The adapter in `adapter/` compiles against that commit's packages, and the build typechecks it there.
 

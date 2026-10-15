@@ -67,6 +67,48 @@ const fixedPaths: Plugin = {
   },
 }
 
+// The refund path never loads these v5 artifacts. A stub keeps them out of the bundle, and fails
+// loudly if a path does load one. A refund proves on L1, so the bundle never proves an L2
+// transaction and needs no private kernel.
+const UNUSED_ARTIFACTS = new RegExp(
+  "/artifacts/(?:lazy/(paylink_direct|paylink_email|password_fpc|oidc_key_registry|" +
+    "alpha_account_test)\\.js|(private_kernel_\\w+)\\.json)$",
+)
+const STUB = "\0generation-v5-unused-artifact:"
+const unusedArtifacts: Plugin = {
+  name: "generation-v5-unused-artifacts",
+  enforce: "pre",
+  resolveId(source) {
+    const match = UNUSED_ARTIFACTS.exec(source)
+    const name = match?.[1] ?? match?.[2]
+    return name ? STUB + name : undefined
+  },
+  load(id) {
+    if (!id.startsWith(STUB)) return undefined
+    const name = id.slice(STUB.length)
+    return `throw new Error("The v5 source generation bundle leaves out the ${name} artifact")`
+  },
+}
+
+// Vite emits an image that a module imports even when tree shaking drops the import. The bundle
+// draws nothing, so an image no chunk names is dead weight.
+const unreferencedImages: Plugin = {
+  name: "generation-v5-unreferenced-images",
+  apply: "build",
+  generateBundle(_options, bundle) {
+    const code = Object.values(bundle)
+      .map((file) => (file.type === "chunk" ? file.code : ""))
+      .join("\n")
+    for (const [fileName, file] of Object.entries(bundle))
+      if (
+        file.type === "asset" &&
+        /\.(png|jpe?g|svg|gif|webp)$/.test(fileName) &&
+        !code.includes(path.basename(fileName))
+      )
+        delete bundle[fileName]
+  },
+}
+
 export default defineConfig({
   root: wallet,
   base: "./",
@@ -79,6 +121,8 @@ export default defineConfig({
     nodePolyfills({ include: ["buffer", "assert", "util"] }),
     shimResolveFix,
     sqliteRuntimeAssets,
+    unusedArtifacts,
+    unreferencedImages,
     fixedPaths,
   ],
   resolve: {
@@ -91,9 +135,8 @@ export default defineConfig({
     outDir,
     emptyOutDir: true,
     rollupOptions: {
-      input: path.resolve(__dirname, "index.ts"),
-      preserveEntrySignatures: "strict",
-      output: { entryFileNames: "index.js" },
+      input: path.resolve(__dirname, "worker.ts"),
+      output: { entryFileNames: "worker.js" },
     },
   },
 })

@@ -5,8 +5,15 @@
       "@aztec/ethereum/contracts": [
         "../sdk/node_modules/@aztec/ethereum/dest/contracts/index.d.ts"
       ],
-      "@aztec/ethereum/types": ["../sdk/node_modules/@aztec/ethereum/dest/types.d.ts"]
+      "@aztec/ethereum/types": [
+        "../sdk/node_modules/@aztec/ethereum/dest/types.d.ts"
+      ]
     }
   },
-  "include": ["index.ts", "protocol.ts"]
+  "include": [
+    "index.ts",
+    "protocol.ts",
+    "wire.ts",
+    "worker.ts"
+  ]
 }

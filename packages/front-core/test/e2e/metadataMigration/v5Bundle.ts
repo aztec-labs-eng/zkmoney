@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http"
 import { readFile } from "node:fs/promises"
 import { extname, join, normalize } from "node:path"
+import { fileURLToPath } from "node:url"
 import { chromium, type Browser, type Page } from "@playwright/test"
 import { dist } from "@obsidion/generation-v5/check"
 import type {
@@ -16,6 +17,9 @@ const CONTENT_TYPES: Record<string, string> = {
   ".wasm": "application/wasm",
   ".json": "application/json",
 }
+
+/** `@obsidion/core`'s built types, where the page finds the wire code that talks to the worker. */
+const wire = fileURLToPath(new URL("../../../../core/dist/types", import.meta.url))
 
 /** The web wallet's isolation headers, which the bundle's multithreaded prover needs. */
 const ISOLATION = {
@@ -52,8 +56,10 @@ async function serveBundle(upstreams: Record<string, string>): Promise<Server> {
         res.writeHead(200, { ...ISOLATION, "content-type": "text/html" })
         return res.end("<!doctype html><title>v5 source generation</title>")
       }
-      const file = normalize(join(dist, path))
-      if (!file.startsWith(dist)) return res.writeHead(404).end()
+      // The page connects to the worker with the wallet's own wire code.
+      const root = path.startsWith("/__wire/") ? wire : dist
+      const file = normalize(join(root, path.replace(/^\/__wire\//, "/")))
+      if (!file.startsWith(root)) return res.writeHead(404).end()
       const content = await readFile(file)
       res.writeHead(200, {
         ...ISOLATION,
@@ -122,7 +128,10 @@ export async function startV5Bundle(o: {
     await page.exposeFunction("v5Deposits", o.deposits)
     await page.goto(origin)
     // A string, so the test runner's transform leaves the page's own dynamic import alone.
-    await page.evaluate(`import("/index.js").then((module) => { globalThis.v5 = { module } })`)
+    await page.evaluate(`import("/__wire/sourceGenerationWire.js").then(async (wire) => {
+      const worker = new Worker("/worker.js", { type: "module" })
+      globalThis.v5 = { module: await wire.connectSourceGeneration(worker) }
+    })`)
     const tupleHere = (tuple: OxideEnvTuple) => ({
       ...tuple,
       enclaveUrl: `${origin}/enclave${enclave.pathname}`,
