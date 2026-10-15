@@ -9650,6 +9650,35 @@ details[open] .ww-withdraw__warning-chevron {
   flex-direction: column;
   gap: var(--space-8);
 }
+/* Desktop: a row's buttons show on hover or focus, left of the amount, which keeps its place. */
+.ww-requests__list--hover .zkm-activity-row {
+  position: relative;
+}
+.ww-requests__list--hover .zkm-activity-row__right {
+  min-width: 136px;
+}
+.ww-requests__list--hover .zkm-activity-row__actions {
+  position: absolute;
+  top: 50%;
+  right: 160px;
+  flex-wrap: nowrap;
+  gap: 8px;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.ww-requests__list--hover .zkm-activity-row:hover .zkm-activity-row__actions,
+.ww-requests__list--hover .zkm-activity-row:focus-within .zkm-activity-row__actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.ww-requests__list--hover .zkm-activity-action {
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+}
 .ww-requests__empty {
   padding: var(--space-8);
   font-size: 14px;
