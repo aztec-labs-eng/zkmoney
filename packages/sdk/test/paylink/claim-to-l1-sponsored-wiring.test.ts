@@ -222,6 +222,7 @@ function escrowBurn(userPayload: Buffer, proverTip: bigint): WithdrawOperation {
     amount: ESCROW_AMOUNT,
     proverTip,
     finalizationRequestBroadcastParams: FINALIZATION_REQUEST as never,
+    recoveryMemo: Buffer.alloc(0),
   }
 }
 

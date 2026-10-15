@@ -206,11 +206,13 @@ async function rescanToken(
     deployment: tuple
       ? { portal: tuple.portal as Hex, l2Token: tuple.l2Token }
       : await currentDeployment(),
-    report: ({ tokenSymbol, events, unknown, created }) =>
+    report: ({ tokenSymbol, events, unknown, created, savingsMoves }) =>
       console.info(
         `[withdrawGateway] rescan ${
           label ?? tokenSymbol
-        }: ${events} withdrawals, ${unknown} unknown, ${created.length} rebuilt`,
+        }: ${events} withdrawals, ${unknown} unknown, ${
+          created.length
+        } rebuilt (${savingsMoves} Savings moves)`,
       ),
   })
   if (rebuilt.length === 0) return rebuilt
