@@ -524,6 +524,9 @@ jobs:
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
           # Optional kill switch ("true" = screening off); the build refuses it on mainnet.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
+          # Registration asks in 18-dp DAI; unset falls back to @obsidion/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
+          VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
+          VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
           # Both tiers require campaign admission.
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}

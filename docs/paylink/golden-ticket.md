@@ -38,11 +38,12 @@ flow). Prerequisite reading: [`paylinks.md`](./paylinks.md) for the escrow lifec
    registration SIPA.
 5. Review the claim (11118:54014): the payment, its memo, the tag price waived, the network fee
    (with the prover tip when the review commits one) and what opens the wallet, priced from the note
-   the witness read. Claim runs one
-   voucher batch of five calls: the account authorizes the two intents, the escrow claims, the token
-   withdraws the slice to the SIPA, the Broadcaster publishes the withdrawal's release operation, and
-   the token publishes the batch's DA. The account's address commits to its
-   passkey, so it authorizes with that key and needs no setup call. An email link proves its
+   the witness read. For a direct link whose escrow class has `claim_with_withdrawal`, Claim runs one
+   voucher batch of three calls: the escrow claims, sending the slice to the SIPA and the rest to the
+   account, the Broadcaster publishes the withdrawal's release operation, and the token publishes the
+   batch's DA. The account signs nothing, so there is no passkey assertion. An email link, or a direct
+   link of an earlier escrow class, claims with the five-call batch in §4.1, which the account
+   authorizes with one passkey assertion. An email link proves its
    claimer-bound zkJWT here. The stash is cleared and the wallet opens. Close enters the wallet with
    the payment unclaimed; Home leads back to the claim.
 6. The withdrawal is proven and finalized on L1, the relayer sweeps the SIPA and `register` runs
@@ -62,7 +63,7 @@ Two further strict checks sit behind the sweep: the SIPA sweeps only a balance a
 the portal credits only what exceeds its FPC funding cut. A SIPA holding exactly the floor therefore never
 registers.
 
-The ticket schedule is `fee = 0.5` (the sweep fee) and `minDeposit = 0` (`ACCOUNT_GOLDEN_TICKET_FEE` / `ACCOUNT_GOLDEN_TICKET_MIN`, those by default). It is not the earned schedule a campaign entitlement buys (`ACCOUNT_REGISTRATION_EARNED_FEE` / `_MIN`: the sweep fee plus a positive opening balance, 4.9 in total, asked for as 5): both come out of the one `ACCOUNT_FREE_WAIVER_MAX` cap, and the standard schedule (`fee 5.5`, `min 3.9`, asked for as 10) applies after it. The signed terms carry `ticket` beside `reduced`, and the wallet stores the ticket binding (`paylinkFunded`, the secret-free `paylinkId`, `paylinkBlocked`) with the terms: a reduced flag alone is an earned tag whose deposit is asked for, never a ticket whose burn is taken from the link. "Waived" means the signed fee equals the live sweep fee; a fee above it is shown as the tag's price.
+The ticket schedule is `fee = 0.5` (the sweep fee) and `minDeposit = 0` (`ACCOUNT_GOLDEN_TICKET_FEE` / `ACCOUNT_GOLDEN_TICKET_MIN`, those by default). It is not the earned schedule a campaign entitlement buys (`ACCOUNT_REGISTRATION_EARNED_FEE` / `_MIN`: the sweep fee plus a positive opening balance, 0.65 in total, asked for as 1): both come out of the one `ACCOUNT_FREE_WAIVER_MAX` cap, and the standard schedule (`fee 4.25`, `min 0.15`, asked for as 5) applies after it. The signed terms carry `ticket` beside `reduced`, and the wallet stores the ticket binding (`paylinkFunded`, the secret-free `paylinkId`, `paylinkBlocked`) with the terms: a reduced flag alone is an earned tag whose deposit is asked for, never a ticket whose burn is taken from the link. "Waived" means the signed fee equals the live sweep fee; a fee above it is shown as the tag's price.
 
 ## 3. The burn
 
@@ -96,11 +97,15 @@ Every price a ticket surface shows or acts on needs the live cut and, for the ta
 
 ### 4.1 The claim batch
 
-`claimSponsoredPaylink(params, sponsor, { voucher: { withdraw }, withdraw })` runs `[account.authorize_intents, escrow.claim, token.withdraw, broadcaster.broadcast_l1_operation_2k, token.publish_da]` on the voucher rail with the escrow as the ClaimFPC user. That is five calls, which is `MAX_SPONSORED_CALLS`, so the batch is full. The burn settles into the plain withdrawal executor with the SIPA as the payload's recipient, and the broadcast is its release operation (see [Withdrawals](../bridge/withdrawals.md)). The recipient's account contributes the first call, authorizing both intents under one passkey signature: its address commits to that key, so it can sign before it is initialized and the batch needs no setup call. The rail's policy is open (a single `ByAny`
-entry), so no policy leaf changes. The claim's note is spent in the same transaction and oxide's
-collector squashes it as transient, so the TEE attests the escrow spend and the burn. `withdraw` may
-also ride a non-voucher claim, though a paylink signup always has a voucher because the account is
-fresh.
+`claimSponsoredPaylink(params, sponsor, { voucher: { withdraw } })` runs `[escrow.claim_with_withdrawal, broadcaster.broadcast_l1_operation_2k, token.publish_da]` on the voucher rail with the escrow as the ClaimFPC user. The escrow burns the slice into the plain withdrawal executor with the SIPA as the payload's recipient and pays the rest to the account; the broadcast is the burn's release operation (see [Withdrawals](../bridge/withdrawals.md)). No call is the account's, so the claim needs no passkey assertion. The escrow's change note is spent in the same transaction and oxide's collector squashes it as transient, so the TEE attests the escrow spend, the payout and the burn. The rail's policy is open (a single `ByAny`
+entry), so no policy leaf changes.
+
+An escrow class without `claim_with_withdrawal` ([paylink-contracts.md §5c](paylink-contracts.md))
+claims with `[account.authorize_intents, escrow.claim, token.withdraw, broadcaster.broadcast_l1_operation_2k, token.publish_da]`,
+five calls, which is `MAX_SPONSORED_CALLS`. The account authorizes the claim and the burn under one
+passkey signature; its address commits to that key, so it can sign before it is initialized and the
+batch needs no setup call. `withdraw` may also ride a non-voucher claim, which takes the same
+five-call shape, though a paylink signup always has a voucher because the account is fresh.
 
 The web flow asks for the burn explicitly through
 `claimSponsoredLink(..., { fundRegistration: true })`. In that mode a missing reservation, an
@@ -332,7 +337,7 @@ sits at `pendingClaim`.
 ## 7. Operating it
 
 - **Sandbox.** `deploySandboxOxide` writes the earned schedule (`ACCOUNT_REGISTRATION_EARNED_FEE`
-  at the sweep fee, `_MIN` at 4.4), `ACCOUNT_REGISTRATION_SWEEP_FEE`, `ACCOUNT_FREE_WAIVER_MAX=500`,
+  at the sweep fee, `_MIN` at 0.15), `ACCOUNT_REGISTRATION_SWEEP_FEE`, `ACCOUNT_FREE_WAIVER_MAX=500`,
   the ticket schedule (`ACCOUNT_GOLDEN_TICKET_FEE` at the sweep fee, `_MIN=0`) and the golden ticket
   threshold into `account-service/.env.sandbox`; the token, node URL and paylink class ids come from
   the generated sandbox profile and the sandbox oxide manifest. The service does not migrate at
