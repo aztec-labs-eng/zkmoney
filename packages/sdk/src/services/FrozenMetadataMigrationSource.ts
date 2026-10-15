@@ -27,6 +27,8 @@ export interface FrozenRefundCandidate {
   id: string
   amount: string
   kind: FrozenRefundKind
+  /** The escrow an `escrow-note` belongs to. */
+  owner?: string
 }
 
 export interface FrozenRefundSelection {
@@ -72,6 +74,31 @@ const EXACT_COVER_NOTES = 16
 
 type Note = { id: string; amount: bigint }
 
+const largestFirst = (a: Note, b: Note) =>
+  a.amount === b.amount ? (a.id < b.id ? -1 : 1) : a.amount > b.amount ? -1 : 1
+
+/** One batch per escrow: its largest notes within the count and amount caps. */
+function escrowBatches(candidates: FrozenRefundCandidate[], maxCount: number, cap: bigint) {
+  const byOwner = new Map<string, Note[]>()
+  for (const c of candidates) {
+    if (c.kind !== "escrow-note") continue
+    const notes = byOwner.get(c.owner!) ?? []
+    notes.push({ id: c.id, amount: BigInt(c.amount) })
+    byOwner.set(c.owner!, notes)
+  }
+  return [...byOwner.values()].map((notes) => {
+    const ids: string[] = []
+    let amount = 0n
+    for (const note of notes.sort(largestFirst)) {
+      if (ids.length === maxCount) break
+      if (amount + note.amount > cap) continue
+      ids.push(note.id)
+      amount += note.amount
+    }
+    return { kind: "escrow-note" as const, ids, amount }
+  })
+}
+
 /** The smallest-total subset of `notes` (largest first) reaching `need` within the count and amount caps. */
 function coverNotes(notes: Note[], need: bigint, maxCount: number, cap: bigint) {
   const pool = notes.slice(0, EXACT_COVER_NOTES)
@@ -104,9 +131,10 @@ function coverNotes(notes: Note[], need: bigint, maxCount: number, cap: bigint) 
 /**
  * The next refund batch that nets more than `minimumNetAmount` after the relayer tip, or none.
  *
- * A deposit is refunded alone. Notes take the covering subset with the smallest total, so later
- * batches stay affordable, then the smallest remaining notes ride along up to the caps. This is a
- * heuristic, not an optimal partition: whatever no affordable batch can take is a stranded residual.
+ * A deposit is refunded alone, and a payment link's escrow on its own. The account's notes take the
+ * covering subset with the smallest total, so later batches stay affordable, then the smallest
+ * remaining notes ride along up to the caps. This is a heuristic, not an optimal partition: whatever
+ * no affordable batch can take is a stranded residual.
  */
 export function selectFrozenBatch(o: {
   candidates: FrozenRefundCandidate[]
@@ -125,14 +153,15 @@ export function selectFrozenBatch(o: {
   }
   const ids = new Set<string>()
   for (const c of o.candidates) {
-    if (BigInt(c.amount) <= 0n || ids.has(c.id)) throw new Error("Invalid frozen-source candidate")
+    if (BigInt(c.amount) <= 0n || ids.has(c.id) || (c.kind === "escrow-note" && !c.owner))
+      throw new Error("Invalid frozen-source candidate")
     ids.add(c.id)
   }
   const need = o.minimumNetAmount + o.tip
   const notes = o.candidates
     .filter((c) => c.kind === "note")
     .map((c) => ({ id: c.id, amount: BigInt(c.amount) }))
-    .sort((a, b) => (a.amount === b.amount ? (a.id < b.id ? -1 : 1) : a.amount > b.amount ? -1 : 1))
+    .sort(largestFirst)
   const cover = coverNotes(notes, need, o.maxNotesPerBatch, o.maxBatchAmount)
   if (cover) {
     let amount = cover.reduce((sum, n) => sum + n.amount, 0n)
@@ -145,12 +174,16 @@ export function selectFrozenBatch(o: {
     }
     return { kind: "note", ids: batch, amount }
   }
-  const deposit = o.candidates
-    .filter((c) => c.kind !== "note")
-    .map((c) => ({ ...c, value: BigInt(c.amount) }))
-    .filter((c) => c.value >= need && c.value <= o.maxBatchAmount)
-    .sort((a, b) => (a.value === b.value ? (a.id < b.id ? -1 : 1) : a.value > b.value ? -1 : 1))[0]
-  return deposit && { kind: deposit.kind, ids: [deposit.id], amount: deposit.value }
+  return [
+    ...o.candidates
+      .filter((c) => c.kind === "frozen-deposit" || c.kind === "unprocessed-deposit")
+      .map((c) => ({ kind: c.kind, ids: [c.id], amount: BigInt(c.amount) })),
+    ...escrowBatches(o.candidates, o.maxNotesPerBatch, o.maxBatchAmount),
+  ]
+    .filter((batch) => batch.amount >= need && batch.amount <= o.maxBatchAmount)
+    .sort((a, b) =>
+      largestFirst({ id: a.ids[0]!, amount: a.amount }, { id: b.ids[0]!, amount: b.amount }),
+    )[0]
 }
 
 type Options = Pick<
@@ -333,7 +366,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       candidates.filter((c) => c.kind === kind).map((c) => [c.id, BigInt(c.amount)]),
     )
     if (
-      ids.length > (kind === "note" ? maxNotesPerBatch : 1) ||
+      ids.length > (kind === "note" || kind === "escrow-note" ? maxNotesPerBatch : 1) ||
       new Set(ids).size !== ids.length ||
       ids.some((id) => !available.has(id))
     ) {

@@ -175,6 +175,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   PendingPaylinkMigrationService: class {
     reconcile = async () => []
     recordPending = async () => undefined
+    retire = async () => undefined
   },
   PendingPaylinkMigrationStore: { get: () => ({}) },
   AppNotificationStore: { get: () => ({}) },

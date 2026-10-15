@@ -119,6 +119,42 @@ describe("frozen refund batch selection", () => {
     expect(partition([60n, 50n, 45n], 50n, 10, 94n).batches).toEqual([50n, 60n])
   })
 
+  it("refunds a payment link's notes together, apart from the account's and another link's", () => {
+    const link = (id: string, owner: string, amount: bigint): Candidate => ({
+      id,
+      amount: String(amount),
+      kind: "escrow-note",
+      owner,
+    })
+    const candidates = [
+      note("small"),
+      link("a1", "0xa", 6n * TIP),
+      link("a2", "0xa", 6n * TIP),
+      link("b1", "0xb", 10n * TIP),
+    ]
+    const select = (left: Candidate[]) =>
+      selectFrozenBatch({
+        candidates: left,
+        maxNotesPerBatch: 10,
+        maxBatchAmount: 1000n * TIP,
+        minimumNetAmount: 5n * TIP,
+        tip: TIP,
+      })
+    expect(select(candidates)).toEqual({
+      kind: "escrow-note",
+      ids: ["a1", "a2"],
+      amount: 12n * TIP,
+    })
+    expect(select(candidates.filter((c) => c.owner !== "0xa"))).toEqual({
+      kind: "escrow-note",
+      ids: ["b1"],
+      amount: 10n * TIP,
+    })
+    expect(() => select([{ id: "x", amount: "1", kind: "escrow-note" }])).toThrow(
+      "Invalid frozen-source candidate",
+    )
+  })
+
   it("refunds a deposit alone and never with notes", () => {
     const candidates: Candidate[] = [
       note("medium"),

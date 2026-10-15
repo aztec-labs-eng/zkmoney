@@ -69,6 +69,41 @@ describe("PendingPaylinkMigrationService", () => {
     ])
   })
 
+  it("retires the given links' records and reclaim notices, and keeps the others", async () => {
+    // A legacy row carries no token address; the caller attributes it.
+    const legacy = row({ txHash: "0xLegacy", tokenAddress: undefined })
+    const other = row({ txHash: "0xOther", tokenAddress: "0xlive" })
+    const { store, notifications, service } = build([row(), legacy, other])
+    await service.recordPending([row(), legacy, other])
+    await service.reconcile(UNTIL + 10)
+    expect(notifications.list()).toHaveLength(3)
+    await service.retire(["0xRow", "0xLEGACY"])
+    expect(store.list().map((r) => r.txHash)).toEqual(["0xOther"])
+    expect(notifications.list().map((n) => n.id)).toEqual(["paylink:reclaimable:0xother"])
+  })
+
+  it("leaves no record or reclaim notice when a retirement lands during reconciliation", async () => {
+    let reached!: () => void
+    let release!: () => void
+    const reading = new Promise<void>((resolve) => (reached = resolve))
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const deferred: CheckSpent = async (rows) => {
+      reached()
+      await gate
+      return new Map(rows.map((r) => [r.txHash, false]))
+    }
+    const second = row({ txHash: "0xSecond" })
+    const { store, notifications, service } = build([row(), second], deferred)
+    await service.recordPending([row(), second])
+    const reconciling = service.reconcile(UNTIL + 10)
+    await reading
+    const retiring = service.retire(["0xRow", "0xSecond"])
+    release()
+    await Promise.all([reconciling, retiring])
+    expect(store.list()).toEqual([])
+    expect(notifications.list()).toEqual([])
+  })
+
   it("stays waiting inside the window and mints nothing", async () => {
     const { store, notifications, service } = build([row()])
     await service.recordPending([row()])

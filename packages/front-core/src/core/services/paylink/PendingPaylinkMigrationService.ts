@@ -68,6 +68,18 @@ function reclaimableNotification(
   }
 }
 
+/** Work in flight on each store. Every service over one store runs its changes one at a time. */
+const storeWork = new WeakMap<PendingPaylinkMigrationStore, Promise<unknown>>()
+
+function exclusive<T>(store: PendingPaylinkMigrationStore, work: () => Promise<T>): Promise<T> {
+  const run = (storeWork.get(store) ?? Promise.resolve()).then(work, work)
+  storeWork.set(
+    store,
+    run.catch(() => {}),
+  )
+  return run
+}
+
 export class PendingPaylinkMigrationService {
   private readonly now: () => number
 
@@ -76,7 +88,11 @@ export class PendingPaylinkMigrationService {
   }
 
   /** Still-escrowed rows the residual probe attributed to a retired deployment, whatever their window state. */
-  async recordPending(rows: PaylinkTransaction[]): Promise<void> {
+  recordPending(rows: PaylinkTransaction[]): Promise<void> {
+    return exclusive(this.deps.store, () => this.record(rows))
+  }
+
+  private async record(rows: PaylinkTransaction[]): Promise<void> {
     const { store } = this.deps
     await store.load()
     const nowMs = this.now()
@@ -100,10 +116,30 @@ export class PendingPaylinkMigrationService {
   }
 
   /**
+   * Drops the records and reclaim notices of the links funded by `txHashes`, whose portals froze. A
+   * frozen migration refunds those escrows to L1, and an L2 reclaim after the freeze makes notes
+   * outside the frozen snapshot.
+   */
+  retire(txHashes: readonly string[]): Promise<void> {
+    return exclusive(this.deps.store, async () => {
+      const { store, notificationStore } = this.deps
+      await Promise.all([store.load(), notificationStore.load()])
+      for (const txHash of txHashes) {
+        await store.remove(txHash)
+        await notificationStore.remove(paylinkReclaimableNotificationId(txHash))
+      }
+    })
+  }
+
+  /**
    * Re-derive every unresolved record from its row and `nowSec` (chain-tip seconds, never the wall
    * clock — the contract gates on block time). Returns the full list for the caller's UI.
    */
-  async reconcile(nowSec: number): Promise<PendingPaylinkMigrationRecord[]> {
+  reconcile(nowSec: number): Promise<PendingPaylinkMigrationRecord[]> {
+    return exclusive(this.deps.store, () => this.rederive(nowSec))
+  }
+
+  private async rederive(nowSec: number): Promise<PendingPaylinkMigrationRecord[]> {
     const { store, notificationStore } = this.deps
     await store.load()
     let transactions: Transaction[] | null

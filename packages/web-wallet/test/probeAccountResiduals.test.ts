@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const h = vi.hoisted(() => ({
   reconcile: vi.fn(),
   recordPending: vi.fn(),
+  retire: vi.fn(),
   latestChainSeconds: vi.fn(),
   probe: vi.fn(),
   detect: vi.fn(),
@@ -10,6 +11,7 @@ const h = vi.hoisted(() => ({
   setupSipaDiscovery: vi.fn(),
   fetchSipaEvents: vi.fn(),
   frozenSourceSummary: vi.fn(),
+  sourceFrozenEscrows: vi.fn(),
   historicChain: vi.fn(),
   readSipaDepositsConsumed: vi.fn(async (_node: unknown, _scope: unknown, _keys: unknown[]) => [false]),
   serviceDeps: [] as unknown[],
@@ -19,6 +21,7 @@ vi.mock("@obsidion/front-core", () => ({
   PendingPaylinkMigrationService: class {
     reconcile = h.reconcile
     recordPending = h.recordPending
+    retire = h.retire
     constructor(deps: unknown) {
       h.serviceDeps.push(deps)
     }
@@ -52,6 +55,9 @@ vi.mock("../src/features/migration/historicTokenContext", () => ({
   historicChain: h.historicChain,
 }))
 vi.mock("../src/features/paylink/chainTime", () => ({ latestChainSeconds: h.latestChainSeconds }))
+vi.mock("../src/features/migration/sourceFrozenEscrows", () => ({
+  sourceFrozenEscrows: h.sourceFrozenEscrows,
+}))
 vi.mock("../src/features/migration/historicResiduals", () => ({
   probeHistoricResiduals: h.probe,
   countPendingWithdrawals: () => 0,
@@ -78,6 +84,7 @@ const lockedSummary = {
   paylinkEscrows: 0,
   lockedPaylinks: [lockedRow],
   paylinkCandidates: [lockedRow],
+  frozenLinks: [],
   hasResiduals: true,
 }
 
@@ -107,7 +114,7 @@ describe("probeAccountResiduals — frozen sources", () => {
     expect(result?.residuals).toEqual([incomplete])
   })
 
-  it("reads a frozen source's refundable notes and deposits through the account", async () => {
+  it("reads a frozen source's refundable notes, deposits and links through the account", async () => {
     h.latestChainSeconds.mockResolvedValue(1234)
     h.detect.mockResolvedValue({ current, historic: [tuple] })
     h.probe.mockResolvedValue([])
@@ -120,6 +127,41 @@ describe("probeAccountResiduals — frozen sources", () => {
     expect(h.frozenSourceSummary).toHaveBeenCalledWith(
       expect.objectContaining({ wallet, account, tuple, depositDescriptors }),
     )
+    await h.frozenSourceSummary.mock.calls[0]![0].escrows()
+    expect(h.sourceFrozenEscrows).toHaveBeenCalledWith({
+      chain: { wallet, account },
+      tuple,
+      current,
+      masterSecret: "0x01",
+    })
+  })
+
+  it("retires the pending reclaims of frozen sources' links", async () => {
+    h.latestChainSeconds.mockResolvedValue(1234)
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    const summary = (frozenLinks: { txHash?: string }[]) => ({
+      tuple,
+      frozenLinks,
+      paylinkCandidates: [],
+      hasResiduals: false,
+      incomplete: false,
+    })
+    h.probe.mockResolvedValue([summary([{ txHash: "0xa" }, {}]), summary([{ txHash: "0xb" }])])
+    await probeAccountResiduals(wallet, account)
+    expect(h.retire).toHaveBeenCalledWith(["0xa", "0xb"])
+  })
+
+  it("keeps the reclaim of a legacy link a live source also claims", async () => {
+    h.latestChainSeconds.mockResolvedValue(1234)
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    const legacy = { txHash: "0xa" }
+    h.probe.mockResolvedValue([
+      { tuple, frozenLinks: [legacy, { txHash: "0xb" }], paylinkCandidates: [] },
+      { tuple, frozenLinks: [], paylinkCandidates: [legacy] },
+    ])
+    await probeAccountResiduals(wallet, account)
+    expect(h.recordPending).toHaveBeenCalledWith([legacy])
+    expect(h.retire).toHaveBeenCalledWith(["0xb"])
   })
 
   it("reads deposits on another rollup through that rollup's wallet", async () => {

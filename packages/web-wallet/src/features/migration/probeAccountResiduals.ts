@@ -28,6 +28,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { historicChain } from "./historicTokenContext"
+import { sourceFrozenEscrows } from "./sourceFrozenEscrows"
 import { sourceSipaSources } from "./sourceSipaSources"
 import {
   countPendingWithdrawals,
@@ -106,13 +107,16 @@ export async function probeAccountResiduals(
     historic,
     rows: await transactions.getTransactions(),
     nowSec: chainSec,
-    frozenSource: async (tuple, depositDescriptors) =>
-      frozenSourceSummary({
+    frozenSource: async (tuple, depositDescriptors) => {
+      const chain = await chainFor(tuple)
+      return frozenSourceSummary({
         client: publicClient,
-        ...(await chainFor(tuple)),
+        ...chain,
         tuple,
         depositDescriptors,
-      }),
+        escrows: () => sourceFrozenEscrows({ chain, tuple, current, masterSecret: msk }),
+      })
+    },
     sipaDiscovery: {
       scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
       sources: async (tuple) =>
@@ -139,7 +143,15 @@ export async function probeAccountResiduals(
   })
   const withdrawals = WithdrawalStorage.get(webStorage)
   await withdrawals.load()
-  await pendingPaylinks.recordPending(found.flatMap((r) => r.paylinkCandidates))
+  const pending = found.flatMap((r) => r.paylinkCandidates)
+  await pendingPaylinks.recordPending(pending)
+  // A legacy row without a token matches every retired deployment: a live one's claim keeps it.
+  const claimed = new Set(pending.map((row) => row.txHash))
+  await pendingPaylinks.retire(
+    found.flatMap((r) =>
+      r.frozenLinks.flatMap((row) => (row.txHash && !claimed.has(row.txHash) ? [row.txHash] : [])),
+    ),
+  )
   return {
     current,
     historic,
