@@ -1391,8 +1391,8 @@ export function OnboardingScreen({
    * A reduced (earned) schedule with no deposit intent enters now, and the deposit screen asks
    * for a deposit still owed. Only a signup that chose the deposit up front waits on the wizard's own pending step.
    *
-   * A ticket-funded signup enters at once too: Home owes the SIPA's broadcast, then claims the link
-   * and funds the registration in one batch once it lands, and the bell carries the claim. Every
+   * A ticket-funded signup enters at once too: Home claims the link, publishing the registration's
+   * address and funding it, and the bell carries the claim. Every
    * other reduced (earned) signup enters the wallet at once when the user chose to deposit later,
    * reminded to deposit the signed total before the claim deadline.
    */
@@ -1751,8 +1751,8 @@ export function OnboardingScreen({
   const settlePendingPaylink = () => {
     const rec = record
     if (!rec || rec.phase !== "awaiting_deposit" || paylinkSettleRef.current) return
-    // Decided at the click, not the render: lapsed terms, an address still unpublished or a burn
-    // already out are sent to their own step before the batch spends the note.
+    // Decided at the click, not the render: lapsed terms or a burn already out are sent to their own
+    // step before the batch spends the note.
     const ticket = ticketActivation(
       rec,
       loadRegistrationTerms(rec.account, rec.tag),
@@ -1957,10 +1957,6 @@ export function OnboardingScreen({
   const { shown: sweepHold } = useSipaProcessing(record?.sipaAddress)
   const sweepBlocker = sweepHold?.blocker
   const awaitingDeposit = openPending && !fundsIn(stage)
-  const pendingUrgent =
-    openPending &&
-    (custodyHeld || !record.broadcast) &&
-    nowMs - record.startTime > PENDING_URGENCY_MS
   // The deadline and signed schedule outlive the in-memory claim through the persisted terms, so a
   // reload still shows them. A fresh claim outranks the stored copy of one.
   const terms = useRegistrationTerms(record?.account, record?.tag)
@@ -1974,6 +1970,10 @@ export function OnboardingScreen({
   // wizard owns the marker outright; a pending reservation only the link its terms name.
   const ticketStash = fromPaylink ? peekTicketSignup() : boundTicketSignup(terms)
   const paylinkStashed = ticketStash !== null
+  const pendingUrgent =
+    openPending &&
+    (custodyHeld || (!record.broadcast && !paylinkStashed)) &&
+    nowMs - record.startTime > PENDING_URGENCY_MS
   const readChain = (step === "terms" || step === "pending") && !mock
   // A ticket's tag step prices the split, so its fee is read before the terms.
   const readRelayerFee = useDepositSkim(config, readChain || paylinkStashed, readAttempt)
@@ -2308,9 +2308,6 @@ export function OnboardingScreen({
     if (registrationsPaused) {
       return `@${pendingTag} is held for you. No deposit is needed right now.`
     }
-    if (awaitingDeposit && paylinkStashed && record?.broadcast === false) {
-      return `@${pendingTag} is reserved. Your deposit address is being published; the payment claims once it is.`
-    }
     if (awaitingDeposit && paylinkStashed) {
       return `@${pendingTag} is reserved. This payment funds the account — confirm to claim it.`
     }
@@ -2328,7 +2325,10 @@ export function OnboardingScreen({
     !needsRefund &&
     !replaceUnfunded &&
     !broadcastSpent &&
-    (!record.broadcast || isRegistrationEscalated(record, nowMs) || pendingUrgent)
+    // A ticket's address is published by its claim, never by a retry.
+    ((!record.broadcast && !paylinkStashed) ||
+      isRegistrationEscalated(record, nowMs) ||
+      pendingUrgent)
   const retryButton = (className: string) =>
     retryWarranted && !pendingRefusal ? (
       <button
@@ -2765,14 +2765,8 @@ export function OnboardingScreen({
     !registrationsPaused &&
     !!record &&
     gateState.kind !== "awaiting-action"
-  // A payment link funds the address instead, so the pending step claims into it: that needs it
-  // published too.
-  useOweRegistrationBroadcast(
-    mock ? null : record,
-    pendingAddressShown ||
-      (step === "pending" && paylinkPending && !quoteMismatch && !needsRefund && !replaceUnfunded),
-    { confirmed: true },
-  )
+  // A payment link funds the address instead: its claim on this tab publishes it.
+  useOweRegistrationBroadcast(mock ? null : record, pendingAddressShown, { confirmed: true })
 
   // The terms and passkey sheet close like their X: outside, Escape, or the X itself.
   const sheetClose =
@@ -3060,10 +3054,7 @@ export function OnboardingScreen({
                     <PrimaryGradientButton
                       title="Claim your payment"
                       isDisabled={
-                        busy ||
-                        paylinkQuote === undefined ||
-                        paylinkQuote.covers === false ||
-                        record?.broadcast === false
+                        busy || paylinkQuote === undefined || paylinkQuote.covers === false
                       }
                       onClick={() => void settlePendingPaylink()}
                     />

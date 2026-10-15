@@ -54,8 +54,8 @@ export function PaylinkVisitorScreen({
   onRetryStatus,
 }: {
   link: PaymentLink
-  /** The page's status read is over. The voucher read registers the same escrow, and a PXE
-   *  cannot take two registrations of one contract at once; held until the first is done. */
+  /** The page's status read is over. The voucher read runs beside it: both share one registration
+   *  of the escrow and one read of its note. */
   statusSettled?: boolean
   /** Reads the link's status again. */
   onRetryStatus: () => void
@@ -68,7 +68,7 @@ export function PaylinkVisitorScreen({
   const countdown = useClaimCountdown(claimWait, chainNow, obsidionWallet?.node)
   // The status reads stopped without the note, so the window stays unknown until a re-read.
   const unreadable = statusSettled && link.status === "unclaimed" && link.claimableFrom == null
-  const { uses, deps, error, retry } = useLinkVoucher(link, { enabled: statusSettled })
+  const { uses, deps, error, retry } = useLinkVoucher(link)
   const withdrawal = useLinkWithdrawal(link)
   const [signup, setSignup] = useState(false)
   // Decided once, when signup starts: the claim that ends the ticket signup clears its stash, and
@@ -181,6 +181,11 @@ export function PaylinkVisitorScreen({
         schedule: offer.schedule,
         ...(link.memo ? { memo: link.memo } : {}),
         amount,
+        // Home claims off this read rather than waiting on its own.
+        ...(link.claimableFrom != null ? { claimableFrom: link.claimableFrom } : {}),
+        ...(link.claimableUntil != null ? { claimableUntil: link.claimableUntil } : {}),
+        ...(link.tokenAddress ? { tokenAddress: link.tokenAddress } : {}),
+        ...(link.txHash ? { txHash: link.txHash } : {}),
       })
     } else clearTicketSignup()
     setTicketSignup(ticket)

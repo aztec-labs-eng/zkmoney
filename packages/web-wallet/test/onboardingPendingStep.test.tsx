@@ -4335,7 +4335,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         expectWelcomeStep()
         const split = (id: string) =>
           container.querySelector(`[data-testid="paylink-signup-${id}"]`)?.textContent
-        expect(container.textContent).toContain("@sender sent you20.00 DAI")
+        expect(container.textContent).toContain("Someone sent you20.00 DAI")
         expect(split("paylink")).toBe("20.00 DAI")
         expect(split("tag-price")).toBe("Free with ticket")
         const kept = parseFloat(split("balance-after") ?? "")
@@ -5678,7 +5678,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(button("Enter now, deposit later")).toBeUndefined()
     })
 
-    it("holds the claim of a bound link while the address is unpublished, and owes its broadcast", async () => {
+    it("offers the claim of a bound link whose address is unpublished, and owes no broadcast", async () => {
       resetBroadcastsForTests()
       screenProps = {}
       await seedRecord({ broadcast: false })
@@ -5695,11 +5695,34 @@ describe("deposit terms step — before any passkey prompt", () => {
       ticketStash({ amount: 20n * ONE })
       await render("/claim")
       await settleReads()
-      expect(container.textContent).toContain("being published")
+      // The claim publishes the address, so nothing waits on a broadcast first.
+      expect(container.textContent).not.toContain("being published")
       expect(container.textContent).not.toContain("Send 10 DAI")
-      expect(button("Claim your payment")?.disabled).toBe(true)
-      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
-      // The claim it holds needs the address published, so the step owes its broadcast.
+      expect(button("Claim your payment")?.disabled).toBe(false)
+      expect(button("Retry")).toBeUndefined()
+      await settleReads()
+      expect(getBroadcastLedger().get(getPendingStore().current()!.sipaAddress)).toBeNull()
+    })
+
+    it("owes the broadcast of an unpublished ticket address it shows without the bound link", async () => {
+      resetBroadcastsForTests()
+      screenProps = {}
+      await seedRecord({ broadcast: false })
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      await render("/claim")
+      await settleReads()
+      // Nothing on this tab claims the link, so the address shown for a deposit is the ledger's.
+      expect(container.textContent).toContain("Send the deposit to the address below")
+      expect(button("Claim your payment")).toBeUndefined()
       await vi.waitFor(() =>
         expect(getBroadcastLedger().get(getPendingStore().current()!.sipaAddress)).toMatchObject({
           kind: "registration",
@@ -6057,7 +6080,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       pendingClaim(TICKET_CLAIM)
       await walkToPasskey()
       expect(enteredWallet()).toBe(true)
-      expect(container.textContent).not.toContain("Someone sent you")
+      // No review step: Home claims the link.
+      expect(container.querySelector('[data-testid="claim-review-amount"]')).toBeNull()
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
       expect(loadWalletIdentity()).toMatchObject({
         handle: "taga",
