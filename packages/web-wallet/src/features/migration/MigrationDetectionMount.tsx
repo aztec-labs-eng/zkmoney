@@ -50,6 +50,7 @@ import { usd } from "../../ui/format"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { HistoricResidualSummary } from "./historicResiduals"
 import { probeAccountResiduals, reconcilePendingPaylinks } from "./probeAccountResiduals"
+import { watchForFreeze } from "./freezeWatch"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
 import { migrationSummary } from "./migrationArrival"
 import { loadMigrationFee, migrationAmounts } from "./migrationFee"
@@ -289,7 +290,8 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     // A running migration moves the funds it would quote; it quotes them again once it stops.
     if (migrating) return
-    const sources = residuals.filter(holdsFunds)
+    // A portal awaiting its freeze cannot quote a refund.
+    const sources = residuals.filter((r) => !r.awaitingFreeze && holdsFunds(r))
     if (
       !sources.length ||
       !metadataFlow ||
@@ -349,12 +351,28 @@ export function MigrationDetectionMount() {
   // Without the metadata flow a live balance moves whole, and nothing moves a frozen source.
   const followed = (r: HistoricResidualSummary) =>
     (following.get(r.tuple.portal.toLowerCase()) ?? 0) > 0
+  // Nothing moves a source awaiting its freeze.
   const movableState = (r: HistoricResidualSummary) =>
-    !metadataFlow
-      ? !r.frozen && r.balance > 0n
-      : holdsFunds(r) && !followed(r)
-        ? quoteOf(r) && quoteOf(r)!.movable > 0n
-        : false
+    r.awaitingFreeze
+      ? false
+      : !metadataFlow
+        ? !r.frozen && r.balance > 0n
+        : holdsFunds(r) && !followed(r)
+          ? quoteOf(r) && quoteOf(r)!.movable > 0n
+          : false
+
+  // The freeze turns a source awaiting it into a frozen one, which the next probe offers to move.
+  const awaitingPortals = residuals
+    .filter((r) => r.awaitingFreeze)
+    .map((r) => r.tuple.portal.toLowerCase())
+    .join(",")
+  useEffect(() => {
+    if (!awaitingPortals) return
+    const awaiting = residuals.filter((r) => r.awaitingFreeze).map((r) => r.tuple)
+    return watchForFreeze(awaiting, () => void refresh())
+    // `awaitingPortals` names the watched set; a new residuals array alone does not restart it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [awaitingPortals, refresh])
   const migratable = residuals.find((r) => movableState(r) === true)
   // A source still being checked is neither offered nor written off yet.
   const checkingMovable = residuals.some((r) => movableState(r) === undefined)
@@ -934,7 +952,7 @@ function holdsFunds(r: HistoricResidualSummary): boolean {
 /** One kind of fund left on a retired version; `amount` in dollars when known. */
 type ResidualItem =
   | { kind: "balance"; amount: number; stranded: "small" | "frozen" }
-  | { kind: "other"; amount: number }
+  | { kind: "other" | "awaiting"; amount: number }
   | { kind: "unclaimed" | "transit" | "waiting" | "link"; count: number; amount?: number }
   | { kind: "locked"; count: number; amount?: number; until: string }
 
@@ -959,7 +977,9 @@ function residualItems(
   v: { metadataFlow: boolean; quote?: MigrationSourceQuote; executing: boolean },
 ): ResidualItem[] {
   const items: ResidualItem[] = []
-  if (v.quote) {
+  if (r.awaitingFreeze) {
+    if (r.balance > 0n) items.push({ kind: "awaiting", amount: dollars(r.balance) })
+  } else if (v.quote) {
     if (!v.executing && v.quote.movable > 0n)
       items.push({ kind: "other", amount: dollars(v.quote.movable) })
     if (v.quote.stranded > 0n)
@@ -1004,6 +1024,8 @@ function itemNote(item: ResidualItem): string {
       return item.stranded === "small" ? `${sum} too small to move` : `${sum} on a frozen version`
     case "other":
       return `${sum} on another old version`
+    case "awaiting":
+      return `${sum} on the old version. You can upgrade it once that version freezes.`
     case "unclaimed":
       return sum ? `${sum} in unclaimed deposits` : `${item.count} unclaimed deposit(s)`
     case "transit":
@@ -1031,6 +1053,8 @@ function itemLine(item: ResidualItem): string {
       return `${sum} can't be moved now`
     case "other":
       return `${sum} is on another old version`
+    case "awaiting":
+      return `${sum} is on the old version and can upgrade once that version freezes`
     case "unclaimed":
       return sum
         ? `${sum} in unclaimed deposits can't be moved now`
