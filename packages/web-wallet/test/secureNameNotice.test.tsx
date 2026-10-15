@@ -8,6 +8,8 @@ import {
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { formatUnits, type Hex } from "viem"
+import { usdFigure } from "../src/ui/format"
+import { PAID, PAID_ASK, RANDOM } from "./support/registrationPrices"
 import {
   ACCOUNT,
   DAI as ONE,
@@ -401,12 +403,12 @@ describe("SecureNameNoticeCard — deposit admission", () => {
       account: ACCOUNT,
       tag: "taga",
       deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
-      fee: "500000000000000000",
+      fee: String(RANDOM.fee),
       feeWaived: true,
       earnedExpected: true,
     }
     // The refund is history and the address wants its deposit.
-    saveRegistrationTerms({ ...terms, minDeposit: "4500000000000000000" })
+    saveRegistrationTerms({ ...terms, minDeposit: String(RANDOM.min) })
     await render()
     await settleReads()
     const body = notice("deposit-ask")!
@@ -462,18 +464,18 @@ describe("registration deposit entry — deposit admission", () => {
       saveRegistrationTerms(
         registrationTerms({
           deadline: Number(FAR_DEADLINE),
-          fee: "5500000000000000000",
-          minDeposit: "3900000000000000000",
+          fee: String(PAID.fee),
+          minDeposit: String(PAID.min),
           feeWaived: false,
-          depositAmount: "5000000000000000000",
+          depositAmount: String(PAID_ASK),
         }),
       )
-      await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "5500000000000000000" }))
+      await getPendingStore().upsert(ACCOUNT, {}, record({ fee: String(PAID.fee) }))
       const original = getPendingStore().current()!
       const saved = loadRegistrationTerms(ACCOUNT)
       recordDepositAdmission(
         { ...original, ...(admitted ? {} : { sipaAddress: "0xother" }) },
-        5n * 10n ** 18n,
+        PAID_ASK,
       )
       await act(async () =>
         root.render(
@@ -503,13 +505,13 @@ describe("registration deposit entry — deposit admission", () => {
     saveRegistrationTerms(
       registrationTerms({
         deadline: Number(FAR_DEADLINE),
-        fee: over.fee ?? "5500000000000000000",
-        minDeposit: over.minDeposit ?? "3900000000000000000",
+        fee: over.fee ?? String(PAID.fee),
+        minDeposit: over.minDeposit ?? String(PAID.min),
         feeWaived: over.feeWaived ?? false,
         depositAmount: String(over.deposited),
       }),
     )
-    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: over.fee ?? "5500000000000000000" }))
+    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: over.fee ?? String(PAID.fee) }))
     await act(async () =>
       root.render(
         <MemoryRouter>
@@ -522,17 +524,18 @@ describe("registration deposit entry — deposit admission", () => {
   }
 
   it("projects the credit once the deposit clears the floor", async () => {
-    // The whole ask deposited, against a 5.5 DAI fee and the portal's cut: the sweep credits the rest.
+    // The whole ask deposited, against the paid fee and the portal's cut: the sweep credits the rest.
     const amount = await feedRow({ deposited: askedTotal("standard") })
-    const credit = askedTotal("standard") - 55n * 10n ** 17n - h.deductions!.fpcCut
+    const credit = askedTotal("standard") - PAID.fee - h.deductions!.fpcCut
     expect(amount).toContain(formatUnits(credit, 18))
   })
 
   it("shows the deposited gross unsigned for a deposit the chain would refuse", async () => {
     // Short of the floor, so nothing is credited — but every figure is known, and the row reads as
     // an incomplete deposit rather than a read still running.
-    const amount = await feedRow({ deposited: 5n * 10n ** 18n })
-    expect(amount).toBe("$5")
+    // The fee alone is under the floor, which adds the minimum.
+    const amount = await feedRow({ deposited: PAID.fee })
+    expect(amount).toBe(usdFigure(formatUnits(PAID.fee, 18)))
   })
 
   it("names no credit while the portal's cut is unread", async () => {

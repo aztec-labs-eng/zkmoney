@@ -137,6 +137,7 @@ const { getBroadcastLedger, resetBroadcastsForTests } = await import(
 const { getConfig } = await import("../src/config/env")
 const { saveRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
 import { seedBootConfig } from "./seedBootConfig"
+import { PAID_ASK, RANDOM, RANDOM_ASK, usd } from "./support/registrationPrices"
 
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
@@ -368,7 +369,7 @@ describe("DepositScreen — claiming gate", () => {
 
     expect(container.textContent).not.toContain("still being claimed")
     expect(container.querySelector("[data-testid='deposit-registration-ask']")?.textContent).toBe(
-      "Deposit at least $10.00 to activate your account.",
+      `Deposit at least ${usd(PAID_ASK)} to activate your account.`,
     )
     expect(tagRow()?.textContent).toBe("Your name@aliceChoose your own")
     expect(fireEvent).toHaveBeenCalledWith("registration_deposit_opened")
@@ -426,22 +427,25 @@ describe("DepositScreen — claiming gate", () => {
     await saveRegistrationTerms({ account: ACCOUNT, tag: "alice", deadline: 0, feeWaived: true })
     await render()
     expect(container.querySelector("[data-testid='deposit-registration-ask']")?.textContent).toBe(
-      "Deposit at least $5.00 to activate your account.",
+      `Deposit at least ${usd(RANDOM_ASK)} to activate your account.`,
     )
   })
 
   it("asks only for what is left once part of the deposit is at the address", async () => {
+    const seen = RANDOM_ASK / 2n
     await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
     await saveRegistrationTerms({
       account: ACCOUNT,
       tag: "alice",
       deadline: 0,
       feeWaived: true,
-      depositAmount: (4n * 10n ** 18n).toString(),
+      depositAmount: seen.toString(),
     })
     await render()
     expect(container.querySelector("[data-testid='deposit-registration-ask']")?.textContent).toBe(
-      "$4.00 of $5.00 received. Deposit at least $1.00 more to activate your account.",
+      `${usd(seen)} of ${usd(RANDOM_ASK)} received. Deposit at least ${usd(
+        RANDOM_ASK - seen,
+      )} more to activate your account.`,
     )
   })
 
@@ -534,13 +538,14 @@ describe("DepositScreen — claiming gate", () => {
 
   it("keeps a registration address short of its floor waiting instead of spotting it", async () => {
     await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
-    // Floor: 0.5 fee + max(4.5 minimum, 0.1 cut + 1 wei) = 5 TEST, within the earned ask.
+    // The earned schedule's minimum is above the 0.1 cut, so its floor is the fee plus the minimum.
+    const floor = RANDOM.fee + RANDOM.min
     await saveRegistrationTerms({
       account: ACCOUNT,
       tag: "alice",
       deadline: 0,
-      fee: String(5n * 10n ** 17n),
-      minDeposit: String(45n * 10n ** 17n),
+      fee: String(RANDOM.fee),
+      minDeposit: String(RANDOM.min),
       feeWaived: true,
     })
     vi.useFakeTimers()
@@ -548,13 +553,13 @@ describe("DepositScreen — claiming gate", () => {
       await render()
       await dismissDisclaimer()
       await act(async () => coinRow()!.click())
-      readL1TokenBalance.mockResolvedValue(4n * 10n ** 18n)
+      readL1TokenBalance.mockResolvedValue(floor - 1n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(readL1TokenBalance).toHaveBeenCalled()
       expect(container.textContent).not.toContain("spotted")
       expect(fireEvent).not.toHaveBeenCalledWith("deposit_funded", expect.anything())
       // At the floor the sweep accepts it, so the screen spots it.
-      readL1TokenBalance.mockResolvedValue(5n * 10n ** 18n)
+      readL1TokenBalance.mockResolvedValue(floor)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(fireEvent).toHaveBeenCalledWith("deposit_funded", expect.anything())
     } finally {

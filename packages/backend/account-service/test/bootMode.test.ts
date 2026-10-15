@@ -1,3 +1,4 @@
+import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { configResolvedEvent, resolveBootConfig } from "../app.js"
 import {
@@ -20,9 +21,9 @@ function baseEnv(): NodeJS.ProcessEnv {
     OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: `0x${"1".repeat(64)}`,
     ALLOW_RAW_KEYS: "true",
     // The fixture manifest carries a RegistrationController, which makes both schedules mandatory.
-    ACCOUNT_REGISTRATION_FEE: "5500000000000000000",
-    ACCOUNT_REGISTRATION_MIN: "3900000000000000000",
-    ACCOUNT_REGISTRATION_EARNED_MIN: "4400000000000000000",
+    ACCOUNT_REGISTRATION_FEE: String(REGISTRATION_SCHEDULE_DEFAULTS.standard.fee),
+    ACCOUNT_REGISTRATION_MIN: String(REGISTRATION_SCHEDULE_DEFAULTS.standard.min),
+    ACCOUNT_REGISTRATION_EARNED_MIN: String(REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.min),
   }
 }
 
