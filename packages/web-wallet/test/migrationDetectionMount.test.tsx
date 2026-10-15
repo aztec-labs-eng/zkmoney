@@ -972,6 +972,19 @@ describe("MigrationDetectionMount — moving funds", () => {
     expect(detectedModal()?.textContent).not.toContain("unclaimed")
   })
 
+  it("lists a live source's swept deposits when it has no balance that could hold them", async () => {
+    h.probe.mockResolvedValue({
+      current: withBalance.tuple,
+      residuals: [{ ...withBalance, balance: 0n, inTransitDeposits: 0, sweptDeposits: 1 }],
+      pendingWithdrawals: 0,
+    })
+    await render()
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ description: "1 unclaimed deposit(s)" }),
+    )
+    expect(remove).not.toHaveBeenCalledWith("migration:residuals")
+  })
+
   it("lists only what can't move beside a movable balance", async () => {
     await notes.store.remove("migration:residuals")
     await render()

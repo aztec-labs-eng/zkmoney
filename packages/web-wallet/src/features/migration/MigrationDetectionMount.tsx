@@ -716,8 +716,9 @@ function linkTotal(rows: HistoricResidualSummary["paylinkCandidates"]): number |
 
 /**
  * What a residual holds that a run won't move now, kind by kind. A quoted source shows what no batch
- * affords, and, unless the run takes it (`executing`), what it moves later. A live balance already
- * counts its unspent deposits, and a quote counts a frozen source's.
+ * affords, and, unless the run takes it (`executing`), what it moves later. A quote counts a frozen
+ * source's swept deposits. A live balance counts only the swept deposits stored in this PXE, so with
+ * no balance none of them is in it.
  */
 function residualItems(
   r: HistoricResidualSummary,
@@ -735,7 +736,7 @@ function residualItems(
   } else if (r.balance > 0n && !v.executing) {
     items.push({ kind: "other", amount: dollars(r.balance) })
   }
-  if (r.frozen && r.sweptDeposits > 0 && !v.quote)
+  if (r.sweptDeposits > 0 && (r.frozen ? !v.quote : r.balance === 0n))
     items.push({ kind: "unclaimed", count: r.sweptDeposits })
   if (r.inTransitDeposits > 0) {
     const amount = r.inTransitAmount > 0n ? dollars(r.inTransitAmount) : undefined
