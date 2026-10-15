@@ -52,6 +52,7 @@ import {
   worstWithdrawalPhase,
   WITHDRAWAL_TERMINAL_PHASES,
   type ActivityCsvSources,
+  type SavingsCsvSources,
   type ActivityItem,
   type BridgeActivityItem,
   type PaymentRequest,
@@ -467,6 +468,8 @@ export interface ActivityEntriesState {
   detailModals: ReactNode
   /** The stored records behind the feed, for the accounting export. */
   csvSources: ActivityCsvSources
+  /** The Savings feed's moves and their burns, for its export. */
+  savingsCsvSources: SavingsCsvSources
 }
 
 /**
@@ -1267,6 +1270,7 @@ export function useActivityEntries(): ActivityEntriesState {
       !catchingUp,
     requestsUnavailable: directory.failed,
     csvSources: { transactions, items, requests },
+    savingsCsvSources: { moves: savingsMoves, burns },
     detailModals: (
       <>
         {registrationDeposit?.modal}

@@ -310,9 +310,10 @@ export class SIPADepositStore {
         phase: toPhase,
         endTime: undefined,
         reorgEpoch: (existing.reorgEpoch ?? 0) + 1,
-        // The reorged-out claim is the record's latest (`inboxIndex`); drop it
-        // from the dedup set so the next scan re-attempts the claim.
+        // The reorged-out claim is the record's latest (`inboxIndex`); drop it from the dedup set
+        // and the ledger so the next scan re-attempts the claim.
         claimedInboxIndexes: existing.claimedInboxIndexes?.filter((i) => i !== existing.inboxIndex),
+        sweeps: existing.sweeps?.filter((s) => s.inboxIndex !== existing.inboxIndex),
       }
     })
   }

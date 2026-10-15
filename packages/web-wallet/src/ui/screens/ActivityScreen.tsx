@@ -1,11 +1,6 @@
 import { useState } from "react"
 import { useSearchParams } from "react-router-dom"
-import {
-  activityCsv,
-  activityCsvFileName,
-  formatDateLabel,
-  type ActivityCsvSources,
-} from "@obsidion/front-core"
+import { activityCsv, activityCsvFileName, formatDateLabel, savingsCsv } from "@obsidion/front-core"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { RequestsUnavailableNotice } from "../../features/requests/RequestsUnavailableNotice"
 import { ActivityListSkeleton } from "../Skeletons"
@@ -31,25 +26,23 @@ function groupByDay(entries: ActivityEntry[]): [string, ActivityEntry[]][] {
   return [...groups]
 }
 
-function downloadCsv(sources: ActivityCsvSources): void {
-  const url = URL.createObjectURL(
-    new Blob([activityCsv(sources)], { type: "text/csv;charset=utf-8" }),
-  )
+function downloadCsv(csv: string, fileName: string): void {
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }))
   const link = document.createElement("a")
   link.href = url
-  link.download = activityCsvFileName()
+  link.download = fileName
   link.click()
   URL.revokeObjectURL(url)
 }
 
 /**
  * Activity panel: the unified feed with direction/pending filter chips, grouped by day. With
- * `?account=savings` it is the Savings account's feed, as Savings' Home shows it.
+ * `?account=savings` it is the Savings account's feed and export, as Savings' Home shows it.
  */
 export function ActivityScreen() {
   const activity = useActivityEntries()
   const savings = useSearchParams()[0].get("account") === "savings"
-  const { requestsUnavailable, detailModals, csvSources } = activity
+  const { requestsUnavailable, detailModals, csvSources, savingsCsvSources } = activity
   const entries = savings ? activity.savingsEntries : activity.entries
   const hydrated = savings ? activity.savingsHydrated : activity.hydrated
   const [filter, setFilter] = useState<Filter>("All")
@@ -106,7 +99,12 @@ export function ActivityScreen() {
           <button
             type="button"
             className="zkm-btn-reset zkm-pressable ww-activity__export"
-            onClick={() => downloadCsv(csvSources)}
+            onClick={() =>
+              downloadCsv(
+                savings ? savingsCsv(savingsCsvSources) : activityCsv(csvSources),
+                activityCsvFileName(new Date(), savings ? "savings" : "main"),
+              )
+            }
           >
             Export CSV
             <Icon name="tray-deposit" size={14} />

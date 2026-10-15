@@ -10,6 +10,7 @@ import type {
   SIPADepositRecord,
   SIPASweep,
 } from "../../../src/core/services/deposits/SIPADepositStore"
+import type { SavingsMoveRecord } from "../../../src/core/services/savings/types"
 import type { ActivityItem } from "../../../src/core/services/bridge/BridgeActivityFeed"
 import type { Transaction } from "../../../src/types/transactions"
 import {
@@ -17,6 +18,8 @@ import {
   ACTIVITY_CSV_COVERAGE,
   activityCsv,
   activityCsvFileName,
+  buildSavingsCsvRows,
+  savingsCsv,
   buildActivityCsvRows,
   type ActivityCsvRow,
   type ActivityCsvSources,
@@ -283,10 +286,21 @@ describe("withdrawals", () => {
 })
 
 describe("deposits", () => {
-  it.each(Object.entries(DEPOSIT_PHASES))("phase %s exported: %s", (phase, exported) => {
-    const row = only({ items: [deposit({ phase: phase as SIPADepositRecord["phase"] })] })
-    expect(!!row).toBe(exported)
-  })
+  it.each(Object.entries(DEPOSIT_PHASES))(
+    "a record with no ledger at phase %s exported: %s",
+    (phase, exported) => {
+      const record = { phase: phase as SIPADepositRecord["phase"], sweeps: undefined }
+      expect(!!only({ items: [deposit(record)] })).toBe(exported)
+    },
+  )
+
+  it.each(Object.keys(DEPOSIT_PHASES))(
+    "a claimed sweep stays exported while its address is %s again",
+    (phase) => {
+      const row = only({ items: [deposit({ phase: phase as SIPADepositRecord["phase"] })] })
+      expect(row).toMatchObject({ received: { amount: "20", currency: "DAI" } })
+    },
+  )
 
   it.each(Object.entries(DEPOSIT_KINDS))("%s", (_, [sources, extra, type]) => {
     const rows = buildActivityCsvRows({
@@ -442,6 +456,102 @@ describe("counterparty", () => {
       transactions: [tx("send", { toTag: "bob", to: "0xabc", memo: "rent" })],
     })
     expect(csv).toContain(",Payment sent · bob · 0xabc · rent,")
+  })
+})
+
+describe("savings", () => {
+  const BURN = "burn-1"
+  const burn = {
+    localId: BURN,
+    recipient: "0x00000000000000000000000000000000000000ee",
+    recipientProvenance: "saved-recipient",
+    amount: "10",
+    tokenSymbol: "DAI",
+    phase: "done",
+    startTime: T0,
+    l2TxHash: "0xburn",
+    minedAt: T0 + 500,
+  } as WithdrawalRecord
+  const burns = new Map([[BURN, burn]])
+
+  /** A move in of 10 DAI whose vault took 9.9 for 9.5 shares, claimed on the Savings side. */
+  function move(extra: Partial<SavingsMoveRecord> = {}): SavingsMoveRecord {
+    return {
+      direction: "in",
+      withdrawalLocalId: BURN,
+      escrow: "0x00000000000000000000000000000000000000ee",
+      nonce: "0x01",
+      recipientCommitment: "0x02",
+      amount: parseUnits("10", 18).toString(),
+      startTime: T0,
+      deposit: {
+        inboxIndex: "3",
+        amount: parseUnits("9.5", 18).toString(),
+        claimed: true,
+        txHash: "0xrun",
+        at: T0 + 1000,
+      },
+      vault: {
+        txHash: "0xrun",
+        assets: parseUnits("9.9", 18).toString(),
+        shares: parseUnits("9.5", 18).toString(),
+      },
+      ...extra,
+    }
+  }
+
+  it("a move in receives what the vault took, dated when its deposit landed", () => {
+    expect(buildSavingsCsvRows({ moves: [move()], burns })).toEqual([
+      {
+        timestampMs: T0 + 1000,
+        type: "Savings deposit",
+        received: { amount: "9.9", currency: "DAI" },
+        aztecTxHash: "0xburn",
+        ethereumTxHash: "0xrun",
+      },
+    ])
+  })
+
+  it("a move in with no vault figures receives the quoted net, else the burn's gross", () => {
+    const quoted = move({ vault: undefined, net: parseUnits("9.8", 18).toString() })
+    expect(buildSavingsCsvRows({ moves: [quoted], burns })[0]?.received?.amount).toBe("9.8")
+    const unread = move({ vault: undefined })
+    expect(buildSavingsCsvRows({ moves: [unread], burns })[0]?.received?.amount).toBe("10")
+  })
+
+  it("a move out sends what the vault paid, with what did not land on Main as the fee, dated at its burn", () => {
+    const out = move({ direction: "out", amount: parseUnits("9.5", 18).toString() })
+    expect(buildSavingsCsvRows({ moves: [out], burns })).toEqual([
+      {
+        timestampMs: T0 + 500,
+        type: "Savings withdrawal",
+        sent: { amount: "9.9", currency: "DAI" },
+        fee: { amount: "0.4", currency: "DAI" },
+        aztecTxHash: "0xburn",
+        ethereumTxHash: "0xrun",
+      },
+    ])
+    const unread = move({ direction: "out", vault: undefined })
+    const row = buildSavingsCsvRows({ moves: [unread], burns })[0]
+    expect(row?.sent).toEqual({ amount: "9.5", currency: "DAI" })
+    expect(row?.fee).toBeUndefined()
+  })
+
+  it("a move whose deposit is not yet claimed has no row", () => {
+    const pending = move({ deposit: { inboxIndex: "3", amount: "1", claimed: false } })
+    expect(buildSavingsCsvRows({ moves: [pending, move({ deposit: undefined })], burns })).toEqual(
+      [],
+    )
+  })
+
+  it("has its own file", () => {
+    const lines = savingsCsv({ moves: [move()], burns })
+      .trimEnd()
+      .split("\r\n")
+    expect(lines[1]).toBe("2026-01-02 03:04:06 UTC,,,9.9,DAI,,,,,,Savings deposit,0xrun")
+    expect(activityCsvFileName(new Date(T0), "savings")).toBe(
+      "zkmoney-savings-activity-2026-01-02.csv",
+    )
   })
 })
 
