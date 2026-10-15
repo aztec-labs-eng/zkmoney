@@ -30,15 +30,17 @@ import { OxidePortalContract } from "@oxide/l1-contracts"
 import { createPublicClient, http, type Address, type Chain, type PublicClient } from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
 import { createPxeStore } from "../src/platform/storage/createPxeStore"
-import type {
-  SourceGenerationModule,
-  SourceGenerationOpenParams,
-  SourceGenerationSession,
-  SourceRefundRuntime,
+import {
+  SOURCE_GENERATION_PROTOCOL,
+  type SourceGenerationModule,
+  type SourceGenerationOpenParams,
+  type SourceGenerationSession,
+  type SourceRefundRuntime,
 } from "./protocol"
 
 declare const __AZTEC_VERSION__: string
 
+export const protocol = SOURCE_GENERATION_PROTOCOL
 export const aztecVersion: string = __AZTEC_VERSION__
 
 const artifacts = new Map()
@@ -327,4 +329,4 @@ function plainRuntime(runtime: FrozenRefundMigrationRuntime): SourceRefundRuntim
   }
 }
 
-void ({ aztecVersion, accountAddress, open } satisfies SourceGenerationModule)
+void ({ protocol, aztecVersion, accountAddress, open } satisfies SourceGenerationModule)

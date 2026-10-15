@@ -1,7 +1,8 @@
-import type {
-  SourceAccountKeys,
-  SourceGenerationModule,
-  SourceGenerationSession,
+import {
+  SOURCE_GENERATION_PROTOCOL,
+  type SourceAccountKeys,
+  type SourceGenerationModule,
+  type SourceGenerationSession,
 } from "@obsidion/core/types"
 import { createNode, WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../config/env"
@@ -58,6 +59,16 @@ async function importBundle(major: string): Promise<SourceGenerationModule> {
   const module = (await import(
     /* @vite-ignore */ new URL(path, root).href
   )) as SourceGenerationModule
+  return checkedModule(major, module)
+}
+
+/** `module`, if it serves this build's protocol for Aztec `major`. */
+export function checkedModule(major: string, module: SourceGenerationModule) {
+  if (module.protocol !== SOURCE_GENERATION_PROTOCOL)
+    throw new Error(
+      `The Aztec ${major} bundle speaks protocol ${module.protocol}, ` +
+        `not ${SOURCE_GENERATION_PROTOCOL}`,
+    )
   if (majorOf(module.aztecVersion) !== major)
     throw new Error(`The Aztec ${major} bundle is built for Aztec ${module.aztecVersion}`)
   return module
