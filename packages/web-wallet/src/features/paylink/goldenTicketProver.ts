@@ -4,13 +4,22 @@
  * UltraHonk for the proof. Default verifier target on both sides; the account-service verifies with
  * the key pinned in `@obsidion/core`.
  */
-import { proveNoirCircuit, type NoirCircuit } from "../../platform/noirProver"
+import { proveNoirCircuit, warmNoirProver, type NoirCircuit } from "../../platform/noirProver"
+
+const goldenTicketCircuit = async (): Promise<NoirCircuit> => {
+  const m = await import(
+    "../../../../contracts/src/artifacts/target/golden_ticket/golden_ticket.json"
+  )
+  return (m.default ?? m) as unknown as NoirCircuit
+}
+
+/** Loads the circuit and the prover ahead of the proof, which needs the passkey's owner. */
+export function warmGoldenTicketProver(): Promise<void> {
+  return Promise.all([goldenTicketCircuit(), warmNoirProver()]).then(() => undefined)
+}
 
 export async function proveGoldenTicketInBrowser(
   inputs: Record<string, unknown>,
 ): Promise<{ proof: Uint8Array; publicInputs: string[] }> {
-  const m = await import(
-    "../../../../contracts/src/artifacts/target/golden_ticket/golden_ticket.json"
-  )
-  return proveNoirCircuit((m.default ?? m) as unknown as NoirCircuit, inputs, "golden-ticket")
+  return proveNoirCircuit(await goldenTicketCircuit(), inputs, "golden-ticket")
 }
