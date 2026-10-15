@@ -241,13 +241,28 @@ describe("readFromOtherDatabases", () => {
     expect(dbs.db(ROLLUP).held).toBe(true)
   })
 
+  it("reads the one key without loading the rest of the database", async () => {
+    dbs.db("111").state.set("k", "one")
+    await reopen()
+    const open = dbs.open.bind(dbs)
+    dbs.open = async (version, persistent) => {
+      const db = await open(version, persistent)
+      return version === "111" ? { ...db, load: async () => Promise.reject(new Error("load")) } : db
+    }
+    try {
+      expect(await readFromOtherDatabases("k")).toEqual(["one"])
+    } finally {
+      delete (dbs as { open?: unknown }).open
+    }
+  })
+
   it("closes a database whose read fails", async () => {
     dbs.db("111").state.set("k", "one")
     await reopen()
     const open = dbs.open.bind(dbs)
     dbs.open = async (version, persistent) => {
       const db = await open(version, persistent)
-      return version === "111" ? { ...db, load: async () => Promise.reject(new Error("disk")) } : db
+      return version === "111" ? { ...db, get: async () => Promise.reject(new Error("disk")) } : db
     }
     try {
       expect(await readFromOtherDatabases("k")).toEqual([])
@@ -297,7 +312,7 @@ describe("readFromOtherDatabases", () => {
     const open = dbs.open.bind(dbs)
     dbs.open = async (version, persistent) => {
       const db = await open(version, persistent)
-      return { ...db, load: async () => (await gate.promise, db.load()) }
+      return { ...db, get: async (key) => (await gate.promise, db.get(key)) }
     }
     try {
       const read = readFromOtherDatabases("k")
@@ -317,7 +332,7 @@ describe("readFromOtherDatabases", () => {
     dbs.db("111").state.set("k", "one")
     await reopen()
     const listed = deferred()
-    const loaded = deferred()
+    const got = deferred()
     const list = dbs.list.bind(dbs)
     const open = dbs.open.bind(dbs)
     dbs.list = async () => {
@@ -326,7 +341,7 @@ describe("readFromOtherDatabases", () => {
     }
     dbs.open = async (version, persistent) => {
       const db = await open(version, persistent)
-      return { ...db, load: async () => (await loaded.promise, db.load()) }
+      return { ...db, get: async (key) => (await got.promise, db.get(key)) }
     }
     try {
       const removal = removeFromOtherDatabases(["k"])
@@ -334,7 +349,7 @@ describe("readFromOtherDatabases", () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
       listed.resolve()
       await expect(removal).resolves.toBeUndefined()
-      loaded.resolve()
+      got.resolve()
       expect(await read).toEqual([])
     } finally {
       delete (dbs as { list?: unknown }).list

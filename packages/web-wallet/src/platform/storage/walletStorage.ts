@@ -21,6 +21,7 @@ export type WalletOp = readonly [key: string, value: string | null]
 export interface WalletDb {
   readonly persistent: boolean
   load(): Promise<{ state: Map<string, string> }>
+  get(key: string): Promise<string | undefined>
   /** Applies `ops` as one transaction. */
   apply(ops: readonly WalletOp[]): Promise<void>
   close(): Promise<void>
@@ -49,6 +50,7 @@ const opfsBackend: WalletDbBackend = {
         for await (const [key, value] of state.entriesAsync()) entries.set(key, value)
         return { state: entries }
       },
+      get: (key) => state.getAsync(key),
       apply(ops) {
         return store.transactionAsync(async () => {
           for (const [key, value] of ops) {
@@ -448,7 +450,7 @@ async function readOtherDatabases(key: string): Promise<string[]> {
     let db: WalletDb | undefined
     try {
       db = await store.backend.open(version, true)
-      const value = (await db.load()).state.get(key)
+      const value = await db.get(key)
       if (value !== undefined) values.push(value)
     } catch (error) {
       if (!isWalletOpenElsewhere(error))
