@@ -1,0 +1,104 @@
+// The boundary to a source generation: wallet code built for another Aztec release, loaded beside
+// the app. Only plain data crosses it, so this file imports nothing at runtime. The generation's
+// build compiles it against that release's own `@obsidion/core/types`.
+import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "./index.js"
+
+/** The account's passkey. The page signs, so a generation never touches WebAuthn itself. */
+export interface SourcePasskey {
+  /** P-256 public key coordinates, 32-byte hex each. */
+  publicKey: { x: string; y: string }
+  sign(challenge: Uint8Array): Promise<{
+    authenticatorData: Uint8Array
+    clientDataJSON: Uint8Array
+    signature: Uint8Array
+  }>
+}
+
+export interface SourceAccountKeys {
+  /** The account's master secret, Fr hex. */
+  secretKey: string
+  passkey: SourcePasskey
+}
+
+export interface SourceGenerationOpenParams {
+  account: SourceAccountKeys
+  /** A node of the source rollup. */
+  nodeUrl: string
+  l1RpcUrl: string
+  l1ChainId: number
+  network: string
+  /** The source profile version's `ContractServiceConfig`. */
+  contracts: unknown
+  proverEnabled: boolean
+}
+
+export interface SourceRefundCandidates {
+  maxNotesPerBatch: number
+  /** Decimal. */
+  maxBatchAmount: string
+  candidates: { id: string; amount: string; kind: FrozenRefundKind }[]
+}
+
+/** An L1 operation the destination broadcasts. Only an immediate condition crosses. */
+export interface SourceL1Operation {
+  target: string
+  payoutToken: string
+  /** Hex. */
+  calldata: string
+}
+
+/** `FrozenMigrationRuntime` in plain data. */
+export interface SourceRefundRuntime {
+  identity: string
+  validate(destinationAsset: string): Promise<void>
+  candidates(opts?: { fresh?: boolean }): Promise<SourceRefundCandidates>
+  build(
+    selection: { kind: FrozenRefundKind; ids: string[] },
+    recipient: string,
+    /** Decimal. */
+    relayerTip: string,
+  ): Promise<{ amount: string; operation: SourceL1Operation }>
+  refunded(ids: string[]): Promise<boolean>
+}
+
+/** The account on one source rollup, read through a PXE of the source release. */
+export interface SourceGenerationSession {
+  /** The account's L2 address on the source rollup. */
+  readonly address: string
+  /** The `SIPA` events the source deployment sent this account. */
+  sipaEvents(o: {
+    tuple: OxideEnvTuple
+    /** The live deployment, whose resolver record a same-rollup roll re-points. */
+    current: OxideEnvTuple
+    /** Decimal L1 block that bounds the scan. */
+    scanHead: string
+  }): Promise<{ messageSecret: string; resweepable: boolean; intentHash?: string }[]>
+  /** What a frozen portal can still refund, or `undefined` while it is live. Amounts decimal. */
+  frozenSummary(o: {
+    tuple: OxideEnvTuple
+    depositDescriptors: () => Promise<FrozenDepositDescriptor[]>
+  }): Promise<{ notes: string; deposits: number; waiting: number } | undefined>
+  refundRuntime(o: {
+    tuple: OxideEnvTuple
+    /** Paid the relayer tip: the destination's operation executor. */
+    tipRecipient: string
+    depositDescriptors(opts: { fresh: boolean }): Promise<FrozenDepositDescriptor[]>
+  }): Promise<SourceRefundRuntime>
+}
+
+/** What a generation bundle's entry module exports. */
+export interface SourceGenerationModule {
+  /** The Aztec release the bundle is built for. */
+  readonly aztecVersion: string
+  /** The account's L2 address on this generation's rollups. Needs no node. */
+  accountAddress(
+    o: {
+      /** Fr hex. */
+      secretKey: string
+      /** The passkey public key, in the hex form `ObsidionWallet.deriveAccountAddress` takes. */
+      publicKeyHex: string
+    } & Pick<SourceGenerationOpenParams, "network" | "contracts">,
+  ): Promise<string>
+  /** One session per node for the page's lifetime. */
+  open(params: SourceGenerationOpenParams): Promise<SourceGenerationSession>
+}
