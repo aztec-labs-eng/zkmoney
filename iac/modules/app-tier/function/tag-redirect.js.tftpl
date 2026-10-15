@@ -1,21 +1,23 @@
 const ZONE = "${zone}"
-const TAG = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/
+const WALLET = "https://wallet." + ZONE
+// A tag that is also a DNS label: no underscore, no leading or trailing hyphen.
+const TAG = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/
 
 function handler(event) {
   const request = event.request
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return { statusCode: 404, statusDescription: "Not Found" }
+  }
+
   const host = request.headers.host && request.headers.host.value.toLowerCase()
   const suffix = "." + ZONE
   const tag = host && host.endsWith(suffix) ? host.slice(0, -suffix.length) : ""
-
-  if (request.uri !== "/" || (request.method !== "GET" && request.method !== "HEAD") || !TAG.test(tag)) {
-    return { statusCode: 404, statusDescription: "Not Found" }
-  }
 
   return {
     statusCode: 302,
     statusDescription: "Found",
     headers: {
-      location: { value: "https://invite." + ZONE + "/@" + tag },
+      location: { value: TAG.test(tag) ? WALLET + "/pay/" + tag : WALLET + "/" },
       "cache-control": { value: "no-store" },
     },
   }
