@@ -18,7 +18,8 @@ const majors = new Map<string, Promise<string>>()
 export function nodeAztecMajor(nodeUrl: string): Promise<string> {
   let major = majors.get(nodeUrl)
   if (!major) {
-    major = createNode(nodeUrl)
+    const config = getConfig()
+    major = createNode(nodeUrl, nodeUrl === config.nodeUrl ? config.nodeApiKey : undefined)
       .getNodeInfo()
       .then((info) => majorOf(info.nodeVersion))
     majors.set(nodeUrl, major)
@@ -52,8 +53,10 @@ export function loadSourceGeneration(major: string): Promise<SourceGenerationMod
 async function importBundle(major: string): Promise<SourceGenerationModule> {
   const path = BUNDLES[major]
   if (!path) throw new Error(`This build cannot read an Aztec ${major} network`)
+  // From the app's root, not the current route's.
+  const root = new URL(import.meta.env.BASE_URL, window.location.origin)
   const module = (await import(
-    /* @vite-ignore */ new URL(path, document.baseURI).href
+    /* @vite-ignore */ new URL(path, root).href
   )) as SourceGenerationModule
   if (majorOf(module.aztecVersion) !== major)
     throw new Error(`The Aztec ${major} bundle is built for Aztec ${module.aztecVersion}`)

@@ -94,8 +94,9 @@ export function getOtherManifestSources(config: WebWalletConfig): Promise<OxideE
         ? []
         : rollup.pins.map((pin) => ({ ...pin, manifestUrl: rollup.manifestUrl })),
     )
-    const deployments = Promise.all(
-      pins.map((pin) => loadOxideManifestTuple({ ...pin, network: config.network })),
+    const deployments = withTimeout(
+      Promise.all(pins.map((pin) => loadOxideManifestTuple({ ...pin, network: config.network }))),
+      ASSET_TUPLE_TIMEOUT_MS,
     )
     othersCached = { key, deployments }
     deployments.catch(() => {
