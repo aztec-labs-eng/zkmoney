@@ -36,7 +36,7 @@ function fixture() {
     }),
     recoverRemaining: vi.fn(async () => {}),
   }
-  const drive = (opts?: { start?: boolean; signal?: AbortSignal }) =>
+  const drive = (opts?: { start?: boolean; signal?: AbortSignal; observeOnly?: boolean }) =>
     advanceMetadataMigration(stored, steps, persist, opts)
   return { steps, observed, persist, drive, stored: () => stored }
 }
@@ -236,6 +236,28 @@ describe("shared metadata migration", () => {
     await drive()
     expect(stored().phase).toBe("arriving")
     expect(steps.recoverRemaining).toHaveBeenCalledTimes(2)
+  })
+
+  it("observes a run the user did not start without preparing, signing or sending", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    steps.reconcileRemaining = vi.fn(async () => {})
+    await drive({ observeOnly: true })
+    expect(steps.prepare).not.toHaveBeenCalled()
+    await drive()
+    vi.mocked(steps.broadcast).mockClear()
+    observed.messagesReady = true
+    await drive({ observeOnly: true })
+    expect(steps.subscribe).not.toHaveBeenCalled()
+    observed.metadataSettled = true
+    observed.recurringSponsorship = true
+    await drive({ observeOnly: true })
+    expect(stored().phase).toBe("recovering")
+    observed.sent = true
+    await drive({ observeOnly: true })
+    expect(stored().phase).toBe("arriving")
+    expect(steps.reconcileRemaining).toHaveBeenCalledWith("signed-plan")
+    expect(steps.recoverRemaining).not.toHaveBeenCalled()
+    expect(steps.broadcast).not.toHaveBeenCalled()
   })
 
   it("stops for the user's approval instead of prompting from a background pass", async () => {

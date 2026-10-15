@@ -1,0 +1,143 @@
+import type { MigrationFundingBatch } from "@obsidion/core/types"
+import type { IStorageAdapter } from "../storages/adapter"
+import type { MetadataMigrationRecord } from "./metadataMigrationFlow"
+
+/** One refund batch of an upgrade, as activity shows it. */
+export interface UpgradeBatchItem {
+  /** The run's record key. */
+  run: string
+  id: string
+  /** The batch the bootstrap carries; the others ride their own sends. */
+  first: boolean
+  /** The destination SIPA the refund pays. */
+  recipient: string
+  /** What the source refunds, before its exit fee. */
+  amount: string
+  exitFee: string
+  /** Planned and approved, sent to L2, refunded on L1, or received on the destination. */
+  state: "planned" | "sent" | "refunded" | "received"
+  tx?: string
+  startTime: number
+}
+
+const RUNS_KEY = "metadata-migration/runs"
+/** Past `subscribing`, or once sponsorship was sent, the bootstrap's deposit has been received. */
+const FIRST_RECEIVED: ReadonlySet<MetadataMigrationRecord["phase"]> = new Set([
+  "subscribing",
+  "recovering",
+  "arriving",
+  "done",
+])
+
+/**
+ * The upgrade runs this account started and their refund batches, for activity. The batches are the
+ * run's own records, so this reads them and never tracks anything itself; a migration session
+ * reports each write through `changed`. A live source withdraws rather than refunds: not listed.
+ */
+export class UpgradeActivity {
+  private static instances = new WeakMap<object, UpgradeActivity>()
+  private listeners = new Set<() => void>()
+  private cached: UpgradeBatchItem[] = []
+  private loads = 0
+  private registering = Promise.resolve()
+
+  static get(storage: Pick<IStorageAdapter, "getItem" | "setItem">): UpgradeActivity {
+    let activity = UpgradeActivity.instances.get(storage)
+    if (!activity) UpgradeActivity.instances.set(storage, (activity = new UpgradeActivity(storage)))
+    return activity
+  }
+
+  private constructor(private readonly storage: Pick<IStorageAdapter, "getItem" | "setItem">) {}
+
+  async runs(storage = this.storage): Promise<string[]> {
+    const raw = await storage.getItem(RUNS_KEY)
+    return raw ? (JSON.parse(raw) as string[]) : []
+  }
+
+  /** Through the writing session's storage, which refuses another account's namespace. */
+  async addRun(key: string, storage = this.storage): Promise<void> {
+    const register = this.registering.then(async () => {
+      const runs = await this.runs(storage)
+      if (!runs.includes(key)) await storage.setItem(RUNS_KEY, JSON.stringify([...runs, key]))
+    })
+    this.registering = register.catch(() => {})
+    await register
+    await this.changed()
+  }
+
+  /** The last loaded batches, oldest run first. */
+  items(): readonly UpgradeBatchItem[] {
+    return this.cached
+  }
+
+  /** Reload the batches and tell listeners. Only the latest load publishes. */
+  async changed(): Promise<void> {
+    const load = ++this.loads
+    const items = await this.load()
+    if (load !== this.loads) return
+    this.cached = items
+    this.listeners.forEach((listener) => listener())
+  }
+
+  onChanged(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  /** A refund batch: a live source's withdrawals carry no selection. */
+  private async batch(run: string, id: string): Promise<MigrationFundingBatch | undefined> {
+    const raw = await this.storage.getItem(`${run}/source/${id}`)
+    const batch = raw ? (JSON.parse(raw) as MigrationFundingBatch) : undefined
+    return batch?.sourceSelection ? batch : undefined
+  }
+
+  private async load(): Promise<UpgradeBatchItem[]> {
+    const out: UpgradeBatchItem[] = []
+    for (const run of await this.runs()) {
+      const raw = await this.storage.getItem(run)
+      const record = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : undefined
+      const plan = record?.plan ? (JSON.parse(record.plan) as { sourceBatch?: string }) : undefined
+      const first = plan?.sourceBatch && (await this.batch(run, plan.sourceBatch))
+      if (first && record) {
+        const received = FIRST_RECEIVED.has(record.phase) || !!record.subscriptionTx
+        out.push({
+          ...item(run, plan.sourceBatch!, first, true),
+          state: received ? "received" : record.bootstrapTx ? "sent" : "planned",
+          tx: record.bootstrapTx,
+        })
+      }
+      for (let index = 0; ; index++) {
+        const id = `remaining-${index}`
+        const batch = await this.batch(run, id)
+        if (!batch) break
+        if (batch.abandoned) continue
+        out.push({
+          ...item(run, id, batch, false),
+          state: batch.received
+            ? "received"
+            : batch.refunded
+            ? "refunded"
+            : batch.broadcastTx
+            ? "sent"
+            : "planned",
+          tx: batch.broadcastTx,
+        })
+      }
+    }
+    return out
+  }
+}
+
+function item(run: string, id: string, batch: MigrationFundingBatch, first: boolean) {
+  return {
+    run,
+    id,
+    first,
+    recipient: batch.recipient,
+    amount: batch.amount,
+    exitFee: batch.exitFee,
+    startTime: batch.sentAt ?? batch.createdAt ?? 0,
+  }
+}

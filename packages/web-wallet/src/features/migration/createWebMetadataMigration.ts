@@ -1,4 +1,8 @@
-import { createMetadataMigrationSession, pubkeyToR1KeyArg } from "@obsidion/front-core"
+import {
+  createMetadataMigrationSession,
+  pubkeyToR1KeyArg,
+  UpgradeActivity,
+} from "@obsidion/front-core"
 import {
   createLocalMetadataMigrationSource,
   type ContractService,
@@ -66,6 +70,7 @@ export async function createWebMetadataMigration(params: {
     client,
     secretKey: keys.secretKey,
     key,
+    activity: UpgradeActivity.get(webStorage),
     storage: {
       getItem: async (key) => {
         checkSession()

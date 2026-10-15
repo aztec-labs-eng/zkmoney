@@ -335,6 +335,21 @@ describe("reconciling sent batches", () => {
     expect(await source.remainingComplete()).toBe(true)
   })
 
+  it("asks for the user's approval when funds reach the source after every batch arrived", async () => {
+    const f = fixture([deposit("a")])
+    const source = f.make()
+    await source.prepareRemaining(3n)
+    await source.recoverRemaining()
+    f.spent.add("a")
+    chain.received.mockResolvedValue(true)
+    f.candidates.push(deposit("late"))
+    const sends = f.sendTx.mock.calls.length
+
+    await expect(source.reconcileRemaining()).rejects.toBeInstanceOf(ApprovalNeededError)
+
+    expect(f.sendTx).toHaveBeenCalledTimes(sends)
+  })
+
   it("reports a reverted carrier whose refund never executed", async () => {
     const f = fixture([deposit("a")])
     const source = f.make()

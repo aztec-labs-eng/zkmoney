@@ -768,6 +768,68 @@ describe("MigrationDetectionMount — metadata resume", () => {
   })
 })
 
+describe("MigrationDetectionMount — an arriving upgrade", () => {
+  const record = { plan: "signed-plan", phase: "arriving" }
+  const source = { ...incomplete.tuple, portal: "0x" + "02".repeat(20) }
+  let saved: { mockRestore(): void }
+  beforeEach(() => {
+    withTokenService()
+    const read = webStorage.getItem.bind(webStorage)
+    saved = vi
+      .spyOn(webStorage, "getItem")
+      .mockImplementation(async (key) =>
+        key === "migration-test" ? JSON.stringify(record) : read(key),
+      )
+    // Its refunds are published, not yet executed on L1: the source still quotes them.
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => record, subscribe: () => () => {} },
+      service: {
+        quote: async () => ({ movable: 20n * 10n ** 18n, stranded: 0n, waiting: 0n }),
+        needsMigration: async () => false,
+      },
+    })
+    h.probe.mockResolvedValue({
+      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      historic: [source],
+      residuals: [
+        { ...incomplete, tuple: source, frozen: true, incomplete: false, sweptDeposits: 2 },
+      ],
+      pendingWithdrawals: 0,
+    })
+  })
+  afterEach(() => saved.mockRestore())
+
+  it("is followed at boot without a prompt or a send, and opens no dialog", async () => {
+    h.runMetadata.mockImplementation(() => new Promise(() => {}))
+    await render()
+    expect(h.runMetadata).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ observeOnly: true }),
+    )
+    expect(detectedModal()).toBeNull()
+  })
+
+  it("keeps a source followed while a replaced follower ends", async () => {
+    let endFirst!: (record: unknown) => void
+    h.runMetadata
+      .mockImplementationOnce(() => new Promise((resolve) => (endFirst = resolve)))
+      .mockImplementation(() => new Promise(() => {}))
+    await render()
+    // A new token service restarts the boot's follower; the first one ends only after.
+    h.asset.current = { tokenService: {}, loadAssets: async () => {} }
+    await render()
+    await act(async () => endFirst({ ...record, phase: "arriving" }))
+    expect(h.runMetadata.mock.calls.length).toBeGreaterThan(1)
+    expect(detectedModal()).toBeNull()
+  })
+
+  it("opens the dialog once the run needs the user", async () => {
+    h.runMetadata.mockResolvedValue({ ...record, phase: "recovering" })
+    await render()
+    expect(button("Continue migration")).toBeDefined()
+  })
+})
+
 describe("MigrationDetectionMount — incomplete probe", () => {
   it("shows Retry and runs one probe for two immediate clicks", async () => {
     withTokenService()
