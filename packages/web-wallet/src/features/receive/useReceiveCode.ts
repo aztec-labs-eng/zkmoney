@@ -22,6 +22,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { createAndStoreRequestLink, requestLinkOrigin } from "../requests/requestLinkCreation"
 import {
   CODE_ADDRESS_MAX_AGE_MS,
+  codeIsStale,
   currentCode,
   nextCode,
   openCode,
@@ -172,7 +173,8 @@ export function useReceiveCode(enabled: boolean) {
     [deps, run],
   )
 
-  // Ethereum: the address's balance, and a code still waiting for an address takes one when ready.
+  // Ethereum: the address's balance. A code waiting for an address takes one when ready, and a
+  // stale one is replaced.
   useEffect(() => {
     if (!code || payment) return
     if (import.meta.env.DEV && isDemoMode()) return
@@ -190,6 +192,7 @@ export function useReceiveCode(enabled: boolean) {
           })
         }
       }
+      if (codeIsStale(code, Date.now())) refresh()
     }
     const timer = setInterval(() => {
       tick().catch((err) => console.warn("[receive] address read failed:", err))

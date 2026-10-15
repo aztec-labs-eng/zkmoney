@@ -141,8 +141,9 @@ export function RequestLandingScreen({
       chainIdentity={chainIdentity}
     />
   ) : (
+    // Another payee starts afresh: no quote or open sheet carries over from the last one.
     <AccountlessRequest
-      key={fragment}
+      key={`${packet.requesterTag}#${fragment}`}
       packet={packet}
       standing={standing}
       node={node}

@@ -54,6 +54,7 @@ import { fundingCapacityView } from "../deposit/fundingCapacity"
 import { formatPublicLimit } from "../limits/publicLimit"
 import type { AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay } from "./requestLink"
+import { clearPayment, holdPayment, paymentHeld } from "./unresolvedPayment"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
@@ -92,6 +93,9 @@ export function ExternalWalletPayModal({
   // A pay click made while disconnected, waiting on the wallet the picker is asking for.
   const [payOnConnect, setPayOnConnect] = useState(false)
   const [sent, setSent] = useState(false)
+  const payee = result.sipaAddress as Address
+  // An approved send with no hash back: the browser wallet may still send it.
+  const [unresolved, setUnresolved] = useState(() => paymentHeld(config.network, payee))
   const [infoOpen, setInfoOpen] = useState(false)
 
   const token = depositTokensFor(config.network)[0]
@@ -241,6 +245,21 @@ export function ExternalWalletPayModal({
           <p className="ww-deposit__note" role="status" data-testid="request-sent">
             Payment sent. @{packet.requesterTag} receives it once Ethereum confirms it.
           </p>
+        ) : unresolved ? (
+          <div className="ww-deposit__stealth" data-testid="request-unresolved">
+            <p className="ww-limit-reason" role="status">
+              Your browser wallet may still send this payment. Check its activity before you pay
+              again.
+            </p>
+            <PrimaryGradientButton
+              title="Pay again"
+              buttonStyle="dark"
+              onClick={() => {
+                clearPayment(config.network, payee)
+                setUnresolved(false)
+              }}
+            />
+          </div>
         ) : (
           <div className="ww-deposit__stealth">
             <div className="ww-deposit__fields">
@@ -335,7 +354,7 @@ export function ExternalWalletPayModal({
           </div>
         )}
 
-        {!expired && !sent && (
+        {!expired && !sent && !unresolved && (
           <section className="ww-deposit__info">
             <button
               type="button"
@@ -354,7 +373,7 @@ export function ExternalWalletPayModal({
       {fundOpen && canFund && (
         <DepositFromWalletModal
           l1={l1}
-          deposit={{ address: result.sipaAddress as Address, name: packet.requesterTag }}
+          deposit={{ address: payee, name: packet.requesterTag }}
           token={token}
           fee={fee}
           valuation={valuation}
@@ -362,14 +381,17 @@ export function ExternalWalletPayModal({
           fixedAmount={fixed ? formatUnits(packet.amountAtomic, decimals) : undefined}
           onClose={() => setFundOpen(false)}
           onSent={() => {
+            clearPayment(config.network, payee)
             setFundOpen(false)
             setSent(true)
           }}
           onSendFailed={() => setSent(false)}
-          // The payer keeps no record of the payee's address: nothing to hold or release.
-          onSendUnresolved={() => setFundOpen(false)}
-          onApproving={async () => {}}
-          onNotApproved={() => {}}
+          onSendUnresolved={() => {
+            setUnresolved(true)
+            setFundOpen(false)
+          }}
+          onApproving={async (submission) => holdPayment(config.network, payee, submission)}
+          onNotApproved={(submission) => clearPayment(config.network, payee, submission)}
           onFeeChanged={onFeeChanged}
         />
       )}

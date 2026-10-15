@@ -526,6 +526,24 @@ describe("RequestLandingScreen accountless landing", () => {
       expect(packet.sipaAddress).toBeUndefined()
     })
 
+    it("drops the last payee's quote and sheet when the page moves to another tag", async () => {
+      resolve.mockResolvedValueOnce({
+        sipaAddress: SIPA,
+        decimals: 6,
+        feeAtomic: 500_000n,
+        grossAtomic: 1_500_000n,
+        paymentUri: "ethereum:alice",
+      })
+      await render("", false, undefined, "/pay/alice")
+      await click("Pay with an Ethereum wallet")
+      expect(container.textContent).toContain("pay-sheet")
+      resolve.mockReturnValue(new Promise(() => {}))
+      await act(async () => navigate("/pay/bob"))
+      expect(container.textContent).toContain("Pay @bob")
+      expect(container.textContent).not.toContain("pay-sheet")
+      expect(button("Pay with an Ethereum wallet").disabled).toBe(true)
+    })
+
     it("carries the page through sign-in", async () => {
       resolve.mockReturnValue(new Promise(() => {}))
       await render("", false, undefined, "/pay/river")

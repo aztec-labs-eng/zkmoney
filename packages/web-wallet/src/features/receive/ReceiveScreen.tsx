@@ -47,6 +47,10 @@ export function ReceiveScreen() {
     setFull(false)
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
   }
+  // A payment closes full screen onto the paid state; the next code shows only after Show code.
+  useEffect(() => {
+    if (payment) exitFull()
+  }, [payment])
   // Leaving browser full screen leaves ours too, and Escape closes ours where there is none.
   useEffect(() => {
     if (!full) return
@@ -246,6 +250,7 @@ export function ReceiveScreen() {
       <div className="ww-panel__scroll ww-receive__body">{content}</div>
 
       {full &&
+        !payment &&
         tag &&
         code &&
         createPortal(
