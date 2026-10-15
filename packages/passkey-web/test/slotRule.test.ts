@@ -204,6 +204,26 @@ describe("the creation route rule", () => {
       expect.objectContaining({ providerName: undefined, message: SIGN_UP }),
     )
   })
+
+  it("ends a laptop's refusal with the advice it is given, and only then", () => {
+    const advice = "Add this site to the manager's excluded domains."
+    const named = new PhoneRequiredError({ providerName: "Bitwarden" }).message
+    expect(() =>
+      checkCreationRoute("laptop", "platform", false, "Bitwarden", undefined, advice),
+    ).toThrow(
+      expect.objectContaining({
+        name: "PhoneRequiredError",
+        providerName: "Bitwarden",
+        message: `${named} ${advice}`,
+      }),
+    )
+    expect(() =>
+      checkCreationRoute("laptop", "platform", false, undefined, undefined, advice),
+    ).toThrow(expect.objectContaining({ providerName: undefined, message: `${SIGN_UP} ${advice}` }))
+    expect(() => checkCreationRoute("laptop", "platform", false, "Bitwarden")).toThrow(
+      expect.objectContaining({ message: named }),
+    )
+  })
 })
 
 describe("the assertion route rule", () => {

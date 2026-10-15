@@ -282,6 +282,13 @@ export const PHONE_STEPS_COPY = {
 export const CHROME_REFUSAL_COPY = "Or sign up in Chrome and save it in Google Password Manager."
 
 /**
+ * Ends a laptop sign-up's refusal when Bitwarden's extension answered. Its excluded domains match
+ * the exact host, so the line names the page's own.
+ */
+export const bitwardenLineFor = (host: string): string =>
+  `To stop Bitwarden answering here, add ${host} to Bitwarden's excluded domains, then try again.`
+
+/**
  * The line above this computer's button where no extension answers. On a Mac either 1Password
  * surface returns key material, so only a row with 1Password alone needs a word; on Windows and
  * Linux the extension is the surface that does, so every row that lists 1Password says so.

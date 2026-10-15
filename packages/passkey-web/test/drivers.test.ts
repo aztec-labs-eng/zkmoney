@@ -28,8 +28,10 @@ import { type UserAgentInfo, parseUserAgent } from "../src/policy/userAgentInfo.
 import {
   PhoneRequiredError,
   RelatedOriginPasskeyError,
+  UnsupportedProviderError,
   passkeyWritten,
 } from "../src/policy/passkeyErrors.js"
+import { bitwardenLineFor } from "../src/policy/refusalCopy.js"
 import { trustsAttachmentLabel } from "../src/policy/passkeyCapabilities.js"
 import { CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID } from "../src/policy/passkeyProviders.js"
 import { passkeyRouteFor } from "../src/policy/passkeyTelemetry.js"
@@ -1287,6 +1289,141 @@ describe("naming what answered a refused laptop sign-up", () => {
       })
       expect(ceremony.assertRequests).toHaveLength(1)
     }
+  })
+})
+
+describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
+  const HOST = "wallet.test.zk.money"
+  const line = bitwardenLineFor(HOST)
+  const DASHLANE = "531126d6-e717-415c-9320-3d9aa6981239"
+  const trusted = { attachmentLabelTrusted: true }
+  const macChrome = { managers: ["apple", "gpm"] as const }
+  const unnamed = new PhoneRequiredError({ ceremony: "create" }).message
+  const unsupported = (providerName: string, localManagers?: readonly LocalManager[]) =>
+    new UnsupportedProviderError("manager", { providerName, keyOfferable: true, localManagers })
+      .message
+  const refusal = (run: Promise<unknown>): Promise<Error> =>
+    run.then(
+      () => {
+        throw new Error("expected a refusal")
+      },
+      (err: Error) => err,
+    )
+  /** A creation answered by a script, as an extension's is, or by the browser's own prompt. */
+  const answering = (extension: boolean) =>
+    vi.stubGlobal("navigator", {
+      credentials: { create: extension ? async () => null : Promise.resolve.bind(Promise) },
+    })
+
+  beforeEach(() => {
+    vi.stubGlobal("location", { hostname: HOST })
+    answering(true)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it("ends the phone and key routes' refusal with it, naming this page's host", async () => {
+    for (const laptopHints of [undefined, ["security-key"] as const]) {
+      const err = await refusal(
+        create("laptop", { route: "local", aaguid: BITWARDEN }, { ...trusted, laptopHints }).run,
+      )
+      expect(err).toBeInstanceOf(PhoneRequiredError)
+      expect(err).toMatchObject({
+        name: "PhoneRequiredError",
+        providerName: "Bitwarden",
+        message: `${new PhoneRequiredError({ providerName: "Bitwarden" }).message} ${line}`,
+      })
+      expect(err.message).toContain(HOST)
+      expect(passkeyWritten(err)).toBe(true)
+    }
+  })
+
+  it("follows the id where the browser's label is untrusted and no manager is named", async () => {
+    const err = await refusal(
+      create("laptop", { route: "local", aaguid: BITWARDEN }, { attachmentLabelTrusted: false })
+        .run,
+    )
+    expect(err).toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: undefined,
+      message: `${unnamed} ${line}`,
+    })
+  })
+
+  it("ends the provider refusal with it on this computer's route and off it", async () => {
+    const local = await refusal(
+      create("laptop", { route: "local", aaguid: BITWARDEN }, { localCreation: macChrome }).run,
+    )
+    expect(local).toBeInstanceOf(UnsupportedProviderError)
+    expect(local.message).toBe(`${unsupported("Bitwarden", macChrome.managers)} ${line}`)
+    expect(passkeyWritten(local)).toBe(true)
+    const offRoute = await refusal(
+      create("laptop", { route: "cross-device", aaguid: BITWARDEN }).run,
+    )
+    expect(offRoute).toMatchObject({
+      name: "UnsupportedProviderError",
+      message: `${unsupported("Bitwarden")} ${line}`,
+    })
+  })
+
+  it("ends Bitwarden's refusal of a related origin with it, though nothing was created", async () => {
+    const browserError = new Error("'rp.id' cannot be used with the current origin")
+    const refusedBy = (posture: DevicePosture, bitwarden: boolean) => {
+      const ceremony = new FakePasskeyCeremony({ route: "local" })
+      ceremony.create = async () => {
+        throw new RelatedOriginPasskeyError(browserError, { bitwarden })
+      }
+      return refusal(
+        runPasskeyCreation(ceremony, {
+          posture,
+          rpId: "auth.zk.money",
+          rpName: "zk.money",
+          userName: "@alice",
+          challengeForChained: () => CHALLENGE,
+        }),
+      )
+    }
+    const generic = new RelatedOriginPasskeyError().message
+    const onLaptop = await refusedBy("laptop", true)
+    expect(onLaptop).toBeInstanceOf(RelatedOriginPasskeyError)
+    expect(onLaptop).toMatchObject({ message: `${generic} ${line}`, cause: browserError })
+    expect(passkeyWritten(onLaptop)).toBe(false)
+    expect((await refusedBy("phone", true)).message).toBe(generic)
+    expect((await refusedBy("laptop", false)).message).toBe(generic)
+    answering(false)
+    expect((await refusedBy("laptop", true)).message).toBe(generic)
+  })
+
+  it("is not added on a phone", async () => {
+    const err = await refusal(create("phone", { route: "local", aaguid: BITWARDEN }).run)
+    expect(err).toMatchObject({
+      name: "UnsupportedProviderError",
+      message: unsupported("Bitwarden"),
+    })
+  })
+
+  it("is not added where no extension answers the page's creation", async () => {
+    answering(false)
+    const onPhoneRoute = await refusal(
+      create("laptop", { route: "local", aaguid: BITWARDEN }, trusted).run,
+    )
+    expect(onPhoneRoute.message).toBe(new PhoneRequiredError({ providerName: "Bitwarden" }).message)
+    const onLocalRoute = await refusal(
+      create("laptop", { route: "local", aaguid: BITWARDEN }, { localCreation: macChrome }).run,
+    )
+    expect(onLocalRoute.message).toBe(unsupported("Bitwarden", macChrome.managers))
+  })
+
+  it("is not added for another manager's id", async () => {
+    const onPhoneRoute = await refusal(
+      create("laptop", { route: "local", aaguid: DASHLANE }, trusted).run,
+    )
+    expect(onPhoneRoute.message).toBe(new PhoneRequiredError({ providerName: "Dashlane" }).message)
+    const onLocalRoute = await refusal(
+      create("laptop", { route: "local", aaguid: DASHLANE }, { localCreation: macChrome }).run,
+    )
+    expect(onLocalRoute.message).toBe(unsupported("Dashlane", macChrome.managers))
   })
 })
 

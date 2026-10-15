@@ -1,10 +1,11 @@
 import type { PrfSlot } from "@obsidion/core/types"
-import type {
-  PasskeyAssertResult,
-  PasskeyAttachment,
-  PasskeyCeremony,
-  PasskeyCreateResult,
-  PasskeyHint,
+import {
+  type PasskeyAssertResult,
+  type PasskeyAttachment,
+  type PasskeyCeremony,
+  type PasskeyCreateResult,
+  type PasskeyHint,
+  extensionAnswersPasskeys,
 } from "../ceremony/passkeyCeremony.js"
 import { bytesToBase64Url } from "../ceremony/bytes.js"
 import { prfSalts } from "./derivation.js"
@@ -17,6 +18,7 @@ import {
   IncompleteCreationError,
   LaptopPasskeyRefusedError,
   NoPrfError,
+  RelatedOriginPasskeyError,
   SecurityKeyNoPrfError,
   UnsupportedProviderError,
   markPasskeyWritten,
@@ -26,9 +28,11 @@ import {
   localProviderVerdict,
   providerAllowed,
   providerNameFor,
+  providerSlugFor,
   refusalKindFor,
 } from "./passkeyProviders.js"
 import { creationProvenanceFor } from "./provenance.js"
+import { bitwardenLineFor } from "./refusalCopy.js"
 import {
   checkAssertionRoute,
   checkCreationRoute,
@@ -126,6 +130,24 @@ function answeringProvider(
   return providerNameFor(created.aaguid)
 }
 
+/**
+ * The line a laptop's refusal adds when Bitwarden's extension answered: it ignores every request
+ * field, so only its excluded domains keep it out of the retry. Keyed by id, since a refusal may
+ * drop the name.
+ */
+function bitwardenAdvice(posture: DevicePosture, bitwarden: boolean): string | undefined {
+  if (posture !== "laptop" || !bitwarden || !extensionAnswersPasskeys("create")) return undefined
+  const host = globalThis.location?.hostname
+  return host ? bitwardenLineFor(host) : undefined
+}
+
+/** On a related origin Bitwarden refuses before it creates anything; that refusal keeps the line. */
+function withBitwardenAdvice(error: unknown, posture: DevicePosture): unknown {
+  if (!(error instanceof RelatedOriginPasskeyError) || !error.bitwarden) return error
+  const advice = bitwardenAdvice(posture, true)
+  return advice ? new RelatedOriginPasskeyError(error.cause, { bitwarden: true, advice }) : error
+}
+
 /** The same response, read as another device's. */
 const asCrossDevice = <T extends { authenticatorAttachment?: PasskeyAttachment }>(
   result: T,
@@ -147,22 +169,26 @@ export async function runPasskeyCreation(
   const timeoutMs = creationTimeoutMs(posture, local)
   const ending = options.signal ? { signal: options.signal } : {}
   const salts = await prfSalts()
-  const reported = await ceremony.create({
-    rpId,
-    rpName: options.rpName,
-    userName: options.userName,
-    authenticatorAttachment: requested,
-    hints,
-    provenance: creationProvenanceFor({
-      posture,
-      userAgent: options.userAgent,
-      requested,
-      laptopHints: options.laptopHints,
-    }),
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    ...ending,
-    ...salts,
-  })
+  const reported = await ceremony
+    .create({
+      rpId,
+      rpName: options.rpName,
+      userName: options.userName,
+      authenticatorAttachment: requested,
+      hints,
+      provenance: creationProvenanceFor({
+        posture,
+        userAgent: options.userAgent,
+        requested,
+        laptopHints: options.laptopHints,
+      }),
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      ...ending,
+      ...salts,
+    })
+    .catch((error: unknown) => {
+      throw withBitwardenAdvice(error, posture)
+    })
   // The credential exists from here on: every failure below leaves it behind.
   try {
     await options.observe?.({ phase: "created", result: reported })
@@ -175,18 +201,21 @@ export async function runPasskeyCreation(
       misreportsCrossDevice: options.misreportsCrossDevice,
     })
     const created = corrected ? asCrossDevice(reported) : reported
+    const advice = bitwardenAdvice(posture, providerSlugFor(created.aaguid) === "bitwarden")
     checkCreationRoute(
       posture,
       created.authenticatorAttachment,
       securityKey,
       answeringProvider(created, securityKey, options),
       localManagers,
+      advice,
     )
     if (!providerAllowed(created.aaguid, securityKey, options.extraProviders)) {
       throw new UnsupportedProviderError(refusalKindFor(created.aaguid, securityKey), {
         providerName: providerNameFor(created.aaguid),
         keyOfferable: true,
         localManagers,
+        advice,
       })
     }
     // A laptop's own passkey must come from a manager the row admits, by a name it reported: the
@@ -203,6 +232,7 @@ export async function runPasskeyCreation(
           providerName: providerNameFor(created.aaguid),
           keyOfferable: true,
           localManagers,
+          advice,
         })
       }
     }

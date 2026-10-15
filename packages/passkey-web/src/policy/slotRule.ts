@@ -88,7 +88,8 @@ const expectedAtCreation = (
  * reported this device, since an unreported answer says nothing about where the passkey went.
  * `localManagers` marks the laptop's own route and names the managers its refusals offer: there a
  * `cross-platform` answer that is not a key can only be an extension relabelling an in-page
- * answer, whose salts were never hashed by the browser.
+ * answer, whose salts were never hashed by the browser. `advice` follows a laptop's refusal on the
+ * phone and key routes.
  */
 export function checkCreationRoute(
   posture: DevicePosture,
@@ -96,6 +97,7 @@ export function checkCreationRoute(
   securityKey: boolean,
   providerName?: string,
   localManagers?: readonly LocalManager[],
+  advice?: string,
 ): void {
   const local = localManagers !== undefined
   if (attachment === expectedAtCreation(posture, securityKey, local)) return
@@ -112,6 +114,7 @@ export function checkCreationRoute(
   throw new PhoneRequiredError({
     ceremony: "create",
     providerName: attachment === "platform" ? providerName : undefined,
+    advice,
   })
 }
 
