@@ -65,6 +65,8 @@ export interface SourceRefundRuntime {
 export interface SourceGenerationSession {
   /** The account's L2 address on the source rollup. */
   readonly address: string
+  /** The account's private balance on a live source deployment's token, decimal. */
+  balance(o: { tuple: OxideEnvTuple }): Promise<string>
   /** The `SIPA` events the source deployment sent this account. */
   sipaEvents(o: {
     tuple: OxideEnvTuple
