@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { ProvingStage, provingProgress, type ProvingProgressEvent } from "@obsidion/proving-progress"
+import {
+  ProvingStage,
+  provingProgress,
+  type ProvingProgressEvent,
+} from "@obsidion/proving-progress"
 import type { PXE } from "@aztec/pxe/client/lazy"
 import {
   PerfBucketAccumulator,
   proveTxWithProgress,
   readPerfLogFlag,
   readTimingBenchFlag,
+  setPerfLogFlag,
 } from "./proving-progress-helpers.js"
 
 beforeEach(() => {
@@ -16,6 +21,7 @@ beforeEach(() => {
 
 afterEach(() => {
   provingProgress.removeAllListeners()
+  setPerfLogFlag(undefined)
   delete process.env.OBSIDION_PROVE_TX_PERF_LOGS
   delete process.env.OBSIDION_TX_TIMING_BENCH
 })
@@ -49,7 +55,9 @@ describe("proveTxWithProgress", () => {
         throw new Error("simulation reverted")
       },
     }
-    await expect(proveTxWithProgress(stubPxe, {} as any, { scopes: [] })).rejects.toThrow("simulation reverted")
+    await expect(proveTxWithProgress(stubPxe, {} as any, { scopes: [] })).rejects.toThrow(
+      "simulation reverted",
+    )
   })
 
   it("emits reset when pxe.proveTx fails so UI clears stranded stage state", async () => {
@@ -62,7 +70,9 @@ describe("proveTxWithProgress", () => {
         throw new Error("circuit failed")
       },
     }
-    await expect(proveTxWithProgress(stubPxe, {} as any, { scopes: [] })).rejects.toThrow("circuit failed")
+    await expect(proveTxWithProgress(stubPxe, {} as any, { scopes: [] })).rejects.toThrow(
+      "circuit failed",
+    )
     expect(resetCount).toBe(1)
   })
 
@@ -186,6 +196,16 @@ describe("readPerfLogFlag", () => {
     expect(readPerfLogFlag()).toBe(false)
     process.env.OBSIDION_PROVE_TX_PERF_LOGS = "TRUE"
     expect(readPerfLogFlag()).toBe(false)
+  })
+
+  it("follows the runtime override over the env, both ways, until it is cleared", () => {
+    setPerfLogFlag(true)
+    expect(readPerfLogFlag()).toBe(true)
+    process.env.OBSIDION_PROVE_TX_PERF_LOGS = "true"
+    setPerfLogFlag(false)
+    expect(readPerfLogFlag()).toBe(false)
+    setPerfLogFlag(undefined)
+    expect(readPerfLogFlag()).toBe(true)
   })
 })
 

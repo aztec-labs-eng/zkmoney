@@ -102,8 +102,19 @@ function durationOf(start: number | undefined, end: number | undefined): number 
   return Math.max(0, end - start)
 }
 
-/** Reads the `proveTxPerfLogs` flag from `process.env.OBSIDION_PROVE_TX_PERF_LOGS`. Default: false. */
+/** Runtime override for {@link readPerfLogFlag}, for hosts without `process.env` (the browser). */
+let perfLogOverride: boolean | undefined
+
+export function setPerfLogFlag(on: boolean | undefined): void {
+  perfLogOverride = on
+}
+
+/**
+ * Reads the `[Perf][ProveTx]` log flag: the {@link setPerfLogFlag} override when set, else
+ * `process.env.OBSIDION_PROVE_TX_PERF_LOGS`. Default: false.
+ */
 export function readPerfLogFlag(): boolean {
+  if (perfLogOverride !== undefined) return perfLogOverride
   if (typeof process !== "undefined" && process.env) {
     if (process.env.OBSIDION_PROVE_TX_PERF_LOGS === "true") return true
   }

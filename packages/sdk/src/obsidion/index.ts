@@ -21,6 +21,7 @@ export { FeeUnavailableError } from "./FeeUnavailableError.js"
 export {
   proveTxWithProgress,
   readTimingBenchFlag,
+  setPerfLogFlag,
   setTimingBenchFlag,
 } from "./proving-progress-helpers.js"
 
