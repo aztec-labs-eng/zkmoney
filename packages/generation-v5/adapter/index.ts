@@ -138,11 +138,10 @@ function session(o: {
           : undefined,
         scanHead: BigInt(scanHead),
       })
-      const events = await fetchSipaEvents(
-        wallet,
-        AztecAddress.fromStringUnsafe(tuple.l2Token),
-        account.getAddress(),
-      )
+      // Registers the token, whose events these are, in this PXE.
+      const token = AztecAddress.fromStringUnsafe(tuple.l2Token)
+      await TokenService.create(wallet, account, token)
+      const events = await fetchSipaEvents(wallet, token, account.getAddress())
       return events.map((event) => ({
         messageSecret: event.sharedSecretSalt.toString(),
         resweepable: event.resweepable,
