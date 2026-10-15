@@ -207,7 +207,10 @@ describe("ExternalWalletPayModal limits", () => {
     expect(buttonNamed("Show")?.disabled).toBe(false)
     expect(buttonNamed("Copy")?.disabled).toBe(false)
     expect(document.querySelector("[data-testid='request-over-limit']")).toBeNull()
-    expect(document.body.textContent).toContain("the requested amount plus the deposit fee")
+    expect(document.querySelector(".ww-paylink-summary__amount")?.textContent).toBe("$2,500.00")
+    expect(document.querySelector("[data-testid='request-fee']")?.textContent).toBe(
+      "Includes a $0.35 deposit fee",
+    )
   })
 
   it("holds copy and scan for a request over the limit, and keeps its address and amount", async () => {
@@ -222,9 +225,8 @@ describe("ExternalWalletPayModal limits", () => {
     expect(notice).not.toMatch(
       /send (it )?again|separate|another transfer|one transfer|split|more than one/i,
     )
-    // The requested amount is shown as asked, never reduced to fit.
-    expect(document.body.textContent).toContain("$2,500.00")
-    expect(document.body.textContent).not.toContain("the requested amount plus the deposit fee")
+    // The amount is shown as asked plus the fee, never reduced to fit.
+    expect(document.querySelector(".ww-paylink-summary__amount")?.textContent).toBe("$2,500.35")
   })
 
   it("shows the limits for an open request and leaves sharing to the payer", async () => {
@@ -399,7 +401,7 @@ describe("ExternalWalletPayModal limits", () => {
       expect(document.querySelector("[data-testid='request-over-limit']")?.textContent).toBe(
         "Copy and scan are paused until this payment fits current capacity.",
       )
-      expect(document.body.textContent).toContain("$100.00")
+      expect(document.body.textContent).toContain("$100.35")
     })
 
     it("warns before sharing an open request's address while capacity is zero", async () => {
@@ -427,7 +429,7 @@ describe("ExternalWalletPayModal limits", () => {
       expect(buttonNamed("Copy")?.disabled).toBe(true)
       expect(buttonNamed("Show")?.disabled).toBe(true)
       expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
-      expect(document.body.textContent).toContain("$100.00")
+      expect(document.body.textContent).toContain("$100.35")
     })
 
     it("asks again on each copy inside the QR while capacity is unconfirmed", async () => {

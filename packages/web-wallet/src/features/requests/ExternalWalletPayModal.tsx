@@ -103,7 +103,7 @@ export function ExternalWalletPayModal({
   const decimals = result.decimals
   const amountDisplay = requestAmountDisplay(packet)
   const fee = formatUnits(result.feeAtomic, decimals)
-  // Fixed-amount requests are paid gross: what the requester asked for plus the deposit fee.
+  // A fixed-amount request is paid gross, and the sheet shows that total as the amount.
   const total = packet.amountAtomic > 0n ? formatUnits(result.grossAtomic, decimals) : undefined
   // The link pins the payee's address, so the "changes every time" point is a deposit-screen fact.
   const points = oneTimeAddressPoints(token.symbol).filter((p) => p.id !== "rotates")
@@ -232,8 +232,13 @@ export function ExternalWalletPayModal({
         <div className="ww-paylink-summary">
           <span className="ww-paylink-summary__label">Pay @{packet.requesterTag}</span>
           <span className="ww-paylink-summary__amount">
-            {amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
+            {total ? usdBalance(total) : amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
           </span>
+          {total && (
+            <span className="ww-paylink-summary__note" data-testid="request-fee">
+              Includes a {usdFigure(fee)} deposit fee
+            </span>
+          )}
           {packet.note && <span className="ww-paylink-summary__note">{packet.note}</span>}
         </div>
 
@@ -278,16 +283,14 @@ export function ExternalWalletPayModal({
                     Ethereum (ERC20)
                   </b>
                 </div>
-                <hr className="ww-divider" />
-                <div className="ww-deposit__fact">
-                  <span>Fee</span>
-                  <b>{usdFigure(fee)}</b>
-                </div>
-                {total && (
-                  <div className="ww-deposit__fact">
-                    <span>Total to send</span>
-                    <b>{usdFigure(total)}</b>
-                  </div>
+                {!total && (
+                  <>
+                    <hr className="ww-divider" />
+                    <div className="ww-deposit__fact">
+                      <span>Fee</span>
+                      <b>{usdFigure(fee)}</b>
+                    </div>
+                  </>
                 )}
               </div>
               <div className="ww-deposit__input">
@@ -336,20 +339,15 @@ export function ExternalWalletPayModal({
               <p className="ww-limit-reason" role="alert" data-testid="request-over-limit">
                 {OVER_LIMIT_COPY[over]}
               </p>
-            ) : (
+            ) : !total ? (
               <p className="ww-deposit__note">
-                {total ? (
-                  <>
-                    Send {usdFigure(total)}: the requested amount plus the deposit fee.
-                    {result.feeAtomic >= packet.amountAtomic &&
-                      " The fee exceeds what was requested."}
-                  </>
-                ) : (
-                  `Send more than ${usdFigure(
-                    fee,
-                  )}. That much is kept as the deposit fee. Anything at or below it is lost.`
-                )}
+                Send more than {usdFigure(fee)}. That much is kept as the deposit fee. Anything at
+                or below it is lost.
               </p>
+            ) : (
+              result.feeAtomic >= packet.amountAtomic && (
+                <p className="ww-deposit__note">The fee exceeds what was requested.</p>
+              )
             )}
           </div>
         )}
