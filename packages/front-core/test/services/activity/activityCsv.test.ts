@@ -519,13 +519,13 @@ describe("savings", () => {
     expect(buildSavingsCsvRows({ moves: [unread], burns })[0]?.received?.amount).toBe("10")
   })
 
-  it("a move out sends what the vault paid, with what did not land on Main as the fee, dated at its burn", () => {
+  it("a move out sends what landed on Main, with the rest of what the vault paid as the fee, dated at its burn", () => {
     const out = move({ direction: "out", amount: parseUnits("9.5", 18).toString() })
     expect(buildSavingsCsvRows({ moves: [out], burns })).toEqual([
       {
         timestampMs: T0 + 500,
         type: "Savings withdrawal",
-        sent: { amount: "9.9", currency: "DAI" },
+        sent: { amount: "9.5", currency: "DAI" },
         fee: { amount: "0.4", currency: "DAI" },
         aztecTxHash: "0xburn",
         ethereumTxHash: "0xrun",

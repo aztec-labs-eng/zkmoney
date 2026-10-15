@@ -251,8 +251,8 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
 /**
  * The Savings account's rows: each move as that side sees it, in the wallet token, once its deposit
  * is claimed where the funds land. In: what the vault took, the figure the earnings basis counts,
- * or the burn's gross when nothing was read. Out: what the vault paid, less what landed on Main as
- * the fee.
+ * or the burn's gross when nothing was read. Out: what landed on Main, with the rest of what the
+ * vault paid as the fee.
  */
 export function buildSavingsCsvRows({ moves, burns }: SavingsCsvSources): ActivityCsvRow[] {
   return moves
@@ -280,7 +280,7 @@ export function buildSavingsCsvRows({ moves, burns }: SavingsCsvSources): Activi
         {
           timestampMs: burn?.minedAt ?? move.startTime,
           type: "Savings withdrawal",
-          sent: money(paid ?? landed, DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL),
+          sent: money(landed, DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL),
           fee:
             paid === undefined
               ? undefined
