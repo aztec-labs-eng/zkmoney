@@ -12,6 +12,7 @@
 }
 
 .ww-modal-overlay:has(> .ww-scan) > .ww-modal.ww-modal.ww-scan {
+  --ww-sheet-inset: 0px;
   color-scheme: dark;
   position: relative;
   display: flex;
