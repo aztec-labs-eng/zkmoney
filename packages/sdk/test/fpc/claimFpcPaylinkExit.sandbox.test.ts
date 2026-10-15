@@ -13,10 +13,17 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FunctionSelector } from "@aztec/stdlib/abi"
 import { TxHash } from "@aztec/stdlib/tx"
-import { buildSipaDeployAndSweepOperation, SipaIntent } from "@oxide/l1-contracts"
+import {
+  SipaIntent,
+  encodeRegistrationIntentData,
+  encodeRegistrationProofs,
+  predictSIPA,
+  type RegistrationIntent,
+  type SipaDeployArgs,
+} from "@oxide/l1-contracts"
 import { extractL1Operations } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { keccak256, toBytes, type Hex } from "viem"
-import { generatePrivateKey } from "viem/accounts"
+import { keccak256, toBytes, toHex, type Hex } from "viem"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import {
   DEFAULT_CONTRACTS,
   ensureContractRegisteredInPXE,
@@ -37,14 +44,11 @@ import { registerSponsorFpc, type ClaimSponsorContext } from "../../src/services
 import { PaylinkService, type PaylinkParams } from "../../src/services/PaylinkService.js"
 import {
   BroadcasterContract,
-  L1OperationCondition,
-  SELF_BROADCAST_RESWEEPABLE,
   SipaSelfResolver,
-  buildSipaBroadcast,
+  buildSipaSweepBroadcasts,
   epochDay,
   fetchSipaEvents,
   getBroadcasterArtifact,
-  type SelfResolvedSipa,
 } from "../../src/index.js"
 import {
   exitPaylinkWithVoucher,
@@ -410,7 +414,27 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         ...effect.publicLogs.flatMap((log) => log.fields),
         ...effect.publicDataWrites.flatMap((write) => [write.leafSlot, write.value]),
       ].map((field) => field.toString()),
+      // Each call's calldata and each log's fields, private logs included (a withdrawal's is plain
+      // text a relayer reads), as the bytes a broadcast packs 31 to a field, so a value an L1
+      // operation carries reads back whole wherever it straddles two fields.
+      packedBytes: [
+        ...calls.map(({ calldata }) => calldata),
+        ...effect.publicLogs.map((log) => log.fields),
+        ...effect.privateLogs.map((log) => log.fields),
+      ].map((fields) => fields.map((f) => f.toBuffer().subarray(1).toString("hex")).join("")),
     }
+  }
+
+  /** Byte-aligned occurrences of `needle` (hex, no 0x) in a footprint's packed bytes. */
+  function publicHits(fp: { packedBytes: string[] }, needle: string): number {
+    const target = needle.toLowerCase()
+    let hits = 0
+    for (const bytes of fp.packedBytes) {
+      for (let at = bytes.indexOf(target); at !== -1; at = bytes.indexOf(target, at + 1)) {
+        if (at % 2 === 0) hits++
+      }
+    }
+    return hits
   }
 
   it(
@@ -449,63 +473,105 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         sandbox.teeSigner,
       )
 
-      // Each SIPA is single-use: the separate broadcast and the batched one publish one apiece.
-      const { oxideStack } = sandbox
+      // Each SIPA is single-use: the separate broadcast and the batched one publish one apiece. Both
+      // are registration SIPAs as a ticket signup derives them, whose intent carries the account's
+      // record, and both are published as the wallet's registration broadcast publishes them.
+      const { l1Deployment, publicClient, relayerWallet } = sandbox.oxideStack
       const resolver = new SipaSelfResolver({
         stealthScalar: Fr.random().toBigInt(),
         selfSipaKey: Fr.random(),
       })
       const day = epochDay(await getChainTimestamp(sandbox.node))
-      const resolve = (nonce: number) =>
-        resolver.resolveAddress({
-          user: fresh.getAddress(),
-          recoveryAccount: oxideStack.relayerWallet.account!.address,
+      const deadline = BigInt(await getChainTimestamp(sandbox.node)) + 86_400n
+      const bootstrap = privateKeyToAccount(generatePrivateKey())
+      const sign = (what: string) => bootstrap.sign({ hash: keccak256(toBytes(what)) })
+      const l1Account = () => privateKeyToAccount(generatePrivateKey()).address
+      const [operationExecutor, depositSubsidy] = [l1Account(), l1Account()]
+      const registrationSipa = async (nonce: number) => {
+        const resolution = await resolver.resolve(
+          fresh.getAddress(),
           day,
           nonce,
-          publicClient: oxideStack.publicClient,
-          sipaFactory: oxideStack.l1Deployment.sipaFactory,
-          portal: oxideStack.l1Deployment.tokenPortal,
-          rollupVersion: sandbox.rollupVersion,
-        })
-      const publish = (sipa: SelfResolvedSipa) =>
-        buildSipaBroadcast(
-          sandbox.tokenContract,
-          broadcaster,
-          {
-            recipient: fresh.getAddress(),
-            sharedSecretSalt: sipa.resolution.messageSecret,
-            resweepable: SELF_BROADCAST_RESWEEPABLE,
-            intentHash: sipa.intent.intentHash,
-          },
-          [
-            buildSipaDeployAndSweepOperation({
-              sipa: sipa.sipaAddress,
-              sipaFactory: oxideStack.l1Deployment.sipaFactory,
-              intent: SipaIntent.Deposit,
-              deployArgs: sipa.sipaArgs,
-              sweepArgs: {
-                token: oxideStack.l1Deployment.testToken,
-                relayer: oxideStack.relayerWallet.account!.address,
-                intentData: sipa.intent.intentData,
-                proofs: sipa.intent.proofs,
-              },
-              payoutToken: oxideStack.l1Deployment.testToken,
-              condition: L1OperationCondition.balance(
-                EthAddress.fromString(oxideStack.l1Deployment.testToken),
-                EthAddress.fromString(sipa.sipaAddress),
-              ),
-            }),
-          ],
+          EthAddress.fromString(relayerWallet.account!.address),
         )
+        const intent: RegistrationIntent = {
+          owner: l1Account(),
+          nameHash: keccak256(toBytes(`voucher-batch-${nonce}`)),
+          record: {
+            l2Address: fresh.getAddress().toString() as Hex,
+            rollupVersion: sandbox.rollupVersion,
+            publicKey: resolver.userPublicKey,
+            resolverOperator: l1Account(),
+          },
+          fee: 5n * 10n ** 17n,
+          beneficiary: l1Account(),
+          recipientCommitment: resolution.recipientHash.toString() as Hex,
+          namePortalRecipient: toHex(fpc.fpcAddress.toBuffer(), { size: 32 }),
+        }
+        const intentData = encodeRegistrationIntentData(intent)
+        const sipaArgs: SipaDeployArgs = {
+          implementation: l1Deployment.registrationSIPAImplementation,
+          intentHash: keccak256(intentData),
+          recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
+          rollupVersion: sandbox.rollupVersion,
+          resweepable: false,
+        }
+        const sipaAddress = await predictSIPA(
+          publicClient,
+          l1Deployment.sipaFactory,
+          sipaArgs.implementation,
+          sipaArgs.intentHash,
+          sipaArgs.recoveryCommitment,
+          sipaArgs.rollupVersion,
+          sipaArgs.resweepable,
+        )
+        return { sipaAddress, sipaArgs, intentData, messageSecret: resolution.messageSecret }
+      }
+      type RegistrationSipa = Awaited<ReturnType<typeof registrationSipa>>
+      const publish = async (sipa: RegistrationSipa) =>
+        buildSipaSweepBroadcasts(sandbox.tokenContract, broadcaster, {
+          recipient: fresh.getAddress(),
+          sharedSecretSalt: sipa.messageSecret,
+          resweepable: false,
+          intentHash: sipa.sipaArgs.intentHash,
+          sipa: sipa.sipaAddress,
+          deployed: false,
+          sipaFactory: l1Deployment.sipaFactory,
+          intent: SipaIntent.Registration,
+          deployArgs: sipa.sipaArgs,
+          intentData: sipa.intentData,
+          proofs: encodeRegistrationProofs({
+            consentSig: await sign("consent"),
+            bootstrap: bootstrap.address,
+            domainAuth: { nonce: 1n, deadline, signature: await sign("domain") },
+            signedTerms: {
+              fee: 5n * 10n ** 17n,
+              minDeposit: 0n,
+              nonce: 1n,
+              deadline,
+              signature: await sign("terms"),
+            },
+            r1Install: {
+              qx: keccak256(toBytes("qx")),
+              qy: keccak256(toBytes("qy")),
+              metadata: toHex("voucher-batch-credential"),
+              signature: await sign("install"),
+            },
+          }),
+          operationExecutor,
+          depositSubsidy,
+          chainId: 31337n,
+          tokens: [l1Deployment.testToken],
+        })
       const SLICE = 5n * 10n ** 17n + WITHDRAW_RELAYER_TIP
-      const burnTo = (sipa: SelfResolvedSipa) => ({
+      const burnTo = (sipa: RegistrationSipa) => ({
         l1Recipient: EthAddress.fromString(sipa.sipaAddress),
         amount: SLICE,
         proverTip: 0n,
         withdrawal: sandbox.withdrawal,
       })
-      const separate = await resolve(4242)
-      const batched = await resolve(4243)
+      const separate = await registrationSipa(4242)
+      const batched = await registrationSipa(4243)
 
       // Today: the broadcast rides the account's own one-shot rail, then the claim burns to it.
       const { witness } = await makeNameClaimWitness(
@@ -516,7 +582,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       )
       await registerSponsorFpc(holder, sponsorOn(openRail))
       const publishCalls = await Promise.all(
-        publish(separate).map(async (call) => (await call.request()).calls[0]!),
+        (await publish(separate)).map(async (call) => (await call.request()).calls[0]!),
       )
       const broadcastOnly = (await holder.sendTx(
         await buildClaimSubscribePayload({
@@ -543,13 +609,14 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
 
       // Batched: one voucher tx claims, burns the slice and publishes the address it burns to.
       const params = await createLink(true)
+      const batchedCalls = await publish(batched)
       const merged = await withRecordedSends(
         holder,
         "sponsor[paylink_direct.claim_with_withdrawal,broadcaster.broadcast_l1_operation_2k,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
         () =>
           svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
             voucher: { railId: voucherRail.railId, withdraw: burnTo(batched) },
-            broadcasts: publish(batched),
+            broadcasts: batchedCalls,
           }),
       )
 
@@ -567,15 +634,28 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       const salts = (await fetchSipaEvents(holder, tokenAddress, fresh.getAddress())).map((e) =>
         e.sharedSecretSalt.toString(),
       )
-      expect(salts).toContain(separate.resolution.messageSecret.toString())
-      expect(salts).toContain(batched.resolution.messageSecret.toString())
+      expect(salts).toContain(separate.messageSecret.toString())
+      expect(salts).toContain(batched.messageSecret.toString())
 
       const a = await publicFootprint(claimOnly, broadcasterAddress)
       const b = await publicFootprint(broadcastOnly.receipt.txHash.toString(), broadcasterAddress)
       const c = await publicFootprint(merged, broadcasterAddress)
+      const account = fresh.getAddress().toBuffer().toString("hex")
+      const sipaOf = (sipa: RegistrationSipa) => sipa.sipaAddress.slice(2)
+      const hits = {
+        account: [a, b, c].map((fp) => publicHits(fp, account)),
+        separateSipa: [a, b, c].map((fp) => publicHits(fp, sipaOf(separate))),
+        batchedSipa: [a, b, c].map((fp) => publicHits(fp, sipaOf(batched))),
+      }
+      const summary = ({ packedBytes: _bytes, publicFields: _fields, ...fp }: typeof a) => fp
       console.log(
         "[voucher-batch] footprints",
-        JSON.stringify({ claimOnly: a, broadcastOnly: b, merged: c }),
+        JSON.stringify({
+          claimOnly: summary(a),
+          broadcastOnly: summary(b),
+          merged: summary(c),
+          hits,
+        }),
       )
 
       // The claim's own effects plus the broadcast's, and nothing else: no second fee payment, no
@@ -602,9 +682,19 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           ),
         ).toBe(true)
       expect(c.publicCalls).toHaveLength(a.publicCalls.length + b.publicCalls.length)
-      // The account's address is in no public field of any of them.
-      const account = fresh.getAddress().toField().toString()
-      for (const fp of [a, b, c]) expect(fp.publicFields).not.toContain(account)
+      // No public field is the account's address.
+      const accountField = fresh.getAddress().toField().toString()
+      for (const fp of [a, b, c]) expect(fp.publicFields).not.toContain(accountField)
+      // A registration record names the account, so its sweep's L1 calldata carries the account's L2
+      // address: the separate broadcast publishes it, and the merged batch publishes it the same way,
+      // beside the escrow claim. The claim alone never names the account, but its withdrawal's DA log
+      // names the SIPA it burns to, and the broadcast's condition names it too: anyone joins the two
+      // separate txs by that address.
+      expect(hits.account).toEqual([0, hits.account[1], hits.account[1]])
+      expect(hits.account[1]).toBeGreaterThan(0)
+      expect(hits.separateSipa[0]).toBeGreaterThan(0)
+      expect(hits.separateSipa[1]).toBeGreaterThan(0)
+      expect(hits.batchedSipa[2]).toBe(hits.separateSipa[0]! + hits.separateSipa[1]!)
     },
     TIMEOUT * 4,
   )
