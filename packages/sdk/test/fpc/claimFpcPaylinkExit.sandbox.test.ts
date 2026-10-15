@@ -10,9 +10,13 @@ import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { FunctionSelector } from "@aztec/stdlib/abi"
 import { TxHash } from "@aztec/stdlib/tx"
+import { buildSipaDeployAndSweepOperation, SipaIntent } from "@oxide/l1-contracts"
+import { extractL1Operations } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { keccak256, toBytes, type Hex } from "viem"
+import { generatePrivateKey } from "viem/accounts"
 import {
   DEFAULT_CONTRACTS,
   ensureContractRegisteredInPXE,
@@ -29,8 +33,19 @@ import {
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
+import { registerSponsorFpc, type ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 import { PaylinkService, type PaylinkParams } from "../../src/services/PaylinkService.js"
+import {
+  BroadcasterContract,
+  L1OperationCondition,
+  SELF_BROADCAST_RESWEEPABLE,
+  SipaSelfResolver,
+  buildSipaBroadcast,
+  epochDay,
+  fetchSipaEvents,
+  getBroadcasterArtifact,
+  type SelfResolvedSipa,
+} from "../../src/index.js"
 import {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
@@ -360,6 +375,238 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       ).rejects.toThrow(/Balance too low/)
     },
     TIMEOUT * 3,
+  )
+
+  /**
+   * What a transaction puts in front of everyone: its effects, and the public calls the node holds
+   * with their calldata (where a broadcast's L1 operation lives), decoded.
+   */
+  async function publicFootprint(txHash: string, broadcaster: AztecAddress) {
+    const hash = TxHash.fromString(txHash)
+    const effect = (await sandbox.node.getTxEffect(hash))!.data
+    const tx = (await sandbox.node.getTxByHash(hash))!
+    const calls = tx.getPublicCallRequestsWithCalldata()
+    const operations = extractL1Operations(
+      tx,
+      await FunctionSelector.fromSignature("l1_operation_event()"),
+      broadcaster,
+    )
+    return {
+      noteHashes: effect.noteHashes.length,
+      nullifiers: effect.nullifiers.length,
+      l2ToL1Msgs: effect.l2ToL1Msgs.length,
+      publicDataWrites: effect.publicDataWrites.length,
+      privateLogs: effect.privateLogs.length,
+      publicLogs: effect.publicLogs.map((log) => log.contractAddress.toString()),
+      publicCalls: calls.map(({ request }) => ({
+        to: request.contractAddress.toString(),
+        from: request.msgSender.toString(),
+      })),
+      operations: operations
+        .map((op) => `${op.target}:${op.payoutToken}:${op.condition.kind}`)
+        .sort(),
+      publicFields: [
+        ...calls.flatMap(({ calldata }) => calldata),
+        ...effect.publicLogs.flatMap((log) => log.fields),
+        ...effect.publicDataWrites.flatMap((write) => [write.leafSlot, write.value]),
+      ].map((field) => field.toString()),
+    }
+  }
+
+  it(
+    "carries the registration SIPA's broadcast in the voucher claim batch, publishing nothing the two separate txs do not",
+    async () => {
+      const holder = await linkHolder()
+      const provider = new EcdsaK256AlphaAuthProvider(
+        new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
+      )
+      const secret = Fr.random()
+      const fresh = await holder.createObsidionAccount(secret, provider)
+      await holder.registerContract(
+        await fresh.getContractInstance(),
+        await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
+        secret,
+      )
+      await ensureContractRegisteredInPXE(holder.pxe, sandbox.node, tokenAddress, () =>
+        sandbox.contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
+      )
+      const broadcasterAddress = AztecAddress.fromStringUnsafe(
+        sandbox.withdrawal.tuple!.l2Broadcaster!,
+      )
+      const broadcasterArtifact = await getBroadcasterArtifact()
+      await holder.registerContract(
+        (await sandbox.node.getContract(broadcasterAddress))!,
+        broadcasterArtifact,
+      )
+      const broadcaster = BroadcasterContract.at(broadcasterAddress, broadcasterArtifact, holder)
+      const freshTokens = await TokenService.create(holder, fresh, tokenAddress, sandbox.teeSigner)
+      const svc = new PaylinkService(
+        holder,
+        fresh,
+        freshTokens,
+        sandbox.contractService,
+        undefined,
+        sandbox.teeSigner,
+      )
+
+      // Each SIPA is single-use: the separate broadcast and the batched one publish one apiece.
+      const { oxideStack } = sandbox
+      const resolver = new SipaSelfResolver({
+        stealthScalar: Fr.random().toBigInt(),
+        selfSipaKey: Fr.random(),
+      })
+      const day = epochDay(await getChainTimestamp(sandbox.node))
+      const resolve = (nonce: number) =>
+        resolver.resolveAddress({
+          user: fresh.getAddress(),
+          recoveryAccount: oxideStack.relayerWallet.account!.address,
+          day,
+          nonce,
+          publicClient: oxideStack.publicClient,
+          sipaFactory: oxideStack.l1Deployment.sipaFactory,
+          portal: oxideStack.l1Deployment.tokenPortal,
+          rollupVersion: sandbox.rollupVersion,
+        })
+      const publish = (sipa: SelfResolvedSipa) =>
+        buildSipaBroadcast(
+          sandbox.tokenContract,
+          broadcaster,
+          {
+            recipient: fresh.getAddress(),
+            sharedSecretSalt: sipa.resolution.messageSecret,
+            resweepable: SELF_BROADCAST_RESWEEPABLE,
+            intentHash: sipa.intent.intentHash,
+          },
+          [
+            buildSipaDeployAndSweepOperation({
+              sipa: sipa.sipaAddress,
+              sipaFactory: oxideStack.l1Deployment.sipaFactory,
+              intent: SipaIntent.Deposit,
+              deployArgs: sipa.sipaArgs,
+              sweepArgs: {
+                token: oxideStack.l1Deployment.testToken,
+                relayer: oxideStack.relayerWallet.account!.address,
+                intentData: sipa.intent.intentData,
+                proofs: sipa.intent.proofs,
+              },
+              payoutToken: oxideStack.l1Deployment.testToken,
+              condition: L1OperationCondition.balance(
+                EthAddress.fromString(oxideStack.l1Deployment.testToken),
+                EthAddress.fromString(sipa.sipaAddress),
+              ),
+            }),
+          ],
+        )
+      const SLICE = 5n * 10n ** 17n + WITHDRAW_RELAYER_TIP
+      const burnTo = (sipa: SelfResolvedSipa) => ({
+        l1Recipient: EthAddress.fromString(sipa.sipaAddress),
+        amount: SLICE,
+        proverTip: 0n,
+        withdrawal: sandbox.withdrawal,
+      })
+      const separate = await resolve(4242)
+      const batched = await resolve(4243)
+
+      // Today: the broadcast rides the account's own one-shot rail, then the claim burns to it.
+      const { witness } = await makeNameClaimWitness(
+        fresh.getAddress(),
+        toBytes(keccak256(toBytes("voucher-batch"))),
+        // Its own L1 account: the gate takes one subscription per identity.
+        generatePrivateKey(),
+      )
+      await registerSponsorFpc(holder, sponsorOn(openRail))
+      const publishCalls = await Promise.all(
+        publish(separate).map(async (call) => (await call.request()).calls[0]!),
+      )
+      const broadcastOnly = (await holder.sendTx(
+        await buildClaimSubscribePayload({
+          fpcAddress: fpc.fpcAddress,
+          fpcArtifact: fpc.fpcArtifact,
+          railId: openRail.railId,
+          policy: openRail.policy,
+          user: fresh.getAddress(),
+          innerCalls: publishCalls,
+          gate: nameClaimGate(witness),
+        }),
+        {
+          from: NO_FROM,
+          sendMessagesAs: fresh.getAddress(),
+          additionalScopes: [fresh.getAddress()],
+          fee: claimFpcSponsoredFee(openRail.policy, publishCalls),
+        },
+      )) as { receipt: { txHash: TxHash } }
+      const claimOnly = await svc.claimSponsoredPaylink(
+        await createLink(true),
+        sponsorOn(voucherRail),
+        { voucher: { railId: voucherRail.railId, withdraw: burnTo(separate) } },
+      )
+
+      // Batched: one voucher tx claims, burns the slice and publishes the address it burns to.
+      const params = await createLink(true)
+      const merged = await withRecordedSends(
+        holder,
+        "sponsor[paylink_direct.claim_with_withdrawal,broadcaster.broadcast_l1_operation_2k,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+        () =>
+          svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
+            voucher: { railId: voucherRail.railId, withdraw: burnTo(batched) },
+            broadcasts: publish(batched),
+          }),
+      )
+
+      expect(await freshTokens.getBalance()).toBe(2n * (PAYLINK_AMOUNT - SLICE))
+      const [burn] = await readPublishedL1Claim(
+        sandbox.node,
+        TxHash.fromString(merged),
+        tokenAddress,
+        sandbox.teeSigner,
+      )
+      expect(burn!.amount).toBe(SLICE)
+      expect(burn!.recipient.toString().toLowerCase()).toBe(batched.sipaAddress.toLowerCase())
+      expect(burn!.signedByEnclave).toBe(true)
+      // The account discovers its SIPA event as it would from the separate broadcast.
+      const salts = (await fetchSipaEvents(holder, tokenAddress, fresh.getAddress())).map((e) =>
+        e.sharedSecretSalt.toString(),
+      )
+      expect(salts).toContain(separate.resolution.messageSecret.toString())
+      expect(salts).toContain(batched.resolution.messageSecret.toString())
+
+      const a = await publicFootprint(claimOnly, broadcasterAddress)
+      const b = await publicFootprint(broadcastOnly.receipt.txHash.toString(), broadcasterAddress)
+      const c = await publicFootprint(merged, broadcasterAddress)
+      console.log(
+        "[voucher-batch] footprints",
+        JSON.stringify({ claimOnly: a, broadcastOnly: b, merged: c }),
+      )
+
+      // The claim's own effects plus the broadcast's, and nothing else: no second fee payment, no
+      // subscription, no account call. The broadcast's `SIPA` event is one private log and one
+      // nullifier (aztec-nr pushes a private event's randomized commitment as one), as it is in
+      // the separate broadcast, whose other nullifiers are its tx's and its subscribe gate's.
+      expect(c.noteHashes).toBe(a.noteHashes)
+      expect(c.nullifiers).toBe(a.nullifiers + 1)
+      expect(b.nullifiers).toBe(3)
+      expect(c.l2ToL1Msgs).toBe(a.l2ToL1Msgs)
+      expect(c.publicDataWrites).toBe(a.publicDataWrites)
+      expect(c.privateLogs).toBe(a.privateLogs + 1)
+      expect(c.publicLogs).toEqual([...a.publicLogs, ...b.publicLogs])
+      expect(c.operations).toEqual([...a.operations, ...b.operations].sort())
+      // Every public call is the Broadcaster's call to itself, as in both separate txs.
+      const broadcasterCall = {
+        to: broadcasterAddress.toString(),
+        from: broadcasterAddress.toString(),
+      }
+      for (const fp of [a, b, c])
+        expect(
+          fp.publicCalls.every(
+            (call) => call.to === broadcasterCall.to && call.from === broadcasterCall.from,
+          ),
+        ).toBe(true)
+      expect(c.publicCalls).toHaveLength(a.publicCalls.length + b.publicCalls.length)
+      // The account's address is in no public field of any of them.
+      const account = fresh.getAddress().toField().toString()
+      for (const fp of [a, b, c]) expect(fp.publicFields).not.toContain(account)
+    },
+    TIMEOUT * 4,
   )
 
   it(

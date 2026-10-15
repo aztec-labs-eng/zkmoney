@@ -11,6 +11,8 @@ import {
   buildSponsoredTeeOperation,
   type SponsoredTeeOperationArgs,
 } from "./sponsoredTeeOperation.js"
+import { MAX_SPONSORED_CALLS } from "../feePaymentMethod/sponsoredCall.js"
+import { claimFpcPolicySponsorsAnyCall } from "../feePaymentMethod/claimSponsoredCall.js"
 import {
   type ClaimSponsorContext,
   authorizeSponsoredBatch,
@@ -229,6 +231,18 @@ export type VoucherClaimOptions = {
    * is not voucher-sponsored; this field remains so a voucher claim can carry the burn too.
    */
   withdraw?: PaylinkClaimWithdraw
+}
+
+/**
+ * A claim asked to carry calls its batch has no room for: only a voucher `claim_with_withdrawal`
+ * leaves slots free, and the FPC dispatches at most `MAX_SPONSORED_CALLS`. Thrown before anything is
+ * proven, so the caller can send those calls on their own.
+ */
+export class ClaimBatchFullError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "ClaimBatchFullError"
+  }
 }
 
 /**
@@ -1394,6 +1408,8 @@ export class PaylinkService extends ServiceBase {
    * sponsor on any other rail is refused before the escrow is read: the escrow holds no note there,
    * and the batch would only fail in proving. `options.withdraw` (or `voucher.withdraw`) is a second
    * operation in that same tx, not a follow-up: it burns a slice of the claimed note to L1 (the registration SIPA).
+   * `options.broadcasts` ride the same batch unsigned by the enclave (the registration SIPA's own
+   * broadcast); a batch with no room for them throws {@link ClaimBatchFullError} first.
    */
   public async claimSponsoredPaylink(
     claimParams: PaylinkParams,
@@ -1409,6 +1425,8 @@ export class PaylinkService extends ServiceBase {
       voucher?: VoucherClaimOptions
       /** Same-batch burn; set even when the claim pays on the registered rail rather than a voucher. */
       withdraw?: PaylinkClaimWithdraw
+      /** Calls the enclave does not sign that ride the claim batch, e.g. a SIPA broadcast. */
+      broadcasts?: ContractFunctionInteraction[]
     },
   ): Promise<string> {
     const isEmail = claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
@@ -1425,9 +1443,22 @@ export class PaylinkService extends ServiceBase {
     const prepared = await this.prepareSponsoredEscrow(claimParams, sponsor)
     const { escrow, user, meta } = prepared
     const voucherBurn = options?.voucher?.withdraw
+    const broadcasts = options?.broadcasts ?? []
     if (!isEmail && voucherBurn && escrow.methods.claim_with_withdrawal) {
-      return (await this.claimWithWithdrawal(prepared, voucherBurn, sponsor, options?.operationId))
-        .txHash
+      return (
+        await this.claimWithWithdrawal(
+          prepared,
+          voucherBurn,
+          sponsor,
+          options?.operationId,
+          broadcasts,
+        )
+      ).txHash
+    }
+    if (broadcasts.length > 0) {
+      throw new ClaimBatchFullError(
+        "only a voucher claim that burns through claim_with_withdrawal has room for extra calls",
+      )
     }
 
     let claimInteraction
@@ -1524,6 +1555,7 @@ export class PaylinkService extends ServiceBase {
     withdraw: PaylinkClaimWithdraw,
     sponsor: PaylinkSponsorContext,
     operationId?: string,
+    broadcasts: ContractFunctionInteraction[] = [],
   ): Promise<{ txHash: string; blockNumber: number }> {
     const { escrow, user, meta } = prepared
     const payout = await planPayout(
@@ -1540,6 +1572,20 @@ export class PaylinkService extends ServiceBase {
       },
       withdraw.withdrawal,
     )
+    // The claim, the release broadcast, the extra calls and `publish_da`.
+    const calls = 2 + payout.broadcasts.length + broadcasts.length
+    if (calls > MAX_SPONSORED_CALLS) {
+      throw new ClaimBatchFullError(
+        `the claim batch would need ${calls} calls; the FPC dispatches at most ${MAX_SPONSORED_CALLS}`,
+      )
+    }
+    // A per-call policy budgets each call at its worst case, which for this batch with a broadcast
+    // riding it sums above the flat caps the deployment prices; only an open policy declares those.
+    if (broadcasts.length > 0 && !claimFpcPolicySponsorsAnyCall(sponsor.policy)) {
+      throw new ClaimBatchFullError(
+        "a per-call policy cannot sponsor a claim with a withdrawal and a broadcast in one batch",
+      )
+    }
     const interaction = escrow.methods.claim_with_withdrawal!(
       user,
       withdraw.amount,
@@ -1555,7 +1601,7 @@ export class PaylinkService extends ServiceBase {
       { operationId, voucher: { railId: sponsor.railId } },
       {
         accountFree: true,
-        teeUnsignedInteractions: payout.broadcasts,
+        teeUnsignedInteractions: [...payout.broadcasts, ...broadcasts],
         plainWithdrawal: payout.plainWithdrawal,
         withdrawals: [
           {
