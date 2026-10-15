@@ -9,7 +9,8 @@ import {
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { askedTagPrice } from "../../features/onboarding/registrationAsk"
 import {
   ActivityListRow,
   GradientInitialAvatar,
@@ -134,8 +135,7 @@ import { FreshWithdrawalDetailModal } from "./FreshWithdrawalDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
 
-const TAG_PRICE =
-  REGISTRATION_ASK_DEPOSIT_TOTAL.standard - REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag
+const TAG_PRICE = askedTagPrice()
 
 /** Feed-row wording per phase, from the shared copy table; a `done` withdrawal carries no status. */
 export const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(

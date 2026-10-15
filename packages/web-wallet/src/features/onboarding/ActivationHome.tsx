@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { depositOwed, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { GradientHeroCard, GradientSpinner, Icon } from "@obsidion/web-ds"
-import { REGISTRATION_ASK_DEPOSIT_TOTAL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import pastUserArt from "../../assets/onboarding/past-user-banner.webp"
@@ -28,7 +28,7 @@ import {
 import { registrationRouteFor, rememberRegistrationRoute } from "./registrationFunnel"
 import { useRegistrationAsk } from "./RegistrationAskLine"
 import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
-import { registrationOffer } from "./registrationAsk"
+import { askedTotal, registrationOffer } from "./registrationAsk"
 import { useRegistrationTerms } from "./registrationTerms"
 import {
   confirmRegistrationTag,
@@ -40,8 +40,8 @@ import { saveTagDraft } from "./tagPick"
 import { VerifyPastUserModal } from "./VerifyPastUserModal"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
-const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag, 18))
-const PAID_TAG_DEPOSIT = usdFigure(formatUnits(REGISTRATION_ASK_DEPOSIT_TOTAL.standard, 18))
+const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("earned_tag"), 18))
+const PAID_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("standard"), 18))
 const TITLES: Record<ActivationStep["id"], string> = {
   passkey: "Save your account",
   deposit: "Deposit funds",
