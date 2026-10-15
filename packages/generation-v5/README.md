@@ -5,7 +5,7 @@ The Aztec v5 source generation: wallet code built for Aztec 5.2.0 that the v6 we
 ## Build
 
 1. Install the v5 toolchain: `aztec-up install 5.2.0`.
-2. Run `pnpm --filter @obsidion/generation-v5 build`.
+2. Run `pnpm --filter @obsidion/generation-v5 build:bundle`.
 
 The build checks out the wallet commit in `source.json` at `.source/`, builds it with the v5 toolchain, and writes the bundle and its manifest to `dist/`. Set `GENERATION_V5_SOURCE` to build in another checkout of that commit, and `AZTEC_V5_HOME` to use a toolchain outside `~/.aztec/versions/5.2.0`.
 
