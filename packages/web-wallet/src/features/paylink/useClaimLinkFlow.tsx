@@ -560,9 +560,16 @@ export function useClaimLinkFlow(
         fee: BigInt(continuation.stash.schedule.fee),
         min: BigInt(continuation.stash.schedule.minDeposit),
       }
-  // Home's own claim burns what the signup committed; only the review on screen quotes again.
+  // Home's own claim burns what the signup committed; only the review on screen quotes again, and
+  // only while nothing burned yet.
   const reviewShown =
-    reviewing && !!fragment && !!link && !l1Open && !(claiming && !requested) && !running
+    reviewing &&
+    !!fragment &&
+    !!link &&
+    !l1Open &&
+    !(claiming && !requested) &&
+    !running &&
+    !submitted
   const reviewRecord = continuation?.record
   const reviewTerms = useRegistrationTerms(reviewRecord?.account, reviewRecord?.tag)
   const reviewSpeed = useRegistrationSpeed({
@@ -581,7 +588,7 @@ export function useClaimLinkFlow(
     },
     commitKey: reviewRecord && `${reviewRecord.account}:${reviewRecord.tag}`,
   })
-  // A review opened over a running claim shows the tip that claim burns.
+  // A review opened over a running or sent claim shows the tip that claim burns.
   const proverTip =
     reviewSpeed.proverTip ?? (reviewShown ? undefined : committedProverTip(reviewTerms))
 

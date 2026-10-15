@@ -1111,10 +1111,12 @@ async function registrationPublish(
     calls,
     /**
      * The broadcast as its own tx, before the claim. The ledger holds its hash from the send on, so
-     * a send whose outcome is unknown is decided by the chain, never sent twice.
+     * a send whose outcome is unknown is decided by the chain, never sent twice. Its job is held
+     * while this page sends.
      */
     async alone(): Promise<void> {
       let noted: Promise<unknown> | undefined
+      const release = ledger.hold(address)
       try {
         await createWebRegistrationBroadcaster(sender)(built.payload, {
           onTxHash: async (txHash) => {
@@ -1123,12 +1125,17 @@ async function registrationPublish(
           },
         })
       } catch (err) {
+        release()
         if (!noted) throw err
         await noted
         await withTimeout(broadcastAttemptEnded(address), PUBLISH_SETTLE_MS).catch(() => {})
         if (ledger.get(address)?.state !== "landed") throw err
       }
-      await landed()
+      try {
+        await landed()
+      } finally {
+        release()
+      }
     },
     /** The tx carrying the broadcast landed: the record says so, and no ledger job is left owing. */
     landed,

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AccountServiceError, type AccountServiceClient } from "@obsidion/front-core"
+import { GoldenTicketWitnessError } from "@obsidion/sdk"
 
 const h = vi.hoisted(() => ({
   prepare: vi.fn(),
+  settled: vi.fn(),
   redeem: vi.fn(),
   prove: vi.fn(async (_inputs: Record<string, unknown>) => ({ proof: new Uint8Array([1, 2]) })),
   warm: vi.fn(async () => {}),
@@ -12,6 +14,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   prepareGoldenTicketWitness: h.prepare,
+  assertGoldenTicketNoteSettled: h.settled,
   decodePaylinkInline: () => ({}),
   ContractService: { getInstance: () => ({}) },
 }))
@@ -64,9 +67,11 @@ const redeem = (wallet = walletAt({ block: 5 }), info: object = offer, onProving
 describe("redeemGoldenTicketForLink", () => {
   beforeEach(() => {
     h.prepare.mockReset()
+    h.settled.mockReset()
     h.redeem.mockReset()
     h.prove.mockClear()
     h.prepare.mockImplementation(async () => preparedAt(5))
+    h.settled.mockResolvedValue(undefined)
   })
 
   it("reads no offer as unavailable before any proof", async () => {
@@ -163,6 +168,34 @@ describe("redeemGoldenTicketForLink", () => {
       await expect(redeem(wallet)).resolves.toEqual({ status: "created", amount: 3n * DAI })
       expect(h.prepare).toHaveBeenCalledTimes(2)
       expect(h.redeem).toHaveBeenLastCalledWith(expect.objectContaining({ blockNumber: 6 }))
+    })
+
+    it("spends no ticket on a prepared note the link spent since, and reads it again on the retry", async () => {
+      const wallet = walletAt({ block: 5 })
+      prewarmGoldenTicket(wallet, "frag")
+      const spent = new GoldenTicketWitnessError(
+        "The link's note is no longer in this wallet's view.",
+      )
+      h.settled.mockRejectedValueOnce(spent)
+      await expect(redeem(wallet)).rejects.toBe(spent)
+      expect(h.settled).toHaveBeenCalledWith(
+        expect.objectContaining({ wallet }),
+        {},
+        expect.objectContaining({ uniqueNoteHash: new Fr(5n) }),
+      )
+      expect(h.redeem).not.toHaveBeenCalled()
+
+      // The retry reads the note afresh, which finds it gone.
+      h.prepare.mockRejectedValue(spent)
+      await expect(redeem(wallet)).rejects.toBe(spent)
+      expect(h.settled).toHaveBeenCalledOnce()
+      expect(h.redeem).not.toHaveBeenCalled()
+    })
+
+    it("checks no note it read just now", async () => {
+      h.redeem.mockResolvedValueOnce({ status: "created" })
+      await expect(redeem()).resolves.toEqual({ status: "created", amount: 3n * DAI })
+      expect(h.settled).not.toHaveBeenCalled()
     })
 
     it("reads the witness again when the early read failed", async () => {

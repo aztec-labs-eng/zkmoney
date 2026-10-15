@@ -14,6 +14,7 @@ vi.mock("@aztec/stdlib/contract", async (importOriginal) => ({
 }))
 
 const {
+  assertGoldenTicketNoteSettled,
   buildGoldenTicketWitness,
   finishGoldenTicketWitness,
   goldenTicketNullifier,
@@ -125,5 +126,20 @@ describe("golden ticket witness, prepared before the owner is known", () => {
     await expect(prepareGoldenTicketWitness(deps([]) as never, {} as never)).rejects.toBeInstanceOf(
       GoldenTicketWitnessError,
     )
+  })
+
+  it("holds a prepared note settled only while the escrow still has that note", async () => {
+    const prepared = await prepareGoldenTicketWitness(deps() as never, {} as never)
+    await expect(
+      assertGoldenTicketNoteSettled(deps() as never, {} as never, prepared),
+    ).resolves.toBeUndefined()
+    // Claimed or cancelled since: the PXE no longer lists it, though the old root still holds it.
+    await expect(
+      assertGoldenTicketNoteSettled(deps([]) as never, {} as never, prepared),
+    ).rejects.toBeInstanceOf(GoldenTicketWitnessError)
+    const other = { ...dao, noteNonce: new Fr(99n) }
+    await expect(
+      assertGoldenTicketNoteSettled(deps([other]) as never, {} as never, prepared),
+    ).rejects.toBeInstanceOf(GoldenTicketWitnessError)
   })
 })

@@ -102,9 +102,8 @@ const { claimSponsoredLink, RegistrationFundingError } = await import(
   "../src/features/paylink/sponsoredPaylink"
 )
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
-const { getBroadcastLedger, freshPayloads, resetBroadcastsForTests } = await import(
-  "../src/features/broadcasts/broadcasts"
-)
+const { getBroadcastLedger, freshPayloads, resetBroadcastsForTests, startBroadcasts } =
+  await import("../src/features/broadcasts/broadcasts")
 const { ClaimBatchFullError } = await import("@obsidion/sdk")
 const { getOperationStore } = await import("../src/features/operations/operations")
 
@@ -418,6 +417,42 @@ describe("a registration-funding claim's burn record", () => {
       expect(await claimed).toBe(HASH)
       expect(h.sendAlone).toHaveBeenCalledOnce()
       expect(sdkOptions().voucher?.withdraw).toMatchObject({ amount: BURN })
+    })
+
+    it("keeps the ledger beside it off a separate broadcast the node has not taken yet", async () => {
+      const ALONE = `0x${"22".repeat(32)}`
+      // The ledger's own view of the chain: a hash the node does not hold reads as dropped.
+      const nodeHolds = new Set<string>()
+      const receipt = vi.fn(async (hash: { toString(): string }) =>
+        nodeHolds.has(hash.toString())
+          ? { status: TxStatus.PROPOSED, blockNumber: 43 }
+          : { status: TxStatus.DROPPED },
+      )
+      const resend = vi.fn()
+      const stop = startBroadcasts({ node: { getTxReceipt: receipt } } as never, {
+        registration: {
+          landed: async () => false,
+          send: resend,
+          onLanded: async () => {
+            await pending.upsert(account, { broadcast: true })
+          },
+        },
+      })
+      try {
+        await new Promise((r) => setTimeout(r, 10))
+        sendsAlone(ALONE, async () => {
+          // Steps the ledger runs before the node takes the tx find nothing to decide.
+          await new Promise((r) => setTimeout(r, 50))
+          nodeHolds.add(ALONE)
+          throw new Error("Receipt timed out")
+        })
+        expect(await fundSeparately()).toBe(HASH)
+        expect(resend).not.toHaveBeenCalled()
+        expect(jobOf()).toMatchObject({ state: "landed", txHash: ALONE, failures: 0 })
+        expect(sdkOptions().voucher?.withdraw).toMatchObject({ amount: BURN })
+      } finally {
+        stop()
+      }
     })
 
     it("leaves a separate broadcast the chain dropped owed to the ledger, and claims nothing", async () => {

@@ -205,6 +205,28 @@ export async function prepareGoldenTicketWitness(
   }
 }
 
+/**
+ * Throws `GoldenTicketWitnessError` unless the prepared note is still the escrow's settled note. A
+ * link claimed or cancelled since keeps its note under the prepared root, where a proof still
+ * verifies, so a redeem checks this before it spends the ticket.
+ */
+export async function assertGoldenTicketNoteSettled(
+  deps: GoldenTicketDeps,
+  params: PaylinkParams,
+  prepared: Pick<PreparedGoldenTicketWitness, "uniqueNoteHash">,
+): Promise<void> {
+  const { instance } = await registerEscrow(deps, params)
+  const dao = await readSettledPaylinkNote(deps.wallet.pxe, instance.address)
+  const unique =
+    dao &&
+    (await computeUniqueNoteHash(dao.noteNonce, await siloNoteHash(instance.address, dao.noteHash)))
+  if (!unique?.equals(prepared.uniqueNoteHash)) {
+    throw new GoldenTicketWitnessError(
+      "The link's note is no longer in this wallet's view of the chain.",
+    )
+  }
+}
+
 /** Binds a prepared witness to the redeemer and the threshold the service asks for. */
 export function finishGoldenTicketWitness(
   prepared: PreparedGoldenTicketWitness,

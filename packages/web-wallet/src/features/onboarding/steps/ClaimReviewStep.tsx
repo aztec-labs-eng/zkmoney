@@ -44,7 +44,10 @@ export function ClaimReviewStep({
   notices?: ReactNode
   /** False while the claim is refused for a reason `error` gives; Close is the only way out. */
   claimable?: boolean
-  /** The claim is at work or went out: `status` says what follows, and nothing is left to claim. */
+  /**
+   * The claim is at work or went out: `status` says what follows, and nothing is left to claim or
+   * choose.
+   */
   settled?: boolean
   onClaim: () => void
   onClose: () => void
@@ -75,9 +78,9 @@ export function ClaimReviewStep({
           quote={quote}
           tokenSymbol={tokenSymbol}
           tokenDecimals={tokenDecimals}
-          speed={speed}
+          speed={settled ? undefined : speed}
         />
-        {quote?.covers === false && (
+        {!settled && quote?.covers === false && (
           <p className="ww-invite-modal-error" role="alert">
             This payment cannot cover the account deposit.
           </p>

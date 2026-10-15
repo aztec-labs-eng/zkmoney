@@ -9,6 +9,7 @@ import type { Hex } from "viem"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
   ContractService,
+  assertGoldenTicketNoteSettled,
   decodePaylinkInline,
   finishGoldenTicketWitness,
   prepareGoldenTicketWitness,
@@ -81,18 +82,30 @@ function forgetPrepared(wallet: ObsidionWallet, fragment: string): void {
 
 /**
  * The prepared witness while its root is recent enough to redeem, else a fresh read. A root above
- * the head was pruned or reorged away.
+ * the head was pruned or reorged away. `settled` rejects when a note read before this redeem was
+ * claimed or cancelled since; a fresh read is its own check.
  */
 async function redeemableWitness(
   wallet: ObsidionWallet,
   fragment: string,
   head: number,
-): Promise<PreparedGoldenTicketWitness> {
+): Promise<{ witness: PreparedGoldenTicketWitness; settled: Promise<void> }> {
+  const early = prepared?.wallet === wallet && prepared.fragment === fragment
   const reuse = await preparedWitness(wallet, fragment).catch(() => undefined)
   const age = reuse ? head - reuse.blockNumber : -1
-  if (reuse && age >= 0 && age <= PREPARED_ROOT_MAX_AGE_BLOCKS) return reuse
+  if (reuse && age >= 0 && age <= PREPARED_ROOT_MAX_AGE_BLOCKS) {
+    const settled = early
+      ? assertGoldenTicketNoteSettled(
+          { wallet, contractService: ContractService.getInstance() },
+          decodePaylinkInline(fragment),
+          reuse,
+        )
+      : Promise.resolve()
+    settled.catch(() => {})
+    return { witness: reuse, settled }
+  }
   forgetPrepared(wallet, fragment)
-  return preparedWitness(wallet, fragment)
+  return { witness: await preparedWitness(wallet, fragment), settled: Promise.resolve() }
 }
 
 /**
@@ -129,10 +142,11 @@ export async function redeemGoldenTicketForLink(args: {
     : undefined
   // The passkey MSK determines the bootstrap EOA. The circuit and the redeem POST both name it.
   const ownerHex = deriveBootstrapKey(args.secretKey).address.toLowerCase() as Hex
-  const ticket = finishGoldenTicketWitness(
-    await redeemableWitness(args.wallet, args.fragment, head),
-    { threshold, owner: EthAddress.fromString(ownerHex) },
-  )
+  const { witness, settled } = await redeemableWitness(args.wallet, args.fragment, head)
+  const ticket = finishGoldenTicketWitness(witness, {
+    threshold,
+    owner: EthAddress.fromString(ownerHex),
+  })
   const amount = ticket.amount
   if (amount < threshold) return { status: "below_threshold", amount }
   if (args.covers && !(await args.covers(amount, advertised)))
@@ -140,6 +154,7 @@ export async function redeemGoldenTicketForLink(args: {
   args.onProving?.()
   try {
     const { proof } = await proveGoldenTicketInBrowser(ticket.inputs)
+    await settled
     const { status } = await args.accountService.redeemGoldenTicket({
       proof: `0x${Buffer.from(proof).toString("hex")}`,
       root: ticket.publicInputs.root.toString() as Hex,

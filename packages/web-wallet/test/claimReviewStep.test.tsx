@@ -23,7 +23,7 @@ vi.mock("../src/features/onboarding/OnboardingCard", () => ({
   OnboardingCard: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }))
 vi.mock("../src/features/onboarding/steps/PaylinkSignupRows", () => ({
-  PaylinkSignupRows: () => null,
+  PaylinkSignupRows: ({ speed }: { speed?: React.ReactNode }) => <>{speed}</>,
 }))
 vi.mock("../src/features/onboarding/steps/SignupStepper", () => ({ SignupStepper: () => null }))
 vi.mock("../src/features/operations/OperationHandOff", () => ({ OperationHandOff: () => null }))
@@ -70,6 +70,16 @@ describe("ClaimReviewStep", () => {
     )
     expect(container.querySelector('[role="alert"]')).toBeNull()
     expect(claim()).toBeUndefined()
+  })
+
+  it("offers no speed and no shortfall once the claim is at work or out", () => {
+    const speed = <button>Faster</button>
+    render({ quote: { paylink: 10n ** 18n, covers: false } as never, speed })
+    expect(container.textContent).toContain("Faster")
+    expect(container.textContent).toContain("This payment cannot cover the account deposit.")
+    render({ quote: { paylink: 10n ** 18n, covers: false } as never, speed, settled: true })
+    expect(container.textContent).not.toContain("Faster")
+    expect(container.querySelector('[role="alert"]')).toBeNull()
   })
 
   it("keeps the error slot for what stops the claim", () => {

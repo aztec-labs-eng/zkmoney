@@ -1368,7 +1368,7 @@ describe("POST /events", () => {
         expect(capture).not.toHaveBeenCalled()
       })
 
-      it("keeps the ticket proof's rounded phases and device class, and nothing else", async () => {
+      it("keeps the ticket proof's rounded phases, and no device class or anything else", async () => {
         await postHandoff({
           event: "golden_ticket_proof",
           platform: "web-signup",
@@ -1392,8 +1392,6 @@ describe("POST /events", () => {
           backend_ms: 2400,
           prove_ms: 9100,
           total_ms: 13511,
-          cross_origin_isolated: true,
-          hardware_concurrency: 6,
         })
         expect(capture).not.toHaveBeenCalled()
       })

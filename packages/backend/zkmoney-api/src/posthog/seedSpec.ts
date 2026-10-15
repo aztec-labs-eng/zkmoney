@@ -661,7 +661,7 @@ export const DASHBOARDS: DashboardSpec[] = [
       {
         name: "Golden ticket proof time",
         description:
-          "Median ms of each phase of the golden ticket proof on the visitor's device (wasm ready, witness solved, prover set up, proof), and of the whole proof where it finished. Events carry the device's cross-origin isolation and core count for a breakdown. Counts are events, not people.",
+          "Median ms of each phase of the golden ticket proof on the visitor's device (wasm ready, witness solved, prover set up, proof), and of the whole proof where it finished. Counts are events, not people.",
         query: trends([
           ev("golden_ticket_proof", {
             math: "median",

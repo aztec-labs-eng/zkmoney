@@ -1,4 +1,4 @@
-/** The ticket prover reports its proof's phases and the device class on the signup stream. */
+/** The ticket prover reports its proof's phases on the signup stream, with no device class. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { NoirProofLap } from "../src/platform/noirProver"
 import { stubProvingDevice } from "./support/provingDevice"
@@ -42,7 +42,7 @@ beforeEach(() => {
 afterEach(() => restore())
 
 describe("proveGoldenTicketInBrowser", () => {
-  it("reports each phase of a finished proof with the device class", async () => {
+  it("reports each phase of a finished proof, and not the device class", async () => {
     restore = stubProvingDevice(true, 6)
     prover([
       ["wasm", 120],
@@ -64,8 +64,6 @@ describe("proveGoldenTicketInBrowser", () => {
       backend_ms: 700,
       prove_ms: 7_000,
       total_ms: expect.any(Number),
-      cross_origin_isolated: true,
-      hardware_concurrency: 6,
     })
   })
 
@@ -85,8 +83,6 @@ describe("proveGoldenTicketInBrowser", () => {
       wasm_ms: 90,
       witness_ms: 910,
       total_ms: expect.any(Number),
-      cross_origin_isolated: false,
-      hardware_concurrency: 4,
     })
   })
 })

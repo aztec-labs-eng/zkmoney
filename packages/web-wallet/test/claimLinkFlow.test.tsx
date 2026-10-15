@@ -1141,6 +1141,17 @@ describe("useClaimLinkFlow", () => {
       expect(button("Close")).toBeDefined()
     })
 
+    it("a review asked for once the burn is out shows the tip that burn committed, and commits none", async () => {
+      held("submitted")
+      await render(null)
+      commitTip.mockClear()
+      await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
+      await settle()
+      expect(container.textContent).toContain(`receive ${19_390_000_000_000_000_000n - 20n}`)
+      expect(container.textContent).toContain("proving 0")
+      expect(commitTip).not.toHaveBeenCalled()
+    })
+
     it("a blocked, lapsed or already-burning signup claims nothing and shows nothing: the hero says why", async () => {
       for (const state of ["blocked", "renew", "submitted"]) {
         held(state)

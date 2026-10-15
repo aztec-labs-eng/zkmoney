@@ -796,7 +796,7 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
       route: enumOf("random", "paid", "past_user", "ticket"),
     },
     onboarding_oxide_stage: { stage: enumOf("derive", "claim", "broadcast"), prev_stage_ms: INT },
-    // The ticket proof's phases and the device class they depend on.
+    // The ticket proof's phases.
     golden_ticket_proof: {
       status: enumOf("ok", "failed"),
       wasm_ms: INT,
@@ -804,8 +804,6 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
       backend_ms: INT,
       prove_ms: INT,
       total_ms: INT,
-      cross_origin_isolated: BOOL,
-      hardware_concurrency: INT,
     },
     onboarding_failed: { step: enumOf("draw", "account", "claim"), code: FORWARDED_PROPS.code },
     wallet_entered: { entry: ENTRY },

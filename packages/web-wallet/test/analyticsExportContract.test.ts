@@ -222,15 +222,15 @@ describe("wallet analytics against the export allowlists", () => {
     expect(problems).toEqual([])
   })
 
-  // Spread into pxe_boot_completed, tx_timing and golden_ticket_proof, where no literal shows it.
-  it("exports the device class with every event that carries it", () => {
+  // Spread into pxe_boot_completed and tx_timing, where no literal shows it.
+  it("exports the device class with every event that carries it, and never on the signup stream", () => {
     const restore = stubProvingDevice(true, 8)
     try {
       const device = provingDevice()
       expect(device).toEqual({ cross_origin_isolated: true, hardware_concurrency: 8 })
       expect(sanitizeForwardedProps(device)).toEqual(device)
       const ticketProof = ONBOARDING_EVENT_PROPS.get("golden_ticket_proof")
-      expect(sanitizeForwardedProps(device, ticketProof)).toEqual(device)
+      expect(sanitizeForwardedProps(device, ticketProof)).toEqual({})
     } finally {
       restore()
     }

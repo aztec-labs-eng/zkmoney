@@ -5,7 +5,6 @@
  * the key pinned in `@obsidion/core`.
  */
 import { fireOnboardingEvent } from "../../lib/analytics"
-import { provingDevice } from "../../lib/provingDevice"
 import {
   proveNoirCircuit,
   warmNoirProver,
@@ -42,7 +41,8 @@ export async function proveGoldenTicketInBrowser(
     status = "ok"
     return result
   } finally {
-    // Each phase's own duration; a failed proof reports the phases it finished.
+    // Each phase's own duration; a failed proof reports the phases it finished. No device class:
+    // this event leaves the device before the consent answer.
     const between = (from?: number, to?: number) =>
       from === undefined || to === undefined ? undefined : to - from
     fireOnboardingEvent("golden_ticket_proof", {
@@ -52,7 +52,6 @@ export async function proveGoldenTicketInBrowser(
       backend_ms: between(laps.witness, laps.backend),
       prove_ms: between(laps.backend, laps.proof),
       total_ms: Math.round(performance.now() - started),
-      ...provingDevice(),
     })
   }
 }
