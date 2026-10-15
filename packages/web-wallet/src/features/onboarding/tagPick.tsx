@@ -1,34 +1,11 @@
 import { useSyncExternalStore } from "react"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { drawnOfferTag, subscribeDrawnOffer } from "./nameGrant"
-import { openRegistration, useRegistrationTagChangeable } from "./openRegistration"
-import { registrationRouteFor } from "./registrationFunnel"
 
-// The tag picker opens from Home's step; Home owns the modal.
-let picking = false
-const pickListeners = new Set<() => void>()
-export function setPicking(open: boolean): void {
-  picking = open
-  pickListeners.forEach((listener) => listener())
-}
-export function usePicking(): boolean {
-  return useSyncExternalStore(
-    (listener) => {
-      pickListeners.add(listener)
-      return () => pickListeners.delete(listener)
-    },
-    () => picking,
-  )
-}
-
-/** Whether the tag is still to pick: the drawn tag stays hidden until then. */
+/** Whether the drawn tag is still a draft: it stays hidden until the passkey is made. */
 export function useTagUnpicked(): boolean {
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
-  const changeable = useRegistrationTagChangeable()
-  const tag = openRegistration()?.record.tag
-  // An own tag is picked though still changeable: it waits on activation, open to the past-user claim.
-  const own = tag !== undefined && ["paid", "past_user"].includes(registrationRouteFor(tag) ?? "")
-  return (changeable && !own) || (draft !== undefined && !loadOnboardedIdentity())
+  return draft !== undefined && !loadOnboardedIdentity()
 }
 
 // The own tag typed so far, kept for the tab so the pick survives a detour through verification.

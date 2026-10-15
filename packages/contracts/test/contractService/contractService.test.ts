@@ -51,6 +51,7 @@ function buildService(opts: {
   pxe?: unknown
   node?: unknown
   resolveClassArtifact?: (classId: string) => Promise<ContractArtifact>
+  listClassIds?: (artifactName: string) => Promise<string[]>
 }) {
   const storage = new NodeContractServiceStorage(opts.network ?? Network.TESTNET)
   const service = ContractService.getInstance(
@@ -63,6 +64,7 @@ function buildService(opts: {
       source: "local-ledger",
       oxideEnvProfile: null,
       ...(opts.resolveClassArtifact ? { resolveClassArtifact: opts.resolveClassArtifact } : {}),
+      ...(opts.listClassIds ? { listClassIds: opts.listClassIds } : {}),
     },
   )
   return { service, storage }
@@ -418,5 +420,45 @@ describe("ContractService", () => {
       expect(other.calls.registerAccount).toBe(1)
       expect(own.calls.registerContract).toBe(0)
     })
+  })
+})
+
+describe("ContractService.getKnownClassIds", () => {
+  beforeEach(() => ContractService.resetInstance())
+  afterAll(() => ContractService.resetInstance())
+
+  it("lists the bundled class, then the manifest's classes under the artifact's name, once each", async () => {
+    const { service: bundledOnly } = buildService({})
+    const bundled = await bundledOnly.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect)
+    const current = (await getContractClassFromArtifact(bundled)).id.toString()
+    ContractService.resetInstance()
+
+    const historical = `0x${"ab".repeat(32)}`
+    const listClassIds = vi.fn(async () => [historical, current])
+    const { service } = buildService({ listClassIds })
+
+    expect(await service.getKnownClassIds(DEFAULT_CONTRACTS.paylinkDirect)).toEqual([
+      current,
+      historical,
+    ])
+    expect(listClassIds).toHaveBeenCalledWith(bundled.name)
+  })
+
+  it("resolves and lists an override's class, so a link made under it reopens", async () => {
+    const { service: bundledOnly } = buildService({})
+    const email = await bundledOnly.getArtifactForContract(DEFAULT_CONTRACTS.paylinkEmail)
+    const overrideClass = (await getContractClassFromArtifact(email)).id.toString()
+    ContractService.resetInstance()
+
+    const { service } = buildService({})
+    expect(await service.getKnownClassIds(DEFAULT_CONTRACTS.paylinkDirect)).not.toContain(
+      overrideClass,
+    )
+    service.overrideArtifact(DEFAULT_CONTRACTS.paylinkDirect, email)
+
+    expect(await service.getArtifactForClass(overrideClass, DEFAULT_CONTRACTS.paylinkDirect)).toBe(
+      email,
+    )
+    expect(await service.getKnownClassIds(DEFAULT_CONTRACTS.paylinkDirect)).toContain(overrideClass)
   })
 })
