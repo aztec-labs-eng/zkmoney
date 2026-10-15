@@ -5,7 +5,7 @@ import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contract
  * L1 reads backed by a viem PublicClient + @oxide/l1-contracts.
  */
 
-import { type Address, type Hex, type PublicClient } from "viem"
+import { type Address, type Hex, type PublicClient, zeroAddress } from "viem"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -25,6 +25,8 @@ import {
   predictSIPA,
   readAccountMetadataRegistry,
   readNameOf,
+  readR1InstallGas,
+  readRegistrationController,
   readUserAddress,
 } from "@oxide/l1-contracts"
 import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@obsidion/core/types"
@@ -427,6 +429,11 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
         : null,
     getUserOpHash: (entryPoint, op) =>
       getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
+    // A registry from before the controller split names none and holds the limits itself.
+    readR1InstallGas: async (registry) => {
+      const controller = await readRegistrationController(client, registry).catch(() => zeroAddress)
+      return readR1InstallGas(client, controller === zeroAddress ? registry : controller)
+    },
     getAuthKeys: (account) => getAuthKeys(client, account),
     readAuthKeys: async (account, max) =>
       (await readAuthKeysBounded(publicClient, account, max)).entries,

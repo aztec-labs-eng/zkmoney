@@ -29,6 +29,7 @@ import {
   type AuthKeyEntry,
   type PackedUserOperation,
   type R1InstallArg,
+  type R1InstallGas,
   type R1PublicKeyArg,
   type UserRecordArg,
 } from "@oxide/l1-contracts"
@@ -80,6 +81,8 @@ export interface OxideL1Reader {
   readUserRecord(accountMetadataRegistry: Address, account: Address): Promise<UserRecordArg | null>
   /** EntryPoint.getUserOpHash — the migration relay's op-hash read. */
   getUserOpHash(entryPoint: Address, op: PackedUserOperation): Promise<Hex>
+  /** The R1 install gas limits of the controller the registry names, which rebuilds the op it sweeps. */
+  readR1InstallGas(registry: Address): Promise<R1InstallGas>
   /** The account's installed r1 keys — the enter flow's passkey match. */
   getAuthKeys(account: Address): Promise<readonly AuthKeyEntry[]>
   /**
@@ -114,6 +117,7 @@ export type RegistrationL1Reads = Pick<
   | "readAccountMetadataRegistry"
   | "readUserRecord"
   | "getUserOpHash"
+  | "readR1InstallGas"
   | "getCode"
   | "readAuthKeys"
 >
@@ -310,13 +314,14 @@ export async function buildRegistrationR1Install(
   masterSecret: FieldLike,
   owner: Address,
   env: OxideRegistrationEnv,
-  l1: Pick<RegistrationL1Reads, "getUserOpHash">,
+  l1: Pick<RegistrationL1Reads, "getUserOpHash" | "readR1InstallGas">,
   r1Key: R1PublicKeyArg,
   credentialId: string,
 ): Promise<R1InstallArg> {
   const entryPoint = requireEntryPoint(env)
   const metadata = credentialIdToMetadata(credentialId)
-  const op = buildR1InstallUserOp(owner, 0n, r1Key, metadata)
+  const gas = await l1.readR1InstallGas(env.registry)
+  const op = buildR1InstallUserOp(owner, 0n, r1Key, metadata, gas)
   const userOpHash = await l1.getUserOpHash(entryPoint, op)
   const bootstrap = deriveBootstrapKey(masterSecret)
   const signature = await bootstrap.sign({ hash: userOpHash })

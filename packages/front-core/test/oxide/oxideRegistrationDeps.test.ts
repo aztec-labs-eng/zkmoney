@@ -169,6 +169,45 @@ describe("resolveStoredR1Key", () => {
   })
 })
 
+describe("createOxideL1Reader.readR1InstallGas", () => {
+  const REGISTRY = "0x00000000000000000000000000000000000000f1" as Address
+  const CONTROLLER = "0x00000000000000000000000000000000000000c1" as Address
+  const LIMITS = {
+    R1_INSTALL_VERIFICATION_GAS: 50_000n,
+    R1_INSTALL_CALL_GAS_BASE: 85_000n,
+    R1_INSTALL_CALL_GAS_PER_WORD: 30_000n,
+  }
+
+  function clientNaming(controller: Address | Error) {
+    const holders: Address[] = []
+    const readContract = vi.fn(async (params: { address: Address; functionName: string }) => {
+      if (params.functionName === "registrationController") {
+        if (controller instanceof Error) throw controller
+        return controller
+      }
+      holders.push(params.address)
+      return LIMITS[params.functionName as keyof typeof LIMITS]
+    })
+    return { client: { readContract } as never, holders }
+  }
+
+  const expected = { verification: 50_000n, callBase: 85_000n, callPerWord: 30_000n }
+
+  it("reads the limits off the controller the registry names", async () => {
+    const { client, holders } = clientNaming(CONTROLLER)
+    expect(await createOxideL1Reader(client).readR1InstallGas(REGISTRY)).toEqual(expected)
+    expect(new Set(holders)).toEqual(new Set([CONTROLLER]))
+  })
+
+  it("reads them off the registry itself when it names no controller", async () => {
+    for (const named of [`0x${"00".repeat(20)}` as Address, new Error("execution reverted")]) {
+      const { client, holders } = clientNaming(named)
+      expect(await createOxideL1Reader(client).readR1InstallGas(REGISTRY)).toEqual(expected)
+      expect(new Set(holders)).toEqual(new Set([REGISTRY]))
+    }
+  })
+})
+
 describe("createOxideL1Reader.readAuthKeys", () => {
   const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
   const entry = (n: number) => ({
