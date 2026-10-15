@@ -1,5 +1,3 @@
-import { useState } from "react"
-import { takeHandoffFragment } from "../bridge/fragment"
 import { WASM_SIMD } from "../browserSupport"
 
 const OLD_BROWSER = {
@@ -15,7 +13,6 @@ const NO_SIMD = {
 }
 
 export function UnsupportedBrowser({ missing }: { missing: string[] }) {
-  useState(takeHandoffFragment)
   const { title, advice } = missing.every((feature) => feature === WASM_SIMD)
     ? NO_SIMD
     : OLD_BROWSER

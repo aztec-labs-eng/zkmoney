@@ -8,6 +8,7 @@ import {
   depositRecords,
   navigateTo,
   openDepositSheet,
+  pollBalance,
   walletBalance,
 } from "../support/wallet"
 
@@ -39,8 +40,8 @@ test("deposit: a one-time address is swept into a spendable balance", async ({ c
       { ...CHAIN_READ_POLL, timeout: 60_000 },
     )
     .toBe("claimed")
-  // The deposit fee comes off the top; nothing else may.
-  expect(await walletBalance(page)).toBeGreaterThanOrEqual(before + Number(DEPOSIT_TOKENS) - 1)
+  // The deposit fee comes off the top; nothing else may. The card catches up after the record.
+  await pollBalance(page).toBeGreaterThanOrEqual(before + Number(DEPOSIT_TOKENS) - 1)
 
   // The credit is a real feed entry, not just a number on the card.
   await navigateTo(page, "Activity")

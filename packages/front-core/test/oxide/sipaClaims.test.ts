@@ -38,7 +38,9 @@ const perSipa =
 // The composition's collaborators are all unit-tested in their own modules
 // (sdk reads, front-core crypto); here they are mocked so the test pins the
 // ORCHESTRATION: sequencing, store patches, dedup, and failure isolation.
-vi.mock("@obsidion/sdk", () => ({
+vi.mock("@obsidion/sdk", async () => ({
+  isAlreadyClaimedDepositError: (await import("../../../sdk/src/services/depositReceipt.js"))
+    .isAlreadyClaimedDepositError,
   fetchSipaEvents: mocks.fetchSipaEvents,
   readSweepEvents: mocks.readSweepEvents,
   readSweepEventsMany: vi.fn((client: unknown, windows: ScanWindow[], toBlock: bigint) =>
@@ -262,12 +264,135 @@ describe("syncSipaDeposits", () => {
       phase: "claimed",
       inboxIndex: "7",
       claimedInboxIndexes: ["7"],
+      sweeps: [{ inboxIndex: "7", sweepTxHash: TX_HASH, netAmount: "990000" }],
       netAmount: "990000",
       amount: "0.99",
       sweepTxHash: TX_HASH,
       messageSecret: SECRET_A.toString(),
       recipientL2Address: RECIPIENT_HEX,
     })
+  })
+
+  /** A receipt in which the sweep moved `value` of `token` off the SIPA. */
+  const sweepReceipt = (token: Address, value: bigint) => ({
+    logs: [
+      {
+        address: token,
+        topics: encodeEventTopics({
+          abi: erc20Abi,
+          eventName: "Transfer",
+          args: { from: SIPA_A, to: "0x000000000000000000000000000000000000dead" },
+        }),
+        data: pad(toHex(value)),
+      },
+    ],
+  })
+
+  it("ledgers a claimed sweep with what its receipt took off the SIPA, dated at its block", async () => {
+    const { deps, store } = makeDeps()
+    ;(deps.publicClient as { getTransactionReceipt: unknown }).getTransactionReceipt = vi.fn(
+      async () => sweepReceipt(deps.token.address, 1_000_140n),
+    )
+    mocks.readBlockTimeMs.mockResolvedValue(1_700_000_000_000)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 1_000_000n, blockNumber: 1n, txHash: TX_HASH },
+    ])
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "claimed",
+      sweeps: [
+        {
+          inboxIndex: "7",
+          sweepTxHash: TX_HASH,
+          settledAt: 1_700_000_000_000,
+          netAmount: "1000000",
+          grossAmount: "1000140",
+          fundingTokenSymbol: "DAI",
+          fundingTokenDecimals: 6,
+        },
+      ],
+    })
+  })
+
+  it("a failed receipt read with one accepted token still claims, leaving the gross unknown", async () => {
+    const { deps, store } = makeDeps()
+    ;(deps.publicClient as { getTransactionReceipt: unknown }).getTransactionReceipt = vi.fn(
+      async () => {
+        throw new Error("rpc down")
+      },
+    )
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 1_000_000n, blockNumber: 1n, txHash: TX_HASH },
+    ])
+
+    expect(await syncSipaDeposits(deps)).toMatchObject({ claimed: 1, failed: 0 })
+    const [entry] = store.records.get(SIPA_A)!.sweeps as Record<string, unknown>[]
+    expect(entry).toMatchObject({ inboxIndex: "7", netAmount: "1000000" })
+    expect(entry!.grossAmount).toBeUndefined()
+  })
+
+  it("ledgers the sweeps of a record claimed before the ledger existed, scanning from the history start whatever earlier scans covered", async () => {
+    const START = HEAD - 400_000n
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "claimed",
+      inboxIndex: "9",
+      claimedInboxIndexes: ["7", "9"],
+      netAmount: "4000000",
+      sweepTxHash: "0xsweep9",
+      messageSecret: SECRET_A.toString(),
+      lastScannedBlock: (HEAD - 10n).toString(),
+      historyScanned: true,
+      lastScanAt: 0,
+    })
+    const { deps, tokenService } = makeDeps(store)
+    ;(deps.publicClient as { getTransactionReceipt: unknown }).getTransactionReceipt = vi.fn(
+      async ({ hash }: { hash: string }) =>
+        sweepReceipt(deps.token.address, hash === "0xsweep7" ? 1_000_140n : 4_000_140n),
+    )
+    mocks.readBlockTimeMs.mockImplementation(async (_client: unknown, block: bigint) =>
+      block === START + 5n ? 1_700_000_000_000 : 1_700_000_500_000,
+    )
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 1_000_000n, blockNumber: START + 5n, txHash: "0xsweep7" },
+      { index: 9n, amount: 4_000_000n, blockNumber: START + 50n, txHash: "0xsweep9" },
+    ])
+
+    await syncSipaDeposits({ ...deps, historyStartBlock: async () => START })
+
+    expect(mocks.readSweepEvents.mock.calls[0]![2]).toBe(START)
+    expect(tokenService.claimSweptDeposit).not.toHaveBeenCalled()
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "claimed",
+      claimedInboxIndexes: ["7", "9"],
+      netAmount: "4000000",
+      sweeps: [
+        {
+          inboxIndex: "7",
+          sweepTxHash: "0xsweep7",
+          settledAt: 1_700_000_000_000,
+          netAmount: "1000000",
+          grossAmount: "1000140",
+        },
+        {
+          inboxIndex: "9",
+          sweepTxHash: "0xsweep9",
+          settledAt: 1_700_000_500_000,
+          netAmount: "4000000",
+          grossAmount: "4000140",
+        },
+      ],
+    })
+
+    // Ledgered: the next scan resumes at the cursor.
+    store.records.get(SIPA_A)!.lastScanAt = 0
+    await syncSipaDeposits({ ...deps, historyStartBlock: async () => START })
+    expect(mocks.readSweepEvents.mock.calls[1]![2]).toBeGreaterThan(START)
   })
 
   it("marks an unsettled sweep pendingClaim and does not claim yet", async () => {

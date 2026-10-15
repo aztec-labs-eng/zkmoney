@@ -5,7 +5,10 @@
  * and `VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL` override it per deployment.
  */
 
-import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
+import {
+  REGISTRATION_ASK_DEPOSIT_TOTAL,
+  REGISTRATION_SCHEDULE_DEFAULTS,
+} from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { formatUnits } from "viem"
 
@@ -49,22 +52,37 @@ const askedTotal = (kind: RegistrationKind) =>
   bigintEnv(askOverride(kind), REGISTRATION_ASK_DEPOSIT_TOTAL[kind])
 
 /**
- * What the standard deposit pays for the tag: the signed fee plus the portal's cut, in the token's
+ * What the standard deposit pays for the tag: the signed fee less the sweep fee, in the token's
  * base units. `VITE_REGISTRATION_TAG_PRICE_TOTAL` overrides it per deployment.
  */
-const TAG_PRICE_TOTAL = bigintEnv(
-  import.meta.env.VITE_REGISTRATION_TAG_PRICE_TOTAL,
-  5n * 10n ** 18n,
-)
+const tagPrice = () =>
+  bigintEnv(
+    import.meta.env.VITE_REGISTRATION_TAG_PRICE_TOTAL,
+    REGISTRATION_SCHEDULE_DEFAULTS.standard.fee - REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.fee,
+  )
 
-/** A base-units amount as dollars; the fee token is a dollar stablecoin. */
-const dollars = (units: bigint) => `$${formatUnits(units, REGISTRATION_TOKEN_DECIMALS)}`
+/**
+ * What every registration pays the network: the sweep fee plus the portal's cut, in the token's
+ * base units. `VITE_REGISTRATION_NETWORK_FEES_TOTAL` overrides it per deployment.
+ */
+const networkFees = () =>
+  bigintEnv(import.meta.env.VITE_REGISTRATION_NETWORK_FEES_TOTAL, 6n * 10n ** 17n)
 
-/** The deposit asked for as a dollar figure. Null when this build asks for no deposit. */
+/** A base-units amount as dollars, with cents only when present; the token is a dollar coin. */
+const dollars = (units: bigint) => {
+  const whole = formatUnits(units, REGISTRATION_TOKEN_DECIMALS)
+  return whole.includes(".") ? `$${Number(whole).toFixed(2)}` : `$${whole}`
+}
+
+/**
+ * The deposit asked for as a dollar figure, rounded up to the cent so it never reads below the
+ * amount asked. Null when this build asks for no deposit.
+ */
 export function depositDollars(kind: RegistrationKind = "standard"): string | null {
   const total = askedTotal(kind)
   if (total <= 0n) return null
-  return dollars(total)
+  const cent = 10n ** BigInt(REGISTRATION_TOKEN_DECIMALS - 2)
+  return dollars(((total + cent - 1n) / cent) * cent)
 }
 
 /** The deposit asked for, with the fee token's symbol. Null when this build asks for no deposit. */
@@ -75,16 +93,20 @@ export function depositAmount(kind: RegistrationKind = "standard"): string | nul
 }
 
 /**
- * "$15 total · $5 tag + $10 opening balance", under the Buy CTA; null when this build asks for no
- * deposit. An earned tag names its total alone: its tag price is waived.
+ * "$5 total · $3.75 tag + $0.60 fees + $0.65 opening balance", under the Buy CTA; null when this
+ * build asks for no deposit. An earned tag names its total alone: its tag price is waived.
  */
 export function buyTagHelper(kind: RegistrationKind = "standard"): string | null {
   const total = askedTotal(kind)
   if (total <= 0n) return null
-  if (kind !== "standard" || TAG_PRICE_TOTAL <= 0n || TAG_PRICE_TOTAL >= total) {
+  const tag = tagPrice()
+  const network = networkFees()
+  const opening = total - tag - network
+  if (kind !== "standard" || tag <= 0n || opening <= 0n) {
     return `${dollars(total)} total`
   }
-  return `${dollars(total)} total · ${dollars(TAG_PRICE_TOTAL)} tag + ${dollars(
-    total - TAG_PRICE_TOTAL,
+  const fees = network > 0n ? ` + ${dollars(network)} fees` : ""
+  return `${dollars(total)} total · ${dollars(tag)} tag${fees} + ${dollars(
+    opening,
   )} opening balance`
 }

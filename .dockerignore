@@ -31,6 +31,9 @@ packages/example-app
 **/*.log
 **/pxe-*
 **/data
+# Exception: account-service serves the past-user list from its data directory.
+!packages/backend/account-service/data
+!packages/backend/account-service/data/**
 
 # Git + editor
 .git

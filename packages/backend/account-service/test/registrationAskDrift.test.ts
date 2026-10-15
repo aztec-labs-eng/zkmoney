@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest"
 import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
 import {
   REGISTRATION_ASK_DEPOSIT_TOTAL,
+  REGISTRATION_SCHEDULE_DEFAULTS,
   SIPA_SWAP_MAX_SLIPPAGE_BPS,
   registrationFloor,
 } from "@obsidion/core/constants"
@@ -96,6 +97,10 @@ describe("the registration ask against the schedule the manifest defaults", () =
       )
     },
   )
+
+  it("defaults the manifest to core's REGISTRATION_SCHEDULE_DEFAULTS", () => {
+    expect(schedules).toEqual(REGISTRATION_SCHEDULE_DEFAULTS)
+  })
 
   it("signs fees the relayer's sweep can be paid from", () => {
     expect(schedules.standard.fee).toBeGreaterThanOrEqual(REGISTRATION_SWEEP_FEE)

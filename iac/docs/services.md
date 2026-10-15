@@ -56,12 +56,12 @@ Compare `profileId`, `versionId` and `network` with the profile; `registry`, `re
 
 ### Set the registration schedule
 
-Amounts are in fee-token base units (18 decimals). Example values: $4.90 fee, $9.50 minimum, $4.40 reduced minimum.
+Amounts are in fee-token base units (18 decimals). Example values: $4.25 fee, $0.15 minimum, $0.15 reduced minimum.
 
 ```sh
-iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_FEE       # 4900000000000000000
-iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_MIN       # 9500000000000000000
-iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_EARNED_MIN # 4400000000000000000
+iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_FEE       # 4250000000000000000
+iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_MIN       # 150000000000000000
+iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_EARNED_MIN # 150000000000000000
 ```
 
 Then check that every fee covers the deployed registration SIPA's `depositFee()`. A lower fee makes every sweep revert, and the deposit can only be refunded. `SIPA_FACTORY` and `POOL` come from the Oxide manifest entry the profile points at; intent `2` is registration.

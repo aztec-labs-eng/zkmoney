@@ -78,7 +78,7 @@ const DOMAIN_OWNER_KEY = (process.env.OXIDE_SANDBOX_DOMAIN_OWNER_KEY ??
   "0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a") as Hex
 const STEALTH_SCALAR = BigInt(`0x${"4a".repeat(31)}01`)
 const SELF_SIPA_KEY = new Fr(BigInt(`0x${"5a".repeat(31)}01`) % Fr.MODULUS)
-const REG_FEE = BigInt(process.env.OXIDE_SANDBOX_REGISTRATION_FEE ?? String(49n * 10n ** 17n))
+const REG_FEE = BigInt(process.env.OXIDE_SANDBOX_REGISTRATION_FEE ?? String(55n * 10n ** 17n))
 const DEPOSIT_AMOUNT = 50n * 10n ** 18n
 const NONCE = 4242
 const SWEEP_TIMEOUT_MS = 4 * 60_000

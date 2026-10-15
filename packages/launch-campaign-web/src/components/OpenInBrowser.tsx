@@ -1,5 +1,11 @@
 import { useEffect } from "react"
-import { OPEN_IN_BROWSER_COPY as COPY, currentAppDropsOpenLink } from "@obsidion/passkey-web"
+import {
+  type InAppUpFront,
+  OPEN_IN_BROWSER_COPY as COPY,
+  PLAY_STORE_CHROME_URL,
+  UPDATE_CHROME_COPY as UPDATE,
+  currentAppDropsOpenLink,
+} from "@obsidion/passkey-web"
 import { carryEscapeParams } from "../lib/browserEscapeUrl"
 import { inAppCardShown, inAppCardTapped } from "../lib/inAppPings"
 import type { InAppCardWhen } from "../lib/metrics"
@@ -9,17 +15,20 @@ import { useCopyLink } from "./useCopyLink"
 /**
  * The way out of an app's built-in browser: a link to the phone's browser, and beside it the
  * manual route and a copyable link, shown from the start because the link may do nothing or
- * replace this page with the app's own error. Every in-app card renders this block, so it is
- * where the card is counted: shown once per page load per `when`, and each tap on its controls.
+ * replace this page with the app's own error. `mode` is the up-front card's (`InAppUpFront`).
+ * Every in-app card renders this block, so it is where the card is counted: shown once per page
+ * load per `when`, and each tap on its controls.
  */
 export function OpenInBrowser({
   href,
   url,
   when,
+  mode = "leave",
 }: {
   href: string
   url: string
   when: InAppCardWhen
+  mode?: InAppUpFront
 }) {
   const copied = useCopyLink(url)
   useEffect(() => carryEscapeParams(url), [url])
@@ -29,11 +38,21 @@ export function OpenInBrowser({
     inAppCardTapped(when, "copy_link")
     void copied.copyLink()
   }
+  const updateTapped = () => inAppCardTapped(when, "update_link")
 
   const copyLabel = copied.label
   const status = (
     <p className="lcw-escape__status" aria-live="polite">
       {copied.status}
+    </p>
+  )
+  const maybeUpdate = mode === "leave-or-update" && (
+    <p className="lcw-escape__hint">
+      {UPDATE.maybeBefore}
+      <a data-testid="update-chrome-maybe" href={PLAY_STORE_CHROME_URL} onClick={updateTapped}>
+        {UPDATE.maybeLink}
+      </a>
+      {UPDATE.maybeAfter}
     </p>
   )
   // Where the app drops the link, Copy link leads and the app's own menu follows.
@@ -46,6 +65,7 @@ export function OpenInBrowser({
         </GradientButton>
         {status}
         <p className="lcw-escape__hint">{COPY.xMenu}</p>
+        {maybeUpdate}
       </div>
     )
   }
@@ -64,6 +84,7 @@ export function OpenInBrowser({
         <GlassPill onClick={copyLink}>{copyLabel}</GlassPill>
       </div>
       {status}
+      {maybeUpdate}
     </div>
   )
 }

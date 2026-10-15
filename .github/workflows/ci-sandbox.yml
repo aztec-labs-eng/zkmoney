@@ -49,9 +49,7 @@ env:
 jobs:
   build-contracts:
     name: Build Contracts
-    # Noir compilation is CPU-bound and nine jobs wait on it, so this is the one place in the
-    # workflow where cores buy wall clock. The e2e shards stay hosted: these AMIs carry Node 22
-    # and the bring-up needs 24.12.0.
+    # Noir compilation is CPU-bound and the test jobs wait on it.
     runs-on: gantry-aztec-8cpu
 
     steps:
@@ -129,7 +127,11 @@ jobs:
   sdk-tests:
     name: SDK Integration Tests (${{ matrix.index }}/4)
     needs: [build-contracts]
-    runs-on: ubuntu-latest
+    # This image bakes the Aztec toolchain. A hosted runner reinstalls it on every run (~2.5 min),
+    # because the repo's actions cache evicts it before the next one. On-Demand, not Spot: every
+    # extra concurrent Spot job raises the chance that AWS reclaims one mid-run.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
+    timeout-minutes: 20
     if: github.event_name == 'workflow_dispatch' || inputs.run_sdk
 
     strategy:
@@ -198,6 +200,145 @@ jobs:
           pkill -f "aztec start" || true
           pkill -f "npm start" || true
           jobs -p | xargs -r kill || true
+
+  # front-core's metadata-migration suites. Each mode deploys its own fixtures on a bare `aztec start` and runs
+  # Oxide's relayer from the sandbox runner's runtime, so no backend stack is brought up.
+  metadata-migration:
+    name: Metadata Migration (${{ matrix.mode }})
+    needs: [build-contracts]
+    runs-on: gantry-aztec-8cpu
+    timeout-minutes: 30
+    if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: bootstrap
+            script: test:e2e:metadata-bootstrap
+            live: "0"
+            frozen: "0"
+          - mode: settlement
+            script: test:e2e:metadata-settlement
+            live: "0"
+            frozen: "0"
+          - mode: live-source
+            script: test:e2e:metadata-settlement
+            live: "1"
+            frozen: "0"
+          - mode: frozen-source
+            script: test:e2e:metadata-settlement
+            live: "0"
+            frozen: "1"
+          - mode: two-rollup-frozen
+            script: test:e2e:metadata-settlement
+            live: "0"
+            frozen: "1"
+            rollups: "2"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Aztec toolchain
+        uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
+
+      - name: Download contract artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts/target
+
+      - name: Start Aztec Sandbox (background)
+        run: nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
+
+      - name: Setup pnpm + install workspace
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Build SDK dist chain
+        uses: ./.github/actions/build-dist-chain
+        with:
+          oxide-sha: ${{ env.OXIDE_SHA }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
+      # The cached dist chain carries refund-circuit stubs; frozen refunds prove with the real circuits.
+      - name: Compile the refund circuits
+        if: matrix.frozen == '1'
+        run: pnpm --filter @obsidion/oxide-build build:refund-circuits
+
+      # run.sh rebuilds the runtime whenever its .vendor-sha stamp disagrees with the pin, so a restored copy is
+      # validated the way a warm local run is.
+      - name: Cache the relayer runtime
+        id: relayer-runtime-cache
+        uses: actions/cache@v4
+        with:
+          path: packages/tooling/sandbox-env/oxide-relayer/runtime
+          key:
+            metadata-relayer-v2-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/tooling/sandbox-env/oxide-relayer/run.sh') }}
+
+      - name: Compile the Oxide test contracts the runtime build reads
+        if: steps.relayer-runtime-cache.outputs.cache-hit != 'true'
+        run: ./bootstrap.sh passkey_test_account_contract name_notification_test_contract
+        working-directory: vendor/oxide/noir-projects
+
+      - name: Build the relayer runtime and its test signer
+        run: pnpm build:test
+        working-directory: packages/tooling/sandbox-env/oxide-relayer
+
+      - name: Wait for sandbox readiness
+        run: .github/scripts/wait-for-sandbox.sh 120
+
+      # A second local network on the sandbox's anvil: the frozen source stays on :8080, the destination is :8081.
+      - name: Start the destination rollup
+        if: matrix.rollups == '2'
+        run: |
+          nohup packages/tooling/sandbox-env/scripts/destinationRollup.sh > /tmp/aztec-destination.log 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -sf -X POST http://localhost:8081 -H 'Content-Type: application/json' \
+              -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}' | grep -q l1ContractAddresses && exit 0
+            sleep 3
+          done
+          echo "destination rollup did not start" >&2
+          tail -50 /tmp/aztec-destination.log >&2
+          exit 1
+
+      - name: Run ${{ matrix.mode }}
+        env:
+          METADATA_LIVE_SOURCE: ${{ matrix.live }}
+          METADATA_FROZEN_SOURCE: ${{ matrix.frozen }}
+        run: |
+          set -o pipefail
+          if [ "${{ matrix.rollups }}" = "2" ]; then
+            export AZTEC_NODE_URL=http://localhost:8081 AZTEC_NODE_ADMIN_URL=http://localhost:8881
+            export METADATA_SOURCE_NODE_URL=http://localhost:8080
+          fi
+          pnpm ${{ matrix.script }} --reporter=verbose 2>&1 | tee /tmp/metadata-tests.log
+        working-directory: packages/front-core
+        timeout-minutes: 20
+
+      - name: Upload sandbox and suite logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metadata-migration-${{ matrix.mode }}
+          path: |
+            /tmp/aztec-sandbox.log
+            /tmp/aztec-destination.log
+            /tmp/metadata-tests.log
+          retention-days: 7
+          if-no-files-found: ignore
 
   fpc-helpers:
     name: FPC (${{ matrix.group.name }})

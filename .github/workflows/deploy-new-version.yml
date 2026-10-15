@@ -452,7 +452,6 @@ jobs:
           V_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           V_ACCOUNT: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
-          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
           V_ADMISSION: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
           S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
@@ -461,7 +460,6 @@ jobs:
           for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
                       V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
                       V_ACCOUNT:WEB_WALLET_ACCOUNT_SERVICE_URL \
-                      V_CAMPAIGN:WEB_WALLET_CAMPAIGN_URL \
                       S_NODE:WEB_WALLET_NODE_URL S_L1:WEB_WALLET_L1_RPC_URL; do
             var="${pair%%:*}"; name="${pair##*:}"
             [ -n "${!var}" ] || missing="$missing $name"
@@ -490,15 +488,20 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts
 
-      # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored
-      # oxide L1 contracts; ubuntu-latest bakes no Foundry the way the gantry AMI does.
-      - name: Install Foundry
-        run: .github/scripts/install-foundry.sh
+      # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored oxide L1
+      # contracts and compiles the refund circuits; ubuntu-latest bakes neither Foundry nor Aztec.
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
 
       # web-wallet resolves @obsidion/{config-client,core,sdk,front-core} from built dist (only
       # @obsidion/web-ds is aliased to source), so build the front-core chain first. The leaf
       # goes first: its build rebuilds @obsidion/core's dist, which the chain then consumes.
       - name: Build @obsidion deps
+        env:
+          # A frozen-source migration proves with these; the wallet refuses a stub.
+          OXIDE_REFUND_CIRCUITS: required
         run: pnpm build:web-deps
 
       # The Predicate API key is NOT baked — the CDN's /svc proxy injects it from SSM;
@@ -521,12 +524,13 @@ jobs:
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
           # Optional kill switch ("true" = screening off); the build refuses it on mainnet.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
+          # Registration asks in 18-dp DAI; unset falls back to @obsidion/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
+          VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
+          VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-          # Both tiers require campaign admission; the build checks the campaign RP.
-          VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          # Both tiers require campaign admission.
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
-          [ -n "$VITE_CAMPAIGN_URL" ] || { echo "::error::VITE_CAMPAIGN_URL is empty"; exit 1; }
           [ "$VITE_ADMISSION_GATE" = true ] || {
             echo "::error::VITE_ADMISSION_GATE must be true"
             exit 1
@@ -540,7 +544,6 @@ jobs:
           WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           WEB_WALLET_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
-          WEB_WALLET_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
         run: .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

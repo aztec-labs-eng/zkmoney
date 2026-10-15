@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 import {
   OxideManifestValidationError,
   extractPinnedOxideEnvTuple,
-  intraRollupMigrationSources,
+  migrationSources,
   parseDeployment,
   pinnedEntryPolicy,
   selectDeployment,
@@ -49,6 +49,14 @@ describe("selectDeployment", () => {
 })
 
 describe("parseDeployment", () => {
+  it("retains optional metadata-update discovery without changing a historic deployment", () => {
+    const implementation = "0x1111111111111111111111111111111111111111"
+    expect(parseDeployment(V1).tuple.updateMetadataSIPAImplementation).toBeUndefined()
+    const destination = parseDeployment({ ...V2, updateMetadataSIPAImplementation: implementation }).tuple
+    expect(destination.updateMetadataSIPAImplementation).toBe(implementation)
+    expect(parseDeployment(V1).tuple.portal).toBe(V1.portal)
+    expect(parseDeployment(V1).tuple.frozenNotesRefundVerifier).toBe(V1.frozenNotesRefundVerifier)
+  })
   it("maps an entry onto the tuple field for field", () => {
     const { tuple, timestampMs } = parseDeployment(V1)
     expect(timestampMs).toBe(Date.parse(V1.updatedAt))
@@ -146,10 +154,10 @@ describe("parseDeployment", () => {
   })
 })
 
-describe("intraRollupMigrationSources", () => {
+describe("migrationSources", () => {
   it("returns every other entry on the pinned rollup", () => {
     const pinned = parseDeployment(V2).tuple
-    expect(intraRollupMigrationSources(fixture, pinned).map((t) => t.version)).toEqual(["v1"])
+    expect(migrationSources(fixture, pinned).map((t) => t.version)).toEqual(["v1"])
   })
 
   it("never returns the pinned portal, compared lowercase", () => {
@@ -157,21 +165,31 @@ describe("intraRollupMigrationSources", () => {
       ...parseDeployment(V1).tuple,
       portal: V1.portal.toUpperCase().replace("0X", "0x"),
     }
-    expect(intraRollupMigrationSources(fixture, pinned).map((t) => t.portal)).toEqual([V2.portal])
+    expect(migrationSources(fixture, pinned).map((t) => t.portal)).toEqual([V2.portal])
   })
 
   it("skips entries that predate withdraw and execute", () => {
     const pinned = parseDeployment(V2).tuple
     const legacy = entry("v0")
     expect(legacy.rollupVersion).toBe(V2.rollupVersion)
-    expect(intraRollupMigrationSources(fixture, pinned).map((t) => t.version)).not.toContain("v0")
+    expect(migrationSources(fixture, pinned).map((t) => t.version)).not.toContain("v0")
+  })
+
+  it("adds an entry on another rollup only when its portal is reachable", () => {
+    const other = { ...clone(V1), rollupVersion: "999" }
+    const doc = { ...clone(fixture), deployments: [other, clone(V2)] }
+    const pinned = parseDeployment(V2).tuple
+    expect(migrationSources(doc, pinned)).toEqual([])
+    expect(
+      migrationSources(doc, pinned, new Set([V1.portal.toLowerCase()])).map((t) => t.portal),
+    ).toEqual([V1.portal])
   })
 
   it("throws on a malformed known-schema entry instead of dropping it", () => {
     const broken = clone(fixture)
     broken.deployments.find((d: { label: string }) => d.label === "v1").rollupVersion =
       "not-a-number"
-    expect(() => intraRollupMigrationSources(broken, parseDeployment(V2).tuple)).toThrow(/rollupVersion/)
+    expect(() => migrationSources(broken, parseDeployment(V2).tuple)).toThrow(/rollupVersion/)
   })
 })
 
@@ -200,10 +218,10 @@ describe("duplicate deployments", () => {
     expect(() => extractPinnedOxideEnvTuple(twice, profile)).toThrow(/share portal/)
   })
 
-  it("refuses two entries with one label through intraRollupMigrationSources", () => {
+  it("refuses two entries with one label through migrationSources", () => {
     const twice = clone(fixture)
     twice.deployments.push({ ...clone(V2), portal: "0x" + "7".repeat(40), label: V1.label })
-    expect(() => intraRollupMigrationSources(twice, parseDeployment(V2).tuple)).toThrow(/share label v1/)
+    expect(() => migrationSources(twice, parseDeployment(V2).tuple)).toThrow(/share label v1/)
   })
 })
 

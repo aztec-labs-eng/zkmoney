@@ -1,9 +1,9 @@
 import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { Network, createClassArtifactResolver } from "@obsidion/sdk"
-import { campaignOriginFrom } from "./campaignOrigin"
 import {
-  createArtifactPinResolver,
+  createArtifactCatalog,
   resolveWalletProfile,
+  retiredRollupNodes,
   type ConfigProfileErrorCode,
   type ConfigVersion,
   type WalletProfileBoot,
@@ -70,6 +70,8 @@ export type WebWalletConfig = {
    * Resolved once here so no call site re-derives a manifest URL.
    */
   oxideProfile: OxideEnvProfile
+  /** Node of each lowercase portal that a cutover moved off this rollup; absent means none. */
+  sourceRollupNodes?: ReadonlyMap<string, string>
   /** L1 chain the accounts and the Registry live on. */
   l1ChainId: number
   /** Viem chain for `l1ChainId` (TEE signer source, injected-wallet clients). */
@@ -86,14 +88,8 @@ export type WebWalletConfig = {
    */
   claimFpcAddress?: string
   accountServiceUrl: string
-  /**
-   * Launch-campaign API base: the admission verify call, the hand-off anchor tier, and (as an
-   * origin) the one referrer the sealed hand-off accepts material from. Empty means no campaign, for
-   * sandbox and self-hosted setups.
-   */
+  /** Always empty: the wallet names no campaign. */
   campaignUrl: string
-  /** Always false: wallet entry asks no waitlist. `VITE_ADMISSION_GATE` is accepted and arms nothing. */
-  admissionGate: boolean
   /**
    * Skip the account-service attestation gate. Only valid against an
    * `IS_TEST_MODE=true` instance: the browser has no App Attest, so a client
@@ -296,13 +292,6 @@ export type BaseWebWalletConfig = Omit<
   | "xmtpEnv"
 >
 
-/** The campaign URL as baked, once its origin has passed the hand-off's rule (see campaignOrigin.ts). */
-function resolveCampaignUrl(env: { VITE_CAMPAIGN_URL?: string }): string {
-  const url = env.VITE_CAMPAIGN_URL ?? ""
-  campaignOriginFrom(url)
-  return url
-}
-
 export function loadConfig(
   env: Record<string, string | undefined> = import.meta.env,
 ): BaseWebWalletConfig {
@@ -326,8 +315,7 @@ export function loadConfig(
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: "/svc/account",
-    campaignUrl: resolveCampaignUrl(env),
-    admissionGate: false,
+    campaignUrl: "",
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
     savingsEnclaveUrl: defaultSavingsEnclaveUrl(env, network),
@@ -441,6 +429,7 @@ function mergeProfileConfig(
     accountServiceUrl: accountServiceFrom(boot),
     xmtpEnv: boot.profile.shared.xmtpEnv,
     oxideProfile,
+    sourceRollupNodes: retiredRollupNodes(boot.profile),
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
   }
@@ -560,16 +549,14 @@ export async function resolveBootConfig(
     boot,
     input.readEndpointOverrides ?? readEndpointOverrides,
   )
-  const resolveClassArtifact = createClassArtifactResolver(
-    createArtifactPinResolver({
-      profileUrl,
-      profileId: boot.profile.profileId,
-      versionId: boot.versionId,
-      expectedSha256: boot.version.artifactManifestSha256,
-      fetchImpl: input.fetchImpl,
-    }),
-    input.fetchImpl,
-  )
+  const artifacts = createArtifactCatalog({
+    profileUrl,
+    profileId: boot.profile.profileId,
+    versionId: boot.versionId,
+    expectedSha256: boot.version.artifactManifestSha256,
+    fetchImpl: input.fetchImpl,
+  })
+  const resolveClassArtifact = createClassArtifactResolver(artifacts.resolvePin, input.fetchImpl)
   setWebClassArtifactResolver(resolveClassArtifact)
   return seed(request, input.fetchImpl, {
     config: merged,
@@ -577,6 +564,7 @@ export async function resolveBootConfig(
       source: "profile",
       config: boot.snapshot,
       resolveClassArtifact,
+      listClassIds: artifacts.classIds,
       // The same pointer `getConfig()` now serves, so ContractService and every other oxide
       // consumer read one value.
       oxideEnvProfile: merged.oxideProfile,

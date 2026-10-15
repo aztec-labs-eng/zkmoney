@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { formatUnits } from "viem"
+import { DEFAULT_DECIMALS, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import {
   ActivityListRow,
   GradientInitialAvatar,
@@ -49,6 +51,8 @@ import {
   withoutAnsweredRequests,
   worstWithdrawalPhase,
   WITHDRAWAL_TERMINAL_PHASES,
+  type ActivityCsvSources,
+  type SavingsCsvSources,
   type ActivityItem,
   type BridgeActivityItem,
   type PaymentRequest,
@@ -127,7 +131,7 @@ import {
   type ActivityRowView,
   type SipaDepositIntentRow,
 } from "./activityView"
-import { DepositDetailModal } from "./DepositDetailModal"
+import { DepositDetailModal, TagPurchaseModal } from "./DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "./FreshWithdrawalDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
@@ -462,6 +466,10 @@ export interface ActivityEntriesState {
   /** The contacts could not be read, so incoming requests are hidden. The directory retries. */
   requestsUnavailable: boolean
   detailModals: ReactNode
+  /** The stored records behind the feed, for the accounting export. */
+  csvSources: ActivityCsvSources
+  /** The Savings feed's moves and their burns, for its export. */
+  savingsCsvSources: SavingsCsvSources
 }
 
 /**
@@ -542,6 +550,13 @@ export function savingsMoveExitOffer(
   return canSelfRunSkyEscrow(move, burn, now) ? "run" : null
 }
 
+/** What a registration's signed fee charged for the tag itself: the part above the relayer's sweep fee. */
+function tagPriceOf(record: { registrationFee?: string }): bigint {
+  const fee = BigInt(record.registrationFee ?? 0)
+  const sweepFee = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.fee
+  return fee > sweepFee ? fee - sweepFee : 0n
+}
+
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
@@ -586,6 +601,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // value: the tracker advances the record while the sheet is open and the ladder has to follow it.
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
   const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
+  const [tagDetailId, setTagDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
   const [cancelRequestId, setCancelRequestId] = useState<string | null>(null)
   const [removeLinkId, setRemoveLinkId] = useState<string | null>(null)
@@ -876,6 +892,12 @@ export function useActivityEntries(): ActivityEntriesState {
       item.record.sipaAddress.toLowerCase() === depositDetailId?.toLowerCase(),
   )
   const depositDetail = depositDetailItem?.record ?? null
+  const tagDetail = items.find(
+    (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
+      item.kind === "bridge.sipaDeposit" &&
+      item.record.sipaAddress.toLowerCase() === tagDetailId?.toLowerCase(),
+  )?.record
+  const tagDetailTag = tagDetail && registrationTagForDeposit(tagDetail.sipaAddress)
   const depositDetailProcessing = depositDetailItem?.processing
   const depositDetailExit = depositDetail
     ? depositDetailOffer(depositDetail, depositDetailProcessing)
@@ -1107,7 +1129,41 @@ export function useActivityEntries(): ActivityEntriesState {
         const ts = burn
           ? Math.max(pending ? 0 : bridgeItemTime(item), (burn.endTime ?? burn.startTime) + 1)
           : bridgeItemTime(item)
+        const openDetail = () => {
+          setNotice(undefined)
+          setDepositDetailId(item.record.sipaAddress)
+        }
+        const tag = registrationTagForDeposit(item.record.sipaAddress)
+        // The tag's price came out of the deposit before it reached L2; its own row says where it went.
+        const tagPrice = tagPriceOf(item.record)
+        const tagPurchase =
+          tag && tagPrice && item.record.phase === "claimed"
+            ? [
+                {
+                  id: `${item.record.sipaAddress}:tag`,
+                  ts: ts - 1,
+                  direction: "out" as const,
+                  pending: false,
+                  node: (
+                    <ActivityListRow
+                      key={`${item.record.sipaAddress}:tag`}
+                      counterparty="Tag purchase"
+                      counterpartyBadge={`@${tag}`}
+                      timestamp={rowTimestamp(ts)}
+                      amount={`-${usdFigure(formatUnits(tagPrice, DEFAULT_DECIMALS))}`}
+                      avatarIcon="at"
+                      onClick={() => {
+                        setNotice(undefined)
+                        setTagDetailId(item.record.sipaAddress)
+                      }}
+                      ariaLabel="Open tag purchase details"
+                    />
+                  ),
+                },
+              ]
+            : []
         return [
+          ...tagPurchase,
           {
             id: item.record.sipaAddress,
             ts,
@@ -1116,18 +1172,11 @@ export function useActivityEntries(): ActivityEntriesState {
             node: (
               <DepositRow
                 key={item.record.sipaAddress}
-                row={sipaDepositIntentRow(
-                  item.record,
-                  registrationTagForDeposit(item.record.sipaAddress),
-                  !!burn,
-                )}
+                row={sipaDepositIntentRow(item.record, tag, !!burn)}
                 processing={item.processing}
                 arriving={pending ? { net: migrationAmounts(burn)?.netDisplay } : undefined}
                 time={burn ? ts : undefined}
-                onOpen={() => {
-                  setNotice(undefined)
-                  setDepositDetailId(item.record.sipaAddress)
-                }}
+                onOpen={openDetail}
                 onExit={() => openDepositExit(item.record, item.processing)}
               />
             ),
@@ -1220,6 +1269,8 @@ export function useActivityEntries(): ActivityEntriesState {
       (directory.hydrated || directory.failed) &&
       !catchingUp,
     requestsUnavailable: directory.failed,
+    csvSources: { transactions, items, requests },
+    savingsCsvSources: { moves: savingsMoves, burns },
     detailModals: (
       <>
         {registrationDeposit?.modal}
@@ -1257,6 +1308,14 @@ export function useActivityEntries(): ActivityEntriesState {
               setWithdrawalDetailId(record.localId)
             }}
             onClose={() => setWithdrawalDetailId(null)}
+          />
+        )}
+        {tagDetail && tagDetailTag && (
+          <TagPurchaseModal
+            record={tagDetail}
+            tag={tagDetailTag}
+            price={formatUnits(tagPriceOf(tagDetail), DEFAULT_DECIMALS)}
+            onClose={() => setTagDetailId(null)}
           />
         )}
         {depositDetail && (

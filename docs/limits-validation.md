@@ -197,7 +197,7 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | Capacity consumed before confirmation: no transfer | Unit | `fundingCapacity.test.ts`, `sipaGatewayPreflight.test.ts` |
 | Capacity consumed after the transfer: a wait, not a failed transfer | Sandbox, Unit, Capture | protocol run (positive rate); [`sipaProcessingReason.test.ts`](../packages/front-core/test/oxide/sipaProcessingReason.test.ts); `depositProcessingAgreement.test.ts`; `deposit-processing-blocked`, `deposit-processing-fresh` |
 | A deposit's original portal differs from the active one; an original identity that cannot be read stays unknown, with no fallback to the active bucket | Unit, Capture | [`sipaProcessingObserver.test.ts`](../packages/front-core/test/oxide/sipaProcessingObserver.test.ts); `limits-keyboard-retry-recover` (failed original-portal lookup; Enter on Check again in About limits resolves the original bucket at 700 DAI while the active bucket is empty) |
-| An earned registration is held by its original portal's bucket, not the active one | Capture | `limits-registration-origin`, with the original portal at 0 DAI and the active bucket at 48,250 DAI. The held action shows "Waiting for network capacity", the funds line, its info button and Check again. The funding panel on the same card reads "This payment needs 4.9 DAI; 0 DAI is available now." About limits opened from the wait's info button reads "This deposit needs 4.9 DAI; 0 DAI of network capacity is available now." and is asserted fresh. Neither the panel nor the details show 48,250. |
+| An earned registration is held by its original portal's bucket, not the active one | Capture | `limits-registration-origin`, with the original portal at 0 DAI and the active bucket at 48,250 DAI. The held action shows "Waiting for network capacity", the funds line, its info button and Check again. The funding panel on the same card reads "This payment needs 0.65 DAI; 0 DAI is available now." About limits opened from the wait's info button reads "This deposit needs 0.65 DAI; 0 DAI of network capacity is available now." and is asserted fresh. Neither the panel nor the details show 48,250. |
 
 ### Routes and entry points
 
@@ -492,7 +492,7 @@ At 0b71c1187c the first run failed one case of 32. `390x844-dark-free`, the firs
 - Started recoveries are covered by `depositExitSheet.test.tsx`, and registration-backed deposits held the same way by `depositExitOffer.test.ts`, not by captures.
 - The existing ClaimFPC reads have unit evidence only: the tests mock the three utilities, and no sandbox run exercised them. The captures use the fixture's fixed values: an allowance of 100 and a 24-hour renewal period.
 - Healthy capacity is quiet: the amount form shows no capacity line, and the capacity details open from the limit line's info button. Tab-order reachability of the info buttons is not captured.
-- The earned-registration captures use the seeded registration's signed fee of 10 DAI, the same value as its saved terms. The credit is 15 − 10 − 0.1 = 4.9 DAI.
+- The earned-registration captures use the seeded registration's signed fee of 4.25 DAI, the same value as its saved terms. The credit is 5 − 4.25 − 0.1 = 0.65 DAI.
 
 ## External gates
 

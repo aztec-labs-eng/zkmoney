@@ -22,12 +22,10 @@ import { HighGasNotice, HighL2FeeNotice } from "../HighGasNotice"
 import { PhoneIcon } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
-import { useRegistrationDepositOwed } from "../../features/onboarding/openRegistration"
-import { openActivationPrompt } from "../../features/onboarding/activationPrompt"
-import {
-  RegisterNameCard,
-  SecureNameNoticeCard,
-} from "../../features/onboarding/SecureNameNoticeCard"
+import { inviteLink, useInvite } from "../../features/invite/useInvite"
+import { RegisterNameCard } from "../../features/onboarding/SecureNameNoticeCard"
+import { ActivationHome } from "../../features/onboarding/ActivationHome"
+import { useNameClaimPending } from "../../features/onboarding/openRegistration"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { peekClaimStash } from "../../features/paylink/claimStash"
@@ -60,7 +58,6 @@ import shareTag from "../../assets/home/share-tag.webp"
 import { ShareTagModal } from "../../features/contacts/ShareTagModal"
 import { useFreshAddressAvailable } from "../../features/withdraw/freshAddressAvailability"
 import { useCopy, useLinkSharing } from "../hooks"
-import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 
 /**
  * Home. Reached through the identity and unlock gates. Balance comes from
@@ -238,11 +235,11 @@ export function HomeScreen() {
 
   const navigate = useNavigate()
   const phone = usePhoneLayout()
-  const identity = loadWalletIdentity()
   const [inviteOpen, setInviteOpen] = useState(true)
   const [shareTagOpen, setShareTagOpen] = useState(false)
-  const inviteLink = `invite.zk.money/@${identity?.handle ?? ""}`
-  const inviteUrl = `https://${inviteLink}`
+  const { code: inviteCode } = useInvite()
+  const inviteText = inviteCode && inviteLink(inviteCode)
+  const inviteUrl = inviteText && `https://${inviteText}`
   const { copied: inviteCopied, copy: copyInvite } = useCopy()
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
   const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, "Invite friends")
@@ -337,10 +334,7 @@ export function HomeScreen() {
   const balanceText = onSavings ? savingsText : mainText
   const balanceShown = onSavings ? savings.hydrated : balanceKnown
   const syncing = !onSavings && balanceKnown && balanceSyncing
-  // While the name waits for its deposit, every Deposit control raises the activation sheet the
-  // shell hosts, since that deposit is the one the account needs first.
-  const nameAwaitingDeposit = useRegistrationDepositOwed()
-  const openDeposit = () => (nameAwaitingDeposit ? openActivationPrompt() : navigate("/deposit"))
+  const openDeposit = () => navigate("/deposit")
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
   // An activation surface asked for the claim of a link that funds the pending name: its review
@@ -405,6 +399,7 @@ export function HomeScreen() {
         withdraw,
       ]
 
+  const claimPending = useNameClaimPending()
   const card = (
     <section className="ww-home__wallet">
       <div className="ww-home__balance">
@@ -561,10 +556,12 @@ export function HomeScreen() {
       <HighL2FeeNotice />
       <HighGasNotice />
       <LostRegistrationNoticeCard />
-      <SecureNameNoticeCard onActivate={openActivationPrompt} />
+      {!claimPending && <ActivationHome />}
       <RegisterNameCard />
       <div className="ww-home">
-        {onSavings ? (
+        {claimPending ? (
+          <ActivationHome />
+        ) : onSavings ? (
           <div className="ww-savings__main">
             {card}
             <SavingsCards onCalculator={() => setSheet("calculator")} />
@@ -573,7 +570,8 @@ export function HomeScreen() {
           card
         )}
 
-        {!phone && (
+        {/* The onboarding takes the full width until the name is claimed. */}
+        {!phone && !claimPending && (
           <aside className="ww-home__rail">
             <QuickActions />
 
@@ -592,7 +590,7 @@ export function HomeScreen() {
               </span>
             </button>
 
-            {inviteOpen && (
+            {inviteOpen && inviteUrl && (
               <div className="ww-invite-card">
                 <span className="ww-invite-card__title">Invite friends</span>
                 <button
@@ -606,7 +604,7 @@ export function HomeScreen() {
                 <img className="ww-invite-card__art" src={gift} alt="" />
                 <div className="ww-invite-card__field">
                   <span>Referral link</span>
-                  <code>{inviteLink}</code>
+                  <code>{inviteText}</code>
                   <button
                     type="button"
                     className="zkm-btn-reset"
