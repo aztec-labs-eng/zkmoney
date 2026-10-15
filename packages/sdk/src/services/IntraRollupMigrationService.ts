@@ -230,6 +230,8 @@ export class IntraRollupMigrationService {
       publicClient: PublicClient
       /** Lowercase portals on other rollups that the caller has a node for. */
       reachable?: ReadonlySet<string>
+      /** Deployments another generation's manifest publishes; kept when reachable. */
+      otherSources?: readonly OxideEnvTuple[]
     },
   ): Promise<{ current: OxideEnvTuple; historic: OxideEnvTuple[] }> {
     const fetchImpl = args.fetchImpl ?? fetch
@@ -241,7 +243,15 @@ export class IntraRollupMigrationService {
     }
     const manifest = await res.json()
     const current = extractPinnedOxideEnvTuple(manifest, args, pinnedEntryPolicy(args)).tuple
-    const candidates = migrationSources(manifest, current, args.reachable)
+    const byPortal = new Map(
+      migrationSources(manifest, current, args.reachable).map((t) => [t.portal.toLowerCase(), t]),
+    )
+    for (const tuple of args.otherSources ?? []) {
+      const portal = tuple.portal.toLowerCase()
+      if (tuple.plainWithdrawalExecutor && args.reachable?.has(portal) && !byPortal.has(portal))
+        byPortal.set(portal, tuple)
+    }
+    const candidates = [...byPortal.values()]
     if (candidates.length === 0) return { current, historic: [] }
     const [pinned, ...others] = await Promise.all(
       [current, ...candidates].map((tuple) =>

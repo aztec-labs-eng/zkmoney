@@ -13,19 +13,15 @@ import {
   scanSweptDeposits,
   setupSipaDiscovery,
 } from "@obsidion/front-core"
-import {
-  fetchSipaEvents,
-  predictAccountAddress,
-  type ObsidionAccount,
-  type ObsidionWallet,
-} from "@obsidion/sdk"
+import { fetchSipaEvents, predictAccountAddress } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 import { getWebBroadcasterArtifact } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
+import type { SourceChain } from "./historicTokenContext"
 
 export interface SourceSipaScan {
-  /** The wallet and account on the deployment's rollup. */
-  chain: { wallet: ObsidionWallet; account: ObsidionAccount }
+  /** Where the deployment's rollup is read. */
+  chain: SourceChain
   tuple: OxideEnvTuple
   /** The live deployment, whose resolver record a same-rollup roll re-points. */
   current: OxideEnvTuple
@@ -36,6 +32,37 @@ export interface SourceSipaScan {
 }
 
 export async function sourceSipaSources(o: SourceSipaScan) {
+  const { chain, tuple, publicClient } = o
+  const { recipient, events } =
+    chain.kind === "generation"
+      ? {
+          recipient: chain.session.address,
+          events: await chain.session.sipaEvents({
+            tuple,
+            current: o.current,
+            scanHead: o.scanHead.toString(),
+          }),
+        }
+      : await pxeSipaEvents({ ...o, chain })
+  return deriveRefundableSipaSources({
+    events,
+    recipientL2Address: recipient,
+    stealthPublicKey: deriveStealthKey(o.masterSecret).publicKey,
+    tuple,
+    // An account-protocol deployment commits its SIPAs to the owner's L1 account.
+    recoveryAccount:
+      tuple.sipaRecoveryProtocol === "account" && tuple.accountFactory
+        ? await predictAccountAddress(
+            publicClient,
+            tuple.accountFactory as Address,
+            deriveBootstrapKey(o.masterSecret).address,
+          )
+        : undefined,
+  })
+}
+
+/** The `SIPA` events on a rollup this release's PXE reads. */
+async function pxeSipaEvents(o: SourceSipaScan & { chain: Extract<SourceChain, { kind: "pxe" }> }) {
   const { chain, tuple, publicClient } = o
   // Registers the senders the deployment's `SIPA` events are tagged with: the resolver, and the
   // deployment's ClaimFPC for the broadcasts it sponsored.
@@ -58,25 +85,14 @@ export async function sourceSipaSources(o: SourceSipaScan) {
     AztecAddress.fromStringUnsafe(tuple.l2Token),
     recipient as never,
   )
-  return deriveRefundableSipaSources({
+  return {
+    recipient: recipient.toString(),
     events: events.map((event) => ({
       messageSecret: event.sharedSecretSalt.toString(),
       resweepable: event.resweepable,
       intentHash: event.intentHash,
     })),
-    recipientL2Address: recipient.toString(),
-    stealthPublicKey: deriveStealthKey(o.masterSecret).publicKey,
-    tuple,
-    // An account-protocol deployment commits its SIPAs to the owner's L1 account.
-    recoveryAccount:
-      tuple.sipaRecoveryProtocol === "account" && tuple.accountFactory
-        ? await predictAccountAddress(
-            publicClient,
-            tuple.accountFactory as Address,
-            deriveBootstrapKey(o.masterSecret).address,
-          )
-        : undefined,
-  })
+  }
 }
 
 /** Every swept deposit of the deployment's SIPAs, plus those still holding L1 funds. Any gap throws. */
