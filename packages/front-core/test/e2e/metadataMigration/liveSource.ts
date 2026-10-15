@@ -60,6 +60,7 @@ export async function prepareLiveMetadataSource(
   const stack = await tryDeploySandboxTeePortalStack(node, unlinked, {
     publishL2Token: publisher.publishL2Token,
     existingTestToken: sandbox.oxideStack.l1Deployment.testToken,
+    relayerPrivateKey: sandbox.oxideStack.relayerPrivateKey,
   })
   if (!stack) throw new Error("The source portal stack needs the sandbox's L1")
   const token = publisher.published()
