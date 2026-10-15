@@ -128,6 +128,8 @@ export async function onboard(
   // screen, which broadcasts the registration address.
   await page.getByTestId("activation-pick-tag").click({ timeout: 180_000 })
   await page.getByTestId("pick-tag-continue").click()
+  // The pick's Continue sits on the card's bottom edge, where its hover lift never settles.
+  await page.mouse.move(0, 0)
   await page.getByTestId("activation-deposit").click()
   // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
   // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
@@ -158,14 +160,15 @@ export async function onboard(
   expect(await hasCachedNameClaim(page, address, 120_000)).toBe(true)
   // Onboarding ends at the confirmed tag, and the wallet then asks once about usage analytics.
   // Decline by default so other specs send no usage events.
-  await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible({
-    timeout: flowTimeout,
-  })
+  const consent = page.getByRole("heading", { name: "Help improve zk.money" })
+  await expect(consent).toBeVisible({ timeout: flowTimeout })
   await page
     .getByRole("button", {
       name: (opts?.consent ?? "decline") === "grant" ? "Share anonymous data" : "No thanks",
     })
     .click()
+  // The dialog closes once the answer is stored; a reload before that loses it.
+  await expect(consent).toBeHidden()
   return address
 }
 
