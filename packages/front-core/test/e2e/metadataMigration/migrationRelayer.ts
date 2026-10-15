@@ -27,7 +27,13 @@ export interface RelayerOptions {
   /** Earlier deployments on the same rollup; the relayer settles their withdrawals. */
   historical?: RelayerDeployment[]
   /** Signs withdrawals released from a historical deployment's portal. */
-  teeSigner?: { secret: string; portal: string; l2Token: string; rollupVersion: bigint }
+  teeSigner?: {
+    secret: string
+    portal: string
+    l2Token: string
+    teeRegistry: string
+    registrationLeafIndex: bigint
+  }
   /** Rows to report, by operation id. More can be added while the relayer runs. */
   watch?: Hex[]
   disableSubmission?: boolean
@@ -106,7 +112,7 @@ export class MigrationRelayer {
         deployment: entry(options.deployment),
         teeSigner: options.teeSigner && {
           ...options.teeSigner,
-          rollupVersion: String(options.teeSigner.rollupVersion),
+          registrationLeafIndex: String(options.teeSigner.registrationLeafIndex),
         },
         watch: options.watch ?? [],
         disableSubmission: options.disableSubmission ?? false,

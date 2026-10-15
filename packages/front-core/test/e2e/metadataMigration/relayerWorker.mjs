@@ -15,22 +15,27 @@ const { EthAddress } = await fromRuntime("@aztec-labs/foundation/eth-address")
 // a deployment with no withdrawals never asks it to sign.
 const { LocalTeeSigner } = await fromRuntime("@oxide/tee-enclave/signer.js")
 const { SignatureBudget } = await fromRuntime("@oxide/tee-enclave/signature_budget.js")
+const { LocalEnclave } = await fromRuntime("@oxide/oxide-client/local_enclave.js")
+const { PortalLink } = await fromRuntime("@oxide/oxide-lib/types.js")
 const { Buffer32 } = await fromRuntime("@aztec-labs/foundation/buffer")
 const t = config.teeSigner ?? {
   secret: Buffer32.random().toString(),
   portal: config.deployment.portal,
   l2Token: config.deployment.l2Token,
-  rollupVersion: config.deployment.rollupVersion,
+  teeRegistry: EthAddress.ZERO.toString(),
+  registrationLeafIndex: "0",
 }
-const teeSigner = new LocalTeeSigner(
-  Buffer32.fromString(t.secret),
-  {
-    l1Portal: EthAddress.fromString(t.portal),
-    l1ChainId: BigInt(config.chainId),
-    l2Portal: AztecAddress.fromStringUnsafe(t.l2Token),
-    rollupVersion: BigInt(t.rollupVersion),
-  },
-  SignatureBudget.create(),
+const teeSigner = new LocalEnclave(
+  new LocalTeeSigner(
+    Buffer32.fromString(t.secret),
+    PortalLink.from({
+      l1Portal: EthAddress.fromString(t.portal),
+      l2Token: AztecAddress.fromStringUnsafe(t.l2Token),
+      teeRegistry: EthAddress.fromString(t.teeRegistry),
+    }),
+    SignatureBudget.create(),
+  ),
+  BigInt(t.registrationLeafIndex),
 )
 
 process.env.METADATA_MIGRATION_RELAYER_KEY = config.privateKey

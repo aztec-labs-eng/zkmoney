@@ -3,15 +3,18 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Buffer32 } from "@aztec-labs/foundation/buffer"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { SignatureBudget } from "@oxide/tee-enclave/signature_budget.js"
-import { BroadcasterContract, DEFAULT_CONTRACTS, getBroadcasterArtifact } from "@obsidion/sdk"
+import { PortalLink } from "@oxide/oxide-lib/types.js"
+import { BroadcasterContract, DEFAULT_CONTRACTS, getBroadcasterArtifact, Network } from "@obsidion/sdk"
 import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { TokenService } from "../../../../sdk/src/services/TokenService.js"
 import type { ObsidionAccount } from "../../../../sdk/src/obsidion/alpha/account/ObsidionAccount.js"
-import { deployHarnessTeePortalStack } from "../../../../sdk/test/migration/oxideStackHarness.js"
+import { awaitTeeRegistrationMessage } from "../../../../sdk/test/utils/tee/registerTeeSigner.js"
 import {
-  initializePortalAndRegisterTeeForOxideToken,
   l1DepositAndClaimPrivateBalance,
+  linkSandboxTeeSigner,
+  publishThrough,
+  tryDeploySandboxTeePortalStack,
   type OxideTokenSandbox,
 } from "../../../../sdk/test/utils/oxideTokenSandbox.js"
 
@@ -42,46 +45,29 @@ export async function prepareLiveMetadataSource(
   const { wallet, node, sponsoredFeePaymentMethod, accounts, rollupVersion } = chain
   const { contractService } = sandbox
   const secret = Buffer32.random()
-  let teeSigner = new LocalTeeSigner(
+  const unlinked = new LocalTeeSigner(
     secret,
-    {
-      l1Portal: EthAddress.ZERO,
-      l1ChainId: 31337n,
-      l2Portal: AztecAddress.ZERO,
-      rollupVersion,
-    },
+    PortalLink.from({ l1Portal: EthAddress.ZERO, l2Token: AztecAddress.ZERO, teeRegistry: EthAddress.ZERO }),
     SignatureBudget.create(),
   )
-  const stack = await deployHarnessTeePortalStack(
-    node,
-    teeSigner,
-    sandbox.oxideStack.relayerPrivateKey,
-    sandbox.oxideStack.l1Deployment.testToken,
-  )
-  const tokenService = await TokenService.create(wallet, user, undefined, teeSigner)
-  const token = await tokenService.deployToken(
-    EthAddress.fromString(stack.l1Deployment.tokenPortal),
-    "Source DAI",
-    "DAI",
-    18,
-    { deployerAccount: accounts[0]! },
-  )
-  teeSigner = teeSigner.withPortalContext({
-    l1Portal: EthAddress.fromString(stack.l1Deployment.tokenPortal),
-    l1ChainId: 31337n,
-    l2Portal: token.address,
-    rollupVersion,
+  const tokenService = await TokenService.create(wallet, user)
+  const publisher = publishThrough(tokenService, accounts[0]!)
+  const stack = await tryDeploySandboxTeePortalStack(node, unlinked, {
+    publishL2Token: publisher.publishL2Token,
+    existingTestToken: sandbox.oxideStack.l1Deployment.testToken,
+    relayerPrivateKey: sandbox.oxideStack.relayerPrivateKey,
   })
-  tokenService.setTeeSigner(teeSigner)
-  await initializePortalAndRegisterTeeForOxideToken({
-    teeSigner,
-    oxideStack: stack,
-    l2BridgeAddress: token.address,
+  if (!stack) throw new Error("The source portal stack needs the sandbox's L1")
+  const token = publisher.published()
+  await awaitTeeRegistrationMessage({
     wallet,
-    relayerAccount: accounts[0]!,
+    account: accounts[0]!,
+    registration: stack.teeRegistration,
+    network: Network.SANDBOX,
     feePaymentMethod: sponsoredFeePaymentMethod,
-    bridgeArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
   })
+  const { teeSigner } = linkSandboxTeeSigner(unlinked, stack)
+  tokenService.setTeeSigner(teeSigner)
   const total = 50n * 10n ** 18n
   const deposit = await l1DepositAndClaimPrivateBalance({
     oxideStack: stack,
@@ -91,8 +77,6 @@ export async function prepareLiveMetadataSource(
     recipient: user.getAddress(),
     amount: total,
     sharedSecretFr: Fr.random(),
-    l1ChainId: 31337n,
-    teeSigner,
     tokenContract: token,
     adminUrl: chain.adminUrl,
   })
@@ -128,7 +112,8 @@ export async function prepareLiveMetadataSource(
       secret: secret.toString(),
       portal: d.tokenPortal,
       l2Token: token.address.toString(),
-      rollupVersion,
+      teeRegistry: d.teeRegistry.address.toString(),
+      registrationLeafIndex: stack.teeRegistration.leafIndex,
     },
   }
 }

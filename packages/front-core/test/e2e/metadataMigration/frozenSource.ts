@@ -1,7 +1,4 @@
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { InboxContract } from "@aztec-labs/ethereum/contracts"
-import type { Hex } from "viem"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
@@ -57,11 +54,8 @@ export const SPENT_AFTER_FREEZE = 10n * 10n ** 18n
 /** The second deposit of a source holding only deposits; the live fixture's 50-token deposit is the first. */
 export const SECOND_DEPOSIT = 20n * 10n ** 18n
 
-/** A deposit whose message the freeze archive never absorbed: the portal refunds it from the L1 Inbox. */
+/** A deposit whose message the freeze archive never absorbed: the portal refunds it from its own deposit record. */
 export const UNPROCESSED_DEPOSIT = 5n * 10n ** 18n
-
-/** Anvil's default finality lag; the refund classifier reads an unprocessed deposit only once it is final. */
-const FINALITY_BLOCKS = 64
 
 export type FrozenFunds = "notes" | "deposits"
 
@@ -95,8 +89,6 @@ export async function prepareFrozenMetadataSource(
       recipient: user.getAddress(),
       amount,
       sharedSecretFr: Fr.random(),
-      l1ChainId: 31337n,
-      teeSigner: source.signer,
       tokenContract: source.tokenContract,
       adminUrl: chain.adminUrl,
     })
@@ -115,8 +107,7 @@ export async function prepareFrozenMetadataSource(
     nodeDebug(chain.nodeUrl),
     Number(await chain.node.getBlockNumber()),
   )
-  // One block closes the unprocessed deposit's Inbox tree, which fixes its root, and the freeze comes before a
-  // checkpoint absorbs it.
+  // The freeze snapshots the last proven block, so a deposit made after it is unprocessed.
   const unprocessed = await l1PortalDeposit({
     oxideStack: source.stack,
     recipient: user.getAddress(),
@@ -124,47 +115,21 @@ export async function prepareFrozenMetadataSource(
     sharedSecretFr: Fr.random(),
   })
   descriptors.push(unprocessed)
-  const { publicClient } = source.stack
-  const inbox = new InboxContract(publicClient as never, await source.portal.getInbox())
-  const block = BigInt(unprocessed.l1BlockNumber)
-  const tree = BigInt(
-    (await inbox.getMessageSentEvents(block, block)).find((log) =>
-      log.args.leaf.equals(Fr.fromString(unprocessed.messageKey)),
-    )!.args.checkpointNumber,
-  )
-  for (let mined = 0; (await inbox.getState()).treeInProgress <= tree; mined++) {
-    if (mined === 10) throw new Error(`Inbox tree ${tree} did not close`)
-    await nodeDebug(chain.nodeUrl).mineBlock()
-  }
-  // The block that closed the tree does not absorb it. Proving it first keeps freeze()'s gas estimate valid.
-  await waitForProvenBlock(
-    chain.node,
-    nodeDebug(chain.nodeUrl),
-    Number(await chain.node.getBlockNumber()),
-  )
   await source.portal.freeze({ waitForReceipt: true })
-  await (publicClient as never as { request(args: unknown): Promise<unknown> }).request({
-    method: "anvil_mine",
-    params: [`0x${FINALITY_BLOCKS.toString(16)}`],
-  })
   const [classified] = await readRefundableFrozenDeposits({
     portal: source.portal,
-    inbox,
     node: chain.node,
     depositMetadata: await (await user.makeDepositSpendMetadataResolver())(user.getAddress()),
     descriptors: [unprocessed],
   })
-  if (classified?.kind !== "unprocessed-deposit" || classified.waits)
+  if (classified?.kind !== "unprocessed-deposit")
     throw new Error(`The freeze left the deposit ${classified?.kind ?? "unrefundable"}`)
   if (funds === "notes") {
     // Spending more than the notes hold consumes the deposit, after the freeze archive.
     await send(FROZEN_NOTES[0] + FROZEN_NOTES[1] + SPENT_AFTER_FREEZE / 2n)
     const spent = descriptors[1]!
     const consumed = await isSipaDepositClaimed(chain.node, {
-      l1Portal: source.tuple.portal as Hex,
-      l1ChainId: 31337n,
-      l2Token: AztecAddress.fromStringUnsafe(source.tuple.l2Token),
-      rollupVersion: chain.rollupVersion,
+      portalDomain: await source.portal.getPortalDomain(),
       recipient: user.getAddress(),
       messageSecret: Fr.fromString(spent.sharedSecretSalt),
       amount: BigInt(spent.amount),

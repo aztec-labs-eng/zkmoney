@@ -89,6 +89,10 @@ export type SandboxTeePortalStackOptions = {
   caps?: PortalCapsOpts
   tokenName?: string
   tokenSymbol?: string
+  /** Binds the portal to this underlying instead of a fresh test token. */
+  existingTestToken?: Address
+  /** The stack's L1 key; set it to the underlying's minter when `existingTestToken` is set. */
+  relayerPrivateKey?: Hex
 }
 
 /**
@@ -113,10 +117,10 @@ export async function tryDeploySandboxTeePortalStack(
   const l1Wiring = aztecL1WiringFromNodeInfo(nodeInfo)
 
   const publicClient = createPublicClient({ chain: foundry, transport: http(httpUrl) })
-  const relayerPrivateKey = sharedStack()
-    ? (process.env.E2E_L1_PRIVATE_KEY as Hex)
-    : generatePrivateKey()
-  if (!sharedStack())
+  const relayerPrivateKey =
+    options.relayerPrivateKey ??
+    (sharedStack() ? (process.env.E2E_L1_PRIVATE_KEY as Hex) : generatePrivateKey())
+  if (!sharedStack() && !options.relayerPrivateKey)
     await publicClient.request({
       method: "anvil_setBalance",
       params: [privateKeyToAccount(relayerPrivateKey).address, `0x${(10n ** 21n).toString(16)}`],
@@ -154,6 +158,7 @@ export async function tryDeploySandboxTeePortalStack(
       caps: options.caps,
       tokenName: options.tokenName,
       tokenSymbol: options.tokenSymbol,
+      existingTestToken: options.existingTestToken,
       publishL2Token: options.publishL2Token,
     },
   )
