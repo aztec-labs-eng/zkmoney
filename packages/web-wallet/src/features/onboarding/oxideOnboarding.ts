@@ -746,7 +746,6 @@ async function registrationSessionDeps(
       publicClient,
       env,
       tuple,
-      network: config.network,
     }),
     seedSipaDeposit: makeRegistrationDepositSeeder({
       feeToken: env.feeToken,
@@ -1016,7 +1015,6 @@ export async function buildRetrySignDeps(
       publicClient,
       env,
       tuple,
-      network: config.network,
     }),
     seedSipaDeposit: makeRegistrationDepositSeeder({
       feeToken: env.feeToken,
