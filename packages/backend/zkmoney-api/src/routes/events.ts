@@ -128,6 +128,7 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "onboarding_tag_claimed",
   "onboarding_tag_custody",
   "onboarding_oxide_stage",
+  "golden_ticket_proof",
   "onboarding_completed",
   "wallet_entered",
   "registration_deposit_shown",
@@ -297,6 +298,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "phone_link",
     "security_key",
   ),
+  // With hardware_concurrency: the device class proving depends on.
+  cross_origin_isolated: BOOL,
   custody_to_confirmed_ms: INT,
   duration_ms: INT,
   deposit_intent: BOOL,
@@ -326,6 +329,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   fulfills_request: BOOL,
   // Connected-wallet send vs an external transfer detected by the funding poll.
   funding: enumOf("wallet", "external"),
+  // The core count; see cross_origin_isolated.
+  hardware_concurrency: INT,
   // campaign_in_app_*, and campaign_landing_view / campaign_reserved with `via`: the platform and
   // app whose built-in browser showed the card.
   in_app: enumOf("ios_x", "ios_other", "android_x", "android_other"),
@@ -791,6 +796,17 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
       route: enumOf("random", "paid", "past_user", "ticket"),
     },
     onboarding_oxide_stage: { stage: enumOf("derive", "claim", "broadcast"), prev_stage_ms: INT },
+    // The ticket proof's phases and the device class they depend on.
+    golden_ticket_proof: {
+      status: enumOf("ok", "failed"),
+      wasm_ms: INT,
+      witness_ms: INT,
+      backend_ms: INT,
+      prove_ms: INT,
+      total_ms: INT,
+      cross_origin_isolated: BOOL,
+      hardware_concurrency: INT,
+    },
     onboarding_failed: { step: enumOf("draw", "account", "claim"), code: FORWARDED_PROPS.code },
     wallet_entered: { entry: ENTRY },
     registration_deposit_opened: {},

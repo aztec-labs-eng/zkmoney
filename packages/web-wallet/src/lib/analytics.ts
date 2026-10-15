@@ -123,6 +123,8 @@ export type OnboardingEvent =
   | "onboarding_tag_claimed"
   | "onboarding_tag_custody"
   | "onboarding_oxide_stage"
+  // The ticket proof's phases (wasm, witness, backend, proof) and the device class.
+  | "golden_ticket_proof"
   // `named` separates tag-claiming completions from nameless wallets, which skip the tag events.
   | "onboarding_completed"
   // A finished signup leaving for the wallet, once per account.

@@ -9,6 +9,8 @@ import {
   type Route,
 } from "@playwright/test"
 
+export { collectPageErrors, forwardBrowserProblems } from "./console"
+
 /**
  * Per-test budget. Nothing is expected to use this — it is the ceiling that turns a hang into a
  * report while the run is still worth reading. CI's worst spec is a few minutes; a local run with
@@ -264,40 +266,6 @@ export async function wipeBrowserData(context: BrowserContext, page: Page): Prom
       "obsidion.obsidion_config:analyticsAsked": "true",
     }
   })
-}
-
-// Benign console.errors during a heavy boot — not app failures. The ContractService
-// getInstance line is an expected first-call path; "externalized for browser" is a
-// vite polyfill notice; a bare resource 404 (no stack, asset/network noise) is not a
-// JS error. Real JS errors and uncaught exceptions (pageerror) still fail the test.
-const BENIGN_CONSOLE_ERROR =
-  /getInstance requires at least storage|externalized for browser|Failed to load resource/i
-
-/** Collects genuine page console errors + uncaught exceptions for end-of-test assertion. */
-export function collectPageErrors(page: Page): string[] {
-  const errors: string[] = []
-  page.on("console", (msg) => {
-    const text = msg.text()
-    if (msg.type() === "error" && !BENIGN_CONSOLE_ERROR.test(text)) errors.push(text.slice(0, 300))
-  })
-  page.on("pageerror", (err) => errors.push(String(err).slice(0, 300)))
-  return errors
-}
-
-/**
- * Pipes browser console warnings/errors + uncaught exceptions to the test's stdout, so a long flow
- * that stalls (e.g. a failed background TEE connect) is diagnosable from the CI log without a trace
- * artifact. `label` distinguishes the pages of a two-wallet spec.
- */
-export function forwardBrowserProblems(page: Page, label = "browser"): void {
-  page.on("console", (msg) => {
-    const type = msg.type()
-    if (type !== "error" && type !== "warning") return
-    const text = msg.text()
-    if (BENIGN_CONSOLE_ERROR.test(text)) return
-    console.log(`[${label}:${type}] ${text.slice(0, 500)}`)
-  })
-  page.on("pageerror", (err) => console.log(`[${label}:pageerror] ${String(err).slice(0, 500)}`))
 }
 
 /** Wait for `successText`, failing FAST with the modal report if an error surfaces instead. */

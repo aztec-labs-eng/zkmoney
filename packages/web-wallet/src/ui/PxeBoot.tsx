@@ -24,6 +24,7 @@ import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
 import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
+import { provingDevice } from "../lib/provingDevice"
 import { isActiveTab } from "../platform/storage/activeTab"
 import { reloadPage } from "../platform/storage/walletStorage"
 
@@ -210,6 +211,7 @@ function bootOnce(
     fireEvent("pxe_boot_completed", {
       duration_ms: Math.round(performance.now() - bootStartedAt),
       attempts,
+      ...provingDevice(),
     })
   })()
   return bootPromise

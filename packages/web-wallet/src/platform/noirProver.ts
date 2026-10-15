@@ -22,6 +22,9 @@ function initWasm(): Promise<void> {
   return wasmReady
 }
 
+/** A proof's laps, each reported with the ms since the proof started. */
+export type NoirProofLap = "wasm" | "witness" | "backend" | "proof"
+
 /**
  * bb.js's page-wide instance, the one the PXE's ClientIVC prover takes too, so the wasm module, its
  * worker pool and the reference string load once. It outlives every proof. The logger is the one
@@ -40,21 +43,27 @@ export async function proveNoirCircuit(
   circuit: NoirCircuit,
   inputs: Record<string, unknown>,
   label: string,
+  onLap?: (lap: NoirProofLap, ms: number) => void,
 ): Promise<{ proof: Uint8Array; publicInputs: string[] }> {
   const started = performance.now()
   await initWasm()
-  const step = (name: string) =>
-    console.log(`[${label}] ${name} +${Math.round(performance.now() - started)}ms`)
-  step("wasm ready")
+  const lap = (name: NoirProofLap) => {
+    const ms = Math.round(performance.now() - started)
+    onLap?.(name, ms)
+    return ms
+  }
+  const step = (name: NoirProofLap, text: string) =>
+    console.log(`[${label}] ${text} +${lap(name)}ms`)
+  step("wasm", "wasm ready")
   const witnessMap = abiEncode(circuit.abi as never, inputs as never)
   const bytecode = Uint8Array.from(atob(circuit.bytecode), (c) => c.charCodeAt(0))
   const solved = await executeCircuit(bytecode, witnessMap, () => {
     throw new Error(`${label} has no oracles — a foreign call means the wrong circuit`)
   })
-  step("witness solved")
+  step("witness", "witness solved")
   const backend = new UltraHonkBackend(circuit.bytecode, await proverBackend())
-  step("backend ready")
+  step("backend", "backend ready")
   const result = await backend.generateProof(compressWitness(solved))
-  console.log(`[${label}] proof in ${Math.round(performance.now() - started)}ms`)
+  console.log(`[${label}] proof in ${lap("proof")}ms`)
   return result
 }

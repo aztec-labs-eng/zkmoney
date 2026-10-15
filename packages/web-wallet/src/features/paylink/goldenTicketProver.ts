@@ -4,7 +4,14 @@
  * UltraHonk for the proof. Default verifier target on both sides; the account-service verifies with
  * the key pinned in `@obsidion/core`.
  */
-import { proveNoirCircuit, warmNoirProver, type NoirCircuit } from "../../platform/noirProver"
+import { fireOnboardingEvent } from "../../lib/analytics"
+import { provingDevice } from "../../lib/provingDevice"
+import {
+  proveNoirCircuit,
+  warmNoirProver,
+  type NoirCircuit,
+  type NoirProofLap,
+} from "../../platform/noirProver"
 
 const goldenTicketCircuit = async (): Promise<NoirCircuit> => {
   const m = await import(
@@ -21,5 +28,31 @@ export function warmGoldenTicketProver(): Promise<void> {
 export async function proveGoldenTicketInBrowser(
   inputs: Record<string, unknown>,
 ): Promise<{ proof: Uint8Array; publicInputs: string[] }> {
-  return proveNoirCircuit(await goldenTicketCircuit(), inputs, "golden-ticket")
+  const circuit = await goldenTicketCircuit()
+  const laps: Partial<Record<NoirProofLap, number>> = {}
+  const started = performance.now()
+  let status = "failed"
+  try {
+    const result = await proveNoirCircuit(
+      circuit,
+      inputs,
+      "golden-ticket",
+      (lap, ms) => (laps[lap] = ms),
+    )
+    status = "ok"
+    return result
+  } finally {
+    // Each phase's own duration; a failed proof reports the phases it finished.
+    const between = (from?: number, to?: number) =>
+      from === undefined || to === undefined ? undefined : to - from
+    fireOnboardingEvent("golden_ticket_proof", {
+      status,
+      wasm_ms: laps.wasm,
+      witness_ms: between(laps.wasm, laps.witness),
+      backend_ms: between(laps.witness, laps.backend),
+      prove_ms: between(laps.backend, laps.proof),
+      total_ms: Math.round(performance.now() - started),
+      ...provingDevice(),
+    })
+  }
 }
