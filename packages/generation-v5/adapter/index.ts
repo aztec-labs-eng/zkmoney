@@ -124,6 +124,11 @@ function session(o: {
   return {
     address: account.getAddress().toString(),
 
+    async balance({ tuple }) {
+      const token = AztecAddress.fromStringUnsafe(tuple.l2Token)
+      return (await (await TokenService.create(wallet, account, token)).getBalance()).toString()
+    },
+
     async sipaEvents({ tuple, current, scanHead }) {
       await setupSipaDiscovery({
         artifactFor: () => getBroadcasterArtifact(),
