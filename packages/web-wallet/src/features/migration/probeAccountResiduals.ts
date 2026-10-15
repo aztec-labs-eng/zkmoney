@@ -24,7 +24,7 @@ import {
 } from "@obsidion/sdk"
 import { erc20Abi, type Address } from "viem"
 import { getConfig } from "../../config/env"
-import { getOtherManifestSources, l1PublicClient } from "../../config/oxideTuple"
+import { getAssetTuple, getOtherManifestSources, l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
@@ -61,12 +61,40 @@ export async function reconcilePendingPaylinks(
   if (sec != null) await pendingPaylinkService(checkSpent).pendingPaylinks.reconcile(sec)
 }
 
+/** Where a historic deployment's funds move: the pinned deployment, or a product of its asset. */
+export interface ResidualDestination {
+  tuple: OxideEnvTuple
+  /** The profile asset's symbol; absent for the pinned deployment when no asset names it. */
+  symbol?: string
+}
+
+/** The profile's other assets, each a product that another rollup's deployment of it moves into. */
+async function assetProducts(
+  config: ReturnType<typeof getConfig>,
+): Promise<{ tuple: OxideEnvTuple; symbol: string }[]> {
+  const found = await Promise.all(
+    config.assets.map(async ({ symbol }) => {
+      try {
+        const tuple = await getAssetTuple(config, symbol)
+        return tuple && [{ tuple, symbol }]
+      } catch (error) {
+        // Under-report; next boot retries.
+        console.warn(`[migration] the ${symbol} deployment failed to load:`, error)
+        return []
+      }
+    }),
+  )
+  return found.flatMap((products) => products ?? [])
+}
+
 export async function probeAccountResiduals(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
 ): Promise<{
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
+  /** Each historic deployment's destination by lowercase portal. */
+  destinations: ReadonlyMap<string, ResidualDestination>
   residuals: HistoricResidualSummary[]
   /** Non-terminal withdrawals, surfaced so the user knows they are untouched. */
   pendingWithdrawals: number
@@ -80,21 +108,37 @@ export async function probeAccountResiduals(
     console.warn("[migration] another generation's manifest failed to load:", error)
     return []
   })
-  const { current, historic: listed } = await IntraRollupMigrationService.detectHistoricDeployments(
-    {
-      ...config.oxideProfile,
-      network: config.network,
-      publicClient,
-      reachable: new Set(config.sourceRollupNodes?.keys()),
-      otherSources,
-    },
+  const products = await assetProducts(config)
+  const detected = await IntraRollupMigrationService.detectHistoricDeployments({
+    ...config.oxideProfile,
+    network: config.network,
+    publicClient,
+    reachable: new Set(config.sourceRollupNodes?.keys()),
+    otherSources,
+    products: products.map((p) => p.tuple),
+  })
+  const { current, historic: listed } = detected
+  const symbolOf = (tuple: OxideEnvTuple) =>
+    products.find((p) => p.tuple.portal.toLowerCase() === tuple.portal.toLowerCase())?.symbol
+  const destinations = new Map(
+    [...detected.destinations].map(([portal, tuple]) => [
+      portal,
+      { tuple, symbol: symbolOf(tuple) },
+    ]),
   )
   const readable = await Promise.all(listed.map((tuple) => isReadableSource(current, tuple)))
   const historic = listed.filter((_, i) => readable[i])
   const awaiting = listed.filter((_, i) => !readable[i])
   if (historic.length === 0 && awaiting.length === 0) {
     console.info("[migration] no historic deployments in manifest")
-    return { current, historic, residuals: [], pendingWithdrawals: 0, chainTimeUnknown: false }
+    return {
+      current,
+      historic,
+      destinations,
+      residuals: [],
+      pendingWithdrawals: 0,
+      chainTimeUnknown: false,
+    }
   }
 
   const { transactions, pendingPaylinks } = pendingPaylinkService()
@@ -183,6 +227,7 @@ export async function probeAccountResiduals(
   return {
     current,
     historic,
+    destinations,
     // An incomplete scan stays visible, so an empty result never reads as drained.
     residuals: [...found, ...awaitingFreeze].filter((r) => r.hasResiduals || r.incomplete),
     pendingWithdrawals: countPendingWithdrawals(withdrawals.list()),

@@ -221,9 +221,10 @@ export class IntraRollupMigrationService {
    * Fetch the oxide env manifest and return the pinned deployment alongside the other deployments
    * on its rollup whose portal escrows the same underlying. Every historic portal may still hold
    * user funds — the historic tuples are the residual probe's inputs, and `historic.length === 0`
-   * is the steady state that costs nothing. An entry whose portal holds another asset (the Sky
-   * sUSDS portal) is a separate product, not an older generation. No cache: unlike
-   * {@link detectMigration}, presence of other deployments is a manifest fact, not a diff.
+   * is the steady state that costs nothing. An entry on the pinned rollup whose portal holds another
+   * asset (the Sky sUSDS portal) is a separate product, not an older generation. A deployment on
+   * another rollup whose portal escrows a product's asset migrates into that product. No cache:
+   * unlike {@link detectMigration}, presence of other deployments is a manifest fact, not a diff.
    */
   static async detectHistoricDeployments(
     args: PinnedManifestArgs & {
@@ -232,8 +233,15 @@ export class IntraRollupMigrationService {
       reachable?: ReadonlySet<string>
       /** Deployments another generation's manifest publishes; kept when reachable. */
       otherSources?: readonly OxideEnvTuple[]
+      /** Other live entries on the pinned rollup, such as the Sky sUSDS one. */
+      products?: readonly OxideEnvTuple[]
     },
-  ): Promise<{ current: OxideEnvTuple; historic: OxideEnvTuple[] }> {
+  ): Promise<{
+    current: OxideEnvTuple
+    historic: OxideEnvTuple[]
+    /** Each historic deployment's destination by lowercase portal: `current` or a product. */
+    destinations: ReadonlyMap<string, OxideEnvTuple>
+  }> {
     const fetchImpl = args.fetchImpl ?? fetch
     const res = await fetchImpl(args.manifestUrl)
     if (!res.ok) {
@@ -243,6 +251,11 @@ export class IntraRollupMigrationService {
     }
     const manifest = await res.json()
     const current = extractPinnedOxideEnvTuple(manifest, args, pinnedEntryPolicy(args)).tuple
+    const products = (args.products ?? []).filter(
+      (p) =>
+        p.rollupVersion === current.rollupVersion &&
+        p.portal.toLowerCase() !== current.portal.toLowerCase(),
+    )
     const byPortal = new Map(
       migrationSources(manifest, current, args.reachable).map((t) => [t.portal.toLowerCase(), t]),
     )
@@ -251,19 +264,37 @@ export class IntraRollupMigrationService {
       if (tuple.plainWithdrawalExecutor && args.reachable?.has(portal) && !byPortal.has(portal))
         byPortal.set(portal, tuple)
     }
+    for (const product of products) byPortal.delete(product.portal.toLowerCase())
     const candidates = [...byPortal.values()]
-    if (candidates.length === 0) return { current, historic: [] }
-    const [pinned, ...others] = await Promise.all(
-      [current, ...candidates].map((tuple) =>
-        args.publicClient.readContract({
-          address: tuple.portal as Address,
-          abi: OxidePortalAbi,
-          functionName: "UNDERLYING",
-        }),
-      ),
-    )
-    const historic = candidates.filter((_, i) => others[i]!.toLowerCase() === pinned!.toLowerCase())
-    return { current, historic }
+    if (candidates.length === 0) return { current, historic: [], destinations: new Map() }
+    const underlyings = (
+      await Promise.all(
+        [current, ...products, ...candidates].map((tuple) =>
+          args.publicClient.readContract({
+            address: tuple.portal as Address,
+            abi: OxidePortalAbi,
+            functionName: "UNDERLYING",
+          }),
+        ),
+      )
+    ).map((u) => u.toLowerCase())
+    const [pinned, ...rest] = underlyings
+    const productUnderlyings = rest.slice(0, products.length)
+    const historic: OxideEnvTuple[] = []
+    const destinations = new Map<string, OxideEnvTuple>()
+    candidates.forEach((tuple, i) => {
+      const underlying = rest[products.length + i]
+      const destination =
+        underlying === pinned
+          ? current
+          : tuple.rollupVersion !== current.rollupVersion
+            ? products[productUnderlyings.indexOf(underlying!)]
+            : undefined
+      if (!destination) return
+      historic.push(tuple)
+      destinations.set(tuple.portal.toLowerCase(), destination)
+    })
+    return { current, historic, destinations }
   }
 
   /**

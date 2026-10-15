@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   contracts: { contractService: {} },
   migrate: vi.fn(),
   fee: vi.fn(),
+  tokenCreate: vi.fn(),
 }))
 
 // A real notification store on memory, so a dismiss and the next scan's upsert meet as they would.
@@ -47,6 +48,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     checkSpentViaPaylinkService: () => async () => new Map(),
     AppNotificationStore: { get: () => notes.store },
     runMetadataMigration: h.runMetadata,
+    readSavingsVault: async () => "0x" + "0e".repeat(20),
+    // One sUSDS is worth 1.2 DAI.
+    readSavingsPosition: async () => ({ sharePrice: 12n * 10n ** 17n }),
   }
 })
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about the sheet's content.
@@ -77,8 +81,13 @@ vi.mock("@obsidion/web-ds", () => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   PaylinkService: class {},
+  TokenService: { create: h.tokenCreate },
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
+  l1PublicClient: () => ({}),
+}))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ oxideProfile: { portal: "0x" + "AA".repeat(20) } }),
   fetchLiveProfilePortal: h.live,
@@ -380,6 +389,75 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(detectedModal()).toBeNull()
     expect(h.metadataSession).not.toHaveBeenCalled()
     expect(residualsRow()).toMatchObject({ description: "$0.50 on a frozen version" })
+  })
+
+  it("totals DAI and sUSDS sources in dollars and moves each into its paired destination", async () => {
+    withTokenService()
+    const DAI = 10n ** 18n
+    const savings = { ...current, portal: "0x" + "03".repeat(20), l2Token: "0x" + "04".repeat(32) }
+    const dai = frozen({ tuple: { ...incomplete.tuple, portal: "0x" + "0a".repeat(20) } as never })
+    const susds = frozen({
+      tuple: { ...incomplete.tuple, portal: "0x" + "0b".repeat(20) } as never,
+    })
+    h.tokenCreate.mockResolvedValue("savings-token-service")
+    h.metadataSession.mockImplementation(async ({ historic }) => ({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: {
+        quote: async () => ({
+          movable: historic.portal === dai.tuple.portal ? 100n * DAI : 10n * DAI,
+          stranded: 0n,
+          waiting: 0n,
+        }),
+        needsMigration: async () => false,
+      },
+    }))
+    h.probe.mockResolvedValue({
+      current,
+      historic: [dai.tuple, susds.tuple],
+      destinations: new Map([
+        [susds.tuple.portal.toLowerCase(), { tuple: savings, symbol: "sUSDS" }],
+      ]),
+      residuals: [
+        { ...dai, sweptDeposits: 1 },
+        { ...susds, sweptDeposits: 1 },
+      ],
+      pendingWithdrawals: 0,
+    })
+    await render()
+    const text = detectedModal()?.textContent
+    expect(text).toContain("Amount $100.00")
+    expect(text).toContain("Total $112.00100.00 DAI · 10.00 sUSDS")
+    expect(text).toContain("Also there: $12.00 on another old version.")
+    expect(h.metadataSession).toHaveBeenCalledWith(
+      expect.objectContaining({ historic: dai.tuple, current, toTokenService: {} }),
+    )
+    expect(h.metadataSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        historic: susds.tuple,
+        current: savings,
+        toTokenService: "savings-token-service",
+      }),
+    )
+    // One run per source, in sequence: the DAI run first, then the sUSDS run it leaves.
+    const runs = () => h.metadataSession.mock.calls.slice(-1)[0]![0]
+    h.runMetadata.mockResolvedValue({ plan: "signed-plan", phase: "done" })
+    h.probe.mockResolvedValue({
+      current,
+      historic: [susds.tuple],
+      destinations: new Map([
+        [susds.tuple.portal.toLowerCase(), { tuple: savings, symbol: "sUSDS" }],
+      ]),
+      residuals: [{ ...susds, sweptDeposits: 1 }],
+      pendingWithdrawals: 0,
+    })
+    h.metadataSession.mockClear()
+    await act(async () => button("Upgrade now")!.click())
+    expect(h.metadataSession.mock.calls[0]![0]).toMatchObject({ historic: dai.tuple, current })
+    // A finished run closes the dialog; the next source is offered when it opens again.
+    await act(async () => openMigrationDialog())
+    await act(async () => button("Upgrade now")!.click())
+    expect(runs()).toMatchObject({ historic: susds.tuple, current: savings })
+    expect(h.runMetadata).toHaveBeenCalledTimes(2)
   })
 
   it("names deposits that wait for L1 finality", async () => {
