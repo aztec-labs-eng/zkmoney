@@ -100,17 +100,15 @@ export async function registerMigrationIdentity(
   return { owner, bootstrap }
 }
 
-/**
- * The destination's sweep path: a deposit subsidy and an operation executor for the harness portal. The relayer
- * prices gas off a $1 ETH feed, as the sandbox stub does, so its profit policy accepts the sweep fee.
- */
-export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
-  const { publicClient, relayerWallet, l1Deployment: d } = sandbox.oxideStack
-  const client = l1Client(sandbox)
-  const feed = await deployL1Contract(client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
-    8,
-    10n ** 8n,
-  ])
+/** A $1 ETH/USD feed at Chainlink's address, as the sandbox stub has, so the relayer's profit policy accepts a fee. */
+export async function installEthUsdFeed(sandbox: OxideTokenSandbox) {
+  const { publicClient } = sandbox.oxideStack
+  const feed = await deployL1Contract(
+    l1Client(sandbox),
+    MockV3AggregatorAbi,
+    MockV3AggregatorBytecode,
+    [8, 10n ** 8n],
+  )
   await publicClient.request({
     method: "anvil_setCode" as never,
     params: [ETH_USD_FEED, await publicClient.getCode({ address: feed.address.toString() })] as never,
@@ -124,6 +122,17 @@ export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
       params: [ETH_USD_FEED, toHex(slot, { size: 32 }), toHex(value, { size: 32 })] as never,
     })
   }
+  return feed
+}
+
+/**
+ * The destination's sweep path: a deposit subsidy and an operation executor for the harness portal. The relayer
+ * prices gas off a $1 ETH feed, as the sandbox stub does, so its profit policy accepts the sweep fee.
+ */
+export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
+  const { relayerWallet, l1Deployment: d } = sandbox.oxideStack
+  const client = l1Client(sandbox)
+  const feed = await installEthUsdFeed(sandbox)
   const depositSubsidy = await deployDepositSubsidy(
     client,
     EthAddress.fromString(relayerWallet.account!.address),
