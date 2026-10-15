@@ -4,7 +4,6 @@
  * Returns null when there is no history or the wallet is locked. Every still-escrowed historic
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {

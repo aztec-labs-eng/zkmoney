@@ -1,9 +1,9 @@
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import { TxHash, TxStatus, TxExecutionResult } from "@aztec/stdlib/tx"
-import type { FunctionCall } from "@aztec/stdlib/abi"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
+import { TxHash, TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
+import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import {
   decodeMetadataUpdateIntentData,
   decodeMetadataUpdateProofs,

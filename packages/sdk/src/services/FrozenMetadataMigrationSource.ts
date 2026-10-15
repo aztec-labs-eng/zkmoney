@@ -1,5 +1,5 @@
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { TxHash, TxExecutionResult } from "@aztec/stdlib/tx"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { TxHash, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
 import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
