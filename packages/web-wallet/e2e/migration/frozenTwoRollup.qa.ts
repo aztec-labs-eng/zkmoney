@@ -49,6 +49,8 @@ const FROZEN_DEPOSIT_REFUND = 2
 /** `IExecutor.Flow.UnprocessedDepositRefund`. */
 const UNPROCESSED_DEPOSIT_REFUND = 3
 const SWEEP_EVENT = parseAbiItem("event Sweep(uint256 index, uint256 amount)")
+/** The smallest paylink `NewLinkScreen` creates. */
+const PAYLINK_MINIMUM = 1
 
 test.use({ actionTimeout: 120_000, headless: !process.env.QA_PAUSE })
 
@@ -96,13 +98,15 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
           await signedRegistrationFloor(await storedRegistrationTerms(emptyPage)),
         ),
     })
-    // What the registration leaves goes into a link, which a frozen portal does not refund: under
-    // a cent can stay, and nothing on A can move.
+    // What the registration leaves is below any batch's fee, so nothing on A can move. A leftover a
+    // link can take goes into one, which a frozen portal does not refund: under a cent can stay.
     await pollBalance(emptyPage, 240_000).toBeGreaterThan(0.01)
     const left = await walletBalance(emptyPage)
-    await createPaylink(emptyPage, (Math.floor(left * 100) / 100 - 0.01).toFixed(2))
-    await pollBalance(emptyPage, 240_000).toBeLessThan(0.02)
-    stamp(`onboarded the empty account @${emptyHandle}, its $${left} in a link`)
+    if (left >= PAYLINK_MINIMUM + 0.01) {
+      await createPaylink(emptyPage, (Math.floor(left * 100) / 100 - 0.01).toFixed(2))
+      await pollBalance(emptyPage, 240_000).toBeLessThan(0.02)
+    }
+    stamp(`onboarded the empty account @${emptyHandle} with $${left} left`)
     // An ordinary SIPA deposit nothing spends before the freeze: it refunds as a frozen deposit.
     run("fund-sipa", `pnpm oxide:sandbox:fund-sipa --tag ${handle} --amount 10`, {
       AZTEC_NODE_URL: SOURCE_NODE,
