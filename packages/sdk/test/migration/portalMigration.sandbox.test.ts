@@ -324,10 +324,7 @@ describe("same-rollup portal migration: A → B → C", () => {
       resolveSpendMetadata,
       resolveDepositSpendMetadata,
       waitForL1ToL2Message: (messageHash, timeoutSeconds) =>
-        waitForSandboxL1ToL2Message(wallet, holder, messageHash, {
-          timeoutSeconds,
-          feePaymentMethod: sponsoredFeePaymentMethod,
-        }),
+        waitForSandboxL1ToL2Message(wallet.node, messageHash, { timeoutSeconds }),
       timeoutMs: STEP_TIMEOUT,
     })
     await relayerRun

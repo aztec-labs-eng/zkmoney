@@ -188,32 +188,25 @@ export const sendEmptyTxs = async (
   }
 }
 
-const WARP_UNSUPPORTED = /Method not found|no automine sequencer/
 const WARP_SLOT_TAKEN = /is expired: L1 synced to/
 
 /**
  * Sandbox-only: advance blocks until an L1→L2 inbox message is consumable.
  *
- * Each block comes from the local network's debug RPC: no tx, no key, no client-side proving. A
- * node without that RPC gets a filler tx instead (one proof each).
+ * Each block comes from the local network's debug RPC: no tx, no key, no client-side proving.
+ * Pass `nodeUrl` when `node` is not the default sandbox node.
  */
 export async function waitForSandboxL1ToL2Message(
-  wallet: ObsidionWallet,
-  account: Account,
+  node: AztecNode,
   messageHash: Fr,
-  options?: {
-    timeoutSeconds?: number
-    feePaymentMethod?: EmptyTxFeePaymentMethod
-  },
+  options?: { timeoutSeconds?: number; nodeUrl?: string },
 ): Promise<void> {
-  const debug = createAztecNodeDebugClient(AZTEC_NODE_URL)
+  const debug = createAztecNodeDebugClient(options?.nodeUrl ?? AZTEC_NODE_URL)
   await retryUntil(
     async () => {
-      if (await isL1ToL2MessageReady(wallet.node, messageHash)) return true
+      if (await isL1ToL2MessageReady(node, messageHash)) return true
       await debug.warpL2TimeAtLeastBy(1).catch((error: Error) => {
-        if (WARP_SLOT_TAKEN.test(error.message)) return
-        if (!WARP_UNSUPPORTED.test(error.message)) throw error
-        return sendEmptyTxs(wallet, account, 1, options?.feePaymentMethod)
+        if (!WARP_SLOT_TAKEN.test(error.message)) throw error
       })
       return undefined
     },

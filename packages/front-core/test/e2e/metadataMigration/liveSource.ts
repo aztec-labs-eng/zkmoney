@@ -21,8 +21,6 @@ export type SourceChain = Pick<
   "wallet" | "node" | "accounts" | "sponsoredFeePaymentMethod" | "rollupVersion"
 > & {
   nodeUrl: string
-  /** The node's admin API, which the L1-to-L2 message wait drives; unset is the sandbox default. */
-  adminUrl?: string
 }
 
 export const destinationChain = (sandbox: OxideTokenSandbox): SourceChain => ({
@@ -86,15 +84,13 @@ export async function prepareLiveMetadataSource(
   const deposit = await l1DepositAndClaimPrivateBalance({
     oxideStack: stack,
     wallet,
-    feePaymentMethod: sponsoredFeePaymentMethod,
-    claimSender: accounts[0]!,
     recipient: user.getAddress(),
     amount: total,
     sharedSecretFr: Fr.random(),
     l1ChainId: 31337n,
     teeSigner,
     tokenContract: token,
-    adminUrl: chain.adminUrl,
+    nodeUrl: chain.nodeUrl,
   })
   // The relayer releases source withdrawals from the source's own broadcaster.
   const { contract: broadcaster } = await BroadcasterContract.deploy(

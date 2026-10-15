@@ -1,36 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
-import { GasFees } from "@aztec/stdlib/gas"
+import type { AztecNode } from "@aztec/aztec.js/node"
 import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 
-const h = vi.hoisted(() => ({ ready: vi.fn(), debug: vi.fn(), warp: vi.fn(), fill: vi.fn() }))
+const h = vi.hoisted(() => ({ ready: vi.fn(), debug: vi.fn(), warp: vi.fn() }))
 vi.mock("@aztec/aztec.js/messaging", () => ({ isL1ToL2MessageReady: h.ready }))
 vi.mock("@aztec/stdlib/interfaces/client", () => ({ createAztecNodeDebugClient: h.debug }))
-vi.mock("@aztec/noir-contracts.js/FeeJuice", () => ({
-  FeeJuiceContract: { at: () => ({ methods: { check_balance: () => ({ send: h.fill }) } }) },
-}))
 
 const { waitForSandboxL1ToL2Message } = await import("../../src/utils/helper.js")
 
-let block = 0
-const wallet = {
-  node: {
-    getNodeInfo: async () => ({
-      protocolContractAddresses: { feeJuice: Fr.ZERO },
-      txsLimits: { gas: { daGas: 1, l2Gas: 1 } },
-    }),
-    getCurrentMinFees: async () => GasFees.empty(),
-    getBlockData: async () => undefined,
-    getBlockNumber: async () => block,
-  },
-}
-const account = { getAddress: () => Fr.ZERO }
-const fee = { getGasSettings: () => undefined }
-const wait = (timeoutSeconds = 5) =>
-  waitForSandboxL1ToL2Message(wallet as never, account as never, Fr.ZERO, {
-    timeoutSeconds,
-    feePaymentMethod: fee as never,
-  })
+const node = {} as AztecNode
+const wait = (timeoutSeconds = 5) => waitForSandboxL1ToL2Message(node, Fr.ZERO, { timeoutSeconds })
 
 describe("waitForSandboxL1ToL2Message", () => {
   beforeEach(() => {
@@ -50,19 +30,13 @@ describe("waitForSandboxL1ToL2Message", () => {
     await wait()
     expect(h.debug).toHaveBeenCalledWith(AZTEC_NODE_URL)
     expect(h.warp.mock.calls).toEqual([[1], [1]])
-    expect(h.fill).not.toHaveBeenCalled()
   })
 
-  it.each(["Method not found: nodeDebug_warpL2TimeAtLeastBy", "no automine sequencer is running"])(
-    "sends a filler tx when the node answers %s",
-    async (message) => {
-      h.ready.mockResolvedValueOnce(false).mockResolvedValue(true)
-      h.warp.mockRejectedValue(new Error(message))
-      h.fill.mockImplementation(async () => void block++)
-      await wait()
-      expect(h.fill).toHaveBeenCalledOnce()
-    },
-  )
+  it("warps the node at nodeUrl", async () => {
+    h.ready.mockResolvedValueOnce(false).mockResolvedValue(true)
+    await waitForSandboxL1ToL2Message(node, Fr.ZERO, { nodeUrl: "http://localhost:8081" })
+    expect(h.debug).toHaveBeenCalledWith("http://localhost:8081")
+  })
 
   it("tries again when a warp loses the slot to a concurrent block", async () => {
     h.ready.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValue(true)
@@ -73,14 +47,12 @@ describe("waitForSandboxL1ToL2Message", () => {
     )
     await wait()
     expect(h.warp).toHaveBeenCalledTimes(2)
-    expect(h.fill).not.toHaveBeenCalled()
   })
 
   it("fails on any other warp error", async () => {
     h.ready.mockResolvedValue(false)
     h.warp.mockRejectedValue(new Error("connect ECONNREFUSED 127.0.0.1:8080"))
     await expect(wait()).rejects.toThrow(/ECONNREFUSED/)
-    expect(h.fill).not.toHaveBeenCalled()
   })
 
   it("fails when the message is not consumable in time", async () => {

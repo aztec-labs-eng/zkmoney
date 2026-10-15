@@ -274,10 +274,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       registrant,
       { rollupVersion: nodeInfo.rollupVersion },
     )
-    await waitForSandboxL1ToL2Message(wallet, admin, message.messageHash, {
-      timeoutSeconds: 120,
-      feePaymentMethod: sponsoredFeePaymentMethod,
-    })
+    await waitForSandboxL1ToL2Message(wallet.node, message.messageHash, { timeoutSeconds: 120 })
     messageLeafIndex = message.leafIndex
   }, SETUP_TIMEOUT)
 
@@ -552,10 +549,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
         sweeps[0]!.index,
       )
       expect(messageKey).not.toBeNull()
-      await waitForSandboxL1ToL2Message(sandbox.wallet, admin, messageKey!, {
-        timeoutSeconds: 300,
-        feePaymentMethod: sandbox.sponsoredFeePaymentMethod,
-      })
+      await waitForSandboxL1ToL2Message(sandbox.node, messageKey!, { timeoutSeconds: 300 })
 
       const balanceBefore = await sandbox.tokenService.getBalance(user)
       await sandbox.tokenContract

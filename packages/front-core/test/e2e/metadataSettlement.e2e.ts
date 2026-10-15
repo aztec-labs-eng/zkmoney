@@ -112,8 +112,7 @@ async function sourceRollupChain(nodeUrl: string): Promise<SourceChain> {
   const node = createAztecNodeClient(nodeUrl)
   const { rollupVersion } = await node.getNodeInfo()
   const chain = await setupAdditionalPXE(node, `pxe-source-${Date.now()}`)
-  const adminUrl = process.env.METADATA_SOURCE_ADMIN_URL ?? "http://localhost:8880"
-  return { ...chain, node, nodeUrl, adminUrl, rollupVersion: BigInt(rollupVersion) }
+  return { ...chain, node, nodeUrl, rollupVersion: BigInt(rollupVersion) }
 }
 
 async function until<T>(read: () => Promise<T | undefined>, timeout = 180_000): Promise<T> {
@@ -431,9 +430,7 @@ describe("funded metadata migration through the real relayer", () => {
       sipaSweep.txHash,
       sipaSweep.index,
     )
-    await waitForSandboxL1ToL2Message(wallet, admin, messageKey!, {
-      feePaymentMethod: sponsoredFeePaymentMethod,
-    })
+    await waitForSandboxL1ToL2Message(wallet.node, messageKey!)
     await controller.advance()
     expect(controller.getSnapshot()?.error).toBeUndefined()
     expect(controller.getSnapshot()?.subscriptionTx).toBeDefined()
@@ -459,9 +456,7 @@ describe("funded metadata migration through the real relayer", () => {
               remaining.index,
             )
             if (key)
-              await waitForSandboxL1ToL2Message(wallet, admin, key, {
-                feePaymentMethod: sponsoredFeePaymentMethod,
-              })
+              await waitForSandboxL1ToL2Message(wallet.node, key)
           }
         }
         return undefined
