@@ -31,11 +31,11 @@ describe("forwardBrowserProblems", () => {
     forwardBrowserProblems(page, "visitor")
     log("log", "[golden-ticket] wasm ready +210ms")
     log("log", "[golden-ticket] proof in 9120ms")
-    log("info", "wallet [Perf][ProveTx] pre_prove=12ms prove=0ms total=840ms")
+    log("info", "wallet [Perf][ProveTx] pre_prove=12ms sim=300ms proving=4200ms total=5840ms")
     expect(lines()).toEqual([
       "[visitor:log] [golden-ticket] wasm ready +210ms",
       "[visitor:log] [golden-ticket] proof in 9120ms",
-      "[visitor:info] wallet [Perf][ProveTx] pre_prove=12ms prove=0ms total=840ms",
+      "[visitor:info] wallet [Perf][ProveTx] pre_prove=12ms sim=300ms proving=4200ms total=5840ms",
     ])
   })
 

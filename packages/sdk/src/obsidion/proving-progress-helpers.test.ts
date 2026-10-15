@@ -6,7 +6,6 @@ import {
 } from "@obsidion/proving-progress"
 import type { PXE } from "@aztec/pxe/client/lazy"
 import {
-  PerfBucketAccumulator,
   proveTxWithProgress,
   readPerfLogFlag,
   readTimingBenchFlag,
@@ -116,68 +115,6 @@ describe("proveTxWithProgress", () => {
     ).rejects.toThrow("sync failure")
     expect(resetCount).toBe(1) // sync runs inside the try → catch clears the stage
     expect(proveTxCalled).toBe(false)
-  })
-})
-
-describe("PerfBucketAccumulator", () => {
-  it("captures sim/witgen/prove durations from singleton events", () => {
-    const acc = new PerfBucketAccumulator()
-    acc.subscribe()
-
-    provingProgress.emitStageStart(ProvingStage.Simulating)
-    provingProgress.emitStageComplete(ProvingStage.Simulating)
-    provingProgress.emitStageStart(ProvingStage.Witgen)
-    provingProgress.emitStageComplete(ProvingStage.Witgen)
-    provingProgress.emitStageStart(ProvingStage.Proving)
-    provingProgress.emitStageComplete(ProvingStage.Proving)
-
-    const { sim, witgen, prove } = acc.snapshot()
-    expect(typeof sim).toBe("number")
-    expect(typeof witgen).toBe("number")
-    expect(typeof prove).toBe("number")
-    expect(sim).toBeGreaterThanOrEqual(0)
-    expect(witgen).toBeGreaterThanOrEqual(0)
-    expect(prove).toBeGreaterThanOrEqual(0)
-
-    acc.unsubscribe()
-  })
-
-  it("returns 0 for stages that never completed", () => {
-    const acc = new PerfBucketAccumulator()
-    acc.subscribe()
-    provingProgress.emitStageStart(ProvingStage.Simulating)
-    // no complete fires
-    const { sim, witgen, prove } = acc.snapshot()
-    expect(sim).toBe(0)
-    expect(witgen).toBe(0)
-    expect(prove).toBe(0)
-    acc.unsubscribe()
-  })
-
-  it("unsubscribe removes both listeners (no leak across calls)", () => {
-    const startCount = provingProgress.listenerCount("stage-start")
-    const completeCount = provingProgress.listenerCount("stage-complete")
-
-    const acc = new PerfBucketAccumulator()
-    acc.subscribe()
-    expect(provingProgress.listenerCount("stage-start")).toBe(startCount + 1)
-    expect(provingProgress.listenerCount("stage-complete")).toBe(completeCount + 1)
-
-    acc.unsubscribe()
-    expect(provingProgress.listenerCount("stage-start")).toBe(startCount)
-    expect(provingProgress.listenerCount("stage-complete")).toBe(completeCount)
-  })
-
-  it("subscribe + unsubscribe twice is a no-op (stable handler refs)", () => {
-    const startCount = provingProgress.listenerCount("stage-start")
-
-    const acc = new PerfBucketAccumulator()
-    acc.subscribe()
-    acc.unsubscribe()
-    acc.subscribe()
-    acc.unsubscribe()
-
-    expect(provingProgress.listenerCount("stage-start")).toBe(startCount)
   })
 })
 
