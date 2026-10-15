@@ -21,7 +21,9 @@ import {
  * in Chrome. 1Password needs
  * only a browser whose attachment label is trusted: its extension and the macOS passkey sheet
  * both answer under its id with key material, while its Windows app returns none and is refused
- * after creation. The sheet decides where it opens; the row only says what is admitted.
+ * after creation. Firefox on Windows and Linux sends no Client Hints, so its row, 1Password alone
+ * through the extension, is read from the user-agent string. The sheet decides where it opens; the
+ * row only says what is admitted.
  */
 
 export type LocalManager = "apple" | "gpm" | "1password"
@@ -33,8 +35,10 @@ export type Row =
   | "macFirefox"
   | "windowsChrome"
   | "windowsEdgeBrave"
+  | "windowsFirefox"
   | "linuxChrome"
   | "linuxEdgeBrave"
+  | "linuxFirefox"
 
 /**
  * A line saying Chrome can create on this computer in Google Password Manager. Named only while
@@ -64,7 +68,7 @@ export type LocalCreation = Extract<LaptopCreation, { local: true }>
 
 export type Withdrawn = Readonly<Record<Row, readonly LocalManager[]>>
 
-/** Managers a release gate withdrew, per row. Empty at launch; one entry removes a manager. */
+/** Managers a release gate withdrew, per row; one entry removes a manager. */
 export const WITHDRAWN: Withdrawn = {
   macChrome: [],
   macEdgeBrave: [],
@@ -72,8 +76,11 @@ export const WITHDRAWN: Withdrawn = {
   macFirefox: [],
   windowsChrome: [],
   windowsEdgeBrave: [],
+  // 1Password's Firefox extension (8.12.41) gives up on production's related-origin requests.
+  windowsFirefox: ["1password"],
   linuxChrome: [],
   linuxEdgeBrave: [],
+  linuxFirefox: ["1password"],
 }
 
 /** The first Firefox that reports the provider's id for a passkey made on a Mac; older ones zero it. */
@@ -136,6 +143,10 @@ export function laptopCreationFor(
     const chromeKey: Row = windows ? "windowsChrome" : "linuxChrome"
     if (googleChrome) return row(ua.osFamily, chromeKey, ["gpm", "1password"], withdrawn)
     const gpmTip = admits(chromeKey, "gpm") ? "gpm" : undefined
+    if (ua.browserFamily === "firefox") {
+      const key: Row = windows ? "windowsFirefox" : "linuxFirefox"
+      return row(ua.osFamily, key, ["1password"], withdrawn, gpmTip)
+    }
     // Another Chromium has no Google Password Manager; 1Password is what it can use.
     if (hinted && TRUSTED_CHROMIUM.includes(ua.browserFamily)) {
       const key: Row = windows ? "windowsEdgeBrave" : "linuxEdgeBrave"

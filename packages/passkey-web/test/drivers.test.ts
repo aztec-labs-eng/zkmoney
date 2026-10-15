@@ -14,7 +14,7 @@ import { bytesToBase64Url, bytesToHex } from "../src/ceremony/bytes.js"
 import type { PasskeyHint } from "../src/ceremony/passkeyCeremony.js"
 import { UNKNOWN_PROVENANCE, decodeUserHandleProvenance } from "../src/ceremony/userHandle.js"
 import type { DevicePosture } from "../src/policy/devicePosture.js"
-import type { LocalManager } from "../src/policy/laptopCreation.js"
+import { type LocalManager, WITHDRAWN, laptopCreationFor } from "../src/policy/laptopCreation.js"
 import {
   type ObservedCeremony,
   type PasskeyCreationOptions,
@@ -30,7 +30,9 @@ import {
   RelatedOriginPasskeyError,
   passkeyWritten,
 } from "../src/policy/passkeyErrors.js"
+import { trustsAttachmentLabel } from "../src/policy/passkeyCapabilities.js"
 import { CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID } from "../src/policy/passkeyProviders.js"
+import { passkeyRouteFor } from "../src/policy/passkeyTelemetry.js"
 import { hmac } from "@noble/hashes/hmac"
 import { sha256 as nobleSha256 } from "@noble/hashes/sha256"
 import {
@@ -68,7 +70,7 @@ function create(
     rpName: "zk.money",
     userName: "@alice",
     challengeForChained: () => CHALLENGE,
-    // Every local row but Firefox's is on a browser whose label is trusted.
+    // Every local row but Firefox's Mac row is on a browser whose label is trusted.
     ...(extra.localCreation ? { attachmentLabelTrusted: true } : {}),
     ...extra,
   })
@@ -370,6 +372,77 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       expect((await apple.run).slot).toBe("second")
       expect(apple.ceremony.assertRequests).toHaveLength(0)
     })
+  })
+
+  describe("Firefox's Windows and Linux rows: 1Password alone, behind a trusted label", () => {
+    /** The driver's options as the wallet builds them from the row, once a gate admits it. */
+    const firefox = (userAgent: string, fake: FakeCeremonyOptions) => {
+      const ua = parseUserAgent({ userAgent })
+      const admitted = { ...WITHDRAWN, windowsFirefox: [], linuxFirefox: [] }
+      const creation = laptopCreationFor(ua, admitted)
+      if (!creation.local) throw new Error("no local row")
+      return create(
+        "laptop",
+        { route: "local", ...fake },
+        {
+          userAgent: ua,
+          localCreation: { managers: creation.managers },
+          attachmentLabelTrusted: trustsAttachmentLabel(ua),
+        },
+      )
+    }
+    const onePassword = { manager: "1password", aaguid: ONEPASSWORD_AAGUID } as const
+
+    for (const [os, userAgent, context] of [
+      [
+        "Windows",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:139.0) Gecko/20100101 Firefox/139.0",
+        "windows_local",
+      ],
+      [
+        "Linux",
+        "Mozilla/5.0 (X11; Linux x86_64; rv:139.0) Gecko/20100101 Firefox/139.0",
+        "laptop_other_local",
+      ],
+    ] as const) {
+      describe(os, () => {
+        it("binds 1Password's answer that brings its key, written as this computer's", async () => {
+          const { ceremony, run } = firefox(userAgent, onePassword)
+          const result = await run
+          expect(result.slot).toBe("second")
+          expect(ceremony.assertRequests).toHaveLength(0)
+          expect(
+            decodeUserHandleProvenance(ceremony.creds.get(result.created.credentialId)!.handle),
+          ).toEqual({ context, ...NO_CLAIMS })
+          expect(passkeyRouteFor("create", result.created)).toBe("same_device")
+        })
+
+        it("refuses another provider's id", async () => {
+          const windowsHello = "08987058-cadc-4b81-b6e1-30de50dcbe96"
+          for (const aaguid of [GPM_AAGUID, BITWARDEN, windowsHello]) {
+            await expect(firefox(userAgent, { aaguid }).run).rejects.toThrow(
+              named("UnsupportedProviderError"),
+            )
+          }
+        })
+
+        it("binds the follow-up's key for the same passkey, and refuses a follow-up with none", async () => {
+          const later = firefox(userAgent, { ...onePassword, prfAtCreate: false })
+          const result = await later.run
+          expect(result.chained?.credentialId).toBe(result.created.credentialId)
+          expect(bytesToHex(result.prfOutput)).toBe(
+            bytesToHex(later.ceremony.prfFor(result.created.credentialId, "second")),
+          )
+          const none = firefox(userAgent, {
+            ...onePassword,
+            prfAtCreate: false,
+            prfAtAssert: false,
+          })
+          await expect(none.run).rejects.toMatchObject({ name: "NoPrfError", manager: "1password" })
+          expect(none.ceremony.asserts).toHaveLength(1)
+        })
+      })
+    }
   })
 
   it("refuses a manager a gate withdrew, and the unmeasured ones, with the local-route copy", async () => {
