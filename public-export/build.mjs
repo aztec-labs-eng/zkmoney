@@ -130,16 +130,23 @@ const projectFiles = [
   "scripts/passkeys/assert-target.mjs",
   "test/fixtures/mskPrfParity.json",
 ]
-const privateTestRoots = ["packages/web-wallet/e2e", "packages/sdk/test/sandbox", "packages/sdk/test/shared-stack"]
+const privateTestRoots = [
+  "packages/web-wallet/e2e",
+  "packages/sdk/test/sandbox",
+  "packages/sdk/test/shared-stack",
+  "packages/front-core/test/e2e/metadataMigration",
+]
 const privateTestFiles = new Set([
   "packages/web-wallet/playwright.config.ts",
   "packages/sdk/vitest.sandbox.config.ts",
   "packages/sdk/vitest.sandbox.parallel.config.ts",
   "packages/sdk/vitest.relayer.config.ts",
+  "packages/front-core/vitest.e2e.config.ts",
 ])
 function omitPrivateTest(path) {
   if (under(path, privateTestRoots) || privateTestFiles.has(path)) return true
   if (path.startsWith("packages/sdk/") && /\.(sandbox|relayer)\.test\.ts$/.test(path)) return true
+  if (path.startsWith("packages/front-core/") && path.endsWith(".e2e.ts")) return true
   if ((path.startsWith("packages/web-wallet/test/") || path.startsWith("packages/sdk/test/")) && /\.(ts|tsx|mjs|js)$/.test(path)) {
     const contents = readFileSync(join(repo, path), "utf8")
     return /@obsidion\/(account-service|e2e-harness|zkmoney-api)/.test(contents) ||
@@ -180,6 +187,9 @@ for (const [name, excluded] of Object.entries(manifest.excludedTestDependencies)
     for (const script of Object.keys(data.scripts)) {
       if (script.startsWith("test:e2e") || script.startsWith("sandbox:") || script === "test:iac:viewer") delete data.scripts[script]
     }
+  }
+  if (name === "@obsidion/front-core") {
+    for (const script of Object.keys(data.scripts)) if (script.startsWith("test:e2e")) delete data.scripts[script]
   }
   if (name === "@obsidion/sdk") {
     for (const script of ["test:sandbox", "test:sandbox:parallel", "test:paylink-relayer", "typecheck:shared-e2e"]) delete data.scripts[script]
