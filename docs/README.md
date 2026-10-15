@@ -58,6 +58,12 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `current` | [`paylink/golden-ticket.md`](paylink/golden-ticket.md) | Paylink golden ticket: the link pays for the recipient's registration, the Noir proof and account-service entitlement behind the ticket schedule, the two-cut burn, and the signup, activation and recovery flows. |
 | `current` | [`messaging/xmtp.md`](messaging/xmtp.md) | XMTP identity and client lifecycle, signed Registry binding, transfer notifications, payment requests and the inbox for requests from non-contacts, and ConnectBack delivery and verification. |
 
+## Protocol migration
+
+| Lifecycle | Document | Scope |
+| --- | --- | --- |
+| `current` | [`state-migration/metadata-migration.md`](state-migration/metadata-migration.md) | Moving a registered account's record and funds to a new Oxide deployment. |
+
 ## Operations and verification
 
 | Lifecycle | Document | Scope |
@@ -66,7 +72,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `ops` | [`deploy-dev-campaign.md`](deploy-dev-campaign.md) | Dev campaign RDS and AWS hostname migration, branch deployment, and cutover checks. |
 | `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime configuration, cutover blockers, and what only the staged-mainnet smoke can validate. |
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
-| `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, health assertion, onboarding, DAI funding, swap-on-withdraw as the worked example, teardown, and the failure modes that surface as silence. |
+| `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, health assertion, onboarding, DAI funding, worked examples (swap-on-withdraw, frozen-portal and two-rollup migration, email paylinks), teardown, and the failure modes that surface as silence. |
 | `ops` | [`ci-shared-e2e.md`](ci-shared-e2e.md) | Single-job shared E2E stack, native parallel lanes, suite isolation and reporting. |
 | `ops` | [`analytics/environments.md`](analytics/environments.md) | Staging/production metrics routing, project credentials, dashboard seeding, release verification, and the wallet geography rollout checks. |
 | `ops` | [`analytics/dashboards.md`](analytics/dashboards.md) | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, the country and region on consented wallet events, the gated Postgres precision views, and error reports read from Postgres through the cloud-console. |

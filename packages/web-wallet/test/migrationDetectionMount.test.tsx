@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
   probe: vi.fn(),
   reconcile: vi.fn(),
   live: vi.fn(),
+  metadataSession: vi.fn(),
+  runMetadata: vi.fn(),
   aztec: { obsidionWallet: {} },
   account: { obsidionAccount: {} },
   asset: { current: { tokenService: undefined as unknown, loadAssets: async () => {} } },
@@ -43,6 +45,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     bootPriority: { whenBalanceSettled: async () => {} },
     checkSpentViaPaylinkService: () => async () => new Map(),
     AppNotificationStore: { get: () => notes.store },
+    runMetadataMigration: h.runMetadata,
+    metadataMigrationPhaseLabel: { awaitingMessages: "Waiting for your deposit and sponsorship" },
   }
 })
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about the sheet's content.
@@ -83,6 +87,10 @@ vi.mock("../src/features/migration/probeAccountResiduals", () => ({
   probeAccountResiduals: h.probe,
   reconcilePendingPaylinks: h.reconcile,
 }))
+vi.mock("../src/features/migration/createWebMetadataMigration", () => ({
+  createWebMetadataMigration: h.metadataSession,
+  webMetadataMigrationKey: () => "migration-test",
+}))
 vi.mock("../src/features/migration/runIntraRollupMigration", () => ({
   runIntraRollupMigration: h.migrate,
 }))
@@ -92,6 +100,7 @@ vi.mock("../src/features/migration/migrationFee", async (importOriginal) => ({
 }))
 
 const { showReportableError } = await import("../src/errors/errorModal")
+const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const { getOperationStore, runOperation } = await import("../src/features/operations/operations")
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
@@ -103,8 +112,10 @@ const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
 const incomplete: HistoricResidualSummary = {
   tuple: { portal: "0x" + "01".repeat(20), l2Token: "0x" + "01".repeat(32) } as never,
   balance: 0n,
+  frozen: false,
   sweptDeposits: 0,
   inTransitDeposits: 0,
+  waitingDeposits: 0,
   paylinkEscrows: 0,
   lockedPaylinks: [],
   paylinkCandidates: [],
@@ -170,6 +181,250 @@ const button = (label: string) =>
 const retryButton = () => button("Try again")
 const detectedModal = () => document.querySelector('[data-testid="migration-detected-modal"]')
 
+describe("MigrationDetectionMount — metadata external funding", () => {
+  it("shows the prepared address, exact fee and positive-deposit minimum after publication", async () => {
+    withTokenService()
+    const record = { plan: "signed-plan", phase: "awaitingMessages" }
+    let publish = () => {}
+    const controller = {
+      load: async () => {},
+      getSnapshot: () => record,
+      subscribe: (listener: () => void) => {
+        publish = listener
+        return () => {}
+      },
+    }
+    h.metadataSession.mockResolvedValue({
+      controller,
+      service: {
+        needsMigration: async () => true,
+        funding: async () => ({
+          address: "0x" + "12".repeat(20),
+          token: "0x" + "34".repeat(20),
+          fee: 500_000_000_000_000_000n,
+          minimumAmount: 500_000_000_000_000_001n,
+          symbol: "DAI",
+          decimals: 18,
+          external: true,
+        }),
+      },
+    })
+    h.runMetadata.mockImplementation(async (_controller, { onProgress }) => {
+      publish()
+      await onProgress()
+      return record
+    })
+    h.probe.mockResolvedValue({
+      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      historic: [],
+      residuals: [],
+      pendingWithdrawals: 0,
+    })
+    await render()
+    expect(h.runMetadata).not.toHaveBeenCalled()
+    await act(async () => {
+      ;[...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Migrate")!
+        .click()
+    })
+    expect(container.textContent).toContain("0.500000000000000001 DAI")
+    expect(container.textContent).toContain("settlement fee is 0.5 DAI")
+    expect(container.textContent).toContain("0x" + "12".repeat(20))
+    expect(container.textContent).toContain("0x" + "34".repeat(20))
+    expect(h.runMetadata).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("MigrationDetectionMount — frozen sources", () => {
+  const current = {
+    ...incomplete.tuple,
+    portal: "0x" + "02".repeat(20),
+    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+  }
+  const frozen = (over: Partial<HistoricResidualSummary>): HistoricResidualSummary => ({
+    ...incomplete,
+    frozen: true,
+    incomplete: false,
+    ...over,
+  })
+  const session = (movable: boolean) =>
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: { movable: async () => movable, needsMigration: async () => false },
+    })
+  const probe = (residual: HistoricResidualSummary) =>
+    h.probe.mockResolvedValue({
+      current,
+      historic: [residual.tuple],
+      residuals: [residual],
+      pendingWithdrawals: 0,
+    })
+
+  it("offers Move funds for a source holding only deposits, with no amount it cannot show", async () => {
+    withTokenService()
+    session(true)
+    probe(frozen({ sweptDeposits: 2 }))
+    await render()
+    expect(detectedModal()?.textContent).toContain("Your funds sit on a retired version")
+    expect(detectedModal()?.textContent).not.toContain("Amount")
+    expect(button("Move funds")).toBeDefined()
+  })
+
+  it("names a balance no refund batch can afford instead of offering to move it", async () => {
+    withTokenService()
+    session(false)
+    probe(frozen({ balance: 5n * 10n ** 17n, sweptDeposits: 1 }))
+    await render()
+    expect(detectedModal()).toBeNull()
+    expect(residualsRow()).toMatchObject({
+      description: "$0.50 too small to move · 1 unclaimed deposit(s)",
+    })
+  })
+
+  it("names a frozen balance a destination without the metadata flow cannot take", async () => {
+    withTokenService()
+    h.probe.mockResolvedValue({
+      current: { ...current, updateMetadataSIPAImplementation: undefined },
+      historic: [incomplete.tuple],
+      residuals: [frozen({ balance: 5n * 10n ** 17n })],
+      pendingWithdrawals: 0,
+    })
+    await render()
+    expect(detectedModal()).toBeNull()
+    expect(h.metadataSession).not.toHaveBeenCalled()
+    expect(residualsRow()).toMatchObject({ description: "$0.50 on a frozen version" })
+  })
+
+  it("names unprocessed deposits that wait for the old network to close their Inbox tree", async () => {
+    withTokenService()
+    session(false)
+    probe(frozen({ waitingDeposits: 2 }))
+    await render()
+    expect(detectedModal()).toBeNull()
+    expect(residualsRow()).toMatchObject({
+      description: "2 deposit(s) waiting on the old network",
+    })
+  })
+
+  it("reads a failed check as incomplete, never as nothing to move", async () => {
+    withTokenService()
+    h.metadataSession.mockRejectedValue(new Error("source node down"))
+    probe(frozen({ sweptDeposits: 1 }))
+    await render()
+    expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+  })
+})
+
+describe("MigrationDetectionMount — metadata resume", () => {
+  it("starts only on consent, ignores duplicate clicks and exposes a resumable service error", async () => {
+    withTokenService()
+    let snapshot = {
+      plan: "signed-plan",
+      phase: "awaitingMessages",
+      error: undefined as string | undefined,
+    }
+    let publish = () => {}
+    let finish!: () => void
+    const controller = {
+      load: async () => {},
+      getSnapshot: () => snapshot,
+      subscribe: (listener: () => void) => {
+        publish = listener
+        return () => {}
+      },
+    }
+    h.metadataSession.mockResolvedValue({
+      controller,
+      service: { needsMigration: async () => true },
+    })
+    h.runMetadata.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          publish()
+          finish = () => {
+            snapshot = {
+              ...snapshot,
+              phase: "needsAttention",
+              error: "Destination registry changed",
+            }
+            publish()
+            resolve(snapshot)
+          }
+        }),
+    )
+    const current = {
+      ...incomplete.tuple,
+      updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+    }
+    h.probe.mockResolvedValue({ current, historic: [], residuals: [], pendingWithdrawals: 0 })
+    await render()
+    expect(h.runMetadata).not.toHaveBeenCalled()
+    const button = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Migrate",
+    )!
+    await act(async () => {
+      button.click()
+      button.click()
+    })
+    expect(h.runMetadata).toHaveBeenCalledTimes(1)
+    expect(h.runMetadata).toHaveBeenCalledWith(
+      controller,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
+    expect(button.disabled).toBe(true)
+    expect(container.textContent).toContain("Waiting for your deposit and sponsorship")
+    await act(async () => finish())
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      "Destination registry changed",
+    )
+    expect(button.disabled).toBe(false)
+    expect(button.textContent).toBe("Continue migration")
+    await act(async () => button.click())
+    expect(h.runMetadata).toHaveBeenCalledTimes(2)
+    await act(async () => finish())
+  })
+
+  it("offers a saved migration on a fresh mount and runs it only on a click", async () => {
+    withTokenService()
+    const record = { plan: "signed-plan", phase: "awaitingMessages" }
+    const read = webStorage.getItem.bind(webStorage)
+    const saved = vi
+      .spyOn(webStorage, "getItem")
+      .mockImplementation(async (key) =>
+        key === "migration-test" ? JSON.stringify(record) : read(key),
+      )
+    try {
+      const controller = {
+        load: async () => {},
+        getSnapshot: () => record,
+        subscribe: () => () => {},
+      }
+      h.metadataSession.mockResolvedValue({
+        controller,
+        service: { needsMigration: async () => false },
+      })
+      h.runMetadata.mockResolvedValue(record)
+      const current = {
+        ...incomplete.tuple,
+        updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+      }
+      h.probe.mockResolvedValue({
+        current,
+        historic: [{ ...incomplete.tuple, portal: "0x" + "02".repeat(20) }],
+        residuals: [],
+        pendingWithdrawals: 0,
+      })
+      await render()
+      expect(button("Continue migration")).toBeDefined()
+      expect(h.runMetadata).not.toHaveBeenCalled()
+      await act(async () => button("Continue migration")!.click())
+      expect(h.runMetadata).toHaveBeenCalledTimes(1)
+    } finally {
+      saved.mockRestore()
+    }
+  })
+})
+
 describe("MigrationDetectionMount — incomplete probe", () => {
   it("shows Retry and runs one probe for two immediate clicks", async () => {
     withTokenService()
@@ -207,6 +462,7 @@ const withBalance: HistoricResidualSummary = {
   ...incomplete,
   balance: 85n * 10n ** 18n,
   inTransitDeposits: 1,
+  waitingDeposits: 0,
   incomplete: false,
 }
 

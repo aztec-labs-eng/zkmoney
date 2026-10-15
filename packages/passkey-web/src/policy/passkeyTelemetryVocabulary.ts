@@ -44,6 +44,9 @@ export const PASSKEY_REFUSAL_REASONS = [
   "ambiguous_passkey",
   "related_origin",
   "passkey_mismatch",
+  "apple_below_floor",
+  "provider_unnamed",
+  "local_route_mismatch",
 ] as const
 export type PasskeyRefusalReason = (typeof PASSKEY_REFUSAL_REASONS)[number]
 
@@ -112,6 +115,29 @@ export type PasskeyElapsed = (typeof PASSKEY_ELAPSED)[number]
  */
 export const PASSKEY_PHONE_REACHES = ["ok", "no_hybrid", "unknown"] as const
 export type PasskeyPhoneReach = (typeof PASSKEY_PHONE_REACHES)[number]
+
+/**
+ * The name of the value a failed attempt threw, from this list only; the message never travels.
+ * `other` is any name outside it.
+ */
+export const PASSKEY_ERROR_NAMES = [
+  "AbortError",
+  "NotAllowedError",
+  "NotSupportedError",
+  "NotReadableError",
+  "SecurityError",
+  "InvalidStateError",
+  "ConstraintError",
+  "UnknownError",
+  "DataError",
+  "TypeError",
+  "other",
+] as const
+export type PasskeyErrorName = (typeof PASSKEY_ERROR_NAMES)[number]
+
+/** What a phone's platform-authenticator check answered; `unknown` when the API is absent or threw. */
+export const PASSKEY_PLATFORM_AUTHENTICATORS = ["yes", "no", "unknown"] as const
+export type PasskeyPlatformAuthenticator = (typeof PASSKEY_PLATFORM_AUTHENTICATORS)[number]
 
 /**
  * Where the passkey an assertion answered with was made, as its user handle claims: the device
@@ -192,6 +218,8 @@ export const PASSKEY_CEREMONY_ENUM_PROPS = {
   attempt: PASSKEY_ATTEMPTS,
   elapsed: PASSKEY_ELAPSED,
   phone_reach: PASSKEY_PHONE_REACHES,
+  error_name: PASSKEY_ERROR_NAMES,
+  platform_authenticator: PASSKEY_PLATFORM_AUTHENTICATORS,
   made_on: PASSKEY_MADE_ON,
   device_class: PASSKEY_DEVICE_CLASSES,
   os: PASSKEY_OS_FAMILIES,

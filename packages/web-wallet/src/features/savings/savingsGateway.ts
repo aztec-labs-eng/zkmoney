@@ -21,6 +21,7 @@ import {
   expectedSavingsNet,
   quoteSavingsMove,
   readSkyFactoryPortals,
+  readSavingsApy,
   readSavingsPosition,
   readSavingsVault,
   resolveSkyFactory,
@@ -85,6 +86,16 @@ export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple 
     () => {},
   )
   return tuple
+}
+
+/** Sky's live savings rate, with no account: what the landing advertises. */
+export async function readLiveSavingsApy(): Promise<number | undefined> {
+  const config = getConfig()
+  const tuple = await getSavingsTuple(config)
+  if (!tuple) return undefined
+  const client = l1PublicClient(config)
+  const vault = await readSavingsVault(client, tupleField(tuple, "portal"))
+  return readSavingsApy(client, vault, { l1ChainId: config.l1ChainId })
 }
 
 /**

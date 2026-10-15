@@ -378,9 +378,9 @@ describe("registrationDepositCredit", () => {
       dai(9.45),
     ],
     [
-      "staging's 15 DAI deposit, 5 DAI fee and 0.1 cut",
-      { gross: dai(15), floor: dai(15), feeOwed: dai(5), fpcCut: dai(0.1) },
-      dai(9.9),
+      "staging's 10 DAI deposit, 5.5 DAI fee and 0.1 cut",
+      { gross: dai(10), floor: dai(9.4), feeOwed: dai(5.5), fpcCut: dai(0.1) },
+      dai(4.4),
     ],
   ])("nets %s", (_, input, credit) => {
     expect(registrationDepositCredit(input)).toEqual({ credit, short: false })
@@ -578,8 +578,8 @@ it("preserves the campaign expectation when the same quote is refreshed, but nev
 })
 
 describe("what to ask for and what the chain takes are two figures", () => {
-  // Staging's v9 controller: a 14.5 floor under the 15 every registration is asked for.
-  const staging = { min: dai(9.5), fee: dai(5) }
+  // Staging's signed schedule: a 9.4 floor under the 10 every registration is asked for.
+  const staging = { min: dai(3.9), fee: dai(5.5) }
   // An earned schedule: the tag price waived down to the relayer's cut, its 4.9 floor under the 5
   // an earned tag is asked for.
   const earned = { min: dai(4.4), fee: dai(0.5) }
@@ -588,10 +588,16 @@ describe("what to ask for and what the chain takes are two figures", () => {
 
   it.each([
     ["before any schedule is known, with no split", undefined, CUT, undefined, undefined],
-    ["once the schedule lands, with headroom over the floor", staging, CUT, dai(5), dai(14.5)],
-    ["on the schedule alone, the floor waiting for the cut", staging, undefined, dai(5), undefined],
+    ["once the schedule lands, with headroom over the floor", staging, CUT, dai(5.5), dai(9.4)],
+    [
+      "on the schedule alone, the floor waiting for the cut",
+      staging,
+      undefined,
+      dai(5.5),
+      undefined,
+    ],
   ])("asks the constant standard total %s", (_, schedule, cut, fee, floor) => {
-    expect(registrationQuote(schedule, "standard", cut)).toEqual({ total: dai(15), fee, floor })
+    expect(registrationQuote(schedule, "standard", cut)).toEqual({ total: dai(10), fee, floor })
   })
 
   it("asks the earned total for an earned schedule, with headroom over its floor", () => {

@@ -7,9 +7,9 @@
 //
 // The pinned entry carries the ATOMIC attestation triple `enclaveUrl` ↔ `portal` ↔ `pcr0`
 // (the enclave is verified against the on-chain portal binding), so consumers never mix that
-// triple across entries. Every other entry on the same rollup and underlying
-// (intraRollupMigrationSources plus the caller's UNDERLYING read) identifies a deployment a user
-// may still hold funds on AND supplies the enclave the migration burn is co-signed against.
+// triple across entries. Every other entry on the same rollup and underlying (migrationSources
+// plus the caller's UNDERLYING read) identifies a deployment a user may still hold funds on AND
+// supplies the enclave the migration burn is co-signed against.
 
 import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../constants/index.js"
 import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
@@ -292,6 +292,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     proverSubsidy: optionalString(entry.proverSubsidy),
     plainWithdrawalExecutor: optionalString(entry.plainWithdrawalExecutor),
     l2Broadcaster: optionalString(entry.l2Broadcaster),
+    updateMetadataSIPAImplementation: optionalString(entry.updateMetadataSIPAImplementation),
     frozenNotesRefundVerifier: optionalString(entry.frozenNotesRefundVerifier),
     frozenDepositRefundVerifier: optionalString(entry.frozenDepositRefundVerifier),
     unprocessedDepositRefundVerifier: optionalString(entry.unprocessedDepositRefundVerifier),
@@ -322,15 +323,23 @@ function isCurrentProtocol(entry: Record<string, unknown>): boolean {
 }
 
 /**
- * Every other current-protocol entry on the pinned deployment's rollup. Entries share the manifest's `token` even when
+ * Every other current-protocol entry on the pinned deployment's rollup, plus each entry on another rollup whose
+ * lowercase portal is in `reachable` (the caller has a node for it). Entries share the manifest's `token` even when
  * their portal escrows another asset, so the caller must still drop portals whose UNDERLYING differs from the pin's.
  * A malformed entry throws.
  */
-export function intraRollupMigrationSources(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
+export function migrationSources(
+  manifest: unknown,
+  pinned: OxideEnvTuple,
+  reachable: ReadonlySet<string> = new Set(),
+): OxideEnvTuple[] {
   return requireDeployments(manifest)
     .filter((entry) => !samePortal(entry, pinned.portal) && isCurrentProtocol(entry))
     .map((entry) => parseDeployment(entry).tuple)
-    .filter((tuple) => tuple.rollupVersion === pinned.rollupVersion)
+    .filter(
+      (tuple) =>
+        tuple.rollupVersion === pinned.rollupVersion || reachable.has(tuple.portal.toLowerCase()),
+    )
 }
 
 /**

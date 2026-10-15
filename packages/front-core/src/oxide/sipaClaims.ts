@@ -47,6 +47,7 @@ import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { registrationFloor } from "@obsidion/core/constants"
 import {
   fetchSipaEvents,
+  isAlreadyClaimedDepositError,
   readBlockTimeMs,
   readDepositFee,
   readDepositMessageKey,
@@ -1117,7 +1118,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
         )} ${deps.token.symbol} — balance should reflect it`,
       )
     } catch (err) {
-      if (isAlreadyClaimedError(err)) {
+      if (isAlreadyClaimedDepositError(err)) {
         await markClaimed()
         result.reconciled += 1
         continue

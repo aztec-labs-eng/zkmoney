@@ -41,11 +41,11 @@ Reserved names are the only exception. Every other tag is first come, first serv
 
 - A phone that keeps passkeys in iCloud Keychain, Google Password Manager or 1Password, or a YubiKey
   5 security key. See [Which passkeys work](/docs/passkeys#which-passkeys-work).
-- A first deposit of at least $15 in USDC, USDT or DAI. Claiming a tag costs $4.90, and an
-  additional $0.10 goes to the fee-paying contract, so $15 in DAI leaves you with $10. USDC and
-  USDT are swapped to DAI on the way in, so the opening balance also moves with the swap rate; see
+- A first deposit of at least $10 in USDC, USDT or DAI. Claiming a tag costs $5, and you'll pay
+  $0.60 in fees to cover registration, so $10 in DAI leaves you with $4.40. USDC and USDT are
+  swapped to DAI on the way in, so the opening balance also moves with the swap rate; see
   [Limits](/docs/limits).
-- The sign-up flow has two ways to waive the $4.90 tag fee. With it waived, a first deposit of at
+- The sign-up flow has two ways to waive the $5 tag fee. With it waived, a first deposit of at
   least $5 is still required, and you'll pay $0.60 in fees to cover registration, so $5 in DAI
   leaves you with $4.40.
   1. Prove that you own a wallet from the prior zk.money system that sunset in 2024.
@@ -58,8 +58,8 @@ Reserved names are the only exception. Every other tag is first come, first serv
 3. You create a passkey. On a phone, you confirm with your face or fingerprint, or tap your security
    key. On a computer, you scan a QR code with your phone and confirm there, or use your security
    key. zk.money does not accept a passkey saved on the computer itself at sign-up.
-4. You send a first deposit of at least $15 in USDC, USDT or DAI, and pay the Ethereum gas on it.
-   $5 of it covers the tag and the fees, so $15 leaves you with $10. If your tag fee is waived,
+4. You send a first deposit of at least $10 in USDC, USDT or DAI, and pay the Ethereum gas on it.
+   $5.60 of it covers the tag and the fees, so $10 leaves you with $4.40. If your tag fee is waived,
    zk.money asks for $5 instead.
 5. Your tag becomes active. The claim usually settles in about one minute. zk.money tells you when
    it takes longer.

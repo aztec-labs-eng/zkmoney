@@ -1,7 +1,7 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { ContractService, Network } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import { lazy, Suspense, useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react"
 import {
   AccountProvider,
   AssetProvider,
@@ -35,9 +35,7 @@ import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
-import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
-import { leavePage } from "./platform/storage/walletStorage"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import {
   buildWebDetectionDeps,
@@ -45,13 +43,16 @@ import {
   startDetectionLoop,
   watchRegistrationRail,
 } from "./features/onboarding/webRegistration"
-import { campaignClaimSigner, walletResumeExtras } from "./features/onboarding/registrationResume"
-import { startCampaignClaimNoticeLoop } from "./features/identity/campaignClaimNotice"
-import { watchWalletPresence } from "./features/identity/walletPresence"
+import { walletResumeExtras } from "./features/onboarding/registrationResume"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
+import {
+  useNameClaimPending,
+  useRegistrationDepositOwed,
+} from "./features/onboarding/openRegistration"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
+import { drawnOfferTag, subscribeDrawnOffer } from "./features/onboarding/nameGrant"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
@@ -196,7 +197,6 @@ function RegistrationDetectionMount() {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
   useEffect(() => watchRegistrationRail(), [])
-  useEffect(() => watchWalletPresence(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(
@@ -208,16 +208,6 @@ function RegistrationDetectionMount() {
           }
         : {},
     )
-  }, [obsidionWallet])
-  return null
-}
-
-/** Tells the campaign about confirmed names (campaignClaimNotice.ts), signing once unlocked. */
-function CampaignClaimNoticeMount() {
-  const { obsidionWallet } = useAztecContext()
-  useEffect(() => {
-    if (!obsidionWallet) return
-    return startCampaignClaimNoticeLoop(campaignClaimSigner(obsidionWallet))
   }, [obsidionWallet])
   return null
 }
@@ -293,44 +283,33 @@ function SipaDepositsMount() {
 }
 
 /**
- * A visitor with no identity reached a wallet route directly — the campaign hand-off lands on
- * /claim and a returning sign-in on /enter, so neither passes through here. Send them to the
- * campaign to sign up, rather than the wallet's own "you're in" invite. With no campaign URL
- * configured (local dev) it falls back to the invite so onboarding still works.
- */
-function CampaignBounce() {
-  const url = getConfig().campaignUrl
-  useEffect(() => {
-    if (url) void leavePage(url)
-  }, [url])
-  return url ? <BootSplash /> : <Navigate to="/claim" replace />
-}
-
-/**
  * Wallet routes require an entered identity (a name is NOT required — nameless accounts are
- * prompted to register from Home) and waitlist admission (granted, or a confirmed registration —
- * the paid queue-skip). Both are storage reads, so this sits above BootHold: a visitor who fails
- * them is routed without waiting on the PXE.
+ * prompted to register from Home). It is a storage read, so this sits above BootHold: a visitor
+ * without one is routed without waiting on the PXE. A tag drawn for this tab's signup lets the
+ * visitor in to Home, which hosts the signup until the passkey exists.
  */
 function WalletEntryGate() {
-  if (!loadOnboardedIdentity()) return <CampaignBounce />
-  // An onboarded identity refused entry is the queued-user bounce ULT-777 counts.
-  if (!hasWalletEntry()) {
-    reportGateBounce()
-    return <Navigate to="/claim" replace />
-  }
+  const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
+  if (!loadOnboardedIdentity() && !draft) return <Navigate to="/claim" replace />
   return <Outlet />
 }
 
-/**
- * Wallet routes also require an unlocked MSK: a refresh reopens from the cached key, and UnlockGate
- * holds the surface behind a passkey re-assert when there is none.
- */
+/** Home before any passkey: the drawn tag waits for keep-or-choose, and the signup runs from it. */
+function DraftHome({ tag }: { tag: string }) {
+  const location = useLocation()
+  if (location.pathname !== "/") return <Navigate to="/" replace />
+  return <OnboardingScreen embedded draftTag={tag} />
+}
+
 function WalletGate() {
   const location = useLocation()
+  const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
+  const claimPending = useNameClaimPending()
+  if (!loadOnboardedIdentity() && draft) return <DraftHome tag={draft} />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
-  // away from /connect. The stash is consume-once, so this fires at most one redirect.
-  if (location.pathname !== "/connect" && hasConnectStash()) {
+  // away from /connect. The stash is consume-once, so this fires at most one redirect. While the
+  // name claim is pending, /connect goes back to Home, so the replay waits for the claim.
+  if (!claimPending && location.pathname !== "/connect" && hasConnectStash()) {
     return <Navigate to="/connect" replace />
   }
   return (
@@ -363,6 +342,18 @@ function WalletGate() {
 export function NameGate() {
   const identity = loadWalletIdentity()
   if (identity && !identity.handle) return <NameRequiredScreen />
+  return <Outlet />
+}
+
+/**
+ * Until the tag is claimed on L1 these routes go to Home, which shows the activation progress with
+ * its listeners mounted. `depositOpen` keeps the deposit screen reachable while the registration
+ * still owes its deposit.
+ */
+function ClaimPendingGate({ depositOpen = false }: { depositOpen?: boolean }) {
+  const pending = useNameClaimPending()
+  const owed = useRegistrationDepositOwed()
+  if (pending && !(depositOpen && owed)) return <Navigate to="/" replace />
   return <Outlet />
 }
 
@@ -450,7 +441,6 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
               >
                 <RegistrationDetectionMount />
                 <LeaveGuardMount />
-                <CampaignClaimNoticeMount />
                 {ProfilePanel && (
                   <Suspense fallback={null}>
                     <ProfilePanel />
@@ -526,47 +516,59 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                     >
                                       <Route element={<WalletGate />}>
                                         <Route index element={<HomeScreen />} />
-                                        <Route path="activity" element={<ActivityScreen />} />
                                         <Route path="savings" element={<HomeScreen />} />
                                         <Route path="settings" element={<SettingsScreen />} />
-                                        <Route path="receive" element={<ReceiveScreen />} />
-                                        <Route path="contacts" element={<ContactsScreen />} />
-                                        <Route path="connect" element={<ConnectReceiveScreen />} />
-                                        <Route
-                                          path={NON_CONTACT_REQUESTS_PATH}
-                                          element={<NonContactRequestsScreen />}
-                                        />
-                                        <Route path="contacts/:idOrTag" element={<ContactRoute />}>
+                                        <Route path="activity" element={<ActivityScreen />} />
+                                        <Route element={<ClaimPendingGate />}>
+                                          <Route path="receive" element={<ReceiveScreen />} />
+                                          <Route path="contacts" element={<ContactsScreen />} />
                                           <Route
-                                            path="send"
-                                            element={<ContactPayScreen mode="send" />}
+                                            path="connect"
+                                            element={<ConnectReceiveScreen />}
                                           />
+                                          <Route
+                                            path={NON_CONTACT_REQUESTS_PATH}
+                                            element={<NonContactRequestsScreen />}
+                                          />
+                                          <Route
+                                            path="contacts/:idOrTag"
+                                            element={<ContactRoute />}
+                                          >
+                                            <Route
+                                              path="send"
+                                              element={<ContactPayScreen mode="send" />}
+                                            />
+                                          </Route>
                                         </Route>
                                         <Route element={<NameGate />}>
-                                          <Route path="deposit" element={<DepositScreen />} />
-                                          <Route element={<SponsoredRailGate />}>
-                                            <Route path="links/new" element={<NewLinkScreen />} />
-                                            <Route
-                                              path="requests/new"
-                                              element={<NewRequestLinkScreen />}
-                                            />
-                                            <Route path="send" element={<SendScreen />} />
-                                            <Route path="withdraw">
-                                              <Route element={<WithdrawMethodScreen />}>
-                                                <Route index element={null} />
+                                          <Route element={<ClaimPendingGate depositOpen />}>
+                                            <Route path="deposit" element={<DepositScreen />} />
+                                          </Route>
+                                          <Route element={<ClaimPendingGate />}>
+                                            <Route element={<SponsoredRailGate />}>
+                                              <Route path="links/new" element={<NewLinkScreen />} />
+                                              <Route
+                                                path="requests/new"
+                                                element={<NewRequestLinkScreen />}
+                                              />
+                                              <Route path="send" element={<SendScreen />} />
+                                              <Route path="withdraw">
+                                                <Route element={<WithdrawMethodScreen />}>
+                                                  <Route index element={null} />
+                                                  <Route
+                                                    path="existing"
+                                                    element={<WithdrawScreen />}
+                                                  />
+                                                  <Route
+                                                    path="etherfi"
+                                                    element={<WithdrawEtherfiScreen />}
+                                                  />
+                                                </Route>
                                                 <Route
-                                                  path="existing"
-                                                  element={<WithdrawScreen />}
-                                                />
-                                                <Route
-                                                  path="etherfi"
-                                                  element={<WithdrawEtherfiScreen />}
+                                                  path="fresh"
+                                                  element={<WithdrawFreshScreen />}
                                                 />
                                               </Route>
-                                              <Route
-                                                path="fresh"
-                                                element={<WithdrawFreshScreen />}
-                                              />
                                             </Route>
                                           </Route>
                                         </Route>

@@ -13,11 +13,12 @@ import {
  * `second`; a phone answered by another device is refused before anything is written. Only the
  * creation step runs — the claim behind it is another spec's job.
  *
- * The mirror case, a laptop answered by its own platform authenticator, is not here: Chromium
- * filters authenticators by the requested attachment, so a cross-device request is never offered
- * the internal one and the sheet waits for a device that will not arrive — the wallet's refusal
- * never runs, and nothing fails either. That route check is covered against the ceremony's own
- * responses in the passkey route matrix.
+ * The mirror case, a laptop answered by its own platform authenticator over a cross-device
+ * request, is not here: Chromium filters authenticators by the requested attachment, so that
+ * request is never offered the internal one and the sheet waits for a device that will not arrive
+ * — the wallet's refusal never runs, and nothing fails either. That route check is covered against
+ * the ceremony's own responses in the passkey route matrix. A laptop creating on its own manager,
+ * over a request that asks for this device, is `laptop-creation.spec.ts`.
  */
 
 const IDENTITY_MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"

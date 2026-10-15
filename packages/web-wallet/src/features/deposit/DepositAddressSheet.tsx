@@ -118,6 +118,7 @@ export function DepositAddressSheet({
   problem,
   limitLabel,
   onOpenActivity,
+  ask,
   onClose,
 }: {
   token: DepositTokenOption
@@ -161,6 +162,8 @@ export function DepositAddressSheet({
   /** The per-transaction limit as a `$` figure, named when the spotted amount is over it. */
   limitLabel?: string
   onOpenActivity?: () => void
+  /** How much to send, when the address asks for a set amount. */
+  ask?: ReactNode
   onClose: () => void
 }) {
   const phone = usePhoneLayout()
@@ -304,6 +307,7 @@ export function DepositAddressSheet({
         <p className={phase === "creating" || phase === "ready" ? "" : "ww-deposit-sheet__sub--sm"}>
           {subtitle}
         </p>
+        {phase !== "spotted" && ask}
       </div>
 
       {phase === "spotted" ? (
