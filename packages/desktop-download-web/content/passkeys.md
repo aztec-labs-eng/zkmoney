@@ -35,19 +35,34 @@ security key holds the only copy: lose the key and you lose the wallet.
 **On a phone**, use the passkey saved on that phone, or a security key. Plug the key in, or hold it
 to the phone, only after the browser asks for it. A key that is already plugged in may not be found.
 
-**On a computer, at sign-up**, the passkey is made on your phone (scan the QR code), on a security
-key, or in a password manager on the computer itself where zk.money knows that manager reads the
-passkey right: Google Password Manager in Chrome (on Windows, a Mac or Linux, signed in to your Google
-account), 1Password on Windows or Linux through its browser extension (in Chrome, Edge, Brave or
-another Chromium browser; see
-[1Password on a computer: use the browser extension](#1password-extension)), 1Password on a Mac in
-Chrome, Edge, Brave or Safari 26.4 or later, through its browser extension or as the Mac's passkey
-provider, or Apple Passwords on a Mac on macOS 15 or later, in Chrome, Edge, Brave, Safari 26.4 or
-later or Firefox 153 or later. Where 1Password is the only manager the browser can use, the sheet
-opens on the QR code with a **Have 1Password?** link, unless the 1Password extension is detected, in
-which case it opens on this computer. Other browsers and other Macs use the phone or a key. On
-macOS 15 or later, updating an older Safari or Firefox may let you save the passkey on the Mac with
-no QR code.
+**On a computer, at sign-up**, zk.money asks **Where should your passkey live?** and lists the
+places this browser can use. Pick one, then choose **Continue**:
+
+- **1Password**, shown when a password manager's browser extension is detected and the browser can
+  use 1Password. If a browser extension other than 1Password pops up, dismiss it.
+- **This computer** (**This Mac** on a Mac), a password manager on the computer itself where
+  zk.money knows it reads the passkey right: Google Password Manager in Chrome (on Windows, a Mac or
+  Linux, signed in to your Google account), or Apple Passwords on a Mac on macOS 15 or later, in
+  Chrome, Edge, Brave, Safari 26.4 or later or Firefox 153 or later. If a password manager's
+  extension pops up, dismiss it and use the browser's own prompt.
+- **Your phone**: the browser shows a QR code. Scan it with your phone to save the passkey there.
+- **Security key**: a YubiKey 5 you plug in or tap. Open **About security keys** under it first:
+  the key keeps the only copy of your passkey.
+
+Safari and Firefox can't be asked to open their prompt on a phone or on a security key, so there the
+two are one option, **Your phone or a security key**, and you pick the device in the browser's
+prompt. In Firefox on Windows, choose "iPhone, iPad or Android device" for your phone, or "Security
+key", not Windows Hello.
+
+1Password works on the computer through its browser extension: on Windows or Linux in Chrome, Edge,
+Brave or another Chromium browser, and on a Mac in Chrome, Edge, Brave or Safari 26.4 or later
+(see [1Password on a computer: use the browser extension](#1password-extension)). On Windows
+or Linux without the extension, the sheet asks you to install it and reload the page. On a Mac the
+1Password app can also save the passkey as the Mac's passkey provider: choose **This Mac**, then
+pick 1Password when the Mac asks where to save it (the only way where 1Password is the only manager
+the browser can use and no extension is detected); with the extension detected, choose
+**1Password**. Other browsers and other Macs use the phone or a key. On macOS 15 or later, updating
+an older Safari or Firefox may let you save the passkey on the Mac with no QR code.
 
 **On a computer, at sign-in**, the browser offers whatever it can reach:
 
@@ -68,21 +83,30 @@ When zk.money refuses a passkey at sign-up, the passkey may already have been sa
 The passkey was saved in a manager zk.money does not accept. Pick one from
 [Which passkeys work](#which-passkeys-work) and sign up again.
 
+Bitwarden's browser extension answers every passkey request on a computer, whatever you pick, so
+the message says how to keep it out: in the extension's settings, add the site's address the
+message names (for example wallet.zk.money) to Bitwarden's excluded domains, then sign up again.
+The browser's own prompt then opens instead.
+
 ### <span id="passkey-on-this-computer"></span>"Use your phone or a security key"
 
-You are on a computer whose browser can't save the wallet's passkey on the computer itself, and the
-passkey was saved there anyway. Sign up again and choose the QR code option, or use a security key.
-On Windows or Linux you can also sign up in Google Chrome, which can save the passkey on the
-computer in Google Password Manager.
+You picked your phone or a security key, and the passkey was saved on the computer instead, often
+by a password manager's browser extension. Sign up again, pick **Your phone** or **Security key**
+(**Your phone or a security key** in Safari and Firefox), and dismiss any password manager that pops
+up on the computer. Where the sheet offers **This computer** or **1Password**, you can pick that
+instead. On Windows or Linux you can also sign up in Google Chrome, which can save the passkey on
+the computer in Google Password Manager. If Bitwarden saved it, see
+["That passkey provider isn't supported"](#provider-refused) for how to keep it out.
 
 ### <span id="save-somewhere-else"></span>"Save the passkey somewhere else"
 
-You chose to save the passkey on this computer, but the manager that took it can't hold a wallet's
-passkey here: Apple Passwords on a Mac on macOS 14 or earlier, which gives no secret key at all
-(updating macOS is worth a try); or a manager the browser didn't name, which is how some password
-managers' browser extensions answer. Sign up again and pick one of the managers the
-card names, dismissing any other password manager's pop-up, or choose **Use my phone instead**. The
-passkey that was saved stays in that manager; see [A passkey is left over](#leftover-passkey).
+You picked **This computer**, **This Mac** or **1Password**, but the manager that took the passkey
+can't hold a wallet's passkey here: Apple Passwords on a Mac on macOS 14 or earlier, which gives no
+secret key at all (update macOS to use it); or a manager the browser didn't name, which is how some
+password managers' browser extensions answer. Sign up again and pick one of the managers
+the card names, dismissing any other password manager's pop-up, or choose **Use my phone**, which
+brings the sheet back with your phone picked. The passkey that was saved stays in that manager; see
+[A passkey is left over](#leftover-passkey).
 
 ### <span id="no-backup"></span>"This passkey can't be backed up"
 
@@ -216,5 +240,6 @@ Desktop.
 - If the message says zk.money needs iOS 18.4 or later, update iOS in Settings, or use another
   device.
 - Otherwise, a password manager's browser extension may have blocked the request. Turn off the
-  extension's passkey option for this site, or use another browser. An out-of-date browser can also
-  refuse, so update it. If it still fails, contact support.
+  extension's passkey option for this site, or use another browser. If the message names Bitwarden,
+  add the address it gives to Bitwarden's excluded domains. An out-of-date browser can also refuse,
+  so update it. If it still fails, contact support.
