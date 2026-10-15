@@ -33,7 +33,7 @@ import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../../utils/oxid
 import {
   escrowBalance,
   escrowInstance,
-  readL1ClaimRequests,
+  readEscrowL1Claim,
   waitForBalance,
   ZERO_TIPS,
   type L1ClaimTips,
@@ -182,7 +182,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
     const { txHash, instance } = await claimToL1(params, L1_RECIPIENT)
 
     expect(await isClaimed(params)).toBe(true)
-    const published = await readL1ClaimRequests(sandbox, txHash)
+    const published = await readEscrowL1Claim(sandbox, txHash, params, receiverWallet)
     expect(published).toHaveLength(1)
     const w = published[0]!
     expect(w.recipient.toString().toLowerCase()).toBe(L1_RECIPIENT.toString().toLowerCase())
@@ -199,7 +199,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
   it("carries a caller-chosen prover tip out of the L1 payout", async () => {
     const params = await createDirectPaylink(await openWindow())
     const { txHash } = await claimToL1(params, L1_RECIPIENT, { proverTip: 1n })
-    const [w] = await readL1ClaimRequests(sandbox, txHash)
+    const [w] = await readEscrowL1Claim(sandbox, txHash, params, receiverWallet)
     expect(w!.amount).toBe(AMOUNT)
     expect(w!.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
     expect(w!.proverTip).toBe(1n)
@@ -258,7 +258,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
     expect(await isClaimed(params)).toBe(false)
 
     const { txHash } = await claimToL1(params, L1_RECIPIENT)
-    const [w] = await readL1ClaimRequests(sandbox, txHash)
+    const [w] = await readEscrowL1Claim(sandbox, txHash, params, receiverWallet)
     expect(w!.signedByEnclave).toBe(true)
   }, 400_000)
 

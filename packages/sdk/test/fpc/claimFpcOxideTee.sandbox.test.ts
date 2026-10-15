@@ -43,7 +43,7 @@ import {
   plainUserPayload,
   type PlainWithdrawalContext,
 } from "../../src/index.js"
-import { readL1Claim, readL1ClaimRequests } from "../utils/paylinkL1Claim.js"
+import { readEscrowL1Claim, readL1Claim } from "../utils/paylinkL1Claim.js"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
@@ -1087,7 +1087,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         ).txHash,
       )
 
-      const published = await readL1ClaimRequests(sandbox, txHash)
+      const published = await readEscrowL1Claim(sandbox, txHash, params)
       expect(published).toHaveLength(1)
       expect(published[0]!.recipient.toString().toLowerCase()).toBe(plan.escrow.toLowerCase())
       expect(published[0]!.amount).toBe(PAYLINK_AMOUNT)

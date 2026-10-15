@@ -20,7 +20,6 @@ import { L1_CHAIN_ID, L1_RPC_URL, tokenDecimalsForNetwork } from "@obsidion/core
 import type { FrozenDepositDescriptor } from "@obsidion/core/types"
 import { OxidePortalContract } from "@oxide/l1-contracts"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
-import { LocalEnclave } from "@oxide/oxide-client/local_enclave.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
@@ -53,6 +52,7 @@ import {
   registerTeeSigner,
   type TeeRegistration,
 } from "./tee/registerTeeSigner.js"
+import { LocalEnclave } from "./tee/local_enclave.js"
 import { setupTest } from "./helper.js"
 import { computeStealthRecipientHash } from "../../src/oxide/contentHash.js"
 import {

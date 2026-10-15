@@ -87,7 +87,7 @@ import {
 } from "../utils/claimFpcFixture.js"
 import { withRecordedSends } from "../utils/claimFpcGasRecorder.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
-import { readL1ClaimRequests } from "../utils/paylinkL1Claim.js"
+import { readEscrowL1Claim, readL1Claim } from "../utils/paylinkL1Claim.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const PAYLINK_AMOUNT = 10n ** 18n
@@ -261,7 +261,12 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         flavor:
           "sponsor[paylink_direct.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
       })
-      const published = await readL1ClaimRequests(sandbox, TxHash.fromString(result.txHash))
+      const published = await readEscrowL1Claim(
+        sandbox,
+        TxHash.fromString(result.txHash),
+        params,
+        holder,
+      )
       expect(published).toHaveLength(1)
       const withdrawal = published[0]!
       expect(withdrawal.recipient.toString().toLowerCase()).toBe(
@@ -347,7 +352,12 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       )
 
       expect(await freshTokens.getBalance()).toBe(PAYLINK_AMOUNT - SLICE)
-      const published = await readL1ClaimRequests(sandbox, TxHash.fromString(txHash))
+      const published = await readL1Claim(
+        sandbox,
+        TxHash.fromString(txHash),
+        fresh.getAddress(),
+        holder,
+      )
       expect(published).toHaveLength(1)
       expect(published[0]!.amount).toBe(SLICE)
       expect(published[0]!.recipient.toString().toLowerCase()).toBe(
@@ -799,7 +809,12 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       flavor:
         "sponsor[paylink_email.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
     })
-    const [published] = await readL1ClaimRequests(sandbox, TxHash.fromString(result.txHash))
+    const [published] = await readEscrowL1Claim(
+      sandbox,
+      TxHash.fromString(result.txHash),
+      params,
+      holder,
+    )
     expect(published!.recipient.equals(L1_RECIPIENT)).toBe(true)
     expect(published!.signedByEnclave).toBe(true)
     expect(await usesOf(holder, params)).toBe(0)
@@ -818,9 +833,10 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           { zkProof },
         ),
     )
-    const [registeredWithdrawal] = await readL1ClaimRequests(
+    const [registeredWithdrawal] = await readEscrowL1Claim(
       sandbox,
       TxHash.fromString(burn.txHash),
+      registered,
     )
     expect(registeredWithdrawal!.recipient.equals(L1_RECIPIENT)).toBe(true)
   }, 1_200_000)
