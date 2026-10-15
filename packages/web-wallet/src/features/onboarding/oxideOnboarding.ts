@@ -109,6 +109,7 @@ import {
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { bootstrapKeyProvider, enterTiers, requireResolved } from "./recoveryProbes"
+import { generationAddresses } from "./generationAddresses"
 import { generationFactories, loadOxideGenerations } from "./oxideGenerations"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
@@ -1188,6 +1189,7 @@ export async function enterWithPasskey(
   const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey)
   throwIfEnded()
   const deriver = collectingDeriver(deriveAddressWith(wallet, recovered.pubkey))
+  const addressesFor = generationAddresses(config, recovered.pubkey)
   const { observed } = recovered
   const auth = getAuthService()
   let resolved: ResolvedMsk
@@ -1202,7 +1204,7 @@ export async function enterWithPasskey(
     resolved = await resolveRecoveredMsk(
       recovered,
       deriver.derive,
-      options.tiers ?? enterTiers(config, generations, grant),
+      options.tiers ?? enterTiers(config, generations, grant, addressesFor),
     )
   } catch (err) {
     // This browser's own record for the credential no longer reproduces from the passkey.
@@ -1230,11 +1232,13 @@ export async function enterWithPasskey(
   // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
   const remembered = strict ? undefined : usertagFor(config.rpId, recovered.credentialId)
 
+  const l2Address = await deriver.derive(msk)
   const identity = requireVerifiedIdentity(
     await resolveOxideIdentity(
       generations,
       deriveBootstrapKey(msk).address,
-      await deriver.derive(msk),
+      l2Address,
+      addressesFor(msk, l2Address),
     ),
   )
   throwIfEnded()

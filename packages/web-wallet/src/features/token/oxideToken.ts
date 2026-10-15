@@ -29,7 +29,7 @@ const RETRY_DELAYS_MS = [500, 1_000]
 
 const immutablesByPortal = new Map<string, Promise<OxideTokenImmutables>>()
 
-const portalContract = (client: PublicClient, portal: Address) =>
+export const portalContract = (client: PublicClient, portal: Address) =>
   new OxidePortalContract(
     client as unknown as ConstructorParameters<typeof OxidePortalContract>[0],
     portal,
