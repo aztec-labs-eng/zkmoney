@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import { normalizeTag, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { Modal } from "../../ui/Modal"
@@ -12,13 +11,13 @@ import { usdFigure } from "../../ui/format"
 import { chooseOwnName } from "./chooseOwnName"
 import { confirmRegistrationTag, openRegistration } from "./openRegistration"
 import { useNameAvailability, type NameAvailability } from "./nameAvailability"
+import { askedTagPrice } from "./registrationAsk"
 import { rememberRegistrationRoute, type RegistrationRoute } from "./registrationFunnel"
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
 import { setVerifyOpen, usePastUserCheck, useVerifyOpen } from "./usePastUserCheck"
 import { VerifyPastUserModal } from "./VerifyPastUserModal"
 
-const { standard, earned_tag } = REGISTRATION_ASK_DEPOSIT_TOTAL
-export const PAY_PRICE = usdFigure(formatUnits(standard - earned_tag, 18))
+export const PAY_PRICE = usdFigure(formatUnits(askedTagPrice(), 18))
 const VERDICTS: Partial<Record<NameAvailability, string>> = {
   "available": "available",
   "reserved": "taken",

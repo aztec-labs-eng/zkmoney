@@ -32,7 +32,11 @@ describe("assertSandboxRegistrationPricing", () => {
     const amounts = { ...defaults, sweepFee: 10n ** 18n }
 
     expect(() => assertSandboxRegistrationPricing(amounts)).toThrow(
-      /earned_tag registration floor \(5400000000000000000\) exceeds .*5000000000000000000/,
+      new RegExp(
+        `earned_tag registration floor \\(${
+          10n ** 18n + SANDBOX_REGISTRATION_EARNED_MIN
+        }\\) exceeds .*${defaults.earnedAsk}`,
+      ),
     )
   })
 
