@@ -29,28 +29,12 @@ flow). Prerequisite reading: [`paylinks.md`](./paylinks.md) for the escrow lifec
 1. Open the link as a visitor with no account. The page asks the claim server whether this network issues tickets; when it does, "Receive to zk.money" waits for the note's amount and, when it is at least the advertised threshold, stashes the link with the threshold, the reduced schedule and the amount as a ticket-funded signup. A note below the threshold keeps the choice disabled and names the minimum. A link stashed any other way is an ordinary link: it is claimed on Home after a normal signup and never spends a ticket.
 2. Choose a tag, in the first of three modal steps over the payment (Figma 11118:53472). The claim
    server checks the name.
-3. Create a passkey, from the welcome step that explains what the passkey does and how it is backed
-   up (11118:53767). Inside `claimTag` the wallet reads the link's note, prices the registration
-   slice from the advertised schedule and the live portal cut, and spends the ticket only when the
-   note covers it; then it requests the NameClaim, which comes back on the reduced schedule with
-   `reduced: true`.
-4. The SIPA broadcast lands. The signup holds the welcome step until the relayer can see the
-   registration SIPA.
-5. Review the claim (11118:54014): the payment, its memo, the tag price waived, the network fee
-   (with the prover tip when the review commits one) and what opens the wallet, priced from the note
-   the witness read. For a direct link whose escrow class has `claim_with_withdrawal`, Claim runs one
-   voucher batch of three calls: the escrow claims, sending the slice to the SIPA and the rest to the
-   account, the Broadcaster publishes the withdrawal's release operation, and the token publishes the
-   batch's DA. The account signs nothing, so there is no passkey assertion. An email link, or a direct
-   link of an earlier escrow class, claims with the five-call batch in §4.1, which the account
-   authorizes with one passkey assertion. An email link proves its
-   claimer-bound zkJWT here. The stash is cleared and the wallet opens. Close enters the wallet with
-   the payment unclaimed; Home leads back to the claim.
-6. The withdrawal is proven and finalized on L1, the relayer sweeps the SIPA and `register` runs
-   with the reduced terms. The remainder bridges back to the recipient as a small L2 deposit. Home
-   says "Registration pending" until then: the payment is claimed, the tag is not registered yet.
+3. Create a passkey, from the welcome step that explains what the passkey does and how it is backed up (11118:53767). Inside `claimTag` the wallet reads the link's note, prices the registration slice from the advertised schedule and the live portal cut, and spends the ticket only when the note covers it; then it requests the NameClaim, which comes back on the reduced schedule with `reduced: true`. The wizard enters the wallet right after the passkey: the name is reserved, its SIPA is not published yet, and nothing waits on the chain.
+4. Home claims the link by itself. It seeds the link from the visitor page's read of the note (amount, claim window, memo, funding tx), so it starts once the claim window is open rather than after reading the note again, and hands off to the bell at once; the hero reads "Claiming @tag" with "Claiming your payment and setting up your account." A claim whose voucher read timed out behind other work is tried twice more with a backoff. Only when that try ends without a claim, or cannot run (an email link's sign-in needs the tap, a claim window that could not be read), does the hero ask "Claim your payment", which opens the review (11118:54014): the payment, its memo, the tag price waived, the network fee (with the prover tip when the review commits one) and what opens the wallet, priced from the note the witness read. A claim that is running or went out shows as the review's status, with no Claim.
+5. The claim is one transaction that also publishes the registration SIPA. For a direct link whose escrow class has `claim_with_withdrawal`, it is one voucher batch of five calls (§4.1): the escrow claims, sending the slice to the SIPA and the rest to the account, the Broadcaster publishes the withdrawal's release operation, the token sends the SIPA's `SIPA` event to the account and the Broadcaster publishes the SIPA's deploy-and-sweep operation, and the token publishes the batch's DA. The address and the burn to it land together or not at all, and the account signs nothing, so there is no passkey assertion. An email link, a direct link of an earlier escrow class, or a voucher rail with a per-call policy has no room for the broadcast in its batch (§4.1): the wallet sends the broadcast on its own first, then claims. An email link proves its claimer-bound zkJWT here. The stash is cleared once the funds land.
+6. The withdrawal is proven and finalized on L1, the relayer sweeps the SIPA and `register` runs with the reduced terms. The remainder bridges back to the recipient as a small L2 deposit. Home says "Registration pending" until then: the payment is claimed, the tag is not registered yet.
 
-Steps 1 to 3 were already true for any signup; the ticket, the hold in step 4 and the burn in step 5 are what this design adds. A link below the threshold or one that cannot cover the slice is refused before a passkey is created, and `claimTag` checks both again against the live `/domain/info` before the ticket is spent, where a network that stopped issuing tickets is caught too. The copy names the payment, so the recipient is never quoted a paid deposit their link cannot fund. Every other signup, paid or campaign-waived, keeps its own path: no ticket, no broadcast hold, no leftover reservation dropped.
+Steps 1 to 3 were already true for any signup; the ticket and the burn and broadcast riding the claim in step 5 are what this design adds. A link below the threshold or one that cannot cover the slice is refused before a passkey is created, and `claimTag` checks both again against the live `/domain/info` before the ticket is spent, where a network that stopped issuing tickets is caught too. The copy names the payment, so the recipient is never quoted a paid deposit their link cannot fund. Every other signup, paid or campaign-waived, keeps its own path: no ticket, its address published by the broadcast ledger, no leftover reservation dropped.
 
 ## 2. What registration costs and what the waiver removes
 
@@ -97,8 +81,11 @@ Every price a ticket surface shows or acts on needs the live cut and, for the ta
 
 ### 4.1 The claim batch
 
-`claimSponsoredPaylink(params, sponsor, { voucher: { withdraw } })` runs `[escrow.claim_with_withdrawal, broadcaster.broadcast_l1_operation_2k, token.publish_da]` on the voucher rail with the escrow as the ClaimFPC user. The escrow burns the slice into the plain withdrawal executor with the SIPA as the payload's recipient and pays the rest to the account; the broadcast is the burn's release operation (see [Withdrawals](../bridge/withdrawals.md)). No call is the account's, so the claim needs no passkey assertion. The escrow's change note is spent in the same transaction and oxide's collector squashes it as transient, so the TEE attests the escrow spend, the payout and the burn. The rail's policy is open (a single `ByAny`
-entry), so no policy leaf changes.
+`claimSponsoredPaylink(params, sponsor, { voucher: { withdraw }, broadcasts })` runs `[escrow.claim_with_withdrawal, broadcaster.broadcast_l1_operation_2k, token.notify_sipa_recipient, broadcaster.broadcast_l1_operation_2k, token.publish_da]` on the voucher rail with the escrow as the ClaimFPC user. The escrow burns the slice into the plain withdrawal executor with the SIPA as the payload's recipient and pays the rest to the account; the first broadcast is the burn's release operation (see [Withdrawals](../bridge/withdrawals.md)). The middle two calls are the registration SIPA's own broadcast, built by the same `registrationBroadcastCalls` the deposit registration's broadcast uses, from the session's payload or one rebuilt and re-signed: the `SIPA` event to the account and the SIPA's deploy-and-sweep operation. The enclave does not sign them (`teeUnsignedInteractions`). No call is the account's, so the claim needs no passkey assertion. The escrow's change note is spent in the same transaction and oxide's collector squashes it as transient, so the TEE attests the escrow spend, the payout and the burn. The rail's policy is open (a single `ByAny` entry), so no policy leaf changes.
+
+Five calls is `MAX_SPONSORED_CALLS`. The measured batch (4,800 DA gas, 869,763 L2 gas) sits under the flat caps an open policy declares (16,000 and 2,250,000); the claim alone measured 4,128 and 815,026, and the broadcast alone is a whole sponsored transaction of its own. A per-call policy would budget the five calls at their worst case, 2,396,188 L2 gas, above the caps, so on such a rail the sdk refuses the merged batch and the flat-cap inventory test leaves it out of its per-call check. A batch with no room for the broadcast throws `ClaimBatchFullError` before anything is built, and the wallet then sends the broadcast as its own transaction before the claim.
+
+What the merged transaction publishes is what the two separate transactions publish, less the second transaction's own fee payment and subscription. Measured on the sandbox (`claimFpcPaylinkExit.sandbox.test.ts`): the claim alone has 2 note hashes, 6 nullifiers, 1 L2-to-L1 message, 1 public data write, 10 private logs, 1 public log and 1 public call; the broadcast alone, on the account's own registration-broadcast rail, has 1 note hash and 3 nullifiers (its tx's, its subscribe gate's and the `SIPA` event's commitment, which aztec-nr pushes as a nullifier), 1 public data write, 2 private logs, 1 public log and 1 public call; the merged transaction has 2 note hashes, 7 nullifiers, 1 L2-to-L1 message, 1 public data write, 11 private logs, 2 public logs and 2 public calls. Every public call is the Broadcaster calling itself, its calldata the two L1 operations the separate transactions carry, and the account's L2 address is in no public field of any of the three. The registration's L1 operation names the SIPA, and its intent record carries the account's L2 address as the name registry stores it on L1; the separate claim already names that SIPA as its burn's recipient, so the two separate transactions were linked through it before, and merging them adds no link.
 
 An escrow class without `claim_with_withdrawal` ([paylink-contracts.md §5c](paylink-contracts.md))
 claims with `[account.authorize_intents, escrow.claim, token.withdraw, broadcaster.broadcast_l1_operation_2k, token.publish_da]`,
@@ -261,13 +248,12 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   over the chain schedule still waives the tag price alone.
 - **Settlement re-checks the terms.** The claim into the SIPA runs only against terms that waive the
   tag and can sweep; a paid quote at settlement is refused with the same copy as at signup.
-- **Hold for the broadcast.** A ticket-funded signup waits for the SIPA broadcast before the review
-  step, and lands on the pending step with an automatic re-broadcast if it fails. Other waived
-  signups keep their deferred broadcast and enter the wallet as before.
+- **Broadcast in the claim.** A ticket-funded registration's address is published only by its claim batch (§4.1). No surface owes its broadcast to the ledger (`publishedByClaim`), and a forced tick that re-signs its claim keeps the fresh payload for the batch instead. A queued ledger job for the address is dropped when the claim carries the broadcast, one already proving or sent is waited out, and the claim that lands stamps the record broadcast. A claim the node took whose outcome is unknown leaves the ledger watching its hash, which re-sends the broadcast only if that transaction drops.
 - **Review before the claim.** The third step shows the payment, the memo, the split and the opening
   balance, and its Claim runs the batch; Close enters the wallet with the payment unclaimed. Home's
-  hero then says "Claim your payment" while the link is still on the tab, "Registration pending"
-  once the burn exists, and never asks for an L1 deposit a paylink is funding. The terms the ticket
+  hero says "Claiming @tag" while Home claims the link or its automatic claim is still due on the
+  page, "Claim your payment" once that try ended without a claim, "Registration pending" once the
+  burn exists, and never asks for an L1 deposit a paylink is funding. The terms the ticket
   bought record the link as `paylinkId` (`linkIdentity`: the same secret-free hash the withdrawal
   records carry, so the bearer fragment never reaches localStorage), and the link those terms name
   continues the signup wherever it is stashed: the session marker only caches the offer for the
@@ -278,10 +264,11 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   keeps the link stashed; the pending step claims that link and no other. A stashed link no
   registration names is claimed the ordinary way, and an ordinary pending reservation is not turned
   into a paylink claim by a marker another visitor left. Both surfaces read the activation state
-  (`ticketActivation`) again at the click, and the burn itself refuses lapsed terms and an
-  unpublished address (`registrationSlice`): a review whose reservation lapsed, whose address is not
-  published or whose burn already went out shows why and offers the registration page instead of a
-  claim, since the burn is the irreversible half and a plain claim would leave the name unfunded.
+  (`ticketActivation`) again at the click, and the burn itself refuses lapsed terms
+  (`registrationSlice`): a review whose reservation lapsed or whose burn already went out shows why
+  and offers the registration page instead of a claim, since the burn is the irreversible half and a
+  plain claim would leave the name unfunded. An unpublished address is no reason to wait: the batch
+  publishes it.
   Renewing an expired claim from the pending step keeps the binding either way: while the re-signed
   quote can still be paid by the link the continuation goes on; a quote that cannot marks the terms
   `paylinkBlocked`, and the link stays that registration's — the pending step shows the refusal and
@@ -333,6 +320,7 @@ sits at `pendingClaim`.
 | Waiver farming                                   | Threshold in-circuit, one waiver per escrow, per-subject rate limits, and every attempt still pays the relayer 0.5, both portal cuts and the tips                                                                         |
 | Email link forwarded; forwarder takes the waiver | Accepted: the prize is a waived tag price on a registration that still costs 0.5; the funds stay behind the zkJWT                                                                          |
 | Observer links the claim to the tag              | Accepted: the burn's L1 recipient is the registration SIPA and is public in the L2 log. Which paylink was claimed stays hidden. A sponsored controller entry point would remove this later |
+| The merged claim exposes more than two txs       | It publishes the claim's effects and the broadcast's event and L1 operation, nothing else; measured against the two separate transactions in §4.1                                          |
 
 ## 7. Operating it
 
