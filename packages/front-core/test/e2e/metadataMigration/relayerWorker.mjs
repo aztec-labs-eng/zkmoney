@@ -15,23 +15,42 @@ const { EthAddress } = await fromRuntime("@aztec-labs/foundation/eth-address")
 // a deployment with no withdrawals never asks it to sign.
 const { LocalTeeSigner } = await fromRuntime("@oxide/tee-enclave/signer.js")
 const { SignatureBudget } = await fromRuntime("@oxide/tee-enclave/signature_budget.js")
+const { PortalLink } = await fromRuntime("@oxide/oxide-lib/types.js")
 const { Buffer32 } = await fromRuntime("@aztec-labs/foundation/buffer")
 const t = config.teeSigner ?? {
   secret: Buffer32.random().toString(),
   portal: config.deployment.portal,
   l2Token: config.deployment.l2Token,
-  rollupVersion: config.deployment.rollupVersion,
+  teeRegistry: EthAddress.ZERO.toString(),
+  leafIndex: "0",
 }
-const teeSigner = new LocalTeeSigner(
+const signer = new LocalTeeSigner(
   Buffer32.fromString(t.secret),
-  {
+  PortalLink.from({
     l1Portal: EthAddress.fromString(t.portal),
-    l1ChainId: BigInt(config.chainId),
-    l2Portal: AztecAddress.fromStringUnsafe(t.l2Token),
-    rollupVersion: BigInt(t.rollupVersion),
-  },
+    l2Token: AztecAddress.fromStringUnsafe(t.l2Token),
+    teeRegistry: EthAddress.fromString(t.teeRegistry),
+  }),
   SignatureBudget.create(),
 )
+// A registered enclave is the signer plus its TeeRegistry leaf, which every operation signature names.
+const leafIndex = BigInt(t.leafIndex)
+const teeSigner = {
+  publicKey: signer.publicKey,
+  ethAddress: signer.ethAddress,
+  encryptionPublicKey: signer.encryptionPublicKey,
+  teeRegistry: signer.teeRegistry,
+  signTokenOperation: async (operation) => ({
+    ...(await signer.signTokenOperation(operation)),
+    publicKey: signer.publicKey,
+    registrationLeafIndex: leafIndex,
+  }),
+  signWithdrawalFinalization: (input) => signer.signWithdrawalFinalization(input),
+  signFrozenNotesRefundFinalization: (input) => signer.signFrozenNotesRefundFinalization(input),
+  signFrozenDepositRefundFinalization: (input) => signer.signFrozenDepositRefundFinalization(input),
+  signUnprocessedDepositRefundFinalization: (input) =>
+    signer.signUnprocessedDepositRefundFinalization(input),
+}
 
 process.env.METADATA_MIGRATION_RELAYER_KEY = config.privateKey
 const statePath = (portal) => config.state.replace("{portal}", portal.toLowerCase())
