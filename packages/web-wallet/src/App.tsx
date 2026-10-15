@@ -1,5 +1,5 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { ContractService, Network } from "@obsidion/sdk"
+import { ContractService, Network, setPerfLogFlag } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react"
 import {
@@ -31,6 +31,7 @@ import {
 } from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import { getConfig, type WebBootConfig } from "./config/env"
+import { proveTxPerfLogsEnabled } from "./config/features"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
@@ -421,6 +422,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
       // Bound before first render so even pre-route events (PXE boot) are consent-gated.
       bindAnalyticsConsent(() => services.configService.get("analyticsConsent"))
       wireTxTimingAnalytics()
+      setPerfLogFlag(proveTxPerfLogsEnabled)
       prefetchLiveSavingsApy()
       setConfigReady(true)
     })
