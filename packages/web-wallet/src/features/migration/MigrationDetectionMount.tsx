@@ -31,16 +31,23 @@ import {
   useAztecContext,
   useContractServiceContext,
   retryableStop,
+  readSavingsPosition,
+  readSavingsVault,
   runMetadataMigration,
+  savingsValue,
   type MetadataMigrationRecord,
   type MetadataMigrationSummary,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   PaylinkService,
+  TokenService,
   type MetadataMigrationService,
   type MigrationSourceQuote,
+  type ObsidionAccount,
+  type ObsidionWallet,
 } from "@obsidion/sdk"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   ConfirmationSheetDetailRow,
@@ -50,13 +57,18 @@ import {
 } from "@obsidion/web-ds"
 import { formatUnits, parseUnits } from "viem"
 import { fetchLiveProfilePortal, getConfig } from "../../config/env"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
 import { usd } from "../../ui/format"
 import { TipRow } from "../../ui/TipRow"
 import questionMark from "../../assets/migration/question-mark-circle.svg"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { HistoricResidualSummary } from "./historicResiduals"
-import { probeAccountResiduals, reconcilePendingPaylinks } from "./probeAccountResiduals"
+import {
+  probeAccountResiduals,
+  reconcilePendingPaylinks,
+  type ResidualDestination,
+} from "./probeAccountResiduals"
 import { watchForFreeze } from "./freezeWatch"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
 import { migrationSummary } from "./migrationArrival"
@@ -156,6 +168,9 @@ export function MigrationDetectionMount() {
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [historic, setHistoric] = useState<OxideEnvTuple[]>()
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
+  const [destinations, setDestinations] = useState<ReadonlyMap<string, ResidualDestination>>(
+    new Map(),
+  )
   const [pendingWithdrawals, setPendingWithdrawals] = useState(0)
   const [migrating, setMigrating] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -228,6 +243,12 @@ export function MigrationDetectionMount() {
   const { walletBalance, balanceKnown } = useBalance()
   const oldHoldings = useOldVersionHoldings()
 
+  // A source moves into the pinned deployment, or into the product of its asset.
+  const destinationOf = useCallback(
+    (tuple: OxideEnvTuple) => destinations.get(tuple.portal.toLowerCase())?.tuple ?? current,
+    [destinations, current],
+  )
+
   const checkSpent = useMemo(
     () =>
       obsidionWallet && obsidionAccount && tokenService && contractService
@@ -261,6 +282,7 @@ export function MigrationDetectionMount() {
       return
     }
     setCurrent(found.current)
+    setDestinations(found.destinations ?? new Map())
     setResiduals(found.residuals)
     setPendingWithdrawals(found.pendingWithdrawals)
     setChainTimeUnknown(!!found.chainTimeUnknown)
@@ -281,6 +303,7 @@ export function MigrationDetectionMount() {
       setProbed(true)
       if (!found) return
       setCurrent(found.current)
+      setDestinations(found.destinations ?? new Map())
       setResiduals(found.residuals)
       setPendingWithdrawals(found.pendingWithdrawals)
       setChainTimeUnknown(!!found.chainTimeUnknown)
@@ -318,13 +341,20 @@ export function MigrationDetectionMount() {
         new Map(now).set(portal, (now.get(portal) ?? 0) + by)
       setFollowing(count(1))
       try {
+        const destination = destinationOf(source)!
         const session = await createWebMetadataMigration({
           wallet: obsidionWallet,
           account: obsidionAccount,
           contractService,
-          toTokenService: tokenService,
+          toTokenService: await destinationTokenService(
+            obsidionWallet,
+            obsidionAccount,
+            destination,
+            current,
+            tokenService,
+          ),
           historic: source,
-          current,
+          current: destination,
         })
         const unsubscribe = promptless
           ? session.controller.subscribe(() => {
@@ -388,7 +418,7 @@ export function MigrationDetectionMount() {
     void (async () => {
       for (const source of [...historic, current]) {
         const raw = await webStorage.getItem(
-          webMetadataMigrationKey(current, source, obsidionAccount),
+          webMetadataMigrationKey(destinationOf(source) ?? current, source, obsidionAccount),
         )
         if (cancelled) return
         if (!raw) continue
@@ -412,7 +442,15 @@ export function MigrationDetectionMount() {
       observing.abort()
       followRun.current = () => {}
     }
-  }, [obsidionWallet, obsidionAccount, current, historic, contractService, tokenService])
+  }, [
+    obsidionWallet,
+    obsidionAccount,
+    current,
+    historic,
+    contractService,
+    tokenService,
+    destinationOf,
+  ])
 
   useEffect(() => {
     if (!obsidionWallet) return
@@ -428,6 +466,8 @@ export function MigrationDetectionMount() {
   const [checked, setChecked] = useState<{
     residuals: HistoricResidualSummary[]
     quotes: ReadonlyMap<string, MigrationSourceQuote>
+    /** The sUSDS share price of each destination other than the pinned one, by portal. */
+    prices: ReadonlyMap<string, bigint>
     failed: boolean
   }>()
   // Past the saved run's first refund, its source's rest pays only ordinary deposit fees.
@@ -438,6 +478,7 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     // A running migration moves the funds it would quote; it quotes them again once it stops.
     if (migrating) return
+    const funded = residuals.filter(holdsFunds)
     if (
       !scanned ||
       !historic ||
@@ -454,7 +495,22 @@ export function MigrationDetectionMount() {
     let cancelled = false
     void (async () => {
       const next = new Map<string, MigrationSourceQuote>()
+      const prices = new Map<string, bigint>()
       let failed = false
+      // A product destination holds sUSDS: its share price values its sources in dollars.
+      for (const r of funded) {
+        const destination = destinationOf(r.tuple)!
+        const portal = destination.portal.toLowerCase()
+        if (destination === current || prices.has(portal)) continue
+        try {
+          const client = l1PublicClient(getConfig())
+          const vault = await readSavingsVault(client, destination.portal as `0x${string}`)
+          prices.set(portal, (await readSavingsPosition(client, vault, 0n)).sharePrice)
+        } catch (error) {
+          failed = true
+          console.warn(`[migration] share price read failed for ${destination.portal}:`, error)
+        }
+      }
       let unread = false
       for (const tuple of historic) {
         const portal = tuple.portal.toLowerCase()
@@ -482,13 +538,20 @@ export function MigrationDetectionMount() {
           continue
         }
         try {
+          const destination = destinationOf(r.tuple)!
           const session = await createWebMetadataMigration({
             wallet: obsidionWallet,
             account: obsidionAccount,
             contractService,
-            toTokenService: tokenService,
+            toTokenService: await destinationTokenService(
+              obsidionWallet,
+              obsidionAccount,
+              destination,
+              current,
+              tokenService,
+            ),
             historic: tuple,
-            current,
+            current: destination,
           })
           if (!(await session.holdings())) unread = true
           if (quoting)
@@ -503,7 +566,7 @@ export function MigrationDetectionMount() {
         }
       }
       if (cancelled) return
-      setChecked({ residuals, quotes: next, failed })
+      setChecked({ residuals, quotes: next, prices, failed })
       setHoldingsUnread(unread)
       if (!unread) markOldHoldingsRead(obsidionAccount.getAddress().toString())
     })()
@@ -514,6 +577,7 @@ export function MigrationDetectionMount() {
     residuals,
     historic,
     scanned,
+    destinationOf,
     metadataFlow,
     settledPortal,
     migrating,
@@ -526,16 +590,25 @@ export function MigrationDetectionMount() {
   const quoted = checked?.residuals === residuals ? checked : undefined
   const quoteOf = (r: HistoricResidualSummary) =>
     metadataFlow ? quoted?.quotes.get(r.tuple.portal.toLowerCase()) : undefined
+  // A source's amount in DAI: an sUSDS source's at its destination's share price.
+  const valueOf = (r: HistoricResidualSummary, amount: bigint) => {
+    const destination = destinationOf(r.tuple)
+    const price = destination ? quoted?.prices.get(destination.portal.toLowerCase()) : undefined
+    return price === undefined ? amount : savingsValue(amount, price)
+  }
+  const symbolOf = (r: HistoricResidualSummary) =>
+    destinations.get(r.tuple.portal.toLowerCase())?.symbol ?? "DAI"
+  // Without the metadata flow a live balance moves whole, and nothing moves a frozen source.
   // Without the metadata flow a live balance moves whole, and nothing moves a frozen source. With it,
   // only a frozen source moves: the old portal is frozen before this version reaches users.
   const followed = (r: HistoricResidualSummary) =>
     (following.get(r.tuple.portal.toLowerCase()) ?? 0) > 0
-  // Nothing moves a source awaiting its freeze.
+  // Nothing moves a source awaiting its freeze. A live source moves only into the pinned deployment.
   const movableState = (r: HistoricResidualSummary) =>
     r.awaitingFreeze
       ? false
       : !metadataFlow
-        ? !r.frozen && r.balance > 0n
+        ? !r.frozen && r.balance > 0n && destinationOf(r.tuple) === current
         : holdsFunds(r) && r.frozen && !followed(r)
           ? quoteOf(r) && quoteOf(r)!.movable > 0n
           : false
@@ -683,7 +756,7 @@ export function MigrationDetectionMount() {
   const sourceQuote = !(resumeSource && metadataRecord) && executing && quoteOf(executing)
   const quotedSummary: MetadataMigrationSummary | undefined =
     sourceQuote && sourceQuote.fees !== undefined && sourceQuote.approvals !== undefined
-      ? { fees: sourceQuote.fees.toString(), approvals: sourceQuote.approvals }
+      ? { fees: valueOf(executing!, sourceQuote.fees).toString(), approvals: sourceQuote.approvals }
       : undefined
   const summary = resumeSource && metadataRecord ? metadataRecord.summary : quotedSummary
   // Main from an upgrade's start until it is done: what will land, less the quoted fees, the dust
@@ -699,7 +772,7 @@ export function MigrationDetectionMount() {
   const heldMain = landing !== undefined && landing < 0n ? 0n : landing
   // A fresh start takes the lock at that figure, so it waits until the figure is known.
   const figurePending = metadataFlow && !(resumeSource && metadataRecord) && heldMain === undefined
-  const amount = moving > 0n ? usd(dollars(moving)) : ""
+  const amount = moving > 0n && executing ? usd(dollars(valueOf(executing, moving))) : ""
   // Read per deployment pair; a failed read shows no fee and blocks nothing.
   const fee = useQuery({
     queryKey: ["migration-fee", current?.portal, migratable?.tuple.portal],
@@ -727,6 +800,7 @@ export function MigrationDetectionMount() {
       metadataFlow,
       quote: quoteOf(r),
       executing: r === executing || followed(r),
+      value: (amount) => valueOf(r, amount),
     }),
   )
   const notes = stuck.map(itemNote)
@@ -914,13 +988,20 @@ export function MigrationDetectionMount() {
       if (metadataFlow) {
         const address = obsidionAccount.getAddress().toString()
         await acquireUpgradeLock(address, heldMain)
+        const destination = destinationOf(source)!
         const session = await createWebMetadataMigration({
           wallet: obsidionWallet,
           account: obsidionAccount,
           contractService,
-          toTokenService: tokenService,
+          toTokenService: await destinationTokenService(
+            obsidionWallet,
+            obsidionAccount,
+            destination,
+            current,
+            tokenService,
+          ),
           historic: source,
-          current,
+          current: destination,
         })
         const unsubscribe = session.controller.subscribe(() => {
           if (!run.signal.aborted) setMetadataRecord(session.controller.getSnapshot())
@@ -1449,32 +1530,38 @@ function linkTotal(rows: HistoricResidualSummary["paylinkCandidates"]): number |
  */
 function residualItems(
   r: HistoricResidualSummary,
-  v: { metadataFlow: boolean; quote?: MigrationSourceQuote; executing: boolean },
+  v: {
+    metadataFlow: boolean
+    quote?: MigrationSourceQuote
+    executing: boolean
+    /** A source amount in DAI. */
+    value: (amount: bigint) => bigint
+  },
 ): ResidualItem[] {
   const items: ResidualItem[] = []
   if (r.awaitingFreeze) {
-    if (r.balance > 0n) items.push({ kind: "awaiting", amount: dollars(r.balance) })
+    if (r.balance > 0n) items.push({ kind: "awaiting", amount: dollars(v.value(r.balance)) })
   } else if (v.quote) {
     if (!v.executing && v.quote.movable > 0n)
-      items.push({ kind: "other", amount: dollars(v.quote.movable) })
+      items.push({ kind: "other", amount: dollars(v.value(v.quote.movable)) })
     if (v.quote.stranded > 0n)
-      items.push({ kind: "balance", amount: dollars(v.quote.stranded), stranded: "small" })
+      items.push({ kind: "balance", amount: dollars(v.value(v.quote.stranded)), stranded: "small" })
   } else if (r.balance > 0n && r.frozen) {
     const stranded = v.metadataFlow ? "small" : "frozen"
-    items.push({ kind: "balance", amount: dollars(r.balance), stranded })
+    items.push({ kind: "balance", amount: dollars(v.value(r.balance)), stranded })
   } else if (r.balance > 0n && !v.executing) {
-    items.push({ kind: "other", amount: dollars(r.balance) })
+    items.push({ kind: "other", amount: dollars(v.value(r.balance)) })
   }
   if (r.sweptDeposits > 0 && (r.frozen ? !v.quote : r.balance === 0n))
     items.push({ kind: "unclaimed", count: r.sweptDeposits })
   if (r.inTransitDeposits > 0) {
-    const amount = r.inTransitAmount > 0n ? dollars(r.inTransitAmount) : undefined
+    const amount = r.inTransitAmount > 0n ? dollars(v.value(r.inTransitAmount)) : undefined
     items.push({ kind: "transit", count: r.inTransitDeposits, amount })
   }
   // A quote reads the Inbox later than the scan did, so a quoted source's waiting is its quote's.
   const waiting = v.quote ? v.quote.waiting : r.waitingAmount
   if (r.waitingDeposits > 0 && (!v.quote || waiting > 0n)) {
-    const amount = waiting > 0n ? dollars(waiting) : undefined
+    const amount = waiting > 0n ? dollars(v.value(waiting)) : undefined
     items.push({ kind: "waiting", count: r.waitingDeposits, amount })
   }
   // With the chain clock unread, a still-escrowed link is neither refundable nor locked yet.
@@ -1553,4 +1640,16 @@ function itemLine(item: ResidualItem): string {
             item.until
           }`
   }
+}
+
+/** The destination's token service: the wallet's own for the pinned deployment. */
+async function destinationTokenService(
+  wallet: ObsidionWallet,
+  account: ObsidionAccount,
+  destination: OxideEnvTuple,
+  current: OxideEnvTuple,
+  tokenService: TokenService,
+): Promise<TokenService> {
+  if (destination === current) return tokenService
+  return TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(destination.l2Token))
 }
