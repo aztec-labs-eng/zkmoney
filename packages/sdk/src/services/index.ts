@@ -27,6 +27,7 @@ export * from "./nameClaimLog.js"
 export * from "./FpcRefuelService.js"
 export * from "./transferMeta.js"
 export * from "./transferEventSource.js"
+export * from "./withdrawalMemo.js"
 export * from "./withdrawEventSource.js"
 
 export { plainUserPayload, registerBroadcaster } from "./plainWithdrawal.js"

@@ -19,7 +19,7 @@ import {
 import {
   decodePlainWithdrawalPayload,
   encodePlainWithdrawalPayload,
-} from "@oxide/oxide-lib/plain_withdrawal.js"
+} from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -65,6 +65,7 @@ import {
   plainUserPayload,
   type WithdrawalOptions,
 } from "../../src/services/plainWithdrawal.js"
+import { decodeWithdrawalMemo } from "../../src/services/withdrawalMemo.js"
 
 const token = AztecAddress.fromBigIntUnsafe(10n)
 const from = AztecAddress.fromBigIntUnsafe(20n)
@@ -141,6 +142,7 @@ describe("planPayout", () => {
     expect(planned.finalizationRequest.portal.toString()).toBe(tuple.portal)
     expect(planned.finalizationRequest.payoutToken.toString()).toBe(tuple.token)
     expect(planned.broadcasts).toEqual([])
+    expect(planned.memo).toEqual(Buffer.alloc(0))
     expect(f.calls).toEqual([])
   })
 
@@ -171,6 +173,12 @@ describe("planPayout", () => {
     expect(condition.kind).toBe(L1OperationConditionKind.Balance)
     expect(condition.token.toString()).toBe(tuple.token)
     expect(condition.recipient.equals(escrow)).toBe(true)
+
+    // The memo keeps what the escrow commits to, so a rescan rebuilds the swap.
+    const { route: _, ...args } = escrowArgs
+    expect(decodeWithdrawalMemo(planned.memo)).toEqual({
+      swap: { ...args, output: "USDT", factory: getAddress(tuple.swapEscrowFactoryV2!) },
+    })
   })
 
   it("pays an escrow oxide-client built and broadcasts only the escrow's own run", async () => {
@@ -228,6 +236,7 @@ describe("planPayout", () => {
       { ...options, escrow: run },
     )
     expect(planned.broadcasts).toHaveLength(1)
+    expect(decodeWithdrawalMemo(planned.memo)).toEqual({ sky })
 
     await expect(
       planPayout(
@@ -400,6 +409,7 @@ describe("planWithdrawal", () => {
       amount: burn.amount,
       proverTip: 3n,
       finalizationRequestBroadcastParams: payout.finalizationRequest,
+      recoveryMemo: payout.memo,
       authwitNonce,
     })
     expect(planned.plainWithdrawal).toEqual(payout.plainWithdrawal)
@@ -426,6 +436,7 @@ describe("nestedWithdrawal", () => {
       amount: 7n,
       proverTip: 2n,
       finalizationRequestBroadcastParams: payout.finalizationRequest,
+      recoveryMemo: payout.memo,
     })
   })
 })

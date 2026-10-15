@@ -2,7 +2,7 @@
  * TransferScannerMount — side-effect-only component (inside WalletGate) running the wallet's chain
  * sync: the `WalletSyncCoordinator` that ingests incoming transfers and writes the balance on each
  * synced tick, and the one-shot rescan that rebuilds withdrawal records this browser never had
- * from the account's own `Withdraw` events. Independent of XMTP. Exactly one tab scans transfers
+ * from the account's own recovery events. Independent of XMTP. Exactly one tab scans transfers
  * at a time: the visible tab holds the `transfer-scan` Web Lock while scanning, so two tabs can
  * never interleave TransactionStorage's read-modify-write or advance the shared cursor past each
  * other's rows (browsers without Web Locks fall back to scanning per-tab). Pauses while the tab is

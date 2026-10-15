@@ -110,7 +110,7 @@ export interface WithdrawalRecord {
 
   /**
    * Wallet randomness the escrow address commits to and the recovery salt derives from. Written
-   * BEFORE the burn signs, and carried in the burn's `Withdraw` event so a rescan rebuilds it.
+   * BEFORE the burn signs, and carried in the burn's recovery memo so a rescan rebuilds it.
    */
   swapNonce?: Hex
 
@@ -143,7 +143,7 @@ export interface WithdrawalRecord {
 
   /**
    * The Sky savings move a rebuilt burn funds: what its escrow, `recipient`, commits to, read off
-   * the burn's `Withdraw` event. `savingsMoveOfWithdrawal` turns it back into the move.
+   * the burn's recovery memo. `savingsMoveOfWithdrawal` turns it back into the move.
    */
   skyMove?: {
     direction: "in" | "out"

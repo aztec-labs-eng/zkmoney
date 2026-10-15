@@ -26,6 +26,7 @@ import type { Address, PublicClient } from "viem"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { PlainWithdrawalContext, WithdrawOperation } from "../oxide/plainWithdrawal.js"
 import { swapOutputForRoute, type SwapOnWithdrawPlan } from "../oxide/swapOnWithdraw.js"
+import { encodeWithdrawalMemo } from "./withdrawalMemo.js"
 
 export type WithdrawalDeployment = Pick<
   OxideEnvTuple,
@@ -69,12 +70,14 @@ export interface PlannedPayout {
   userPayload: Buffer
   /** Where the burn tx broadcasts the finalization request, so a relayer can release the burn. */
   finalizationRequest: FinalizationRequestBroadcastParams
+  /** The burn's recovery memo: what its escrow address commits to, so a rescan rebuilds the escrow. */
+  memo: Buffer
   /** The L1 operations that run the burn's escrow, broadcast in the burn tx. */
   broadcasts: ContractFunctionInteraction[]
 }
 
 export interface PlannedWithdrawal
-  extends Omit<PlannedPayout, "userPayload" | "finalizationRequest"> {
+  extends Omit<PlannedPayout, "userPayload" | "finalizationRequest" | "memo"> {
   operation: WithdrawOperation
 }
 
@@ -137,6 +140,7 @@ export async function planPayout(
       plainWithdrawal,
       userPayload,
       finalizationRequest,
+      memo: encodeWithdrawalMemo({ sky }),
       broadcasts: [broadcastL1Operation(runBroadcaster, run)],
     }
   }
@@ -146,13 +150,15 @@ export async function planPayout(
       plainWithdrawal,
       userPayload: plainUserPayload(burn.recipient),
       finalizationRequest,
+      memo: Buffer.alloc(0),
       broadcasts: [],
     }
   }
 
   const { escrowArgs: swap, recovery, l1 } = options.swap
   if (!tuple.swapEscrowFactoryV2) throw new Error("The source deployment has no swap factory")
-  if (!swapOutputForRoute(swap.route)) throw new Error(`Unknown swap route ${swap.route}`)
+  const output = swapOutputForRoute(swap.route)
+  if (!output) throw new Error(`Unknown swap route ${swap.route}`)
   const built = buildSwapOnWithdraw({
     broadcaster,
     swapEscrowFactoryV2: EthAddress.fromString(tuple.swapEscrowFactoryV2),
@@ -182,6 +188,18 @@ export async function planPayout(
     plainWithdrawal,
     userPayload: built.operation.userPayload,
     finalizationRequest,
+    memo: encodeWithdrawalMemo({
+      swap: {
+        output,
+        recipient: swap.recipient,
+        factory: tuple.swapEscrowFactoryV2 as Address,
+        recoveryCommitment: swap.recoveryCommitment,
+        relayerTip: swap.relayerTip,
+        nonce: swap.nonce,
+        daiForGas: swap.daiForGas,
+        minEthForGas: swap.minEthForGas,
+      },
+    }),
     broadcasts: [built.broadcast],
   }
 }
@@ -199,6 +217,7 @@ export function nestedWithdrawal(
     amount: burn.amount,
     proverTip: burn.proverTip,
     finalizationRequestBroadcastParams: payout.finalizationRequest,
+    recoveryMemo: payout.memo,
   }
 }
 
@@ -210,7 +229,7 @@ export async function planWithdrawal(
   burn: PlannedBurn & { authwitNonce?: Fr },
   options: WithdrawalOptions,
 ): Promise<PlannedWithdrawal> {
-  const { plainWithdrawal, userPayload, finalizationRequest, broadcasts } = await planPayout(
+  const { plainWithdrawal, userPayload, finalizationRequest, memo, broadcasts } = await planPayout(
     wallet,
     service,
     token,
@@ -226,6 +245,7 @@ export async function planWithdrawal(
       amount: burn.amount,
       proverTip: burn.proverTip ?? 0n,
       finalizationRequestBroadcastParams: finalizationRequest,
+      recoveryMemo: memo,
       authwitNonce: burn.authwitNonce,
     },
     plainWithdrawal,

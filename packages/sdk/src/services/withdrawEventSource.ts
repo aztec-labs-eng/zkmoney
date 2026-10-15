@@ -1,18 +1,26 @@
 /**
  * Chain-native source of the wallet's own withdrawals: the recovery events the oxide token delivers to the account,
- * one group per burn, each verified against its tx. `ObsidionWallet.getPrivateEvents` syncs PXE first, so a fresh
- * device sees its whole history once the sync reaches it. Consumed by front-core's `rebuildWithdrawals`.
+ * one group per burn, each verified against its tx, with any escrow's args decoded off its memo.
+ * `ObsidionWallet.getPrivateEvents` syncs PXE first, so a fresh device sees its whole history once the sync reaches
+ * it. Consumed by front-core's `rebuildWithdrawals`.
  */
 
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
 import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
 import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { getAddress, type Address } from "viem"
 import { OxideTokenContract } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { predictSwapEscrow, swapRouteForOutput } from "../oxide/swapOnWithdraw.js"
+import {
+  decodeWithdrawalMemo,
+  type SkyWithdrawalMemo,
+  type SwapWithdrawalMemo,
+} from "./withdrawalMemo.js"
 
 /** One recovered withdrawal of the scanned account, through the deployment's plain withdrawal executor. */
 export interface ScannedWithdrawEvent {
@@ -24,6 +32,10 @@ export interface ScannedWithdrawEvent {
   amount: bigint
   proverTip: bigint
   relayerTip: bigint
+  /** The swap the burn funds. Present only when the memo's escrow args derive `l1Recipient`. */
+  swap?: SwapWithdrawalMemo
+  /** The Sky savings move the burn funds, on the same condition. */
+  sky?: SkyWithdrawalMemo
 }
 
 export interface WithdrawEventSource {
@@ -32,6 +44,33 @@ export interface WithdrawEventSource {
   listWithdrawals(fromBlock: number, toBlockExclusive: number): Promise<ScannedWithdrawEvent[]>
   /** Block timestamp (ms); `undefined` when the block cannot be read. */
   blockTimestampMs(blockNumber: number): Promise<number | undefined>
+}
+
+/**
+ * `swap` when its args derive `escrow` from its factory, else undefined: the memo is what the wallet asserted at burn
+ * time, and only args the burn actually paid into are worth acting on.
+ */
+export function swapMemoForEscrow(
+  swap: SwapWithdrawalMemo | undefined,
+  escrow: Address,
+): SwapWithdrawalMemo | undefined {
+  if (!swap) return undefined
+  const { output, factory, ...args } = swap
+  const predicted = predictSwapEscrow(factory, {
+    layout: "v2",
+    args: { ...args, route: swapRouteForOutput(output) },
+  })
+  return predicted.toLowerCase() === escrow.toLowerCase() ? swap : undefined
+}
+
+/** `sky` when its args derive `escrow` from its factory, else undefined, as for a swap. */
+export function skyMemoForEscrow(
+  sky: SkyWithdrawalMemo | undefined,
+  escrow: Address,
+): SkyWithdrawalMemo | undefined {
+  if (!sky) return undefined
+  const predicted = predictSkyEscrowAddressLocally(sky.factory, sky)
+  return predicted.toLowerCase() === escrow.toLowerCase() ? sky : undefined
 }
 
 export function createWithdrawEventSource(deps: {
@@ -56,18 +95,22 @@ export function createWithdrawEventSource(deps: {
         filter: { fromBlock: BlockNumber(fromBlock), toBlock: BlockNumber(toBlockExclusive) },
       })
       const scanned: ScannedWithdrawEvent[] = []
-      for (const { txHash, finalizationData } of withdrawals) {
+      for (const { txHash, finalizationData, memo } of withdrawals) {
         if (!finalizationData.executor.equals(executor)) continue
         const { blockNumber } = await node.getTxReceipt(txHash)
         if (blockNumber === undefined) continue
         const { recipient, relayerTip } = decodePlainWithdrawalPayload(finalizationData.userPayload)
+        const l1Recipient = getAddress(recipient.toString())
+        const { swap, sky } = decodeWithdrawalMemo(memo)
         scanned.push({
           txHash: txHash.toString(),
           blockNumber: Number(blockNumber),
-          l1Recipient: getAddress(recipient.toString()),
+          l1Recipient,
           amount: finalizationData.amount,
           proverTip: finalizationData.proverTip,
           relayerTip,
+          swap: swapMemoForEscrow(swap, l1Recipient),
+          sky: skyMemoForEscrow(sky, l1Recipient),
         })
       }
       return scanned

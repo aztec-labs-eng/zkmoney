@@ -1,14 +1,14 @@
 /**
  * Rebuild the withdrawal records a store lost from the account's own recovery events. Every burn
- * the account made delivered its finalization data to it, which names the L1 address the burn pays
- * (the recipient, or a swap's or a Sky move's escrow), the amount and the relayer tip, so a fresh
- * device gets its history back from chain alone. The escrow's own args are not in it, so a rebuilt
- * escrow withdrawal shows its escrow as the recipient. Records the store already holds (by burn tx
- * hash) are left as they are; the rest are created at `l2_mined` for the tracker to walk forward
- * like any mined burn. Pure over injected collaborators.
+ * the account made delivered its finalization data to it, which names the L1 address the burn pays,
+ * the amount and the relayer tip, and a swap's or a Sky move's memo also carries the escrow args, so
+ * a fresh device gets its history back — and with it a stuck escrow's exits — from chain alone.
+ * Records the store already holds (by burn tx hash) are left as they are; the rest are created at
+ * `l2_mined` for the tracker to walk forward like any mined burn. Pure over injected collaborators.
  */
 
 import { formatUnits, type Hash } from "viem"
+import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { ScannedWithdrawEvent, WithdrawEventSource } from "@obsidion/sdk"
 import { globalEventEmitter } from "../GlobalEventEmitter"
@@ -36,6 +36,8 @@ export interface WithdrawalRescanSummary {
   /** Events no stored record covers. */
   unknown: number
   created: WithdrawalRecord[]
+  /** Created records that fund a Savings move. */
+  savingsMoves: number
 }
 
 /** The records created, oldest burn first. */
@@ -68,6 +70,7 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
     events: events.length,
     unknown: missing.length,
     created,
+    savingsMoves: created.filter((record) => record.skyMove).length,
   })
   return created
 }
@@ -78,11 +81,12 @@ function rebuiltRecord(
   deps: WithdrawalRescanDeps,
   startTimeEstimated: boolean,
 ): WithdrawalRecord {
+  const { swap, sky } = event
   return {
     localId: newWithdrawalLocalId(),
     l2TxHash: event.txHash as Hash,
     blockNumber: event.blockNumber,
-    recipient: event.l1Recipient,
+    recipient: swap?.recipient ?? event.l1Recipient,
     recipientProvenance: "saved-recipient",
     amount: formatUnits(event.amount, DEFAULT_DECIMALS),
     rawAmount: event.amount.toString(),
@@ -94,5 +98,30 @@ function rebuiltRecord(
     deployment: deps.deployment,
     rebuilt: true,
     ...(startTimeEstimated ? { startTimeEstimated: true } : {}),
+    ...(swap
+      ? {
+          swapOutput: swap.output,
+          swapEscrow: event.l1Recipient,
+          swapEscrowFactory: swap.factory,
+          swapEscrowLayout: "v2",
+          swapNonce: swap.nonce,
+          swapRecoveryCommitment: swap.recoveryCommitment,
+          swapRelayerTip: swap.relayerTip.toString(),
+          ...(swap.daiForGas > 0n ? { swapDaiForGas: swap.daiForGas.toString() } : {}),
+          ...(swap.minEthForGas > 0n ? { swapMinEthForGas: swap.minEthForGas.toString() } : {}),
+        }
+      : {}),
+    ...(sky
+      ? {
+          skyMove: {
+            direction: sky.route === SkyRoute.Stake ? "in" : "out",
+            factory: sky.factory,
+            recipientCommitment: sky.recipientCommitment,
+            recoveryCommitment: sky.recoveryCommitment,
+            relayerTip: sky.relayerTip.toString(),
+            nonce: sky.nonce,
+          },
+        }
+      : {}),
   }
 }
