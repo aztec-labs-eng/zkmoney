@@ -112,6 +112,7 @@ let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  localStorage.clear()
   l1.account = null
   l1.pickerOpen = false
   l1.connect = vi.fn(async () => {})
@@ -273,12 +274,26 @@ describe("ExternalWalletPayModal limits", () => {
         fixedAmount: "100",
         fee: "0.35",
       })
-      await act(async () => walletSend.props!.onSent())
+      await act(async () =>
+        walletSend.props!.onSent({
+          address: SIPA,
+          txHash: `0x${"ab".repeat(32)}`,
+          amount: "100.35",
+          tokenSymbol: "USDC",
+        }),
+      )
       expect(sendOpen()).toBeNull()
       expect(document.querySelector("[data-testid='request-sent']")?.textContent).toContain(
         "@alice",
       )
       expect(buttonNamed("Copy")).toBeUndefined()
+      // Reopened before the transfer settles: no second payment until the payer asks for one.
+      await act(async () => root.render(<></>))
+      await render(packet("100"))
+      expect(document.querySelector("[data-testid='request-unresolved']")).not.toBeNull()
+      expect(buttonNamed("Pay with wallet")).toBeUndefined()
+      await click(buttonNamed("Pay again")!)
+      expect(buttonNamed("Pay with wallet")).toBeDefined()
     })
 
     it("leaves an open request's amount to the payer", async () => {

@@ -27,6 +27,7 @@ export function demoCodeDeps(tag: string): CodeDeps {
         ...args,
       }),
     cancel: async () => {},
+    paid: async () => false,
   }
 }
 

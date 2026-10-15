@@ -1,7 +1,7 @@
 /**
- * A request payment approved in the browser from the desktop launcher with no hash back. The browser wallet may still
- * send it, so the pay sheet holds until the payer chooses to pay again. The payer may have no account, so the marker is
- * a device key, one entry per payee address, saved before the approval.
+ * A request payment this browser sent or approved, with nothing here to show it settled. The pay sheet holds until the
+ * payer chooses to pay again. The payer may have no account, so the marker is a device key, one entry per payee
+ * address: saved before a desktop approval, and with the hash once a wallet returns one.
  */
 import type { Address } from "viem"
 import { deviceStorage } from "../../platform/storage/rollupStorage"

@@ -44,6 +44,8 @@ export interface CodeDeps {
     args: CodeForm & { sipaAddress?: Address; durationMs: number; now: number },
   ): Promise<MintedRequestLink>
   cancel(requestId: string): Promise<unknown>
+  /** The code's request is fulfilled or its address took a deposit. */
+  paid(code: ReceiveCode): Promise<boolean>
 }
 
 export const receiveCodeKey = (networkId: string, tag: string) =>
@@ -133,6 +135,8 @@ const formOf = (code: ReceiveCode | null): CodeForm => ({
  */
 export async function currentCode(deps: CodeDeps, now: number = Date.now()): Promise<ReceiveCode> {
   const code = readReceiveCode(deps.key)
+  // Paid while Receive was closed: its address is spent.
+  if (code && (await deps.paid(code))) return nextCode(deps, code, now)
   const good = code && !codeIsStale(code, now) ? code : null
   if (good?.address) return good
   const ready = await deps.readyAddress()
@@ -145,6 +149,7 @@ export async function openCode(deps: CodeDeps, now: number = Date.now()): Promis
   const code = readReceiveCode(deps.key)
   if (!code || (code.amount === 0 && !code.note) || codeIsStale(code, now))
     return currentCode(deps, now)
+  if (await deps.paid(code)) return nextCode(deps, code, now)
   return setCodeAmount(deps, BLANK_FORM, now)
 }
 

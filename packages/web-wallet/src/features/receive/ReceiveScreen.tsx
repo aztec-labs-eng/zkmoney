@@ -3,6 +3,7 @@ import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { useAssetContext } from "@obsidion/front-core"
+import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { BrandLockup } from "../../ui/BrandLockup"
 import { StyledQr } from "../../ui/StyledQr"
@@ -166,6 +167,7 @@ export function ReceiveScreen() {
             <input
               className="zkm-field__input"
               aria-label="Note"
+              maxLength={PAYMENT_REQUEST_NOTE_MAX_LEN}
               placeholder="What's it for?"
               value={form.note}
               onChange={(e) => form.setNote(e.target.value)}

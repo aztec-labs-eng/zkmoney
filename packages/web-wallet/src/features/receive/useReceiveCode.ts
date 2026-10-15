@@ -3,6 +3,7 @@ import {
   RequestStorage,
   SIPADepositStore,
   TransactionStorage,
+  isUnfundedSipaDeposit,
   payerAddedToContacts,
   payerForPaidLink,
   useAssetContext,
@@ -103,6 +104,15 @@ export function useReceiveCode(enabled: boolean) {
         )
       },
       cancel: (requestId) => RequestStorage.get().applyStatus(requestId, "cancelled"),
+      paid: async (code) => {
+        const row = await RequestStorage.get().findById(code.requestId)
+        if (row?.status === "fulfilled") return true
+        if (!code.address) return false
+        const store = SIPADepositStore.get(webStorage)
+        await store.load()
+        const record = store.get(code.address)
+        return !!record && !isUnfundedSipaDeposit(record)
+      },
     }
   }, [
     enabled,
@@ -149,8 +159,13 @@ export function useReceiveCode(enabled: boolean) {
   )
   const refresh = useCallback(() => load(currentCode), [load])
 
-  // Each visit opens on a plain code.
+  // Each visit opens on a plain code, retried while it cannot be made.
   useEffect(() => load(openCode), [load])
+  useEffect(() => {
+    if (!failed || code) return
+    const timer = setTimeout(() => load(openCode), POLL_MS)
+    return () => clearTimeout(timer)
+  }, [failed, code, load])
 
   // A paid code never shows again: it is dropped at once and its replacement retried until minted.
   const retry = useRef<ReturnType<typeof setTimeout>>(undefined)

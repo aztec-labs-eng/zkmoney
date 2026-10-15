@@ -23,6 +23,7 @@ function harness(ready: Array<ReadyAddress | null> = []) {
   const key = `webwallet.receiveCode.test.${++seq}`
   const cancelled: string[] = []
   const minted: Array<{ amountInput: string; sipaAddress?: Address }> = []
+  const paidIds = new Set<string>()
   const deps: CodeDeps = {
     key,
     readyAddress: vi.fn(async () => ready.shift() ?? null),
@@ -37,8 +38,9 @@ function harness(ready: Array<ReadyAddress | null> = []) {
       } as MintedRequestLink
     }),
     cancel: vi.fn(async (id: string) => cancelled.push(id)),
+    paid: vi.fn(async (code) => paidIds.has(code.requestId)),
   }
-  return { deps, cancelled, minted }
+  return { deps, cancelled, minted, paidIds }
 }
 
 describe("receive code", () => {
@@ -102,6 +104,22 @@ describe("receive code", () => {
     expect(next).toMatchObject({ address: addr(7), amount: 0 })
     expect(cancelled).not.toContain(paid.requestId)
     expect(readReceiveCode(deps.key)).toEqual(next)
+  })
+
+  it.each([
+    ["a plain code", ""],
+    ["a code with an amount", "25"],
+  ])("moves %s paid while Receive was closed to a new address", async (_label, amountInput) => {
+    const { deps, cancelled, paidIds } = harness([
+      { address: addr(7), day: TODAY },
+      { address: addr(8), day: TODAY },
+    ])
+    const first = await setCodeAmount(deps, { amountInput, noteInput: "" }, NOW)
+    paidIds.add(first.requestId)
+    const opened = await openCode(deps, NOW + 1)
+    expect(opened.address).toBe(addr(8))
+    expect(opened.amount).toBe(0)
+    expect(cancelled).not.toContain(first.requestId)
   })
 
   it("keeps codes without an amount out of the requests list", async () => {

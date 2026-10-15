@@ -94,7 +94,7 @@ export function ExternalWalletPayModal({
   const [payOnConnect, setPayOnConnect] = useState(false)
   const [sent, setSent] = useState(false)
   const payee = result.sipaAddress as Address
-  // An approved send with no hash back: the browser wallet may still send it.
+  // A payment from this browser that nothing here can show settled: paying again could pay twice.
   const [unresolved, setUnresolved] = useState(() => paymentHeld(config.network, payee))
   const [infoOpen, setInfoOpen] = useState(false)
 
@@ -248,8 +248,8 @@ export function ExternalWalletPayModal({
         ) : unresolved ? (
           <div className="ww-deposit__stealth" data-testid="request-unresolved">
             <p className="ww-limit-reason" role="status">
-              Your browser wallet may still send this payment. Check its activity before you pay
-              again.
+              A payment to this address may already be on its way. Check your wallet&apos;s activity
+              before you pay again.
             </p>
             <PrimaryGradientButton
               title="Pay again"
@@ -380,12 +380,21 @@ export function ExternalWalletPayModal({
           payee={packet.requesterTag}
           fixedAmount={fixed ? formatUnits(packet.amountAtomic, decimals) : undefined}
           onClose={() => setFundOpen(false)}
-          onSent={() => {
-            clearPayment(config.network, payee)
+          onSent={({ txHash }) => {
+            // Kept until the payer chooses to pay again: the transfer may still be pending.
+            try {
+              holdPayment(config.network, payee, txHash)
+            } catch (err) {
+              console.warn("[pay] could not keep the sent payment", err)
+            }
             setFundOpen(false)
             setSent(true)
           }}
-          onSendFailed={() => setSent(false)}
+          onSendFailed={() => {
+            // A failed receipt read does not prove nothing was sent.
+            setSent(false)
+            setUnresolved(true)
+          }}
           onSendUnresolved={() => {
             setUnresolved(true)
             setFundOpen(false)
