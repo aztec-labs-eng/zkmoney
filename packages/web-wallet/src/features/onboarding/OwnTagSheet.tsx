@@ -1,6 +1,7 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { normalizeTag } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { fireOnboardingEvent } from "../../lib/analytics"
 import { Modal } from "../../ui/Modal"
 import { PAY_PRICE } from "./ChooseNameSheet"
 import { useNameAvailability } from "./nameAvailability"
@@ -28,6 +29,9 @@ export function OwnTagSheet(props: {
   const fresh = name !== null && name !== props.current
   const { status, checking } = useNameAvailability(typed, fresh)
   const available = fresh && !checking && status === "available"
+  useEffect(() => {
+    fireOnboardingEvent("name_sheet_opened", { screen: "activation" })
+  }, [])
   return (
     <Modal
       variant="bare"

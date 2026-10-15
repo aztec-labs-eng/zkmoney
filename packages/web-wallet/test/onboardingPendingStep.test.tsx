@@ -3633,6 +3633,10 @@ describe("the wallet owns signup", () => {
         tag: "brisk-otter",
         route: "random",
       })
+      expect(h.fireEvent).toHaveBeenCalledWith(
+        "onboarding_account_created",
+        expect.objectContaining({ mode: "create", route: "random" }),
+      )
     })
   })
 
@@ -3695,7 +3699,7 @@ describe("the wallet owns signup", () => {
   it("prices its own tag, free for a verified past user", async () => {
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      expect(document.body.textContent).toContain("Used the old zk.money?")
+      expect(document.body.textContent).toContain("Used zk.money before?")
       expect(button(`Choose your own · ${PAY_PRICE}`)).toBeDefined()
     })
     act(() => root.unmount())
@@ -3750,7 +3754,7 @@ describe("the wallet owns signup", () => {
       // Every choice stays open until the passkey exists.
       expect(button("Shuffle tag")).toBeDefined()
       expect(button(`Choose your own · ${PAY_PRICE}`)).toBeDefined()
-      expect(document.body.textContent).toContain("Used the old zk.money?")
+      expect(document.body.textContent).toContain("Used zk.money before?")
       await click("Add passkey")
       await settleReads()
       expect(h.createAccount).toHaveBeenCalledTimes(1)

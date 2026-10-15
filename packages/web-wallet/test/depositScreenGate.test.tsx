@@ -31,6 +31,8 @@ const contracts = { contractService: {} }
 const navigate = vi.hoisted(() => vi.fn())
 const readL1TokenBalance = vi.hoisted(() => vi.fn(async () => 0n))
 const fireEvent = vi.hoisted(() => vi.fn())
+/** Coins offered past the network's own. */
+const extraCoins = vi.hoisted(() => [] as { symbol: string; decimals: number; icon: string }[])
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
 vi.mock("../src/features/deposit/capacityStore", async () =>
@@ -66,15 +68,22 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
 const gateway = { depositAddress, wakeDeposit: vi.fn(async () => {}) }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
-vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
-  loadDepositDisplayFacts: async () => ({
-    fee: "0.25",
-    token: MANIFEST_TOKEN,
-    sweepFeeAtomic: 150_000_000_000_000_000n,
-    fpcFundingCutAtomic: 100_000_000_000_000_000n,
-  }),
-}))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()
+  return {
+    ...actual,
+    depositTokensFor: (network: Parameters<typeof actual.depositTokensFor>[0]) => [
+      ...actual.depositTokensFor(network),
+      ...extraCoins,
+    ],
+    loadDepositDisplayFacts: async () => ({
+      fee: "0.25",
+      token: MANIFEST_TOKEN,
+      sweepFeeAtomic: 150_000_000_000_000_000n,
+      fpcFundingCutAtomic: 100_000_000_000_000_000n,
+    }),
+  }
+})
 // The portal's funding cut is a chain read; jsdom has no L1, and the floor needs it.
 vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/registrationTerms")>()),
@@ -447,6 +456,41 @@ describe("DepositScreen — claiming gate", () => {
         RANDOM_ASK - seen,
       )} more to activate your account.`,
     )
+  })
+
+  it("in the modal, takes what the address holds off the minimum only for the coin it holds", async () => {
+    extraCoins.push({ symbol: "USDC", decimals: 6, icon: "" })
+    try {
+      await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+      await saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "alice",
+        deadline: 0,
+        feeWaived: true,
+        depositAmount: (4n * 10n ** 18n).toString(),
+      })
+      await act(async () => {
+        root.render(
+          <MemoryRouter initialEntries={["/"]}>
+            <ScreeningProvider screener={passThroughScreener}>
+              <DepositScreen onClose={() => {}} />
+            </ScreeningProvider>
+          </MemoryRouter>,
+        )
+      })
+      const minimum = () =>
+        document.querySelector("[data-testid='deposit-minimum']")?.textContent ?? ""
+      expect(minimum()).toBe("$1")
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-select']")!.click(),
+      )
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-USDC']")!.click(),
+      )
+      expect(minimum()).toBe("$5")
+    } finally {
+      extraCoins.length = 0
+    }
   })
 
   it("stays shut after a boot that found no record to settle the pending identity", async () => {

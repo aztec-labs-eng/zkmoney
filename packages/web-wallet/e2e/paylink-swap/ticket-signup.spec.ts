@@ -108,7 +108,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
       timeout: 120_000,
     })
 
-    // The claim's burn goes out with no tap: the passkey is the virtual authenticator's to approve.
+    // The claim's burn goes out with no tap and no passkey: the escrow pays it.
     const record = await pendingRegistrationRecord(visitor)
     expect(record?.sipaAddress).toMatch(/^0x/)
     const sipa = record!.sipaAddress.toLowerCase()
