@@ -838,15 +838,19 @@ export function OnboardingScreen({
       if (gen === inviteGen.current) setInviteBusy(false)
     }
   }
-  /** Swaps the drawn tag for another draw; the shown tag stays if the draw fails. */
+  /**
+   * Swaps the shown tag for another draw, dropping any kept or picked one; the shown tag stays if the
+   * draw fails.
+   */
   const rerollDrawnTag = async () => {
     const gen = ++drawGen.current
     try {
       const { tag, grantToken } = await drawTag()
       if (gen !== drawGen.current) return
-      fireOnboardingEvent("onboarding_tag_drawn")
+      fireOnboardingEvent("onboarding_tag_drawn", { shuffle: true })
       stashDrawnGrant(tag, grantToken)
       setDrawnOfferTag(tag)
+      setChosenTag(undefined)
     } catch (err) {
       fireEvent("action_failed", { action: "draw_tag", code: failureCode(err) })
     }
@@ -865,6 +869,8 @@ export function OnboardingScreen({
 
   /** Home's passkey step: the passkey and the claim run under the chosen tag. */
   const createChosenAccount = () => {
+    // A shuffle still in flight would replace the grant the claim spends.
+    drawGen.current++
     // An in-app browser holds at the terms sheet, which explains why no passkey can start.
     if (inAppHold) setStep("terms")
     else {
@@ -899,6 +905,7 @@ export function OnboardingScreen({
     setPastUserTag(free)
     setHandle(name)
     setChosenTag({ tag: name, route: free ? "past_user" : "paid" })
+    fireOnboardingEvent("name_route_chosen", { route: free ? "past_user" : "pay" })
   }
 
   // Runs from the render that holds the drawn tag, so the claim reads it.
@@ -967,15 +974,20 @@ export function OnboardingScreen({
       keysRef.current = keys
       addressRef.current = keys.account.getAddress().toString()
       if (gen !== opGen.current) return
-      if (handle && (fromPaylink || drawn || ownTag)) {
-        rememberRegistrationRoute(
-          handle,
-          fromPaylink ? "ticket" : pastUserTag ? "past_user" : ownTag ? "paid" : "random",
-        )
-      }
+      const route =
+        handle && (fromPaylink || drawn || ownTag)
+          ? fromPaylink
+            ? "ticket"
+            : pastUserTag
+            ? "past_user"
+            : ownTag
+            ? "paid"
+            : "random"
+          : undefined
+      if (route) rememberRegistrationRoute(handle, route)
       if (resumeTicketWithKeys(keys, previousStorageId)) return
       if (reloadIfSessionSwitched(previousStorageId, addressRef.current)) return abandonOp()
-      fireOnboardingEvent("onboarding_account_created", { duration_ms: elapsed(), mode })
+      fireOnboardingEvent("onboarding_account_created", { duration_ms: elapsed(), mode, route })
       setCreateBusyPhase("claim")
       await applyClaimOutcome(await claimWithAnalytics(keys))
       // Kept at signup: the tag is settled, so its address may be broadcast.

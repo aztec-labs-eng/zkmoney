@@ -249,12 +249,21 @@ export async function assertionCount({
  * `SQLITE_CORRUPT: database disk image is malformed`, which no amount of Retry recovers because
  * every attempt reopens the same corrupt file. So navigate away first (unmounting the app releases
  * the handles), then clear the origin over CDP, which reaches OPFS and IndexedDB as well.
+ *
+ * The analytics question stays answered: the shell asks it on any signed-in screen, and its dialog
+ * would block every click of the recovery the wipe sets up.
  */
 export async function wipeBrowserData(context: BrowserContext, page: Page): Promise<void> {
   const origin = new URL(page.url()).origin
   await page.goto("about:blank")
   const cdp = await context.newCDPSession(page)
   await cdp.send("Storage.clearDataForOrigin", { origin, storageTypes: "all" })
+  await page.addInitScript(() => {
+    window.__zkmWalletSeed = {
+      ...window.__zkmWalletSeed,
+      "obsidion.obsidion_config:analyticsAsked": "true",
+    }
+  })
 }
 
 // Benign console.errors during a heavy boot — not app failures. The ContractService

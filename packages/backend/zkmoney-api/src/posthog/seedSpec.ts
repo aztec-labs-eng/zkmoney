@@ -215,6 +215,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "route",
   "prompts",
   "attempt",
+  "shuffle",
   "elapsed",
   "device_class",
   "os",
@@ -699,14 +700,15 @@ export const DASHBOARDS: DashboardSpec[] = [
       {
         name: "Signup steps by day",
         description:
-          "Daily counts, not people, each step dated to its own hour, so a day's later steps can exceed its earlier ones. An attempt is a Create wallet click; first_attempts is the first of a page load. passkeys counts signup passkey creations that succeeded. Rows are counted once by uuid, since the hourly send can repeat an hour.",
+          "Daily counts, not people, each step dated to its own hour, so a day's later steps can exceed its earlier ones. An attempt is a Create wallet click; first_attempts is the first of a page load. tags_drawn counts first draws, shuffles the re-rolls on the activation card. passkeys counts signup passkey creations that succeeded. Rows are counted once by uuid, since the hourly send can repeat an hour.",
         query: hogql(
           `
 select toStartOfDay(timestamp) as day,
   countIf(event = 'onboarding_started') as started,
   countIf(event = 'onboarding_create_attempted') as attempts,
   countIf(event = 'onboarding_create_attempted' and attempt = '1') as first_attempts,
-  countIf(event = 'onboarding_tag_drawn') as tags_drawn,
+  countIf(event = 'onboarding_tag_drawn' and shuffle is null) as tags_drawn,
+  countIf(event = 'onboarding_tag_drawn' and shuffle is not null) as shuffles,
   countIf(event = 'passkey_ceremony') as passkeys,
   countIf(event = 'onboarding_account_created') as accounts,
   countIf(event = 'wallet_entered') as entered,
@@ -716,7 +718,7 @@ select toStartOfDay(timestamp) as day,
   countIf(event = 'registration_deposit_swept') as deposit_swept,
   countIf(event = 'onboarding_tag_claimed') as tags_confirmed
 from (
-  select distinct uuid, event, timestamp, properties.attempt as attempt
+  select distinct uuid, event, timestamp, properties.attempt as attempt, properties.shuffle as shuffle
   from events
   where (event in ('onboarding_started', 'onboarding_create_attempted', 'onboarding_tag_drawn',
       'onboarding_account_created', 'wallet_entered', 'registration_deposit_opened',
@@ -740,6 +742,23 @@ group by day order by day desc`,
         }),
       },
       {
+        name: "Tag choice at passkey",
+        description:
+          "Accounts created, by how their tag was got when the passkey was made: random (drawn, kept or shuffled), paid (own pick), past_user (free own pick) or ticket. percent is each route's share. A tag changed after the passkey shows in Name sheet opens and routes.",
+        query: hogql(
+          `
+select route, count() as accounts, round(100 * count() / sum(count()) over (), 1) as percent
+from (
+  select distinct uuid, properties.route as route
+  from events
+  where event = 'onboarding_account_created' and properties.route is not null and {filters}
+)
+group by route order by accounts desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
         name: "Deposit addresses by route",
         description:
           "Registration deposit addresses shown, by how the tag was got: random (drawn), paid, invite or past_user. A registration this browser did not start reports no route.",
@@ -750,7 +769,7 @@ group by day order by day desc`,
       {
         name: "Name sheet opens and routes",
         description:
-          "Choose your name sheets opened, by the screen they opened from (deposit or settings), and names claimed through it, by route (pay, invite or past_user).",
+          "Choose your name sheets opened, by the screen they opened from (activation, deposit or settings), and names chosen through it, by route (pay, invite or past_user).",
         query: trends(
           [
             ev("name_sheet_opened", { label: "Sheets opened" }),

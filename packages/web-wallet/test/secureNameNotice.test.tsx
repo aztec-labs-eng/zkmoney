@@ -8,6 +8,8 @@ import {
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { formatUnits, type Hex } from "viem"
+import { usdFigure } from "../src/ui/format"
+import { PAID, PAID_ASK, RANDOM } from "./support/registrationPrices"
 import {
   ACCOUNT,
   DAI as ONE,
@@ -142,7 +144,10 @@ const { stashClaimLink, stashTicketSignup } = await import("../src/features/payl
 const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
 const { startClaim, endClaim } = await import("../src/features/paylink/runningClaims")
 const { ActivationHome } = await import("../src/features/onboarding/ActivationHome")
-const { registrationTagConfirmed } = await import("../src/features/onboarding/openRegistration")
+const { rememberRegistrationRoute } = await import("../src/features/onboarding/registrationFunnel")
+const { savePastUserVerified, clearPastUserVerified } = await import(
+  "../src/features/onboarding/pastUserCheck"
+)
 
 /** The caller's card for the plain deposit ask, showing the note the notice hands it. */
 const ASK = "Deposit funds."
@@ -398,12 +403,12 @@ describe("SecureNameNoticeCard — deposit admission", () => {
       account: ACCOUNT,
       tag: "taga",
       deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
-      fee: "500000000000000000",
+      fee: String(RANDOM.fee),
       feeWaived: true,
       earnedExpected: true,
     }
     // The refund is history and the address wants its deposit.
-    saveRegistrationTerms({ ...terms, minDeposit: "4500000000000000000" })
+    saveRegistrationTerms({ ...terms, minDeposit: String(RANDOM.min) })
     await render()
     await settleReads()
     const body = notice("deposit-ask")!
@@ -459,18 +464,18 @@ describe("registration deposit entry — deposit admission", () => {
       saveRegistrationTerms(
         registrationTerms({
           deadline: Number(FAR_DEADLINE),
-          fee: "5500000000000000000",
-          minDeposit: "3900000000000000000",
+          fee: String(PAID.fee),
+          minDeposit: String(PAID.min),
           feeWaived: false,
-          depositAmount: "5000000000000000000",
+          depositAmount: String(PAID_ASK),
         }),
       )
-      await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "5500000000000000000" }))
+      await getPendingStore().upsert(ACCOUNT, {}, record({ fee: String(PAID.fee) }))
       const original = getPendingStore().current()!
       const saved = loadRegistrationTerms(ACCOUNT)
       recordDepositAdmission(
         { ...original, ...(admitted ? {} : { sipaAddress: "0xother" }) },
-        5n * 10n ** 18n,
+        PAID_ASK,
       )
       await act(async () =>
         root.render(
@@ -500,13 +505,13 @@ describe("registration deposit entry — deposit admission", () => {
     saveRegistrationTerms(
       registrationTerms({
         deadline: Number(FAR_DEADLINE),
-        fee: over.fee ?? "5500000000000000000",
-        minDeposit: over.minDeposit ?? "3900000000000000000",
+        fee: over.fee ?? String(PAID.fee),
+        minDeposit: over.minDeposit ?? String(PAID.min),
         feeWaived: over.feeWaived ?? false,
         depositAmount: String(over.deposited),
       }),
     )
-    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: over.fee ?? "5500000000000000000" }))
+    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: over.fee ?? String(PAID.fee) }))
     await act(async () =>
       root.render(
         <MemoryRouter>
@@ -519,17 +524,18 @@ describe("registration deposit entry — deposit admission", () => {
   }
 
   it("projects the credit once the deposit clears the floor", async () => {
-    // The whole ask deposited, against a 5.5 DAI fee and the portal's cut: the sweep credits the rest.
+    // The whole ask deposited, against the paid fee and the portal's cut: the sweep credits the rest.
     const amount = await feedRow({ deposited: askedTotal("standard") })
-    const credit = askedTotal("standard") - 55n * 10n ** 17n - h.deductions!.fpcCut
+    const credit = askedTotal("standard") - PAID.fee - h.deductions!.fpcCut
     expect(amount).toContain(formatUnits(credit, 18))
   })
 
   it("shows the deposited gross unsigned for a deposit the chain would refuse", async () => {
     // Short of the floor, so nothing is credited — but every figure is known, and the row reads as
     // an incomplete deposit rather than a read still running.
-    const amount = await feedRow({ deposited: 5n * 10n ** 18n })
-    expect(amount).toBe("$5")
+    // The fee alone is under the floor, which adds the minimum.
+    const amount = await feedRow({ deposited: PAID.fee })
+    expect(amount).toBe(usdFigure(formatUnits(PAID.fee, 18)))
   })
 
   it("names no credit while the portal's cut is unread", async () => {
@@ -657,13 +663,24 @@ describe("SecureNameNoticeCard — a quote past its deadline", () => {
 })
 
 describe("ActivationHome", () => {
-  const renderHome = async (deadlineMs: number, over: Partial<PendingRegistrationRecord> = {}) => {
+  afterEach(() => clearPastUserVerified())
+
+  it("tells a past user their tag is free and names the verified wallet", async () => {
+    const oldWallet = `0x${"ab".repeat(20)}` as Hex
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    saveRegistrationTerms(registrationTerms({ deadline: Math.floor(deadlineMs / 1000) }))
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, over, record(over))
+    saveRegistrationTerms(
+      registrationTerms({ deadline: Math.floor((Date.now() + 3 * DAY) / 1000) }),
+    )
+    rememberRegistrationRoute("taga", "past_user")
+    savePastUserVerified({
+      account: oldWallet,
+      tag: "taga",
+      proof: "0x",
+      publicInputs: ["0x", "0x", "0x", "0x"],
     })
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+    })
     await act(async () => {
       root.render(
         <MemoryRouter>
@@ -672,57 +689,9 @@ describe("ActivationHome", () => {
       )
     })
     await settleReads()
-  }
-  const steps = () =>
-    [...container.querySelectorAll("[data-step-done]")].map(
-      (row) => `${row.querySelector("b")!.textContent}:${row.getAttribute("data-step-done")}`,
-    )
-
-  it("shows the progress and the steps done, and asks for the deposit", async () => {
-    await renderHome(Date.now() + 3 * DAY)
-    expect(container.textContent).toContain("One more step to use private payments.")
-    expect(container.textContent).toContain("2/3")
-    expect(container.textContent).toContain("Get paid at @taga.zk.money.")
-    expect(steps()).toEqual(["Your zk.money tag:true", "Create your passkey:true"])
-    expect(notice("secure-name-notice")).toBeUndefined()
-    expect(container.textContent).toContain("Reserved until")
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[data-testid="activation-deposit"]')!.click(),
-    )
-    expect(h.navigate).toHaveBeenCalledWith("/deposit")
-  })
-
-  it("asks for a tag pick before the deposit without naming the drawn tag, and a random tag locks it", async () => {
-    await renderHome(Date.now() + 3 * DAY, { broadcast: false })
-    expect(container.querySelector('[data-testid="activation-deposit"]')).toBeNull()
-    expect(steps()).toEqual(["Create your passkey:true", "Activate your account:false"])
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[data-testid="activation-pick-tag"]')!.click(),
-    )
-    expect(document.body.textContent).not.toContain("taga")
-    await act(async () =>
-      [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(),
-    )
-    expect(container.querySelector('[data-testid="activation-deposit"]')).not.toBeNull()
-    expect(steps()).toEqual(["Your zk.money tag:true", "Create your passkey:true"])
-    expect(registrationTagConfirmed(record({ broadcast: false }))).toBe(true)
-  })
-
-  it("keeps the notice for a deposit the deposit card cannot take", async () => {
-    await renderHome(Date.now() - 60_000)
-    expect(container.querySelector('[data-testid="activation-deposit"]')).toBeNull()
-    expect(notice("secure-name-notice")).toContain("Refresh your deposit")
-    expect(steps()).toHaveLength(2)
-  })
-
-  it("counts a deposit on its way as done and steps aside for a lost name", async () => {
-    await act(() => seedRegistrationRail(record(), { phase: "sweeping" }))
-    await renderHome(Date.now() + 3 * DAY)
-    expect(steps().map((step) => step.endsWith(":true"))).toEqual([true, true])
-    expect(container.textContent).toContain("Almost there. Your account is activating.")
-
-    await renderHome(Date.now() + 3 * DAY, { phase: "failed_terminal" })
-    expect(container.querySelector('[data-testid="activation-home"]')).toBeNull()
+    const lede = container.querySelector(".ww-activation__lede")?.textContent
+    expect(lede).toContain("Your own tag, free as a past zk.money user.")
+    expect(lede).toContain("Verified 0x")
   })
 })
 

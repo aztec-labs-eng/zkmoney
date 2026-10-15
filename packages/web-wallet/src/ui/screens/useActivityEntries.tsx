@@ -9,7 +9,7 @@ import {
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import {
   ActivityListRow,
   GradientInitialAvatar,
@@ -133,9 +133,6 @@ import { DepositDetailModal, TagPurchaseModal } from "./DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "./FreshWithdrawalDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
-
-const TAG_PRICE =
-  REGISTRATION_ASK_DEPOSIT_TOTAL.standard - REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag
 
 /** Feed-row wording per phase, from the shared copy table; a `done` withdrawal carries no status. */
 export const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(
@@ -545,6 +542,13 @@ export function savingsMoveExitOffer(
 ): "finalize" | "run" | null {
   if (canSelfFinalizeWithdrawal(burn, now)) return "finalize"
   return canSelfRunSkyEscrow(move, burn, now) ? "run" : null
+}
+
+/** What a registration's signed fee charged for the tag itself: the part above the relayer's sweep fee. */
+function tagPriceOf(record: { registrationFee?: string }): bigint {
+  const fee = BigInt(record.registrationFee ?? 0)
+  const sweepFee = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.fee
+  return fee > sweepFee ? fee - sweepFee : 0n
 }
 
 export function useActivityEntries(): ActivityEntriesState {
@@ -1124,11 +1128,10 @@ export function useActivityEntries(): ActivityEntriesState {
           setDepositDetailId(item.record.sipaAddress)
         }
         const tag = registrationTagForDeposit(item.record.sipaAddress)
-        // The fee is the tag's price plus the registration fee; a free tag's fee is the latter alone.
-        const tagFee = BigInt(item.record.registrationFee ?? 0)
         // The tag's price came out of the deposit before it reached L2; its own row says where it went.
+        const tagPrice = tagPriceOf(item.record)
         const tagPurchase =
-          tag && tagFee > TAG_PRICE && item.record.phase === "claimed"
+          tag && tagPrice && item.record.phase === "claimed"
             ? [
                 {
                   id: `${item.record.sipaAddress}:tag`,
@@ -1141,7 +1144,7 @@ export function useActivityEntries(): ActivityEntriesState {
                       counterparty="Tag purchase"
                       counterpartyBadge={`@${tag}`}
                       timestamp={rowTimestamp(ts)}
-                      amount={`-${usdFigure(formatUnits(TAG_PRICE, DEFAULT_DECIMALS))}`}
+                      amount={`-${usdFigure(formatUnits(tagPrice, DEFAULT_DECIMALS))}`}
                       avatarIcon="at"
                       onClick={() => {
                         setNotice(undefined)
@@ -1303,7 +1306,7 @@ export function useActivityEntries(): ActivityEntriesState {
           <TagPurchaseModal
             record={tagDetail}
             tag={tagDetailTag}
-            price={formatUnits(TAG_PRICE, DEFAULT_DECIMALS)}
+            price={formatUnits(tagPriceOf(tagDetail), DEFAULT_DECIMALS)}
             onClose={() => setTagDetailId(null)}
           />
         )}
