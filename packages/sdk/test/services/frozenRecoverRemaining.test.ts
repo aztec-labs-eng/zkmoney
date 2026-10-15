@@ -1,21 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { TxExecutionResult } from "@aztec/stdlib/tx"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 
-const draws = vi.hoisted(() => ({ next: 0 }))
+const chain = vi.hoisted(() => ({
+  draws: [] as { day: number; nonce: number }[],
+  next: 0,
+  received: vi.fn(async () => false),
+}))
 vi.mock("../../src/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../src/services/metadataMigration.js")>()),
   readOrdinaryDepositFee: async () => 2n,
 }))
 vi.mock("../../src/services/migrationDeposit.js", () => ({
-  migrationSipaCoordinates: () => ({ day: 1, nonce: ++draws.next }),
+  migrationSipaCoordinates: () => chain.draws.shift() ?? { day: 1, nonce: ++chain.next },
   resolveMigrationDeposit: async (_c: unknown, day: number, nonce: number) => ({
-    sipaAddress: `0x${String(nonce).padStart(40, "0")}`,
+    sipaAddress: `0x${String(day * 1000 + nonce).padStart(40, "0")}`,
     resolution: { messageSecret: { day, nonce } },
   }),
   migrationDepositCalls: async () => [],
-  receiveMigrationSweeps: async () => false,
+  receiveMigrationSweeps: chain.received,
 }))
 vi.mock("@oxide/oxide-client/broadcaster_calls.js", () => ({
   broadcastL1Operation: () => ({ request: async () => ({ calls: [] }) }),
@@ -30,73 +35,313 @@ vi.mock("../../src/feePaymentMethod/claimFpcBatchGas.js", () => ({
 const { FrozenMetadataMigrationSource } = await import(
   "../../src/services/FrozenMetadataMigrationSource.js"
 )
+const { ApprovalNeededError } = await import("../../src/services/metadataMigration.js")
 
-function fixture() {
+const deposit = (id: string, amount = 20n * TIP) => ({
+  id,
+  amount: String(amount),
+  kind: "frozen-deposit" as const,
+})
+
+function fixture(
+  candidates: { id: string; amount: string; kind: "note" | "frozen-deposit" }[] = [
+    deposit("a"),
+    deposit("b"),
+    deposit("c"),
+  ],
+) {
   const saved = new Map<string, MigrationFundingBatch>()
-  const build = vi.fn(async (_selection: unknown, recipient: string) => ({
-    amount: 20n * TIP,
-    operation: { target: recipient, payoutToken: recipient, calldata: "0x1234" as const },
-  }))
+  const order: string[] = []
+  const spent = new Set<string>()
+  const build = vi.fn(async ({ ids }: { ids: string[] }, recipient: string) => {
+    order.push(`build ${ids.join(",")} after ${saved.size} saved`)
+    return {
+      amount: ids.reduce(
+        (sum, id) => sum + BigInt(candidates.find((c) => c.id === id)!.amount),
+        0n,
+      ),
+      operation: { target: recipient, payoutToken: recipient, calldata: "0x1234" as const },
+    }
+  })
   const sendTx = vi.fn(
     async (_payload: unknown, opts: { onTxHash(hash: string): Promise<void> }) => {
-      await opts.onTxHash("0xbatch")
+      await opts.onTxHash(`0x${String(sendTx.mock.calls.length).padStart(64, "0")}`)
     },
   )
-  const source = new FrozenMetadataMigrationSource({
-    runtime: {
-      identity: "frozen",
-      validate: async () => {},
-      candidates: async () => ({
-        maxNotesPerBatch: 2,
-        maxBatchAmount: 1000n * TIP,
-        candidates: [{ id: "large", amount: String(20n * TIP), kind: "note" }],
-      }),
-      build,
-      refunded: async () => false,
-    },
+  const receipt = vi.fn(async () => ({ executionResult: TxExecutionResult.SUCCESS }))
+  const runtime = {
+    identity: "frozen",
+    validate: async () => {},
+    candidates: vi.fn(async () => ({
+      maxNotesPerBatch: 2,
+      maxBatchAmount: 1000n * TIP,
+      candidates: candidates.filter((c) => !spent.has(c.id)),
+    })),
+    build,
+    refunded: vi.fn(async (ids: string[]) => ids.every((id) => spent.has(id))),
+  }
+  const options = {
+    runtime,
     destinationAsset: "0x0000000000000000000000000000000000000001",
     destination: { portal: "0x01", factory: "0x01", rollupVersion: 5n },
     registered: { user: AztecAddress.ZERO, policy: {} },
     client: { getBlockNumber: async () => 1n, call: async () => ({}) },
-    wallet: { node: {}, sendTx },
+    wallet: { node: { getTxReceipt: receipt }, sendTx },
     batches: {
       get: async (id: string) => saved.get(id),
       set: async (id: string, batch: MigrationFundingBatch) => {
         saved.set(id, structuredClone(batch))
       },
     },
-  } as never)
-  return { source, saved, build, sendTx }
+  } as never
+  const make = () => new FrozenMetadataMigrationSource(options)
+  return { make, saved, order, build, sendTx, receipt, runtime, spent, candidates }
 }
 
 beforeEach(() => {
-  draws.next = 0
+  chain.draws = []
+  chain.next = 0
+  chain.received.mockReset()
+  chain.received.mockResolvedValue(false)
 })
 
-describe("recovering a remaining batch", () => {
-  it("saves the batch and its coordinates before its approval, so a retry rebuilds the same one", async () => {
-    const { source, saved, build } = fixture()
-    build.mockRejectedValueOnce(new Error("The operation either timed out or was not allowed"))
+describe("proving every later batch up front", () => {
+  it("saves every batch with its coordinates before any approval, then proves each", async () => {
+    const f = fixture()
 
-    await expect(source.recoverRemaining()).rejects.toThrow("not allowed")
-    expect(saved.get("remaining-0")).toMatchObject({ day: 1, nonce: 1 })
+    await f.make().prepareRemaining(3n)
 
-    await source.recoverRemaining()
-    expect(draws.next).toBe(1)
-    expect(build.mock.calls.map(([, recipient]) => recipient)).toEqual([
-      saved.get("remaining-0")!.recipient,
-      saved.get("remaining-0")!.recipient,
+    expect(f.order).toEqual([
+      "build a after 3 saved",
+      "build b after 3 saved",
+      "build c after 3 saved",
     ])
-    expect(saved.get("remaining-0")!.broadcastTx).toBe("0xbatch")
+    expect([...f.saved.values()].every((b) => b.approved && b.day !== undefined)).toBe(true)
   })
 
-  it("records no hash, so submits nothing, once cancelled while the batch is proven", async () => {
-    const { source, saved } = fixture()
+  it("resumes a refused approval with the same batches, unapproved ones first", async () => {
+    const f = fixture()
+    f.build.mockImplementationOnce(async ({ ids }: { ids: string[] }) => {
+      f.order.push(`refused ${ids.join(",")}`)
+      throw new Error("The operation either timed out or was not allowed")
+    })
+    await expect(f.make().prepareRemaining(3n)).rejects.toThrow("not allowed")
+    const recipients = [...f.saved.values()].map((b) => b.recipient)
+    f.order.length = 0
+
+    await f.make().prepareRemaining(3n)
+
+    expect([...f.saved.values()].map((b) => b.recipient)).toEqual(recipients)
+    expect(f.order.map((o) => o.split(" ")[1])).toEqual(["a", "b", "c"])
+    expect(chain.next).toBe(3)
+  })
+
+  it("rebuilds approved batches after the ones still to approve", async () => {
+    const f = fixture()
+    await f.make().prepareRemaining(3n)
+    const b = f.saved.get("remaining-1")!
+    f.saved.set("remaining-1", { ...b, approved: undefined })
+    f.order.length = 0
+
+    await f.make().prepareRemaining(3n)
+
+    expect(f.order.map((o) => o.split(" ")[1])).toEqual(["b", "a", "c"])
+  })
+
+  it("draws again when coordinates collide with a saved batch's", async () => {
+    const f = fixture([deposit("a"), deposit("b")])
+    chain.draws = [
+      { day: 1, nonce: 7 },
+      { day: 1, nonce: 7 },
+      { day: 1, nonce: 8 },
+    ]
+
+    await f.make().prepareRemaining(3n)
+
+    expect([...f.saved.values()].map((b) => b.nonce)).toEqual([7, 8])
+  })
+
+  it("leaves out the first batch's selection", async () => {
+    const f = fixture()
+    const source = f.make()
+    const first = await source.prepare("0x0000000000000000000000000000000000000009", 3n)
+
+    await source.prepareRemaining(3n, { exclude: first.id })
+
+    const later = [...f.saved.entries()].filter(([id]) => id.startsWith("remaining-"))
+    expect(later.map(([, b]) => b.sourceSelection)).toEqual([["b"], ["c"]])
+  })
+
+  it("abandons a planned batch whose funds were refunded elsewhere", async () => {
+    const f = fixture()
+    await f.make().prepareRemaining(3n)
+    f.saved.set("remaining-1", { ...f.saved.get("remaining-1")!, approved: undefined })
+    f.spent.add("b")
+
+    await f.make().prepareRemaining(3n)
+
+    expect(f.saved.get("remaining-1")).toMatchObject({ abandoned: true })
+    expect([...f.saved.keys()]).toEqual(["remaining-0", "remaining-1", "remaining-2"])
+  })
+})
+
+describe("keeping saved batches disjoint and complete", () => {
+  const note = (id: string) => ({ id, amount: String(20n * TIP), kind: "note" as const })
+
+  it("plans again what is left of a batch whose selection lost an id", async () => {
+    const f = fixture([note("n1"), note("n2")])
+    await f.make().prepareRemaining(3n)
+    expect(f.saved.get("remaining-0")!.sourceSelection).toEqual(["n1", "n2"])
+    f.saved.set("remaining-0", { ...f.saved.get("remaining-0")!, approved: undefined })
+    f.spent.add("n1")
+    const progress: [number, number][] = []
+
+    await f.make().prepareRemaining(3n, {
+      onApproval: async (approved, total) => void progress.push([approved, total]),
+    })
+
+    expect(f.saved.get("remaining-0")).toMatchObject({ abandoned: true })
+    expect(f.saved.get("remaining-1")).toMatchObject({ sourceSelection: ["n2"], approved: true })
+    expect(progress).toEqual([[1, 1]])
+  })
+
+  it("reports progress again once a batch is abandoned while proven, and zero when none is open", async () => {
+    const f = fixture([deposit("a"), deposit("b")])
+    const progress: [number, number][] = []
+    const onApproval = async (approved: number, total: number) =>
+      void progress.push([approved, total])
+    vi.mocked(f.runtime.refunded).mockImplementation(
+      async (ids: string[]) => progress.length > 0 && ids.includes("b"),
+    )
+
+    await f.make().prepareRemaining(3n, { onApproval })
+    expect(progress).toEqual([
+      [1, 2],
+      [1, 1],
+    ])
+
+    progress.length = 0
+    const empty = fixture([])
+    await empty.make().prepareRemaining(3n, { onApproval })
+    expect(progress).toEqual([[0, 0]])
+  })
+
+  it("plans again a saved batch that overlaps a replaced first batch", async () => {
+    const f = fixture()
+    await f.make().prepareRemaining(3n)
+    const source = f.make()
+    // The first batch was replaced by "a", which remaining-0 had already reserved.
+    const first = await source.prepare("0x0000000000000000000000000000000000000009", 3n)
+    expect(f.saved.get(first.id)!.sourceSelection).toEqual(["a"])
+
+    await source.prepareRemaining(3n, { exclude: first.id })
+
+    expect(f.saved.get("remaining-0")).toMatchObject({ abandoned: true })
+    const live = [...f.saved.entries()].filter(
+      ([id, b]) => id.startsWith("remaining-") && !b.abandoned,
+    )
+    expect(live.flatMap(([, b]) => b.sourceSelection)).toEqual(["b", "c"])
+  })
+})
+
+describe("sending the planned batches", () => {
+  it("sends every planned batch in one pass, without waiting for any refund", async () => {
+    const f = fixture()
+    const source = f.make()
+    await source.prepareRemaining(3n)
+
+    await source.recoverRemaining()
+
+    expect(f.sendTx).toHaveBeenCalledTimes(3)
+    expect([...f.saved.values()].every((b) => b.broadcastTx)).toBe(true)
+    expect(await source.remainingSent()).toBe(true)
+    expect(f.build).toHaveBeenCalledTimes(3)
+  })
+
+  it("sends nothing more while an earlier saved carrier is not yet included", async () => {
+    const f = fixture([deposit("a"), deposit("b")])
+    await f.make().prepareRemaining(3n)
+    f.saved.set("remaining-0", {
+      ...f.saved.get("remaining-0")!,
+      broadcastTx: `0x${"0a".repeat(32)}`,
+    })
+    f.receipt.mockResolvedValue({ executionResult: undefined } as never)
+
+    await f.make().recoverRemaining()
+    expect(f.sendTx).not.toHaveBeenCalled()
+
+    f.receipt.mockResolvedValue({ executionResult: TxExecutionResult.SUCCESS })
+    await f.make().recoverRemaining()
+    expect(f.sendTx).toHaveBeenCalledOnce()
+    expect(f.saved.get("remaining-1")!.broadcastTx).toBeDefined()
+  })
+
+  it("sends on past an earlier batch refunded on L1 whose carrier receipt is gone", async () => {
+    const f = fixture([deposit("a"), deposit("b")])
+    await f.make().prepareRemaining(3n)
+    f.saved.set("remaining-0", {
+      ...f.saved.get("remaining-0")!,
+      broadcastTx: `0x${"0a".repeat(32)}`,
+    })
+    f.receipt.mockResolvedValue({ executionResult: undefined } as never)
+    f.spent.add("a")
+
+    await f.make().recoverRemaining()
+
+    expect(f.saved.get("remaining-0")).toMatchObject({ refunded: true })
+    expect(f.saved.get("remaining-1")!.broadcastTx).toBeDefined()
+  })
+
+  it("never plans a batch itself: uncovered funds wait for the user's approval", async () => {
+    const f = fixture([deposit("late")])
+
+    await expect(f.make().recoverRemaining()).rejects.toBeInstanceOf(ApprovalNeededError)
+
+    expect(f.build).not.toHaveBeenCalled()
+    expect(f.saved.size).toBe(0)
+  })
+
+  it("records no hash, so submits nothing, once cancelled while a batch is proven", async () => {
+    const f = fixture([deposit("a")])
+    await f.make().prepareRemaining(3n)
     const cancel = new AbortController()
-    cancel.abort()
+    f.sendTx.mockImplementationOnce(async (_payload, opts) => {
+      cancel.abort()
+      await opts.onTxHash("0xproven")
+    })
 
-    await expect(source.recoverRemaining(cancel.signal)).rejects.toThrow()
+    await expect(f.make().recoverRemaining(cancel.signal)).rejects.toThrow()
 
-    expect(saved.get("remaining-0")!.broadcastTx).toBeUndefined()
+    expect(f.saved.get("remaining-0")!.broadcastTx).toBeUndefined()
+  })
+})
+
+describe("reconciling sent batches", () => {
+  it("takes a spent refund nullifier as the refund, even after its carrier reverted", async () => {
+    const f = fixture([deposit("a")])
+    const source = f.make()
+    await source.prepareRemaining(3n)
+    await source.recoverRemaining()
+    f.receipt.mockResolvedValue({ executionResult: TxExecutionResult.REVERTED })
+    f.spent.add("a")
+    const sends = f.sendTx.mock.calls.length
+
+    await source.reconcileRemaining()
+    chain.received.mockResolvedValue(true)
+    await source.reconcileRemaining()
+
+    expect(f.saved.get("remaining-0")).toMatchObject({ refunded: true, received: true })
+    expect(f.sendTx).toHaveBeenCalledTimes(sends)
+    expect(await source.remainingComplete()).toBe(true)
+  })
+
+  it("reports a reverted carrier whose refund never executed", async () => {
+    const f = fixture([deposit("a")])
+    const source = f.make()
+    await source.prepareRemaining(3n)
+    await source.recoverRemaining()
+    f.receipt.mockResolvedValue({ executionResult: TxExecutionResult.REVERTED })
+
+    await expect(source.reconcileRemaining()).rejects.toThrow("reverted")
   })
 })

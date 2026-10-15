@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
+import { ApprovalNeededError } from "@obsidion/sdk"
 import {
   ApprovalGate,
   savedChallengeSigner,
@@ -72,6 +73,19 @@ describe("saved approvals", () => {
     const sign = vi.fn(async (_challenge: `0x${string}`, _opts?: { signal?: AbortSignal }) => ({}))
     await savedChallengeSigner(sign, memory(), "run", undefined, gate)("0xaa")
     expect(sign).toHaveBeenCalledWith("0xaa", { signal: gate.signal })
+  })
+
+  it("asks no one outside the user's own action, but still returns a saved approval", async () => {
+    const storage = memory()
+    const gate = new ApprovalGate()
+    const sign = vi.fn(async (_challenge: `0x${string}`) => ({ signature: "0x01" }))
+    const saved = savedChallengeSigner(sign, storage, "run", undefined, gate)
+    await saved("0xaa")
+    gate.prompts = false
+
+    await expect(saved("0xbb")).rejects.toThrow(ApprovalNeededError)
+    expect(await saved("0xaa")).toEqual({ signature: "0x01" })
+    expect(sign).toHaveBeenCalledOnce()
   })
 
   it("saves nothing when the prompt is refused", async () => {

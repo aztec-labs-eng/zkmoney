@@ -10,7 +10,13 @@ export async function runMetadataMigration(
     const record = await controller.advance(start, options.signal)
     start = false
     await options.onProgress?.()
-    if (!record || record.phase === "done" || record.phase === "needsAttention") return record
+    if (
+      !record ||
+      record.phase === "done" ||
+      record.phase === "needsAttention" ||
+      record.phase === "needsApproval"
+    )
+      return record
     await new Promise<void>((resolve) => {
       const finish = () => {
         clearTimeout(timer)

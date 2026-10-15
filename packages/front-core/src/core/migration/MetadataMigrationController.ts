@@ -44,7 +44,10 @@ export class MetadataMigrationController {
   advance(start = false, signal?: AbortSignal): Promise<MetadataMigrationRecord | null> {
     if (this.running) return this.running
     const run = this.lock(async () => {
-      if (this.gate) this.gate.signal = signal
+      if (this.gate) {
+        this.gate.signal = signal
+        this.gate.prompts = start
+      }
       const raw = await this.storage.getItem(this.key)
       const existing = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : null
       if (!existing && !start) return null
@@ -63,7 +66,10 @@ export class MetadataMigrationController {
     })
     this.running = run.finally(() => {
       this.running = undefined
-      if (this.gate) this.gate.signal = undefined
+      if (this.gate) {
+        this.gate.signal = undefined
+        this.gate.prompts = true
+      }
     })
     return this.running
   }

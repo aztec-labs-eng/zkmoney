@@ -9,7 +9,7 @@ import type { MetadataMigrationSource, MigrationSourceQuote } from "./MetadataMi
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
-import { readOrdinaryDepositFee, StalePlanError } from "./metadataMigration.js"
+import { ApprovalNeededError, readOrdinaryDepositFee, StalePlanError } from "./metadataMigration.js"
 import {
   migrationDepositCalls,
   migrationSipaCoordinates,
@@ -340,40 +340,141 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     /* The destination broadcast carries the signed refund. */
   }
 
-  private async nextRemaining() {
+  /** Every saved `remaining-N` still in play, in order; an abandoned one is skipped. */
+  private async remaining(): Promise<{ id: string; batch: MigrationFundingBatch }[]> {
+    const out: { id: string; batch: MigrationFundingBatch }[] = []
     for (let index = 0; ; index++) {
       const id = `remaining-${index}`
       const batch = await this.o.batches.get(id)
-      if (batch) await this.read(id)
-      if (!batch?.received) return { id, batch }
+      if (!batch) return out
+      if (!batch.abandoned) out.push({ id, batch: await this.read(id) })
     }
+  }
+
+  private async nextIndex() {
+    for (let index = 0; ; index++)
+      if (!(await this.o.batches.get(`remaining-${index}`))) return index
   }
 
   private async ordinaryFee() {
     return readOrdinaryDepositFee(this.o.client, this.o.destination)
   }
 
+  /**
+   * Plan every later batch and prove it. Each batch's selection, coordinates and recipient are saved
+   * before its approval; unapproved batches go first, so a refused prompt never waits behind rebuilds
+   * of approved ones. Re-running it resumes: saved batches keep their ids, coordinates and recipients,
+   * and only funds no saved batch covers are planned anew.
+   */
+  async prepareRemaining(
+    minimumNetAmount: bigint,
+    opts: {
+      /** The first batch's id: its selection is not a later batch's. */
+      exclude?: string
+      /** Coordinates another SIPA of this migration already uses. */
+      reserved?: { day: number; nonce: number }[]
+      signal?: AbortSignal
+      onApproval?: (approved: number, total: number) => Promise<void>
+    } = {},
+  ): Promise<void> {
+    const o = this.o
+    await o.runtime.validate(o.destinationAsset)
+    const first = new Set(opts.exclude ? (await this.read(opts.exclude)).sourceSelection! : [])
+    const { candidates, waiting: _, ...limits } = await o.runtime.candidates()
+    const available = new Map(candidates.map((c) => [c.id, BigInt(c.amount)]))
+    // An unsent batch whose selection lost an id, or overlaps the first batch, is planned again.
+    const saved: { id: string; batch: MigrationFundingBatch }[] = []
+    for (const entry of await this.remaining()) {
+      const ids = entry.batch.sourceSelection!
+      const holds =
+        ids.every((id) => available.has(id) && !first.has(id)) &&
+        ids.reduce((sum, id) => sum + available.get(id)!, 0n) === BigInt(entry.batch.amount)
+      if (entry.batch.broadcastTx || holds) saved.push(entry)
+      else await o.batches.set(entry.id, { ...entry.batch, abandoned: true })
+    }
+    const covered = new Set([...first, ...saved.flatMap(({ batch }) => batch.sourceSelection!)])
+    let left = candidates.filter((c) => !covered.has(c.id))
+    const taken = [...saved.map(({ batch }) => batch), ...(opts.reserved ?? [])]
+    const open = saved.filter(({ batch }) => !batch.broadcastTx)
+    let index = await this.nextIndex()
+    for (;;) {
+      const selected = selectFrozenBatch({
+        ...limits,
+        candidates: left,
+        minimumNetAmount,
+        tip: WITHDRAW_RELAYER_TIP,
+      })
+      if (!selected) break
+      left = left.filter((c) => !selected.ids.includes(c.id))
+      let coordinates = migrationSipaCoordinates()
+      while (taken.some((t) => t.day === coordinates.day && t.nonce === coordinates.nonce))
+        coordinates = migrationSipaCoordinates()
+      taken.push(coordinates)
+      const resolved = await this.resolve(coordinates)
+      const batch: MigrationFundingBatch = {
+        binding: this.identity,
+        recipient: resolved.sipaAddress,
+        amount: String(selected.amount),
+        exitFee: String(WITHDRAW_RELAYER_TIP),
+        sourceSelection: selected.ids,
+        sourceKind: selected.kind,
+        fromBlock: String(await o.client.getBlockNumber()),
+        ...coordinates,
+      }
+      const id = `remaining-${index++}`
+      await o.batches.set(id, batch)
+      open.push({ id, batch })
+    }
+    const order = [
+      ...open.filter(({ batch }) => !batch.approved),
+      ...open.filter(({ batch }) => batch.approved),
+    ]
+    let approved = open.filter(({ batch }) => batch.approved).length
+    let total = open.length
+    for (const { id, batch } of order) {
+      opts.signal?.throwIfAborted()
+      try {
+        await this.restore(id, batch.recipient as Address)
+      } catch (error) {
+        if (!(error instanceof StalePlanError)) throw error
+        // Its funds moved while it was proven: the next plan covers what is left of them.
+        await o.batches.set(id, { ...batch, abandoned: true })
+        if (batch.approved) approved--
+        total--
+        await opts.onApproval?.(approved, total)
+        continue
+      }
+      if (!batch.approved) {
+        await o.batches.set(id, { ...batch, approved: true })
+        approved++
+      }
+      await opts.onApproval?.(approved, total)
+    }
+    if (!open.length) await opts.onApproval?.(0, 0)
+  }
+
+  /**
+   * Send every planned, unsent batch, one after another: each sponsored send waits for inclusion,
+   * since the next spends the subscription note it re-inserts. A send never waits for a refund on
+   * L1. Proofs come from memory or a rebuild from saved approvals; this never plans a batch.
+   */
   async recoverRemaining(signal?: AbortSignal): Promise<void> {
     const o = this.o
-    const next = await this.nextRemaining()
-    let batch = next.batch
-    if (!batch) {
-      const fee = await this.ordinaryFee()
-      // Anything no affordable batch can take stays on the source as a stranded residual.
-      if (!(await this.movable(fee + 1n))) return
-      const coordinates = migrationSipaCoordinates()
-      const resolved = await this.resolve(coordinates)
-      // Saved with its coordinates before its approval, so a retry rebuilds the same challenge.
-      await this.prepare(resolved.sipaAddress, fee + 1n, async (id) => {
-        await o.batches.set(next.id, { ...(await this.read(id)), ...coordinates })
-      })
-    }
-    batch = await this.read(next.id)
-    const resolved = await this.resolve(batch)
-    if (resolved.sipaAddress.toLowerCase() !== batch.recipient.toLowerCase())
-      throw new Error("Remaining-funds SIPA changed")
-    if (!batch.broadcastTx) {
-      const { operation } = await this.restore(next.id, resolved.sipaAddress)
+    // L1 refund evidence first: a refunded batch's carrier landed, whatever its receipt says now.
+    await this.reconcileRemaining()
+    for (const { id, batch } of await this.remaining()) {
+      if (batch.broadcastTx) {
+        // A carrier not yet included may still spend the note the next send needs: wait for it.
+        if (batch.refunded || batch.received) continue
+        const receipt = await o.wallet.node.getTxReceipt(TxHash.fromString(batch.broadcastTx))
+        if (receipt.executionResult === undefined) return
+        continue
+      }
+      signal?.throwIfAborted()
+      const resolved = await this.resolve(batch)
+      if (resolved.sipaAddress.toLowerCase() !== batch.recipient.toLowerCase())
+        throw new Error("Remaining-funds SIPA changed")
+      const { operation } = await this.restore(id, resolved.sipaAddress)
       const innerCalls = [
         ...(await broadcastL1Operation(o.broadcaster, operation).request()).calls,
         ...(await migrationDepositCalls(this.deposits, resolved)),
@@ -386,26 +487,54 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
         onTxHash: async (hash) => {
           signal?.throwIfAborted()
-          batch!.broadcastTx = hash
-          await o.batches.set(next.id, batch!)
+          await o.batches.set(id, { ...batch, broadcastTx: hash })
         },
       })
-      return
     }
-    const receipt = await o.wallet.node.getTxReceipt(TxHash.fromString(batch.broadcastTx))
-    if (receipt.executionResult === TxExecutionResult.REVERTED)
-      throw new Error("Remaining-funds broadcast reverted; its saved refund requires attention")
-    // Actual source refund and destination receipt remain authoritative after tx-history pruning.
-    if (!(await o.runtime.refunded(batch.sourceSelection!))) return
+    await this.reconcileRemaining()
+    const remaining = await this.remaining()
     if (
-      await receiveMigrationSweeps(
-        this.deposits,
-        resolved.sipaAddress,
-        BigInt(batch.fromBlock),
-        resolved.resolution.messageSecret,
-      )
+      remaining.every(({ batch }) => batch.received) &&
+      (await this.movable((await this.ordinaryFee()) + 1n, true))
     )
-      await o.batches.set(next.id, { ...batch, received: true })
+      throw new ApprovalNeededError("More funds reached the old version; approve moving them")
+  }
+
+  /**
+   * Bring every sent batch up to date from chain evidence. It never signs and never sends. A spent
+   * refund nullifier on L1 is the refund, whatever its carrier's receipt says.
+   */
+  async reconcileRemaining(): Promise<void> {
+    const o = this.o
+    for (const { id, batch } of await this.remaining()) {
+      if (!batch.broadcastTx || batch.received) continue
+      if (!batch.refunded) {
+        if (!(await o.runtime.refunded(batch.sourceSelection!))) {
+          const receipt = await o.wallet.node.getTxReceipt(TxHash.fromString(batch.broadcastTx))
+          if (receipt.executionResult === TxExecutionResult.REVERTED)
+            throw new Error(
+              "Remaining-funds broadcast reverted; its saved refund requires attention",
+            )
+          continue
+        }
+        await o.batches.set(id, { ...batch, refunded: true })
+      }
+      const resolved = await this.resolve(batch)
+      if (
+        await receiveMigrationSweeps(
+          this.deposits,
+          resolved.sipaAddress,
+          BigInt(batch.fromBlock),
+          resolved.resolution.messageSecret,
+        )
+      )
+        await o.batches.set(id, { ...batch, refunded: true, received: true })
+    }
+  }
+
+  /** Whether every planned batch has been sent. */
+  async remainingSent(): Promise<boolean> {
+    return (await this.remaining()).every(({ batch }) => !!batch.broadcastTx)
   }
 
   private resolve(batch: Pick<MigrationFundingBatch, "day" | "nonce">) {
@@ -414,9 +543,9 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return resolveMigrationDeposit(this.deposits, batch.day, batch.nonce)
   }
 
-  /** Complete once a fresh scan finds no affordable remainder: what is left is stranded. */
+  /** Complete once every planned batch arrived and a fresh scan finds no affordable remainder. */
   async remainingComplete(): Promise<boolean> {
-    if ((await this.nextRemaining()).batch) return false
+    if (!(await this.remaining()).every(({ batch }) => batch.received)) return false
     return !(await this.movable((await this.ordinaryFee()) + 1n, true))
   }
 }

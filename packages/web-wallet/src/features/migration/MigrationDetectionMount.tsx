@@ -689,7 +689,11 @@ export function MigrationDetectionMount() {
  * destination, which the run waits for before it activates sponsorship.
  */
 function firstRefundSettled(record: MetadataMigrationRecord | null): boolean {
-  return !!record && ["subscribing", "recovering", "done"].includes(record.phase)
+  return (
+    !!record &&
+    (["subscribing", "recovering", "arriving", "done"].includes(record.phase) ||
+      (record.phase === "needsApproval" && !!record.subscriptionTx))
+  )
 }
 
 /** Funds a source's first batch could move: a balance, or a frozen source's unclaimed deposits. */

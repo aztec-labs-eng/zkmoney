@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { StalePlanError } from "@obsidion/sdk"
+import { ApprovalNeededError, StalePlanError } from "@obsidion/sdk"
 import {
   advanceMetadataMigration,
   newMetadataMigration,
@@ -123,7 +123,7 @@ describe("shared metadata migration", () => {
     steps.broadcast = submit
     await drive({ start: true })
     expect(steps.prepare).toHaveBeenCalledTimes(1)
-    expect(steps.ready).toHaveBeenCalledWith("signed-plan", undefined)
+    expect(steps.ready).toHaveBeenCalledWith("signed-plan", undefined, false, expect.any(Function))
     expect(stored().bootstrapTx).toBe("bootstrap-hash")
   })
 
@@ -138,7 +138,12 @@ describe("shared metadata migration", () => {
     expect(stored()).toMatchObject({ phase: "needsAttention", draft: "coordinates" })
     expect(stored().plan).toBeUndefined()
     await drive({ start: true })
-    expect(steps.prepare).toHaveBeenLastCalledWith("coordinates", expect.any(Function), undefined)
+    expect(steps.prepare).toHaveBeenLastCalledWith(
+      "coordinates",
+      expect.any(Function),
+      undefined,
+      expect.any(Function),
+    )
     expect(stored().draft).toBeUndefined()
     expect(stored().bootstrapTx).toBe("bootstrap-hash")
   })
@@ -219,6 +224,48 @@ describe("shared metadata migration", () => {
     expect(submitted).not.toHaveBeenCalled()
     expect(stored().bootstrapTx).toBeUndefined()
     expect(stored().phase).not.toBe("needsAttention")
+  })
+
+  it("reads as arriving once every planned batch is sent", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    observed.metadataSettled = true
+    observed.recurringSponsorship = true
+    await drive()
+    expect(stored().phase).toBe("recovering")
+    observed.sent = true
+    await drive()
+    expect(stored().phase).toBe("arriving")
+    expect(steps.recoverRemaining).toHaveBeenCalledTimes(2)
+  })
+
+  it("stops for the user's approval instead of prompting from a background pass", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    observed.metadataSettled = true
+    observed.recurringSponsorship = true
+    steps.recoverRemaining = vi.fn(async () => {
+      throw new ApprovalNeededError()
+    })
+    await drive()
+    expect(stored()).toMatchObject({ phase: "needsApproval", plan: "signed-plan" })
+  })
+
+  it("saves how many batch approvals preparing has collected", async () => {
+    const { drive, steps, stored } = fixture()
+    steps.prepare = vi.fn(async (_draft, _save, _signal, onApproval) => {
+      await onApproval!(1, 3)
+      return "signed-plan"
+    })
+    await drive({ start: true })
+    expect(stored().approvals).toEqual({ approved: 1, total: 3 })
+  })
+
+  it("runs the user's approve step on every start, published or not", async () => {
+    const { drive, steps, observed } = fixture()
+    await drive({ start: true })
+    observed.bootstrapStatus = "included"
+    observed.bootstrapSpent = true
+    await drive({ start: true })
+    expect(steps.ready).toHaveBeenCalledWith("signed-plan", undefined, true, expect.any(Function))
   })
 
   it("rebuilds a saved plan only on the user's own start", async () => {

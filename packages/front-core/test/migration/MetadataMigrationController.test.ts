@@ -78,11 +78,11 @@ describe("MetadataMigrationController durability", () => {
 describe("the approval gate", () => {
   it("holds the running advance's signal, and none after it", async () => {
     const gate = new ApprovalGate()
-    const seen: (AbortSignal | undefined)[] = []
+    const seen: (AbortSignal | boolean | undefined)[] = []
     const steps = {
       binding: async () => "bound",
       prepare: async () => {
-        seen.push(gate.signal)
+        seen.push(gate.signal, gate.prompts)
         return "plan"
       },
       ready: async () => {},
@@ -108,7 +108,8 @@ describe("the approval gate", () => {
 
     await controller.advance(true, run.signal)
 
-    expect(seen).toEqual([run.signal])
+    expect(seen).toEqual([run.signal, true])
     expect(gate.signal).toBeUndefined()
+    expect(gate.prompts).toBe(true)
   })
 })
