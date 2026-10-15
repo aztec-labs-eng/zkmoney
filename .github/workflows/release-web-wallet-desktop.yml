@@ -194,12 +194,19 @@ jobs:
           OXIDE_REFUND_CIRCUITS: required
         run: pnpm build:web-deps
 
+      # The web wallet ships the v5 source generation, so a v5 account can sign in and migrate.
+      - uses: ./.github/actions/setup-generation-v5
+        with:
+          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
       # SKIP_MONOREPO_BUILD: install + front-core just ran above (with CI's
       # cache tiers), so build-web.sh only bakes the env, runs the vite build,
       # grep-guards the baked values, and copies dist → web/.
       - name: Build wallet bundle
         env:
           SKIP_MONOREPO_BUILD: "1"
+          REQUIRE_SOURCE_GENERATIONS: "true"
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           # `x-api-key` for a gateway-fronted node; unset targets an open node.

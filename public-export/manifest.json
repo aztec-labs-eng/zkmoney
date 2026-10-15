@@ -18,6 +18,7 @@
     "@obsidion/contracts",
     "@obsidion/core",
     "@obsidion/front-core",
+    "@obsidion/generation-v5",
     "@obsidion/metrics-policy",
     "@obsidion/oxide-build",
     "@obsidion/passkey-web",
