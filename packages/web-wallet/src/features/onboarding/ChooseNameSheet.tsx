@@ -37,19 +37,7 @@ const REGISTRATION_ROUTES: Record<"invite" | "past-user" | "pay", RegistrationRo
 }
 
 /** Picks a name of the user's own before the first deposit, in place of the drawn `tag`. */
-export function ChooseNameSheet({
-  tag,
-  closeLabel,
-  onBack,
-  onClose,
-}: {
-  tag: string
-  /** The close link's label. Set it when the user has not seen the drawn tag, so the sheet never names it. */
-  closeLabel?: string
-  /** Back to the step that opened the sheet. */
-  onBack?: () => void
-  onClose: () => void
-}) {
+export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => void }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { obsidionAccount } = useAccountContext()
@@ -110,15 +98,6 @@ export function ChooseNameSheet({
       label="Choose your name"
       onClose={busy ? undefined : onClose}
     >
-      {onBack && (
-        <div className="ww-deposit-warning__back">
-          <TopNavIconButton
-            icon="chevron-left"
-            ariaLabel="Back"
-            onClick={busy ? undefined : onBack}
-          />
-        </div>
-      )}
       <div className="ww-deposit-warning__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={busy ? undefined : onClose} />
       </div>
@@ -198,7 +177,7 @@ export function ChooseNameSheet({
       {route === "invite" ? (
         <InviteFriendActions
           invite={invite}
-          depositLabel={closeLabel ? "Deposit now" : `Deposit now as @${tag}`}
+          depositLabel={`Deposit now as @${tag}`}
           name={available ? name : null}
           busy={busy}
           onClaim={() => void claim(true)}
@@ -228,7 +207,7 @@ export function ChooseNameSheet({
             disabled={busy}
             onClick={onClose}
           >
-            {closeLabel ?? `Keep @${tag}`}
+            Keep @{tag}
           </button>
         </>
       )}
