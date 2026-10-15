@@ -1,6 +1,6 @@
 /**
- * Builds a registration's broadcast for the ledger, and for the ticket claim batch that carries it:
- * the session's own payload while its claim is live, else a rebuild once the wallet is unlocked.
+ * Builds a registration's broadcast for the ledger, and for the ticket claim that sends it: the
+ * session's own payload while its claim is live, else a rebuild once the wallet is unlocked.
  */
 import {
   BroadcastAbandoned,

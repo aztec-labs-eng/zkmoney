@@ -9,6 +9,7 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
+import { TimeoutError } from "../src/lib/withTimeout"
 import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
 import { testWalletDbs } from "./support/fakeWalletDb"
 
@@ -142,6 +143,12 @@ const terms = (overrides: Partial<Parameters<typeof saveRegistrationTerms>[0]> =
   })
 const fund = () =>
   claimSponsoredLink(deps, "fixture", undefined, undefined, { fundRegistration: true })
+/** A funding claim whose own batch carries an unpublished address's broadcast. */
+const fundBatched = () =>
+  claimSponsoredLink(deps, "fixture", undefined, undefined, {
+    fundRegistration: true,
+    batchRegistrationBroadcast: true,
+  })
 const withdrawals = () => getWithdrawalStore().list()
 const sdkOptions = (call = 0) =>
   h.claimSdk.mock.calls[call]?.[2] as {
@@ -283,16 +290,51 @@ describe("a registration-funding claim's burn record", () => {
         ...over,
       })
 
-    it("publishes it in the claim's own batch, and stamps it once that lands", async () => {
-      // A job an earlier page owed: this batch sends its broadcast, so the ledger does not.
+    type Attempt = { onTxHash: (txHash: string) => Promise<void> }
+    /** The separate broadcast reaches the node under `hash`; `then` decides how its wait ends. */
+    const sendsAlone = (hash: string, then: () => Promise<string>) =>
+      h.sendAlone.mockImplementationOnce(async (_payload, attempt) => {
+        await (attempt as Attempt).onTxHash(hash)
+        return then()
+      })
+    /** The ledger's owner as the chain decides its job: the record first, then the job. */
+    const chainLands = async () => {
+      await pending.upsert(account, { broadcast: true })
+      await getBroadcastLedger().markLanded(sipaAddress)
+    }
+    const jobOf = () => getBroadcastLedger().get(sipaAddress)
+
+    it("publishes it on its own before the burn, the ledger holding its hash", async () => {
+      // A job an earlier page owed: the claim sends its broadcast, so the ledger does not.
       await owe()
       freshPayloads.set(sipaAddress, {} as never)
+      let seededAtSend: number | undefined
+      sendsAlone("0xalone", async () => {
+        seededAtSend = withdrawals().length
+        expect(jobOf()).toMatchObject({ state: "sent", txHash: "0xalone" })
+        return "0xalone"
+      })
       expect(await fund()).toBe(HASH)
       expect(h.payload).toHaveBeenCalledWith(
         (deps as { wallet: unknown }).wallet,
         expect.anything(),
         expect.objectContaining({ sipaAddress }),
       )
+      expect(h.sendAlone).toHaveBeenCalledWith({ sipaAddress: "payload" }, expect.anything())
+      // The burn is seeded only once the address it pays is published.
+      expect(seededAtSend).toBe(0)
+      expect(h.broadcastCalls).not.toHaveBeenCalled()
+      expect(sdkOptions().broadcasts).toBeUndefined()
+      expect(sdkOptions().voucher?.withdraw).toMatchObject({ amount: BURN })
+      expect(pending.current(l2Address)?.broadcast).toBe(true)
+      expect(jobOf()).toMatchObject({ state: "landed" })
+      expect(freshPayloads.has(sipaAddress)).toBe(false)
+    })
+
+    it("publishes it in the claim's own batch when that is on, and stamps it once that lands", async () => {
+      await owe()
+      freshPayloads.set(sipaAddress, {} as never)
+      expect(await fundBatched()).toBe(HASH)
       expect(h.cacheClaim).toHaveBeenCalledWith(expect.objectContaining({ handle: "alice" }), {
         sipaAddress: "payload",
       })
@@ -300,15 +342,50 @@ describe("a registration-funding claim's burn record", () => {
       expect(sdkOptions().voucher?.withdraw).toMatchObject({ amount: BURN })
       expect(h.sendAlone).not.toHaveBeenCalled()
       expect(pending.current(l2Address)?.broadcast).toBe(true)
-      expect(getBroadcastLedger().get(sipaAddress)).toBeNull()
+      expect(jobOf()).toBeNull()
       expect(freshPayloads.has(sipaAddress)).toBe(false)
     })
 
-    it("waits out a broadcast a page is already sending", async () => {
+    it("waits out a broadcast a page already sent, and claims once it lands", async () => {
       await owe({ txHash: "0xsent" })
-      await expect(fund()).rejects.toMatchObject({ reason: "unpublished" })
+      const claimed = fund()
+      await new Promise((r) => setTimeout(r, 10))
       expect(h.claimSdk).not.toHaveBeenCalled()
-      expect(withdrawals()).toHaveLength(0)
+      await chainLands()
+      expect(await claimed).toBe(HASH)
+      expect(h.payload).not.toHaveBeenCalled()
+      expect(h.sendAlone).not.toHaveBeenCalled()
+      expect(sdkOptions().broadcasts).toBeUndefined()
+      expect(sdkOptions().voucher?.withdraw).toMatchObject({ amount: BURN })
+    })
+
+    it("takes the broadcast over when the page's attempt does not land", async () => {
+      await owe({ txHash: "0xsent" })
+      const claimed = fund()
+      await new Promise((r) => setTimeout(r, 10))
+      await getBroadcastLedger().markFailed(sipaAddress, "The network dropped the broadcast")
+      expect(await claimed).toBe(HASH)
+      expect(h.sendAlone).toHaveBeenCalledOnce()
+      expect(pending.current(l2Address)?.broadcast).toBe(true)
+    })
+
+    it("is refused for a retry, with nothing seeded, when that broadcast does not settle in time", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        await owe({ txHash: "0xsent" })
+        const watched = vi.spyOn(getBroadcastLedger(), "onListChanged")
+        const refused = fund().catch((err: unknown) => err)
+        await vi.waitFor(() => expect(watched).toHaveBeenCalled())
+        await vi.advanceTimersByTimeAsync(60_000)
+        const err = await refused
+        expect(err).toBeInstanceOf(RegistrationFundingError)
+        expect(err).toMatchObject({ reason: "unpublished" })
+        expect((err as Error).cause).toBeInstanceOf(TimeoutError)
+        expect(h.claimSdk).not.toHaveBeenCalled()
+        expect(withdrawals()).toHaveLength(0)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it("is refused when its broadcast cannot be built yet, with nothing seeded", async () => {
@@ -320,25 +397,51 @@ describe("a registration-funding claim's burn record", () => {
       expect(withdrawals()).toHaveLength(0)
     })
 
+    it("claims once the chain lands a separate broadcast whose own wait failed", async () => {
+      sendsAlone("0xalone", async () => {
+        throw new Error("Receipt timed out")
+      })
+      const claimed = fund()
+      await vi.waitFor(() => expect(jobOf()).toMatchObject({ state: "sent", txHash: "0xalone" }))
+      await chainLands()
+      expect(await claimed).toBe(HASH)
+      expect(h.sendAlone).toHaveBeenCalledOnce()
+      expect(sdkOptions().voucher?.withdraw).toMatchObject({ amount: BURN })
+    })
+
+    it("leaves a separate broadcast the chain dropped owed to the ledger, and claims nothing", async () => {
+      sendsAlone("0xalone", async () => {
+        throw new Error("Receipt timed out")
+      })
+      const claimed = fund().catch((err: unknown) => err)
+      await vi.waitFor(() => expect(jobOf()).toMatchObject({ state: "sent" }))
+      await getBroadcastLedger().markFailed(sipaAddress, "The network dropped the broadcast")
+      expect(await claimed).toMatchObject({ message: "Receipt timed out" })
+      expect(jobOf()).toMatchObject({ state: "queued", kind: "registration" })
+      expect(pending.current(l2Address)?.broadcast).toBe(false)
+      expect(h.claimSdk).not.toHaveBeenCalled()
+      expect(withdrawals()).toHaveLength(0)
+    })
+
     it("sends the broadcast on its own first when the batch has no room for it", async () => {
       h.claimSdk.mockRejectedValueOnce(new ClaimBatchFullError("no room"))
-      expect(await fund()).toBe(HASH)
-      expect(h.sendAlone).toHaveBeenCalledWith({ sipaAddress: "payload" })
+      expect(await fundBatched()).toBe(HASH)
+      expect(h.sendAlone).toHaveBeenCalledWith({ sipaAddress: "payload" }, expect.anything())
       expect(h.claimSdk).toHaveBeenCalledTimes(2)
       expect(sdkOptions(1).broadcasts).toBeUndefined()
       expect(sdkOptions(1).voucher?.withdraw).toMatchObject({ amount: BURN })
       expect(pending.current(l2Address)?.broadcast).toBe(true)
     })
 
-    it("leaves the ledger watching a claim the node took, to re-send only if it drops", async () => {
+    it("leaves the ledger watching a batch the node took, to re-send only if it drops", async () => {
       h.claimSdk.mockImplementation(async (_params, _sponsor, options) => {
         const { operationId } = options as { operationId: string }
         provingProgress.emitStageStart(ProvingStage.Mining, operationId, HASH)
         throw new Error("Receipt timed out")
       })
       h.getTxReceipt.mockRejectedValue(new Error("node away"))
-      await expect(fund()).rejects.toMatchObject({ name: "TxInFlightError", txHash: HASH })
-      expect(getBroadcastLedger().get(sipaAddress)).toMatchObject({ state: "sent", txHash: HASH })
+      await expect(fundBatched()).rejects.toMatchObject({ name: "TxInFlightError", txHash: HASH })
+      expect(jobOf()).toMatchObject({ state: "sent", txHash: HASH })
       expect(pending.current(l2Address)?.broadcast).toBe(false)
     })
   })

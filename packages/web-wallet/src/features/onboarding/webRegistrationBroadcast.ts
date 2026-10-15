@@ -5,8 +5,8 @@ import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classA
  * for itself and spends the rail's only use.
  *
  * The batch carries no account call and needs no signature: the account has no setup step, and
- * the subscribe leg's eligibility is the NameClaim. A ticket-funded registration sends the same
- * calls in its claim batch instead, paid by the link's voucher.
+ * the subscribe leg's eligibility is the NameClaim. A ticket-funded registration's claim sends it,
+ * on this rail or in the claim's own batch.
  *
  * The plain-SIPA analogue is `sipaGateway.broadcastSipa`; registration rides the same `SIPA` event
  * and sweep broadcast — it is just one more intent (the registration record + its
@@ -116,7 +116,7 @@ async function registeredBroadcaster(
 
 /**
  * The calls that publish a registration SIPA: the token's `SIPA` event to the account and the
- * sweep the relayer runs. Its own broadcast sends them, and so does the ticket claim batch that
+ * sweep the relayer runs. Its own broadcast sends them, and so does a ticket claim batch that
  * carries them. Refuses an address the subsidy would not sweep.
  */
 export async function registrationBroadcastCalls(

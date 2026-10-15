@@ -127,7 +127,7 @@ import {
 } from "../withdraw/withdrawGateway"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
-import { freshPayloads, getBroadcastLedger } from "../broadcasts/broadcasts"
+import { broadcastAttemptEnded, freshPayloads, getBroadcastLedger } from "../broadcasts/broadcasts"
 import { registrationBroadcastPayload } from "../broadcasts/registrationExecutor"
 import {
   cacheFreshClaim,
@@ -148,6 +148,16 @@ const NOTE_READ_TIMEOUT_MS = 20_000
 const VOUCHER_CHECK_TIMEOUT_MS = 8_000
 /** Cap on a registration claim's voucher read: nothing waits on it but the claim, queued behind Home's reads. */
 const REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS = 30_000
+/** How long a ticket claim waits for the chain to decide a broadcast of its address already sent. */
+const PUBLISH_SETTLE_MS = 60_000
+
+/**
+ * Whether a ticket claim's own batch carries the registration broadcast its burn pays into. The
+ * registration record names the account's L2 address in the sweep's public L1 calldata, so the
+ * batch would put that address in the escrow claim's own transaction (docs/paylink/golden-ticket.md
+ * §4.1). Off: the claim publishes the address in a transaction of its own first.
+ */
+const CLAIM_BATCHES_REGISTRATION_BROADCAST = false
 
 export interface SponsoredPaylinkDeps {
   wallet: ObsidionWallet
@@ -748,6 +758,8 @@ export async function claimSponsoredLink(
 export interface ClaimSponsoredLinkOptions {
   /** The claim pays for this account's pending registration: the SIPA burn is required, not optional. */
   fundRegistration?: boolean
+  /** {@link CLAIM_BATCHES_REGISTRATION_BROADCAST} for this claim. */
+  batchRegistrationBroadcast?: boolean
 }
 
 /** Resolves to the claim tx hash. */
@@ -793,7 +805,15 @@ async function claimSponsoredLinkFlow(
   })
   try {
     const slice = await registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration))
-    publish = slice?.unpublished ? await registrationPublish(deps, slice.unpublished) : undefined
+    const batched = opts?.batchRegistrationBroadcast ?? CLAIM_BATCHES_REGISTRATION_BROADCAST
+    publish = slice?.unpublished
+      ? await registrationPublish(deps, slice.unpublished, batched)
+      : undefined
+    // The address the burn pays is published before the burn, by the batch or on its own.
+    if (publish && !publish.calls) {
+      await publish.alone()
+      publish = undefined
+    }
     burn = slice ? await seedRegistrationBurn(deps, params, slice, operationId) : undefined
     const send = (broadcasts?: ContractFunctionInteraction[]) =>
       svc.claimSponsoredPaylink(params, sponsor, {
@@ -810,7 +830,6 @@ async function claimSponsoredLinkFlow(
           : slice
           ? { withdraw: burnArgs(slice) }
           : {}),
-        // The address the burn pays is published by the same batch, so neither lands alone.
         ...(broadcasts ? { broadcasts } : {}),
       })
     try {
@@ -819,8 +838,7 @@ async function claimSponsoredLinkFlow(
       } catch (err) {
         if (!publish || !(err instanceof ClaimBatchFullError)) throw err
         // A batch with no room for the broadcast: it goes first, on its own, and the burn after.
-        await publish.sendAlone()
-        await publish.landed()
+        await publish.alone()
         publish = undefined
         txHash = await send()
       }
@@ -870,8 +888,12 @@ export type RegistrationFundingRefusal =
  * for.
  */
 export class RegistrationFundingError extends Error {
-  constructor(readonly reason: RegistrationFundingRefusal, message: string) {
-    super(message)
+  constructor(
+    readonly reason: RegistrationFundingRefusal,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options)
     this.name = "RegistrationFundingError"
   }
 }
@@ -889,7 +911,7 @@ export interface RegistrationSlice {
   target: bigint
   /** How the burn settles; its release broadcast rides the claim batch. */
   withdrawal: WithdrawalOptions
-  /** The registration whose address is not published yet: its broadcast rides the batch too. */
+  /** The registration whose address is not published yet: the claim publishes it. */
   unpublished?: PendingRegistrationRecord
 }
 
@@ -933,7 +955,7 @@ export async function claimRail(
  * legs and the prover tip the review committed, none when it committed nothing. Undefined leaves an
  * ordinary claim as it was; a required burn that cannot be priced or covered refuses the claim, as
  * do lapsed terms, which need a renewal before the irreversible burn. An address not yet published
- * is published by the same batch.
+ * is published by the claim.
  */
 export async function registrationSlice(
   deps: SponsoredPaylinkDeps,
@@ -1023,21 +1045,37 @@ export async function registrationSlice(
 }
 
 /**
- * A ticket signup's registration broadcast, ready to ride its claim batch: the claim is the only
- * thing that publishes its address. A queued ledger job for the address is dropped, since this
- * batch sends it; one a page is already sending is waited out.
+ * A ticket signup's registration broadcast, which its claim sends: in the claim's own batch
+ * (`calls`, when `batched`), or `alone` ahead of it. A queued ledger job for the address is dropped,
+ * since the claim sends it. One the ledger is proving or sent is waited out: undefined once it
+ * landed, nothing left to publish.
  */
-async function registrationPublish(deps: SponsoredPaylinkDeps, record: PendingRegistrationRecord) {
+async function registrationPublish(
+  deps: SponsoredPaylinkDeps,
+  record: PendingRegistrationRecord,
+  batched: boolean,
+) {
   const config = getConfig()
   const address = record.sipaAddress.toLowerCase()
   const ledger = getBroadcastLedger()
   await ledger.load()
-  const job = ledger.get(address)
-  if (job && (job.state === "proving" || job.state === "sent")) {
+  try {
+    await withTimeout(broadcastAttemptEnded(address), PUBLISH_SETTLE_MS)
+  } catch (err) {
     throw new RegistrationFundingError(
       "unpublished",
-      "the registration's deposit address is being published; claim once it lands",
+      "the registration's deposit address is still being published; claim once it lands",
+      { cause: err },
     )
+  }
+  const landed = async (): Promise<void> => {
+    freshPayloads.delete(address)
+    await recordRegistrationBroadcastSent(getPendingStore(), record.account, address)
+    if (ledger.get(address)) await ledger.markLanded(address)
+  }
+  if (ledger.get(address)?.state === "landed") {
+    await landed()
+    return undefined
   }
   let built: Awaited<ReturnType<typeof registrationBroadcastPayload>>
   try {
@@ -1058,27 +1096,44 @@ async function registrationPublish(deps: SponsoredPaylinkDeps, record: PendingRe
     handle: record.tag,
   }
   await cacheFreshClaim(sender, built.payload)
-  const calls = await registrationBroadcastCalls(sender, built.payload)
-  if (job) await ledger.remove(address)
+  const calls = batched ? await registrationBroadcastCalls(sender, built.payload) : undefined
+  if (ledger.get(address)) await ledger.remove(address)
+  const owed = (txHash: string) =>
+    ledger.enqueue({
+      address,
+      kind: "registration",
+      scope: getActiveStorageId(),
+      source: { type: "registration", account: record.account },
+      txHash,
+    })
   return {
     calls,
-    /** For a claim batch with no room: the broadcast as its own tx, before the claim. */
-    sendAlone: () => createWebRegistrationBroadcaster(sender)(built.payload),
-    /** The tx carrying the broadcast landed: the record says so, and no ledger job is left owing. */
-    async landed(): Promise<void> {
-      freshPayloads.delete(address)
-      await recordRegistrationBroadcastSent(getPendingStore(), record.account, address)
-      if (ledger.get(address)) await ledger.markLanded(address)
+    /**
+     * The broadcast as its own tx, before the claim. The ledger holds its hash from the send on, so
+     * a send whose outcome is unknown is decided by the chain, never sent twice.
+     */
+    async alone(): Promise<void> {
+      let noted: Promise<unknown> | undefined
+      try {
+        await createWebRegistrationBroadcaster(sender)(built.payload, {
+          onTxHash: async (txHash) => {
+            noted = owed(txHash)
+            await noted
+          },
+        })
+      } catch (err) {
+        if (!noted) throw err
+        await noted
+        await withTimeout(broadcastAttemptEnded(address), PUBLISH_SETTLE_MS).catch(() => {})
+        if (ledger.get(address)?.state !== "landed") throw err
+      }
+      await landed()
     },
+    /** The tx carrying the broadcast landed: the record says so, and no ledger job is left owing. */
+    landed,
     /** The tx carrying it reached the node: the ledger watches that hash, and re-sends if it drops. */
     async inFlight(txHash: string): Promise<void> {
-      await ledger.enqueue({
-        address,
-        kind: "registration",
-        scope: getActiveStorageId(),
-        source: { type: "registration", account: record.account },
-        txHash,
-      })
+      await owed(txHash)
     },
   }
 }
