@@ -6,15 +6,21 @@ import { Modal } from "../../ui/Modal"
 import { cancelRequestById } from "../contacts/requestActions"
 
 /**
- * Take an unpaid request link off the list. Nothing on chain is revoked: a minted link stays
- * payable until it expires, and a payment to it still lands as a deposit. Only the local row goes.
+ * Cancel an unpaid request link. Nothing on chain is revoked: a minted link stays payable until it
+ * expires, and a payment to it still lands as a deposit. Only the local row goes.
  */
-export function RemoveRequestLinkModal({ requestId, onClose }: { requestId: string; onClose: () => void }) {
+export function CancelRequestLinkModal({
+  requestId,
+  onClose,
+}: {
+  requestId: string
+  onClose: () => void
+}) {
   const [busy, setBusy] = useState(false)
-  // The row settled or left the list while this sat open, so there is nothing to remove.
+  // The row settled or left the list while this sat open, so there is nothing to cancel.
   const [gone, setGone] = useState(false)
 
-  const remove = async () => {
+  const cancel = async () => {
     if (busy) return
     setBusy(true)
     try {
@@ -24,20 +30,25 @@ export function RemoveRequestLinkModal({ requestId, onClose }: { requestId: stri
       }
       setGone(true)
     } catch (cause) {
-      fireEvent("action_failed", { action: "request-link:remove", code: failureCode(cause) })
-      showReportableError(cause, "request-link:remove")
+      fireEvent("action_failed", { action: "request-link:cancel", code: failureCode(cause) })
+      showReportableError(cause, "request-link:cancel")
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <Modal variant="bare" label="Remove request link" onClose={onClose}>
+    <Modal variant="bare" label="Cancel request link" onClose={onClose}>
       <div
-        style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginBottom: 12,
+        }}
       >
         <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-          Remove this request?
+          Cancel this request?
         </span>
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
@@ -45,23 +56,28 @@ export function RemoveRequestLinkModal({ requestId, onClose }: { requestId: stri
         {gone ? (
           <>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              This request is no longer on your list. It was paid, or already removed.
+              This request is no longer on your list. It was paid, or already cancelled.
             </p>
             <PrimaryGradientButton title="Close" buttonStyle="dark" onClick={onClose} />
           </>
         ) : (
           <>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              It leaves your list. The link itself stays payable until it expires, and anything paid to
-              it still reaches you.
+              It leaves your list. The link itself stays payable until it expires, and anything paid
+              to it still reaches you.
             </p>
             <PrimaryGradientButton
-              title={busy ? "Removing…" : "Remove"}
+              title={busy ? "Cancelling…" : "Cancel request"}
               buttonStyle="danger"
               isLoading={busy}
-              onClick={() => void remove()}
+              onClick={() => void cancel()}
             />
-            <PrimaryGradientButton title="Keep" buttonStyle="dark" isDisabled={busy} onClick={onClose} />
+            <PrimaryGradientButton
+              title="Keep"
+              buttonStyle="dark"
+              isDisabled={busy}
+              onClick={onClose}
+            />
           </>
         )}
       </div>

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { ActivityListSkeleton } from "../../ui/Skeletons"
 import { useActivityEntries } from "../../ui/screens/useActivityEntries"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { NonContactRequestsEntry } from "./NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "./RequestsUnavailableNotice"
 import { useNonContactRequests } from "./useNonContactRequests"
@@ -15,6 +16,7 @@ type Box = "Sent" | "Received"
  */
 export function RequestsScreen() {
   const navigate = useNavigate()
+  const phone = usePhoneLayout()
   const { entries, hydrated, requestsUnavailable, detailModals } = useActivityEntries()
   const [box, setBox] = useState<Box>("Sent")
   const unpaid = entries.filter((e) => e.unpaidRequest)
@@ -64,7 +66,8 @@ export function RequestsScreen() {
         {!hydrated && <ActivityListSkeleton rows={3} />}
         {hydrated && (
           <div className="ww-requests__list">
-            {visible.map((entry) => entry.compactNode ?? entry.node)}
+            {/* Phone rows open a sheet with the actions; desktop rows carry them inline. */}
+            {visible.map((entry) => (phone ? entry.compactNode ?? entry.node : entry.node))}
             {box === "Received" && <NonContactRequestsEntry title="Not in your contacts" />}
             {visible.length === 0 && (box === "Sent" || others === 0) && (
               <span className="ww-requests__empty">
