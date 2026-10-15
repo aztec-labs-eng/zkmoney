@@ -4335,7 +4335,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         expectWelcomeStep()
         const split = (id: string) =>
           container.querySelector(`[data-testid="paylink-signup-${id}"]`)?.textContent
-        expect(container.textContent).toContain("@sender sent you20.00 DAI")
+        expect(container.textContent).toContain("Someone sent you20.00 DAI")
         expect(split("paylink")).toBe("20.00 DAI")
         expect(split("tag-price")).toBe("Free with ticket")
         const kept = parseFloat(split("balance-after") ?? "")
@@ -6054,7 +6054,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       pendingClaim(TICKET_CLAIM)
       await walkToPasskey()
       expect(enteredWallet()).toBe(true)
-      expect(container.textContent).not.toContain("Someone sent you")
+      // No review step: Home claims the link.
+      expect(container.querySelector('[data-testid="claim-review-amount"]')).toBeNull()
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
       expect(loadWalletIdentity()).toMatchObject({
         handle: "taga",
