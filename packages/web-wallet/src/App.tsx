@@ -86,7 +86,6 @@ import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
 import { BootErrorScreen } from "./ui/BootErrorScreen"
-import { OnboardingLayout } from "./ui/OnboardingLayout"
 import { BootSplash, PxeBootProvider, usePxeBoot, type PxeBootTarget } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -583,9 +582,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                               </Route>
                             </Route>
                             {/* Unknown routes: branded 404 outside the PXE gate — no boot splash for a dead URL. */}
-                            <Route element={<OnboardingLayout />}>
-                              <Route path="*" element={<NotFoundScreen />} />
-                            </Route>
+                            <Route path="*" element={<NotFoundScreen />} />
                           </Route>
                         </Routes>
                       </ScreeningProvider>

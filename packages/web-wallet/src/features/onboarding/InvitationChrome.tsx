@@ -16,6 +16,7 @@ export function InvitationChrome({
   actions,
   bare = false,
   landing = false,
+  pill = true,
   children,
 }: {
   /** Controls at the bar's end, after the pill. */
@@ -24,6 +25,8 @@ export function InvitationChrome({
   bare?: boolean
   /** The fresh-start landing's darker canvas. */
   landing?: boolean
+  /** The early-access pill; off for pages that are not an invitation (the 404). */
+  pill?: boolean
   children: ReactNode
 }) {
   return (
@@ -37,7 +40,7 @@ export function InvitationChrome({
         {!bare && <BrandLockup />}
         <span className="ww-invite__topbar-end">
           <EndpointsPill />
-          {!bare && (
+          {!bare && pill && (
             <span className="ww-invite__pill" data-testid="early-access-pill">
               EARLY ACCESS
               <span className="ww-invite__pill-open">OPEN</span>
