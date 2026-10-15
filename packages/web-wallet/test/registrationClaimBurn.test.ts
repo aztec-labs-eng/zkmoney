@@ -143,11 +143,11 @@ const terms = (overrides: Partial<Parameters<typeof saveRegistrationTerms>[0]> =
   })
 const fund = () =>
   claimSponsoredLink(deps, "fixture", undefined, undefined, { fundRegistration: true })
-/** A funding claim whose own batch carries an unpublished address's broadcast. */
-const fundBatched = () =>
+/** A funding claim that publishes an unpublished address in a transaction of its own first. */
+const fundSeparately = () =>
   claimSponsoredLink(deps, "fixture", undefined, undefined, {
     fundRegistration: true,
-    batchRegistrationBroadcast: true,
+    batchRegistrationBroadcast: false,
   })
 const withdrawals = () => getWithdrawalStore().list()
 const sdkOptions = (call = 0) =>
@@ -304,7 +304,7 @@ describe("a registration-funding claim's burn record", () => {
     }
     const jobOf = () => getBroadcastLedger().get(sipaAddress)
 
-    it("publishes it on its own before the burn, the ledger holding its hash", async () => {
+    it("publishes it on its own before the burn when batching is off, the ledger holding its hash", async () => {
       // A job an earlier page owed: the claim sends its broadcast, so the ledger does not.
       await owe()
       freshPayloads.set(sipaAddress, {} as never)
@@ -314,7 +314,7 @@ describe("a registration-funding claim's burn record", () => {
         expect(jobOf()).toMatchObject({ state: "sent", txHash: "0xalone" })
         return "0xalone"
       })
-      expect(await fund()).toBe(HASH)
+      expect(await fundSeparately()).toBe(HASH)
       expect(h.payload).toHaveBeenCalledWith(
         (deps as { wallet: unknown }).wallet,
         expect.anything(),
@@ -331,10 +331,10 @@ describe("a registration-funding claim's burn record", () => {
       expect(freshPayloads.has(sipaAddress)).toBe(false)
     })
 
-    it("publishes it in the claim's own batch when that is on, and stamps it once that lands", async () => {
+    it("publishes it in the claim's own batch, and stamps it once that lands", async () => {
       await owe()
       freshPayloads.set(sipaAddress, {} as never)
-      expect(await fundBatched()).toBe(HASH)
+      expect(await fund()).toBe(HASH)
       expect(h.cacheClaim).toHaveBeenCalledWith(expect.objectContaining({ handle: "alice" }), {
         sipaAddress: "payload",
       })
@@ -359,9 +359,20 @@ describe("a registration-funding claim's burn record", () => {
       expect(sdkOptions().voucher?.withdraw).toMatchObject({ amount: BURN })
     })
 
-    it("takes the broadcast over when the page's attempt does not land", async () => {
+    it("takes the broadcast over in its batch when the page's attempt does not land", async () => {
       await owe({ txHash: "0xsent" })
       const claimed = fund()
+      await new Promise((r) => setTimeout(r, 10))
+      await getBroadcastLedger().markFailed(sipaAddress, "The network dropped the broadcast")
+      expect(await claimed).toBe(HASH)
+      expect(sdkOptions().broadcasts).toEqual([{ __fake: "notify" }, { __fake: "sweep" }])
+      expect(h.sendAlone).not.toHaveBeenCalled()
+      expect(pending.current(l2Address)?.broadcast).toBe(true)
+    })
+
+    it("takes the broadcast over on its own when batching is off and the page's attempt does not land", async () => {
+      await owe({ txHash: "0xsent" })
+      const claimed = fundSeparately()
       await new Promise((r) => setTimeout(r, 10))
       await getBroadcastLedger().markFailed(sipaAddress, "The network dropped the broadcast")
       expect(await claimed).toBe(HASH)
@@ -401,7 +412,7 @@ describe("a registration-funding claim's burn record", () => {
       sendsAlone("0xalone", async () => {
         throw new Error("Receipt timed out")
       })
-      const claimed = fund()
+      const claimed = fundSeparately()
       await vi.waitFor(() => expect(jobOf()).toMatchObject({ state: "sent", txHash: "0xalone" }))
       await chainLands()
       expect(await claimed).toBe(HASH)
@@ -413,7 +424,7 @@ describe("a registration-funding claim's burn record", () => {
       sendsAlone("0xalone", async () => {
         throw new Error("Receipt timed out")
       })
-      const claimed = fund().catch((err: unknown) => err)
+      const claimed = fundSeparately().catch((err: unknown) => err)
       await vi.waitFor(() => expect(jobOf()).toMatchObject({ state: "sent" }))
       await getBroadcastLedger().markFailed(sipaAddress, "The network dropped the broadcast")
       expect(await claimed).toMatchObject({ message: "Receipt timed out" })
@@ -425,7 +436,7 @@ describe("a registration-funding claim's burn record", () => {
 
     it("sends the broadcast on its own first when the batch has no room for it", async () => {
       h.claimSdk.mockRejectedValueOnce(new ClaimBatchFullError("no room"))
-      expect(await fundBatched()).toBe(HASH)
+      expect(await fund()).toBe(HASH)
       expect(h.sendAlone).toHaveBeenCalledWith({ sipaAddress: "payload" }, expect.anything())
       expect(h.claimSdk).toHaveBeenCalledTimes(2)
       expect(sdkOptions(1).broadcasts).toBeUndefined()
@@ -440,7 +451,7 @@ describe("a registration-funding claim's burn record", () => {
         throw new Error("Receipt timed out")
       })
       h.getTxReceipt.mockRejectedValue(new Error("node away"))
-      await expect(fundBatched()).rejects.toMatchObject({ name: "TxInFlightError", txHash: HASH })
+      await expect(fund()).rejects.toMatchObject({ name: "TxInFlightError", txHash: HASH })
       expect(jobOf()).toMatchObject({ state: "sent", txHash: HASH })
       expect(pending.current(l2Address)?.broadcast).toBe(false)
     })

@@ -153,11 +153,12 @@ const PUBLISH_SETTLE_MS = 60_000
 
 /**
  * Whether a ticket claim's own batch carries the registration broadcast its burn pays into. The
- * registration record names the account's L2 address in the sweep's public L1 calldata, so the
- * batch would put that address in the escrow claim's own transaction (docs/paylink/golden-ticket.md
- * §4.1). Off: the claim publishes the address in a transaction of its own first.
+ * merged transaction publishes nothing the two separate ones do not: the burn already pays the
+ * registration address, whose public record names the account (docs/paylink/golden-ticket.md
+ * §4.1). Off, or with no room in the batch, the address is published in a transaction of its own
+ * first.
  */
-const CLAIM_BATCHES_REGISTRATION_BROADCAST = false
+const CLAIM_BATCHES_REGISTRATION_BROADCAST = true
 
 export interface SponsoredPaylinkDeps {
   wallet: ObsidionWallet
