@@ -104,7 +104,7 @@ describe("CancelRequestLinkModal", () => {
     await show()
 
     await click("Cancel request")
-    expect(showReportableError).toHaveBeenCalledWith(expect.any(Error), "request-link:cancel")
+    expect(showReportableError).toHaveBeenCalledWith(expect.any(Error), "request-link:remove")
     expect(onClose).not.toHaveBeenCalled()
     expect(button("Cancel request").disabled).toBe(false)
   })

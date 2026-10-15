@@ -30,8 +30,8 @@ export function CancelRequestLinkModal({
       }
       setGone(true)
     } catch (cause) {
-      fireEvent("action_failed", { action: "request-link:cancel", code: failureCode(cause) })
-      showReportableError(cause, "request-link:cancel")
+      fireEvent("action_failed", { action: "request-link:remove", code: failureCode(cause) })
+      showReportableError(cause, "request-link:remove")
     } finally {
       setBusy(false)
     }

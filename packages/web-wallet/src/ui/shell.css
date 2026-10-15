@@ -9674,6 +9674,11 @@ details[open] .ww-withdraw__warning-chevron {
   opacity: 1;
   pointer-events: auto;
 }
+/* The name gives the buttons their room, and ellipsizes rather than sitting under them. */
+.ww-requests__list--hover .zkm-activity-row:hover .zkm-activity-row__who,
+.ww-requests__list--hover .zkm-activity-row:focus-within .zkm-activity-row__who {
+  padding-right: 176px;
+}
 .ww-requests__list--hover .zkm-activity-action {
   flex: none;
   height: 32px;
