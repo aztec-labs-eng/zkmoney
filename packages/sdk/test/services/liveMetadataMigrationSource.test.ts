@@ -11,10 +11,7 @@ vi.mock("../../src/services/migrationDeposit.js", () => ({
   migrationDepositCalls: async () => [],
   receiveMigrationSweeps: async () => false,
 }))
-vi.mock("../../src/services/sipaIntents.js", () => ({
-  readDepositSIPAImplementation: async () => SIPA,
-}))
-vi.mock("../../src/services/metadataMigration.js", () => ({ readQuotedDepositFee: async () => 1n }))
+vi.mock("../../src/services/metadataMigration.js", () => ({ readOrdinaryDepositFee: async () => 1n }))
 vi.mock("../../src/feePaymentMethod/claimSponsoredCall.js", () => ({
   buildClaimSponsorPayload: async () => ({}),
 }))
@@ -49,11 +46,7 @@ function fixture() {
   const receipt = vi.fn(async () => ({
     executionResult: undefined as TxExecutionResult | undefined,
   }))
-  // The source portal's funding cut; the exit fee is the relayer tip plus this.
-  const cut = vi.fn(async () => 5n)
-  const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
-    functionName === "FPC_FUNDING_CUT" ? cut() : false,
-  )
+  const readContract = vi.fn(async () => false)
   const balance = vi.fn(async () => 0n)
   const sendTx = vi.fn()
   const options = {
@@ -83,10 +76,10 @@ function fixture() {
     binding: source.identity,
     recipient,
     amount: String(20n * WITHDRAW_RELAYER_TIP),
-    exitFee: String(WITHDRAW_RELAYER_TIP + 5n),
+    exitFee: String(WITHDRAW_RELAYER_TIP),
     fromBlock: "1",
   }
-  return { source, make, recipient, txHash, withdraw, receipt, cut, batches, balance, sendTx }
+  return { source, make, recipient, txHash, withdraw, receipt, batches, balance, sendTx }
 }
 
 describe("live migration withdrawal durability", () => {
@@ -117,7 +110,8 @@ describe("live migration withdrawal durability", () => {
     await expect(
       f.source.fund("first", "0x0000000000000000000000000000000000000002"),
     ).rejects.toThrow("does not match")
-    f.cut.mockResolvedValue(6n)
+    const saved = (await f.batches.get())!
+    await f.batches.set("first", { ...saved, exitFee: String(WITHDRAW_RELAYER_TIP - 1n) })
     await expect(f.source.fund("first", f.recipient)).rejects.toThrow("exit fee increased")
     expect(f.withdraw).not.toHaveBeenCalled()
   })
@@ -155,7 +149,7 @@ describe("live migration withdrawal durability", () => {
     expect(saved.get("remaining-1")).toMatchObject({
       recipient: SIPA,
       amount: String(left),
-      exitFee: String(WITHDRAW_RELAYER_TIP + 5n),
+      exitFee: String(WITHDRAW_RELAYER_TIP),
       fromBlock: "7",
       day: 3,
       nonce: 4,

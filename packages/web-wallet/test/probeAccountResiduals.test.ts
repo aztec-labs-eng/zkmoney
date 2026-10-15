@@ -75,7 +75,6 @@ const lockedSummary = {
   balance: 0n,
   sweptDeposits: 0,
   inTransitDeposits: 0,
-  waitingDeposits: 0,
   paylinkEscrows: 0,
   lockedPaylinks: [lockedRow],
   paylinkCandidates: [lockedRow],

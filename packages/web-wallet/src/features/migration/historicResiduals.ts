@@ -46,8 +46,6 @@ export interface HistoricResidualSummary {
   sweptDeposits: number
   /** Broadcast SIPAs on the historic deployment that still hold L1 funds awaiting a sweep. */
   inTransitDeposits: number
-  /** Unprocessed deposits a frozen portal refunds once the old network closes their Inbox tree. */
-  waitingDeposits: number
   /** Creator paylink escrows on the historic token the creator can refund now. */
   paylinkEscrows: number
   /** Creator paylinks on the historic token still inside their claim window — not refundable yet. */
@@ -69,7 +67,7 @@ export interface HistoricResidualDeps {
   frozenSource?(
     tuple: OxideEnvTuple,
     depositDescriptors: () => Promise<FrozenDepositDescriptor[]>,
-  ): Promise<{ notes: bigint; deposits: number; waiting: number } | undefined>
+  ): Promise<{ notes: bigint; deposits: number } | undefined>
   /**
    * Chain/PXE-only SIPA discovery for one historic deployment. The caller binds note sync, the
    * retiring token balance, and the L2 nullifier check because those need the unlocked wallet/node.
@@ -114,7 +112,6 @@ export async function probeHistoricResiduals(
       let incomplete = false
       let sweptDeposits = 0
       let inTransitDeposits = 0
-      let waitingDeposits = 0
       // A frozen portal refunds a deposit whatever its L2 state, so its scan skips the claim check.
       let swept: ReturnType<typeof scanSweptDeposits> | undefined
       const sweptScan = () =>
@@ -140,7 +137,6 @@ export async function probeHistoricResiduals(
         if (refundable !== undefined) {
           balance = refundable.notes
           sweptDeposits = refundable.deposits
-          waitingDeposits = refundable.waiting
           inTransitDeposits = (await sweptScan()).inTransit.length
         }
       } catch (error) {
@@ -224,7 +220,6 @@ export async function probeHistoricResiduals(
         frozen,
         sweptDeposits,
         inTransitDeposits,
-        waitingDeposits,
         paylinkEscrows,
         lockedPaylinks,
         paylinkCandidates,
@@ -233,7 +228,6 @@ export async function probeHistoricResiduals(
           balance > 0n ||
           sweptDeposits > 0 ||
           inTransitDeposits > 0 ||
-          waitingDeposits > 0 ||
           paylinkEscrows > 0 ||
           paylinkCandidates.length > 0,
       }

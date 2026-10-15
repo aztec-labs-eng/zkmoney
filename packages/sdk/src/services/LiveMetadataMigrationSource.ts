@@ -3,20 +3,17 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxHash, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { OxidePortalContract } from "@oxide/l1-contracts"
-import { plainWithdrawalExecutorAmount } from "@oxide/oxide-lib/plain_withdrawal.js"
 import { keccak256, toHex, type Address } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch, OxideEnvTuple } from "@obsidion/core/types"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
-import { readPortalWithdrawalState } from "../oxide/plainWithdrawal.js"
 import type {
   MetadataMigrationSource,
   MetadataMigrationServiceOptions,
 } from "./MetadataMigrationService.js"
 import type { TokenService } from "./TokenService.js"
 import type { ClaimSponsorContext } from "./claimSponsor.js"
-import { readDepositSIPAImplementation } from "./sipaIntents.js"
-import { readQuotedDepositFee } from "./metadataMigration.js"
+import { readOrdinaryDepositFee } from "./metadataMigration.js"
 import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
 import {
@@ -87,8 +84,8 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
       destinationRollup,
     ] = await Promise.all([
       o.wallet.node.getNodeInfo(),
-      source.getL2Portal(),
-      destination.getL2Portal(),
+      source.getPortalDomain().then((d) => d.l2Token),
+      destination.getPortalDomain().then((d) => d.l2Token),
       source.getUnderlying(),
       destination.getUnderlying(),
       source.getRollup(),
@@ -120,24 +117,13 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
       : "empty"
   }
 
-  /** What leaves a withdrawal of `amount` before it reaches its recipient. */
-  private async exitFee(amount: bigint): Promise<bigint> {
-    const o = this.options
-    const { fpcFundingCut, frozen } = await readPortalWithdrawalState(
-      o.client,
-      o.source.tuple.portal as Address,
-    )
-    const executorAmount = plainWithdrawalExecutorAmount(amount, 0n, fpcFundingCut, frozen)
-    return amount - executorAmount + WITHDRAW_RELAYER_TIP
+  /** What leaves a withdrawal before it reaches its recipient: the relayer tip alone. */
+  private async exitFee(): Promise<bigint> {
+    return WITHDRAW_RELAYER_TIP
   }
 
   private async ordinaryFee() {
-    const { client, destination } = this.options
-    return readQuotedDepositFee(
-      client,
-      destination.portal,
-      await readDepositSIPAImplementation(client, destination.factory, destination.portal),
-    )
+    return readOrdinaryDepositFee(this.options.client, this.options.destination)
   }
 
   private async read(id: string, recipient?: Address) {
@@ -162,7 +148,7 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
       this.ordinaryFee(),
     ])
     // The same for every amount that covers the source cut, as any batch with a positive net does.
-    const exitFee = await this.exitFee(balance)
+    const exitFee = await this.exitFee()
     if (balance < minimumNetAmount + exitFee) {
       throw new Error(
         "Source funds do not cover the exit, the metadata fee, and a positive deposit",
@@ -199,7 +185,7 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
       return
     }
     if ((await this.state()) !== "live") throw new Error("Source funds are no longer available")
-    if ((await this.exitFee(BigInt(batch.amount))) > BigInt(batch.exitFee)) {
+    if ((await this.exitFee()) > BigInt(batch.exitFee)) {
       throw new Error("The source exit fee increased; the saved batch needs attention")
     }
     await o.source.tokenService.exitToL1PrivateSponsored(
@@ -211,7 +197,6 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
         useRawAmount: true,
         withdrawal: {
           tuple: o.source.tuple,
-          portal: await readPortalWithdrawalState(o.client, o.source.tuple.portal as Address),
         },
         onTxHash: async (hash) => {
           batch.burnTx = hash
@@ -257,7 +242,7 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
         o.source.tokenService.getBalance(o.account),
         this.ordinaryFee(),
       ])
-      const exitFee = await this.exitFee(amount)
+      const exitFee = await this.exitFee()
       if (amount <= exitFee + fee)
         throw new Error("Remaining funds do not currently cover their exit and deposit fees")
       const coordinates = migrationSipaCoordinates()

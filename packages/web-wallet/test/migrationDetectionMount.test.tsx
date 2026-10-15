@@ -115,7 +115,6 @@ const incomplete: HistoricResidualSummary = {
   frozen: false,
   sweptDeposits: 0,
   inTransitDeposits: 0,
-  waitingDeposits: 0,
   paylinkEscrows: 0,
   lockedPaylinks: [],
   paylinkCandidates: [],
@@ -294,17 +293,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(residualsRow()).toMatchObject({ description: "$0.50 on a frozen version" })
   })
 
-  it("names unprocessed deposits that wait for the old network to close their Inbox tree", async () => {
-    withTokenService()
-    session(false)
-    probe(frozen({ waitingDeposits: 2 }))
-    await render()
-    expect(detectedModal()).toBeNull()
-    expect(residualsRow()).toMatchObject({
-      description: "2 deposit(s) waiting on the old network",
-    })
-  })
-
   it("reads a failed check as incomplete, never as nothing to move", async () => {
     withTokenService()
     h.metadataSession.mockRejectedValue(new Error("source node down"))
@@ -461,7 +449,6 @@ const withBalance: HistoricResidualSummary = {
   ...incomplete,
   balance: 85n * 10n ** 18n,
   inTransitDeposits: 1,
-  waitingDeposits: 0,
   incomplete: false,
 }
 

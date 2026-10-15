@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { FrozenDepositDescriptor } from "@obsidion/core/types"
 
 const h = vi.hoisted(() => ({
@@ -52,8 +52,7 @@ function runtime(over: Record<string, unknown> = {}) {
       })),
     },
     token: { address },
-    portal: { address },
-    inbox: {},
+    portal: { address, getTxAmountCap: async () => 5_000n },
     rollup: address.toString(),
     rollupVersion: 1n,
     owner,
@@ -86,20 +85,15 @@ describe("FrozenRefundMigrationRuntime", () => {
     }
   })
 
-  it("keeps a frozen deposit and a closed-tree unprocessed one, and drops one claimed before the freeze or refunded", async () => {
-    h.classify.mockImplementation(async (_p, _i, _c, deposit: { messageLeafIndex: bigint }) => ({
+  it("keeps a frozen deposit and an unprocessed one, and drops one claimed before the freeze or refunded", async () => {
+    h.classify.mockImplementation(async (_p, _c, deposit: { messageLeafIndex: bigint }) => ({
       kind: ["frozen-deposit", "consumed", "refunded", "unprocessed-deposit"][
         Number(deposit.messageLeafIndex) - 1
       ],
       nullifier: new Fr(deposit.messageLeafIndex + 50n),
     }))
-    const inbox = (inProgress: bigint) => ({
-      getState: async () => ({ treeInProgress: inProgress }),
-      getMessageSentEvents: async () => [{ args: { leaf: new Fr(4), checkpointNumber: 9n } }],
-    })
     const found = await readRefundableFrozenDeposits({
       portal: {},
-      inbox: inbox(10n),
       node: {},
       depositMetadata: {},
       descriptors: [1, 2, 3, 4, 1].map(descriptor),
@@ -108,17 +102,15 @@ describe("FrozenRefundMigrationRuntime", () => {
       ["frozen-deposit", new Fr(51n).toString()],
       ["unprocessed-deposit", new Fr(54n).toString()],
     ])
-    const deposits = async () => [1, 4].map(descriptor)
-    // An unprocessed deposit waits while its Inbox tree is open: a later message would change the root.
-    const open = runtime({ depositDescriptors: deposits, inbox: inbox(9n) }).runtime
-    expect((await open.candidates()).candidates).toEqual([
-      { id: new Fr(51n).toString(), amount: "1001", kind: "frozen-deposit" },
-    ])
-    const closed = runtime({ depositDescriptors: deposits, inbox: inbox(10n) }).runtime
-    expect((await closed.candidates()).candidates).toEqual([
-      { id: new Fr(51n).toString(), amount: "1001", kind: "frozen-deposit" },
-      { id: new Fr(54n).toString(), amount: "1004", kind: "unprocessed-deposit" },
-    ])
+    const r = runtime({ depositDescriptors: async () => [1, 4].map(descriptor) }).runtime
+    expect(await r.candidates()).toEqual({
+      maxNotesPerBatch: expect.any(Number),
+      maxBatchAmount: 5_000n,
+      candidates: [
+        { id: new Fr(51n).toString(), amount: "1001", kind: "frozen-deposit" },
+        { id: new Fr(54n).toString(), amount: "1004", kind: "unprocessed-deposit" },
+      ],
+    })
   })
 
   it("never reads a failed classification or scan as empty, and does not memoize a failed scan", async () => {
@@ -135,19 +127,6 @@ describe("FrozenRefundMigrationRuntime", () => {
     expect((await r.candidates()).candidates).toHaveLength(1)
     await r.candidates()
     expect(scan).toHaveBeenCalledTimes(2)
-  })
-
-  it("never reads a failed Inbox read as a waiting or refundable deposit", async () => {
-    h.classify.mockResolvedValue({ kind: "unprocessed-deposit", nullifier: Fr.ONE })
-    const inbox = {
-      getState: async () => Promise.reject(new Error("l1 down")),
-      getMessageSentEvents: async () => [],
-    }
-    await expect(runtime({ inbox }).runtime.candidates()).rejects.toThrow("l1 down")
-    inbox.getState = async () => ({ treeInProgress: 99n } as never)
-    await expect(runtime({ inbox }).runtime.candidates()).rejects.toThrow(
-      "no message for the deposit",
-    )
   })
 
   it("refuses a fresh scan whose sync resolves behind the source tip", async () => {

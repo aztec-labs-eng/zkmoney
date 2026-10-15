@@ -76,8 +76,6 @@ async function fixture() {
           return addr(10)
         case "depositFee":
           return 500n
-        case "FPC_FUNDING_CUT":
-          return 50n
         case "isValidSignature":
           return "0x1626ba7e"
         default:
