@@ -3653,6 +3653,36 @@ describe("the wallet owns signup", () => {
     })
   })
 
+  it("ignores a shuffle that lands after a retried passkey on the kept tag", async () => {
+    sessionStorage.setItem("obsidion.drawn-offer", "brisk-otter")
+    sessionStorage.setItem("obsidion.name-grant", "draw-token")
+    h.createAccount.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    let land!: (draw: Awaited<ReturnType<typeof h.drawTag>>) => void
+    h.drawTag.mockImplementationOnce(() => new Promise((resolve) => (land = resolve)))
+    await withStubbedAssign(async () => {
+      await render("/claim", DraftHome)
+      await click("Add passkey")
+      await settleReads()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>('[data-testid="activation-reroll-tag"]')!.click(),
+      )
+      await click("Add passkey")
+      await act(async () =>
+        land({
+          tag: "late-lynx",
+          nameHash: `0x${"e1".repeat(32)}`,
+          grantToken: "late-token",
+          expiresAt: 0,
+        }),
+      )
+      await settleReads()
+      expect(sessionStorage.getItem("obsidion.drawn-offer")).not.toBe("late-lynx")
+      expect(sessionStorage.getItem("obsidion.name-grant")).not.toBe("late-token")
+      expect(h.claimTag.mock.calls[0]?.[0]).toBe("brisk-otter")
+    })
+  })
+
   it("prices its own tag, free for a verified past user", async () => {
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)

@@ -11,7 +11,7 @@ const CARDS: {
   eyebrow: string
   title: string
   body?: string
-  art: { src: string; width: number }[]
+  art: { src: string; width: number; alt?: string }[]
   gap?: number
 }[] = [
   {
@@ -25,7 +25,11 @@ const CARDS: {
     title: "Privately",
     art: [
       { src: withdrawArt, width: 356 },
-      { src: chainsArt, width: 194 },
+      {
+        src: chainsArt,
+        width: 194,
+        alt: "21 available chains, including Ethereum, Arbitrum, Optimism, Hyperliquid, Solana and Arc",
+      },
     ],
   },
   {
@@ -82,7 +86,7 @@ export function LandingFeatureCards() {
               {card.body && <span className="ww-landing-card__body">{card.body}</span>}
             </div>
             {card.art.map((a) => (
-              <img key={a.src} src={a.src} alt="" width={a.width} />
+              <img key={a.src} src={a.src} alt={a.alt ?? ""} width={a.width} />
             ))}
           </div>
         )

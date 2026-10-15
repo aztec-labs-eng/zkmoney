@@ -142,7 +142,10 @@ const { stashClaimLink, stashTicketSignup } = await import("../src/features/payl
 const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
 const { startClaim, endClaim } = await import("../src/features/paylink/runningClaims")
 const { ActivationHome } = await import("../src/features/onboarding/ActivationHome")
-const { registrationTagConfirmed } = await import("../src/features/onboarding/openRegistration")
+const { rememberRegistrationRoute } = await import("../src/features/onboarding/registrationFunnel")
+const { savePastUserVerified, clearPastUserVerified } = await import(
+  "../src/features/onboarding/pastUserCheck"
+)
 
 /** The caller's card for the plain deposit ask, showing the note the notice hands it. */
 const ASK = "Deposit funds."
@@ -653,6 +656,39 @@ describe("SecureNameNoticeCard — a quote past its deadline", () => {
     await settleReads()
     expect(notice("secure-name-notice")).toContain(REGISTRATIONS_PAUSED_NOTICE)
     expect(notice("deposit-ask")).toBeUndefined()
+  })
+})
+
+describe("ActivationHome", () => {
+  afterEach(() => clearPastUserVerified())
+
+  it("tells a past user their tag is free and names the verified wallet", async () => {
+    const oldWallet = `0x${"ab".repeat(20)}` as Hex
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms(
+      registrationTerms({ deadline: Math.floor((Date.now() + 3 * DAY) / 1000) }),
+    )
+    rememberRegistrationRoute("taga", "past_user")
+    savePastUserVerified({
+      account: oldWallet,
+      tag: "taga",
+      proof: "0x",
+      publicInputs: ["0x", "0x", "0x", "0x"],
+    })
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+    })
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <ActivationHome />
+        </MemoryRouter>,
+      )
+    })
+    await settleReads()
+    const lede = container.querySelector(".ww-activation__lede")?.textContent
+    expect(lede).toContain("Your own tag, free as a past zk.money user.")
+    expect(lede).toContain("Verified 0x")
   })
 })
 

@@ -869,6 +869,8 @@ export function OnboardingScreen({
 
   /** Home's passkey step: the passkey and the claim run under the chosen tag. */
   const createChosenAccount = () => {
+    // A shuffle still in flight would replace the grant the claim spends.
+    drawGen.current++
     // An in-app browser holds at the terms sheet, which explains why no passkey can start.
     if (inAppHold) setStep("terms")
     else {

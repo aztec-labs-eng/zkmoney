@@ -82,7 +82,7 @@ function ActivationSteps(props: {
           </h2>
           {props.tagActions}
         </div>
-        <p className="ww-activation__lede">{TAG_PITCH}</p>
+        <p className="ww-activation__lede">{props.subtitle ?? TAG_PITCH}</p>
       </header>
       <div className="ww-activation__list">
         {props.steps.map((step, i) =>
