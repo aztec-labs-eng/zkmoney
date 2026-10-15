@@ -18,6 +18,7 @@ export type IdentityHashLabel =
   | "domain-claims:user-address"
   | "request-log:credential-subject"
   | "referrals:invited-subject"
+  | "posthog:fact-uuid"
 
 export class IdentityHasher {
   constructor(private readonly pepper: string) {

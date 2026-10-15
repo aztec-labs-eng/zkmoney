@@ -13,6 +13,7 @@ import {
 import { PAYLINK_AMOUNT_BUCKETS, PaylinkEventSchema } from "../src/routes/paylinkEvents.js"
 import { isSubset, planReset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
 import {
+  ACCOUNT_CAMPS,
   CAMPAIGN_EVENT_PROPS,
   CAMPAIGN_VALUES,
   DASHBOARDS,
@@ -47,10 +48,13 @@ const unknownLiterals = (query: string): string[] =>
         !KNOWN_EVENTS.has(token) &&
         !KNOWN_VALUES.has(token) &&
         !CAMPAIGN_VALUES.has(token) &&
+        !ACCOUNT_CAMPS.has(token) &&
         !LABEL_SEPARATORS.has(token),
     )
 
 const hogqlText = (query: Json): string => (query.source as Json).query as string
+
+const accountFacts = [...KNOWN_EVENTS].filter((e) => e.startsWith("account_"))
 
 describe("seed spec", () => {
   it("has unique dashboard and insight names", () => {
@@ -183,6 +187,16 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
     }
   })
 
+  it("puts every account-service fact on a panel", () => {
+    const referenced = DASHBOARDS.flatMap((d) => d.insights.map((i) => JSON.stringify(i.query)))
+    for (const event of accountFacts) {
+      expect(
+        referenced.some((q) => q.includes(`'${event}'`)),
+        event,
+      ).toBe(true)
+    }
+  })
+
   it("knows only events the export sends, plus the server-made streams", () => {
     const serverMade = new Set([
       "paylink_funnel",
@@ -196,6 +210,7 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
       "campaign_invite_reserved",
       "campaign_push_delivered",
       "campaign_push_clicked",
+      ...accountFacts,
     ])
     for (const event of KNOWN_EVENTS) {
       expect(FORWARDED_EVENTS.has(event) || serverMade.has(event), event).toBe(true)

@@ -37,7 +37,8 @@ export const INSIGHT_DESCRIPTION_MAX_LENGTH = 400
 /**
  * Every event a seeded panel may reference. The authority is zkmoney-api's FORWARDED_EVENTS
  * allowlist (plus the paylink degraded copy's synthetic `paylink_funnel` and the campaign facts
- * forwarder's `campaign_*` fact names); the test suite holds this list and the spec together.
+ * forwarder's `campaign_*` and account-service's `account_*` fact names); the test suite holds this
+ * list and the spec together.
  */
 export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   // Wallet /events passthrough.
@@ -148,7 +149,15 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   // The wallet's identifier-free hand-off diagnostics, sent by the hourly job.
   "handoff_received",
   "handoff_adopted",
+  // account-service facts.
+  "account_tag_drawn",
+  "account_referral_credited",
+  "account_past_user_claimed",
+  "account_tag_earned",
 ])
+
+/** The `camp` values account_tag_earned carries (account-service src/analytics/posthogFacts.ts). */
+export const ACCOUNT_CAMPS: ReadonlySet<string> = new Set(["zkmoney", "invites", "paylink"])
 
 /** Event properties referenced by seeded analytics panels. */
 export const KNOWN_PROPS: ReadonlySet<string> = new Set([
@@ -728,6 +737,30 @@ from (
 )
 group by day order by day desc`,
           "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Tags drawn, earned and credited by day",
+        description:
+          "From account-service, dated to the day, counted per event, not per person. drawn counts every tag the claim server handed out, used or not. A tag is earned by a past-user proof (zkmoney), a credited invite (invites) or a golden ticket (paylink). Rows before the forwarder's first run are on the campaign dashboards.",
+        query: hogql(
+          `
+select toStartOfDay(timestamp) as day,
+  countIf(event = 'account_tag_drawn') as drawn,
+  countIf(event = 'account_past_user_claimed') as past_user_claims,
+  countIf(event = 'account_referral_credited') as referral_credits,
+  countIf(event = 'account_tag_earned' and camp = 'zkmoney') as earned_past_user,
+  countIf(event = 'account_tag_earned' and camp = 'invites') as earned_invites,
+  countIf(event = 'account_tag_earned' and camp = 'paylink') as earned_paylink
+from (
+  select distinct uuid, event, timestamp, properties.camp as camp
+  from events
+  where event in ('account_tag_drawn', 'account_past_user_claimed', 'account_referral_credited',
+      'account_tag_earned') and {filters}
+)
+group by day order by day desc`,
+          "-60d",
           { display: "table" },
         ),
       },

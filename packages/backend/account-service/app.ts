@@ -56,6 +56,11 @@ import { createLimiters } from "./src/gating/rateLimiting.js"
 import { PgInviteStore } from "./src/invites/PgInviteStore.js"
 import { createInviteRouter } from "./src/invites/router.js"
 import { INVITE_CREDIT_INTERVAL_MS, runInviteCreditPass } from "./src/invites/creditPass.js"
+import {
+  FACTS_FORWARD_INTERVAL_MS,
+  forwardFacts,
+  posthogFactsSender,
+} from "./src/analytics/posthogFacts.js"
 import { HttpError } from "./src/httpError.js"
 
 import {
@@ -314,6 +319,8 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   let retentionTimer: NodeJS.Timeout | undefined
   let inviteCreditTimer: NodeJS.Timeout | undefined
   let inviteCreditPass: Promise<unknown> | undefined
+  let factsTimer: NodeJS.Timeout | undefined
+  let factsPass: Promise<unknown> | undefined
   if (!config.freeze) {
     const sweep = (label: string, run: () => Promise<unknown>) =>
       run().catch((err) =>
@@ -357,6 +364,15 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       }, INVITE_CREDIT_INTERVAL_MS)
       inviteCreditTimer.unref()
     }
+    const sendFacts = config.IS_TEST_MODE ? null : posthogFactsSender()
+    if (sendFacts) {
+      factsTimer = setInterval(() => {
+        factsPass ??= sweep("posthog-facts", () =>
+          forwardFacts(pool, sendFacts, identityHasher),
+        ).finally(() => (factsPass = undefined))
+      }, FACTS_FORWARD_INTERVAL_MS)
+      factsTimer.unref()
+    }
   }
 
   const shutdown = async () => {
@@ -364,7 +380,8 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     // on a closed pool.
     if (retentionTimer) clearInterval(retentionTimer)
     if (inviteCreditTimer) clearInterval(inviteCreditTimer)
-    await inviteCreditPass
+    if (factsTimer) clearInterval(factsTimer)
+    await Promise.all([inviteCreditPass, factsPass])
     await rateLimitStore?.shutdown()
     await Promise.all([pool.end(), limiterPool.end()])
   }
