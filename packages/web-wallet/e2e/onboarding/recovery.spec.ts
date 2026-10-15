@@ -51,6 +51,13 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   const handle = suiteHandle("cp")
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
+  // The shell's analytics question would cover the exit lanes' sign-in.
+  await page.addInitScript(() => {
+    window.__zkmWalletSeed = {
+      ...window.__zkmWalletSeed,
+      "obsidion.obsidion_config:analyticsAsked": "true",
+    }
+  })
 
   // ── Checkpoint 1: the claim endpoint is down. The SIPA address commits to the fee, and the fee
   //    is the claim's signed-terms fee, so no address exists until the claim lands: the session
@@ -80,6 +87,8 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   // Home's activation card keeps the claimed tag and opens the deposit screen, which broadcasts.
   await pickTag.click()
   await page.getByTestId("pick-tag-continue").click()
+  // The pick's Continue sits on the card's bottom edge, where its hover lift never settles.
+  await page.mouse.move(0, 0)
   await page.getByTestId("activation-deposit").click()
   await expect
     .poll(async () => (await pendingRecord(page))?.broadcast, { timeout: 180_000 })
