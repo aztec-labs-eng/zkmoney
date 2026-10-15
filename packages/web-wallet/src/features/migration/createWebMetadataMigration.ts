@@ -1,6 +1,6 @@
 import { createMetadataMigrationSession, pubkeyToR1KeyArg } from "@obsidion/front-core"
 import {
-  LiveMetadataMigrationSource,
+  createLocalMetadataMigrationSource,
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -16,7 +16,8 @@ import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../onboarding/oxideOnboarding"
 import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
-import { historicTokenContext } from "./historicTokenContext"
+import { historicChain, historicTokenContext } from "./historicTokenContext"
+import { sourceSweptDeposits } from "./sourceSipaSources"
 
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
@@ -44,8 +45,15 @@ export async function createWebMetadataMigration(params: {
   }
   const key = webMetadataMigrationKey(params.current, params.historic, params.account)
   const hasSource = params.historic.portal.toLowerCase() !== params.current.portal.toLowerCase()
+  const sourceChain = hasSource
+    ? await historicChain(params.account, params.current, params.historic)
+    : undefined
   const sourceContext = hasSource
-    ? await historicTokenContext(params.wallet, params.account, params.historic)
+    ? await historicTokenContext(
+        sourceChain?.wallet ?? params.wallet,
+        sourceChain?.account ?? params.account,
+        params.historic,
+      )
     : undefined
   const sourceToken = sourceContext?.tokenService
   return createMetadataMigrationSession({
@@ -95,13 +103,26 @@ export async function createWebMetadataMigration(params: {
           recoverRemaining: async () => {},
           remainingComplete: async () => true,
         }
-      return new LiveMetadataMigrationSource({
+      return createLocalMetadataMigrationSource({
         ...context,
         client,
         wallet: params.wallet,
+        teeSigner: sourceContext!.teeSigner,
         account: params.account,
         batches,
         source: { tuple: params.historic, tokenService: sourceToken },
+        sourceChain,
+        depositDescriptors: async () =>
+          (
+            await sourceSweptDeposits({
+              chain: sourceChain ?? { wallet: params.wallet, account: params.account },
+              tuple: params.historic,
+              current: params.current,
+              publicClient: client,
+              masterSecret: keys.secretKey,
+              scanHead: await client.getBlockNumber({ cacheTime: 0 }),
+            })
+          ).descriptors,
         sourceSponsor: () =>
           claimSponsorContext(
             {

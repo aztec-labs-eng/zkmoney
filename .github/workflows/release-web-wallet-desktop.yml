@@ -164,16 +164,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The dependency build compiles the refund circuits, so Aztec is installed even when every
+      # contract restored.
       - name: Install Foundry (needed by Aztec installer)
-        if:
-          steps.noir.outputs.all-hit != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
         uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1.9.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Aztec
-        if:
-          steps.noir.outputs.all-hit != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
         run:
           VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
           env.AZTEC_VERSION }})
@@ -189,6 +189,9 @@ jobs:
         run: node .github/scripts/noir-cache.mjs save
 
       - name: Build @obsidion deps
+        env:
+          # A frozen-source migration proves with these; the wallet refuses a stub.
+          OXIDE_REFUND_CIRCUITS: required
         run: pnpm build:web-deps
 
       # SKIP_MONOREPO_BUILD: install + front-core just ran above (with CI's

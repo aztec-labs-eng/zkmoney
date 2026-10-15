@@ -168,6 +168,7 @@ async function completeAddressOf(secret: Fr, provider: EcdsaK256AlphaAuthProvide
   const manager = await ObsidionAccountContractManager.create(secret, await pubkeyHexOf(provider), {
     artifact: await ContractService.getInstance().getArtifactForContract(contractName),
     contractName,
+    pxe: wallet.pxe,
   })
   return manager.getCompleteAddress()
 }

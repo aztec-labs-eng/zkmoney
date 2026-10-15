@@ -24,9 +24,11 @@ test("a fresh visitor enters on a drawn tag after one passkey prompt", async ({
   })
   await page.getByTestId("create-wallet").click()
   // The passkey is named after the tag the visitor settles on, so it waits for the choice.
-  await page.getByTestId("keep-drawn-tag").click()
+  await page.getByTestId("activation-keep-tag").click()
+  await page.getByTestId("activation-create-passkey").click()
   await continuePastPhoneSteps(page)
-  await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: FLOW_TIMEOUT })
+  // The unfunded tag holds Home on its activation card.
+  await expect(page.getByTestId("activation-home")).toBeVisible({ timeout: 180_000 })
 
   const identity = JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as {
     handle?: string

@@ -37,6 +37,7 @@ export type OxideSandboxOutputs = {
    *  against these, never against a live factory read. */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
+  updateMetadataSIPAImplementation?: string
   depositSubsidy: string
   withdrawalSubsidy: string
   proverSubsidy: string
@@ -114,6 +115,9 @@ export function sandboxDeployment(
       : {}),
     ...(outputs.registrationSIPAImplementation
       ? { registrationSIPAImplementation: outputs.registrationSIPAImplementation }
+      : {}),
+    ...(outputs.updateMetadataSIPAImplementation
+      ? { updateMetadataSIPAImplementation: outputs.updateMetadataSIPAImplementation }
       : {}),
     l2Token: outputs.l2Token,
     l2Broadcaster: outputs.l2Broadcaster,
