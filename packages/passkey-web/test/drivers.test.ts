@@ -101,9 +101,10 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     expect(bytesToHex(result.prfOutput)).toBe(
       bytesToHex(ceremony.prfFor(result.created.credentialId, "second")),
     )
+    // A key named after this computer, so 1Password's extension stands aside.
     expect(ceremony.creates[0]).toMatchObject({
       authenticatorAttachment: "platform",
-      hints: ["client-device"],
+      hints: ["client-device", "security-key"],
     })
     expect(ceremony.creates[0]!.timeoutMs).toBeUndefined()
     expect(ceremony.creates[0]!.prfSecondSalt).toHaveLength(32)
@@ -146,15 +147,22 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     expect(seam.ceremony.creates[0]!.authenticatorAttachment).toBe("platform")
   })
 
-  it("keeps the follow-up prompt on this device, pinned to the passkey just made", async () => {
+  it("keeps the follow-up prompt on this device with the creation's hints, pinned to the passkey just made", async () => {
     const { ceremony, run } = local({ manager: "gpm", aaguid: GPM_AAGUID, prfAtCreate: false })
     const result = await run
     expect(result.slot).toBe("second")
     expect(result.chained).toBeDefined()
     expect(ceremony.assertRequests[0]).toMatchObject({
-      hints: ["client-device"],
+      hints: ["client-device", "security-key"],
       credentialIds: [result.created.credentialId],
     })
+    const given = create(
+      "laptop",
+      { route: "local", aaguid: GPM_AAGUID, prfAtCreate: false },
+      { localCreation: macChrome, laptopHints: ["client-device"] },
+    )
+    await given.run
+    expect(given.ceremony.assertRequests[0]!.hints).toEqual(["client-device"])
     const seam = local({ aaguid: GPM_AAGUID, prfAtCreate: false }, belowFloor, null)
     await seam.run
     expect(seam.ceremony.assertRequests[0]!.hints).toBeUndefined()
@@ -485,8 +493,8 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     )
   })
 
-  it("refuses a follow-up answered by another device", async () => {
-    const { run } = create(
+  it("refuses a follow-up answered by another device, though its hints name a key", async () => {
+    const { ceremony, run } = create(
       "laptop",
       {
         route: "local",
@@ -499,6 +507,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     await expect(run).rejects.toThrow(
       expect.objectContaining({ name: "LaptopPasskeyRefusedError", kind: "not-local" }),
     )
+    expect(ceremony.assertRequests[0]!.hints).toEqual(["client-device", "security-key"])
   })
 
   it("still takes a security key as itself", async () => {
