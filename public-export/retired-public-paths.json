@@ -1,4 +1,5 @@
 [
+  ".gitmodules",
   "packages/core/src/types/exitBundle.ts",
   "packages/core/src/types/generationStack.ts",
   "packages/front-core/src/core/migration/exitBundleCodec.ts",
@@ -97,6 +98,17 @@
   "packages/web-wallet/test/webStorageAdapterSubscribe.test.ts",
   "packages/web-wallet/test/withdrawScreenFee.test.tsx",
   "packages/web-wallet/vite.bridge.config.ts",
+  "vendor/oxide/enclave/systemd/oxide-tee-enclave.service",
+  "vendor/oxide/enclave/systemd/oxide-tee-proxy.service",
+  "vendor/oxide/enclave/systemd/oxide-tee-vsock-bridge.service",
+  "vendor/oxide/l1-contracts/lib/nitro-validator",
+  "vendor/oxide/l1-contracts/script/DeployOxide.s.sol",
+  "vendor/oxide/l1-contracts/script/DeploySubsidies.s.sol",
+  "vendor/oxide/l1-contracts/script/OxideScript.sol",
+  "vendor/oxide/l1-contracts/test/helpers/FakeEnv.sol",
+  "vendor/oxide/l1-contracts/test/script/DeployOxide.t.sol",
+  "vendor/oxide/l1-contracts/test/script/DeploySubsidies.t.sol",
+  "vendor/oxide/l1-contracts/test/script/OxideScript.t.sol",
   "vendor/oxide/yarn-project/experiments/tsconfig.build.json",
   "vendor/oxide/yarn-project/l1-contracts/src/rpc_head.test.ts",
   "vendor/oxide/yarn-project/l1-contracts/src/rpc_head.ts",
@@ -121,5 +133,7 @@
   "vendor/oxide/yarn-project/oxide-relayer/tsconfig.build.json",
   "vendor/oxide/yarn-project/refund-proof/tsconfig.build.json",
   "vendor/oxide/yarn-project/resolver-lib/tsconfig.build.json",
+  "vendor/oxide/yarn-project/tee-enclave/README.md",
+  "vendor/oxide/yarn-project/telemetry/tsconfig.build.json",
   "vendor/oxide/yarn-project/watcher-lib/tsconfig.build.json"
 ]
