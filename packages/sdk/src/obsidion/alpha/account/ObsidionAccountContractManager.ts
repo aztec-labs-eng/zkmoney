@@ -12,7 +12,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { ContractService, ContractName } from "@obsidion/contracts"
-import type { PXE } from "@aztec/pxe/client/lazy"
+import type { PXE } from "@aztec-labs/pxe/client/lazy"
 import type {
   DepositSpendMetadata,
   DepositSpendMetadataResolver,

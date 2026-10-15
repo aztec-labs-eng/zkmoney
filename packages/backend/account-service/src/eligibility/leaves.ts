@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { setImmediate } from "node:timers/promises"
 import { Router } from "express"
-import { BarretenbergSync } from "@aztec/bb.js"
+import { BarretenbergSync } from "@aztec-foundation/bb.js"
 import { respondHttpError } from "../httpError.js"
 
 const PAST_USER = 1n

@@ -84,11 +84,6 @@ vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
     }),
   }
 })
-// The portal's funding cut is a chain read; jsdom has no L1, and the floor needs it.
-vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/onboarding/registrationTerms")>()),
-  useSweepDeductions: () => ({ fpcCut: 100_000_000_000_000_000n }),
-}))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // No WagmiProvider in the test tree; the gate under test never touches the L1 wallet. `connect`
 // raises the picker the way RainbowKit's does, in the same render as the click.

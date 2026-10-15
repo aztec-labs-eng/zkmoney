@@ -1,13 +1,13 @@
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
-import { Fr } from "@aztec/aztec.js/fields"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
-import { siloNullifier } from "@aztec/stdlib/hash"
-import { MerkleTreeId } from "@aztec/stdlib/trees"
-import type { FunctionCall } from "@aztec/stdlib/abi"
-import type { ExecutionPayload } from "@aztec/stdlib/tx"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
+import { siloNullifier } from "@aztec-labs/stdlib/hash"
+import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
+import type { FunctionCall } from "@aztec-labs/stdlib/abi"
+import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import {
   buildSipaDeployAndSweepOperation,
   decodeUserRecordMetadata,

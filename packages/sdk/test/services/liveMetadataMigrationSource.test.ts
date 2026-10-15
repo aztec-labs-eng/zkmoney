@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import { TxExecutionResult } from "@aztec/stdlib/tx"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { TxExecutionResult } from "@aztec-labs/stdlib/tx"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
