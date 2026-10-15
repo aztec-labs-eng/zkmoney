@@ -3,6 +3,9 @@
 // build compiles it against that release's own `@obsidion/core/types`.
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "./index.js"
 
+/** The version of this boundary. Change it on any change a built bundle cannot serve. */
+export const SOURCE_GENERATION_PROTOCOL = 2
+
 /** The account's passkey. The page signs, so a generation never touches WebAuthn itself. */
 export interface SourcePasskey {
   /** P-256 public key coordinates, 32-byte hex each. */
@@ -97,6 +100,8 @@ export interface SourceGenerationSession {
 
 /** What a generation bundle's entry module exports. */
 export interface SourceGenerationModule {
+  /** The {@link SOURCE_GENERATION_PROTOCOL} the bundle was built against. */
+  readonly protocol: number
   /** The Aztec release the bundle is built for. */
   readonly aztecVersion: string
   /** The account's L2 address on this generation's rollups. Needs no node. */

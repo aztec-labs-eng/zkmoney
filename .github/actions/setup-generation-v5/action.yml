@@ -1,9 +1,14 @@
 name: Setup the v5 source generation
 description: >-
-  packages/generation-v5/dist restored from cache, or built from the pinned v5 wallet commit with
-  the Aztec 5.2.0 toolchain. Runs after setup-aztec, which installs aztec-up and Foundry.
+  packages/generation-v5/dist holding the bundle that pin.json names. A deploy downloads the
+  published bundle, and builds it only when the release has none yet. The bundle CI always builds
+  it from the pinned v5 wallet commit with the Aztec 5.2.0 toolchain. Runs after setup-aztec,
+  which installs aztec-up and Foundry.
 
 inputs:
+  mode:
+    description: "fetch: download the published bundle, else build it. build: always build it."
+    default: fetch
   oxide-pat:
     description: Token with read access to the private oxide repository (the v5 checkout's submodule).
     required: true
@@ -14,7 +19,22 @@ inputs:
 runs:
   using: composite
   steps:
+    - id: fetch
+      if: inputs.mode == 'fetch'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        status=0
+        pnpm --filter @obsidion/generation-v5 fetch:bundle || status=$?
+        if [ "$status" = 2 ]; then
+          echo "build=true" >> "$GITHUB_OUTPUT"
+        elif [ "$status" != 0 ]; then
+          exit "$status"
+        fi
+
     - id: cache
+      if: inputs.mode == 'build' || steps.fetch.outputs.build == 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: packages/generation-v5/dist
@@ -23,7 +43,7 @@ runs:
           'packages/generation-v5/adapter/**', 'packages/generation-v5/scripts/**',
           'packages/core/src/types/sourceGeneration.ts') }}
 
-    - if: steps.cache.outputs.cache-hit != 'true'
+    - if: steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         AZTEC_VERSION: ${{ inputs.aztec-version }}
@@ -33,7 +53,7 @@ runs:
         "${HOME}/.aztec/bin/aztec-up" use "${AZTEC_VERSION}"
 
     # The nested v5 checkout needs the same Oxide authentication as the host checkout.
-    - if: steps.cache.outputs.cache-hit != 'true'
+    - if: steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         OXIDE_PAT: ${{ inputs.oxide-pat }}
@@ -48,4 +68,4 @@ runs:
         pnpm --filter @obsidion/generation-v5 build:bundle
 
     - shell: bash
-      run: test -f packages/generation-v5/dist/manifest.json
+      run: pnpm --filter @obsidion/generation-v5 check:bundle
