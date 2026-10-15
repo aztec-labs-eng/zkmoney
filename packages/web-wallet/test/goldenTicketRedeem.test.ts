@@ -138,6 +138,33 @@ describe("redeemGoldenTicketForLink", () => {
       expect(h.redeem).toHaveBeenCalledWith(expect.objectContaining({ blockNumber: head.block }))
     })
 
+    it("reads the witness again when the head is below its root", async () => {
+      const head = { block: 5 }
+      const wallet = walletAt(head)
+      h.prepare.mockImplementationOnce(async () => preparedAt(9))
+      prewarmGoldenTicket(wallet, "frag")
+      h.redeem.mockResolvedValueOnce({ status: "created" })
+      await redeem(wallet)
+      expect(h.prepare).toHaveBeenCalledTimes(2)
+      expect(h.redeem).toHaveBeenCalledWith(expect.objectContaining({ blockNumber: 5 }))
+    })
+
+    it("reads the witness again on the retry after the service refused its root", async () => {
+      const head = { block: 5 }
+      const wallet = walletAt(head)
+      prewarmGoldenTicket(wallet, "frag")
+      h.redeem.mockRejectedValueOnce(new AccountServiceError(400, "ticket_root_mismatch"))
+      await expect(redeem(wallet)).rejects.toThrow("ticket_root_mismatch")
+      expect(h.prepare).toHaveBeenCalledTimes(1)
+
+      head.block = 6
+      h.prepare.mockImplementation(async () => preparedAt(6))
+      h.redeem.mockResolvedValueOnce({ status: "created" })
+      await expect(redeem(wallet)).resolves.toEqual({ status: "created", amount: 3n * DAI })
+      expect(h.prepare).toHaveBeenCalledTimes(2)
+      expect(h.redeem).toHaveBeenLastCalledWith(expect.objectContaining({ blockNumber: 6 }))
+    })
+
     it("reads the witness again when the early read failed", async () => {
       const wallet = walletAt({ block: 5 })
       h.prepare.mockRejectedValueOnce(new Error("note not synced"))

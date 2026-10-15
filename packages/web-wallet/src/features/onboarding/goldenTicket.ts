@@ -75,15 +75,23 @@ export function prewarmGoldenTicket(wallet: ObsidionWallet, fragment: string): v
   preparedWitness(wallet, fragment).catch(() => {})
 }
 
-/** The prepared witness while its root is recent enough to redeem, else a fresh read. */
+function forgetPrepared(wallet: ObsidionWallet, fragment: string): void {
+  if (prepared?.wallet === wallet && prepared.fragment === fragment) prepared = undefined
+}
+
+/**
+ * The prepared witness while its root is recent enough to redeem, else a fresh read. A root above
+ * the head was pruned or reorged away.
+ */
 async function redeemableWitness(
   wallet: ObsidionWallet,
   fragment: string,
   head: number,
 ): Promise<PreparedGoldenTicketWitness> {
   const reuse = await preparedWitness(wallet, fragment).catch(() => undefined)
-  if (reuse && head - reuse.blockNumber <= PREPARED_ROOT_MAX_AGE_BLOCKS) return reuse
-  if (prepared?.wallet === wallet && prepared.fragment === fragment) prepared = undefined
+  const age = reuse ? head - reuse.blockNumber : -1
+  if (reuse && age >= 0 && age <= PREPARED_ROOT_MAX_AGE_BLOCKS) return reuse
+  forgetPrepared(wallet, fragment)
   return preparedWitness(wallet, fragment)
 }
 
@@ -130,8 +138,8 @@ export async function redeemGoldenTicketForLink(args: {
   if (args.covers && !(await args.covers(amount, advertised)))
     return { status: "cannot_cover", amount }
   args.onProving?.()
-  const { proof } = await proveGoldenTicketInBrowser(ticket.inputs)
   try {
+    const { proof } = await proveGoldenTicketInBrowser(ticket.inputs)
     const { status } = await args.accountService.redeemGoldenTicket({
       proof: `0x${Buffer.from(proof).toString("hex")}`,
       root: ticket.publicInputs.root.toString() as Hex,
@@ -141,6 +149,8 @@ export async function redeemGoldenTicketForLink(args: {
     })
     return { status, amount }
   } catch (err) {
+    // The service may have refused this root, so a retry reads the witness again.
+    forgetPrepared(args.wallet, args.fragment)
     if (ticketsPaused(err)) return { status: "unavailable", amount }
     throw err
   }
