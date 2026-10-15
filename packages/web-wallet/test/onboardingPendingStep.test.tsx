@@ -5942,6 +5942,44 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(button("Claim your payment")?.disabled).toBe(false)
     })
 
+    it("holds the review's claim until the tip quote answers, so it burns the tip it shows", async () => {
+      screenProps = {}
+      await seedRecord()
+      const committed = (3n * 10n ** 18n).toString()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+        proverTip: committed,
+        speed: "faster",
+      })
+      ticketStash({ amount: 20n * ONE })
+      const split = (id: string) =>
+        container.querySelector(`[data-testid="paylink-signup-${id}"]`)?.textContent ?? ""
+      try {
+        splitTip.value = undefined
+        await render("/claim")
+        await settleReads()
+        expect(button("Claim your payment")?.disabled).toBe(true)
+        expect(split("network-fee")).toBe(DEPOSIT_TERMS_PENDING)
+        expect(loadRegistrationTerms(ACCOUNT, "taga")?.proverTip).toBe(committed)
+
+        splitTip.value = 10n ** 18n
+        await render("/claim")
+        await settleReads()
+        expect(button("Claim your payment")?.disabled).toBe(false)
+        expect(split("network-fee")).not.toBe(DEPOSIT_TERMS_PENDING)
+        expect(loadRegistrationTerms(ACCOUNT, "taga")?.proverTip).toBe((10n ** 18n).toString())
+      } finally {
+        splitTip.value = 10n ** 18n
+      }
+    })
+
     /**
      * Expired paylink-funded terms plus a forced tick whose re-sign answers `quote`. A reduced quote
      * runs a stubbed tick (the real machine would go on to broadcast); a paid one runs the real

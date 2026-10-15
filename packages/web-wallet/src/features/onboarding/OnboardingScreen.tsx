@@ -2164,11 +2164,16 @@ export function OnboardingScreen({
     commitKey: terms ? `${terms.account}:${terms.tag}` : undefined,
   })
   settleTicketSpeedRef.current = ticketSpeed.settle
-  // Until the tip quote answers, the split is Standard's: the quote refines it, and a passkey
-  // started before then commits Standard (`settle`).
-  const ticketProverTip = mock ? 0n : ticketSpeed.proverTip ?? 0n
+  // Before the passkey the split is Standard's until the tip quote answers: the quote refines it,
+  // and a passkey started before then commits Standard (`settle`). The review claims at the tip it
+  // committed, so it waits for the quote.
+  const ticketBeforePasskey =
+    fromPaylink && (step === "tag" || step === "terms" || step === "create")
+  const ticketProverTip = mock
+    ? 0n
+    : ticketSpeed.proverTip ?? (ticketBeforePasskey ? 0n : undefined)
   const paylinkQuote =
-    ticketStash && ticketSchedule && ticketCuts
+    ticketStash && ticketSchedule && ticketCuts && ticketProverTip !== undefined
       ? paylinkSignupQuote({
           ...(ticketStash.amount !== undefined ? { paylink: BigInt(ticketStash.amount) } : {}),
           schedule: ticketSchedule,
