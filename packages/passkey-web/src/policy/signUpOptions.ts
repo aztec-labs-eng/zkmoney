@@ -1,0 +1,201 @@
+import type { SignInRoute } from "@obsidion/core/types"
+import type { LaptopCreation, LocalManager } from "./laptopCreation.js"
+import type { PhoneReach } from "./passkeyCapabilities.js"
+import {
+  PHONE_HELP_COPY,
+  PHONE_STEPS_COPY,
+  SIGN_UP_SHEET_COPY,
+  SUPPORTED_NAMES,
+} from "./refusalCopy.js"
+import type { OsFamily, UserAgentInfo } from "./userAgentInfo.js"
+
+/** Where the user says the passkey will live. */
+export type SignUpChoice = "1password" | "computer" | "phone" | "key" | "phone-or-key"
+
+export type KeyWarning = typeof SIGN_UP_SHEET_COPY.keyWarning
+
+export type SignUpOption = {
+  id: SignUpChoice
+  label: string
+  description: string
+  advice: readonly string[]
+  /** On every option that can reach a key, which keeps the only copy. */
+  keyWarning?: KeyWarning
+  /** The managers behind this option; an early pick is re-checked against it. */
+  supported: readonly string[]
+}
+
+export type SignUpSheetLine = { kind: "unfinished" | "steered" | "install-extension"; text: string }
+
+export type SignUpOptions = {
+  options: readonly SignUpOption[]
+  selected: SignUpChoice
+  line?: SignUpSheetLine
+}
+
+export type SignUpOptionsInput = {
+  creation: LaptopCreation
+  reach: PhoneReach
+  /** An extension answers the page's creation. */
+  extension: boolean
+  /** Refusals on this computer are past the limit while an extension answers. */
+  refusedOften: boolean
+  /** See `ignoresHintsFor`. */
+  ignoresHints: boolean
+  /** The user agent's, since a phone-only row has none. */
+  os: OsFamily
+  /** The option a re-open or an earlier pick asks for. */
+  preferred?: SignUpChoice
+  /** The sheet re-opens after the browser's prompt closed with nothing made. */
+  unfinished?: boolean
+}
+
+const ROUTES: Readonly<Record<SignUpChoice, SignInRoute>> = {
+  "1password": "this-device",
+  "computer": "this-device",
+  "phone": "phone",
+  "phone-or-key": "phone",
+  "key": "security-key",
+}
+
+/** The route an option asks for. The merged option asks for another device. */
+export const routeForChoice = (choice: SignUpChoice): SignInRoute => ROUTES[choice]
+
+/** Only Chromium's own prompt acts on hints. */
+export const ignoresHintsFor = (ua: UserAgentInfo): boolean =>
+  ua.browserFamily === "safari" || ua.browserFamily === "firefox"
+
+/** Where a preference lands, first offered wins. */
+const FALLBACK: Readonly<Record<SignUpChoice, readonly SignUpChoice[]>> = {
+  "phone": ["phone", "phone-or-key", "key"],
+  "phone-or-key": ["phone-or-key", "phone", "key"],
+  "key": ["key", "phone-or-key"],
+  "1password": ["1password", "computer"],
+  "computer": ["computer", "1password"],
+}
+
+const names = (managers: readonly LocalManager[]) => managers.map((m) => SUPPORTED_NAMES[m])
+
+const MANAGER_NAMES: readonly string[] = Object.values(SUPPORTED_NAMES)
+const ALL_SUPPORTED = PHONE_STEPS_COPY.supported.providers
+/** A phone creation admits every manager; a key is only the key. */
+const PHONE_SUPPORTED = ALL_SUPPORTED.filter((p) => MANAGER_NAMES.includes(p))
+const KEY_SUPPORTED = ALL_SUPPORTED.filter((p) => !MANAGER_NAMES.includes(p))
+
+const lines = (...xs: (string | false | undefined)[]): string[] =>
+  xs.filter((x): x is string => typeof x === "string")
+
+/**
+ * The laptop sign-up sheet's picker: where the new passkey may live, in a fixed order (this
+ * computer's own first, then another device, the key last), the option it opens on, and at most one
+ * line above it. "This computer" names a security key in its hints so 1Password's extension stands
+ * aside; "1Password" names none so it answers. Where the browser ignores hints, phone and key are
+ * one option.
+ */
+export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
+  const { creation, reach, extension, refusedOften, ignoresHints, os, preferred, unfinished } =
+    input
+  const copy = SIGN_UP_SHEET_COPY
+  const localCopy = PHONE_STEPS_COPY.local
+  const row = creation.local ? creation : undefined
+  const own = row?.managers.filter((m) => m !== "1password") ?? []
+  const mac = row?.os === "macos"
+  const listsOnePassword = row?.managers.includes("1password") ?? false
+  const onePasswordAlone = row !== undefined && own.length === 0
+  // With no extension, a Mac's passkey window offers 1Password; elsewhere its app gives no key.
+  const macWindow = mac && onePasswordAlone && !extension
+  const offersComputer = own.length > 0 || macWindow
+  const offersOnePassword = extension && listsOnePassword
+  const phone = reach === "no-hybrid" ? undefined : ignoresHints ? "phone-or-key" : "phone"
+  const computerLabel = mac ? copy.computer.macLabel : copy.computer.label
+  const crossDevice = extension && PHONE_STEPS_COPY.extension
+  const windows = os === "windows"
+
+  const options: SignUpOption[] = []
+  if (offersOnePassword) {
+    options.push({
+      id: "1password",
+      label: copy.onePassword.label,
+      description: copy.onePassword.description,
+      advice: [copy.onePassword.only],
+      supported: names(["1password"]),
+    })
+  }
+  if (own.length > 0) {
+    options.push({
+      id: "computer",
+      label: computerLabel,
+      description: `${copy.computer.savedIn} ${names(own).join(" or ")}`,
+      advice: lines(
+        extension ? localCopy.extension : listsOnePassword && !mac && localCopy.installExtension,
+        refusedOften && localCopy.refusedOften,
+      ),
+      supported: names(own),
+    })
+  } else if (macWindow) {
+    options.push({
+      id: "computer",
+      label: computerLabel,
+      description: copy.computer.macWindow,
+      advice: lines(localCopy.pickOnePassword, phone && localCopy.noOnePasswordHere),
+      supported: names(["1password"]),
+    })
+  }
+  if (phone === "phone") {
+    options.push({
+      id: "phone",
+      label: copy.phone.label,
+      description: copy.phone.description,
+      advice: lines(windows && PHONE_HELP_COPY.windows, crossDevice),
+      supported: PHONE_SUPPORTED,
+    })
+  } else if (phone === "phone-or-key") {
+    options.push({
+      id: "phone-or-key",
+      label: copy.phoneOrKey.label,
+      description: copy.phoneOrKey.description,
+      advice: lines(windows && copy.phoneOrKey.windows, crossDevice),
+      keyWarning: copy.keyWarning,
+      supported: ALL_SUPPORTED,
+    })
+  }
+  if (phone !== "phone-or-key") {
+    const noPhone =
+      phone === undefined &&
+      (options.length === 0 ? PHONE_STEPS_COPY.noPhone.caption : copy.key.noPhone)
+    options.push({
+      id: "key",
+      label: copy.key.label,
+      description: copy.key.description,
+      advice: lines(noPhone, crossDevice),
+      keyWarning: copy.keyWarning,
+      supported: KEY_SUPPORTED,
+    })
+  }
+
+  const first = (choices: readonly SignUpChoice[]) =>
+    choices.find((c) => options.some((o) => o.id === c))
+  const anotherDevice = first(["phone", "phone-or-key"]) ?? "key"
+  // A manager this row can't use keeps answering on this computer: lead elsewhere, unless the
+  // user asked for another device or the last prompt closed with nothing made.
+  const steer =
+    refusedOften &&
+    row !== undefined &&
+    !unfinished &&
+    (preferred === undefined || preferred === "computer" || preferred === "1password")
+  const selected: SignUpChoice = steer
+    ? own.length > 0
+      ? "computer"
+      : anotherDevice
+    : (preferred && first(FALLBACK[preferred])) ??
+      (offersOnePassword ? "1password" : own.length > 0 ? "computer" : anotherDevice)
+
+  const line: SignUpSheetLine | undefined = unfinished
+    ? { kind: "unfinished", text: localCopy.unfinished }
+    : steer && selected !== "computer"
+    ? { kind: "steered", text: localCopy.steered[selected === "key" ? "key" : "phone"] }
+    : onePasswordAlone && !mac && !extension
+    ? { kind: "install-extension", text: localCopy.installExtension }
+    : undefined
+  return { options, selected, ...(line ? { line } : {}) }
+}

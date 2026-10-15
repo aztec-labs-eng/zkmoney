@@ -228,6 +228,8 @@ export const PHONE_STEPS_COPY = {
    */
   local: {
     title: "Create your passkey",
+    /** Under Continue, to the help page's list of the passkeys that work. */
+    docs: { label: "Supported passkeys and how they work", anchor: "which-passkeys-work" },
     routes: [
       { hint: "client-device", label: "Continue" },
       { hint: "hybrid", label: USE_PHONE },
@@ -241,21 +243,19 @@ export const PHONE_STEPS_COPY = {
     switchToOnePassword: "Have 1Password?",
     /** Above this computer's button where no extension answers; see `localNoteFor`. */
     pickOnePassword: "When your browser asks where to save the passkey, pick 1Password.",
+    /** Under it where a phone is reachable: the Mac's provider may be Apple Passwords alone. */
+    noOnePasswordHere: "If the Mac doesn't offer 1Password, use your phone.",
     installExtension: "To use 1Password, install its browser extension and reload this page.",
     /** Shown when the sheet re-opens after the browser's prompt closed with nothing created. */
     unfinished: "Setup didn't finish. Try again, or use your phone.",
-    /**
-     * Under the button where a password manager's extension answers passkeys; see
-     * `extensionLineFor`. The Supported passkeys tip beside it names what the browser's own prompt
-     * may save in.
-     */
+    /** Where a password manager's extension answers passkeys; see `extensionLineFor`. */
     extension: "If a password manager pops up, dismiss it and use your browser's own prompt.",
     extensionOnePassword:
       "If 1Password pops up, save the passkey there. Dismiss any other password manager.",
     /** Added once a manager the row cannot use kept answering; see `repeatedRefusalLineFor`. */
     refusedOften:
-      "A passkey zk.money can't use keeps being saved here. Pick one listed under Supported " +
-      "passkeys.",
+      "A passkey zk.money can't use keeps being saved here. Save it in one of the managers named " +
+      "above.",
     /**
      * Why the sheet opened on another variant: a manager this row cannot use kept answering on
      * this computer. Keyed by the variant it opened on.
@@ -266,13 +266,12 @@ export const PHONE_STEPS_COPY = {
     },
   },
   /**
-   * Where another browser on Windows or Linux keeps phone creation and Chrome would not: a label
-   * beside the supported passkeys, whose tip says Chrome has Google Password Manager.
+   * Where another browser on Windows or Linux keeps phone creation and Chrome would not: a line over
+   * the picker, its lead set in bold.
    */
   chromeTip: {
-    label: "Chrome recommended",
-    title: "Skip the QR code",
-    gpm: "In Chrome, you can save the passkey in Google Password Manager with no QR code.",
+    lead: "Chrome recommended.",
+    gpm: "It can save the passkey on this computer, with no QR code.",
   },
 } as const
 
@@ -311,7 +310,8 @@ export function repeatedRefusalLineFor(creation: LocalCreation): string | undefi
   return alone ? undefined : PHONE_STEPS_COPY.local.refusedOften
 }
 
-const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
+/** How the sheet names each manager. */
+export const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
   "apple": "iCloud Keychain",
   "gpm": "Google Password Manager",
   "1password": "1Password",
@@ -385,6 +385,54 @@ export const PHONE_HELP_COPY = {
       { value: "other", label: "Something else" },
     ],
     thanks: "Thanks.",
+  },
+} as const
+
+/**
+ * The laptop sign-up sheet: a picker of where the new passkey lives. `signUpOptionsFor` decides
+ * which options and lines show; lines the campaign's sheet shares stay in `PHONE_STEPS_COPY`.
+ */
+export const SIGN_UP_SHEET_COPY = {
+  title: PHONE_STEPS_COPY.local.title,
+  pickerLabel: "Where should your passkey live?",
+  continueLabel: PHONE_STEPS_COPY.continueLabel,
+  onePassword: {
+    label: "1Password",
+    description: "Saved by the 1Password extension in this browser",
+    /** The extension that answers may not be 1Password's. */
+    only: "If a browser extension other than 1Password pops up, dismiss it.",
+  },
+  computer: {
+    label: "This computer",
+    macLabel: "This Mac",
+    /** Followed by the row's managers other than 1Password, joined by "or". */
+    savedIn: "Saved in",
+    /** A Mac row with 1Password alone and no extension. */
+    macWindow: "Saved in 1Password through your Mac's passkey window",
+  },
+  phone: {
+    label: "Your phone",
+    description: "Scan a QR code to save it on your phone",
+  },
+  key: {
+    label: "Security key",
+    description: "A YubiKey 5 you plug in or tap",
+    /** Where no phone can be reached but this computer can still save the passkey. */
+    noPhone: "This computer can't reach a phone.",
+  },
+  /** Where the browser ignores hints, so its own prompt offers both. */
+  phoneOrKey: {
+    label: "Your phone or a security key",
+    description: "Your browser shows a QR code for your phone, and a security-key option",
+    windows:
+      'In the next prompt, choose "iPhone, iPad or Android device" for your phone, or "Security ' +
+      'key", not Windows Hello.',
+  },
+  /** One line under each option that can reach a key; its tip holds the loss note. */
+  keyWarning: {
+    label: PHONE_STEPS_COPY.noPhone.detailsLabel,
+    note: PHONE_STEPS_COPY.noPhone.note,
+    models: PHONE_STEPS_COPY.noPhone.models,
   },
 } as const
 
