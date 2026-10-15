@@ -55,6 +55,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.21.0",
+    "@obsidion/e2e-harness": "workspace:*",
     "@oxide/oxide-client": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",
     "@types/node": "^18.7.23",
