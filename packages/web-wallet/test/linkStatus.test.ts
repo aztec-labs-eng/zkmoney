@@ -3,16 +3,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const viewLink = vi.fn()
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   viewLink: (...a: unknown[]) => viewLink(...a),
+  decodeLink: (fragment: string) => ({ fragment, status: "unclaimed", flavor: "direct" }),
 }))
+// Fake fragments never decode; the cache only needs a stable name for one.
+vi.mock("../src/features/paylink/linkIdentity", () => ({
+  linkIdentity: (fragment: string) => `id:${fragment}`,
+}))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 
-import { watchLink } from "../src/features/paylink/linkStatus"
+import { stashTicketSignup } from "../src/features/paylink/claimStash"
+import { seededLink, watchLink } from "../src/features/paylink/linkStatus"
 
 const deps = {} as never
 const unknownTiming = { status: "unclaimed" as const }
 const known = { status: "unclaimed" as const, claimableFrom: 1_800_000_100 }
 
 describe("watchLink", () => {
-  beforeEach(() => vi.useFakeTimers())
+  beforeEach(() => {
+    vi.useFakeTimers()
+    sessionStorage.clear()
+  })
   afterEach(() => {
     vi.useRealTimers()
     vi.clearAllMocks()
@@ -81,5 +91,84 @@ describe("watchLink", () => {
     stop()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(viewLink).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("the tab's read of a link", () => {
+  const read = {
+    status: "unclaimed" as const,
+    amount: "25",
+    claimableFrom: 1_800_000_100,
+    claimableUntil: 1_800_086_500,
+    memo: "Pizza dinner",
+    txHash: "0xfund",
+    email: "never@cached.example",
+    tokenAddress: "0xtoken",
+  }
+  beforeEach(() => {
+    vi.useFakeTimers()
+    sessionStorage.clear()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.clearAllMocks()
+  })
+
+  it("shows a reload what the last read found while it reads again, and keeps it on a miss", async () => {
+    expect(seededLink("frag").amount).toBeUndefined()
+    viewLink.mockResolvedValueOnce(read)
+    watchLink(deps, "frag", vi.fn(), vi.fn())
+    await vi.advanceTimersByTimeAsync(0)
+
+    // A reload: the link opens with the amount, window, memo and funding tx, and nothing else.
+    expect(seededLink("frag")).toEqual({
+      fragment: "frag",
+      status: "unclaimed",
+      flavor: "direct",
+      amount: "25",
+      claimableFrom: 1_800_000_100,
+      claimableUntil: 1_800_086_500,
+      memo: "Pizza dinner",
+      txHash: "0xfund",
+    })
+    expect(JSON.stringify(sessionStorage)).not.toContain("never@cached.example")
+
+    // Its read misses the note: the note never changes, so the window stands and nothing retries.
+    viewLink.mockResolvedValue(unknownTiming)
+    const onLink = vi.fn()
+    const settled = vi.fn()
+    watchLink(deps, "frag", onLink, vi.fn(), settled)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onLink).toHaveBeenLastCalledWith(
+      expect.objectContaining({ amount: "25", claimableFrom: 1_800_000_100 }),
+    )
+    expect(settled).toHaveBeenCalledOnce()
+    expect(viewLink).toHaveBeenCalledTimes(2)
+  })
+
+  it("forgets a link once it reads as claimed", async () => {
+    viewLink.mockResolvedValueOnce(read).mockResolvedValueOnce({ status: "claimed" })
+    watchLink(deps, "frag", vi.fn(), vi.fn())
+    await vi.advanceTimersByTimeAsync(0)
+    watchLink(deps, "frag", vi.fn(), vi.fn())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(seededLink("frag").amount).toBeUndefined()
+  })
+
+  it("seeds a ticket signup's link off the visitor page's read on its marker", () => {
+    stashTicketSignup({
+      fragment: "frag",
+      schedule: { fee: "1", minDeposit: "0" },
+      amount: (25n * 10n ** 18n).toString(),
+      claimableFrom: 1_800_000_100,
+      txHash: "0xfund",
+    })
+    expect(seededLink("frag")).toMatchObject({
+      amount: "25",
+      claimableFrom: 1_800_000_100,
+      txHash: "0xfund",
+    })
+    // Another link's marker seeds nothing.
+    expect(seededLink("other").claimableFrom).toBeUndefined()
   })
 })

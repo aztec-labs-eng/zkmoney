@@ -390,6 +390,8 @@ describe("PaylinkVisitorScreen", () => {
       memo: "Pizza dinner",
       // The page's own read of the note, in base units, so the signup's split is priced at once.
       amount: (25n * 10n ** 18n).toString(),
+      // The claim window as read here, so Home claims without reading the note again.
+      claimableFrom: 0,
     })
     expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", {
       choice: "account",

@@ -7,13 +7,8 @@ import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { OnboardingLayout } from "../../ui/OnboardingLayout"
 import { stashClaimLink } from "./claimStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
-import {
-  decodeLink,
-  EmailPaylinkUnsupportedError,
-  emitLinkOpened,
-  type ViewLinkDeps,
-} from "./sponsoredPaylink"
-import { watchLink } from "./linkStatus"
+import { EmailPaylinkUnsupportedError, emitLinkOpened, type ViewLinkDeps } from "./sponsoredPaylink"
+import { seededLink, watchLink } from "./linkStatus"
 import { usePolledChainSeconds } from "./chainTime"
 import { withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
@@ -33,7 +28,7 @@ export function LinkViewScreen() {
 
   const [decoded, unsupported] = useMemo((): [PaymentLink | null, boolean] => {
     try {
-      return [fragment ? decodeLink(fragment) : null, false]
+      return [fragment ? seededLink(fragment) : null, false]
     } catch (e) {
       return [null, e instanceof EmailPaylinkUnsupportedError]
     }
