@@ -163,6 +163,7 @@ packages/
   oxide-build/       — Private build-only adapter that prepares the supported subset of the vendored Oxide workspace. It is a graph node, not a runtime library.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
+  generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipe (Dockerfile.service, images.json)
     account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)

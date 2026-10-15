@@ -762,6 +762,8 @@ importers:
         specifier: ^2.1.5
         version: 2.1.9(@edge-runtime/vm@3.2.0)(@types/node@18.19.130)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)
 
+  packages/generation-v5: {}
+
   packages/metrics-policy: {}
 
   packages/oxide-build: {}
@@ -1322,6 +1324,9 @@ importers:
       '@obsidion/front-core':
         specifier: workspace:*
         version: link:../front-core
+      '@obsidion/generation-v5':
+        specifier: workspace:*
+        version: link:../generation-v5
       '@obsidion/passkey-web':
         specifier: workspace:*
         version: link:../passkey-web

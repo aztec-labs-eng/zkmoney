@@ -1,0 +1,233 @@
+// The v5 source generation. Built inside a checkout of the pinned v5 wallet commit (see
+// scripts/build.mjs), so every import below resolves to that commit's packages.
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
+import type { AztecNode } from "@aztec/aztec.js/node"
+import { InboxContract } from "@aztec/ethereum/contracts"
+import type { ViemClient } from "@aztec/ethereum/types"
+import { createLogger } from "@aztec/foundation/log"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import type { ContractServiceConfig, OxideEnvTuple } from "@obsidion/core/types"
+import { setupSipaDiscovery } from "@obsidion/front-core"
+import {
+  ContractService,
+  createNode,
+  fetchSipaEvents,
+  FrozenRefundMigrationRuntime,
+  frozenSourceSummary,
+  getBroadcasterArtifact,
+  loadTeeSigner,
+  ObsidionAccountContractManager,
+  ObsidionWallet,
+  passkeyRefundOwner,
+  TokenService,
+  WebAuthnAlphaAuthProvider,
+  type ObsidionAccount,
+} from "@obsidion/sdk"
+import { OxidePortalContract } from "@oxide/l1-contracts"
+import { createPublicClient, http, type Address, type PublicClient } from "viem"
+import { createPxeStore } from "../src/platform/storage/createPxeStore"
+import type {
+  SourceGenerationModule,
+  SourceGenerationOpenParams,
+  SourceGenerationSession,
+  SourceRefundRuntime,
+} from "./protocol"
+
+declare const __AZTEC_VERSION__: string
+
+export const aztecVersion: string = __AZTEC_VERSION__
+
+const artifacts = new Map()
+const artifactStorage = {
+  getArtifactCache: () => artifacts,
+  setArtifactCache: (name: never, artifact: never) => void artifacts.set(name, artifact),
+}
+
+let bound: { contracts: string; node?: AztecNode } | undefined
+
+/**
+ * Binds this bundle's ContractService singleton to the source version's contracts. A session
+ * rebinds it with its node and PXE, so the bundle serves one source node at a time.
+ */
+function bindContracts(
+  o: Pick<SourceGenerationOpenParams, "network" | "contracts">,
+  chain?: { node: AztecNode; pxe: ObsidionWallet["pxe"] },
+) {
+  const contracts = JSON.stringify(o.contracts)
+  if (bound && bound.contracts === contracts && (!chain || bound.node === chain.node)) return
+  if (bound?.node && chain && bound.node !== chain.node)
+    throw new Error("The v5 generation serves one source node at a time")
+  ContractService.resetInstance()
+  ContractService.getInstance(artifactStorage, chain?.node, chain?.pxe, o.network as never, {
+    source: "profile",
+    config: o.contracts as ContractServiceConfig,
+    oxideEnvProfile: null,
+  })
+  bound = { contracts, node: chain?.node }
+}
+
+export const accountAddress: SourceGenerationModule["accountAddress"] = async (o) => {
+  bindContracts(o)
+  const contractName = DEFAULT_CONTRACTS.obsidionAccountAlpha
+  const manager = await ObsidionAccountContractManager.create(
+    Fr.fromString(o.secretKey),
+    o.publicKeyHex,
+    {
+      artifact: await ContractService.getInstance().getArtifactForContract(contractName),
+      contractName,
+      pxe: undefined as never,
+    },
+    false,
+  )
+  return (await manager.getCompleteAddress()).address.toString()
+}
+
+const hexBuffer = (hex: string) => Buffer.from(hex.replace(/^0x/, ""), "hex")
+
+export const open: SourceGenerationModule["open"] = async (params) => {
+  const node = createNode(params.nodeUrl)
+  const { rollupAddress } = await node.getL1ContractAddresses()
+  const store = await createPxeStore(rollupAddress.toString(), undefined)
+  let wallet: ObsidionWallet
+  try {
+    wallet = await ObsidionWallet.create(
+      node,
+      { proverEnabled: params.proverEnabled },
+      { loggers: { pxe: createLogger("pxe:v5") }, store },
+    )
+  } catch (error) {
+    await store.close()
+    throw error
+  }
+  bindContracts(params, wallet)
+  const { passkey } = params.account
+  const auth = new WebAuthnAlphaAuthProvider(
+    hexBuffer(passkey.publicKey.x),
+    hexBuffer(passkey.publicKey.y),
+    (challenge) => passkey.sign(challenge),
+  )
+  const account = await wallet.createObsidionAccount(Fr.fromString(params.account.secretKey), auth)
+  const client = createPublicClient({ transport: http(params.l1RpcUrl) }) as PublicClient
+  return session({ wallet, account, client, network: params.network })
+}
+
+function session(o: {
+  wallet: ObsidionWallet
+  account: ObsidionAccount
+  client: PublicClient
+  network: string
+}): SourceGenerationSession {
+  const { wallet, account, client } = o
+  const portalOf = (tuple: OxideEnvTuple) =>
+    new OxidePortalContract(client as unknown as ViemClient, tuple.portal as Address)
+  return {
+    address: account.getAddress().toString(),
+
+    async sipaEvents({ tuple, current, scanHead }) {
+      await setupSipaDiscovery({
+        artifactFor: () => getBroadcasterArtifact(),
+        pxe: wallet.pxe as never,
+        node: wallet.node as never,
+        publicClient: client,
+        tuple,
+        network: o.network as never,
+        resolverFallbackTuple: current,
+        sponsorFpc: tuple.fpcBeneficiary
+          ? AztecAddress.fromStringUnsafe(tuple.fpcBeneficiary)
+          : undefined,
+        scanHead: BigInt(scanHead),
+      })
+      const events = await fetchSipaEvents(
+        wallet,
+        AztecAddress.fromStringUnsafe(tuple.l2Token),
+        account.getAddress(),
+      )
+      return events.map((event) => ({
+        messageSecret: event.sharedSecretSalt.toString(),
+        resweepable: event.resweepable,
+        intentHash: event.intentHash,
+      }))
+    },
+
+    async frozenSummary({ tuple, depositDescriptors }) {
+      const summary = await frozenSourceSummary({
+        client,
+        wallet,
+        account,
+        tuple,
+        depositDescriptors,
+      })
+      return summary && { ...summary, notes: summary.notes.toString() }
+    },
+
+    async refundRuntime({ tuple, tipRecipient, depositDescriptors }) {
+      if (!tuple.plainWithdrawalExecutor)
+        throw new Error("The frozen source has no withdrawal executor")
+      const portal = portalOf(tuple)
+      const teeSigner = await loadTeeSigner(
+        tuple.enclaveUrl,
+        portal.address.toString() as never,
+        client as never,
+      )
+      const [info, tokenService, inbox] = await Promise.all([
+        wallet.node.getNodeInfo(),
+        TokenService.create(
+          wallet,
+          account,
+          AztecAddress.fromStringUnsafe(tuple.l2Token),
+          teeSigner,
+        ),
+        portal.getInbox(),
+      ])
+      return plainRuntime(
+        new FrozenRefundMigrationRuntime({
+          node: wallet.node,
+          pxe: wallet.pxe,
+          token: await tokenService.getTokenContract(),
+          portal,
+          inbox: new InboxContract(client as unknown as ViemClient, inbox),
+          rollup: info.l1ContractAddresses.rollupAddress.toString() as Address,
+          rollupVersion: BigInt(info.rollupVersion),
+          owner: await passkeyRefundOwner(wallet, account),
+          resolveSpendMetadata: await account.makeSpendMetadataResolver(),
+          depositMetadata: await (
+            await account.makeDepositSpendMetadataResolver()
+          )(account.getAddress()),
+          depositDescriptors,
+          teeSigner,
+          executor: EthAddress.fromString(tuple.plainWithdrawalExecutor),
+          withdrawalSubsidy: tuple.withdrawalSubsidy
+            ? EthAddress.fromString(tuple.withdrawalSubsidy)
+            : undefined,
+          tipRecipient: EthAddress.fromString(tipRecipient),
+        }),
+      )
+    },
+  }
+}
+
+function plainRuntime(runtime: FrozenRefundMigrationRuntime): SourceRefundRuntime {
+  return {
+    identity: runtime.identity,
+    validate: (destinationAsset) => runtime.validate(destinationAsset as Address),
+    candidates: async (opts) => {
+      const read = await runtime.candidates(opts)
+      return { ...read, maxBatchAmount: read.maxBatchAmount.toString() }
+    },
+    build: async (selection, recipient, relayerTip) => {
+      const built = await runtime.build(selection, recipient as Address, BigInt(relayerTip))
+      return {
+        amount: built.amount.toString(),
+        operation: {
+          target: built.operation.target.toString(),
+          payoutToken: built.operation.payoutToken.toString(),
+          calldata: `0x${built.operation.calldata.toString("hex")}`,
+        },
+      }
+    },
+    refunded: (ids) => runtime.refunded(ids),
+  }
+}
+
+void ({ aztecVersion, accountAddress, open } satisfies SourceGenerationModule)
