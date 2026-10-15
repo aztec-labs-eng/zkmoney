@@ -1185,7 +1185,7 @@ export function EnterAppScreen() {
     // where the user tries again instead.
     const retryable = refusal.probeCommitted || refusal.committed || !NO_RETRY.has(refusal.name)
     return (
-      <InvitationChrome>
+      <InvitationChrome landing>
         <div className="ww-passkey-sheet">
           <IosFloorNotice />
           <PasskeyRefusal
@@ -1239,7 +1239,7 @@ export function EnterAppScreen() {
   )
   if (gateState.kind === "awaiting-action" && !confirming) {
     return (
-      <InvitationChrome>
+      <InvitationChrome landing>
         <div className="ww-passkey-sheet">
           <GateStep state={gateState} onCancel={cancelSignIn} cancelLabel="Cancel sign-in" />
         </div>
@@ -1252,7 +1252,7 @@ export function EnterAppScreen() {
   const inAppMode = start && !confirming ? walletInAppUpFront(config.rpId) : undefined
   if (inAppMode) {
     return (
-      <InvitationChrome>
+      <InvitationChrome landing>
         <div className="ww-passkey-sheet">
           <InAppBrowserNotice
             mode={inAppMode}
@@ -1266,7 +1266,7 @@ export function EnterAppScreen() {
   }
   if (start && !confirming) {
     return (
-      <InvitationChrome>
+      <InvitationChrome bare landing>
         {backdrop}
         <>
           <ConfirmTagModal
@@ -1297,7 +1297,7 @@ export function EnterAppScreen() {
   }
   if (!confirming) {
     return (
-      <InvitationChrome>
+      <InvitationChrome landing>
         <div className="ww-passkey-sheet">
           <div className="ww-invite-spinner" data-testid="enter-passkey">
             <IosFloorNotice />
@@ -1320,7 +1320,7 @@ export function EnterAppScreen() {
     )
   }
   return (
-    <InvitationChrome>
+    <InvitationChrome bare landing>
       {backdrop}
       <>
         <ConfirmTagModal
