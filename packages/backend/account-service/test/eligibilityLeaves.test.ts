@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import express from "express"
 import { describe, expect, it } from "vitest"
-import { BarretenbergSync } from "@aztec/bb.js"
+import { BarretenbergSync } from "@aztec-foundation/bb.js"
 import { createEligibilityLeavesRouter } from "../src/eligibility/leaves.js"
 import { withServer } from "./harness/withServer.js"
 

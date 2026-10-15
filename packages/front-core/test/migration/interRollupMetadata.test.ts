@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { TxExecutionResult, TxStatus } from "@aztec/stdlib/tx"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { privateKeyToAccount } from "viem/accounts"
 import { zeroHash, type Address, type Hex } from "viem"
 import {
@@ -47,7 +47,7 @@ vi.mock("../../../sdk/src/services/claimSponsor.js", () => ({
   claimFpcSubscriptionUses: async () => (chain.recurring ? 10 : 0),
   hasClaimFpcSubscription: async () => chain.recurring,
 }))
-vi.mock("@aztec/aztec.js/messaging", () => ({ isL1ToL2MessageReady: async () => chain.messages }))
+vi.mock("@aztec-labs/aztec.js/messaging", () => ({ isL1ToL2MessageReady: async () => chain.messages }))
 vi.mock("../../../sdk/src/services/registrationMessage.js", () => ({
   REGISTRATION_MESSAGE_SECRET: 1,
   registrationInbox: () => ({}),

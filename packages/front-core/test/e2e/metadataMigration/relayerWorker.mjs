@@ -8,14 +8,14 @@ const config = JSON.parse(await readFile(process.argv[2], "utf8"))
 const require = createRequire(resolve(config.runtime, "yarn-project/package.json"))
 const fromRuntime = (name) => import(pathToFileURL(require.resolve(name)).href)
 const { openSqliteStateStore, runRelayer } = await fromRuntime("@oxide/oxide-relayer")
-const { AztecAddress } = await fromRuntime("@aztec/aztec.js/addresses")
-const { EthAddress } = await fromRuntime("@aztec/foundation/eth-address")
+const { AztecAddress } = await fromRuntime("@aztec-labs/aztec.js/addresses")
+const { EthAddress } = await fromRuntime("@aztec-labs/foundation/eth-address")
 
 // The relayer starts a withdrawal signer for every deployment. Without a source enclave, an unregistered key serves:
 // a deployment with no withdrawals never asks it to sign.
 const { LocalTeeSigner } = await fromRuntime("@oxide/tee-enclave/signer.js")
 const { SignatureBudget } = await fromRuntime("@oxide/tee-enclave/signature_budget.js")
-const { Buffer32 } = await fromRuntime("@aztec/foundation/buffer")
+const { Buffer32 } = await fromRuntime("@aztec-labs/foundation/buffer")
 const t = config.teeSigner ?? {
   secret: Buffer32.random().toString(),
   portal: config.deployment.portal,

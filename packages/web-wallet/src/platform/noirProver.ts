@@ -1,7 +1,7 @@
 /** Proves a plain Noir circuit in the browser, on bb.js UltraHonk's default verifier target. */
-import initACVM, { compressWitness, executeCircuit } from "@aztec/noir-acvm_js/web/acvm_js.js"
-import initABI, { abiEncode } from "@aztec/noir-noirc_abi/web/noirc_abi_wasm.js"
-import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
+import initACVM, { compressWitness, executeCircuit } from "@aztec-foundation/noir-acvm_js/web/acvm_js.js"
+import initABI, { abiEncode } from "@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js"
+import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
 
 export interface NoirCircuit {
   bytecode: string

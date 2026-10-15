@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { privateKeyToAccount } from "viem/accounts"
 import { zeroHash, type Address, type Hex, type PublicClient } from "viem"
 
