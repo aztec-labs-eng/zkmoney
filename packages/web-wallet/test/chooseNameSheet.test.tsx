@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits } from "viem"
 import { usdFigure } from "../src/ui/format"
-import { PAID_ASK, RANDOM_ASK } from "./support/registrationPrices"
+import { PAID_ASK } from "./support/registrationPrices"
 
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -22,8 +22,8 @@ vi.mock("../src/lib/analytics", () => ({ fireOnboardingEvent: h.fire }))
 vi.mock("../src/features/onboarding/registrationFunnel", () => ({
   rememberRegistrationRoute: h.remember,
 }))
-/** The own-tag price as the sheet prints it: what the paid ask adds to a drawn tag's. */
-const PRICE = usdFigure(formatUnits(PAID_ASK - RANDOM_ASK, 18))
+/** The own-tag price as the sheet prints it: the paid ask. */
+const PRICE = usdFigure(formatUnits(PAID_ASK, 18))
 const OLD = `0x3f${"00".repeat(17)}a91c`
 const [account, wallet] = [{ getAddress: () => "0xaztec" }, {}]
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -78,7 +78,7 @@ describe("ChooseNameSheet", () => {
   const text = () => document.body.textContent
   const button = (label: string) =>
     [...document.querySelectorAll("button")].find((b) => b.textContent === label)!
-  const pay = () => button(`Add ${PRICE} to my deposit`)
+  const pay = () => button(`Make my deposit ${PRICE}`)
 
   const open = async (path = "/deposit") => {
     await act(async () =>

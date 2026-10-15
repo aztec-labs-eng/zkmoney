@@ -416,7 +416,7 @@ export function ActivationHome() {
         <OwnTagSheet
           free={free}
           current={record.tag}
-          submitLabel={free ? "Claim for free" : `Add ${PAY_PRICE} to my deposit`}
+          submitLabel={free ? "Claim for free" : `Make my deposit ${PAY_PRICE}`}
           onVerify={() => setVerifyOpen(true)}
           onClose={() => setOwn(false)}
           onPick={async (name) => {

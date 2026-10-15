@@ -11,13 +11,13 @@ import { usdFigure } from "../../ui/format"
 import { chooseOwnName } from "./chooseOwnName"
 import { confirmRegistrationTag, openRegistration } from "./openRegistration"
 import { useNameAvailability, type NameAvailability } from "./nameAvailability"
-import { askedTagPrice } from "./registrationAsk"
+import { askedTotal } from "./registrationAsk"
 import { rememberRegistrationRoute, type RegistrationRoute } from "./registrationFunnel"
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
 import { setVerifyOpen, usePastUserCheck, useVerifyOpen } from "./usePastUserCheck"
 import { VerifyPastUserModal } from "./VerifyPastUserModal"
 
-export const PAY_PRICE = usdFigure(formatUnits(askedTagPrice(), 18))
+export const PAY_PRICE = usdFigure(formatUnits(askedTotal("standard"), 18))
 const VERDICTS: Partial<Record<NameAvailability, string>> = {
   "available": "available",
   "reserved": "taken",
@@ -187,7 +187,7 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
           <PrimaryGradientButton
             title={
               route === "pay"
-                ? `Add ${PAY_PRICE} to my deposit`
+                ? `Make my deposit ${PAY_PRICE}`
                 : verified
                 ? `Claim ${name ? `@${name} ` : ""}for free`
                 : "Verify to claim for free"
