@@ -106,13 +106,9 @@ export async function onboard(
       await page.getByTestId("phone-steps-local").click({ timeout: 60_000 })
     else await continuePastPhoneSteps(page)
   }
-  // Home's activation card: keep the claimed tag (the pick's default), then open the deposit
-  // screen, which broadcasts the registration address.
-  await page.getByTestId("activation-pick-tag").click({ timeout: 180_000 })
-  await page.getByTestId("pick-tag-continue").click()
-  // The pick's Continue sits on the card's bottom edge, where its hover lift never settles.
-  await page.mouse.move(0, 0)
-  await page.getByTestId("activation-deposit").click()
+  // Home's activation card opens the deposit screen, which keeps the claimed tag and broadcasts the
+  // registration address.
+  await page.getByTestId("activation-deposit").click({ timeout: 180_000 })
   // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
   // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
   await expect

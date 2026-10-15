@@ -79,17 +79,13 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   //    retried: in-window claims replay free and the deposit address never changes.
   await page.unroute("**/domain/sign")
   const claimRetry = page.getByRole("button", { name: "Claim @tag" })
-  const pickTag = page.getByTestId("activation-pick-tag")
+  const deposit = page.getByTestId("activation-deposit")
   await expect(async () => {
     if (await claimRetry.isVisible()) await claimRetry.click()
-    await expect(pickTag).toBeVisible({ timeout: 30_000 })
+    await expect(deposit).toBeVisible({ timeout: 30_000 })
   }).toPass({ timeout: 180_000 })
   // Home's activation card keeps the claimed tag and opens the deposit screen, which broadcasts.
-  await pickTag.click()
-  await page.getByTestId("pick-tag-continue").click()
-  // The pick's Continue sits on the card's bottom edge, where its hover lift never settles.
-  await page.mouse.move(0, 0)
-  await page.getByTestId("activation-deposit").click()
+  await deposit.click()
   await expect
     .poll(async () => (await pendingRecord(page))?.broadcast, { timeout: 180_000 })
     .toBe(true)
