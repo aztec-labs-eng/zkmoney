@@ -13,7 +13,7 @@ export interface MetadataConsentSigner {
   bootstrap: PrivateKeyAccount
   passkey?: {
     publicKey: R1PublicKeyArg
-    signChallenge(challenge: Hex): Promise<PasskeySignResult>
+    signChallenge(challenge: Hex, opts?: { signal?: AbortSignal }): Promise<PasskeySignResult>
   }
 }
 

@@ -9,7 +9,7 @@ import type { MetadataMigrationSource, MigrationSourceQuote } from "./MetadataMi
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
-import { readOrdinaryDepositFee } from "./metadataMigration.js"
+import { readOrdinaryDepositFee, StalePlanError } from "./metadataMigration.js"
 import {
   migrationDepositCalls,
   migrationSipaCoordinates,
@@ -243,12 +243,16 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       BigInt(batch.exitFee) < 0n ||
       BigInt(batch.amount) <= BigInt(batch.exitFee)
     ) {
-      throw new Error("Stored frozen batch does not match this migration")
+      throw new StalePlanError("Stored frozen batch does not match this migration")
     }
     return batch
   }
 
-  async prepare(recipient: Address, minimumNetAmount: bigint) {
+  async prepare(
+    recipient: Address,
+    minimumNetAmount: bigint,
+    onSelected?: (id: string) => Promise<void>,
+  ) {
     const o = this.o
     await o.runtime.validate(o.destinationAsset)
     // A frozen portal takes no funding cut; the refund pays only the relayer tip.
@@ -264,10 +268,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       )
     const { kind, ids, amount } = selected
     const id = this.proofKey(recipient, kind, ids, String(tip))
-    const built = await o.runtime.build({ kind, ids }, recipient, tip)
-    if (built.amount !== amount) throw new Error("Source proof amount differs from the selection")
-    await this.validateOperation(built.operation, recipient)
-    this.prepared.set(id, built)
+    // Saved before its approval, so a resumed preparation rebuilds this exact challenge.
     if (!(await o.batches.get(id)))
       await o.batches.set(id, {
         binding: this.identity,
@@ -278,6 +279,11 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         sourceKind: kind,
         fromBlock: String(await o.client.getBlockNumber()),
       })
+    await onSelected?.(id)
+    const built = await o.runtime.build({ kind, ids }, recipient, tip)
+    if (built.amount !== amount) throw new Error("Source proof amount differs from the selection")
+    await this.validateOperation(built.operation, recipient)
+    this.prepared.set(id, built)
     return { id, netAmount: amount - tip, operation: built.operation }
   }
 
@@ -287,7 +293,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     const ids = batch.sourceSelection!
     await this.o.runtime.validate(this.o.destinationAsset)
     if (await this.o.runtime.refunded(ids))
-      throw new Error("The selected frozen batch has already been refunded")
+      throw new StalePlanError("The selected frozen batch has already been refunded")
     // A cached proof must not bypass fresh spentness checks when only part of a selection was
     // refunded elsewhere. The aggregate refunded() check above proves only that ALL were spent.
     const { candidates, maxNotesPerBatch, maxBatchAmount } = await this.o.runtime.candidates()
@@ -299,13 +305,13 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       new Set(ids).size !== ids.length ||
       ids.some((id) => !available.has(id))
     ) {
-      throw new Error("A selected source candidate is no longer refundable")
+      throw new StalePlanError("A selected source candidate is no longer refundable")
     }
     const amount = ids.reduce((sum, id) => sum + available.get(id)!, 0n)
     if (amount !== BigInt(batch.amount) || amount > maxBatchAmount)
-      throw new Error("Restored source selection amount changed")
+      throw new StalePlanError("Restored source selection amount changed")
     if (WITHDRAW_RELAYER_TIP > BigInt(batch.exitFee))
-      throw new Error("The frozen refund relayer tip increased")
+      throw new StalePlanError("The frozen refund relayer tip increased")
     const key = this.proofKey(recipient, kind, ids, batch.exitFee)
     const built =
       this.prepared.get(key) ??
@@ -347,7 +353,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return readOrdinaryDepositFee(this.o.client, this.o.destination)
   }
 
-  async recoverRemaining(): Promise<void> {
+  async recoverRemaining(signal?: AbortSignal): Promise<void> {
     const o = this.o
     const next = await this.nextRemaining()
     let batch = next.batch
@@ -357,9 +363,10 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       if (!(await this.movable(fee + 1n))) return
       const coordinates = migrationSipaCoordinates()
       const resolved = await this.resolve(coordinates)
-      const selected = await this.prepare(resolved.sipaAddress, fee + 1n)
-      batch = { ...(await this.read(selected.id)), ...coordinates }
-      await o.batches.set(next.id, batch)
+      // Saved with its coordinates before its approval, so a retry rebuilds the same challenge.
+      await this.prepare(resolved.sipaAddress, fee + 1n, async (id) => {
+        await o.batches.set(next.id, { ...(await this.read(id)), ...coordinates })
+      })
     }
     batch = await this.read(next.id)
     const resolved = await this.resolve(batch)
@@ -378,6 +385,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         additionalScopes: [o.registered.user],
         fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
         onTxHash: async (hash) => {
+          signal?.throwIfAborted()
           batch!.broadcastTx = hash
           await o.batches.set(next.id, batch!)
         },

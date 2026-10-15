@@ -198,13 +198,28 @@ describe("frozen migration batch selection and restart", () => {
     expect(f.saved.size).toBe(0)
   })
 
-  it("rejects a proof that the deployed source verifier cannot execute before saving a plan", async () => {
+  it("rejects a proof that the deployed source verifier cannot execute, keeping only its selection", async () => {
     const f = fixture()
     vi.mocked(f.client.call).mockRejectedValue(new Error("source verifier rejected refund"))
     await expect(f.make().prepare(f.recipient, 15n * TIP)).rejects.toThrow(
       "source verifier rejected",
     )
-    expect(f.saved.size).toBe(0)
+    expect([...f.saved.values()]).toEqual([
+      expect.not.objectContaining({ broadcastTx: expect.anything() }),
+    ])
+  })
+
+  it("saves a batch's selection and reports it before that batch's approval", async () => {
+    const f = fixture()
+    const order: string[] = []
+    vi.mocked(f.runtime.build).mockImplementationOnce(async (...args) => {
+      order.push(`build after ${f.saved.size} saved`)
+      return vi.mocked(f.runtime.build).getMockImplementation()!(...args)
+    })
+    await f.make().prepare(f.recipient, 15n * TIP, async (id) => {
+      order.push(`selected ${f.saved.has(id)}`)
+    })
+    expect(order).toEqual(["selected true", "build after 1 saved"])
   })
 
   it("rejects a changed recipient and a batch already refunded on L1", async () => {

@@ -83,12 +83,12 @@ export async function createWebMetadataMigration(params: {
       }),
     passkey: {
       publicKey: pubkeyToR1KeyArg(keys.pubkeyHex),
-      signChallenge: (digest) => {
+      signChallenge: (digest, opts) => {
         checkSession()
-        return getAuthService().signMetadataChallenge(digest)
+        return getAuthService().signMetadataChallenge(digest, opts)
       },
     },
-    source: async (context, batches) => {
+    source: async (context, batches, savedRefundSigner) => {
       if (!sourceToken)
         return {
           identity: "no-source-deployment",
@@ -110,6 +110,7 @@ export async function createWebMetadataMigration(params: {
         teeSigner: sourceContext!.teeSigner,
         account: params.account,
         batches,
+        wrapRefundSigner: savedRefundSigner,
         source: { tuple: params.historic, tokenService: sourceToken },
         sourceChain,
         depositDescriptors: async () =>

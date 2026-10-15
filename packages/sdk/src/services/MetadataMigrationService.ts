@@ -22,6 +22,7 @@ import {
   readMetadataDestinationState,
   readMetadataUpdateFee,
   readOrdinaryDepositFee,
+  StalePlanError,
   type PreparedMetadataUpdate,
 } from "./metadataMigration.js"
 import {
@@ -59,10 +60,12 @@ export interface MetadataMigrationSource {
   /**
    * Select one sufficient batch after the source's exit fee. The returned net amount is denominated in the
    * destination deposit asset. Reject an unavailable settlement route before authorizing a broadcast.
+   * `onSelected` receives the batch id once its selection is saved, before anything is signed.
    */
   prepare(
     recipient: Address,
     minimumNetAmount: bigint,
+    onSelected?: (id: string) => Promise<void>,
   ): Promise<{
     id: string
     netAmount: bigint
@@ -73,10 +76,13 @@ export interface MetadataMigrationSource {
     id: string,
     recipient: Address,
   ): Promise<{ netAmount: bigint; operation?: BroadcastL1Operation }>
-  /** Live burn only. Must durably record its tx before RPC and reconcile it on retries. */
-  fund(id: string, recipient: Address): Promise<void>
+  /**
+   * Live burn only. Must durably record its tx before RPC and reconcile it on retries. A cancelled
+   * `signal` stops it before recording a new hash.
+   */
+  fund(id: string, recipient: Address, signal?: AbortSignal): Promise<void>
   /** Existing source recovery adapter, restricted to ordinary DepositSIPAs after bootstrap. */
-  recoverRemaining(): Promise<void>
+  recoverRemaining(signal?: AbortSignal): Promise<void>
   remainingComplete(): Promise<boolean>
   /**
    * What a run moves from here now, by the rule each batch applies: the first must net at least
@@ -113,6 +119,13 @@ export interface MetadataMigrationServiceOptions
   signConsent(digest: Hex): Promise<Hex>
   /** Scan bound captured before publication, persisted with the signed plan. */
   fromBlock?: bigint
+}
+
+/** What a preparation saves before it signs, so resuming it asks for the same approvals. */
+interface Draft {
+  day: number
+  nonce: number
+  sourceBatch?: string
 }
 
 interface Plan {
@@ -193,7 +206,15 @@ export class MetadataMigrationService {
     return o.selfResolver.resolve(o.bootstrap.user, day, nonce, EthAddress.fromString(o.owner))
   }
 
-  async prepare(): Promise<string> {
+  /**
+   * Prepare from `draft` when one was saved, else from new coordinates. `saveDraft` persists each step
+   * before the approval that follows it; `signal` stops before each approval and before returning.
+   */
+  async prepare(
+    draft?: string,
+    saveDraft?: (draft: string) => Promise<void>,
+    signal?: AbortSignal,
+  ): Promise<string> {
     const o = this.options
     if (!o.bootstrap.fpcAddress.equals(o.registered.fpcAddress)) {
       throw new Error("Bootstrap and recurring rails must belong to the same destination FPC")
@@ -205,8 +226,11 @@ export class MetadataMigrationService {
     if (BigInt(info.rollupVersion) !== o.destination.rollupVersion) {
       throw new Error("The wallet is connected to a different destination rollup")
     }
-    const { day, nonce } = migrationSipaCoordinates()
+    const saved: Draft = draft ? (JSON.parse(draft) as Draft) : migrationSipaCoordinates()
+    const { day, nonce } = saved
+    if (!draft) await saveDraft?.(JSON.stringify(saved))
     const resolution = await this.resolve(day, nonce)
+    signal?.throwIfAborted()
     const metadata = await prepareMetadataUpdate({
       client: o.client,
       destination: o.destination,
@@ -223,7 +247,8 @@ export class MetadataMigrationService {
     const batch =
       sourceState === "empty" || first.skipped
         ? undefined
-        : await o.source.prepare(metadata.sipa, first.minimum)
+        : await this.firstSourceBatch(saved, metadata.sipa, first.minimum, saveDraft, signal)
+    signal?.throwIfAborted()
     if (batch && batch.netAmount <= metadata.fee)
       throw new Error("The first batch cannot fund the migration fee and a positive deposit")
     if (sourceState === "frozen" && !first.skipped && !batch?.operation)
@@ -247,6 +272,47 @@ export class MetadataMigrationService {
     return plan
   }
 
+  /** The draft's batch when it still pays this SIPA, else a new selection saved before its approval. */
+  private async firstSourceBatch(
+    draft: Draft,
+    sipa: Address,
+    minimum: bigint,
+    saveDraft: ((draft: string) => Promise<void>) | undefined,
+    signal: AbortSignal | undefined,
+  ) {
+    const o = this.options
+    signal?.throwIfAborted()
+    if (draft.sourceBatch) {
+      try {
+        return { id: draft.sourceBatch, ...(await o.source.restore(draft.sourceBatch, sipa)) }
+      } catch (error) {
+        if (!(error instanceof StalePlanError)) throw error
+      }
+    }
+    return o.source.prepare(sipa, minimum, async (id) => {
+      await saveDraft?.(JSON.stringify({ ...draft, sourceBatch: id } satisfies Draft))
+      signal?.throwIfAborted()
+    })
+  }
+
+  /**
+   * Rebuild what the next publication needs from saved approvals, so a cancel can stop it before
+   * anything is sent. A no-op for a plan with no source batch.
+   */
+  async ready(raw: string, signal?: AbortSignal): Promise<void> {
+    const o = this.options
+    if (this.prepared?.plan === raw) return
+    const { plan, resolution, metadata, sipa } = await this.restore(raw, true)
+    if (!plan.sourceBatch) return
+    signal?.throwIfAborted()
+    const batch = await o.source.restore(plan.sourceBatch, sipa)
+    signal?.throwIfAborted()
+    this.prepared = {
+      plan: raw,
+      batch: await this.bootstrap(metadata!, resolution.messageSecret, batch.operation),
+    }
+  }
+
   private async restore(raw: string, verifyConsent = false) {
     const o = this.options
     const plan = JSON.parse(raw) as Plan
@@ -255,6 +321,15 @@ export class MetadataMigrationService {
     const resolution = await this.resolve(plan.day, plan.nonce)
     const intent = decodeMetadataUpdateIntentData(plan.intentData)
     const signature = decodeMetadataUpdateProofs(plan.proofs)
+    // The consent commits to the state it was signed over; checked first, since the account rejects
+    // the old signature once that state moves.
+    if (
+      verifyConsent &&
+      (await readMetadataDestinationState(o.client, o.destination, o.owner)).toLowerCase() !==
+        intent.expectedStateHash.toLowerCase()
+    ) {
+      throw new StalePlanError("Metadata state changed; prepare migration again")
+    }
     // Re-derive routing from the current trusted context. Persisted calldata never chooses a
     // different recipient or registry. Consent is checked again before a new publication.
     if (
@@ -268,7 +343,7 @@ export class MetadataMigrationService {
       intent.namePortal.toLowerCase() !== o.destination.namePortal.toLowerCase() ||
       intent.rollupVersion !== o.destination.rollupVersion
     ) {
-      throw new Error("Stored migration intent does not match the destination")
+      throw new StalePlanError("Stored migration intent does not match the destination")
     }
     if (verifyConsent) {
       const metadata = await prepareMetadataUpdate({
@@ -282,7 +357,7 @@ export class MetadataMigrationService {
         signConsent: async () => signature,
       })
       if (metadata.intentData !== plan.intentData)
-        throw new Error("Metadata state changed; prepare migration again")
+        throw new StalePlanError("Metadata state changed; prepare migration again")
       return { plan, resolution, metadata, sipa: metadata.sipa }
     }
     const sipa = await predictSIPA(
@@ -403,9 +478,9 @@ export class MetadataMigrationService {
     const o = this.options
     const { plan, resolution, metadata, sipa } = await this.restore(raw, true)
     if ((await o.source.state()) !== plan.sourceState)
-      throw new Error("Source state changed; prepare migration again")
+      throw new StalePlanError("Source state changed; prepare migration again")
     if (plan.sourceState === "frozen" && !plan.sourceBatch)
-      throw new Error("Destination metadata changed; prepare migration again")
+      throw new StalePlanError("Destination metadata changed; prepare migration again")
     const batch = plan.sourceBatch ? await o.source.restore(plan.sourceBatch, sipa) : undefined
     if (batch && batch.netAmount <= metadata!.fee)
       throw new Error("Source batch no longer covers migration funding")
@@ -424,7 +499,7 @@ export class MetadataMigrationService {
     })
   }
 
-  async fund(raw: string): Promise<void> {
+  async fund(raw: string, signal?: AbortSignal): Promise<void> {
     const { plan, sipa } = await this.restore(raw)
     const state = await readMetadataDestinationState(
       this.options.client,
@@ -436,7 +511,7 @@ export class MetadataMigrationService {
       throw new Error("Destination metadata changed after publication; funding requires attention")
     }
     if (plan.sourceState === "live" && plan.sourceBatch)
-      await this.options.source.fund(plan.sourceBatch, sipa)
+      await this.options.source.fund(plan.sourceBatch, sipa, signal)
   }
 
   private async attestation(fromBlock: bigint) {
@@ -566,11 +641,11 @@ export class MetadataMigrationService {
     )
   }
 
-  async recoverRemaining(raw: string, published: boolean): Promise<void> {
+  async recoverRemaining(raw: string, published: boolean, signal?: AbortSignal): Promise<void> {
     await this.restore(raw)
     if (!(await this.recurring())) throw new Error("Recurring sponsorship is not available")
     if (published && !(await this.claim(raw)))
       throw new Error("The first migration deposit is not available")
-    await this.options.source.recoverRemaining()
+    await this.options.source.recoverRemaining(signal)
   }
 }
