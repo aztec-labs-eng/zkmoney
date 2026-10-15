@@ -53,7 +53,11 @@ const { depositSpy, claimSpy, claimToL1Spy, releaseSpy, syncNoteSpy, TAG_SECRET,
     })),
     TAG_SECRET: { __fake: "escrowTagSecret" },
     FBPK: { __fake: "fallbackKeyHash" },
-    CLASS_ID: { __fake: "classId", equals: (o: unknown) => o === CLASS_ID },
+    CLASS_ID: {
+      __fake: "classId",
+      equals: (o: unknown) => o === CLASS_ID,
+      toString: () => "0xc1a55",
+    },
   }))
 
 // The deployment's broadcaster: registration is a PXE write, and the release rides the smallest tier.
@@ -195,6 +199,12 @@ function makeService() {
     tokenService,
     {
       getArtifactForContract: vi.fn(async () => ({ __fake: "artifact" })),
+      getArtifactForClass: vi.fn(async (classId: string) => {
+        if (classId !== String(CLASS_ID))
+          throw new Error(`No artifact for contract class ${classId}`)
+        return { __fake: "artifact" }
+      }),
+      getKnownClassIds: vi.fn(async () => [String(CLASS_ID)]),
       getArtifactForInstance: vi.fn(async () => ({ __fake: "broadcasterArtifact" })),
       getConfiguredClassId: vi.fn(() => undefined),
     } as any,
@@ -296,7 +306,7 @@ describe("sponsored paylink dispatch — tag sender", () => {
     const { service, sendTx } = makeService()
     await expect(
       service.claimSponsoredPaylink(
-        { ...linkParams, classId: { __fake: "other" } as any },
+        { ...linkParams, classId: { __fake: "other", toString: () => "0x07e4" } as any },
         sponsor,
       ),
     ).rejects.toThrow(/another version/)
