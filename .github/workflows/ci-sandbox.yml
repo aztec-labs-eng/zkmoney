@@ -202,12 +202,13 @@ jobs:
           jobs -p | xargs -r kill || true
 
   # front-core's metadata-migration suites. Each mode deploys its own fixtures on a bare `aztec start` and runs
-  # Oxide's relayer from the sandbox runner's runtime, so no backend stack is brought up.
+  # Oxide's relayer from the sandbox runner's runtime, so no backend stack is brought up. `v5-frozen` also runs Oxide's
+  # pinned v5 source runner, and the web wallet's v5 bundle in a headless browser.
   metadata-migration:
     name: Metadata Migration (${{ matrix.mode }})
     needs: [build-contracts]
     runs-on: gantry-aztec-8cpu
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.v5 == '1' && 120 || 30 }}
     if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
     strategy:
       fail-fast: false
@@ -234,6 +235,11 @@ jobs:
             live: "0"
             frozen: "1"
             rollups: "2"
+          - mode: v5-frozen
+            script: test:e2e:metadata-settlement
+            live: "0"
+            frozen: "0"
+            v5: "1"
 
     steps:
       - uses: actions/checkout@v4
@@ -277,6 +283,20 @@ jobs:
         if: matrix.frozen == '1'
         run: pnpm --filter @obsidion/oxide-build build:refund-circuits
 
+      # The v5 bundle carries its own refund circuits. Deploys download the pinned bundle the same way.
+      - name: Set up the v5 source generation
+        if: matrix.v5 == '1'
+        uses: ./.github/actions/setup-generation-v5
+        with:
+          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
+      - name: Install Playwright Chromium
+        if: matrix.v5 == '1'
+        run: pnpm exec playwright install --with-deps chromium-headless-shell
+        working-directory: packages/front-core
+        timeout-minutes: 15
+
       # run.sh rebuilds the runtime whenever its .vendor-sha stamp disagrees with the pin, so a restored copy is
       # validated the way a warm local run is.
       - name: Cache the relayer runtime
@@ -318,6 +338,9 @@ jobs:
         env:
           METADATA_LIVE_SOURCE: ${{ matrix.live }}
           METADATA_FROZEN_SOURCE: ${{ matrix.frozen }}
+          METADATA_V5_SOURCE: ${{ matrix.v5 || '0' }}
+          # The v5 runner artifact is an asset of Oxide's private migration-sources release.
+          GH_TOKEN: ${{ matrix.v5 == '1' && secrets.OXIDE_SUBMODULE_PAT || '' }}
         run: |
           set -o pipefail
           if [ "${{ matrix.rollups }}" = "2" ]; then
@@ -326,7 +349,7 @@ jobs:
           fi
           pnpm ${{ matrix.script }} --reporter=verbose 2>&1 | tee /tmp/metadata-tests.log
         working-directory: packages/front-core
-        timeout-minutes: 20
+        timeout-minutes: ${{ matrix.v5 == '1' && 60 || 20 }}
 
       - name: Upload sandbox and suite logs
         if: always()
@@ -337,6 +360,7 @@ jobs:
             /tmp/aztec-sandbox.log
             /tmp/aztec-destination.log
             /tmp/metadata-tests.log
+            /tmp/oxide-runner-*/runner.log
           retention-days: 7
           if-no-files-found: ignore
 

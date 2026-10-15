@@ -52,8 +52,8 @@ A retired deployment on another rollup is reachable when a supported version in 
 
 ## Limits
 
-The wallet encodes only the current record schema, so a destination registry with another layout is not supported. Settlement is tested between rollups of one Aztec version only; a v5 source with a v6 destination is not yet tested end to end, and cross-version and historical-release compatibility is tracked in [ULT-966](https://linear.app/aztec-labs/issue/ULT-966/track-wallet-version-compatibility-testing).
+The wallet encodes only the current record schema, so a destination registry with another layout is not supported. Settlement is tested between rollups of one Aztec version, and from Oxide's v5 release on Aztec 5.2.0 to a v6 destination. The v5 test refunds deposits only: frozen v5 notes and sUSDS portals are not yet tested. Compatibility with other historical releases is tracked in [ULT-966](https://linear.app/aztec-labs/issue/ULT-966/track-wallet-version-compatibility-testing).
 
 ## Tests
 
-`pnpm test:e2e:metadata-bootstrap` and `pnpm test:e2e:metadata-settlement` in `packages/front-core` run against `aztec start --local-network` and Oxide's relayer, after `pnpm build-contracts` and `pnpm build:test` in `packages/tooling/sandbox-env/oxide-relayer`. `metadataSettlement.e2e.ts` describes the settlement modes.
+`pnpm test:e2e:metadata-bootstrap` and `pnpm test:e2e:metadata-settlement` in `packages/front-core` run against `aztec start --local-network` and Oxide's relayer, after `pnpm build-contracts` and `pnpm build:test` in `packages/tooling/sandbox-env/oxide-relayer`. `metadataSettlement.e2e.ts` describes the settlement modes. Its `v5-frozen` mode runs Oxide's pinned v5 source runner from `vendor/oxide/migration/sources.json` and the v5 bundle in a headless browser. It needs `gh` access to Oxide's private `migration-sources` release and Playwright's Chromium (`pnpm exec playwright install chromium-headless-shell` in `packages/front-core`).
