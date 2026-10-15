@@ -15,12 +15,6 @@ const CARDS: {
   gap?: number
 }[] = [
   {
-    eyebrow: "SAVINGS",
-    title: "Daily rewards",
-    body: "Rewards tick into your balance every day. Move funds back to your spending account any time.",
-    art: [{ src: savingsArt, width: 417 }],
-  },
-  {
     eyebrow: "WITHDRAW",
     title: "Privately",
     art: [
@@ -39,6 +33,13 @@ const CARDS: {
     art: [{ src: paylinksArt, width: 299 }],
     gap: 24,
   },
+  // Last: its live rate takes a moment to read, and the two holds before it cover that.
+  {
+    eyebrow: "SAVINGS",
+    title: "Daily rewards",
+    body: "Rewards tick into your balance every day. Move funds back to your spending account any time.",
+    art: [{ src: savingsArt, width: 417 }],
+  },
 ]
 
 /** Desktop landing's feature column: auto-advancing cards, with the indicator as the hold timer. */
@@ -53,8 +54,10 @@ export function LandingFeatureCards() {
   const cards =
     apy === undefined
       ? CARDS
-      : CARDS.map((c, i) =>
-          i === 0 ? { ...c, eyebrow: "SAVINGS UP TO", title: `${apyPercent(apy)} APY` } : c,
+      : CARDS.map((c) =>
+          c.eyebrow === "SAVINGS"
+            ? { ...c, eyebrow: "SAVINGS UP TO", title: `${apyPercent(apy)} APY` }
+            : c,
         )
 
   return (
