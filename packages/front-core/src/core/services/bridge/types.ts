@@ -194,9 +194,10 @@ export interface WithdrawalRecord {
 
   /**
    * The burn funded one of this wallet's own SIPAs, not a cash-out: its registration (a ticket
-   * signup), or its balance on a new deployment (a migration).
+   * signup), its balance on a new deployment (a migration), or a new tag's registration paid from
+   * the old account (a tag change).
    */
-  intent?: "registration" | "migration"
+  intent?: "registration" | "migration" | "tag_change"
 
   /**
    * A migration's arrival fee (DAI base units as string): the new deployment's deposit fee plus its

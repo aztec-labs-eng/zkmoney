@@ -33,7 +33,7 @@ import {
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { buildTransferMetaForSend, decodeTransferMeta } from "./transferMeta.js"
+import { buildTransferMetaForSend, decodeTransferMeta, type TransferMeta } from "./transferMeta.js"
 import type {
   DepositSpendMetadataResolver,
   Operation,
@@ -991,6 +991,112 @@ export class TokenService extends ServiceContractBase {
       humanReadableAmount,
       l1Recipient: l1Recipient.toString(),
     }
+  }
+
+  /**
+   * One sponsored batch that burns to L1 and sends on L2:
+   * `[authorize_intents, withdraw, transfer, broadcast, publish_da]`. A tag change funds the new
+   * tag's registration SIPA and moves the rest of the balance to the new account this way.
+   * Resolves on the mine.
+   */
+  public async exitAndSendSponsored(
+    exit: {
+      l1Recipient: EthAddress
+      amount: bigint
+      proverTip?: bigint
+      withdrawal: WithdrawalOptions
+    },
+    send: { recipient: AztecAddress; amount: bigint } & Pick<
+      TransferMeta,
+      "senderTag" | "recipientTag"
+    >,
+    sponsor: ClaimSponsorContext,
+    options?: MethodOptions<{ userAccount?: ObsidionAccount }>,
+  ): Promise<{ txHash: string; blockNumber: number; amount: bigint }> {
+    this.assertPositiveAmount(send.amount.toString(), "Send")
+    const { userAccount, user, tokenContract, fpcArtifact, chainInfo, planned, intentHash } =
+      await this.planSponsoredExit(
+        exit.l1Recipient,
+        exit.amount.toString(),
+        sponsor,
+        {
+          userAccount: options?.userAccount,
+          useRawAmount: true,
+          withdrawal: exit.withdrawal,
+          proverTip: exit.proverTip,
+        },
+        Fr.random(),
+      )
+    this.emitInit()
+
+    const transferOp: Operation = {
+      kind: "transfer",
+      from: user,
+      to: send.recipient,
+      amount: send.amount,
+      authwitNonce: Fr.random(),
+      meta: buildTransferMetaForSend(send),
+    }
+    const transferIntent = await computeAuthWitMessageHash(
+      {
+        caller: sponsor.fpcAddress,
+        action: buildTokenOperationCall(tokenContract, transferOp, []),
+      },
+      chainInfo,
+    )
+    const authorized = await authorizeSponsoredBatch(
+      this.wallet,
+      this.contractService,
+      sponsor,
+      user,
+      userAccount.getAuthProvider(),
+      [intentHash, transferIntent],
+      chainInfo,
+    )
+
+    const op = await buildSponsoredTeeOperation(
+      {
+        wallet: this.wallet,
+        node: this.wallet.node as never,
+        operationId: options?.operationId,
+        benchmarkFlow: "withdraw",
+      },
+      {
+        fpcAddress: sponsor.fpcAddress,
+        fpcArtifact,
+        railId: sponsor.railId,
+        policy: sponsor.policy,
+        user,
+        tokenContract,
+        signer: this.getTeeSigner(),
+        operations: [planned.operation, transferOp],
+        buildOperationCall: (op, capsules) => buildTokenOperationCall(tokenContract, op, capsules),
+        resolveSpendMetadata: await userAccount.makeSpendMetadataResolver(),
+        resolveDepositSpendMetadata: await userAccount.makeDepositSpendMetadataResolver(),
+        operationClassWitnesses: [undefined, undefined],
+        ...authorized,
+        teeUnsignedInteractions: planned.broadcasts,
+        plainWithdrawal: planned.plainWithdrawal,
+        expectedWithdrawalAmount: exit.amount,
+        gate: sponsor.subscribe?.gate,
+      },
+    )
+
+    const sent = await this.wallet.sendTx(op.payload, {
+      from: NO_FROM,
+      sendMessagesAs: user,
+      additionalScopes: [user, ...op.sendOpts.additionalScopes],
+      finalize: op.sendOpts.finalize,
+      fee: op.sendOpts.fee,
+      operationId: options?.operationId,
+      kind: "withdraw",
+    })
+    const receipt = (
+      sent as { receipt?: { txHash?: { toString(): string }; blockNumber?: number } }
+    ).receipt
+    const txHash = receipt?.txHash?.toString()
+    if (!txHash) throw new Error("sponsored exit and send returned no tx hash")
+    return { txHash, blockNumber: Number(receipt?.blockNumber ?? NaN), amount: exit.amount }
   }
 
   /**

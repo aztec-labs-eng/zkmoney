@@ -571,6 +571,8 @@ export interface SponsoredBurnInput {
   options?: Partial<WithdrawalOptions>
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip?: bigint
+  /** An L2 transfer riding the burn's batch. */
+  send?: Parameters<TokenService["exitAndSendSponsored"]>[1]
 }
 
 /** What a sponsored burn hands the sdk, off the fields its record is seeded with. */
@@ -621,6 +623,19 @@ export async function runSponsoredBurn(
     },
     burn: () => {
       onStage("proving")
+      if (input.send) {
+        return deps.tokenService.exitAndSendSponsored(
+          {
+            l1Recipient: exit.l1Recipient,
+            amount: BigInt(exit.amount),
+            proverTip: exit.proverTip,
+            withdrawal: exit.withdrawal,
+          },
+          input.send,
+          sponsor,
+          { operationId: op.operationId, userAccount: deps.account },
+        )
+      }
       return deps.tokenService.exitToL1PrivateSponsored(exit.l1Recipient, exit.amount, sponsor, {
         operationId: op.operationId,
         userAccount: deps.account,

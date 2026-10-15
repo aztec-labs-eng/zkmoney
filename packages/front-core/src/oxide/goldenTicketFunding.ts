@@ -63,3 +63,46 @@ export function goldenTicketCoverage(
     covers: noteAmount > quote.burn,
   }
 }
+
+/** What the tag change's confirm modal shows. */
+export interface TagChangeRows {
+  /** The sheet's ask for the new tag. */
+  tagPrice: bigint
+  /** The relayer tip, both portal cuts, the sweep fee and the prover tip. */
+  networkFee: bigint
+  /** What the new account receives at once. */
+  thenSent: bigint
+}
+
+export interface TagChangeQuote extends GoldenTicketCoverage {
+  /** The burn to the new tag's registration SIPA. */
+  slice: bigint
+  /** The rest of the balance, sent to the new account in the same batch. */
+  transfer: bigint
+  rows: TagChangeRows
+}
+
+/**
+ * A tag change funds the new tag's registration the way a golden ticket does, out of the old
+ * account's balance, and sends the rest on. `covers` is false unless something is left to send.
+ */
+export function tagChangeQuote(
+  balance: bigint,
+  schedule: RegistrationSchedule,
+  cuts: GoldenTicketCuts,
+  proverTip: bigint,
+  prices: { ask: bigint; sweepFee: bigint },
+): TagChangeQuote {
+  const coverage = goldenTicketCoverage(balance, schedule, cuts, proverTip)
+  return {
+    ...coverage,
+    slice: coverage.burn,
+    transfer: coverage.immediate,
+    rows: {
+      tagPrice: prices.ask,
+      networkFee:
+        WITHDRAW_RELAYER_TIP + cuts.withdrawalCut + cuts.depositCut + prices.sweepFee + proverTip,
+      thenSent: coverage.immediate,
+    },
+  }
+}
