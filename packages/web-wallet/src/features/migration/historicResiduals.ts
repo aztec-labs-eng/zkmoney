@@ -56,6 +56,30 @@ export interface HistoricResidualSummary {
   paylinkCandidates: PaylinkTransaction[]
   incomplete: boolean
   hasResiduals: boolean
+  /** On another Aztec generation's live portal: only a freeze lets this build move it. */
+  awaitingFreeze: boolean
+}
+
+/** A live deployment of another generation: its balance, which moves once its portal freezes. */
+export function awaitingFreezeResidual(
+  tuple: OxideEnvTuple,
+  balance: bigint,
+  incomplete: boolean,
+): HistoricResidualSummary {
+  return {
+    tuple,
+    balance,
+    frozen: false,
+    sweptDeposits: 0,
+    inTransitDeposits: 0,
+    waitingDeposits: 0,
+    paylinkEscrows: 0,
+    lockedPaylinks: [],
+    paylinkCandidates: [],
+    incomplete,
+    hasResiduals: balance > 0n,
+    awaitingFreeze: true,
+  }
 }
 
 export interface HistoricResidualDeps {
@@ -229,6 +253,7 @@ export async function probeHistoricResiduals(
         lockedPaylinks,
         paylinkCandidates,
         incomplete,
+        awaitingFreeze: false,
         hasResiduals:
           balance > 0n ||
           sweptDeposits > 0 ||

@@ -57,7 +57,8 @@ vi.mock("../src/features/migration/historicTokenContext", () => ({
 }))
 vi.mock("../src/features/paylink/chainTime", () => ({ latestChainSeconds: h.latestChainSeconds }))
 vi.mock("../src/features/token/oxideToken", () => ({ portalDomain: async () => ({}) }))
-vi.mock("../src/features/migration/historicResiduals", () => ({
+vi.mock("../src/features/migration/historicResiduals", async (original) => ({
+  ...(await original<typeof import("../src/features/migration/historicResiduals")>()),
   probeHistoricResiduals: h.probe,
   countPendingWithdrawals: () => 0,
 }))
@@ -169,11 +170,30 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     expect(h.detect.mock.calls[0]![0].otherSources).toEqual([other])
   })
 
-  it("leaves a source it cannot read yet to its own generation", async () => {
+  it("reports a live source of another generation as awaiting its freeze, with its balance", async () => {
     h.detect.mockResolvedValue({ current, historic: [tuple] })
     h.isReadableSource.mockResolvedValue(false)
-    await expect(probeAccountResiduals(wallet, account)).resolves.toMatchObject({ historic: [] })
-    expect(h.probe).not.toHaveBeenCalled()
+    const balance = vi.fn(async () => "7")
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: { ...session, balance } })
+    const found = await probeAccountResiduals(wallet, account)
+    expect(found).toMatchObject({ historic: [] })
+    expect(found?.residuals).toEqual([
+      expect.objectContaining({ tuple, balance: 7n, awaitingFreeze: true, frozen: false }),
+    ])
+    expect(balance).toHaveBeenCalledWith({ tuple })
+  })
+
+  it("keeps a live source whose balance cannot be read, as incomplete", async () => {
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.isReadableSource.mockResolvedValue(false)
+    const balance = vi.fn(async () => {
+      throw new Error("node down")
+    })
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: { ...session, balance } })
+    const found = await probeAccountResiduals(wallet, account)
+    expect(found?.residuals).toEqual([
+      expect.objectContaining({ balance: 0n, awaitingFreeze: true, incomplete: true }),
+    ])
   })
 
   it("reads a frozen source's refundable funds through the generation's session", async () => {

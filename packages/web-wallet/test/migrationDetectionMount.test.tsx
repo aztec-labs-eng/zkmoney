@@ -121,6 +121,7 @@ const incomplete: HistoricResidualSummary = {
   paylinkCandidates: [],
   incomplete: true,
   hasResiduals: true,
+  awaitingFreeze: false,
 }
 
 let container: HTMLDivElement

@@ -48,6 +48,7 @@ import { usd } from "../../ui/format"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { HistoricResidualSummary } from "./historicResiduals"
 import { probeAccountResiduals, reconcilePendingPaylinks } from "./probeAccountResiduals"
+import { watchForFreeze } from "./freezeWatch"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
 import { migrationSummary } from "./migrationArrival"
 import { loadMigrationFee, migrationAmounts } from "./migrationFee"
@@ -254,13 +255,29 @@ export function MigrationDetectionMount() {
       cancelled = true
     }
   }, [residuals, metadataFlow, obsidionWallet, obsidionAccount, current, tokenService, contractService])
-  // Without the metadata flow nothing moves a frozen source.
+  // Without the metadata flow nothing moves a frozen source, and nothing moves a source awaiting
+  // its freeze.
   const movableState = (r: HistoricResidualSummary) =>
-    !r.frozen
-      ? r.balance > 0n
-      : metadataFlow
-        ? movable.get(r.tuple.portal.toLowerCase())
-        : false
+    r.awaitingFreeze
+      ? false
+      : !r.frozen
+        ? r.balance > 0n
+        : metadataFlow
+          ? movable.get(r.tuple.portal.toLowerCase())
+          : false
+
+  // The freeze turns a source awaiting it into a frozen one, which the next probe offers to move.
+  const awaitingPortals = residuals
+    .filter((r) => r.awaitingFreeze)
+    .map((r) => r.tuple.portal.toLowerCase())
+    .join(",")
+  useEffect(() => {
+    if (!awaitingPortals) return
+    const awaiting = residuals.filter((r) => r.awaitingFreeze).map((r) => r.tuple)
+    return watchForFreeze(awaiting, () => void refresh())
+    // `awaitingPortals` names the watched set; a new residuals array alone does not restart it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [awaitingPortals, refresh])
   const migratable = residuals.find((r) => movableState(r) === true)
   // A frozen source still being checked is neither offered nor written off yet.
   const checkingMovable = residuals.some(
@@ -572,6 +589,10 @@ export function MigrationDetectionMount() {
  */
 function residualNotes(r: HistoricResidualSummary, stranded?: "small" | "frozen"): string[] {
   const notes: string[] = []
+  if (r.awaitingFreeze && r.balance > 0n) {
+    const amount = usd(Number(formatUnits(r.balance, DEFAULT_DECIMALS)))
+    notes.push(`${amount} on the previous version, ready to move when it freezes`)
+  }
   if (stranded && r.balance > 0n) {
     const amount = usd(Number(formatUnits(r.balance, DEFAULT_DECIMALS)))
     notes.push(stranded === "small" ? `${amount} too small to move` : `${amount} on a frozen version`)
