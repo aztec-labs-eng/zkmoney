@@ -124,7 +124,13 @@ export async function probeAccountResiduals(
       if (chain.kind === "pxe")
         return frozenSourceSummary({ client: publicClient, ...chain, tuple, depositDescriptors })
       const summary = await chain.session.frozenSummary({ tuple, depositDescriptors })
-      return summary && { ...summary, notes: BigInt(summary.notes) }
+      return (
+        summary && {
+          ...summary,
+          notes: BigInt(summary.notes),
+          waitingAmount: BigInt(summary.waitingAmount),
+        }
+      )
     },
     sipaDiscovery: {
       scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
