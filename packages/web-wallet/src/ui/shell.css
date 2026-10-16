@@ -2226,8 +2226,7 @@
   .ww-shell__glow {
     position: absolute;
   }
-  /* Pinned, as frosted glass over the glow. Margins cancel padding, so the pill keeps its place
-     until it sticks. */
+  /* Pinned. Margins cancel padding, so the pill keeps its place until it sticks. */
   .ww-shell-header {
     position: sticky;
     top: 0;
@@ -2236,55 +2235,33 @@
       calc(-24px - var(--ww-safe-area-left));
     padding: calc(6px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right)) 6px
       calc(24px + var(--ww-safe-area-left));
-    background: rgba(29, 10, 58, 0.6);
+    transition:
+      background-color 200ms ease,
+      backdrop-filter 200ms ease,
+      margin-bottom 200ms ease;
+  }
+  .ww-shell-header .ww-search {
+    transition: padding 200ms ease;
+  }
+  .ww-shell-header .ww-iconbtn--lg {
+    transition:
+      width 200ms ease,
+      height 200ms ease;
+  }
+  /* Stuck: purple glass, with the pill and buttons at 40px. The bottom margin takes up the 10px so
+     the page does not move. */
+  .ww-shell-header[data-stuck] {
+    margin-bottom: 4px;
+    background-color: rgba(29, 10, 58, 0.6);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
   }
-  /* Once stuck, the pill and buttons shrink to 40px; the bottom margin takes up the 10px so the
-     page does not move. */
-  @supports (animation-timeline: scroll()) {
-    .ww-shell-header {
-      animation:
-        ww-header-fill linear both,
-        ww-header-slim linear both;
-      animation-timeline: scroll(root), scroll(root);
-      animation-range:
-        0 9px,
-        9px 29px;
-    }
-    .ww-shell-header .ww-search {
-      animation: ww-header-search linear both;
-      animation-timeline: scroll(root);
-      animation-range: 9px 29px;
-    }
-    .ww-shell-header .ww-iconbtn--lg {
-      animation: ww-header-button linear both;
-      animation-timeline: scroll(root);
-      animation-range: 9px 29px;
-    }
+  .ww-shell-header[data-stuck] .ww-search {
+    padding-block: 11px;
   }
-  @keyframes ww-header-fill {
-    from {
-      background: transparent;
-      backdrop-filter: none;
-      -webkit-backdrop-filter: none;
-    }
-  }
-  @keyframes ww-header-slim {
-    to {
-      margin-bottom: 4px;
-    }
-  }
-  @keyframes ww-header-search {
-    to {
-      padding-block: 11px;
-    }
-  }
-  @keyframes ww-header-button {
-    to {
-      width: 40px;
-      height: 40px;
-    }
+  .ww-shell-header[data-stuck] .ww-iconbtn--lg {
+    width: 40px;
+    height: 40px;
   }
   .ww-topbar {
     position: relative;
