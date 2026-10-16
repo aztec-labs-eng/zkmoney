@@ -200,6 +200,25 @@ describe("resolveProfileConfig", () => {
     expect(config.paylinkDirectClassId).toBeUndefined()
     expect(config.paylinkEmailClassId).toBeUndefined()
   })
+
+  it("carries the version's reviewed artifact manifest without fetching it", async () => {
+    const sha = "c".repeat(64)
+    const profile = configProfile({ version: { artifactManifestSha256: sha } })
+    const fetchImpl = vi.fn(bothDocuments(profile))
+
+    const config = await resolveProfileConfig(env(), {
+      fetchImpl,
+      readRegistrationController: noController,
+    })
+
+    expect(config.artifactManifest).toEqual({
+      profileUrl: PROFILE_URL,
+      profileId: "staging-v5",
+      versionId: "0.0.2",
+      expectedSha256: sha,
+    })
+    expect(fetchImpl.mock.calls.some(([url]) => String(url).includes("/artifacts/"))).toBe(false)
+  })
 })
 
 describe("resolveProfileConfig — refusals", () => {

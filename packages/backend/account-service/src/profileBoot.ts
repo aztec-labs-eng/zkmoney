@@ -12,7 +12,11 @@ import {
   pinnedProfileUrl,
   resolveVersion,
 } from "@obsidion/config-client"
-import type { ConfigProfile, ConfigVersion } from "@obsidion/config-client"
+import type {
+  ArtifactPinResolverInput,
+  ConfigProfile,
+  ConfigVersion,
+} from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
 import { isAllZeroHex, requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { type Address, parseAbi } from "viem"
@@ -87,6 +91,8 @@ export interface ResolvedProfileConfig {
   /** From the resolved version; absent where it states no such entry. */
   paylinkDirectClassId?: string
   paylinkEmailClassId?: string
+  /** The resolved version's reviewed artifact manifest, fetched only when a ticket names an older class. */
+  artifactManifest: ArtifactPinResolverInput
   provenance: ProfileProvenance
 }
 
@@ -206,6 +212,12 @@ export async function resolveProfileConfig(
     nodeUrl: version.nodeUrl,
     paylinkDirectClassId: l2ClassId(version, "paylinkDirect"),
     paylinkEmailClassId: l2ClassId(version, "paylinkEmail"),
+    artifactManifest: Object.freeze({
+      profileUrl,
+      profileId: profile.profileId,
+      versionId,
+      expectedSha256: version.artifactManifestSha256,
+    }),
     provenance: Object.freeze({
       profileId: profile.profileId,
       versionId,

@@ -116,6 +116,8 @@ export type OnboardingEvent =
   // with custody_to_confirmed_ms from the durable record, so it never needs cross-session pairing.
   | "onboarding_tag_claimed"
   | "onboarding_oxide_stage"
+  // The ticket proof's phases (wasm, witness, backend, proof) and the device class.
+  | "golden_ticket_proof"
   // `named` separates tag-claiming completions from nameless wallets, which skip the tag events.
   | "onboarding_completed"
   // A finished signup leaving for the wallet, once per account.

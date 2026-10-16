@@ -507,17 +507,22 @@ describe("WithdrawFreshModal", () => {
       onStage = advance
       return new Promise(() => {})
     })
+    // A withdrawn Cancel keeps its space, hidden and disabled, so the card does not move.
+    const offered = () => {
+      const cancel = button("Cancel")
+      return !!cancel && !cancel.disabled && cancel.style.visibility !== "hidden"
+    }
     await confirm()
     await act(async () => onStage("building"))
-    expect(button("Cancel")).toBeDefined()
+    expect(offered()).toBe(true)
     await act(async () => {
       onStage("proving")
       // React has not yet removed the Cancel handler for the new stage.
       button("Cancel").click()
     })
-    expect(button("Cancel")).toBeUndefined()
+    expect(offered()).toBe(false)
     await act(async () => onStage("submitting"))
-    expect(button("Cancel")).toBeUndefined()
+    expect(offered()).toBe(false)
   })
 
   it("honors a cancel at the proving checkpoint", async () => {

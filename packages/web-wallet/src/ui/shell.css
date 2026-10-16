@@ -479,8 +479,11 @@
   font-size: 0.85em;
 }
 /* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
-   is real but may still rise as replayed deposits land. */
-.ww-home__balance-value--syncing {
+   is real but may still rise as replayed deposits land. A pay method's line waiting on its answer
+   pulses the same way, over its own color: its disabled row already dims it. */
+.ww-home__balance-value--syncing,
+.ww-deposit__connect-text > [aria-busy="true"] {
+  --glyph-shimmer-base: rgba(253, 253, 253, 0.55);
   width: fit-content;
   color: transparent;
   background-image: linear-gradient(
@@ -489,15 +492,19 @@
       var(--text-primary) 50%,
       transparent 100%
     ),
-    linear-gradient(rgba(253, 253, 253, 0.55), rgba(253, 253, 253, 0.55));
+    linear-gradient(var(--glyph-shimmer-base), var(--glyph-shimmer-base));
   background-size: 55% 100%, 100% 100%;
   background-repeat: no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
   animation: zkm-shimmer-sweep 1.4s linear infinite;
 }
+.ww-deposit__connect-text > [aria-busy="true"] {
+  --glyph-shimmer-base: var(--text-secondary);
+}
 @media (prefers-reduced-motion: reduce) {
-  .ww-home__balance-value--syncing {
+  .ww-home__balance-value--syncing,
+  .ww-deposit__connect-text > [aria-busy="true"] {
     animation: none;
   }
 }
@@ -2895,8 +2902,12 @@
   gap: 24px;
   padding: 16px 8px 0;
 }
+/* One line, so a longer stage label never moves the spinner. */
 .ww-invite-spinner__label {
-  max-width: 180px;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--text-primary);
   font-size: 15px;
   font-weight: 500;
@@ -3094,29 +3105,6 @@
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-}
-.ww-invite-facts {
-  list-style: none;
-  margin: 24px 0;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-}
-.ww-invite-facts li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 4px 0;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.3;
-}
-.ww-invite-facts li svg {
-  flex: none;
 }
 .ww-invite-field {
   display: flex;
@@ -3400,10 +3388,27 @@
   line-height: 1.4;
   text-align: center;
 }
+/* The paylink visitor page and its tag step: badge, payment and what follows on the 16px rhythm
+   of the onboarding cards, so the header holds still between them. The centered canvas pads the
+   page, so the stack adds no padding above or below. */
+.ww-invite__content--visitor {
+  gap: var(--space-16);
+  padding-block: 0;
+}
+.ww-invite__content--visitor .ww-paylink-summary {
+  padding: var(--space-24);
+}
+.ww-invite__content--landing.ww-invite__content--visitor .ww-paylink-summary__pill {
+  margin-top: calc(-1 * var(--space-8));
+}
 
 @media (max-width: 640px) {
   .ww-invite__topbar {
     padding: 20px 16px;
+  }
+  /* On a phone the visitor page starts under the header instead of floating mid-screen. */
+  .ww-invite__content--visitor {
+    margin-bottom: auto;
   }
   .ww-invite__title {
     font-size: 34px;
@@ -6313,6 +6318,10 @@ details[open] .ww-withdraw__warning-chevron {
   border-radius: 50%;
   background: linear-gradient(135deg, #7c3aed 0%, #3b82f6 100%);
 }
+/* In the signup stepper the step's own key already marks the passkey. */
+.ww-signup-step .ww-phone-steps__badge {
+  display: none;
+}
 .ww-phone-steps__heading {
   display: flex;
   flex-direction: column;
@@ -8302,6 +8311,34 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 12px;
 }
 
+/* On a phone a sheet's main action stays in reach while its content fades under it. The fade
+   ends above a clear gap as tall as the sheet's bottom padding, so the group sits centered. */
+@media (max-width: 640px) {
+  .ww-sheet__actions {
+    --sheet-actions-fade: 16px;
+    --sheet-actions-pad: var(--sheet-pad-bottom, var(--space-24));
+    /* The sheet's bottom padding, home indicator included: the bar covers it to the sheet's edge,
+       so nothing scrolls into view below the action. */
+    --sheet-actions-below: calc(var(--sheet-actions-pad) + var(--ww-safe-area-bottom, 0px));
+    position: sticky;
+    bottom: calc(-1 * var(--sheet-actions-below));
+    z-index: 1;
+    margin-top: 0;
+    margin-bottom: calc(-1 * var(--sheet-actions-below));
+    padding-top: calc(var(--sheet-actions-fade) + var(--sheet-actions-pad));
+    padding-bottom: var(--sheet-actions-below);
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      var(--surface-sheet) var(--sheet-actions-fade)
+    );
+  }
+  /* While the keyboard is up the field it scrolled to stays clear: the action waits in place. */
+  .ww-modal:has(input:focus, textarea:focus) .ww-sheet__actions {
+    position: static;
+  }
+}
+
 /* Paylink-funded signup: the three-step modal (Figma 11118:53472 / 53767 / 54014). */
 .ww-signup-step form {
   display: contents;
@@ -8362,9 +8399,6 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-signup-step .ww-invite-modal-head {
   margin-bottom: 24px;
-}
-.ww-signup-step .ww-invite-facts {
-  margin-top: 0;
 }
 .ww-ticket-head {
   display: flex;

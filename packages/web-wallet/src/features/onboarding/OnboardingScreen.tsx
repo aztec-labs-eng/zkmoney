@@ -26,12 +26,14 @@ import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/con
 import type { NameClaimResponse, SignInRoute } from "@obsidion/core/types"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
+import { oxideEnvFor } from "../../config/oxideTuple"
 import { mockOnboarding } from "../../dev/mockOnboarding"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, fireOnboardingEvent, lapTimer } from "../../lib/analytics"
 import { landingSource } from "../../lib/trafficSource"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { useHoldEndpoints } from "../../ui/endpointsHold"
+import { peekPreBootCreate, takePreBootCreate } from "../../ui/preBootTaps"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import {
   recordDepositAdmission,
@@ -93,6 +95,7 @@ import { endClaim, startClaim } from "../paylink/runningClaims"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import {
   beginTicketSignupAccount,
+  boundToTicketSignup,
   completeTicketSignupAccount,
   isTicketSignupCreating,
   loadTicketSignupAccount,
@@ -127,6 +130,7 @@ import {
   claimTag,
   collectOnboardingKeys,
   getClaimStatus,
+  isRegistrationStage,
   nameGrantToken,
   NameTakenError,
   PasskeyMismatchError,
@@ -134,7 +138,9 @@ import {
   type ClaimTagOutcome,
   type OnboardingKeys,
   type PasskeyHints,
+  type SignupStage,
 } from "./oxideOnboarding"
+import { prewarmGoldenTicket } from "./goldenTicket"
 import { clearNameGrant, scopeNameGrant, setDrawnOfferTag, stashDrawnGrant } from "./nameGrant"
 import { grantPastUser, PastUserAlreadyUsedError } from "./pastUserClaim"
 import {
@@ -264,6 +270,21 @@ const BUSY_LABELS = {
   checking: "Checking your claim…",
   claiming: "Claiming your payment…",
 } as const
+
+/** What a paylink signup's claim is doing after the passkey, from the stage it last reached. */
+function paylinkSignupLabel(stage: SignupStage | undefined, tag: string): string {
+  switch (stage) {
+    case "ticket_prove":
+      return "Proving your ticket…"
+    case "reserve":
+      return `Reserving @${tag}…`
+    case "derive":
+    case "broadcast":
+      return `Setting up @${tag}…`
+    default:
+      return "Checking your payment…"
+  }
+}
 
 const subscribePendingStore = (onChange: () => void) => getPendingStore().onListChanged(onChange)
 
@@ -531,12 +552,15 @@ export function OnboardingScreen({
         "",
     ) ?? "",
   )
-  const [inviteBusy, setInviteBusy] = useState(false)
+  // "Get started", tapped while the wallet started: busy from the first frame, run once below.
+  const [startedBeforeBoot] = useState(() => freshStart && peekPreBootCreate())
+  const [inviteBusy, setInviteBusy] = useState(startedBeforeBoot)
   // Embedded, the pill is in the host page's frame, out of reach of a prop.
   useHoldEndpoints(inviteBusy)
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
   const [modalBusy, setModalBusy] = useState(mock?.busy ?? false)
   const [createBusyPhase, setCreateBusyPhase] = useState<"passkey" | "claim" | "paylink">("passkey")
+  const [signupStage, setSignupStage] = useState<SignupStage>()
   // The sheet's warning for the creation its pick starts, set in the same click as the pick.
   const [creationWarning, setCreationWarning] = useState<string>()
   const [modalError, setModalError] = useState<string>()
@@ -556,6 +580,7 @@ export function OnboardingScreen({
   const restartRef = useRef<string | undefined>(undefined)
   // The ticket signup's passkey CTA is held; its actions read this, so a retry holds too.
   const ticketHeldRef = useRef(false)
+  const settleTicketSpeedRef = useRef<() => void>(undefined)
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
   // A policy refusal on the pending step's retry, rendered with its own retry.
@@ -864,6 +889,10 @@ export function OnboardingScreen({
       if (gen === inviteGen.current) setInviteBusy(false)
     }
   }
+  useEffect(() => {
+    if (startedBeforeBoot && takePreBootCreate()) void createDrawnWallet()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the tap taken before boot
+  }, [])
   /**
    * Swaps the shown tag for another draw, dropping any kept or picked one; the shown tag stays if the
    * draw fails.
@@ -1129,6 +1158,7 @@ export function OnboardingScreen({
       reopenRef.current = undefined
       return
     }
+    if (fromPaylink) settleTicketSpeedRef.current?.()
     const identity = loadWalletIdentity()
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     retryRef.current = createAccountStep
@@ -1164,6 +1194,8 @@ export function OnboardingScreen({
       const fromCache = async () => {
         const cached = await getAuthService()?.recoverFromCache?.()
         if (!cached?.expectedAddress) return undefined
+        // A key a payment link's signup made belongs to that link's signup, named for its tag.
+        if (!fromPaylink && boundToTicketSignup(config.rpId, cached.credentialId)) return undefined
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         const expectedAddress = cached.expectedAddress
         const keys = await passkeyAttempt(REUSE_PASSKEY, gen, (own) =>
@@ -1273,12 +1305,17 @@ export function OnboardingScreen({
   const claimWithAnalytics = (keys: OnboardingKeys) => {
     const elapsed = lapTimer()
     const lap = lapTimer()
+    setSignupStage(undefined)
     return claimTag(
       handle,
       keys,
       config,
       obsidionWallet,
-      (stage) => fireOnboardingEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
+      (stage) => {
+        setSignupStage(stage)
+        if (isRegistrationStage(stage))
+          fireOnboardingEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() })
+      },
       expectedEarned,
       undefined,
       undefined,
@@ -1419,8 +1456,8 @@ export function OnboardingScreen({
    * A reduced (earned) schedule with no deposit intent enters now, and the deposit screen asks
    * for a deposit still owed. Only a signup that chose the deposit up front waits on the wizard's own pending step.
    *
-   * A ticket-funded signup enters at once too: Home owes the SIPA's broadcast, then claims the link
-   * and funds the registration in one batch once it lands, and the bell carries the claim. Every
+   * A ticket-funded signup enters at once too: Home claims the link, publishing the registration's
+   * address and funding it, and the bell carries the claim. Every
    * other reduced (earned) signup enters the wallet at once when the user chose to deposit later,
    * reminded to deposit the signed total before the claim deadline.
    */
@@ -1779,8 +1816,8 @@ export function OnboardingScreen({
   const settlePendingPaylink = () => {
     const rec = record
     if (!rec || rec.phase !== "awaiting_deposit" || paylinkSettleRef.current) return
-    // Decided at the click, not the render: lapsed terms, an address still unpublished or a burn
-    // already out are sent to their own step before the batch spends the note.
+    // Decided at the click, not the render: lapsed terms or a burn already out are sent to their own
+    // step before the batch spends the note.
     const ticket = ticketActivation(
       rec,
       loadRegistrationTerms(rec.account, rec.tag),
@@ -1985,10 +2022,6 @@ export function OnboardingScreen({
   const { shown: sweepHold } = useSipaProcessing(record?.sipaAddress)
   const sweepBlocker = sweepHold?.blocker
   const awaitingDeposit = openPending && !fundsIn(stage)
-  const pendingUrgent =
-    openPending &&
-    (custodyHeld || !record.broadcast) &&
-    nowMs - record.startTime > PENDING_URGENCY_MS
   // The deadline and signed schedule outlive the in-memory claim through the persisted terms, so a
   // reload still shows them. A fresh claim outranks the stored copy of one.
   const terms = useRegistrationTerms(record?.account, record?.tag)
@@ -2002,6 +2035,18 @@ export function OnboardingScreen({
   // wizard owns the marker outright; a pending reservation only the link its terms name.
   const ticketStash = fromPaylink ? peekTicketSignup() : boundTicketSignup(terms)
   const paylinkStashed = ticketStash !== null
+  const pendingUrgent =
+    openPending &&
+    (custodyHeld || (!record.broadcast && !paylinkStashed)) &&
+    nowMs - record.startTime > PENDING_URGENCY_MS
+  // The tag and welcome steps are idle time: what the claim after the passkey needs and the passkey
+  // does not decide starts here, so the claim finds it ready.
+  useEffect(() => {
+    if (!fromPaylink || !ticketFragment || !obsidionWallet || mock) return
+    if (step !== "tag" && step !== "terms") return
+    prewarmGoldenTicket(obsidionWallet, ticketFragment)
+    oxideEnvFor(config).catch(() => {})
+  }, [fromPaylink, ticketFragment, obsidionWallet, mock, step, config])
   const readChain = (step === "terms" || step === "pending") && !mock
   // A ticket's tag step prices the split, so its fee is read before the terms.
   const readRelayerFee = useDepositSkim(config, readChain || paylinkStashed, readAttempt)
@@ -2128,7 +2173,7 @@ export function OnboardingScreen({
     chainReadPending.current = chainReadPendingNow
   }, [chainReadPendingNow])
   // The terms step has no Check pill, so the cadence is its only way back to a read that gave up.
-  useChainReadRetry(chainReadPendingNow, retryReads)
+  const chainReads = useChainReadRetry(chainReadPendingNow, retryReads)
   // The ticket signup's split: the signed schedule, else the one the service advertised before
   // the ticket was spent, priced at the portal's live cut on both legs. Unpriced until that cut
   // and the sweep fee are read; `covers` is the real check once the witness read the note.
@@ -2156,7 +2201,15 @@ export function OnboardingScreen({
     },
     commitKey: terms ? `${terms.account}:${terms.tag}` : undefined,
   })
-  const ticketProverTip = mock ? 0n : ticketSpeed.proverTip
+  settleTicketSpeedRef.current = ticketSpeed.settle
+  // Before the passkey the split is Standard's until the tip quote answers: the quote refines it,
+  // and a passkey started before then commits Standard (`settle`). The review claims at the tip it
+  // committed, so it waits for the quote.
+  const ticketBeforePasskey =
+    fromPaylink && (step === "tag" || step === "terms" || step === "create")
+  const ticketProverTip = mock
+    ? 0n
+    : ticketSpeed.proverTip ?? (ticketBeforePasskey ? 0n : undefined)
   const paylinkQuote =
     ticketStash && ticketSchedule && ticketCuts && ticketProverTip !== undefined
       ? paylinkSignupQuote({
@@ -2333,9 +2386,6 @@ export function OnboardingScreen({
     if (registrationsPaused) {
       return `@${pendingTag} is held for you. No deposit is needed right now.`
     }
-    if (awaitingDeposit && paylinkStashed && record?.broadcast === false) {
-      return `@${pendingTag} is reserved. Your deposit address is being published; the payment claims once it is.`
-    }
     if (awaitingDeposit && paylinkStashed) {
       return `@${pendingTag} is reserved. This payment funds the account — confirm to claim it.`
     }
@@ -2353,7 +2403,10 @@ export function OnboardingScreen({
     !needsRefund &&
     !replaceUnfunded &&
     !broadcastSpent &&
-    (!record.broadcast || isRegistrationEscalated(record, nowMs) || pendingUrgent)
+    // A ticket's address is published by its claim, never by a retry.
+    ((!record.broadcast && !paylinkStashed) ||
+      isRegistrationEscalated(record, nowMs) ||
+      pendingUrgent)
   const retryButton = (className: string) =>
     retryWarranted && !pendingRefusal ? (
       <button
@@ -2590,6 +2643,9 @@ export function OnboardingScreen({
     !!ticketStash &&
     (paylinkQuote === undefined || paylinkQuote.tagWaived === undefined)
   const ticketUncovered = fromPaylink && !!ticketStash && paylinkQuote?.covers === false
+  // The cut and the sweep fee price the split; while either is unread the hold says so.
+  const ticketFeeUnread =
+    fromPaylink && !!ticketStash && (sweepDeductions === undefined || relayerFee === undefined)
   // A new passkey spends the ticket next, so it needs the note at or above the threshold. A bound
   // account resumes what it committed; its redeem checks the live threshold before spending.
   const ticketThreshold =
@@ -2634,6 +2690,21 @@ export function OnboardingScreen({
         {ticketUncovered && (
           <p className="ww-invite-modal-error" role="alert">
             This payment cannot cover the account deposit.
+          </p>
+        )}
+        {ticketFeeUnread && chainReads.retrying && (
+          <p className="ww-invite__checking">Still checking the network fee…</p>
+        )}
+        {ticketFeeUnread && chainReads.exhausted && (
+          <p className="ww-invite-modal-error" role="alert">
+            Couldn&apos;t check the network fee.{" "}
+            <button
+              type="button"
+              className="zkm-btn-reset ww-invite__link"
+              onClick={chainReads.retryNow}
+            >
+              Try again
+            </button>
           </p>
         )}
       </>
@@ -2683,7 +2754,7 @@ export function OnboardingScreen({
   const busyLabel =
     createBusyPhase === "claim"
       ? fromPaylink
-        ? "Using your paylink…"
+        ? paylinkSignupLabel(signupStage, handle)
         : "Preparing deposit address…"
       : resumingTicket
       ? "Confirming with your passkey…"
@@ -2725,7 +2796,7 @@ export function OnboardingScreen({
         }}
       />
     ) : (
-      <div className="ww-deposit-actions">
+      <div className={fromPaylink ? "ww-deposit-actions ww-sheet__actions" : "ww-deposit-actions"}>
         <PrimaryGradientButton
           title={
             fromPaylink
@@ -2775,14 +2846,8 @@ export function OnboardingScreen({
     !registrationsPaused &&
     !!record &&
     gateState.kind !== "awaiting-action"
-  // A payment link funds the address instead, so the pending step claims into it: that needs it
-  // published too.
-  useOweRegistrationBroadcast(
-    mock ? null : record,
-    pendingAddressShown ||
-      (step === "pending" && paylinkPending && !quoteMismatch && !needsRefund && !replaceUnfunded),
-    { confirmed: true },
-  )
+  // A payment link funds the address instead: its claim on this tab publishes it.
+  useOweRegistrationBroadcast(mock ? null : record, pendingAddressShown, { confirmed: true })
 
   // The terms and passkey sheet close like their X: outside, Escape, or the X itself.
   const sheetClose =
@@ -3071,10 +3136,7 @@ export function OnboardingScreen({
                     <PrimaryGradientButton
                       title="Claim your payment"
                       isDisabled={
-                        busy ||
-                        paylinkQuote === undefined ||
-                        paylinkQuote.covers === false ||
-                        record?.broadcast === false
+                        busy || paylinkQuote === undefined || paylinkQuote.covers === false
                       }
                       onClick={() => void settlePendingPaylink()}
                     />
