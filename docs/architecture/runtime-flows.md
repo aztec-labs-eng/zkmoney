@@ -16,7 +16,7 @@ Step-by-step diagrams of what crosses a network boundary when a user does someth
 | [Deposit](#deposit) | Someone sends tokens to a user on L1 | Oxide resolver and relayer, Aztec |
 | [Withdrawal](#withdrawal) | A user moves funds back to L1 | Aztec, Oxide enclave and relayer |
 | [JWK refresh](#jwk-refresh) | Every hour, on the hour | oidc-jwk-cron, Aztec node |
-| [Tag link](#tag-link) | Someone opens `alice.zk.money` | Tag redirect, campaign invite API |
+| [Tag link](#tag-link) | Someone opens `alice.zk.money` | Tag redirect, wallet pay page |
 
 `zone` below means the tier's DNS zone (`zk.money` on prod).
 
@@ -226,12 +226,12 @@ Prod only. A single-label host that has no record of its own lands on the tag re
 sequenceDiagram
   participant V as Visitor
   participant T as CloudFront star.zk.money
-  participant I as invite.zk.money
-  participant A as Campaign API
+  participant W as wallet.zk.money
 
-  V->>T: GET alice.zk.money/
-  T-->>V: 302 to invite.zk.money/@alice
-  V->>I: GET /@alice
-  I->>A: GET /invite/@alice with origin stamp
-  A-->>V: Invite page and preview card, or redirect to the launch site
+  V->>T: GET alice.zk.money
+  T-->>V: 302 to wallet.zk.money/pay/alice
+  V->>W: GET /pay/alice
+  W-->>V: Pay page
 ```
+
+A host that is not a tag shape goes to the wallet root. Zone hostnames are reserved tags, so no tag is shadowed by a record of its own.

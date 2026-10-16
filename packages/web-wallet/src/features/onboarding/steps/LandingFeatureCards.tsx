@@ -5,7 +5,6 @@ import withdrawArt from "../../../assets/onboarding/landing-withdraw.webp"
 import chainsArt from "../../../assets/onboarding/landing-withdraw-chains.webp"
 import paylinksArt from "../../../assets/onboarding/landing-paylinks.webp"
 import { apyPercent } from "../../savings/EarningsCalculator"
-import { readLiveSavingsApy } from "../../savings/savingsGateway"
 
 const CARDS: {
   eyebrow: string
@@ -41,20 +40,24 @@ const CARDS: {
   },
 ]
 
-/** Desktop landing's feature column: auto-advancing cards, with the indicator as the hold timer. */
-export function LandingFeatureCards() {
+/**
+ * Desktop landing's feature column: auto-advancing cards, with the indicator as the hold timer.
+ * `apy` is Sky's live rate; without one the Savings card names the reward, not a figure.
+ */
+export function LandingFeatureCards({ apy }: { apy: number | undefined }) {
   // Unbounded so each step slides one card in the same direction, wrapping included.
   const [pos, setPos] = useState(0)
   const [paused, setPaused] = useState(false)
   const index = mod(pos)
   const go = (step: number) => setPos((p) => p + step)
   const zoom = useFitZoom()
-  const apy = useLiveSavingsApy()
   const cards =
     apy === undefined
       ? CARDS
-      : CARDS.map((c, i) =>
-          i === 0 ? { ...c, eyebrow: "SAVINGS UP TO", title: `${apyPercent(apy)} APY` } : c,
+      : CARDS.map((c) =>
+          c.eyebrow === "SAVINGS"
+            ? { ...c, eyebrow: "SAVINGS UP TO", title: `${apyPercent(apy)} APY` }
+            : c,
         )
 
   return (
@@ -130,22 +133,6 @@ export function LandingFeatureCards() {
 }
 
 const mod = (n: number) => ((n % CARDS.length) + CARDS.length) % CARDS.length
-
-/** Sky's rate, as the app reads it; undefined until read or when the read fails. */
-function useLiveSavingsApy() {
-  const [apy, setApy] = useState<number>()
-  useEffect(() => {
-    let live = true
-    readLiveSavingsApy().then(
-      (rate) => live && setApy(rate),
-      () => {},
-    )
-    return () => {
-      live = false
-    }
-  }, [])
-  return apy
-}
 
 /** Top bar plus the page's vertical padding: what the card must leave for the landing to fit. */
 const LANDING_CHROME_HEIGHT = 204

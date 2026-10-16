@@ -101,13 +101,6 @@ vi.mock("../src/features/contacts/TagSearchBar", () => ({
     />
   ),
 }))
-vi.mock("../src/features/contacts/ShareTagModal", () => ({
-  ShareTagModal: ({ onScan }: { onScan?: () => void }) => (
-    <div role="dialog" aria-label="Share @tag">
-      {onScan && <button onClick={onScan}>Scan instead</button>}
-    </div>
-  ),
-}))
 vi.mock("../src/ui/LogoutModal", () => ({
   LogoutModal: ({ onConfirm }: { onConfirm: () => void }) => (
     <div role="dialog" aria-label="Log out">
@@ -130,12 +123,12 @@ let host: HTMLDivElement
 let root: Root
 function Page() {
   const navigate = useNavigate()
-  const { openMenu, openShareTag, openScanner, scannerAvailable } = useShellActions()
+  const { openMenu, openReceive, openScanner, scannerAvailable } = useShellActions()
   return (
     <>
       <button onClick={() => navigate("/contacts")}>Go to contacts</button>
       <button onClick={openMenu}>Page menu</button>
-      <button onClick={openShareTag}>Page Share</button>
+      <button onClick={openReceive}>Page Receive</button>
       {scannerAvailable && <button onClick={openScanner}>Page Scan</button>}
     </>
   )
@@ -177,6 +170,16 @@ const render = (
                 </>
               }
             />
+            <Route
+              path="activity"
+              element={
+                <>
+                  {autoFocusContacts && <input aria-label="Activity search" autoFocus />}
+                  <Page />
+                </>
+              }
+            />
+            <Route path="receive" element={<p>Receive page</p>} />
             <Route path="*" element={<Page />} />
           </Route>
         </Routes>
@@ -240,9 +243,8 @@ describe("phone shell", () => {
     ).toEqual([
       "Home",
       ...(savings ? ["Savings"] : []),
-      "Contacts",
       "Deposit",
-      ...(phone ? ["Receive", "Send"] : ["Send", "Receive"]),
+      ...(phone ? ["Requests", "Send"] : ["Send", "Requests"]),
       "Withdraw",
       "Activity",
       "Settings",
@@ -275,7 +277,7 @@ describe("phone shell", () => {
     expect(tabs.map((b) => b.textContent)).toEqual([
       "Home",
       "Deposit",
-      "Receive",
+      "Requests",
       "Send",
       "Withdraw",
     ])
@@ -308,18 +310,18 @@ describe("phone shell", () => {
     expect(document.documentElement.style.overflow).toBe("clip")
     expect(document.activeElement).toBe(button("Open menu"))
   })
-  it("releases the menu before Share mounts", () => {
+  it("releases the menu before Receive opens", () => {
     render()
     click("Open menu")
-    click("Share @tag")
+    click("Receive code")
     expect(menu()).toBeNull()
     expect(document.documentElement.style.overflow).toBe("")
-    expect(host.querySelector('[role="dialog"][aria-label="Share @tag"]')).not.toBeNull()
+    expect(host.textContent).toContain("Receive page")
   })
-  it("keeps working Contacts navigation until its page header opts in", () => {
+  it("keeps working menu navigation until its page header opts in", () => {
     render()
     click("Open menu")
-    click("Contacts")
+    click("Activity")
     expect(menu()).toBeNull()
     expect(host.querySelector('input[aria-label="Search @tag"]')).not.toBeNull()
     click("Open menu")
@@ -344,8 +346,8 @@ describe("phone shell", () => {
   it("preserves focus requested by the destination page", () => {
     render("/", [], true)
     click("Open menu")
-    click("Contacts")
-    expect(document.activeElement).toBe(host.querySelector('[aria-label="Contacts search"]'))
+    click("Activity")
+    expect(document.activeElement).toBe(host.querySelector('[aria-label="Activity search"]'))
   })
   it("cleans up across the breakpoint and keeps desktop Contacts search", () => {
     render("/contacts", ["/contacts"])
@@ -397,7 +399,7 @@ describe("phone shell", () => {
     render()
     expect(host.querySelector('input[aria-label="Search @tag"]')).toBeNull()
   })
-  it.each(["Open menu", "Page Share"])(
+  it.each(["Open menu", "Page Receive"])(
     "marks notifications read when %s closes the panel",
     (action) => {
       render()
@@ -512,9 +514,6 @@ describe("phone scanner entry guards", () => {
     expect(host.querySelector('[role="dialog"][aria-label="Scan QR code"]')).not.toBeNull()
     click("Close scanner")
     expect(document.activeElement).toBe(button("Page Scan"))
-    click("Page Share")
-    click("Scan instead")
-    expect(host.querySelector('[role="dialog"][aria-label="Scan QR code"]')).not.toBeNull()
   })
   it.each(["phone", "unlocked", "onboarded", "handle", "pending", "launcher"] as const)(
     "does not expose Scan when %s fails its gate",
@@ -526,9 +525,8 @@ describe("phone scanner entry guards", () => {
       if (state.phone) click("Open menu")
       expect(button("Scan QR code")).toBeUndefined()
       expect(button("Page Scan")).toBeUndefined()
-      click("Page Share")
-      expect(host.querySelector('[role="dialog"][aria-label="Share @tag"]')).not.toBeNull()
-      expect(button("Scan instead")).toBeUndefined()
+      click("Page Receive")
+      expect(host.textContent).toContain("Receive page")
     },
   )
   it("closes an active scanner when the wallet locks", () => {

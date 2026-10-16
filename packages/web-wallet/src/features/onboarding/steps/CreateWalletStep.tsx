@@ -3,6 +3,8 @@ import { BrandLockup } from "../../../ui/BrandLockup"
 import { PRIVACY_URL, TERMS_URL } from "../../../lib/links"
 import type { InviteNotice } from "./TagAvailabilityNotes"
 import { LandingFeatureCards } from "./LandingFeatureCards"
+import { useLiveSavingsApy } from "../../savings/savingsGateway"
+import { BootSplash } from "../../../ui/PxeBoot"
 
 /** The landing for a visitor with nothing here yet: the claim server draws their tag. */
 export function CreateWalletStep({
@@ -20,9 +22,12 @@ export function CreateWalletStep({
   /** Abandons the draw the busy state is waiting on. */
   onCancel: () => void
 }) {
+  // The live rate is the first card's headline: the page waits for it rather than swap it in.
+  const rate = useLiveSavingsApy()
+  if (!rate.settled) return <BootSplash />
   return (
     <div className="ww-landing">
-      <LandingFeatureCards />
+      <LandingFeatureCards apy={rate.apy} />
       <div className="ww-invite__content ww-landing__form">
         <div style={{ marginBottom: 32 }}>
           <BrandLockup />

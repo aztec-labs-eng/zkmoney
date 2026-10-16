@@ -249,7 +249,9 @@ export async function frozenSourceSummary(o: {
   tuple: OxideEnvTuple
   /** Read only once the portal is known frozen. */
   depositDescriptors: () => Promise<FrozenDepositDescriptor[]>
-}): Promise<{ notes: bigint; deposits: number; waiting: number } | undefined> {
+}): Promise<
+  { notes: bigint; deposits: number; waiting: number; waitingAmount: bigint } | undefined
+> {
   const client = o.client as ViemClient
   const portal = new OxidePortalContract(client, o.tuple.portal as Address)
   if (!(await portal.isFrozen())) return undefined
@@ -285,6 +287,9 @@ export async function frozenSourceSummary(o: {
     notes: notes.reduce((sum, { note }) => sum + note.amount.toBigInt(), 0n),
     deposits: deposits.filter((d) => !d.waits).length,
     waiting: deposits.filter((d) => d.waits).length,
+    waitingAmount: deposits
+      .filter((d) => d.waits)
+      .reduce((sum, d) => sum + BigInt(d.descriptor.amount), 0n),
   }
 }
 
@@ -362,20 +367,20 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
   }
 
   private async deposits(fresh = false) {
-    return (
-      await readRefundableFrozenDeposits({
-        ...this.o,
-        descriptors: await this.readDescriptors(fresh),
-      })
-    ).filter((d) => !d.waits)
+    return readRefundableFrozenDeposits({
+      ...this.o,
+      descriptors: await this.readDescriptors(fresh),
+    })
   }
 
   async candidates(opts: { fresh?: boolean } = {}): Promise<FrozenRefundCandidates> {
     if (opts.fresh) await syncSourcePxe(this.o)
-    const [notes, deposits] = await Promise.all([this.notes(), this.deposits(!!opts.fresh)])
+    const [notes, all] = await Promise.all([this.notes(), this.deposits(!!opts.fresh)])
+    const deposits = all.filter((d) => !d.waits)
     return {
       maxNotesPerBatch: MAX_FROZEN_NOTES_PER_REFUND,
       maxBatchAmount: TX_AMOUNT_CAP,
+      waiting: all.filter((d) => d.waits).reduce((sum, d) => sum + BigInt(d.descriptor.amount), 0n),
       candidates: [
         ...notes.map(({ id, note }) => ({
           id,
@@ -431,7 +436,8 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       })
     } else {
       const deposit =
-        ids.length === 1 && (await this.deposits()).find((d) => d.id === ids[0] && d.kind === kind)
+        ids.length === 1 &&
+        (await this.deposits()).find((d) => !d.waits && d.id === ids[0] && d.kind === kind)
       if (!deposit) throw new Error("The selected frozen deposit is no longer refundable")
       const { descriptor } = deposit
       amount = BigInt(descriptor.amount)

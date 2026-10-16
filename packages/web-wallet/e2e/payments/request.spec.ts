@@ -10,7 +10,7 @@ import { navigateTo, SIPA_POOL_TARGET, waitForDepositPool } from "../support/wal
  * The request lives entirely in the link fragment — there is no server to ask — so the payer's
  * surface has to decode it, validate it against the network it was minted for, and resolve the
  * requester's SIPA before it can offer a way to pay. That resolution is the part worth an e2e; the
- * link is minted through the real Receive flow so the fragment under test is one the app produced.
+ * link is minted through the real Receive code so the fragment under test is one the app produced.
  */
 const REQUEST_AMOUNT = "25"
 const REQUEST_NOTE = "e2e split the bill"
@@ -29,37 +29,35 @@ test("request link: minted from Receive, read by a browser with no account", asy
   const tag = suiteHandle("rq")
   await onboard(page, tag, FLOW_TIMEOUT)
 
-  // Minting derives and publishes a FRESH SIPA for the payee rather than drawing on the pool, so
-  // it must not race the background refill's own publish — two sponsored txs from one account
-  // collide on a nullifier the mempool will not replace at a zero fee. A full pool is the
-  // observable moment the refill loop has exited.
+  // The code takes a pooled address, so it shows with no proof once the pool is full.
   await waitForDepositPool(page, SIPA_POOL_TARGET)
 
-  // Mint: amount + note → review → create. The CTA sits on "Deriving your payment address" until
-  // the broadcast lands.
-  await navigateTo(page, "Receive")
-  await page.getByRole("button", { name: /^Request link/ }).click()
+  // Requests leads to the code; the amount and note are typed on it.
+  await navigateTo(page, "Requests")
+  await page.getByRole("button", { name: "New request" }).click()
   await page.getByLabel("Amount", { exact: true }).fill(REQUEST_AMOUNT)
-  await page.getByLabel("Add note (optional)").fill(REQUEST_NOTE)
-  await page.getByRole("button", { name: "Request funds" }).click()
-  const create = page.getByRole("button", { name: "Create request link" })
-  await expect(create).toBeEnabled({ timeout: 120_000 })
-  await create.click()
+  await page.getByLabel("Note", { exact: true }).fill(REQUEST_NOTE)
+  // The full-screen card quotes the amount once the code holds it.
+  await page.getByRole("button", { name: "Fill the screen with your code" }).click()
+  await expect(page.getByText(`$${REQUEST_AMOUNT}.00`, { exact: true })).toBeVisible({
+    timeout: 60_000,
+  })
+  await page.getByRole("button", { name: "Close full screen" }).click()
 
-  // The share sheet is the created link: copy it and hand it to a browser with nothing in it.
-  const copyLink = page.getByRole("button", { name: "Copy link" })
-  await expect(copyLink).toBeVisible({ timeout: 180_000 })
-  await copyLink.click()
+  // The code's link, handed to a browser with nothing in it.
+  await page.getByRole("button", { name: "Copy link" }).click()
   const url = await page.evaluate(() => navigator.clipboard.readText())
-  expect(url).toContain("/request#")
+  expect(url).toContain("#")
 
   const visitorContext = await browser.newContext({ baseURL })
   const visitor = await visitorContext.newPage()
   forwardBrowserProblems(visitor, "visitor")
-  await visitor.goto(url)
+  // A localhost build mints on the network's canonical host; read the same link on this build.
+  const minted = new URL(url)
+  await visitor.goto(`${minted.pathname}${minted.hash}`)
 
   // The ask decodes from the fragment alone, before any network work.
-  await expect(visitor.getByText("Someone requested")).toBeVisible({ timeout: 60_000 })
+  await expect(visitor.getByText(`Pay @${tag}`)).toBeVisible({ timeout: 60_000 })
   // Exact: the external-wallet button also quotes the amount (with fee) once the payee resolves.
   await expect(visitor.getByText(`$${REQUEST_AMOUNT}.00`, { exact: true })).toBeVisible()
   await expect(visitor.getByText(REQUEST_NOTE)).toBeVisible()

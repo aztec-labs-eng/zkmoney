@@ -1824,7 +1824,7 @@ describe("the laptop help card after a closed sheet", () => {
 
     beforeEach(() => {
       Object.defineProperty(navigator, "credentials", {
-        value: { get: Promise.resolve.bind(Promise, null), create: async () => null },
+        value: { get: Reflect.get, create: async () => null },
         configurable: true,
       })
     })
@@ -2120,12 +2120,11 @@ describe("the laptop sheet's lines before the prompt", () => {
   const EXTENSION = "phone-steps-extension"
   const WINDOWS = "phone-steps-windows"
   const ALL = [EXTENSION, WINDOWS]
-  const native = () => Promise.resolve.bind(Promise, null)
   const useCredentials = (value: { get: unknown; create: unknown }) =>
     Object.defineProperty(navigator, "credentials", { value, configurable: true })
-  /** The browser's own functions, or a password manager's script over `create`. */
+  /** The browser's own functions (real natives print their own names), or a script over `create`. */
   const useExtension = (present: boolean) =>
-    useCredentials({ get: native(), create: present ? async () => null : native() })
+    useCredentials({ get: Reflect.get, create: present ? async () => null : Object.create })
 
   afterEach(() => {
     delete (navigator as { credentials?: unknown }).credentials
@@ -2187,7 +2186,24 @@ describe("the laptop sheet's lines before the prompt", () => {
   })
 
   it("reads a manager's script over sign-in alone as no reason for the line", async () => {
-    useCredentials({ get: async () => null, create: native() })
+    useCredentials({ get: async () => null, create: Object.create })
+    await openSheet(UA.macSafari)
+    expect(line(EXTENSION)).toBeNull()
+  })
+
+  // A bound function or a Proxy over the browser's method prints `function () { [native code] }`.
+  const boundWrapper = () =>
+    useCredentials({ get: Reflect.get, create: Object.create.bind(Object) })
+
+  it("reads a wrapper that prints as native without its name as a script, on the key variant", async () => {
+    boundWrapper()
+    await openSheet(UA.windowsChrome)
+    await act(async () => clickText("Use a security key"))
+    expect(line(EXTENSION)?.textContent).toBe(PHONE_STEPS_COPY.extension)
+  })
+
+  it("keeps the phone sheet silent about such a wrapper, as about any script", async () => {
+    boundWrapper()
     await openSheet(UA.macSafari)
     expect(line(EXTENSION)).toBeNull()
   })

@@ -17,7 +17,7 @@ TARGET="${1:?target required (staging|prod)}"
 MODE="${2:?mode required (on|off)}"
 PAGE="packages/web-wallet/maintenance/under-load.html"
 # Keep in step with ROUTE_PAGES in web-wallet-publish.sh.
-PAGES=(index.html link.html request.html)
+PAGES=(index.html link.html request.html pay.html)
 
 REGION="$(jq -r .awsRegion "targets/${TARGET}.json")"
 BUCKET="$(.github/scripts/read-ssm-facts.sh "${TARGET}" web-wallet/bucket)"
@@ -83,7 +83,8 @@ case "${MODE}" in
 esac
 
 aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
-  --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" --no-cli-pager >/dev/null
+  --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" "/pay/*" "/pay.html" \
+  --no-cli-pager >/dev/null
 
 if [ "${MODE}" = off ]; then
   # A publish racing "on" can delete a parked copy, leaving its page on the notice.

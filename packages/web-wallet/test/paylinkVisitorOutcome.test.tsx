@@ -65,6 +65,7 @@ vi.mock("../src/features/notifications/NotificationsMount", () => ({
 vi.mock("../src/ui/NotificationsBell", () => ({ NotificationsBell: () => null }))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
+  Shimmer: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Spinner: () => null,
   GradientSpinner: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,

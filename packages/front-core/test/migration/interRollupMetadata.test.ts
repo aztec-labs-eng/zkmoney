@@ -292,6 +292,9 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
   it("restarts through frozen refunds, new metadata, subscription and an ordinary remaining deposit", async () => {
     const f = fixture()
     let { controller } = f
+    // What the quote says moves is what the run refunds below: both notes.
+    const quoted = await f.service.quote()
+    expect(quoted).toEqual({ movable: 50n * TIP, stranded: 0n, waiting: 0n })
     await controller.advance(true)
     expect(controller.getSnapshot()?.error).toBeUndefined()
     expect(f.sends).toHaveLength(1)
@@ -328,7 +331,10 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     await controller.advance()
     expect(controller.getSnapshot()?.phase).toBe("awaitingMessages")
     expect(chain.sponsor).not.toHaveBeenCalled()
+    // The published refund is still on the source until it executes, and counts once.
+    expect((await f.service.quote({ firstBatchSettled: true })).movable).toBe(50n * TIP)
     f.spent.add("last")
+    expect((await f.service.quote({ firstBatchSettled: true })).movable).toBe(30n * TIP)
     f.state.hash = userRecordStateHash(f.options.record)
     chain.sweeps.set(metadataSipa, [{ index: 1n, amount: 24n, txHash: field(101) }])
     chain.messages = true
@@ -379,6 +385,9 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     )
     // The proof runtime has no transaction submission API; all three sends use the destination.
     expect(f.wallet.sendTx).toHaveBeenCalledTimes(3)
+    const refunded = new Set(vi.mocked(f.runtime.build).mock.calls.flatMap(([batch]) => batch.ids))
+    const amount = (id: string) => BigInt(f.candidates.find((c) => c.id === id)!.amount)
+    expect([...refunded].reduce((sum, id) => sum + amount(id), 0n)).toBe(quoted.movable)
   })
   it("proves only the recovery refund when the destination record is already current", async () => {
     const f = fixture()
@@ -402,6 +411,14 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     chain.recurring = false
     f.candidates[0]!.amount = String(TIP + 6n)
     expect(await f.service.movable()).toBe(true)
+  })
+
+  it("quotes a remainder between the two fees as movable once the first refund has settled", async () => {
+    // Metadata fee 5, ordinary fee 2: recurring sponsorship is not active yet.
+    const f = fixture()
+    f.candidates.splice(0, 2, { id: "rest", amount: String(TIP + 4n), kind: "note" })
+    expect(await f.service.quote()).toEqual({ movable: 0n, stranded: TIP + 4n, waiting: 0n })
+    expect((await f.service.quote({ firstBatchSettled: true })).movable).toBe(TIP + 4n)
   })
 
   it("rejects a destination node mismatch before consent or source proving", async () => {

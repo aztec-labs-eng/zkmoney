@@ -15,4 +15,16 @@ export TEST_ACCOUNTS=true L1_CHAIN_ID=31337 ETHEREUM_HOSTS="${L1_RPC_URL:-http:/
 export LOG_LEVEL="${LOG_LEVEL:-info;silent:sequencer;verbose:debug_log}"
 DESTINATION_KEY=0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0cf5d620ea67b97
 export VALIDATOR_PRIVATE_KEYS=$DESTINATION_KEY SEQ_PUBLISHER_PRIVATE_KEYS=$DESTINATION_KEY
-exec aztec start --port "${DESTINATION_PORT:-8081}" --admin-port "${DESTINATION_ADMIN_PORT:-8881}" --local-network
+aztec start --port "${DESTINATION_PORT:-8081}" --admin-port "${DESTINATION_ADMIN_PORT:-8881}" --local-network &
+node=$!
+
+# This deploy sets anvil's block timestamp interval again (../README.md); drop it once the node answers.
+until curl -sf -X POST "http://localhost:${DESTINATION_PORT:-8081}" -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' | grep -q '"result"'; do
+  kill -0 "$node" 2>/dev/null || { echo "destination node exited before answering" >&2; exit 1; }
+  sleep 1
+done
+curl -sf -m 5 -X POST "$ETHEREUM_HOSTS" -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","method":"anvil_removeBlockTimestampInterval","params":[],"id":1}' | grep -q '"result"' \
+  || { echo "could not remove anvil's block timestamp interval on $ETHEREUM_HOSTS" >&2; kill "$node"; exit 1; }
+wait "$node"

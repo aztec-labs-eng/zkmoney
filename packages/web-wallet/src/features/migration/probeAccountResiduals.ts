@@ -69,6 +69,8 @@ export async function probeAccountResiduals(
   residuals: HistoricResidualSummary[]
   /** Non-terminal withdrawals, surfaced so the user knows they are untouched. */
   pendingWithdrawals: number
+  /** The chain tip was unreadable, so no paylink was judged against its claim window. */
+  chainTimeUnknown: boolean
 } | null> {
   const config = getConfig()
   const publicClient = l1PublicClient(config)
@@ -80,7 +82,7 @@ export async function probeAccountResiduals(
   })
   if (historic.length === 0) {
     console.info("[migration] no historic deployments in manifest")
-    return { current, historic, residuals: [], pendingWithdrawals: 0 }
+    return { current, historic, residuals: [], pendingWithdrawals: 0, chainTimeUnknown: false }
   }
 
   const { transactions, pendingPaylinks } = pendingPaylinkService()
@@ -154,5 +156,6 @@ export async function probeAccountResiduals(
     // An incomplete scan stays visible, so an empty result never reads as drained.
     residuals: found.filter((r) => r.hasResiduals || r.incomplete),
     pendingWithdrawals: countPendingWithdrawals(withdrawals.list()),
+    chainTimeUnknown: chainSec === null,
   }
 }

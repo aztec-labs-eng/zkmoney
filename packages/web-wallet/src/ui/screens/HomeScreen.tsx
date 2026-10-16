@@ -55,7 +55,6 @@ import iosApp from "../../assets/home/ios-app.webp"
 import quickFresh from "../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../assets/home/quick-paylink.webp"
 import shareTag from "../../assets/home/share-tag.webp"
-import { ShareTagModal } from "../../features/contacts/ShareTagModal"
 import { useFreshAddressAvailable } from "../../features/withdraw/freshAddressAvailability"
 import { useCopy, useLinkSharing } from "../hooks"
 
@@ -236,7 +235,6 @@ export function HomeScreen() {
   const navigate = useNavigate()
   const phone = usePhoneLayout()
   const [inviteOpen, setInviteOpen] = useState(true)
-  const [shareTagOpen, setShareTagOpen] = useState(false)
   const { code: inviteCode } = useInvite()
   const inviteText = inviteCode && inviteLink(inviteCode)
   const inviteUrl = inviteText && `https://${inviteText}`
@@ -353,6 +351,7 @@ export function HomeScreen() {
       setClaimAsked(false)
     },
     claimAsked,
+    () => setClaimAsked(false),
   )
   const customEndpoints = customEndpointsLabel(getConfig().endpoints)
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
@@ -578,7 +577,7 @@ export function HomeScreen() {
             <button
               type="button"
               className="zkm-btn-reset ww-banner ww-banner--row"
-              onClick={() => setShareTagOpen(true)}
+              onClick={() => navigate("/receive")}
             >
               <img src={shareTag} alt="" />
               <span className="ww-banner__text">
@@ -647,7 +646,6 @@ export function HomeScreen() {
 
       {claim.modal}
       {detailModals}
-      {shareTagOpen && <ShareTagModal onClose={() => setShareTagOpen(false)} />}
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />
       )}
