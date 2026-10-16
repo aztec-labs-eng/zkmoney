@@ -33,6 +33,7 @@ import { failureCode, fireEvent, fireOnboardingEvent, lapTimer } from "../../lib
 import { landingSource } from "../../lib/trafficSource"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { useHoldEndpoints } from "../../ui/endpointsHold"
+import { peekPreBootCreate, takePreBootCreate } from "../../ui/preBootTaps"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import {
   recordDepositAdmission,
@@ -547,7 +548,9 @@ export function OnboardingScreen({
         "",
     ) ?? "",
   )
-  const [inviteBusy, setInviteBusy] = useState(false)
+  // "Get started", tapped while the wallet started: busy from the first frame, run once below.
+  const [startedBeforeBoot] = useState(() => freshStart && peekPreBootCreate())
+  const [inviteBusy, setInviteBusy] = useState(startedBeforeBoot)
   // Embedded, the pill is in the host page's frame, out of reach of a prop.
   useHoldEndpoints(inviteBusy)
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
@@ -880,6 +883,10 @@ export function OnboardingScreen({
       if (gen === inviteGen.current) setInviteBusy(false)
     }
   }
+  useEffect(() => {
+    if (startedBeforeBoot && takePreBootCreate()) void createDrawnWallet()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the tap taken before boot
+  }, [])
   /**
    * Swaps the shown tag for another draw, dropping any kept or picked one; the shown tag stays if the
    * draw fails.

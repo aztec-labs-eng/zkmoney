@@ -122,12 +122,19 @@ fi
 echo "== hashed assets (immutable)"
 aws s3 sync "${DIST}/assets" "s3://${BUCKET}/${KEY_PREFIX}assets" \
   --cache-control "public,max-age=31536000,immutable" \
-  --exclude "*.wasm" --exclude "sqlite3-opfs-async-proxy.js"
+  --exclude "*.wasm" --exclude "*.wasm.gz" --exclude "sqlite3-opfs-async-proxy.js"
 for wasm in "${DIST}"/assets/*.wasm; do
   base="$(basename "${wasm}")"
   [ "${base}" != "sqlite3.wasm" ] || continue
   aws s3 cp "${wasm}" "s3://${BUCKET}/${KEY_PREFIX}assets/${base}" \
     --content-type application/wasm --cache-control "public,max-age=31536000,immutable"
+done
+# bb.js's gzipped wasm, which the browser decodes so bb.js need not.
+for wasm in "${DIST}"/assets/*.wasm.gz; do
+  [ -e "${wasm}" ] || continue
+  aws s3 cp "${wasm}" "s3://${BUCKET}/${KEY_PREFIX}assets/$(basename "${wasm}")" \
+    --content-type application/wasm --content-encoding gzip \
+    --cache-control "public,max-age=31536000,immutable"
 done
 
 echo "== unhashed sqlite runtime pair (${RUNTIME_CACHE_CONTROL} — same names every release)"

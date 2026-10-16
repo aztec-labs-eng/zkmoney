@@ -7,6 +7,7 @@ import initACVM, {
 import initABI, { abiDecodeError, abiEncode } from "@aztec/noir-noirc_abi/web/noirc_abi_wasm.js"
 import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
 import { createLogger } from "@aztec/foundation/log"
+import { barretenbergWasm } from "./bbWasmPath"
 
 export interface NoirCircuit {
   bytecode: string
@@ -35,8 +36,14 @@ export type NoirProofLap = "wasm" | "witness" | "backend" | "proof"
  * the PXE's prover would pass, so its thread-count line still prints.
  */
 export function proverBackend(): Promise<Barretenberg> {
-  return Barretenberg.initSingleton({ logger: createLogger("pxe:prover").verbose })
+  return Barretenberg.initSingleton({
+    logger: createLogger("pxe:prover").verbose,
+    ...barretenbergWasm(),
+  })
 }
+
+/** The simulator's wasm, which the PXE shares: started ahead of a page's first simulation. */
+export const warmNoirWasm = initWasm
 
 /** Starts the witness wasm and the proving backend, so a later proof finds both ready. */
 export function warmNoirProver(): Promise<void> {

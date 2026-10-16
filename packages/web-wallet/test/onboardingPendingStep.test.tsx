@@ -48,6 +48,7 @@ import {
   passkeyTelemetryHarness,
 } from "./support/passkeyTelemetryHarness"
 import { testWalletDbs } from "./support/fakeWalletDb"
+import { peekPreBootCreate, setPreBootCreate } from "../src/ui/preBootTaps"
 import {
   earnedTerms,
   nameClaim,
@@ -3631,6 +3632,31 @@ describe("the wallet owns signup", () => {
       expect(assign).not.toHaveBeenCalled()
       expect(container.textContent).toContain("Get started")
       expect(container.textContent).not.toContain("landing-signin")
+    })
+  })
+
+  it("runs a Get started tapped while the wallet started, once, busy from its first frame", async () => {
+    await withStubbedAssign(async () => {
+      setPreBootCreate(true)
+      let land!: (draw: Awaited<ReturnType<typeof h.drawTag>>) => void
+      h.drawTag.mockImplementationOnce(() => new Promise((resolve) => (land = resolve)))
+      try {
+        await render("/claim")
+        expect(button("Cancel")).toBeDefined()
+        expect(container.textContent).not.toContain("I already have an account")
+        expect(h.drawTag).toHaveBeenCalledTimes(1)
+        expect(peekPreBootCreate()).toBe(false)
+        await act(async () =>
+          land({ tag: "brisk-otter", nameHash: NAME_HASH, grantToken: "draw-token", expiresAt: 0 }),
+        )
+        await settleReads()
+        expect(h.drawTag).toHaveBeenCalledTimes(1)
+        expect(sessionStorage.getItem("obsidion.drawn-offer")).toBe("brisk-otter")
+        // A push, as for a tap after boot, so browser Back returns to the landing.
+        expect(h.navigate).toHaveBeenCalledWith("/")
+      } finally {
+        setPreBootCreate(false)
+      }
     })
   })
 
