@@ -3033,29 +3033,6 @@
   background-clip: text;
   color: transparent;
 }
-.ww-invite-facts {
-  list-style: none;
-  margin: 24px 0;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-}
-.ww-invite-facts li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 4px 0;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.3;
-}
-.ww-invite-facts li svg {
-  flex: none;
-}
 .ww-invite-field {
   display: flex;
   flex-direction: column;
@@ -6329,6 +6306,10 @@ details[open] .ww-withdraw__warning-chevron {
   border-radius: 50%;
   background: linear-gradient(135deg, #7c3aed 0%, #3b82f6 100%);
 }
+/* In the signup stepper the step's own key already marks the passkey. */
+.ww-signup-step .ww-phone-steps__badge {
+  display: none;
+}
 .ww-phone-steps__heading {
   display: flex;
   flex-direction: column;
@@ -8342,9 +8323,6 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-signup-step .ww-invite-modal-head {
   margin-bottom: 24px;
-}
-.ww-signup-step .ww-invite-facts {
-  margin-top: 0;
 }
 .ww-ticket-head {
   display: flex;
