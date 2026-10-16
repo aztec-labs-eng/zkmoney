@@ -5,12 +5,13 @@ import {
   ContactStorage,
   L1_PLACEHOLDER_NAME,
   contactRowFromEntry,
+  useEnsAddress,
   type Contact,
 } from "@obsidion/front-core"
 import { Card, GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
-import { useEnsAddress } from "../../lib/ens"
+import { ensClient } from "../../lib/ens"
 import { shortAddr } from "../../ui/format"
 import { useBack } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
@@ -114,7 +115,7 @@ export function WithdrawScreen() {
   const connected = l1.account
 
   const search = query.trim()
-  const ens = useEnsAddress(search)
+  const ens = useEnsAddress(search, ensClient)
   const raw = ens.name
     ? ens.address ?? ""
     : search || (picked === "connected" ? connected : picked) || ""
