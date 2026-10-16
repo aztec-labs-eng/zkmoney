@@ -512,23 +512,25 @@ async function voucherSponsor(
  * The link's own voucher, when its escrow still holds one: the sponsor context a claim pays itself
  * with, so a claimer fresh from signup needs no subscription. Undefined for an unvouchered or spent
  * link, which only a read that succeeded can say; a read that failed throws {@link VoucherReadError}.
+ * `after`: a PXE read started first, which this one queues behind; the deadline starts once it is
+ * over, so it bounds this read alone.
  */
 async function linkVoucher(
   deps: SponsoredPaylinkDeps,
   params: ReturnType<typeof decodePaylinkInline>,
   timeoutMs = VOUCHER_CHECK_TIMEOUT_MS,
+  after?: Promise<unknown>,
 ): Promise<ClaimSponsorContext | undefined> {
   const sponsor = await voucherSponsor(deps)
   if (!sponsor) return undefined
   let uses: number
   try {
-    uses = await withTimeout(
-      paylinkVoucherUses(
-        { wallet: deps.wallet, contractService: deps.contractService, sponsor },
-        params,
-      ),
-      timeoutMs,
+    const read = paylinkVoucherUses(
+      { wallet: deps.wallet, contractService: deps.contractService, sponsor },
+      params,
     )
+    if (after) await Promise.race([read, after]).catch(() => {})
+    uses = await withTimeout(read, timeoutMs)
   } catch (err) {
     throw new VoucherReadError(err)
   }
@@ -779,10 +781,12 @@ async function claimSponsoredLinkFlow(
   if (isEmail && !zkProof) {
     throw new Error("This link is locked to an email — sign in first to prove ownership")
   }
-  // The operation's row is up already; these reads only fill it in, and none waits on another.
+  // The operation's row is up already; these reads only fill it in. The note read reaches the PXE
+  // first, so the voucher read's deadline waits for it.
+  const noteRead = readPaylinkNote(svc, params)
   const [{ sponsor, voucherRail }, note] = await Promise.all([
-    claimRail(deps, params, Boolean(opts?.fundRegistration)),
-    readPaylinkNote(svc, params),
+    claimRail(deps, params, Boolean(opts?.fundRegistration), noteRead),
+    noteRead,
     isEmail
       ? deps.contractService.registerContractWithName(DEFAULT_CONTRACTS.oidcKeyRegistry)
       : undefined,
@@ -936,9 +940,16 @@ export async function claimRail(
   deps: SponsoredPaylinkDeps,
   params: ReturnType<typeof decodePaylinkInline>,
   fundRegistration: boolean,
+  /** A PXE read the voucher read queues behind, as {@link linkVoucher}'s `after`. */
+  after?: Promise<unknown>,
 ): Promise<{ sponsor: ClaimSponsorContext; voucherRail: ClaimSponsorContext | undefined }> {
   if (fundRegistration) {
-    const voucherRail = await linkVoucher(deps, params, REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS)
+    const voucherRail = await linkVoucher(
+      deps,
+      params,
+      REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS,
+      after,
+    )
     if (!voucherRail)
       throw new Error("this link's voucher is spent, so it cannot pay for the account")
     return { sponsor: voucherRail, voucherRail }
@@ -946,7 +957,7 @@ export async function claimRail(
   try {
     return { sponsor: await claimSponsorContext(deps, RAIL_REGISTERED), voucherRail: undefined }
   } catch (err) {
-    const voucherRail = await linkVoucher(deps, params)
+    const voucherRail = await linkVoucher(deps, params, VOUCHER_CHECK_TIMEOUT_MS, after)
     if (!voucherRail) throw err
     return { sponsor: voucherRail, voucherRail }
   }

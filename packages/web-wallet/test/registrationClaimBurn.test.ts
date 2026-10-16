@@ -663,3 +663,23 @@ describe("the claim's bell row", () => {
     expect(await claim).toBe(HASH)
   })
 })
+
+describe("the claim's voucher read", () => {
+  afterEach(() => vi.useRealTimers())
+
+  it("gets its whole deadline after the note read queued ahead of it on the PXE", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    // The PXE runs one simulation at a time: the note read takes 25 s, then the voucher read 10 s.
+    let queue: Promise<unknown> = Promise.resolve()
+    const serial = <T>(ms: number, value: T) => {
+      const run = queue.then(() => new Promise<T>((r) => setTimeout(() => r(value), ms)))
+      queue = run
+      return run
+    }
+    h.note.mockImplementationOnce(() => serial(25_000, { amount: 3n * 10n ** 18n }))
+    h.voucherUses.mockImplementationOnce(() => serial(10_000, 1))
+    const claim = fund()
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(await claim).toBe(HASH)
+  })
+})
