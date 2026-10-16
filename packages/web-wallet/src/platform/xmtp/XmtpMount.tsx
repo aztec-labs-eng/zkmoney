@@ -31,16 +31,19 @@ import {
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { requestReceivedNotificationInput } from "../../features/requests/requestNotification"
 import { getAuthService } from "../auth/useAuthenticator"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createRequestBindingResolver,
   createRequestSenderPolicy,
   createRequestStoreWrites,
+  isApprovedContact,
 } from "./adapters"
 import { WebXmtpClient } from "./WebXmtpClient"
 import {
   XmtpLifecycle,
+  getXmtpInboxState,
   messagingCapability,
   setXmtpInboxState,
   setXmtpSender,
@@ -132,7 +135,15 @@ async function mountReceivePipeline(
 
   // Sender- and binding-gated — see RequestReceiver.
   const requestReceiver = new RequestReceiver(
-    createRequestStoreWrites(RequestStorage.get()),
+    createRequestStoreWrites(RequestStorage.get(), (request) => {
+      // The catch-up drain replays old DMs; non-contacts' requests stay in their own inbox.
+      if (getXmtpInboxState() !== "ready") return
+      void isApprovedContact(contactStorage, request.contactTag)
+        .then(async (contact) => {
+          if (contact) await notifications.createIfAbsent(requestReceivedNotificationInput(request))
+        })
+        .catch((err) => console.warn("[XmtpMount] request notification failed", err))
+    }),
     receiverLogger,
     createRequestBindingResolver(),
     createRequestSenderPolicy(contactStorage, allowNonContactRequests),

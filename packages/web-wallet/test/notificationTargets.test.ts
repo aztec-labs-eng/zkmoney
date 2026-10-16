@@ -20,6 +20,9 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
 }))
 
 const { notificationRoute } = await import("../src/ui/NotificationsPanel")
+const { requestReceivedNotificationInput } = await import(
+  "../src/features/requests/requestNotification"
+)
 const { bridgeDetailTarget, detailNoticeFor, findBridgeItem, savingsMoveExitOffer } = await import(
   "../src/ui/screens/useActivityEntries"
 )
@@ -92,6 +95,24 @@ describe("notification target -> activity detail", () => {
       to: "/contacts/bob",
     })
     expect(notificationRoute(entry({ type: "contact.added" }))).toBeNull()
+  })
+
+  it("opens a new request's notice on the requester's page", () => {
+    const request = {
+      id: "req-1",
+      contactTag: "bo",
+      amount: 24,
+      asset: "DAI",
+      direction: "incoming" as const,
+      status: "pending" as const,
+      createdAt: 1,
+    }
+    const input = requestReceivedNotificationInput(request)
+    expect(input.description).toBe("@bo requested $24.00")
+    expect(requestReceivedNotificationInput({ ...request, amount: 0 }).description).toBe(
+      "@bo sent you a request",
+    )
+    expect(notificationRoute(entry(input.target))).toEqual({ to: "/contacts/bo" })
   })
 
   it("opens the migration dialog, in place, for funds left on an old version", () => {

@@ -235,7 +235,10 @@ describe("createContactsByL2", () => {
 describe("createRequestStoreWrites", () => {
   it("lands an incoming request in RequestStorage and applies status flips", async () => {
     const requests = new RequestStorage(memStorage())
-    const receiver = new RequestReceiver(createRequestStoreWrites(requests))
+    const inserted: string[] = []
+    const receiver = new RequestReceiver(
+      createRequestStoreWrites(requests, (request) => inserted.push(request.id)),
+    )
     const announce = {
       kind: "request" as const,
       requestId: "req-1",
@@ -250,6 +253,7 @@ describe("createRequestStoreWrites", () => {
     expect((await receiver.process({ content: announce })).status).toBe("accepted")
     // Duplicate delivery is a no-op.
     expect((await receiver.process({ content: announce })).status).toBe("duplicate")
+    expect(inserted).toEqual(["req-1"])
 
     const rows = await requests.list()
     expect(rows).toHaveLength(1)

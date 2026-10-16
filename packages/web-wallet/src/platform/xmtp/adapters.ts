@@ -13,6 +13,7 @@ import {
   type Contact,
   type ContactsByL2,
   type IncomingRequestInput,
+  type PaymentRequest,
   type RequestSenderPolicy,
   type RequestStorage,
   type RequestStoreWrites,
@@ -87,28 +88,41 @@ export function createRequestBindingResolver(
   }
 }
 
+/** A contact the user added; a transfer sender the scan auto-added is not one. */
+export async function isApprovedContact(
+  contacts: { getEntries(): Promise<Contact[]> },
+  tag: string,
+): Promise<boolean> {
+  const rows = (await contacts.getEntries()).filter(isPaymentContactEntry).map(contactRowFromEntry)
+  return approvedContactTags(rows).has(tag.toLowerCase())
+}
+
 /** With the Settings toggle off, only contacts the user added may send requests. */
 export function createRequestSenderPolicy(
   contacts: { getEntries(): Promise<Contact[]> },
   allowNonContacts: () => boolean,
 ): RequestSenderPolicy {
   return {
-    async admitsRequester(tag: string): Promise<boolean> {
-      if (allowNonContacts()) return true
-      const rows = (await contacts.getEntries())
-        .filter(isPaymentContactEntry)
-        .map(contactRowFromEntry)
-      return approvedContactTags(rows).has(tag.toLowerCase())
-    },
+    admitsRequester: async (tag: string) => allowNonContacts() || isApprovedContact(contacts, tag),
   }
 }
 
-/** Receiver writes over the front-core `RequestStorage`, via the shared row mapping. */
-export function createRequestStoreWrites(store: RequestStorage): RequestStoreWrites {
+/**
+ * Receiver writes over the front-core `RequestStorage`, via the shared row mapping. `onInserted`
+ * sees each request the first time it is stored.
+ */
+export function createRequestStoreWrites(
+  store: RequestStorage,
+  onInserted?: (request: PaymentRequest) => void,
+): RequestStoreWrites {
   return {
     findById: (requestId: string) => store.findById(requestId),
-    addIncomingRequest: (input: IncomingRequestInput) =>
-      store.addIfAbsent(incomingRequestToRow(input)),
+    addIncomingRequest: async (input: IncomingRequestInput) => {
+      const row = incomingRequestToRow(input)
+      const result = await store.addIfAbsent(row)
+      if (result.inserted) onInserted?.(row)
+      return result
+    },
     applyStatus: (requestId, status: RequestTerminalStatus, txHash?: string) =>
       store.applyStatus(requestId, status, txHash),
   }

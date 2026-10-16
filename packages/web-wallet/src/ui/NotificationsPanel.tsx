@@ -46,6 +46,7 @@ const ICON: Record<string, string> = {
   "arrow.uturn.backward": "reply",
   "person.crop.circle.badge.plus": "user-follow",
   "clock.arrow.circlepath": "history-clock",
+  "dollarsign.arrow.circlepath": "payments-arrows",
 }
 
 export interface NotificationRoute {
@@ -60,8 +61,8 @@ export interface NotificationRoute {
 }
 
 /**
- * Where a row tap lands: a mutual add opens the contact, funds on an old version the migration
- * dialog, everything else the matching activity detail.
+ * Where a row tap lands: a mutual add or a request opens the contact, funds on an old version the
+ * migration dialog, everything else the matching activity detail.
  */
 export function notificationRoute(entry: AppNotificationEntry): NotificationRoute | null {
   const t = entry.target as {
@@ -71,7 +72,7 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
     sourceId?: string
     contactId?: string
   }
-  if (t.type === "contact.added") {
+  if (t.type === "contact.added" || t.type === "request.received") {
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
   }
   if (t.type === "migration.residuals") return { migration: true }
