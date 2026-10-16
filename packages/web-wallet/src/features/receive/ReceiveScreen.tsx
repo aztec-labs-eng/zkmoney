@@ -15,7 +15,7 @@ import { REQUESTS_PATH } from "../requests/nonContactView"
 import { requestFromContact } from "../contacts/contactPay"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
-import { CODE_LOGO, ReceiveCodeCard, ReceivePaid, WaitingLine } from "./ReceiveCodeFace"
+import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
 import { parseRequestAmount } from "./receiveView"
 import { RequestContactPicker } from "./RequestContactPicker"
 import { useCodeForm } from "./useCodeForm"
@@ -139,7 +139,7 @@ export function ReceiveScreen() {
   ) : (
     <>
       <section className="ww-request-form">
-        <label className="zkm-field">
+        <label className={`zkm-field${form.amountError ? " zkm-field--error" : ""}`}>
           <span className="zkm-field__label">Amount</span>
           <span
             className="zkm-field__box ww-request-form__amount"
@@ -158,6 +158,7 @@ export function ReceiveScreen() {
             />
             <span className="ww-request-form__unit">USD</span>
           </span>
+          {form.amountError && <span className="zkm-field__error">{form.amountError}</span>}
         </label>
         <label className="zkm-field">
           <span className="zkm-field__label ww-request-form__label">
@@ -211,7 +212,6 @@ export function ReceiveScreen() {
               </button>
             </span>
           </div>
-          <WaitingLine code={code} />
         </div>
       ) : (
         <div role="tabpanel">
@@ -262,7 +262,6 @@ export function ReceiveScreen() {
               <TopNavIconButton icon="x" ariaLabel="Close full screen" onClick={exitFull} />
             </div>
             <ReceiveCodeCard tag={tag} code={code} />
-            <WaitingLine code={code} />
             <div className="ww-receive-full__print">
               <div className="ww-receive__actions">
                 <PrimaryGradientButton

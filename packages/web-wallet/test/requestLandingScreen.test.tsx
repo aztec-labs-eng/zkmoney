@@ -353,7 +353,9 @@ describe("RequestLandingScreen accountless landing", () => {
     )
     await render(fragmentFor(), true)
     expect(resolve).toHaveBeenCalledTimes(1)
-    expect(container.textContent).toContain("RPC unavailable")
+    // The raw failure goes to the console, never the page.
+    expect(container.textContent).not.toContain("RPC unavailable")
+    expect(container.textContent).toContain("Couldn't prepare a payment address.")
     await click("Try again")
     expect(resolve).toHaveBeenCalledTimes(2)
     expect(button("Pay with an Ethereum wallet").disabled).toBe(true)
@@ -557,6 +559,7 @@ describe("RequestLandingScreen accountless landing", () => {
     ])("tells %s when nobody holds the tag", async (_who, id) => {
       identity.value = id
       await render("", false, undefined, "/pay/nobody")
+      expect(container.textContent).toContain("Pay @nobody")
       expect(container.textContent).toContain("no zk.money account with this name")
       expect(container.textContent).not.toContain("send-sheet")
       expect(container.textContent).not.toContain("Pay with an Ethereum wallet")

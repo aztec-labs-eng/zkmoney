@@ -23,18 +23,33 @@ export const bodyText = async (page: Page) =>
   (await page.locator("body").innerText()).replace(/\s+/g, " ")
 
 /**
+ * Picks `choice` on the creation sheet's dropdown where it is offered and not already picked. A
+ * sheet with one option has no dropdown, and keeps that option.
+ */
+export async function chooseSignUpOption(page: Page, choice: string): Promise<void> {
+  const sheet = page.getByTestId("phone-steps")
+  if ((await sheet.getAttribute("data-choice")) === choice) return
+  const trigger = page.getByTestId("phone-steps-choice")
+  if (!(await trigger.isVisible())) return
+  await trigger.click()
+  await expect(page.getByRole("listbox")).toBeVisible()
+  const option = page.getByTestId(`phone-steps-option-${choice}`)
+  if (await option.isVisible()) await option.click()
+  else await page.keyboard.press("Escape")
+}
+
+/**
  * A laptop holds every passkey ceremony at the creation sheet until the user presses on; the
  * suite's default posture is a laptop, so every ceremony trigger is followed by this. The sheet
  * opens on this computer's own managers where the browser's claims allow it (a Mac at the floor
- * running the suite locally), so the phone route is picked first: every flow here creates over the
+ * running the suite locally), so the phone is picked first: every flow here creates over the
  * roaming authenticator with a cross-device request, whatever machine runs it.
  */
 export async function continuePastPhoneSteps(page: Page, timeout = 60_000): Promise<void> {
-  const phone = page.getByTestId("phone-steps-phone")
-  const shown = phone.or(page.getByTestId("phone-steps-continue")).first()
-  await expect(shown).toBeVisible({ timeout })
-  if (await phone.isVisible()) await phone.click()
-  await page.getByTestId("phone-steps-continue").click({ timeout })
+  const proceed = page.getByTestId("phone-steps-continue")
+  await expect(proceed).toBeVisible({ timeout })
+  await chooseSignUpOption(page, "phone")
+  await proceed.click({ timeout })
 }
 
 /**

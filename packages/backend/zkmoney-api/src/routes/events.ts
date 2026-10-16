@@ -644,6 +644,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
       "other",
     ],
     platform_authenticator: ["yes", "no", "unknown"],
+    extension: ["none", "1password", "bitwarden", "other"],
     made_on: [
       "unknown",
       "ios_app",

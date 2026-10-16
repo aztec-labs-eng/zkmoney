@@ -171,8 +171,9 @@ route, request count (`prompts`), attempt number, last request duration (`elapse
 creations the phone-route check (`phone_reach`), on failed rows that ended on a thrown value the
 thrown value's name from a closed list (`error_name`, never its text), on phone rows what the
 browser answered about a built-in authenticator (`platform_authenticator`, read once per page load),
-on assertions where the passkey was made as its user handle claims (`made_on`), device class, and
-OS and browser families with majors. The values are the closed list in
+which password-manager script wraps the page's passkey creation (`extension`, read as the row is
+sent), on assertions where the passkey was made as its user handle claims (`made_on`), device
+class, and OS and browser families with majors. The values are the closed list in
 `packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
 
 This data comes from two collection methods, and `platform` tells them apart. A passkey step that the
@@ -241,6 +242,17 @@ Caveats:
   code after the request reads `TypeError`, so read that name with `reason` and the release before
   blaming the browser. `platform_authenticator` is what the browser claimed, once per page load,
   not what the request met; a row sent before the read settled carries none.
+- **`extension` is the wrapper's class as the row is sent, named by two markers.** A call is
+  scripted unless its source is the browser's own print, `function create() { [native code] }`
+  (a bound function or a Proxy prints without the name on Chrome, Edge, Brave and Firefox; Safari
+  keeps a bound function's name and misses it). The word `fallbackRequested` names Bitwarden and the word
+  `hints` 1Password, so `other` is every script the markers do not name, a 1Password build they
+  miss and a native-printing wrapper such as Dashlane's included, and `none` is a method that
+  printed as the browser's own or a source the page could not read. An absent prop is a row from a
+  front built before the prop, a row the API projected before it listed the prop, or a reader that
+  threw outside the classifier or answered off the list, never `none`. It is not the provider that answered and not a count
+  of people. A fall in `1password` with a matching rise in `other` across a release is the signal
+  to re-capture 1Password's wrapper.
 - **`phone_reach` sizes laptops that cannot reach a phone; it does not explain closed QR sheets.**
   It is what the browser answered (`ok`, `no_hybrid`, `unknown`) on a laptop creation the check
   let start. A `no_hybrid` laptop is offered only a security key, so every closed QR sheet reads
@@ -256,18 +268,26 @@ Caveats:
   before the handle carried it, by the iOS app, by a creation that wrote nothing, or by a laptop
   whose steer was suppressed (the e2e build). Every value names the device class, OS family and
   route the creating page asked for, never which authenticator answered, and nothing verifies it.
-  It rides the row's own channel: the wallet's enter and unlock rows carry it only with consent,
-  while onboarding, hand-off and campaign rows carry it identifier-free.
+  On a laptop that route is the one the sheet asked for, so `*_qr` from Safari or Firefox, whose one
+  "phone or a security key" option asks for another device, means phone or key, and `*_local` may
+  be a security key picked under This computer; a `create` row's `route` is the route the answer
+  came back on. It rides the row's own channel: the wallet's enter and unlock rows carry it only
+  with consent, while onboarding, hand-off and campaign rows carry it identifier-free. It is also
+  the watch for a passkey made on a Mac that later reads wrong: `sign_in` and `unlock` rows refused
+  as `passkey_mismatch` or `no_wallet_for_passkey` with `made_on = mac_local`. The signal is
+  partial, for the reasons above, and does not separate that case from the known bug with a passkey
+  made on an iPhone.
 - **Three refusal reasons belong to a laptop creating on its own manager.** `apple_below_floor` is
-  an Apple Passwords answer where the policy does not admit it (a Mac whose reported macOS is
-  outside the admitted ranges, 15.7.5 or a later macOS 15 or 26.4.1 or later, or a Windows row),
+  an Apple Passwords answer the wallet cannot keep: one the policy does not admit (Chromium
+  reporting macOS 14 or earlier, or a Windows row), or one with no key material on a row that
+  admits it (Safari or Firefox, which report no macOS version, on macOS 14 or earlier),
   `provider_unnamed` an answer whose id the browser withheld or zeroed, and
   `local_route_mismatch` another device answering a request for this one. All three come after a
   passkey was made (`credential_created = yes`), so each is an orphan passkey the user was told
-  about; a rise in `apple_below_floor` on one macOS major is a floor being hit, not a defect. The
-  event carries the major version only (`os_major`), which tells macOS 15 from 26 but not which
-  side of a floor a Mac is on; sign-in and unlock rows carry no patch version either, and say
-  where the passkey was made only through `made_on`, described above.
+  about; `apple_below_floor` on macOS 14 is the macOS 15 floor being hit, not a defect, while one
+  on macOS 15 or 26 is unexpected and worth a look. The event carries the major version only
+  (`os_major`), and only from Chromium; sign-in and unlock rows carry no patch version either, and
+  say where the passkey was made only through `made_on`, described above.
 - **Provider is reported only on creation.** Assertions carry no AAGUID, so sign-in, unlock and
   approval events report `unknown`.
 - **`not_reported` readings are hypotheses.** An all-zero AAGUID names no provider (security keys
