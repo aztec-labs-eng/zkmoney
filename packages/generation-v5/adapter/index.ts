@@ -25,7 +25,8 @@ import {
   type ObsidionAccount,
 } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts"
-import { createPublicClient, http, type Address, type PublicClient } from "viem"
+import { createPublicClient, http, type Address, type Chain, type PublicClient } from "viem"
+import { foundry, mainnet, sepolia } from "viem/chains"
 import { createPxeStore } from "../src/platform/storage/createPxeStore"
 import type {
   SourceGenerationModule,
@@ -85,6 +86,14 @@ export const accountAddress: SourceGenerationModule["accountAddress"] = async (o
 
 const hexBuffer = (hex: string) => Buffer.from(hex.replace(/^0x/, ""), "hex")
 
+/** The portal binding reads the chain id from its client, as the v5 wallet's `l1ChainFor` gives it. */
+const l1Chain = (id: number): Chain =>
+  [mainnet, sepolia, foundry].find((chain) => chain.id === id) ?? {
+    ...foundry,
+    id,
+    name: `Chain ${id}`,
+  }
+
 export const open: SourceGenerationModule["open"] = async (params) => {
   const node = createNode(params.nodeUrl)
   const { rollupAddress } = await node.getL1ContractAddresses()
@@ -108,7 +117,10 @@ export const open: SourceGenerationModule["open"] = async (params) => {
     (challenge) => passkey.sign(challenge),
   )
   const account = await wallet.createObsidionAccount(Fr.fromString(params.account.secretKey), auth)
-  const client = createPublicClient({ transport: http(params.l1RpcUrl) }) as PublicClient
+  const client = createPublicClient({
+    chain: l1Chain(params.l1ChainId),
+    transport: http(params.l1RpcUrl),
+  }) as PublicClient
   return session({ wallet, account, client, network: params.network })
 }
 
