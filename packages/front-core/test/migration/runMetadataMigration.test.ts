@@ -18,11 +18,30 @@ describe("authorized migration run", () => {
     await vi.advanceTimersByTimeAsync(10)
     expect(await run).toMatchObject({ phase: "needsAttention" })
     expect(advance.mock.calls).toEqual([
-      [true, expect.any(AbortSignal)],
-      [false, expect.any(AbortSignal)],
+      [true, expect.any(AbortSignal), { observeOnly: false }],
+      [false, expect.any(AbortSignal), { observeOnly: false }],
     ])
     await vi.advanceTimersByTimeAsync(100)
     expect(advance).toHaveBeenCalledTimes(2)
+  })
+
+  it("observes without the user's start and stops once the run needs the user", async () => {
+    vi.useFakeTimers()
+    const advance = vi
+      .fn()
+      .mockResolvedValueOnce({ phase: "arriving" })
+      .mockResolvedValueOnce({ phase: "recovering" })
+    const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
+      signal: new AbortController().signal,
+      pollMs: 10,
+      observeOnly: true,
+    })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(await run).toMatchObject({ phase: "recovering" })
+    expect(advance.mock.calls).toEqual([
+      [false, expect.any(AbortSignal), { observeOnly: true }],
+      [false, expect.any(AbortSignal), { observeOnly: true }],
+    ])
   })
 
   it("pauses after an in-flight step without starting another transaction", async () => {

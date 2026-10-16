@@ -136,18 +136,22 @@ function groupAsItem(group: WithdrawalGroup): BridgeActivityItem {
 }
 
 /**
- * A migration is one exit (a withdrawal record with `intent: "migration"`) and one arrival (the
- * SIPA that exit pays), reported as one move of funds rather than a withdrawal and a deposit. An
- * upgrade's first refund arrives at its update-metadata SIPA, with no exit record.
+ * A migration is one exit (a withdrawal record with `intent: "migration"`, or an upgrade's refund
+ * batch) and one arrival (the SIPA that exit pays), reported as one move of funds rather than a
+ * withdrawal and a deposit. An upgrade's first refund arrives at its update-metadata SIPA.
  */
-function migrationMatcher(items: BridgeActivityItem[]): (item: BridgeActivityItem) => boolean {
-  const arrivals = new Set(
-    items.flatMap((i) =>
+function migrationMatcher(
+  items: BridgeActivityItem[],
+  upgradeArrivals: readonly string[],
+): (item: BridgeActivityItem) => boolean {
+  const arrivals = new Set([
+    ...items.flatMap((i) =>
       i.kind === "bridge.withdrawal" && i.record.intent === "migration"
         ? [i.record.recipient.toLowerCase()]
         : [],
     ),
-  )
+    ...upgradeArrivals,
+  ])
   return (item) =>
     item.kind === "bridge.withdrawal"
       ? item.record.intent === "migration"
@@ -493,7 +497,10 @@ export class BridgeNotificationProducer implements NotificationProducer {
           !(item.kind === "bridge.withdrawal" && item.record.groupId),
       )
       .concat(withdrawalGroupsOf(withdrawals).map(groupAsItem))
-    const isMigration = migrationMatcher(bridgeItems)
+    const isMigration = migrationMatcher(
+      bridgeItems,
+      items.flatMap((i) => (i.kind === "upgrade.batch" ? [i.batch.recipient.toLowerCase()] : [])),
+    )
     await this.retireRecovered(withdrawals)
     if (this.liveRows) await this.syncLiveRows(bridgeItems, isMigration)
 

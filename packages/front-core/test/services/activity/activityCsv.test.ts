@@ -206,9 +206,32 @@ const DEPOSIT_KINDS: Record<
   ],
 }
 
+const UPGRADE_STATES: Record<string, boolean> = {
+  planned: false,
+  sent: false,
+  refunded: true,
+  received: true,
+}
+
+const upgradeBatch = (state: string): ActivityItem => ({
+  kind: "upgrade.batch",
+  batch: {
+    run: "run",
+    id: "remaining-0",
+    first: false,
+    recipient: SIPA,
+    amount: (10n * 10n ** 18n).toString(),
+    exitFee: (10n ** 17n).toString(),
+    state: state as "sent",
+    tx: "0xcarrier",
+    startTime: 1,
+  },
+})
+
 /** Feed item kinds whose rows come from somewhere else. */
 const ITEM_KINDS: Record<string, "exported" | "from transactions"> = {
   "bridge.withdrawal": "exported",
+  "upgrade.batch": "exported",
   "bridge.sipaDeposit": "exported",
   "p2p": "from transactions",
   "paylink": "from transactions",
@@ -226,6 +249,7 @@ describe("every stored kind is pinned here", () => {
     ["depositPhases", DEPOSIT_PHASES],
     ["depositKinds", DEPOSIT_KINDS],
     ["itemKinds", ITEM_KINDS],
+    ["upgradeStates", UPGRADE_STATES],
   ] as const)("%s", (name, table) => {
     expect(keys(table)).toEqual([...ACTIVITY_CSV_COVERAGE[name]].sort())
   })
@@ -282,6 +306,26 @@ describe("withdrawals", () => {
       fee: { amount: "0.75", currency: "DAI" },
       aztecTxHash: "0xl2",
       ethereumTxHash: "0xl1",
+    })
+  })
+})
+
+describe("upgrade batches", () => {
+  it.each(Object.entries(UPGRADE_STATES))("state %s exported: %s", (state, exported) => {
+    expect(!!only({ items: [upgradeBatch(state)] })).toBe(exported)
+  })
+
+  it("leaves the old version as a migration, the tip its fee, and arrives as one", () => {
+    const rows = buildActivityCsvRows({
+      transactions: [],
+      requests: [],
+      items: [upgradeBatch("received"), deposit({ sipaAddress: SIPA })],
+    })
+    expect(rows.map((r) => r.type).sort()).toEqual(["Migration in", "Migration out"])
+    expect(rows.find((r) => r.type === "Migration out")).toMatchObject({
+      sent: { amount: "9.9", currency: "DAI" },
+      fee: { amount: "0.1", currency: "DAI" },
+      aztecTxHash: "0xcarrier",
     })
   })
 })

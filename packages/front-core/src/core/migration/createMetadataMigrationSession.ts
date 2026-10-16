@@ -27,6 +27,7 @@ import type { IStorageAdapter, StorageLock } from "../storages/adapter"
 import { MetadataMigrationController } from "./MetadataMigrationController"
 import { MigrationFundingStore } from "./MigrationFundingStore"
 import { ApprovalGate, savedChallengeSigner, webAuthnAssertionCodec } from "./savedApprovals"
+import type { UpgradeActivity } from "./upgradeActivity"
 
 export interface MetadataMigrationSessionOptions {
   wallet: ObsidionWallet
@@ -41,6 +42,8 @@ export interface MetadataMigrationSessionOptions {
   lock: StorageLock
   key: string
   passkey?: MetadataConsentSigner["passkey"]
+  /** Told of every write, so activity lists this run's batches. */
+  activity?: UpgradeActivity
   source(
     context: Pick<
       MetadataMigrationServiceOptions,
@@ -92,11 +95,12 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   }
   const bindingWitness = (nameHash: Hex) =>
     metadataMigrationBinding(o.secretKey, o.account.getAddress().toString() as Hex, nameHash)
+  const storage = o.activity ? o.activity.reporting(o.key, o.storage) : o.storage
   const approvals = `${o.key}/approvals`
   const gate = new ApprovalGate()
   const source = await o.source(
     context,
-    new MigrationFundingStore(o.storage, `${o.key}/source`),
+    new MigrationFundingStore(storage, `${o.key}/source`),
     (sign) => savedChallengeSigner(sign, o.storage, approvals, webAuthnAssertionCodec, gate),
   )
   const passkey = o.passkey && {
@@ -140,6 +144,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   })
   return {
     service,
-    controller: new MetadataMigrationController(o.storage, service, o.key, o.lock, gate),
+    controller: new MetadataMigrationController(storage, service, o.key, o.lock, gate),
   }
 }

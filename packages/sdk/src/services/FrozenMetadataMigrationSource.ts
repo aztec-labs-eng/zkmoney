@@ -278,6 +278,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         sourceSelection: ids,
         sourceKind: kind,
         fromBlock: String(await o.client.getBlockNumber()),
+        createdAt: Date.now(),
       })
     await onSelected?.(id)
     const built = await o.runtime.build({ kind, ids }, recipient, tip)
@@ -419,6 +420,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         sourceSelection: selected.ids,
         sourceKind: selected.kind,
         fromBlock: String(await o.client.getBlockNumber()),
+        createdAt: Date.now(),
         ...coordinates,
       }
       const id = `remaining-${index++}`
@@ -487,22 +489,17 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
         onTxHash: async (hash) => {
           signal?.throwIfAborted()
-          await o.batches.set(id, { ...batch, broadcastTx: hash })
+          await o.batches.set(id, { ...batch, broadcastTx: hash, sentAt: Date.now() })
         },
       })
     }
     await this.reconcileRemaining()
-    const remaining = await this.remaining()
-    if (
-      remaining.every(({ batch }) => batch.received) &&
-      (await this.movable((await this.ordinaryFee()) + 1n, true))
-    )
-      throw new ApprovalNeededError("More funds reached the old version; approve moving them")
   }
 
   /**
    * Bring every sent batch up to date from chain evidence. It never signs and never sends. A spent
-   * refund nullifier on L1 is the refund, whatever its carrier's receipt says.
+   * refund nullifier on L1 is the refund, whatever its carrier's receipt says. Funds that reach the
+   * source once every batch arrived wait for the user's approval.
    */
   async reconcileRemaining(): Promise<void> {
     const o = this.o
@@ -530,6 +527,11 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       )
         await o.batches.set(id, { ...batch, refunded: true, received: true })
     }
+    if (
+      (await this.remaining()).every(({ batch }) => batch.received) &&
+      (await this.movable((await this.ordinaryFee()) + 1n, true))
+    )
+      throw new ApprovalNeededError("More funds reached the old version; approve moving them")
   }
 
   /** Whether every planned batch has been sent. */

@@ -9,6 +9,7 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   SIPADepositStore,
+  UpgradeActivity,
   type SIPADepositRecord,
   type WithdrawalPhase,
   type WithdrawalRecord,
@@ -235,6 +236,57 @@ describe("migration activity rows", () => {
     await arrival({ phase: "recoverable", amount: "84.5" })
     const shown = await rows()
     expect(shown).toContainEqual(expect.stringMatching(/^Migration \| Arriving on new network/))
+  })
+})
+
+// A later refund batch of an upgrade rides its own send, not a burn, to its own deposit address.
+describe("upgrade batch rows", () => {
+  const RUN = "metadata-migration/0xnew/0xold/0xaccount"
+  const upgrades = UpgradeActivity.get(webStorage)
+  const batch = async (patch: Record<string, unknown>) => {
+    await webStorage.setItem(RUN, JSON.stringify({ phase: "arriving" }))
+    await webStorage.setItem(
+      `${RUN}/source/remaining-0`,
+      JSON.stringify({
+        binding: "b",
+        recipient: SIPA,
+        amount: (10n * 10n ** 18n).toString(),
+        exitFee: (10n ** 17n).toString(),
+        fromBlock: "1",
+        createdAt: 1_000,
+        sourceSelection: ["n"],
+        ...patch,
+      }),
+    )
+    await upgrades.addRun(RUN)
+  }
+  afterEach(async () => {
+    await webStorage.setItem("metadata-migration/runs", "[]")
+    await upgrades.changed()
+  })
+
+  it("shows a planned batch nowhere until it is sent", async () => {
+    await batch({})
+    await arrival()
+    expect(await rows()).toEqual([])
+  })
+
+  it("shows a sent batch leaving the old network below the arrival it brings", async () => {
+    await batch({ broadcastTx: "0xa", sentAt: 1_500 })
+    await arrival()
+    expect(await rows()).toEqual([
+      "Migration | Arriving on new network | Pending",
+      "Migration | Leaving old network | -$10 | Pending",
+    ])
+  })
+
+  it("keeps the batch as a finished leg below its received arrival", async () => {
+    await batch({ broadcastTx: "0xa", sentAt: 1_500, refunded: true, received: true })
+    await arrival({ phase: "claimed", amount: "9.9" })
+    expect(await rows()).toEqual([
+      expect.stringMatching(/^Migration \| Arrived/),
+      "Migration | Left old network | -$10",
+    ])
   })
 })
 

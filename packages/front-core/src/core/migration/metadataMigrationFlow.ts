@@ -84,6 +84,8 @@ export interface MetadataMigrationSteps {
    * false when the destination record was already current, so no bootstrap carried a first deposit.
    */
   recoverRemaining(plan: string, published: boolean, signal?: AbortSignal): Promise<void>
+  /** Bring every sent batch up to date from chain evidence, never signing or sending. */
+  reconcileRemaining?(plan: string): Promise<void>
 }
 
 export function newMetadataMigration(id: string, binding: string): MetadataMigrationRecord {
@@ -121,13 +123,18 @@ function needsApproval(error: unknown): boolean {
  * A completed migration is observed again, since funds can reach the source after it.
  *
  * `start` is the user's own action: before anything is published it first rebuilds the saved plan,
- * so `signal` can still stop it. A cancel leaves the record as last saved.
+ * so `signal` can still stop it. A cancel leaves the record as last saved. `observeOnly` reconciles
+ * what was sent and saves what it sees, but never prepares, signs or sends.
  */
 export async function advanceMetadataMigration(
   initial: MetadataMigrationRecord,
   steps: MetadataMigrationSteps,
   persist: (record: MetadataMigrationRecord) => Promise<void>,
-  { start = false, signal }: { start?: boolean; signal?: AbortSignal } = {},
+  {
+    start = false,
+    signal,
+    observeOnly = false,
+  }: { start?: boolean; signal?: AbortSignal; observeOnly?: boolean } = {},
 ): Promise<MetadataMigrationRecord> {
   let record = { ...initial }
   const save = async (patch: Partial<MetadataMigrationRecord>) => {
@@ -142,7 +149,8 @@ export async function advanceMetadataMigration(
     // No hash means this driver never authorized RPC submission. A stale plan is prepared again,
     // with fresh consent; any other stop keeps it and its saved approvals. Submitted plans stay intact.
     const unpublished = !record.bootstrapTx && !record.subscriptionTx
-    if (record.phase === "needsAttention" && unpublished && record.stale) {
+    if (observeOnly && !record.plan) return record
+    if (!observeOnly && record.phase === "needsAttention" && unpublished && record.stale) {
       await save({ plan: undefined, draft: undefined, phase: "preparing", stale: undefined })
     }
     if (!record.plan) {
@@ -150,7 +158,7 @@ export async function advanceMetadataMigration(
       const plan = await steps.prepare(record.draft, (draft) => save({ draft }), signal, progress)
       signal?.throwIfAborted()
       await save({ plan, draft: undefined, phase: "broadcasting" })
-    } else if (start) {
+    } else if (start && !observeOnly) {
       await steps.ready(record.plan, signal, !unpublished, progress)
       signal?.throwIfAborted()
     }
@@ -173,7 +181,10 @@ export async function advanceMetadataMigration(
     } else if (observed.recurringSponsorship && observed.metadataSettled) {
       await save({ phase: observed.sent ? "arriving" : "recovering", error: undefined })
       signal?.throwIfAborted()
-      await steps.recoverRemaining(plan, !!record.bootstrapTx, signal)
+      if (observeOnly) await steps.reconcileRemaining?.(plan)
+      else await steps.recoverRemaining(plan, !!record.bootstrapTx, signal)
+    } else if (observeOnly) {
+      return record
     } else if (observed.messagesReady) {
       if (record.subscriptionTx && observed.subscriptionStatus !== "dropped") {
         if (observed.subscriptionStatus === "reverted") {

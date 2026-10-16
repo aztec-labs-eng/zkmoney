@@ -23,6 +23,7 @@ import {
   ActivityFeed,
   SIPADepositStore,
   TransactionStorage,
+  UpgradeActivity,
   RequestStorage,
   approvedContactTags,
   buildPaidLinkRows,
@@ -71,6 +72,7 @@ import {
   useSavingsSource,
   useEnsName,
   type SavingsMoveRecord,
+  type UpgradeBatchItem,
 } from "@obsidion/front-core"
 import { ensClient } from "../../lib/ens"
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
@@ -102,6 +104,7 @@ import { IncomingRequestDetailModal } from "../../features/requests/IncomingRequ
 import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
 import { CancelRequestLinkModal } from "../../features/requests/CancelRequestLinkModal"
 import { SavingsMoveDetailModal } from "../../features/savings/SavingsMoveDetailModal"
+import { UpgradeBatchDetailModal } from "./UpgradeBatchDetailModal"
 import { savingsFinalizeDeployment } from "../../features/savings/savingsGateway"
 import {
   SavingsMoveRow,
@@ -266,6 +269,22 @@ function WithdrawalRow({
           ? [{ title: exit.title, actionStyle: "gradient" as const, onClick: exit.onStart }]
           : []),
       ]}
+    />
+  )
+}
+
+/** An upgrade's refund batch leaving the old version; its arrival is the deposit row above it. */
+function UpgradeBatchRow({ batch, onOpen }: { batch: UpgradeBatchItem; onOpen: () => void }) {
+  return (
+    <ActivityListRow
+      counterparty="Migration"
+      counterpartyBadge={batch.state === "sent" ? "Leaving old network" : "Left old network"}
+      timestamp={rowTimestamp(batch.startTime)}
+      amount={`-${usdFigure(formatUnits(BigInt(batch.amount), DEFAULT_DECIMALS))}`}
+      statusLabel={batch.state === "sent" ? "Pending" : undefined}
+      avatarIcon="wallet"
+      onClick={onOpen}
+      ariaLabel="Open upgrade transfer details"
     />
   )
 }
@@ -596,6 +615,11 @@ export function useActivityEntries(): ActivityEntriesState {
   const { records: depositRecords, hydrated: depositsHydrated } = useCachedRecords(
     useMemo(() => SIPADepositStore.get(webStorage), []),
   )
+  const upgrades = UpgradeActivity.get(webStorage)
+  const upgradesHydrated = useSyncExternalStore(
+    useCallback((listener: () => void) => upgrades.onChanged(listener), [upgrades]),
+    () => upgrades.loaded(),
+  )
   const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [transactionsHydrated, setTransactionsHydrated] = useState(false)
@@ -607,6 +631,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // A record's localId or a group's id (disjoint: `wdraw_...` against 0x hex). Held by id, not by
   // value: the tracker advances the record while the sheet is open and the ladder has to follow it.
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
+  const [upgradeDetailId, setUpgradeDetailId] = useState<string | null>(null)
   const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
   const [tagDetailId, setTagDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
@@ -622,7 +647,12 @@ export function useActivityEntries(): ActivityEntriesState {
   // time crosses those boundaries, and offers neither until the tip has been read.
   const chainNow = usePolledChainSeconds(paylinkDeps?.wallet.node)
 
-  useEffect(() => feed.onChanged(setItems), [feed])
+  // Read again once subscribed: a source can load between the first render and this effect.
+  useEffect(() => {
+    const unsubscribe = feed.onChanged(setItems)
+    setItems(feed.list())
+    return unsubscribe
+  }, [feed])
 
   // A just-created paylink or a tapped notification lands here with its row key in router state;
   // open its detail once the row exists, then clear the state so a back/refresh doesn't reopen it.
@@ -879,6 +909,12 @@ export function useActivityEntries(): ActivityEntriesState {
   // Records with a groupId show as their group, never as plain withdrawal rows.
   const withdrawalGroups = useMemo(() => withdrawalGroupsOf(withdrawalRecords), [withdrawalRecords])
   const groupDetail = withdrawalGroups.find((g) => g.groupId === withdrawalDetailId) ?? null
+  const upgradeDetail =
+    items.flatMap((item) =>
+      item.kind === "upgrade.batch" && `${item.batch.run}/${item.batch.id}` === upgradeDetailId
+        ? [item.batch]
+        : [],
+    )[0] ?? null
 
   // Request-link SIPAs render as the request row, not a generic deposit.
   const linkedSipas = requestLinkedSipaAddresses(requests)
@@ -888,6 +924,14 @@ export function useActivityEntries(): ActivityEntriesState {
     withdrawalRecords
       .filter((r) => r.intent === "migration")
       .map((r) => [r.recipient.toLowerCase(), r] as const),
+  )
+  // An upgrade's refund batch, by the SIPA it pays: its arrival shows from the send on.
+  const upgradeExits = new Map(
+    items.flatMap((item) =>
+      item.kind === "upgrade.batch" && item.batch.state !== "planned"
+        ? [[item.batch.recipient.toLowerCase(), item.batch] as const]
+        : [],
+    ),
   )
   // Registration addresses a burn from this wallet paid (a payment link's signup): the burn row is
   // the registration's, what left the balance; the feed keeps the deposit leg behind it.
@@ -1126,21 +1170,47 @@ export function useActivityEntries(): ActivityEntriesState {
           },
         ]
       }
+      if (item.kind === "upgrade.batch") {
+        const { batch } = item
+        if (batch.state === "planned") return []
+        const id = `${batch.run}/${batch.id}`
+        return [
+          {
+            id,
+            ts: batch.startTime,
+            direction: "out",
+            pending: batch.state === "sent",
+            node: (
+              <UpgradeBatchRow
+                key={id}
+                batch={batch}
+                onOpen={() => {
+                  setNotice(undefined)
+                  setUpgradeDetailId(id)
+                }}
+              />
+            ),
+          },
+        ]
+      }
       if (item.kind === "bridge.sipaDeposit") {
         const burn = migrationBurns.get(item.record.sipaAddress.toLowerCase())
-        // A migration's arrival shows from the burn on, funded or not; unfunded behind a failed
+        const upgrade = upgradeExits.get(item.record.sipaAddress.toLowerCase())
+        const exitTime = burn ? burn.endTime ?? burn.startTime : upgrade?.startTime
+        // A migration's arrival shows from its exit on, funded or not; unfunded behind a failed
         // burn, it never receives anything.
         if (
-          ((!burn || burn.phase === "failed") && isUnfundedSipaDeposit(item.record)) ||
+          ((!burn || burn.phase === "failed") && !upgrade && isUnfundedSipaDeposit(item.record)) ||
           linkedSipas.has(item.record.sipaAddress.toLowerCase())
         ) {
           return []
         }
-        const pending = !!burn && isUnfundedSipaDeposit(item.record)
+        const pending = (!!burn || !!upgrade) && isUnfundedSipaDeposit(item.record)
         // A migration's arrival sits directly above its exit, pending or funded.
-        const ts = burn
-          ? Math.max(pending ? 0 : bridgeItemTime(item), (burn.endTime ?? burn.startTime) + 1)
-          : bridgeItemTime(item)
+        const ts =
+          exitTime !== undefined
+            ? Math.max(pending ? 0 : bridgeItemTime(item), exitTime + 1)
+            : bridgeItemTime(item)
         const openDetail = () => {
           setNotice(undefined)
           setDepositDetailId(item.record.sipaAddress)
@@ -1184,10 +1254,14 @@ export function useActivityEntries(): ActivityEntriesState {
             node: (
               <DepositRow
                 key={item.record.sipaAddress}
-                row={sipaDepositIntentRow(item.record, tag, !!burn)}
+                row={sipaDepositIntentRow(item.record, tag, !!burn || !!upgrade)}
                 processing={item.processing}
-                arriving={pending ? { net: migrationAmounts(burn)?.netDisplay } : undefined}
-                time={burn ? ts : undefined}
+                arriving={
+                  pending
+                    ? { net: burn ? migrationAmounts(burn)?.netDisplay : undefined }
+                    : undefined
+                }
+                time={exitTime !== undefined ? ts : undefined}
                 onOpen={openDetail}
                 onExit={() => openDepositExit(item.record, item.processing)}
               />
@@ -1275,6 +1349,7 @@ export function useActivityEntries(): ActivityEntriesState {
     }),
     hydrated:
       depositsHydrated &&
+      upgradesHydrated &&
       withdrawalsHydrated &&
       transactionsHydrated &&
       requestsHydrated &&
@@ -1310,6 +1385,9 @@ export function useActivityEntries(): ActivityEntriesState {
             }
             exit={withdrawalExit(withdrawalDetail)}
           />
+        )}
+        {upgradeDetail && (
+          <UpgradeBatchDetailModal batch={upgradeDetail} onClose={() => setUpgradeDetailId(null)} />
         )}
         {groupDetail && (
           <FreshWithdrawalDetailModal

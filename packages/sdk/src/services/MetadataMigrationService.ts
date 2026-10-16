@@ -98,6 +98,8 @@ export interface MetadataMigrationSource {
   ): Promise<void>
   /** Whether every planned later batch has been sent. */
   remainingSent?(): Promise<boolean>
+  /** Bring every sent batch up to date from chain evidence, never signing or sending. */
+  reconcileRemaining?(): Promise<void>
   remainingComplete(): Promise<boolean>
   /**
    * What a run moves from here now, by the rule each batch applies: the first must net at least
@@ -685,6 +687,11 @@ export class MetadataMigrationService {
       BigInt(plan.fromBlock),
       resolution.messageSecret,
     )
+  }
+
+  async reconcileRemaining(raw: string): Promise<void> {
+    await this.restore(raw)
+    await this.options.source.reconcileRemaining?.()
   }
 
   async recoverRemaining(raw: string, published: boolean, signal?: AbortSignal): Promise<void> {

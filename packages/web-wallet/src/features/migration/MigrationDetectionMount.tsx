@@ -116,6 +116,8 @@ export function MigrationDetectionMount() {
   // Nothing on a retired version can move, and the account still has to update its registration.
   const [registrationOnly, setRegistrationOnly] = useState(false)
   const [funding, setFunding] = useState<Awaited<ReturnType<MetadataMigrationService["funding"]>>>()
+  // Followers of each arriving upgrade's source: its funds already move, so it is not offered.
+  const [following, setFollowing] = useState<ReadonlyMap<string, number>>(new Map())
   const migrationRun = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
 
@@ -178,6 +180,41 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount || !current || !historic) return
     let cancelled = false
+    const observing = new AbortController()
+    // Every batch of an arriving upgrade is sent: its run finishes from chain evidence with no
+    // click, no prompt and no send. It asks for the dialog only if it stops for the user.
+    const observe = async (source: OxideEnvTuple) => {
+      if (!contractService || !tokenService) return
+      const portal = source.portal.toLowerCase()
+      const count = (by: number) => (now: ReadonlyMap<string, number>) =>
+        new Map(now).set(portal, (now.get(portal) ?? 0) + by)
+      setFollowing(count(1))
+      try {
+        const session = await createWebMetadataMigration({
+          wallet: obsidionWallet,
+          account: obsidionAccount,
+          contractService,
+          toTokenService: tokenService,
+          historic: source,
+          current,
+        })
+        await session.controller.load()
+        const record = await runMetadataMigration(session.controller, {
+          signal: observing.signal,
+          observeOnly: true,
+        })
+        if (observing.signal.aborted || !record) return
+        if (record.phase === "done") {
+          await loadAssets()
+          await refresh()
+          return
+        }
+        setResumeSource(source)
+        setMetadataRecord(record)
+      } finally {
+        setFollowing(count(-1))
+      }
+    }
     void (async () => {
       for (const source of [...historic, current]) {
         const raw = await webStorage.getItem(
@@ -187,6 +224,12 @@ export function MigrationDetectionMount() {
         if (!raw) continue
         const record = JSON.parse(raw) as MetadataMigrationRecord
         if (record.phase === "done") continue
+        if (record.phase === "arriving") {
+          void observe(source).catch((error) =>
+            console.warn("[migration] arriving upgrade check failed:", error),
+          )
+          continue
+        }
         setResumeSource(source)
         setMetadataRecord(record)
         return
@@ -195,8 +238,9 @@ export function MigrationDetectionMount() {
     })().catch((error) => console.warn("[migration] metadata probe failed:", error))
     return () => {
       cancelled = true
+      observing.abort()
     }
-  }, [obsidionWallet, obsidionAccount, current, historic])
+  }, [obsidionWallet, obsidionAccount, current, historic, contractService, tokenService])
 
   useEffect(() => {
     if (!obsidionWallet) return
@@ -278,10 +322,12 @@ export function MigrationDetectionMount() {
   const quoteOf = (r: HistoricResidualSummary) =>
     metadataFlow ? quoted?.quotes.get(r.tuple.portal.toLowerCase()) : undefined
   // Without the metadata flow a live balance moves whole, and nothing moves a frozen source.
+  const followed = (r: HistoricResidualSummary) =>
+    (following.get(r.tuple.portal.toLowerCase()) ?? 0) > 0
   const movableState = (r: HistoricResidualSummary) =>
     !metadataFlow
       ? !r.frozen && r.balance > 0n
-      : holdsFunds(r)
+      : holdsFunds(r) && !followed(r)
         ? quoteOf(r) && quoteOf(r)!.movable > 0n
         : false
   const migratable = residuals.find((r) => movableState(r) === true)
@@ -372,7 +418,11 @@ export function MigrationDetectionMount() {
   // deposit in transit, a paylink still in its claim window) are a notification, not a boot modal:
   // the modal asks only for an action.
   const stuck = residuals.flatMap((r) =>
-    residualItems(r, { metadataFlow, quote: quoteOf(r), executing: r === executing }),
+    residualItems(r, {
+      metadataFlow,
+      quote: quoteOf(r),
+      executing: r === executing || followed(r),
+    }),
   )
   const notes = stuck.map(itemNote)
   const description = notes.join(" · ")

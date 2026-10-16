@@ -405,6 +405,30 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       expect(titles).not.toContain("Deposit complete")
     })
 
+    it("reports an upgrade batch's arrival as the move's end", async () => {
+      producer.start()
+      feed.emit([
+        {
+          kind: "upgrade.batch",
+          batch: {
+            run: "run",
+            id: "remaining-0",
+            first: false,
+            recipient: SIPA_ADDRESS,
+            amount: "10",
+            exitFee: "0",
+            state: "received",
+            startTime: 1_000,
+          },
+        },
+        sipaDeposit({ phase: "claimed", endTime: 1_200 }),
+      ])
+      await producer.flush()
+      const titles = notifications.list().map((e) => e.title)
+      expect(titles).toContain("Migration complete")
+      expect(titles).not.toContain("Deposit complete")
+    })
+
     it("reports an upgrade's first refund, which has no exit record, as a move", async () => {
       producer.start()
       feed.emit([sipaDeposit({ phase: "claimed", intent: "metadata", endTime: 1_200 })])
