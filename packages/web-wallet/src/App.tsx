@@ -297,9 +297,17 @@ function SipaDepositsMount() {
  * without one is routed without waiting on the PXE. A tag drawn for this tab's signup lets the
  * visitor in to Home, which hosts the signup until the passkey exists.
  */
-function WalletEntryGate() {
+export function WalletEntryGate() {
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
-  if (!loadOnboardedIdentity() && !draft) return <Navigate to="/claim" replace />
+  const ready = useBootReady()
+  if (!loadOnboardedIdentity() && !draft)
+    return (
+      <>
+        <Navigate to="/claim" replace />
+        {/* The redirect is no first screen: the boot screen holds until /claim's own wait. */}
+        {!ready && <BootSplash />}
+      </>
+    )
   return <Outlet />
 }
 
