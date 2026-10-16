@@ -15,7 +15,7 @@ import { DepositFact } from "../../ui/screens/DepositFact"
 import { tokenAmountLabel } from "./AddressLimits"
 import type { DepositTokenOption } from "./loadDepositFacts"
 import { WaitingBlock } from "./WaitingBlock"
-import { Blockie, L1AddressText } from "../../ui/L1AddressText"
+import { L1AddressText } from "../../ui/L1AddressText"
 import ethBadge from "../../assets/deposit/eth-fill.svg"
 
 /** Creating: no address to show yet. Waiting: copied, watching the address. Spotted: funds seen. */
@@ -61,16 +61,6 @@ export function LimitsRow({
         {action}
       </b>
     </div>
-  )
-}
-
-/** The deposit address with its blockie and MetaMask's ends in bold, to check against a wallet. */
-function DepositAddress({ address, cut }: { address: string; cut?: boolean }) {
-  return (
-    <>
-      <Blockie address={address} />
-      <L1AddressText address={address} cut={cut} />
-    </>
   )
 }
 
@@ -217,7 +207,7 @@ export function DepositAddressSheet({
         <DepositFact label="Address">
           {copyButton(
             "zkm-btn-reset ww-deposit-sheet__addr ww-deposit-sheet__addr--row",
-            address && <DepositAddress address={address} cut />,
+            address && <L1AddressText address={address} cut />,
           )}
         </DepositFact>
         {publishing && address && (
@@ -259,7 +249,7 @@ export function DepositAddressSheet({
         )}
         {copyButton(
           "zkm-btn-reset ww-deposit-sheet__addr",
-          address && <DepositAddress address={address} />,
+          address && <L1AddressText address={address} />,
         )}
         {publishing && address && <BroadcastStatusRow address={address} />}
         {live}
