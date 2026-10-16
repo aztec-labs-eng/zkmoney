@@ -140,6 +140,14 @@ export const PASSKEY_PLATFORM_AUTHENTICATORS = ["yes", "no", "unknown"] as const
 export type PasskeyPlatformAuthenticator = (typeof PASSKEY_PLATFORM_AUTHENTICATORS)[number]
 
 /**
+ * Which extension's script wraps the page's passkey creation, read from the wrapper's source when
+ * the row is sent. `none` is the browser's own method or one the page could not read; `other` is
+ * any script the markers do not name.
+ */
+export const PASSKEY_EXTENSIONS = ["none", "1password", "bitwarden", "other"] as const
+export type PasskeyExtension = (typeof PASSKEY_EXTENSIONS)[number]
+
+/**
  * Where the passkey an assertion answered with was made, as its user handle claims: the device
  * class and the route the creating page asked for. `unknown` is a handle that carries no
  * recognisable provenance.
@@ -220,6 +228,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS = {
   phone_reach: PASSKEY_PHONE_REACHES,
   error_name: PASSKEY_ERROR_NAMES,
   platform_authenticator: PASSKEY_PLATFORM_AUTHENTICATORS,
+  extension: PASSKEY_EXTENSIONS,
   made_on: PASSKEY_MADE_ON,
   device_class: PASSKEY_DEVICE_CLASSES,
   os: PASSKEY_OS_FAMILIES,

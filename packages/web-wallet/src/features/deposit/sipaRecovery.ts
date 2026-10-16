@@ -488,7 +488,6 @@ async function registrationCandidate(
     publicClient,
     env,
     tuple,
-    network: config.network,
   })
   const derivation = await derive({
     owner: pending.account as Address,

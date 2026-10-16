@@ -4,7 +4,16 @@
  * flow's operation starts proving (a flow with no ceremony), or when the operation leaves this
  * page. A flow that fails, or a ceremony that fails, stays so its screen can say why.
  */
-import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react"
 import { provingProgress } from "@obsidion/proving-progress"
 import type { OperationRecord } from "@obsidion/front-core"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
@@ -12,9 +21,16 @@ import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { flowCopy } from "./operationCopy"
 import { currentOperation, getOperationStore } from "./operations"
 
+export interface OperationHandOffHandle {
+  /** Leave now, as the hand-off would: the bell carries the operation, which runs on. */
+  leave(): void
+}
+
 export interface OperationHandOffProps {
   /** Leave the flow's surface. Called at most once. */
   onLeave: () => void
+  /** For a surface whose own close leaves the same way. */
+  ref?: Ref<OperationHandOffHandle>
   /** Offered on the working beat while the flow can still honour it. */
   onCancel?: () => void
   /**
@@ -43,6 +59,7 @@ export function OperationHandOff({
   renderWorking,
   until = "handoff",
   prepared = false,
+  ref,
 }: OperationHandOffProps) {
   const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
   const [, refresh] = useReducer((n: number) => n + 1, 0)
@@ -57,6 +74,7 @@ export function OperationHandOff({
     if (rootId.current) void store.markHandedOff(rootId.current).catch(() => {})
     leaveRef.current()
   }, [])
+  useImperativeHandle(ref, () => ({ leave }), [leave])
 
   // The flow's operation is the root one running when this mounts, or the first to start after.
   useEffect(() => {

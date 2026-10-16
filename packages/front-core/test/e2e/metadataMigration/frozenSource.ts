@@ -90,15 +90,13 @@ export async function prepareFrozenMetadataSource(
     l1DepositAndClaimPrivateBalance({
       oxideStack: source.stack,
       wallet: chain.wallet,
-      feePaymentMethod: chain.sponsoredFeePaymentMethod,
-      claimSender: chain.accounts[0]!,
       recipient: user.getAddress(),
       amount,
       sharedSecretFr: Fr.random(),
       l1ChainId: 31337n,
       teeSigner: source.signer,
       tokenContract: source.tokenContract,
-      adminUrl: chain.adminUrl,
+      nodeUrl: chain.nodeUrl,
     })
   // The funding deposit is first: in `notes` it is claimed before the freeze, so it refunds as notes.
   const descriptors = [source.deposit]

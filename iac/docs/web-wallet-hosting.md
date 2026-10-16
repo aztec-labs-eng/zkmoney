@@ -30,6 +30,7 @@ Any host of this bundle must do all of these. The desktop launcher's local serve
 | SPA fallback only for paths without an extension | Missing `/assets/*` or `*.wasm` must 404 | `index.html` is served as wasm and the PXE hangs at boot |
 | `/link`, `/request` and `/pay/<tag>` serve `link.html`, `request.html` and `pay.html` | Shared payment links and pay pages get their own preview card | Link previews describe the wrong page |
 | `.wasm` served as `application/wasm` | Set as S3 metadata by the publish script | PXE hangs at boot |
+| `.wasm.gz` served as `application/wasm` with `Content-Encoding: gzip` | Set as S3 metadata by the publish script; the browser inflates bb.js's wasm off the main thread | bb.js ungzips it itself, about 1 s slower on a phone; the desktop launcher serves it so |
 | `/svc/*` proxied on the same origin, allowlisted paths only | Predicate has no CORS; keys stay server-side | Screening and analytics fail |
 | No Content-Security-Policy | A strict CSP blocks wasm proving | Proving fails |
 | Hashed `/assets/*` cached forever; HTML and the unhashed `sqlite3.wasm` and `sqlite3-opfs-async-proxy.js` no-cache | Releases take effect at once | Stale runtime across releases |

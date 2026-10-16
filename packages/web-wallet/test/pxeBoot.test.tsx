@@ -6,6 +6,7 @@ import type { AztecNode } from "@aztec/aztec.js/node"
 import type { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
 import { BootSplash, type PxeBootTarget } from "../src/ui/PxeBoot"
 import { resetModulesAsActiveTab } from "./support/activeTab"
+import { stubProvingDevice } from "./support/provingDevice"
 
 const h = vi.hoisted(() => ({
   initializePXE: vi.fn(),
@@ -101,6 +102,23 @@ describe("PxeBootProvider", () => {
     expect(h.initializePXE).toHaveBeenCalledWith(
       expect.objectContaining({ chainIdentity: IDENTITY }),
     )
+  })
+
+  it("reports a finished boot with the device class proving depends on", async () => {
+    const restore = stubProvingDevice(true, 10)
+    try {
+      h.initializePXE.mockResolvedValue(undefined)
+      await mount()
+      await flush()
+      expect(h.fireEvent).toHaveBeenCalledWith("pxe_boot_completed", {
+        duration_ms: expect.any(Number),
+        attempts: 1,
+        cross_origin_isolated: true,
+        hardware_concurrency: 10,
+      })
+    } finally {
+      restore()
+    }
   })
 
   it("publishes and reports a boot that fails while this tab is active", async () => {

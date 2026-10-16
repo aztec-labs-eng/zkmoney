@@ -4,7 +4,13 @@
  */
 import { expect, type Page } from "@playwright/test"
 import { CHAIN_POLL, mineBlocks } from "./chain"
-import { continuePastPhoneSteps, readAccountStorage, readWalletKey, walletEntries } from "./browser"
+import {
+  chooseSignUpOption,
+  continuePastPhoneSteps,
+  readAccountStorage,
+  readWalletKey,
+  walletEntries,
+} from "./browser"
 import { fundRegistrationDeposit } from "./l1"
 
 // registrationTerms.ts: one key per `account:tag`, all under this prefix (the legacy single key
@@ -102,9 +108,13 @@ export async function onboard(
   // enters the wallet. A laptop holds at the phone steps first; a phone's passkey opens at once.
   await page.getByRole("button", { name: /^Deposit/ }).click()
   if (opts?.posture !== "phone") {
-    if (opts?.route === "local")
-      await page.getByTestId("phone-steps-local").click({ timeout: 60_000 })
-    else await continuePastPhoneSteps(page)
+    if (opts?.route === "local") {
+      const proceed = page.getByTestId("phone-steps-continue")
+      await expect(proceed).toBeVisible({ timeout: 60_000 })
+      await chooseSignUpOption(page, "computer")
+      await expect(page.getByTestId("phone-steps")).toHaveAttribute("data-choice", "computer")
+      await proceed.click()
+    } else await continuePastPhoneSteps(page)
   }
   // Home's activation card opens the deposit screen, which keeps the claimed tag and broadcasts the
   // registration address.
