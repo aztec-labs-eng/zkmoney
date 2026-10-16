@@ -1,4 +1,9 @@
-import { ApprovalNeededError, StalePlanError } from "@obsidion/sdk"
+import {
+  ApprovalNeededError,
+  MigrationHaltedError,
+  StalePlanError,
+  type MigrationHalt,
+} from "@obsidion/sdk"
 
 /** Shared migration driver. Contract actions live in the SDK adapter; this layer owns durability. */
 export type MetadataMigrationPhase =
@@ -32,6 +37,8 @@ export interface MetadataMigrationRecord {
   error?: string
   /** The error was a stale plan, so the next run prepares again. */
   stale?: boolean
+  /** The error repeats on every retry, and why. */
+  halt?: MigrationHalt
   /** Batch approvals given so far in this run's preparation, of how many. */
   approvals?: { approved: number; total: number }
 }
@@ -97,6 +104,13 @@ function isStalePlan(error: unknown): boolean {
   return error instanceof StalePlanError || (error as Error | undefined)?.name === "StalePlanError"
 }
 
+function haltOf(error: unknown): MigrationHalt | undefined {
+  if (error instanceof MigrationHaltedError) return error.halt
+  return (error as Error | undefined)?.name === "MigrationHaltedError"
+    ? (error as MigrationHaltedError).halt
+    : undefined
+}
+
 function needsApproval(error: unknown): boolean {
   return (
     error instanceof ApprovalNeededError ||
@@ -138,7 +152,10 @@ export async function advanceMetadataMigration(
   const progress = (approved: number, total: number) => save({ approvals: { approved, total } })
   try {
     if ((await steps.binding()) !== record.binding) {
-      throw new Error("Switch back to the account and deployments used to start this upgrade")
+      throw new MigrationHaltedError(
+        "account",
+        "Switch back to the account and deployments used to start this upgrade",
+      )
     }
     // No hash means this driver never authorized RPC submission. A stale plan is prepared again,
     // with fresh consent; any other stop keeps it and its saved approvals. Submitted plans stay intact.
@@ -183,7 +200,8 @@ export async function advanceMetadataMigration(
     } else if (observed.messagesReady) {
       if (record.subscriptionTx && observed.subscriptionStatus !== "dropped") {
         if (observed.subscriptionStatus === "reverted") {
-          throw new Error(
+          throw new MigrationHaltedError(
+            "chain",
             "The sponsorship transaction reverted. Its consumed attestation and subscription must be reconciled before retrying",
           )
         }
@@ -198,7 +216,8 @@ export async function advanceMetadataMigration(
       })
     } else if (record.bootstrapTx) {
       if (observed.bootstrapStatus === "reverted") {
-        throw new Error(
+        throw new MigrationHaltedError(
+          "chain",
           "The upgrade transaction was included but its public execution reverted. The initial sponsored allowance may be spent; a free retry is unavailable",
         )
       }
@@ -223,7 +242,8 @@ export async function advanceMetadataMigration(
       }
     } else {
       if (observed.bootstrapSpent && !observed.recurringSponsorship) {
-        throw new Error(
+        throw new MigrationHaltedError(
+          "chain",
           "This identity has already used its initial sponsored transaction on this FPC. Changing metadata does not renew that allowance",
         )
       }
@@ -249,6 +269,7 @@ export async function advanceMetadataMigration(
       phase: "needsAttention",
       error: error instanceof Error ? error.message : String(error),
       stale: isStalePlan(error) || undefined,
+      halt: haltOf(error),
     })
   }
   return record

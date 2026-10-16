@@ -15,6 +15,7 @@ function fixture() {
     metadataSettled: false,
     messagesReady: false,
     recurringSponsorship: false,
+    sent: false,
     complete: false,
   }
   const persist = vi.fn(async (record: MetadataMigrationRecord) => {
@@ -203,6 +204,7 @@ describe("shared metadata migration", () => {
         metadataSettled: false,
         messagesReady: false,
         recurringSponsorship: false,
+        sent: false,
         complete: false,
       }
     })
@@ -324,6 +326,7 @@ describe("shared metadata migration", () => {
       phase: "needsAttention",
       allowance: "spent",
       bootstrapStatus: "reverted",
+      halt: "chain",
     })
     expect(steps.broadcast).toHaveBeenCalledTimes(1)
     expect(steps.fund).not.toHaveBeenCalled()
