@@ -79,7 +79,9 @@ export interface SourceGenerationSession {
   frozenSummary(o: {
     tuple: OxideEnvTuple
     depositDescriptors: () => Promise<FrozenDepositDescriptor[]>
-  }): Promise<{ notes: string; deposits: number; waiting: number } | undefined>
+  }): Promise<
+    { notes: string; deposits: number; waiting: number; waitingAmount: string } | undefined
+  >
   refundRuntime(o: {
     tuple: OxideEnvTuple
     /** Paid the relayer tip: the destination's operation executor. */

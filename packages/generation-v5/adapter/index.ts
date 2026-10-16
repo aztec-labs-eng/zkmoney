@@ -14,12 +14,14 @@ import {
   createNode,
   fetchSipaEvents,
   FrozenRefundMigrationRuntime,
-  frozenSourceSummary,
   getBroadcasterArtifact,
   loadTeeSigner,
   ObsidionAccountContractManager,
   ObsidionWallet,
   passkeyRefundOwner,
+  readRefundableFrozenDeposits,
+  readRefundableFrozenNotes,
+  syncSourcePxe,
   TokenService,
   WebAuthnAlphaAuthProvider,
   type ObsidionAccount,
@@ -173,16 +175,56 @@ function session(o: {
       }))
     },
 
+    // Mirrors v5's `frozenSourceSummary`, and also sums what the waiting deposits hold.
     async frozenSummary({ tuple, depositDescriptors }) {
       await registerClaimFpc(tuple)
-      const summary = await frozenSourceSummary({
-        client,
+      const portal = portalOf(tuple)
+      if (!(await portal.isFrozen())) return undefined
+      await syncSourcePxe({
+        node: wallet.node,
+        pxe: wallet.pxe,
+        rollupVersion: await portal.getRollupVersion(),
+      })
+      const tokenService = await TokenService.create(
         wallet,
         account,
-        tuple,
-        depositDescriptors,
-      })
-      return summary && { ...summary, notes: summary.notes.toString() }
+        AztecAddress.fromStringUnsafe(tuple.l2Token),
+      )
+      const [notes, deposits] = await Promise.all([
+        readRefundableFrozenNotes({
+          portal,
+          token: await tokenService.getTokenContract(),
+          node: wallet.node,
+          owner: account.getAddress(),
+          resolveSpendMetadata: await account.makeSpendMetadataResolver(),
+        }),
+        readRefundableFrozenDeposits({
+          portal,
+          inbox: await depositInbox(client as unknown as ViemClient, portal),
+          node: wallet.node,
+          depositMetadata: await (
+            await account.makeDepositSpendMetadataResolver()
+          )(account.getAddress()),
+          descriptors: await depositDescriptors(),
+        }),
+      ])
+      let ready = 0
+      let waiting = 0
+      let waitingAmount = 0n
+      for (const deposit of deposits) {
+        if (!deposit.waits) {
+          ready++
+          continue
+        }
+        waiting++
+        waitingAmount += BigInt(deposit.descriptor.amount)
+      }
+      return {
+        notes: notes.reduce((sum, { note }) => sum + note.amount.toBigInt(), 0n).toString(),
+        deposits: ready,
+        waiting,
+        waitingAmount: waitingAmount.toString(),
+      }
     },
 
     async refundRuntime({ tuple, tipRecipient, depositDescriptors }) {
@@ -230,6 +272,11 @@ function session(o: {
       )
     },
   }
+}
+
+// A copy of v5's unexported `depositInbox` in FrozenRefundMigrationRuntime.ts.
+async function depositInbox(client: ViemClient, portal: OxidePortalContract) {
+  return new InboxContract(client, await portal.getInbox())
 }
 
 function plainRuntime(runtime: FrozenRefundMigrationRuntime): SourceRefundRuntime {
