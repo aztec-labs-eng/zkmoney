@@ -137,7 +137,8 @@ function groupAsItem(group: WithdrawalGroup): BridgeActivityItem {
 
 /**
  * A migration is one exit (a withdrawal record with `intent: "migration"`) and one arrival (the
- * SIPA that exit pays), reported as one move of funds rather than a withdrawal and a deposit.
+ * SIPA that exit pays), reported as one move of funds rather than a withdrawal and a deposit. An
+ * upgrade's first refund arrives at its update-metadata SIPA, with no exit record.
  */
 function migrationMatcher(items: BridgeActivityItem[]): (item: BridgeActivityItem) => boolean {
   const arrivals = new Set(
@@ -150,7 +151,7 @@ function migrationMatcher(items: BridgeActivityItem[]): (item: BridgeActivityIte
   return (item) =>
     item.kind === "bridge.withdrawal"
       ? item.record.intent === "migration"
-      : arrivals.has(item.record.sipaAddress.toLowerCase())
+      : item.record.intent === "metadata" || arrivals.has(item.record.sipaAddress.toLowerCase())
 }
 
 /** A grouped leg keys its rows by its group, so the pair keeps one live row across the hand-off. */

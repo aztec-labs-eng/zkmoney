@@ -124,6 +124,11 @@ const SLOW_SCAN_INTERVAL_MS = 5 * 60_000
  * A missing record is an event discovered just now, which always is. A replayed one is
  * history replayed onto this device, so nothing is due on it either.
  */
+/** Whether a record is due a scan this run: on the fast lane, or past the slow lane's interval. */
+function scanDue(record: SIPADepositRecord | null, now: number): boolean {
+  return isFastLane(record, now) || now - (record?.lastScanAt ?? 0) >= SLOW_SCAN_INTERVAL_MS
+}
+
 function isFastLane(record: SIPADepositRecord | null, now: number): boolean {
   if (!record) return true
   // A sweep or an L1->L2 settlement is in flight; both land in minutes.
@@ -181,7 +186,7 @@ export interface SipaDepositSyncDeps {
   refreshBalance?: () => Promise<void>
   /** Items the pass has checked, once its events are read and the total is known. */
   onProgress?: (done: number, total: number) => void
-  store: Pick<SIPADepositStore, "get" | "upsert" | "list">
+  store: Pick<SIPADepositStore, "get" | "upsert" | "list" | "remove">
   tuple: OxideEnvTuple
   /** The recipient account this PXE discovers events for. */
   recipient: AztecAddress
@@ -293,15 +298,21 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     deps.recipient,
   )
   const seen = new Set<string>()
+  const kinds = await Promise.all(events.map((event) => eventKind(event, deps.recipient)))
+  const eventKey = (i: number) => pinKey(events[i]!.sharedSecretSalt.toString(), kinds[i]!)
 
   // A self-initiated SIPA's record was written at derivation, before its event existed. Index those
-  // records by salt so an event and its record never disagree on the address. A registration
-  // restarted at another fee reuses its salt at a new address, so one salt can pin several.
-  const localBySalt = new Map<string, Address[]>()
+  // records by salt and intent kind so an event and its record never disagree on the address. A
+  // registration restarted at another fee reuses its salt at a new address, so one key can pin
+  // several. An upgrade's update-metadata SIPA and its subscription's DepositSIPA share a salt; the
+  // kind keeps them apart.
+  const localByKey = new Map<string, Address[]>()
   for (const r of deps.store.list()) {
     if (!r.messageSecret) continue
-    const salt = r.messageSecret.toLowerCase()
-    localBySalt.set(salt, [...(localBySalt.get(salt) ?? []), r.sipaAddress])
+    for (const kind of recordKinds(r)) {
+      const key = pinKey(r.messageSecret, kind)
+      localByKey.set(key, [...(localByKey.get(key) ?? []), r.sipaAddress])
+    }
   }
 
   // One head bounds every SIPA's scan this run, and is what each persists as scanned-through — so
@@ -367,9 +378,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     },
   }
 
-  const replaying = events.some(
-    (n) => !localBySalt.has(n.sharedSecretSalt.toString().toLowerCase()),
-  )
+  const replaying = events.some((_, i) => !localByKey.has(eventKey(i)))
   // A pass that discovers events with no local record is replaying history onto this device, so it
   // holds the balance and activity placeholders until its claims have refreshed the chain view.
   // Otherwise it only joins a catch-up already in progress.
@@ -379,12 +388,10 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       : undefined
   const recipientKey = deps.recipient.toString().toLowerCase()
   const eventPins = new Map<string, number>()
-  for (const event of events) {
-    const secretHex = event.sharedSecretSalt.toString()
-    if (!eventPins.has(secretHex)) {
-      eventPins.set(secretHex, localBySalt.get(secretHex.toLowerCase())?.length ?? 1)
-    }
-  }
+  events.forEach((_, i) => {
+    const key = eventKey(i)
+    if (!eventPins.has(key)) eventPins.set(key, localByKey.get(key)?.length ?? 1)
+  })
   const recordItems = deps.store
     .list()
     .filter(
@@ -392,7 +399,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
         !!r.messageSecret &&
         !isSettledSipaPhase(r.phase) &&
         r.recipientL2Address?.toLowerCase() === recipientKey &&
-        !eventPins.has(r.messageSecret.toLowerCase()),
+        !recordSeen({ ...r, messageSecret: r.messageSecret }, new Set(eventPins.keys())),
     ).length
   const total = [...eventPins.values()].reduce((sum, n) => sum + n, 0) + recordItems
   let done = 0
@@ -416,11 +423,11 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   }
 
   try {
-    for (const event of events) {
-      const secretHex = event.sharedSecretSalt.toString()
-      if (seen.has(secretHex)) continue
-      seen.add(secretHex)
-      const pins = localBySalt.get(secretHex.toLowerCase()) ?? [undefined]
+    for (const [i, event] of events.entries()) {
+      const key = eventKey(i)
+      if (seen.has(key)) continue
+      seen.add(key)
+      const pins = localByKey.get(key) ?? [undefined]
       for (const pin of pins) {
         await plan("event", () =>
           syncOneEvent(deps, event, depositImplementation, result, run, pin),
@@ -434,7 +441,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     for (const r of deps.store.list()) {
       if (!r.messageSecret || isSettledSipaPhase(r.phase)) continue
       if (r.recipientL2Address?.toLowerCase() !== recipientKey) continue
-      if (seen.has(r.messageSecret.toLowerCase())) continue
+      if (recordSeen({ ...r, messageSecret: r.messageSecret }, seen)) continue
       const secret = r.messageSecret
       await plan("record", () => {
         const pseudo: SipaEvent = {
@@ -519,19 +526,89 @@ async function attributeFunding(
 const NO_EVENT_INTENT = "0x0"
 
 /**
- * The intent an event announces. A deposit commits to the recipient, so its hash re-derives here;
- * any other hash is a registration — the only other intent the wallet announces to itself —
- * and its address commits to registrationData only the event carries.
+ * Whether an event announces a deposit, and the hash its address commits to. A deposit commits to
+ * the recipient, so its hash re-derives here. Any other hash is a registration or an upgrade's
+ * metadata update, whose intent data only the event's sender holds.
  */
 function eventIntent(
   sipaEvent: SipaEvent,
   recipientCommitment: Fr,
-): { intent?: SIPADepositRecord["intent"]; intentHash: Buffer } {
+): { deposit: boolean; intentHash: Buffer } {
   const deposit = keccak256(recipientCommitment.toBuffer())
   const carried = Buffer.from(sipaEvent.intentHash.slice(2).padStart(64, "0"), "hex")
   return carried.equals(deposit)
-    ? { intentHash: deposit }
-    : { intent: "registration", intentHash: carried }
+    ? { deposit: true, intentHash: deposit }
+    : { deposit: false, intentHash: carried }
+}
+
+/** Plain deposits and the other intents pin separately, even under one salt. */
+type IntentKind = "deposit" | "other"
+
+const pinKey = (salt: string, kind: IntentKind) => `${salt.toLowerCase()}:${kind}`
+
+/**
+ * The kinds of event a record can stand for. One with no intent whose origin was derived is a
+ * deposit; one with neither predates both fields and takes its intent from whichever event matches.
+ */
+const recordKinds = (record: SIPADepositRecord): IntentKind[] =>
+  record.intent ? ["other"] : record.origin ? ["deposit"] : ["deposit", "other"]
+
+const recordSeen = (record: SIPADepositRecord & { messageSecret: string }, keys: Set<string>) =>
+  recordKinds(record).some((kind) => keys.has(pinKey(record.messageSecret, kind)))
+
+async function eventKind(sipaEvent: SipaEvent, recipient: AztecAddress): Promise<IntentKind> {
+  const commitment = await computeStealthRecipientHash(sipaEvent.sharedSecretSalt, recipient)
+  return eventIntent(sipaEvent, commitment).deposit ? "deposit" : "other"
+}
+
+/**
+ * A replayed registration record never swept as one. Before upgrades were told apart, an upgrade's
+ * metadata-update SIPA was stored this way at its registration-derived address. A registration's
+ * own sweep settles the question; stray funds sent to the address do not.
+ */
+function maybeMisfiled(record: SIPADepositRecord | null): record is SIPADepositRecord {
+  return (
+    !!record &&
+    record.intent === "registration" &&
+    !!record.replayed &&
+    !record.sweepTxHash &&
+    !record.inboxIndex &&
+    !record.sweeps?.length
+  )
+}
+
+function updateMetadataImplementation(tuple: OxideEnvTuple): EthAddress {
+  const implementation = tuple.updateMetadataSIPAImplementation
+  if (!implementation || /^0x0*$/i.test(implementation))
+    throw new Error("oxide manifest lacks updateMetadataSIPAImplementation")
+  return EthAddress.fromString(implementation)
+}
+
+/**
+ * Which intent a non-deposit event announces. Only its sender holds the intent data, so the chain
+ * decides: an upgrade's metadata SIPA emits a `Sweep` when its upgrade settles, and a clone holding
+ * a registration's intent hash cannot. Anyone can deploy either candidate, so code alone decides
+ * nothing; it only skips the log read for a candidate never deployed. Until that sweep, the event
+ * reads as a registration.
+ */
+async function nonDepositIntent(
+  deps: SipaDepositSyncDeps,
+  run: SyncRunContext,
+  predict: (implementation: EthAddress) => { toString(): string } | undefined,
+): Promise<"registration" | "metadata"> {
+  const upgrade = deps.tuple.updateMetadataSIPAImplementation
+  if (!upgrade || /^0x0*$/i.test(upgrade)) return "registration"
+  const candidate = predict(EthAddress.fromString(upgrade))?.toString() as Address | undefined
+  if (!candidate) return "registration"
+  const code = await deps.publicClient.getCode({ address: candidate })
+  if (!code || code === "0x") return "registration"
+  const sweeps = await readSweepEvents(
+    deps.publicClient,
+    candidate,
+    await run.historyStart(),
+    run.head,
+  )
+  return sweeps.length > 0 ? "metadata" : "registration"
 }
 
 /** A SIPA due a scan this run: what discovery found, carried into its scan. */
@@ -625,60 +702,73 @@ async function syncOneEvent(
   const sharedSecretSalt = sipaEvent.sharedSecretSalt
   const recipientCommitment = await computeStealthRecipientHash(sharedSecretSalt, deps.recipient)
   const recoveryAddress = deriveRecoveryAddress(deps.stealthPublicKey, sharedSecretSalt)
-  // The intent comes from the record when it holds one, else the event.
   const fromEvent =
     sipaEvent.intentHash === NO_EVENT_INTENT ? null : eventIntent(sipaEvent, recipientCommitment)
-  const intent = (local && deps.store.get(local)?.intent) || fromEvent?.intent
-  const implementation =
-    intent === "registration" ? await run.registrationImplementation() : depositImplementation
-  const addressInputs = {
-    sipaFactory: EthAddress.fromString(tuple.sipaFactory!),
-    implementation,
-    intentHash: fromEvent?.intentHash,
-    rollupVersion: BigInt(tuple.rollupVersion),
-    resweepable: sipaEvent.resweepable,
-  }
   const accountProtocol = tuple.sipaRecoveryProtocol === "account"
   if (accountProtocol && (!deps.recoveryAccount || !tuple.accountFactory))
     throw new Error("SIPA discovery needs the recovery account")
   const recoveryCommitment = accountProtocol
     ? deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(deps.recoveryAccount!))
     : undefined
-  const predicted = addressInputs.intentHash
-    ? accountProtocol
-      ? computeAccountSIPAAddress({
-          ...addressInputs,
-          intentHash: addressInputs.intentHash,
-          recoveryCommitment: recoveryCommitment!,
-        })
-      : computeSIPAAddress({
-          ...addressInputs,
-          intentHash: addressInputs.intentHash,
-          recoveryAddress,
-        })
-    : undefined
-  const sipaAddress = local ?? (predicted?.toString() as Address)
+  const predict = (implementation: EthAddress) => {
+    if (!fromEvent) return undefined
+    const inputs = {
+      sipaFactory: EthAddress.fromString(tuple.sipaFactory!),
+      implementation,
+      intentHash: fromEvent.intentHash,
+      rollupVersion: BigInt(tuple.rollupVersion),
+      resweepable: sipaEvent.resweepable,
+    }
+    return accountProtocol
+      ? computeAccountSIPAAddress({ ...inputs, recoveryCommitment: recoveryCommitment! })
+      : computeSIPAAddress({ ...inputs, recoveryAddress })
+  }
+  // The intent comes from the record when it holds one, else the event. A record that may be a
+  // misfiled upgrade is checked again, at its scan cadence, until it is swept. Proven misfiled, an empty one moves to the
+  // upgrade's address; one holding stray funds stays to track them, and the upgrade gets its own.
+  const pinned = local ? deps.store.get(local) : null
+  let intent = pinned?.intent
+  let misfiled: Address | undefined
+  let strayHolder = false
+  const recheck = maybeMisfiled(pinned) && scanDue(pinned, run.now)
+  if (fromEvent && !fromEvent.deposit && (!intent || recheck)) {
+    const resolved = await nonDepositIntent(deps, run, predict)
+    if (resolved === "metadata" && recheck && !isUnfundedSipaDeposit(pinned!)) strayHolder = true
+    else {
+      if (recheck && resolved !== intent) misfiled = local
+      intent = resolved
+    }
+  }
+  const implementation =
+    intent === "registration"
+      ? await run.registrationImplementation()
+      : intent === "metadata"
+      ? updateMetadataImplementation(tuple)
+      : depositImplementation
+  const predicted = predict(implementation)
+  const sipaAddress = (misfiled ? undefined : local) ?? (predicted?.toString() as Address)
   if (!sipaAddress) throw new Error("SIPA event has no address origin")
+  const originFor = (implementation: EthAddress): SIPADepositRecord["origin"] => ({
+    sipaFactory: tuple.sipaFactory! as Address,
+    implementation: implementation.toString() as Address,
+    intentHash: sipaEvent.intentHash,
+    rollupVersion: tuple.rollupVersion,
+    resweepable: sipaEvent.resweepable,
+    ...(accountProtocol
+      ? {
+          protocol: "account" as const,
+          accountFactory: tuple.accountFactory! as Address,
+          recoveryAccount: deps.recoveryAccount!,
+          recoveryCommitment: recoveryCommitment!.toString() as Hex,
+        }
+      : {
+          protocol: "legacy-eoa" as const,
+          recoveryAddress: recoveryAddress.toString() as Address,
+        }),
+  })
   const origin =
     predicted?.toString().toLowerCase() === sipaAddress.toLowerCase()
-      ? {
-          sipaFactory: tuple.sipaFactory! as Address,
-          implementation: implementation.toString() as Address,
-          intentHash: sipaEvent.intentHash,
-          rollupVersion: tuple.rollupVersion,
-          resweepable: sipaEvent.resweepable,
-          ...(accountProtocol
-            ? {
-                protocol: "account" as const,
-                accountFactory: tuple.accountFactory! as Address,
-                recoveryAccount: deps.recoveryAccount!,
-                recoveryCommitment: recoveryCommitment!.toString() as Hex,
-              }
-            : {
-                protocol: "legacy-eoa" as const,
-                recoveryAddress: recoveryAddress.toString() as Address,
-              }),
-        }
+      ? originFor(implementation)
       : undefined
   result.discovered += 1
 
@@ -714,6 +804,18 @@ async function syncOneEvent(
     if (Object.keys(backfill).length > 0) {
       await deps.store.upsert(sipaAddress, { phase: existing.phase, ...backfill })
     }
+  }
+
+  if (misfiled) await deps.store.remove(misfiled)
+  if (strayHolder) {
+    const upgrade = updateMetadataImplementation(tuple)
+    const address = predict(upgrade)!.toString() as Address
+    if (!deps.store.get(address))
+      await deps.store.upsert(
+        address,
+        { phase: "broadcast", replayed: true },
+        { ...fallback, origin: originFor(upgrade), intent: "metadata" },
+      )
   }
 
   const record = deps.store.get(sipaAddress)

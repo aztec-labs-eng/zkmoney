@@ -197,6 +197,7 @@ const DEPOSIT_TYPE: Record<DepositKind, ActivityCsvType> = {
   request: "Payment request paid",
   registration: "Name registration",
   migration: "Migration in",
+  metadata: "Migration in",
 }
 
 type ItemRows = (item: ActivityItem, ctx: ItemContext) => ActivityCsvRow[]
