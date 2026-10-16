@@ -37,13 +37,10 @@ export async function sourceFrozenEscrows(o: {
   const { wallet, account } = o.chain
   const token = AztecAddress.fromStringUnsafe(o.tuple.l2Token)
   const tokenService = await TokenService.create(wallet, account, token)
+  const contractService = ContractService.getInstance()
   return discoverFrozenEscrows({
-    paylinkService: new PaylinkService(
-      wallet,
-      account,
-      tokenService,
-      ContractService.getInstance(),
-    ),
+    paylinkService: new PaylinkService(wallet, account, tokenService, contractService),
+    escrows: { wallet, contractService },
     events: createTransferEventSource({
       wallet,
       tokenAddress: o.tuple.l2Token,

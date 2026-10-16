@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { readFileSync } from "fs"
 import { resolve } from "path"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr, Point } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import {
@@ -27,6 +27,9 @@ import {
 } from "../../src/services/paylink/paylinkKeys.js"
 import { decodeTransferMeta } from "../../src/services/transferMeta.js"
 import type { ScannedTransferEvent } from "../../src/services/transferEventSource.js"
+
+const registerEscrow = vi.hoisted(() => vi.fn())
+vi.mock("../../src/services/paylink/escrowRegistration.js", () => ({ registerEscrow }))
 
 const ARTIFACT = loadContractArtifact(
   JSON.parse(
@@ -57,11 +60,9 @@ describe("paylinkRefundOwner", () => {
     )
     const escrow = await escrowOf(keys)
     const owner = await paylinkRefundOwner(escrow, keys, keys.fallbackSecret!)
-    expect(owner.authorizer.kind).toBe("fallbackKey")
-    expect((await deriveRefundOwnerAddress(owner)).equals(escrow.address)).toBe(true)
-    await expect(paylinkRefundOwner(escrow, keys, Fr.random())).rejects.toThrow(
-      "The fallback secret does not derive the payment link's fallback key",
-    )
+    expect(owner!.authorizer.kind).toBe("fallbackKey")
+    expect((await deriveRefundOwnerAddress(owner!)).equals(escrow.address)).toBe(true)
+    expect(await paylinkRefundOwner(escrow, keys, Fr.random())).toBeUndefined()
   })
 })
 
@@ -69,29 +70,24 @@ describe("discoverFrozenEscrows", () => {
   async function fixture() {
     const creator = (await CompleteAddress.fromSecretKeyAndPartialAddress(Fr.random(), Fr.random()))
       .address
+    const contractService = {
+      getArtifactForContract: async () => ARTIFACT,
+      getArtifactForClass: async () => ARTIFACT,
+      getKnownClassIds: async () => [(await getContractClassFromArtifact(ARTIFACT)).id.toString()],
+    }
     const service = new PaylinkService(
       { getNodeIdentity: async () => ({ l1ChainId: 31337, rollupVersion: 1 }) } as never,
       { getAddress: () => creator } as never,
       null as never,
-      {
-        getArtifactForContract: async () => ARTIFACT,
-        getKnownClassIds: async () => [
-          (await getContractClassFromArtifact(ARTIFACT)).id.toString(),
-        ],
-      } as never,
+      contractService as never,
     )
     const masterSecret = Fr.random()
-    const reconstructPaylinkContract = vi.fn(async (link: CreatedPaylinkParams) => {
+    registerEscrow.mockReset().mockImplementation(async (_deps, link: CreatedPaylinkParams) => {
       const keys = await derivePaylinkKeys({
         secretKey: link.secret,
         fallbackKeyHash: link.fallbackKeyHash,
       })
-      return {
-        contract: null as never,
-        instance: await escrowOf(keys),
-        keys,
-        depositTxHash: TxHash.random(),
-      }
+      return { instance: await escrowOf(keys), keys, artifact: ARTIFACT }
     })
     const lane = async (n: number, from = creator.toString()): Promise<ScannedTransferEvent> => {
       const keys = await deriveDeterministicPaylinkKeys(
@@ -111,22 +107,27 @@ describe("discoverFrozenEscrows", () => {
         ),
       }
     }
-    const discover = (events: ScannedTransferEvent[], hints: CreatedPaylinkParams[] = []) =>
+    const discoverFrom = (
+      events: Parameters<typeof discoverFrozenEscrows>[0]["events"],
+      hints: CreatedPaylinkParams[] = [],
+    ) =>
       discoverFrozenEscrows({
         paylinkService: {
           recoverPaylinkFromTransfer: service.recoverPaylinkFromTransfer.bind(service),
-          reconstructPaylinkContract,
-        } as never,
-        events: { headBlock: async () => 9, listIncoming: async () => events },
+        },
+        escrows: { wallet: {}, contractService } as never,
+        events,
         account: creator,
         masterSecret,
         hints,
       })
-    return { creator, discover, lane, reconstructPaylinkContract }
+    const discover = (events: ScannedTransferEvent[], hints: CreatedPaylinkParams[] = []) =>
+      discoverFrom({ headBlock: async () => 9, listIncoming: async () => events }, hints)
+    return { creator, discover, discoverFrom, lane }
   }
 
   it("finds the account's links from its funding transfers and from hints, each escrow once", async () => {
-    const { discover, lane, reconstructPaylinkContract } = await fixture()
+    const { discover, lane } = await fixture()
     const own = await lane(0)
     const recovered = await discover([own])
     // A bring-your-own-keys link announces no lane; its row is the hint.
@@ -135,16 +136,18 @@ describe("discoverFrozenEscrows", () => {
       secret: byo.secretKey,
       fallbackKeyHash: byo.fallbackKeyHash,
       fallbackSecret: byo.fallbackSecret!,
+      paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+      classId: (await escrowOf(byo)).currentContractClassId,
     } as CreatedPaylinkParams
-    reconstructPaylinkContract.mockClear()
+    registerEscrow.mockClear()
     const escrows = await discover([own, await lane(1, Fr.random().toString())], [hint])
     expect(escrows.map((e) => e.owner.address.toString())).toEqual([
       recovered[0]!.owner.address.toString(),
       (await escrowOf(byo)).address.toString(),
     ])
-    expect(reconstructPaylinkContract).toHaveBeenCalledTimes(2)
+    expect(registerEscrow).toHaveBeenCalledTimes(2)
     // A row for a link its lane already found is not rebuilt again.
-    reconstructPaylinkContract.mockClear()
+    registerEscrow.mockClear()
     await discover(
       [own],
       [
@@ -156,7 +159,7 @@ describe("discoverFrozenEscrows", () => {
         },
       ],
     )
-    expect(reconstructPaylinkContract).toHaveBeenCalledTimes(1)
+    expect(registerEscrow).toHaveBeenCalledTimes(1)
   })
 
   it("keeps two links that share a secret but not a fallback key as two escrows", async () => {
@@ -169,6 +172,7 @@ describe("discoverFrozenEscrows", () => {
           secret: secretKey,
           fallbackKeyHash: keys.fallbackKeyHash,
           fallbackSecret,
+          paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
           classId: (await escrowOf(keys)).currentContractClassId,
         } as CreatedPaylinkParams
       }),
@@ -188,11 +192,69 @@ describe("discoverFrozenEscrows", () => {
     expect(metadata.creationTxHash.equals(later)).toBe(true)
   })
 
-  it("throws when a link the account created does not rebuild its escrow", async () => {
+  it("skips a link whose funding transfer does not rebuild its escrow, as the rescan does", async () => {
     const { discover, lane } = await fixture()
     const own = await lane(0)
-    await expect(discover([{ ...own, to: (await lane(1)).to }])).rejects.toThrow(
-      "A payment link the account created does not rebuild its escrow",
+    const escrows = await discover([own, { ...own, txHash: "0xbad", to: (await lane(1)).to }])
+    expect(escrows.map((e) => e.owner.address.toString())).toEqual([own.to])
+  })
+
+  it("skips a hint whose own material does not rebuild its escrow", async () => {
+    const { discover } = await fixture()
+    const hint = async () => {
+      const keys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
+      return {
+        secret: keys.secretKey,
+        fallbackKeyHash: keys.fallbackKeyHash,
+        fallbackSecret: keys.fallbackSecret!,
+        paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+        classId: (await escrowOf(keys)).currentContractClassId,
+      } as CreatedPaylinkParams
+    }
+    const good = await hint()
+    const escrows = await discover(
+      [],
+      [
+        { ...(await hint()), classId: Fr.random() },
+        { ...(await hint()), escrowTagSecret: Point.INFINITY },
+        { ...(await hint()), fallbackSecret: Fr.random() },
+        good,
+      ],
     )
+    expect(escrows.map((e) => e.owner.address.toString())).toEqual([
+      (
+        await escrowOf(
+          await derivePaylinkKeys({ secretKey: good.secret, fallbackSecret: good.fallbackSecret }),
+        )
+      ).address.toString(),
+    ])
+  })
+
+  it("uses a good copy of a link when an earlier copy of it doesn't rebuild its escrow", async () => {
+    const { discover } = await fixture()
+    const keys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
+    const good = {
+      secret: keys.secretKey,
+      fallbackKeyHash: keys.fallbackKeyHash,
+      fallbackSecret: keys.fallbackSecret!,
+      paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+      classId: (await escrowOf(keys)).currentContractClassId,
+    } as CreatedPaylinkParams
+    const escrows = await discover([], [{ ...good, fallbackSecret: Fr.random() }, good])
+    expect(escrows.map((e) => e.owner.address.toString())).toEqual([
+      (await escrowOf(keys)).address.toString(),
+    ])
+  })
+
+  it("throws when the transfer scan fails, so a scan is never partial", async () => {
+    const { discoverFrom } = await fixture()
+    await expect(
+      discoverFrom({
+        headBlock: async () => 9,
+        listIncoming: async () => {
+          throw new Error("node down")
+        },
+      }),
+    ).rejects.toThrow("node down")
   })
 })
