@@ -9257,22 +9257,6 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 21px;
   line-height: 1.2;
 }
-.ww-receive__live {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  font-size: 14px;
-  color: #bfc2d7;
-}
-.ww-receive__dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #56e79d;
-  box-shadow: 0 0 0 4px rgba(86, 231, 157, 0.18);
-}
 .ww-receive__actions {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
