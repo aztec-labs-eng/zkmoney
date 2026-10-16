@@ -27,7 +27,11 @@ import type {
 } from "./AppNotificationStore"
 import { SnapshotNotificationProducer } from "./NotificationProducer"
 import type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
-import { upgradeBatchArrived, type UpgradeBatchItem } from "../../migration/upgradeActivity"
+import {
+  upgradeBatchArrived,
+  upgradeRunTotal,
+  type UpgradeBatchItem,
+} from "../../migration/upgradeActivity"
 import { isSettledSipaPhase } from "../deposits/SIPADepositStore"
 import { dollars } from "./TransferReceiveNotificationProducer"
 import { isNativeEth } from "../../../oxide/sipaFunding"
@@ -241,16 +245,8 @@ const legArrived = (leg: UpgradeRunRows["legs"][number]) => upgradeBatchArrived(
 const runSettled = (run: UpgradeRunRows) =>
   run.legs.every((leg) => !!leg.arrival && isSettledSipaPhase(leg.arrival.phase))
 
-/** What reaches the balance: credited for an arrived batch, what left the old version before. */
 function upgradeRunFigure(run: UpgradeRunRows): string {
-  const total = run.legs.reduce(
-    (sum, { batch, arrival }) =>
-      sum +
-      ((upgradeBatchArrived(arrival) && depositAmounts(arrival!).netAtomic) ||
-        BigInt(batch.amount) - BigInt(batch.exitFee)),
-    0n,
-  )
-  return dollars(Number(formatUnits(total, DEFAULT_DECIMALS)))
+  return dollars(Number(formatUnits(upgradeRunTotal(run.legs), DEFAULT_DECIMALS)))
 }
 
 function upgradeRunInput(run: UpgradeRunRows, done: boolean): CreateAppNotificationInput {

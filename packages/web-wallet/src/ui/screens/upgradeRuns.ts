@@ -1,7 +1,7 @@
 import {
-  depositAmounts,
   isSettledSipaPhase,
   upgradeBatchArrived,
+  upgradeRunTotal,
   type ActivityItem,
   type SIPADepositRecord,
   type UpgradeBatchItem,
@@ -23,15 +23,9 @@ export interface UpgradeRun {
   complete: boolean
   /** Nothing more arrives: every leg's deposit has settled, credited or not. */
   settled: boolean
-  /** What reaches the balance: credited where a leg has arrived, what left the old version before. */
+  /** What reaches the balance (`upgradeRunTotal`). */
   total: bigint
   time: number
-}
-
-/** A leg's figure: its credit once its deposit has one, what left the old version until then. */
-export function legFigure(leg: UpgradeLeg): bigint {
-  const credited = upgradeBatchArrived(leg.arrival) && depositAmounts(leg.arrival!).netAtomic
-  return credited || BigInt(leg.batch.amount) - BigInt(leg.batch.exitFee)
 }
 
 /** The first batch first, then the others in the order they were planned (`remaining-N`). */
@@ -67,7 +61,7 @@ export function upgradeRunsOf(items: readonly ActivityItem[]): UpgradeRun[] {
         arrived,
         complete: arrived === legs.length,
         settled: legs.every((leg) => !!leg.arrival && isSettledSipaPhase(leg.arrival.phase)),
-        total: legs.reduce((sum, leg) => sum + legFigure(leg), 0n),
+        total: upgradeRunTotal(legs),
         time: Math.max(
           ...legs.map((leg) => Math.max(leg.batch.startTime, leg.arrival?.endTime ?? 0)),
         ),

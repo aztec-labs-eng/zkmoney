@@ -471,6 +471,19 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         expect(shown().map((e) => e.title)).not.toContain("Upgrade complete")
       })
 
+      it("counts nothing for a batch whose deposit was recovered to Ethereum", async () => {
+        producer.start()
+        feed.emit([
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          batch("remaining-1", SECOND),
+          sipaDeposit({ phase: "recovered", endTime: 1_200 }),
+        ])
+        await producer.flush()
+        expect(shown().find((e) => e.id === `migration-run:${RUN}`)?.description).toBe(
+          "$9.90 · 0 of 2 arrived",
+        )
+      })
+
       it("reports a run it saw pending though its deposit settled before a reload", async () => {
         producer.start()
         feed.emit([batch("remaining-0", SIPA_ADDRESS)])

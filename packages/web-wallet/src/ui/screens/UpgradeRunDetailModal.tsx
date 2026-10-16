@@ -7,13 +7,14 @@ import { Fragment } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { GradientText, Icon, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
+import { upgradeBatchFigure } from "@obsidion/front-core"
 import { whenLabel } from "../detailRows"
 import { usdFigure } from "../format"
 import { Modal } from "../Modal"
 import { depositStatus } from "./DepositDetailModal"
 import { DepositFact } from "./DepositFact"
 import { DepositStatusValue } from "./DepositStatusValue"
-import { legFigure, type UpgradeLeg, type UpgradeRun } from "./upgradeRuns"
+import type { UpgradeLeg, UpgradeRun } from "./upgradeRuns"
 
 const SENT: Record<UpgradeLeg["batch"]["state"], { label: string; badge: StatusBadgeStyle }> = {
   planned: { label: "Approved", badge: "pending" },
@@ -80,7 +81,7 @@ export function UpgradeRunDetailModal({
                 <b>Transfer {i + 1}</b>
               </span>
               <b className="ww-fresh__to">
-                {figure(legFigure(leg))}
+                {figure(upgradeBatchFigure(leg.batch, leg.arrival))}
                 <DepositStatusValue {...legStatus(leg)} />
               </b>
               <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
