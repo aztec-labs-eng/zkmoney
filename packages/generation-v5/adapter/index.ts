@@ -133,10 +133,17 @@ function session(o: {
   const { wallet, account, client } = o
   const portalOf = (tuple: OxideEnvTuple) =>
     new OxidePortalContract(client as unknown as ViemClient, tuple.portal as Address)
+  // Sponsored calls run with the deployment's ClaimFPC as msg_sender, so the notes they mint for
+  // the account are tagged with it. A new PXE finds those notes only with the FPC as a sender.
+  const registerClaimFpc = async (tuple: OxideEnvTuple) => {
+    if (tuple.fpcBeneficiary)
+      await wallet.registerSender(AztecAddress.fromStringUnsafe(tuple.fpcBeneficiary))
+  }
   return {
     address: account.getAddress().toString(),
 
     async balance({ tuple }) {
+      await registerClaimFpc(tuple)
       const token = AztecAddress.fromStringUnsafe(tuple.l2Token)
       return (await (await TokenService.create(wallet, account, token)).getBalance()).toString()
     },
@@ -167,6 +174,7 @@ function session(o: {
     },
 
     async frozenSummary({ tuple, depositDescriptors }) {
+      await registerClaimFpc(tuple)
       const summary = await frozenSourceSummary({
         client,
         wallet,
@@ -180,6 +188,7 @@ function session(o: {
     async refundRuntime({ tuple, tipRecipient, depositDescriptors }) {
       if (!tuple.plainWithdrawalExecutor)
         throw new Error("The frozen source has no withdrawal executor")
+      await registerClaimFpc(tuple)
       const portal = portalOf(tuple)
       const teeSigner = await loadTeeSigner(
         tuple.enclaveUrl,
