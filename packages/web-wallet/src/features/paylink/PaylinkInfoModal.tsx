@@ -65,7 +65,7 @@ export function PaylinkInfoModal({
         <div className="ww-paylink-info__intro">
           <div className="ww-invite-modal-head">
             <img src={envelope} alt="" width={120} height={102} />
-            <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">
+            <h2 className="ww-invite-modal-title ww-invite-modal-title--lg zkm-type-sheet-title">
               Send funds via paylink
             </h2>
             <p className="ww-paylink-info__lead">
@@ -91,7 +91,7 @@ export function PaylinkInfoModal({
         )}
         <button
           type="button"
-          className="zkm-btn-reset zkm-pressable ww-deposit__btn"
+          className="zkm-btn-reset zkm-pressable zkm-type-button-secondary ww-deposit__btn"
           onClick={() => {
             try {
               if (offerHide && dontShowAgain) deviceStorage.setItem(HIDE_KEY, "true")

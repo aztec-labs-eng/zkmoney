@@ -8,7 +8,7 @@ export const walletDir = path.resolve(path.dirname(fileURLToPath(import.meta.url
 
 export const profile = captureFixtures("http://oxide.ui-capture.invalid/sandbox.json").profile
 
-export async function startCaptureServer(port) {
+export async function startCaptureServer(port, { plugins = [], clientEntries = [] } = {}) {
   // The capture process owns its environment. Never inherit network profiles or local .env files.
   for (const key of Object.keys(process.env)) {
     if (key.startsWith("VITE_") || key.startsWith("BASIC_AUTH_")) delete process.env[key]
@@ -25,14 +25,14 @@ export async function startCaptureServer(port) {
     configFile: path.join(walletDir, "vite.config.ts"),
     envDir: false,
     mode: "ui-capture",
-    cacheDir: path.join(walletDir, "node_modules/.vite-ui-capture"),
+    cacheDir: path.join(walletDir, "node_modules/.vite-ui-capture", String(port)),
     logLevel: "warn",
-    optimizeDeps: { entries: ["src/main.tsx", "src/walletBoot.tsx", "src/dev/seedDemo.ts"] },
+    optimizeDeps: { entries: ["src/main.tsx", "src/walletBoot.tsx", "src/dev/seedDemo.ts", ...clientEntries] },
     server: {
       host: "127.0.0.1", port, strictPort: true, open: false,
       warmup: { clientFiles: ["./src/main.tsx", "./src/walletBoot.tsx", "./src/dev/seedDemo.ts"] },
     },
-    plugins: [flowFixturePlugin(walletDir), {
+    plugins: [...plugins, flowFixturePlugin(walletDir), {
       name: "wallet-ui-capture",
       configResolved(config) {
         // Browser interception is the first guard; remove Vite's service proxies as well.

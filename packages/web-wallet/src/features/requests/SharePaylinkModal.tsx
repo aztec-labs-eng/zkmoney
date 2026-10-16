@@ -55,7 +55,7 @@ export function SharePaylinkModal({
       <div className="ww-create-modal__body">
         <div className="ww-share-modal__head">
           <span className="ww-share-modal__badge">
-            <Icon name={justCreated ? "check" : "link"} size={32} color="#fff" />
+            <Icon name={justCreated ? "check" : "qr-code"} size={32} color="#fff" />
           </span>
           <span className="ww-share-modal__title">{heading}</span>
           <div className="ww-share-modal__hero">

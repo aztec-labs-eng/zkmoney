@@ -215,12 +215,7 @@ export function activityStatusLabel(
   return paylinkStatus && PAYLINK_STATUS_LABEL[paylinkStatus]
 }
 
-/**
- * Whether a transaction row files under Pending on Home and Activity: a tx still waiting for the
- * network, or a settled link nobody has claimed — money that left and has not arrived, like an
- * unpaid request. `paylinkStatusFor` reads lifecycle flags alone, so a failed create also reads
- * `awaitingClaim`; only a successful create's link status counts.
- */
+/** In-flight transactions and successfully funded links awaiting a claim. */
 export function isPendingActivityRow(row: ActivityRowView): boolean {
   return (
     row.statusLabel === "Pending" ||
@@ -249,7 +244,11 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
   return `${sign}$${Math.abs(amount * price).toFixed(2)}`
 }
 
-function sendLabel(to: string | undefined, contact: ContactRow | undefined, toTag?: string): string {
+function sendLabel(
+  to: string | undefined,
+  contact: ContactRow | undefined,
+  toTag?: string,
+): string {
   if (contact) return contactDisplayName(contact)
   if (toTag) return `@${toTag}`
   if (!to) return "Unknown"
@@ -343,7 +342,8 @@ export function buildActivityRows(
         contact =
           from || senderL2 ? resolveContactForTx(from ?? "", senderL2, directory) : undefined
         counterparty = receiveLabel(from, contact)
-        counterpartyTag = from && !validateAddress(from) ? (normalizeTag(from) ?? undefined) : undefined
+        counterpartyTag =
+          from && !validateAddress(from) ? normalizeTag(from) ?? undefined : undefined
       }
 
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY

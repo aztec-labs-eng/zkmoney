@@ -1,6 +1,6 @@
 import { Modal } from "../../ui/Modal"
 import { useEffect, useRef, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useNavigate, useOutletContext } from "react-router-dom"
 import { useBalance, parseEscrowAmount, TxInFlightError } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
@@ -13,7 +13,7 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { SendScreen } from "../contacts/SendScreen"
+import { PAYMENTS_PATH } from "../payments/paths"
 import type { CreateStage, PaymentLink } from "./types"
 import {
   DEFAULT_CLAIM_WINDOW_DAYS,
@@ -40,6 +40,7 @@ import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
+
 import { loadWalletIdentity } from "../identity/walletIdentity"
 
 type Phase = "amount" | "options" | "confirm" | "working"
@@ -48,16 +49,21 @@ const PREVIOUS_PHASE: Partial<Record<Phase, Phase>> = { options: "amount", confi
 const EXPIRY_DAYS = [1, 7, 30]
 const MIN_AMOUNT = 1
 
+export interface PaylinkCreateOutlet {
+  railReady: boolean
+}
+
 /**
- * Create a payment link as a modal over Send: amount → expiry/protect → review → passkey → share.
+ * Create a payment link over Payments: amount → expiry/protect → review → passkey → share.
  * Sponsored, so the fee row reads free. The link exists before the passkey prompt, so as the
  * ceremony ends the link's own detail sheet opens over Activity with the URL ready to copy, and the
  * deposit proves under the bell.
  */
 export function NewLinkScreen() {
   const navigate = useNavigate()
-  const back = useBack("/send")
+  const back = useBack(PAYMENTS_PATH)
   const deps = usePaylinkDeps()
+  const railReady = useOutletContext<PaylinkCreateOutlet | null>()?.railReady ?? false
   const { walletAsset, walletBalance, assetsLoaded } = useBalance()
 
   const [phase, setPhase] = useState<Phase>("amount")
@@ -109,12 +115,12 @@ export function NewLinkScreen() {
       (walletAsset?.balanceAtomic ?? 0n)
   const canNext = validAmount && !overspent
   const canConfirm = !protectEnabled || validEmail
-  // The asset layer connects async after mount; the CTA waits for the full deps set.
-  const ready = !!deps
+  // Creation waits for the wallet services and the sponsored rail.
+  const ready = !!deps && railReady
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
-  // Resolved on the review sheet, so the row promises exactly what the create will do.
+  // The review checks the gift before enabling creation.
   useEffect(() => {
     if (phase !== "confirm" || !deps) return
     let stale = false
@@ -143,6 +149,7 @@ export function NewLinkScreen() {
   }
 
   const create = async () => {
+    if (!ready || !voucherKnown) return
     fireEvent("paylink_create_submitted", { email_locked: emailLocked })
     if (failedOnce) fireEvent("retry_clicked", { flow: "paylink-create" })
     outcome.start("building")
@@ -203,210 +210,201 @@ export function NewLinkScreen() {
   )
 
   return (
-    <>
-      <SendScreen />
-      <Modal
-        variant="bare"
-        label="Send via paylink"
-        className="ww-pay"
-        onClose={phase === "working" ? undefined : back}
-      >
-        {phase === "working" ? (
-          <OperationHandOff
-            onLeave={leave}
-            onCancel={
-              stage === "building"
-                ? () => {
-                    cancelled.current = true
-                  }
-                : undefined
+    <Modal
+      variant="bare"
+      label="Send via paylink"
+      className="ww-pay"
+      onClose={phase === "working" ? undefined : back}
+    >
+      {phase === "working" ? (
+        <OperationHandOff
+          onLeave={leave}
+          onCancel={
+            stage === "building"
+              ? () => {
+                  cancelled.current = true
+                }
+              : undefined
+          }
+        />
+      ) : (
+        <>
+          <PayModalChrome
+            title="Send via paylink"
+            subtitle=""
+            onClose={back}
+            onBack={previousPhase && (() => setPhase(previousPhase))}
+            avatar={
+              <span className="ww-send-option__icon">
+                <Icon name="link" size={24} color="#fff" />
+              </span>
             }
           />
-        ) : (
-          <>
-            <PayModalChrome
-              title="Send via paylink"
-              subtitle=""
-              onClose={back}
-              onBack={previousPhase && (() => setPhase(previousPhase))}
-              avatar={
-                <span className="ww-send-option__icon">
-                  <Icon name="link" size={24} color="#fff" />
-                </span>
-              }
-            />
-            <TeeSignerNotice />
+          <TeeSignerNotice />
 
-            {phase === "amount" && (
-              <div className="ww-pay__form">
-                <div className="ww-pay__field">
-                  <span className="ww-pay__available">
-                    Available: <b>${walletBalance}</b>
-                  </span>
-                  <TextField
-                    label="Amount"
-                    placeholder={`Minimum $${MIN_AMOUNT}`}
-                    inputMode="decimal"
-                    autoFocus
-                    className="ww-autofocus"
-                    value={amount}
-                    onChange={(v) => setAmount(decimalInput(v))}
-                    onSubmit={() => canNext && setPhase("options")}
-                    error={
-                      overspent
-                        ? "Balance not enough"
-                        : (amountError(amount) ??
-                          (belowMin ? `Amount too small (minimum $${MIN_AMOUNT})` : undefined))
-                    }
-                    trailing={
-                      <button
-                        type="button"
-                        className="zkm-btn-reset ww-pay__max"
-                        onClick={() =>
-                          walletAsset &&
-                          setAmount(floorToCents(walletAsset.balanceAtomic, walletAsset.decimals))
-                        }
-                      >
-                        MAX
-                      </button>
-                    }
-                  />
-                </div>
+          {phase === "amount" && (
+            <div className="ww-pay__form">
+              <div className="ww-pay__field">
+                <span className="ww-pay__available">
+                  Available: <b>${walletBalance}</b>
+                </span>
                 <TextField
-                  label="Add note (optional)"
-                  placeholder="e.g. dinner"
-                  value={note}
-                  onChange={(v) => setNote(truncateUtf8(v, PAYLINK_MEMO_MAX_BYTES))}
+                  label="Amount"
+                  placeholder={`Minimum $${MIN_AMOUNT}`}
+                  inputMode="decimal"
+                  autoFocus
+                  className="ww-autofocus"
+                  value={amount}
+                  onChange={(v) => setAmount(decimalInput(v))}
                   onSubmit={() => canNext && setPhase("options")}
-                />
-                {feeRows}
-                {ticketMinimum !== undefined && (
-                  <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                    {ticketThresholdHint(ticketMinimum)}
-                  </span>
-                )}
-                <PrimaryGradientButton
-                  title="Next"
-                  isDisabled={!canNext}
-                  onClick={() => setPhase("options")}
+                  error={
+                    overspent
+                      ? "Balance not enough"
+                      : amountError(amount) ??
+                        (belowMin ? `Amount too small (minimum $${MIN_AMOUNT})` : undefined)
+                  }
+                  trailing={
+                    <button
+                      type="button"
+                      className="zkm-btn-reset ww-pay__max"
+                      onClick={() =>
+                        walletAsset &&
+                        setAmount(floorToCents(walletAsset.balanceAtomic, walletAsset.decimals))
+                      }
+                    >
+                      MAX
+                    </button>
+                  }
                 />
               </div>
-            )}
+              <TextField
+                label="Add note (optional)"
+                placeholder="e.g. dinner"
+                value={note}
+                onChange={(v) => setNote(truncateUtf8(v, PAYLINK_MEMO_MAX_BYTES))}
+                onSubmit={() => canNext && setPhase("options")}
+              />
+              {feeRows}
+              {ticketMinimum !== undefined && (
+                <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
+                  {ticketThresholdHint(ticketMinimum)}
+                </span>
+              )}
+              <PrimaryGradientButton
+                title="Next"
+                isDisabled={!canNext}
+                onClick={() => setPhase("options")}
+              />
+            </div>
+          )}
 
-            {phase === "options" && (
-              <div className="ww-pay__form">
-                <label className="zkm-field">
-                  <span className="zkm-field__label">Link expiry</span>
-                  <span className="zkm-field__box ww-select">
-                    <select
-                      value={expiryDays}
-                      onChange={(e) => setExpiryDays(Number(e.target.value))}
-                    >
-                      {EXPIRY_DAYS.map((d) => (
-                        <option key={d} value={d}>
-                          Expire in {d} {d === 1 ? "day" : "days"}
-                        </option>
-                      ))}
-                    </select>
-                    <Icon name="chevron-down" size={16} color="var(--text-primary)" />
+          {phase === "options" && (
+            <div className="ww-pay__form">
+              <label className="zkm-field">
+                <span className="zkm-field__label">Link expiry</span>
+                <span className="zkm-field__box ww-select">
+                  <select
+                    value={expiryDays}
+                    onChange={(e) => setExpiryDays(Number(e.target.value))}
+                  >
+                    {EXPIRY_DAYS.map((d) => (
+                      <option key={d} value={d}>
+                        Expire in {d} {d === 1 ? "day" : "days"}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon name="chevron-down" size={16} color="var(--text-primary)" />
+                </span>
+              </label>
+              {handle && (
+                <div className="ww-pay__summary">
+                  <div className="ww-pay__protect">
+                    <span>Show my @{handle}</span>
+                    <GradientToggle isOn={showTag} onChange={setShowTag} />
+                  </div>
+                </div>
+              )}
+              {emailLockedLinksEnabled && (
+                <div className="zkm-field">
+                  <span className="zkm-field__label" title="Only the owner of this email can claim">
+                    Protect payment
                   </span>
-                </label>
-                {handle && (
                   <div className="ww-pay__summary">
                     <div className="ww-pay__protect">
-                      <span>Show my @{handle}</span>
-                      <GradientToggle isOn={showTag} onChange={setShowTag} />
+                      <span>Require email to claim</span>
+                      <GradientToggle isOn={protectEnabled} onChange={setProtectEnabled} />
                     </div>
+                    {protectEnabled && (
+                      <TextField
+                        placeholder="recipient@example.com"
+                        type="email"
+                        inputMode="email"
+                        autoFocus
+                        value={email}
+                        onChange={setEmail}
+                        error={
+                          trimmedEmail && !validEmail ? "Enter a valid email address" : undefined
+                        }
+                        onSubmit={() => canConfirm && toConfirm()}
+                      />
+                    )}
+                    {protectEnabled && (
+                      <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
+                        This address needs a Google account: the recipient claims by signing in with
+                        Google as this exact email.
+                      </span>
+                    )}
                   </div>
-                )}
-                {emailLockedLinksEnabled && (
-                  <div className="zkm-field">
-                    <span className="zkm-field__label" title="Only the owner of this email can claim">
-                      Protect payment
-                    </span>
-                    <div className="ww-pay__summary">
-                      <div className="ww-pay__protect">
-                        <span>Require email to claim</span>
-                        <GradientToggle isOn={protectEnabled} onChange={setProtectEnabled} />
-                      </div>
-                      {protectEnabled && (
-                        <TextField
-                          placeholder="recipient@example.com"
-                          type="email"
-                          inputMode="email"
-                          autoFocus
-                          value={email}
-                          onChange={setEmail}
-                          error={
-                            trimmedEmail && !validEmail ? "Enter a valid email address" : undefined
-                          }
-                          onSubmit={() => canConfirm && toConfirm()}
-                        />
-                      )}
-                      {protectEnabled && (
-                        <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                          This address needs a Google account: the recipient claims by signing in with
-                          Google as this exact email.
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )}
-                <PrimaryGradientButton
-                  title="Confirm"
-                  isDisabled={!canConfirm}
-                  onClick={toConfirm}
-                />
-              </div>
-            )}
+                </div>
+              )}
+              <PrimaryGradientButton title="Confirm" isDisabled={!canConfirm} onClick={toConfirm} />
+            </div>
+          )}
 
-            {phase === "confirm" && (
-              <div className="ww-pay__form">
-                <div className="ww-pay__summary">
-                  <ConfirmationSheetDetailRow label="Amount" value={usd(parsed)} />
-                  <ConfirmationSheetDetailRow label="Fee" value="Free" />
-                  <ConfirmationSheetDetailRow
-                    label="Expiry"
-                    value={`${expiryDays} ${expiryDays === 1 ? "day" : "days"}`}
-                  />
-                  {emailLocked && (
-                    <ConfirmationSheetDetailRow label="Validation" value={trimmedEmail} />
-                  )}
-                  {note.trim() && <ConfirmationSheetDetailRow label="Note" value={note.trim()} />}
-                  {senderTag && <ConfirmationSheetDetailRow label="From" value={`@${senderTag}`} />}
-                  <ConfirmationSheetDetailRow
-                    label="Recipient"
-                    value={
-                      voucher === undefined
-                        ? "Checking…"
-                        : voucher
+          {phase === "confirm" && (
+            <div className="ww-pay__form">
+              <div className="ww-pay__summary">
+                <ConfirmationSheetDetailRow label="Amount" value={usd(parsed)} />
+                <ConfirmationSheetDetailRow label="Fee" value="Free" />
+                <ConfirmationSheetDetailRow
+                  label="Expiry"
+                  value={`${expiryDays} ${expiryDays === 1 ? "day" : "days"}`}
+                />
+                {emailLocked && (
+                  <ConfirmationSheetDetailRow label="Validation" value={trimmedEmail} />
+                )}
+                {note.trim() && <ConfirmationSheetDetailRow label="Note" value={note.trim()} />}
+                {senderTag && <ConfirmationSheetDetailRow label="From" value={`@${senderTag}`} />}
+                <ConfirmationSheetDetailRow
+                  label="Recipient"
+                  value={
+                    voucher === undefined
+                      ? "Checking…"
+                      : voucher
                         ? "No account needed"
                         : "Needs a zk.money account"
-                    }
-                  />
-                </div>
-                {grantsTicket && (
-                  <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                    {TICKET_GRANT_COPY}
-                  </span>
-                )}
-                {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
-                {overspent && <span className="ww-pay__error">Balance not enough</span>}
-                <SponsoredActionNotice reason={unsponsored} />
-                <LocalPasskeyHint />
-                <PrimaryGradientButton
-                  testId="paylink-create"
-                  title={
-                    busy ? busyLabel : ready && voucherKnown ? "Create paylink" : "Connecting…"
                   }
-                  isDisabled={!ready || !voucherKnown || overspent || busy || !!unsponsored}
-                  onClick={create}
                 />
               </div>
-            )}
-          </>
-        )}
-      </Modal>
-    </>
+              {grantsTicket && (
+                <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
+                  {TICKET_GRANT_COPY}
+                </span>
+              )}
+              {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
+              {overspent && <span className="ww-pay__error">Balance not enough</span>}
+              <SponsoredActionNotice reason={unsponsored} />
+              <LocalPasskeyHint />
+              <PrimaryGradientButton
+                testId="paylink-create"
+                title={busy ? busyLabel : ready && voucherKnown ? "Create paylink" : "Connecting…"}
+                isDisabled={!ready || !voucherKnown || overspent || busy || !!unsponsored}
+                onClick={create}
+              />
+            </div>
+          )}
+        </>
+      )}
+    </Modal>
   )
 }

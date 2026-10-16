@@ -25,10 +25,10 @@ import {
   CODE_ADDRESS_MAX_AGE_MS,
   codeIsStale,
   currentCode,
+  generateRequestCode,
   nextCode,
   openCode,
   receiveCodeKey,
-  setCodeAmount,
   type CodeDeps,
   type CodeForm,
   type ReceiveCode,
@@ -61,7 +61,7 @@ async function sweptAmount(code: ReceiveCode, requested: number): Promise<number
  * Receive's code and what paid it. Watches the address on Ethereum and the request id on private
  * transfers; a payment moves the code to the next ready address.
  */
-export function useReceiveCode(enabled: boolean) {
+export function useReceiveCode(enabled: boolean, { manual = false }: { manual?: boolean } = {}) {
   const identity = loadWalletIdentity()
   const tag = identity?.handle
   const { rollupAddress, obsidionWallet } = useAztecContext()
@@ -78,7 +78,7 @@ export function useReceiveCode(enabled: boolean) {
     if (!enabled || !tag || !rollupAddress || !obsidionWallet || !contractService || !tokenService)
       return null
     return {
-      key: receiveCodeKey(rollupAddress, tag),
+      key: receiveCodeKey(rollupAddress, tag) + (manual ? ".request" : ""),
       readyAddress: () =>
         getSipaDepositGateway()
           .readyAddress(obsidionWallet, contractService, tag, CODE_ADDRESS_MAX_AGE_MS)
@@ -123,16 +123,18 @@ export function useReceiveCode(enabled: boolean) {
     contractService,
     tokenService,
     identity?.address,
+    manual,
   ])
   // Dev demo has no wallet; a production build drops this body and the import with it.
   const [demoDeps, setDemoDeps] = useState<CodeDeps>()
   useEffect(() => {
     if (!import.meta.env.DEV || !isDemoMode() || !enabled || !tag) return
     void import("../../dev/demoReceiveCode").then(({ demoCodeDeps, demoPayment }) => {
-      setDemoDeps(demoCodeDeps(tag))
+      const deps = demoCodeDeps(tag)
+      setDemoDeps({ ...deps, key: deps.key + (manual ? ".request" : "") })
       setPayment(demoPayment(location.search))
     })
-  }, [enabled, tag])
+  }, [enabled, tag, manual])
   const deps = demoDeps ?? walletDeps
 
   // One write at a time: two mints would show one code and leave the other's request behind.
@@ -160,13 +162,15 @@ export function useReceiveCode(enabled: boolean) {
   )
   const refresh = useCallback(() => load(currentCode), [load])
 
-  // Each visit opens on a plain code, retried while it cannot be made.
-  useEffect(() => load(openCode), [load])
+  // The menu opens on an any-amount code, retried while it cannot be made.
   useEffect(() => {
-    if (!failed || code) return
+    if (!manual) load(openCode)
+  }, [load, manual])
+  useEffect(() => {
+    if (manual || !failed || code) return
     const timer = setTimeout(() => load(openCode), POLL_MS)
     return () => clearTimeout(timer)
-  }, [failed, code, load])
+  }, [failed, code, load, manual])
 
   // A paid code never shows again: it is dropped at once and its replacement retried until minted.
   const retry = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -252,10 +256,14 @@ export function useReceiveCode(enabled: boolean) {
     }
   }, [code, payment, paid])
 
-  const setAmount = useCallback(
+  const generate = useCallback(
     async (form: CodeForm) => {
       if (!deps) throw new Error("wallet not ready")
-      setCode(await run(() => setCodeAmount(deps, form)))
+      const generated = await run(() => generateRequestCode(deps, form))
+      setCode(generated)
+      setPayment(undefined)
+      setFailed(false)
+      return generated
     },
     [deps, run],
   )
@@ -266,7 +274,7 @@ export function useReceiveCode(enabled: boolean) {
     payment,
     failed,
     ready: !!deps,
-    setAmount,
+    generate,
     showCode: () => setPayment(undefined),
   }
 }

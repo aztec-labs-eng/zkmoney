@@ -8,6 +8,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { ContactRow, PaymentRequest, Transaction } from "@obsidion/front-core"
 
 const state = vi.hoisted(() => ({
+  allowed: true,
+  requestsFailed: false,
   contacts: [] as ContactRow[],
   contactsHydrated: true,
   contactsFailed: false,
@@ -16,21 +18,27 @@ const state = vi.hoisted(() => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useConfigValue: () => ({ value: true, setValue: vi.fn() }),
+  useConfigValue: () => ({ value: state.allowed, setValue: vi.fn() }),
   useContactsDirectory: () => ({
     contacts: state.contacts,
     hydrated: state.contactsHydrated,
     failed: state.contactsFailed,
   }),
   RequestStorage: {
-    get: () => ({ list: async () => state.requests, subscribe: () => () => {} }),
+    get: () => ({
+      list: async () => {
+        if (state.requestsFailed) throw new Error("Request read failed")
+        return state.requests
+      },
+      subscribe: () => () => {},
+    }),
   },
   TransactionStorage: { get: () => ({ getTransactions: () => state.transactions() }) },
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 
 const { globalEventEmitter } = await import("@obsidion/front-core")
-const { useNonContactRequests } = await import("../src/features/requests/useNonContactRequests")
+const { useIncomingRequests } = await import("../src/features/requests/useIncomingRequests")
 
 const mina: ContactRow = {
   id: "mina",
@@ -53,11 +61,17 @@ const sendFor = (status: "pending" | "success" | "failed") =>
   ({ action: "send", status, requestId: request.id } as unknown as Transaction)
 
 function Probe() {
-  const { requests, unavailable } = useNonContactRequests()
+  const incoming = useIncomingRequests()
+  const { otherRequests: requests, unavailable } = incoming
   return (
     <>
       <output>{requests.map((r) => r.id).join(",")}</output>
       <data>{String(unavailable)}</data>
+      <output data-contacts>{incoming.contactRequests.map((r) => r.id).join(",")}</output>
+      <output data-others>{incoming.otherRequests.map((r) => r.id).join(",")}</output>
+      <output data-count>{incoming.requests.length}</output>
+      <output data-hydrated>{String(incoming.hydrated)}</output>
+      <output data-unavailable>{String(incoming.unavailable)}</output>
     </>
   )
 }
@@ -73,6 +87,8 @@ const failingRead = async (): Promise<Transaction[]> => {
 }
 
 beforeEach(() => {
+  state.allowed = true
+  state.requestsFailed = false
   state.contacts = [mina]
   state.contactsHydrated = true
   state.contactsFailed = false
@@ -205,4 +221,65 @@ it("drops a request when it expires, with no other update", async () => {
 
   await act(() => vi.advanceTimersByTimeAsync(1_001))
   expect(listed()).toBe("")
+})
+
+const value = (name: string) => container.querySelector(`[data-${name}]`)?.textContent
+
+it("counts only pending, unexpired, unanswered incoming requests in their groups", async () => {
+  state.transactions = async () => [
+    { action: "send", status: "pending", requestId: "answered" } as unknown as Transaction,
+  ]
+  state.requests = [
+    request,
+    { ...request, id: "stranger", contactTag: "outsider" },
+    { ...request, id: "expired", expiresAt: Date.now() - 1 },
+    { ...request, id: "declined", status: "declined" },
+    { ...request, id: "outgoing", direction: "outgoing" },
+    { ...request, id: "answered" },
+  ]
+  await render()
+  expect([value("contacts"), value("others"), value("count")]).toEqual([
+    request.id,
+    "stranger",
+    "2",
+  ])
+})
+
+it("keeps contact requests visible when requests from others are disabled", async () => {
+  state.transactions = async () => []
+  state.requests = [request, { ...request, id: "stranger", contactTag: "outsider" }]
+  state.allowed = false
+  await render()
+  expect([value("contacts"), value("others"), value("count")]).toEqual([request.id, "", "1"])
+})
+
+it("moves auto-added senders to Others until explicitly added as a contact", async () => {
+  state.transactions = async () => []
+  state.contacts = [{ ...mina, autoAdded: true }]
+  await render()
+  expect([value("contacts"), value("others")]).toEqual(["", request.id])
+  state.contacts = [mina]
+  await render()
+  expect([value("contacts"), value("others")]).toEqual([request.id, ""])
+})
+
+it("distinguishes an unread inbox from an empty inbox", async () => {
+  state.transactions = () => new Promise(() => {})
+  await render()
+  expect(value("hydrated")).toBe("false")
+})
+
+it("reports and retries request-storage failures instead of presenting an empty inbox", async () => {
+  vi.useFakeTimers()
+  state.transactions = async () => []
+  state.requestsFailed = true
+  await render()
+  expect(value("unavailable")).toBe("true")
+  state.requestsFailed = false
+  await act(() => vi.advanceTimersByTimeAsync(5_000))
+  expect([value("unavailable"), value("hydrated"), value("contacts")]).toEqual([
+    "false",
+    "true",
+    request.id,
+  ])
 })

@@ -46,7 +46,7 @@ vi.mock("../src/features/withdraw/useWithdrawals", () => ({
 vi.mock("../src/features/contacts/contactPay", () => ({
   runContactPay: vi.fn(),
 }))
-vi.mock("../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
+vi.mock("../src/features/payments/PaymentsScreen", () => ({ PaymentsScreen: () => null }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => ({ handle: "me" }),
   loadWalletIdentity: () => ({ handle: "me", address: "0xme", claimedAt: 1 }),
@@ -58,7 +58,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   l1PublicClient: () => ({ readContract: async () => 0n }),
 }))
 vi.mock("../src/config/env", () => ({
-  getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "http://localhost:8545", network: "sandbox" }),
+  getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "http://localhost:8545", network: "sandbox", oxideProfile: { manifestUrl: "manifest", portal: "portal" } }),
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: vi.fn(),

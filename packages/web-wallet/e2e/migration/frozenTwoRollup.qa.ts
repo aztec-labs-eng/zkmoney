@@ -493,7 +493,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await expect(emptyModal).toContainText("you fund the upgrade yourself", { timeout: 600_000 })
     await emptyPage.screenshot({ path: logPath("empty-registration.png") })
     await emptyModal.getByRole("button", { name: "Maybe later" }).click()
-    await navigateTo(emptyPage, "Send")
+    await navigateTo(emptyPage, "Withdraw")
     const gate = emptyPage.getByTestId("registration-update")
     await expect(gate).toBeVisible({ timeout: 300_000 })
     await gate.getByRole("button", { name: "Upgrade now" }).click()

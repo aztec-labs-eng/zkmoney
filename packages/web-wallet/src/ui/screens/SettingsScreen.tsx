@@ -23,13 +23,14 @@ import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllo
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
 import { StrandedRecoveryModal } from "../../features/deposit/StrandedRecoveryModal"
-import { NON_CONTACT_REQUESTS_PATH } from "../../features/requests/nonContactView"
+import { INCOMING_REQUESTS_PATH } from "../../features/payments/paths"
 import { useNonContactRequests } from "../../features/requests/useNonContactRequests"
 import { RESET_PATH } from "../ResetScreen"
 import { useHideBalances } from "../prefs"
 import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/onboarding/openRegistration"
 import { ChooseNameSheet } from "../../features/onboarding/ChooseNameSheet"
+import { PanelScrollArea } from "../PanelScrollArea"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"
@@ -56,7 +57,7 @@ function ExternalLink({ icon, label, href }: { icon: IconName; label: string; hr
 function Section({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div className="ww-contacts__section">
-      <span className="ww-contacts__label">{label}</span>
+      <span className="ww-contacts__label zkm-type-caption-med">{label}</span>
       <div className="ww-contacts__group">{children}</div>
     </div>
   )
@@ -92,11 +93,9 @@ export function SettingsScreen() {
   return (
     <div className="ww-panel ww-panel--settings">
       <div className="ww-panel__head">
-        <GradientText size={24} weight={700}>
-          Settings
-        </GradientText>
+        <GradientText className="zkm-type-page-title">Settings</GradientText>
       </div>
-      <div className="ww-panel__scroll">
+      <PanelScrollArea innerClassName="ww-settings__inner">
         <div className="ww-settings__user">
           <GradientInitialAvatar name={identity?.handle ?? "?"} size={80} />
           <GradientText gradient="title" size={24} weight={600}>
@@ -189,7 +188,7 @@ export function SettingsScreen() {
         <Section
           label={
             <span className="ww-settings__label">
-              Payment requests
+              Incoming requests
               <ComingSoonPill label="New" />
             </span>
           }
@@ -201,15 +200,14 @@ export function SettingsScreen() {
             description={
               <>
                 <span>
-                  Anyone who knows your tag can ask you for funds. Their requests go to a separate
-                  inbox in Contacts, never to Activity or notifications. Turn this off to block
-                  them.
+                  Anyone who knows your tag can ask you for funds. Their requests appear under
+                  Others in Payments, away from Home and notifications. Turn this off to block them.
                 </span>
                 {nonContact.requests.length > 0 && (
                   <button
                     type="button"
                     className="zkm-btn-reset zkm-pressable ww-settings__pending"
-                    onClick={() => navigate(NON_CONTACT_REQUESTS_PATH)}
+                    onClick={() => navigate(INCOMING_REQUESTS_PATH)}
                   >
                     {nonContact.requests.length} pending
                     <Icon name="arrow-right-s-line" size={11} />
@@ -275,7 +273,7 @@ export function SettingsScreen() {
         </Section>
 
         <span className="ww-settings__version">V {appVersion}</span>
-      </div>
+      </PanelScrollArea>
 
       {modal === "feedback" && <FeedbackModal onClose={() => setModal(undefined)} />}
       {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}

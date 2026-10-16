@@ -30,7 +30,7 @@
     },
     {
       "action": "scroll",
-      "selector": ".ww-modal",
+      "selector": ".ww-modal__body",
       "top": "end"
     },
     {
@@ -65,7 +65,7 @@
     },
     {
       "action": "scroll",
-      "selector": ".ww-modal",
+      "selector": ".ww-modal__body",
       "top": "end"
     },
     {

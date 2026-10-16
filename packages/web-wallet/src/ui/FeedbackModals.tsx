@@ -18,7 +18,11 @@ function Sheet({
       <div className="ww-modal__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
-      <GradientText className="ww-feedback__title" gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+      <GradientText
+        className="ww-feedback__title zkm-type-sheet-title"
+        gradient="title"
+        style={{ textAlign: "center" }}
+      >
         {title}
       </GradientText>
       {children}
@@ -66,7 +70,7 @@ function Field({
   children: ReactNode
 }) {
   return (
-    <Tag className="ww-feedback__field">
+    <Tag className="ww-feedback__field zkm-type-body-med">
       <span>{label}</span>
       {children}
     </Tag>
@@ -104,7 +108,7 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
             </Field>
             <Field label="What other feedback do you have?">
               <textarea
-                className="ww-feedback__textarea"
+                className="ww-feedback__textarea zkm-type-input"
                 placeholder="A feature you want, something that felt slow or confusing, or anything that would make zk.money better."
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -137,7 +141,7 @@ export function BugReportModal({ onClose }: { onClose: () => void }) {
           <div className="ww-feedback__body">
             <Field label="Describe the bug">
               <textarea
-                className="ww-feedback__textarea"
+                className="ww-feedback__textarea zkm-type-input"
                 placeholder="Describe the bug in as much detail as you can: what you were doing, what you expected, and what happened instead."
                 value={text}
                 onChange={(e) => setText(e.target.value)}

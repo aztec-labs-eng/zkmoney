@@ -1,51 +1,62 @@
 {
   "scenario": "activity",
-  "path": "/receive",
+  "path": "/requests/new",
   "ready": {
-    "text": "Scan or share"
+    "label": "Amount (optional)"
   },
   "steps": [
     {
-      "action": "wait",
-      "ms": 600
-    },
-    {
       "action": "screenshot",
-      "file": "code.png",
-      "state": "Receive code"
+      "file": "details.png",
+      "state": "Optional amount and note"
     },
     {
       "action": "fill",
-      "label": "Amount",
+      "label": "Amount (optional)",
       "value": "52"
     },
     {
       "action": "fill",
-      "label": "Note",
+      "label": "Note (optional)",
       "value": "Lunch"
-    },
-    {
-      "action": "wait",
-      "ms": 2000
-    },
-    {
-      "action": "screenshot",
-      "file": "amount.png",
-      "state": "Code with amount"
     },
     {
       "action": "click",
       "role": "button",
-      "name": "Fill the screen with your code"
+      "name": "Generate link",
+      "exact": true
     },
     {
-      "action": "wait",
-      "ms": 400
+      "action": "waitFor",
+      "role": "img",
+      "name": "Your pay code",
+      "exact": true
     },
     {
       "action": "screenshot",
-      "file": "full.png",
-      "state": "Full screen"
+      "file": "amount.png",
+      "state": "Generated request link and QR inside a sheet"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Close",
+      "exact": true
+    },
+    {
+      "action": "goto",
+      "path": "/receive"
+    },
+    {
+      "action": "waitFor",
+      "role": "img",
+      "name": "Your pay code",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "generic.png",
+      "state": "Generic QR with Save and Print inside the screen card"
     }
   ],
   "finalScreenshot": false

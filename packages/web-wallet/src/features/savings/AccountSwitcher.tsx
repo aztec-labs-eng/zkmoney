@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 
 export type SavingsAccount = "main" | "savings"
@@ -23,14 +23,19 @@ export function AccountSwitcher({
   apyLabel?: string
 }) {
   const [open, setOpen] = useState(false)
+  const menuId = useId()
   const ref = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!open) return
     const outside = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false)
     }
     const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false)
+      if (e.key === "Escape") {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
     }
     document.addEventListener("pointerdown", outside)
     document.addEventListener("keydown", escape)
@@ -42,10 +47,11 @@ export function AccountSwitcher({
   const pick = (account: SavingsAccount) => {
     onSelect(account)
     setOpen(false)
+    triggerRef.current?.focus()
   }
   const option = (
     account: SavingsAccount,
-    avatar: React.ReactNode,
+    avatar: ReactNode,
     note: string,
     figure: ReactNode,
   ) => (
@@ -72,10 +78,12 @@ export function AccountSwitcher({
   return (
     <div className="ww-account-switcher" ref={ref}>
       <button
+        ref={triggerRef}
         type="button"
         className="zkm-btn-reset ww-account-switcher__trigger"
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
         aria-label="Select account"
         onClick={() => setOpen(!open)}
       >
@@ -83,7 +91,7 @@ export function AccountSwitcher({
         <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />
       </button>
       {open && (
-        <div className="ww-account-switcher__menu" role="listbox" aria-label="Accounts">
+        <div id={menuId} className="ww-account-switcher__menu" role="listbox" aria-label="Accounts">
           <small>Accounts</small>
           {option("main", "M", "Day-to-day · private", mainBalance)}
           {option(

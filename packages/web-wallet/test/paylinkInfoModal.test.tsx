@@ -1,4 +1,4 @@
-/** The paylink explainer on the Send page: first "Send via paylink" click, and the "Open" button. */
+/** The paylink explainer on Payments. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -10,18 +10,20 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   useNavigate: () => navigate,
 }))
 vi.mock("@obsidion/front-core", () => ({ useContactsDirectory: () => ({ contacts: [] }) }))
-vi.mock("../src/features/contacts/useContactActivity", () => ({ useContactActivity: () => ({}) }))
-vi.mock("../src/features/contacts/recentPeople", () => ({ recentPeople: () => [] }))
-const deps = vi.hoisted(() => ({ current: undefined as object | undefined }))
-vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => deps.current }))
-vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ voucherAvailable: vi.fn() }))
+const allowance = vi.hoisted(() => ({ deps: undefined as object | undefined, check: vi.fn() }))
+vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => allowance.deps }))
+vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ voucherAvailable: allowance.check }))
 
-const { SendScreen } = await import("../src/features/contacts/SendScreen")
-const { voucherAvailable } = await import("../src/features/paylink/sponsoredPaylink")
+vi.mock("../src/features/requests/PaymentRequestsSummary", () => ({
+  PaymentRequestsSummary: () => null,
+}))
+
+const { PaymentsScreen } = await import("../src/features/payments/PaymentsScreen")
 
 const TITLE = "Send funds via paylink"
+const SUBTITLE = "Pay anyone, no account needed. They claim to zk.money or any ETH address."
 
-describe("SendScreen paylink explainer", () => {
+describe("PaymentsScreen paylink explainer", () => {
   let container: HTMLDivElement
   let root: Root
 
@@ -30,25 +32,24 @@ describe("SendScreen paylink explainer", () => {
       [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text))!.click(),
     )
   const checkbox = () => container.querySelector<HTMLInputElement>("input[type='checkbox']")
-
-  const mount = async () => {
-    container = document.createElement("div")
-    document.body.appendChild(container)
-    root = createRoot(container)
-    await act(async () =>
+  const render = () =>
+    act(async () =>
       root.render(
         <MemoryRouter>
-          <SendScreen />
+          <PaymentsScreen />
         </MemoryRouter>,
       ),
     )
-  }
 
   beforeEach(async () => {
     vi.clearAllMocks()
+    allowance.deps = undefined
+    allowance.check.mockReset()
     localStorage.clear()
-    deps.current = undefined
-    await mount()
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await render()
   })
 
   afterEach(async () => {
@@ -56,13 +57,18 @@ describe("SendScreen paylink explainer", () => {
     container.remove()
   })
 
+  it("opens the request sheet independently of the send explanation", async () => {
+    expect(container.textContent).toContain("Payments")
+    await click("Request via link")
+    expect(navigate).toHaveBeenCalledWith("/requests/new")
+    expect(container.querySelector("dialog")).toBeNull()
+  })
+
   it("never swaps the paylink copy while the allowance read is in flight", async () => {
-    await act(async () => root.unmount())
-    container.remove()
     let settle!: (ok: boolean) => void
-    vi.mocked(voucherAvailable).mockReturnValue(new Promise((resolve) => (settle = resolve)))
-    deps.current = {}
-    await mount()
+    allowance.check.mockReturnValue(new Promise((resolve) => (settle = resolve)))
+    allowance.deps = {}
+    await render()
 
     // StableCopy keeps every wording in the layout; the shown one is the only one not aria-hidden.
     const shown = (root: Element | null) =>
@@ -71,7 +77,7 @@ describe("SendScreen paylink explainer", () => {
       )
     const line = () => container.querySelector(".ww-send-option__text")
     expect(shown(line())).toHaveLength(0)
-    await click("What is a paylink?")
+    await click("Send via Paylink")
     const lead = () => container.querySelector(".ww-paylink-info__lead")
     expect(shown(lead())).toHaveLength(0)
     const leadHeightBox = lead()!.querySelector("span")!
@@ -86,30 +92,26 @@ describe("SendScreen paylink explainer", () => {
   })
 
   it("fronts the first paylink send until Got it is pressed with the box checked", async () => {
-    await click("Send via paylink")
+    expect(container.textContent).toContain(SUBTITLE)
+    await click("Send via Paylink")
     expect(container.textContent).toContain(TITLE)
+    expect(container.querySelector(".ww-paylink-info__lead")?.textContent).toContain(
+      "no zk.money account needed",
+    )
     expect(checkbox()!.checked).toBe(true)
     await act(async () => checkbox()!.click())
     await click("Got it!")
     expect(navigate).toHaveBeenLastCalledWith("/links/new")
 
     navigate.mockClear()
-    await click("Send via paylink")
+    await click("Send via Paylink")
     expect(navigate).not.toHaveBeenCalled()
     await click("Got it!")
     expect(navigate).toHaveBeenLastCalledWith("/links/new")
+    expect(container.textContent).toContain(SUBTITLE)
 
     navigate.mockClear()
-    await click("Send via paylink")
+    await click("Send via Paylink")
     expect(navigate).toHaveBeenLastCalledWith("/links/new")
-  })
-
-  it("opens from the Open button without the checkbox", async () => {
-    await click("What is a paylink?")
-    expect(container.textContent).toContain(TITLE)
-    expect(checkbox()).toBeNull()
-    await click("Got it!")
-    expect(container.textContent).not.toContain(TITLE)
-    expect(navigate).not.toHaveBeenCalled()
   })
 })

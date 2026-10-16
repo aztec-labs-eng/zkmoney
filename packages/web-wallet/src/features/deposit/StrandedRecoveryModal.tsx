@@ -50,7 +50,11 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       className="ww-feedback"
     >
-      <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+      <GradientText
+        gradient="title"
+        className="zkm-type-sheet-title"
+        style={{ textAlign: "center" }}
+      >
         Recover a deposit token
       </GradientText>
       <p className="ww-endpoints__intro">

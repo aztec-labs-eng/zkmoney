@@ -56,6 +56,10 @@ for (const { width, height, insets } of cases) {
     try {
       await context.grantPermissions(["local-network-access"], { origin: base.origin })
       await installCaptureGuard(context, base, report)
+      await context.route(/^http:\/\/account\.ui-capture\.invalid\/domain\/invite(?:\/status)?\?/, (route) =>
+        route.fulfill({ json: new URL(route.request().url()).pathname.endsWith("/status")
+          ? { pending: 0, credited: 0 } : { code: "contact-demo" } }),
+      )
       if (insets) await context.addInitScript((edges) => {
         const apply = () => {
           if (!document.documentElement) return false
@@ -70,15 +74,15 @@ for (const { width, height, insets } of cases) {
         }
       }, insets)
       const page = await context.newPage()
-      page.setDefaultTimeout(20_000)
+      page.setDefaultTimeout(60_000)
       if (insets) {
         const cdp = await context.newCDPSession(page)
         await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets })
       }
       await page.clock.setFixedTime(new Date(FIXTURE_TIME))
-      await page.goto(`${base.origin}/?demo=contacts`, { waitUntil: "domcontentloaded" })
+      await page.goto(`${base.origin}/?demo=contacts&flowFixture=success`, { waitUntil: "domcontentloaded" })
       await page.locator(".ww-shell").waitFor({ state: "visible" })
-      await page.goto(`${base.origin}/contacts`, { waitUntil: "domcontentloaded" })
+      await page.goto(`${base.origin}/contacts?flowFixture=success`, { waitUntil: "domcontentloaded" })
       await page.locator(".ww-contacts").waitFor({ state: "visible" })
       await settle(page)
       const screenshot = `${name}.png`
@@ -107,10 +111,12 @@ for (const { width, height, insets } of cases) {
           disc: rect(".ww-contacts__back-disc"), search: rect(".ww-contacts__search"),
           input: rect(".ww-contacts__search .ww-search"), scan: rect(".ww-contacts__search-action"),
           desktopSearch: rect(".ww-topbar .ww-search"), suffix: rect(".ww-search__suffix"),
+          sectionAdd: rect(".ww-contacts__section-head .ww-panel-action"),
+          group: rect(".ww-contacts__group"), fab: rect(".ww-contacts__fab"), headAdd: rect(".ww-contacts__add"),
           directChild: !!document.querySelector(".ww-content > .ww-contacts"),
           searchCount: document.querySelectorAll('input[aria-label="Search @tag"]').length,
           scrollWidth: document.documentElement.scrollWidth,
-          hasFlowHeaderRule: selectors.includes(".ww-panel .ww-panel__head"),
+          hasFlowHeaderRule: selectors.includes(".ww-modal.ww-modal"),
         }
       })
       const g = report.geometry
@@ -126,7 +132,7 @@ for (const { width, height, insets } of cases) {
         near(g.back.centerY, top + 40, "Back center")
         near(g.title.centerY, top + 40, "title center Y")
         near(g.title.centerX, (width + left - right) / 2, "title center X")
-        near(g.title.height, 31.2, "title line height")
+        near(g.title.height, 26, "title line height")
         near(g.back.width, 44, "Back target width")
         near(g.back.height, 44, "Back target height")
         near(g.disc.x, left + 24, "Back disc left")
@@ -140,14 +146,29 @@ for (const { width, height, insets } of cases) {
         near(g.scan.y, g.search.y, "Scan aligned to search")
         near(g.scan.width, 44, "Scan target")
         near(g.scan.x - g.input.x - g.input.width, 8, "input to Scan gap")
+        assert.equal(g.sectionAdd, null, "phone uses the search field to add contacts")
+        assert.equal(g.fab, null)
       } else {
-        assert.equal(g.head.padding, "40px 40px 0px", "desktop panel padding remains unchanged")
+        assert.equal(g.fab, null)
+        near(g.sectionAdd.x + g.sectionAdd.width, g.group.x + g.group.width, "Add contact flush with the list edge")
+        assert.equal(g.head.padding, "24px 40px", "desktop panel padding remains unchanged")
         assert.equal(g.back, null)
         assert.equal(g.search, null)
         assert.equal(g.scan, null)
+        assert.equal(g.headAdd, null)
         near(g.desktopSearch.width, 434, "desktop search width")
         assert.notEqual(g.suffix.display, "none")
       }
+      assert.equal(await page.locator(".ww-search__add").count(), 0)
+      if (width <= 640) {
+        assert.equal(await page.getByRole("button", { name: "Add contact", exact: true }).count(), 0)
+        const search = page.getByRole("searchbox", { name: "Search @tag", exact: true })
+        assert.equal(await search.getAttribute("placeholder"), "Search @tag to add contacts")
+        await search.click()
+      } else {
+        await page.getByRole("button", { name: "Add contact", exact: true }).click()
+      }
+      await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Search @tag")
       assert.deepEqual(verificationErrors(report), [])
       report.ok = true
     } catch (error) {

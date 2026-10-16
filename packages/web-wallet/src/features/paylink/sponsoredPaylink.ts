@@ -551,10 +551,9 @@ async function linkVoucher(
 
 /**
  * Whether a link created now can carry a voucher: the deployment offers the voucher rail and the
- * creator's allowance covers both the create and the gift it pops. A creator not yet subscribed on
- * the open rail subscribes in the create batch and holds the whole allowance. A stored zero counts as
- * none, since the read cannot say whether the create renews it. Never throws — a link without a
- * voucher is still a link.
+ * creator's allowance covers both the create and the gift it pops. Pending renewal and failed
+ * reads assume the gift is possible; only a known shortfall or missing rail disables it. The
+ * create batch validates the gift against the contract's live allowance.
  */
 export async function voucherAvailable(deps: SponsoredPaylinkDeps): Promise<boolean> {
   try {
@@ -570,12 +569,13 @@ export async function voucherAvailable(deps: SponsoredPaylinkDeps): Promise<bool
           deps.account.getAddress(),
           sponsor.railId,
         )
-        return allowanceCovers(deriveAllowanceState(allowance), 2)
+        const state = deriveAllowanceState(allowance)
+        return state.kind === "renewal-unknown" || allowanceCovers(state, 2)
       })(),
       VOUCHER_CHECK_TIMEOUT_MS,
     )
-  } catch {
-    return false
+  } catch (error) {
+    return !(error instanceof UnknownRailError)
   }
 }
 
@@ -622,9 +622,7 @@ async function createSponsoredLinkFlow(
   onStage?.("building")
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-  // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot be
-  // read since the review sheet asked costs the recipient a cash-out, not the creator their link.
-  const voucherRail = voucher ? await voucherSponsor(deps).catch(() => undefined) : undefined
+  const voucherRail = voucher ? await voucherSponsor(deps) : undefined
   await redeemPendingDeposits(deps)
 
   let emailInit: { address: string; registryAddress: AztecAddress; vkeyHash: Fr } | undefined

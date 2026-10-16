@@ -2,11 +2,11 @@
  * Whether a link being created can carry a cash-out voucher.
  *
  * The gift is a second use of the creator's own allowance, so promising one the allowance cannot
- * cover would fail the whole create — the link would never exist. A creator who is not subscribed
- * yet counts as able (the create subscribes). A stored 0 stays conservative: the read cannot say
- * whether the create renews it.
+ * cover would fail the whole create. Unreadable checks and unknown renewals retain the gift;
+ * only an explicit missing rail or known allowance shortfall disables it.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { UnknownRailError } from "@obsidion/sdk"
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -45,6 +45,7 @@ const allowance = (over: Record<string, unknown>) => ({
 
 describe("voucherAvailable", () => {
   beforeEach(() => vi.clearAllMocks())
+  afterEach(() => vi.useRealTimers())
 
   it("gifts when the allowance covers the create and the gift both", async () => {
     readClaimFpcAllowance.mockResolvedValueOnce(allowance({ uses: 2 }))
@@ -61,19 +62,37 @@ describe("voucherAvailable", () => {
     expect(await voucherAvailable(deps)).toBe(true)
   })
 
-  it("withholds the gift on a stored zero, since the read cannot say whether the create renews it", async () => {
+  it("keeps the gift when a stored zero may renew during creation", async () => {
     readClaimFpcAllowance.mockResolvedValueOnce(allowance({}))
+    expect(await voucherAvailable(deps)).toBe(true)
+  })
+
+  it("withholds the gift when an exhausted allowance cannot renew", async () => {
+    readClaimFpcAllowance.mockResolvedValueOnce(allowance({ refillPeriod: 0 }))
     expect(await voucherAvailable(deps)).toBe(false)
   })
 
   it("withholds the gift where the deployment offers no voucher rail", async () => {
     // `railByName` throws on a name the manifest does not carry — an older deployment.
-    claimSponsorRail.mockRejectedValueOnce(new Error("no rail named voucher"))
+    claimSponsorRail.mockRejectedValueOnce(new UnknownRailError("voucher", ["registered"]))
     expect(await voucherAvailable(deps)).toBe(false)
   })
 
-  it("withholds the gift when the allowance cannot be read", async () => {
+  it("keeps the gift when the allowance cannot be read", async () => {
     readClaimFpcAllowance.mockRejectedValueOnce(new Error("PXE is busy"))
-    expect(await voucherAvailable(deps)).toBe(false)
+    expect(await voucherAvailable(deps)).toBe(true)
+  })
+
+  it("keeps the gift when the deployment's rails cannot be read", async () => {
+    claimSponsorRail.mockRejectedValueOnce(new Error("manifest unavailable"))
+    expect(await voucherAvailable(deps)).toBe(true)
+  })
+
+  it("keeps the gift when the availability check times out", async () => {
+    vi.useFakeTimers()
+    readClaimFpcAllowance.mockReturnValueOnce(new Promise(() => {}))
+    const checking = voucherAvailable(deps)
+    await vi.advanceTimersByTimeAsync(8_000)
+    expect(await checking).toBe(true)
   })
 })

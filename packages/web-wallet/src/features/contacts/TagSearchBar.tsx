@@ -193,7 +193,7 @@ export function TagSearchBar({
               leading={<IconCircle name="user-unfollow" glyphSize={24} />}
             />
           )}
-          {location.pathname !== "/contacts" && (
+          {location.pathname !== "/contacts" && !location.pathname.startsWith("/activity") && (
             <button
               type="button"
               className="zkm-btn-reset ww-search__row ww-search__row--pinned"

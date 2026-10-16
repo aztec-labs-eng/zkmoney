@@ -43,6 +43,9 @@ describe("AccountSwitcher", () => {
     expect(trigger().textContent).toContain("Main Account")
     expect(options()).toHaveLength(0)
     act(() => trigger().click())
+    expect(trigger().getAttribute("aria-controls")).toBe(
+      host.querySelector('[role="listbox"]')?.id,
+    )
     expect(options().map((o) => o.textContent)).toEqual([
       expect.stringContaining("Main Account"),
       expect.stringContaining("Savings"),
@@ -61,11 +64,21 @@ describe("AccountSwitcher", () => {
     act(() => options()[1].click())
     expect(onSelect).toHaveBeenCalledWith("savings")
     expect(options()).toHaveLength(0)
+    expect(document.activeElement).toBe(trigger())
     act(() => trigger().click())
     expect(options()).toHaveLength(2)
     act(() => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
     })
     expect(options()).toHaveLength(0)
+    expect(document.activeElement).toBe(trigger())
+  })
+
+  it("closes when clicking outside", () => {
+    render("savings")
+    act(() => trigger().click())
+    act(() => document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })))
+    expect(options()).toHaveLength(0)
+    expect(trigger().getAttribute("aria-expanded")).toBe("false")
   })
 })

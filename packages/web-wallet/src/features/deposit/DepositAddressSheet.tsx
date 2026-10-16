@@ -278,9 +278,7 @@ export function DepositAddressSheet({
         ) : (
           <CoinIcon token={token} />
         )}
-        <GradientText size={24} weight={700}>
-          {title}
-        </GradientText>
+        <GradientText className="zkm-type-sheet-title">{title}</GradientText>
         <p className={phase === "creating" || phase === "ready" ? "" : "ww-deposit-sheet__sub--sm"}>
           {subtitle}
         </p>
@@ -334,7 +332,7 @@ export function DepositAddressSheet({
           </p>
           <button
             type="button"
-            className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost"
+            className="zkm-btn-reset zkm-pressable zkm-type-button-secondary ww-deposit__btn ww-deposit-sheet__ghost"
             onClick={problem === "limit" && onOpenActivity ? onOpenActivity : onClose}
           >
             {problem === "limit" && onOpenActivity ? "Open Activity" : "Close"}
@@ -391,7 +389,7 @@ export function DepositAddressSheet({
             <>
               <button
                 type="button"
-                className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost ww-deposit-sheet__ghost--wide"
+                className="zkm-btn-reset zkm-pressable zkm-type-button-secondary ww-deposit__btn ww-deposit-sheet__ghost ww-deposit-sheet__ghost--wide"
                 onClick={onCopy}
               >
                 {copied ? "Address copied!" : "Copy address again"}

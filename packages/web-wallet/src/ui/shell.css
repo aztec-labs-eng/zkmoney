@@ -1931,17 +1931,6 @@ button.ww-activation__action {
   }
 }
 
-@keyframes ww-mobile-header-frost {
-  from {
-    backdrop-filter: blur(0);
-    -webkit-backdrop-filter: blur(0);
-  }
-  to {
-    backdrop-filter: blur(32px);
-    -webkit-backdrop-filter: blur(32px);
-  }
-}
-
 /* Phone overlays own their insets; routed cards bound their scrolling body. */
 @media (max-width: 640px) {
   .ww-shell {

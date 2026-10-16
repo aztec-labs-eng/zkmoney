@@ -12,9 +12,10 @@ import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import {
   ActivityListRow,
-  GradientInitialAvatar,
+  useActivityRowVariant,
   avatarColors,
   type StatusLabel,
+  type TransactionRowAction,
 } from "@obsidion/web-ds"
 import {
   isAwaitingSweep,
@@ -120,7 +121,7 @@ import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { migrationAmounts } from "../../features/migration/migrationFee"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { rowTimestamp, usdFigure, shortL1Addr } from "../format"
+import { requestAmountLabel, rowTimestamp, shortL1Addr, usdFigure } from "../format"
 import { writeClipboard } from "../hooks"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { arrivingFunds, type ArrivingFunds } from "./arrivingFunds"
@@ -172,6 +173,7 @@ export function depositExitOffer(
   sweepable: boolean
   waiting: boolean
   title: string
+  kind: "sweep" | "recover"
 } | null {
   if (isUnfundedSipaDeposit(record)) return null
   const reason = recoveryReasonFor(record)
@@ -184,7 +186,14 @@ export function depositExitOffer(
   const canSweep = sweepable && sipaSweepAllowed(processing)
   if (!reason && !canSweep) return null
   const waiting = reason === "stuck" || sweepable
-  return { reason, canSweep, sweepable, waiting, title: canSweep ? "Sweep manually" : "Recover" }
+  return {
+    reason,
+    canSweep,
+    sweepable,
+    waiting,
+    title: canSweep ? "Sweep manually" : "Recover",
+    kind: canSweep ? "sweep" : "recover",
+  }
 }
 
 /**
@@ -203,7 +212,14 @@ export function depositDetailOffer(
   const registration = registrationRecordForSipa(record.sipaAddress)
   if (registration && !canManualRegistrationSweep(registration)) return null
   if (!sipaSweepAllowed(processing)) return null
-  return { reason: null, canSweep: true, sweepable: true, waiting: true, title: "Sweep manually" }
+  return {
+    reason: null,
+    canSweep: true,
+    sweepable: true,
+    waiting: true,
+    title: "Sweep manually",
+    kind: "sweep",
+  }
 }
 
 /**
@@ -214,10 +230,14 @@ export function depositDetailOffer(
 export function withdrawalExitOffer(
   record: WithdrawalRecord,
   now: number = Date.now(),
-): { reason: SwapExitReason; title: string } | null {
+): { reason: SwapExitReason; title: string; kind: "runSwap" | "recover" } | null {
   const reason = swapExitReasonFor(record, now)
   if (!reason) return null
-  return { reason, title: reason === "stuck" ? "Run swap manually" : "Recover" }
+  return {
+    reason,
+    title: reason === "stuck" ? "Run swap manually" : "Recover",
+    kind: reason === "stuck" ? "runSwap" : "recover",
+  }
 }
 
 function WithdrawalRow({
@@ -229,7 +249,7 @@ function WithdrawalRow({
   record: WithdrawalRecord
   onCheckAgain: (l2TxHash: string) => void
   onOpen: () => void
-  exit?: { title: string; onStart: () => void }
+  exit?: RowExit
 }) {
   const offer = withdrawalExitOffer(record)
   const delayed = isWithdrawalDelayed(record) || offer?.reason === "stuck"
@@ -240,6 +260,7 @@ function WithdrawalRow({
   const ensName = useEnsName(record.recipient, ensClient)
   return (
     <ActivityListRow
+      completed={record.phase === "done" || record.phase === "recovered"}
       counterparty={
         migration
           ? "Upgrade"
@@ -265,10 +286,16 @@ function WithdrawalRow({
       onClick={onOpen}
       ariaLabel="Open withdrawal details"
       actions={[
-        ...(checkAgain ? [{ title: "Check again", onClick: checkAgain }] : []),
-        ...(exit
-          ? [{ title: exit.title, actionStyle: "gradient" as const, onClick: exit.onStart }]
+        ...(checkAgain
+          ? [
+              {
+                title: "Check again",
+                icon: "history-clock",
+                onClick: checkAgain,
+              },
+            ]
           : []),
+        ...(exit ? [exitAction(exit)] : []),
       ]}
     />
   )
@@ -321,6 +348,7 @@ function DepositRow({
   const migration = row.intent === "migration"
   return (
     <ActivityListRow
+      completed={record.phase === "claimed" || record.phase === "recovered"}
       counterparty={registration ? `@${registration.name}` : migration ? "Upgrade" : "Deposit"}
       counterpartyBadge={
         registration
@@ -343,9 +371,7 @@ function DepositRow({
       avatarIcon="arrow-down-circle"
       onClick={onOpen}
       ariaLabel="Open deposit details"
-      actions={
-        offer ? [{ title: offer.title, actionStyle: "gradient" as const, onClick: onExit }] : []
-      }
+      actions={offer ? [exitAction({ ...offer, onStart: onExit })] : []}
     />
   )
 }
@@ -361,6 +387,24 @@ function bridgeItemTime(item: BridgeActivityItem): number {
 const LINK_RECOVERY_TITLE: Record<CreatorLinkAction, string> = {
   reclaim: "Reclaim funds",
   cancel: "Cancel link",
+}
+
+type ExitKind = "sweep" | "recover" | "runSwap" | "finalize"
+interface RowExit {
+  title: string
+  kind: ExitKind
+  onStart: () => void
+}
+
+const EXIT_ICON: Record<ExitKind, string> = {
+  sweep: "broom",
+  recover: "shield-check",
+  runSwap: "payments-arrows",
+  finalize: "check-circle",
+}
+
+function exitAction({ title, kind, onStart }: RowExit): TransactionRowAction {
+  return { title, icon: EXIT_ICON[kind], actionStyle: "gradient", onClick: onStart }
 }
 
 /** Share sheet where the browser has one; clipboard otherwise. */
@@ -406,11 +450,8 @@ export function RequestRow({
   onCancel,
   onRemind,
   onOpen,
-  compact = false,
 }: {
   row: RequestRowView
-  /** No action buttons: the row opens its detail. */
-  compact?: boolean
   reminded: boolean
   onDecline: (id: string) => void
   onSend: (row: RequestRowView) => void
@@ -418,65 +459,86 @@ export function RequestRow({
   onRemind: (id: string) => void
   onOpen?: () => void
 }) {
+  const variant = useActivityRowVariant()
   const isLink = row.kind === "outgoingLink"
+  const incomingPreview = variant === "compact" && row.kind === "incoming"
+  const detailLabel = isLink
+    ? "Open request link details"
+    : `Open ${row.counterparty} request details`
   const actions =
     row.kind === "incoming"
       ? [
-          { title: "Decline", onClick: () => onDecline(row.id) },
-          { title: "Send", actionStyle: "gradient" as const, onClick: () => onSend(row) },
+          {
+            title: "Decline",
+            icon: "x",
+            actionStyle: "danger" as const,
+            onClick: () => onDecline(row.id),
+          },
+          {
+            title: "Send",
+            icon: "send",
+            actionStyle: "gradient" as const,
+            onClick: () => onSend(row),
+          },
         ]
       : row.kind === "outgoingContact"
       ? [
-          { title: "Cancel", onClick: () => onCancel(row.id) },
+          {
+            title: "Cancel",
+            icon: "x-circle",
+            actionStyle: "danger" as const,
+            onClick: () => onCancel(row.id),
+          },
           {
             title: reminded ? "Reminder sent" : "Remind",
+            icon: reminded ? "check" : "bell",
             actionStyle: "gradient" as const,
-            onClick: () => !reminded && onRemind(row.id),
+            disabled: reminded,
+            onClick: () => onRemind(row.id),
           },
         ]
       : [
-          { title: "Cancel", onClick: () => onCancel(row.id) },
+          {
+            title: "Cancel",
+            icon: "trash",
+            actionStyle: "danger" as const,
+            onClick: () => onCancel(row.id),
+          },
           ...(onOpen
-            ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }]
+            ? [{ title: "Share", icon: "share", actionStyle: "gradient" as const, onClick: onOpen }]
             : []),
         ]
-  const content = (
+  return (
     <ActivityListRow
-      counterparty={isLink ? "Requested via paylink" : row.counterparty}
-      counterpartyBadge={isLink ? undefined : "Requested"}
+      counterparty={row.counterparty}
+      counterpartyBadge={isLink || incomingPreview ? undefined : "Requested"}
       timestamp={rowTimestamp(row.timestampMs)}
-      amount={row.amount}
+      amount={isLink || incomingPreview ? requestAmountLabel(row.amountValue) : row.amount}
       statusLabel={row.statusLabel}
-      avatarIcon={row.kind === "outgoingLink" ? "link" : undefined}
+      avatarIcon={isLink ? "qr-code" : undefined}
       avatar={
-        row.contactTag ? (
-          <GradientInitialAvatar
-            name={row.counterparty.replace(/^@/, "")}
-            colors={avatarColors(row.contactTag)}
-            size={44}
-          />
-        ) : undefined
+        row.contactTag
+          ? { name: row.counterparty.replace(/^@/, ""), colors: avatarColors(row.contactTag) }
+          : undefined
       }
-      actions={compact ? [] : actions}
+      actions={actions}
       onClick={onOpen}
-      ariaLabel={onOpen ? "Open request details" : undefined}
+      ariaLabel={onOpen ? detailLabel : undefined}
     />
   )
-  return content
 }
 
 export interface ActivityEntry {
   id: string
   ts: number
+  category: "deposit" | "withdrawal" | "payment" | "other"
   direction: "in" | "out"
   pending: boolean
   /** A pending incoming contact request — Home lifts these out of the list into their own slot. */
   incomingRequest?: boolean
-  /** A request nobody has paid yet: Pending only, never Sent or Received, until money moves. */
+  /** Unpaid requests stay in All until funds move. */
   unpaidRequest?: boolean
   node: ReactNode
-  /** An unpaid request as a plain row that opens its detail, for the Requests list. */
-  compactNode?: ReactNode
 }
 
 export interface ActivityEntriesState {
@@ -799,7 +861,7 @@ export function useActivityEntries(): ActivityEntriesState {
     () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
     [items],
   )
-  // Requests from non-contacts are listed on their own page (NonContactRequestsScreen). Without a
+  // Requests from non-contacts are listed under Others in Payments. Without a
   // current read of the contacts, no incoming request can be shown as from a contact.
   const contactsCurrent = directory.hydrated && !directory.failed
   const requestRows = useMemo(() => {
@@ -903,12 +965,18 @@ export function useActivityEntries(): ActivityEntriesState {
     }
   }
 
-  const withdrawalExit = (record: WithdrawalRecord) => {
+  const withdrawalExit = (record: WithdrawalRecord): RowExit | undefined => {
     if (canSelfFinalizeWithdrawal(record)) {
-      return { title: "Finalize manually", onStart: () => openWithdrawalExit(record) }
+      return {
+        kind: "finalize",
+        title: "Finalize manually",
+        onStart: () => openWithdrawalExit(record),
+      }
     }
     const offer = withdrawalExitOffer(record)
-    return offer ? { title: offer.title, onStart: () => openSwapExit(record) } : undefined
+    return offer
+      ? { kind: offer.kind, title: offer.title, onStart: () => openSwapExit(record) }
+      : undefined
   }
 
   // Records with a groupId show as their group, never as plain withdrawal rows.
@@ -972,11 +1040,10 @@ export function useActivityEntries(): ActivityEntriesState {
         item.kind === "bridge.withdrawal" && item.record.localId === withdrawalDetailId,
     )?.record ?? null
 
-  const requestRowNode = (row: RequestRowView, compact: boolean) => (
+  const requestRowNode = (row: RequestRowView) => (
     <RequestRow
       key={row.id}
       row={row}
-      compact={compact}
       reminded={remindedIds.has(row.id)}
       onDecline={onDecline}
       onSend={onSend}
@@ -996,26 +1063,28 @@ export function useActivityEntries(): ActivityEntriesState {
     ...requestRows.map((row) => ({
       id: row.id,
       ts: row.timestampMs,
+      category: "payment" as const,
       direction: row.direction,
       pending: true,
-      unpaidRequest: true,
+      unpaidRequest: row.statusLabel !== "Payment detected",
       incomingRequest: row.kind === "incoming",
-      node: requestRowNode(row, false),
-      compactNode: requestRowNode(row, true),
+      node: requestRowNode(row),
     })),
     ...paidLinkRows.map((row) => ({
       id: row.id,
       ts: row.timestampMs,
+      category: "payment" as const,
       direction: "in" as const,
       pending: false,
       node: (
         <ActivityListRow
           key={row.id}
-          counterparty="Requested via paylink"
+          completed
+          counterparty={row.counterparty}
           timestamp={rowTimestamp(row.timestampMs)}
           amount={row.amount}
           statusLabel="Paid"
-          avatarIcon="link"
+          avatarIcon="qr-code"
           onClick={() => openLinkDetail(row.id)}
           ariaLabel="Open request link details"
         />
@@ -1024,24 +1093,22 @@ export function useActivityEntries(): ActivityEntriesState {
     ...rows.map((row) => ({
       id: row.id,
       ts: row.timestampMs,
+      category: "payment" as const,
       direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
       pending: isPendingActivityRow(row),
       node: (
         <ActivityListRow
           key={row.id}
+          completed={row.status === "success" && !isPendingActivityRow(row)}
           counterparty={row.counterparty}
           timestamp={row.timestamp}
           amount={row.amount}
           statusLabel={row.statusLabel}
           avatarIcon={row.avatarIcon}
           avatar={
-            row.contact ? (
-              <GradientInitialAvatar
-                name={row.contact.name}
-                colors={avatarColors(row.contact.id)}
-                size={44}
-              />
-            ) : undefined
+            row.contact
+              ? { name: row.contact.name, colors: avatarColors(row.contact.id) }
+              : undefined
           }
           onClick={() => {
             setNotice(undefined)
@@ -1053,6 +1120,9 @@ export function useActivityEntries(): ActivityEntriesState {
               ? [
                   {
                     title: LINK_RECOVERY_TITLE[row.creatorAction],
+                    icon: row.creatorAction === "reclaim" ? "arrow-down-circle" : "x-circle",
+                    actionStyle:
+                      row.creatorAction === "reclaim" ? ("gradient" as const) : ("danger" as const),
                     onClick: () => openLinkRecovery(row),
                   },
                 ]
@@ -1062,6 +1132,7 @@ export function useActivityEntries(): ActivityEntriesState {
                   phone
                     ? {
                         title: "Share",
+                        icon: "share",
                         actionStyle: "gradient" as const,
                         onClick: () =>
                           shareLink(
@@ -1071,6 +1142,7 @@ export function useActivityEntries(): ActivityEntriesState {
                       }
                     : {
                         title: copiedLinkId === row.id ? "Copied!" : "Copy link",
+                        icon: copiedLinkId === row.id ? "check" : "copy",
                         actionStyle: "gradient" as const,
                         onClick: () => void copyLink(row.id, row.paylink!),
                       },
@@ -1110,11 +1182,17 @@ export function useActivityEntries(): ActivityEntriesState {
       return {
         id: group.groupId,
         ts: withdrawalGroupTime(group),
+        category: "withdrawal",
         direction: "out",
         pending: !isWithdrawalGroupTerminal(group),
         node: (
           <ActivityListRow
             key={group.groupId}
+            completed={
+              isWithdrawalGroupTerminal(group) &&
+              worstWithdrawalPhase(group) !== "failed" &&
+              !isFundsLegUnsent(group)
+            }
             counterparty={head.recipientAlias ?? shortL1Addr(head.recipient)}
             counterpartyBadge="Fresh address"
             timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(withdrawalGroupTime(group))}
@@ -1132,13 +1210,15 @@ export function useActivityEntries(): ActivityEntriesState {
             ariaLabel="Open withdrawal details"
             actions={[
               ...(delayed?.l2TxHash
-                ? [{ title: "Check again", onClick: () => void checkAgain(delayed.l2TxHash!) }]
+                ? [
+                    {
+                      title: "Check again",
+                      icon: "history-clock",
+                      onClick: () => void checkAgain(delayed.l2TxHash!),
+                    },
+                  ]
                 : []),
-              ...offers.map(({ title, onStart }) => ({
-                title,
-                actionStyle: "gradient" as const,
-                onClick: onStart,
-              })),
+              ...offers.map(exitAction),
             ]}
           />
         ),
@@ -1156,6 +1236,7 @@ export function useActivityEntries(): ActivityEntriesState {
             {
               id: item.record.localId,
               ts: bridgeItemTime(item),
+              category: move.direction === "in" ? "withdrawal" : "deposit",
               direction: move.direction === "in" ? "out" : "in",
               pending: !isSavingsMoveSettled(move, item.record),
               node: (
@@ -1179,6 +1260,7 @@ export function useActivityEntries(): ActivityEntriesState {
           {
             id: item.record.localId,
             ts: bridgeItemTime(item),
+            category: "withdrawal",
             direction: "out",
             pending: !WITHDRAWAL_TERMINAL_PHASES.has(item.record.phase),
             node: (
@@ -1227,6 +1309,7 @@ export function useActivityEntries(): ActivityEntriesState {
                 {
                   id: `${item.record.sipaAddress}:tag`,
                   ts: ts - 1,
+                  category: "other" as const,
                   direction: "out" as const,
                   pending: false,
                   node: (
@@ -1252,6 +1335,7 @@ export function useActivityEntries(): ActivityEntriesState {
           {
             id: item.record.sipaAddress,
             ts,
+            category: "deposit",
             direction: "in",
             pending: !isSettledSipaPhase(item.record.phase),
             node: (
@@ -1282,6 +1366,7 @@ export function useActivityEntries(): ActivityEntriesState {
           {
             id: "registration-deposit",
             ts: registrationDeposit.ts,
+            category: "deposit" as const,
             direction: "in" as const,
             pending: true,
             node: registrationDeposit.node,

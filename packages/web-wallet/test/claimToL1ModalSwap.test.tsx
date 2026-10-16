@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
-vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox", oxideProfile: { manifestUrl: "manifest", portal: "portal" } }) }))
 vi.mock("../src/config/oxideTuple", () => ({
+  getCachedOxideTuple: () => undefined,
   getOxideTuple: async () => ({ swapEscrowFactoryV2: `0x${"11".repeat(20)}` }),
   requireTupleField: (tuple: Record<string, string>, field: string) => tuple[field],
 }))

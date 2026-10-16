@@ -201,11 +201,13 @@ export function EndpointFields({
           <Fragment key={field.kind}>
             <div className="ww-endpoints__field">
               <div className="ww-endpoints__label-row">
-                <label htmlFor={id}>{field.label}</label>
+                <label className="zkm-type-body-med" htmlFor={id}>
+                  {field.label}
+                </label>
                 {baseline[field.kind] !== undefined && values[field.kind] !== "" && (
                   <button
                     type="button"
-                    className="zkm-btn-reset ww-endpoints__use-default"
+                    className="zkm-btn-reset zkm-type-button-secondary ww-endpoints__use-default"
                     disabled={disabled}
                     // The node's key goes with it.
                     onClick={() =>
@@ -221,7 +223,7 @@ export function EndpointFields({
               <input
                 id={id}
                 type="url"
-                className="ww-endpoints__input"
+                className="ww-endpoints__input zkm-type-input"
                 placeholder={host ? `Default: ${host}` : field.placeholder}
                 value={values[field.kind]}
                 autoComplete="off"
@@ -246,13 +248,15 @@ export function EndpointFields({
             {field.kind === "node" && (
               <div className="ww-endpoints__field">
                 <div className="ww-endpoints__label-row">
-                  <label htmlFor="endpoint-nodeApiKey">Aztec node API key</label>
+                  <label className="zkm-type-body-med" htmlFor="endpoint-nodeApiKey">
+                    Aztec node API key
+                  </label>
                 </div>
                 {/* CSS-masked, not type="password", so password managers leave it alone. */}
                 <input
                   id="endpoint-nodeApiKey"
                   type="text"
-                  className="ww-endpoints__input ww-endpoints__input--secret"
+                  className="ww-endpoints__input ww-endpoints__input--secret zkm-type-input"
                   placeholder="Leave blank if your node needs no key"
                   value={apiKey}
                   autoComplete="off"

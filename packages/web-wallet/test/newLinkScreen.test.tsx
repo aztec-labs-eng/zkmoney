@@ -1,6 +1,6 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom"
+import { MemoryRouter, Routes, Route, Outlet, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent } from "../src/lib/analytics"
 import { provingProgress } from "@obsidion/proving-progress"
@@ -31,7 +31,9 @@ vi.mock("../src/features/allowance/SponsoredActionNotice", () => ({
     reason ? <p data-testid="sponsored-action-blocked">{reason}</p> : null,
 }))
 vi.mock("@obsidion/web-ds", () => ({
-  ConfirmationSheetDetailRow: () => null,
+  ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: string }) => (
+    <div data-detail={label}>{value}</div>
+  ),
   GradientSpinner: () => null,
   GradientToggle: ({ isOn, onChange }: { isOn: boolean; onChange?: (on: boolean) => void }) => (
     <button role="switch" aria-checked={isOn} onClick={() => onChange?.(!isOn)} />
@@ -54,7 +56,7 @@ vi.mock("@obsidion/web-ds", () => ({
     <input value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
   ),
 }))
-vi.mock("../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
+vi.mock("../src/features/payments/PaymentsScreen", () => ({ PaymentsScreen: () => null }))
 vi.mock("../src/ui/PayModalChrome", () => ({
   PayModalChrome: ({ onBack }: { onBack?: () => void }) =>
     onBack ? <button onClick={onBack}>Back</button> : null,
@@ -120,8 +122,10 @@ declare global {
 describe("NewLinkScreen", () => {
   let container: HTMLDivElement
   let root: Root
+  let railReady: boolean
 
   beforeEach(async () => {
+    railReady = true
     voucherAvailable.mockResolvedValue(true)
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     container = document.createElement("div")
@@ -151,7 +155,9 @@ describe("NewLinkScreen", () => {
         <MemoryRouter initialEntries={["/create"]}>
           <LocationProbe />
           <Routes>
-            <Route path="/create" element={<NewLinkScreen />} />
+            <Route element={<Outlet context={{ railReady }} />}>
+              <Route path="/create" element={<NewLinkScreen />} />
+            </Route>
             <Route path="/activity" element={<div>Activity</div>} />
           </Routes>
         </MemoryRouter>,
@@ -218,6 +224,45 @@ describe("NewLinkScreen", () => {
       expect(sentTag()).toBeUndefined()
     })
   })
+
+  it("allows entry while registration is checked, but cannot create until the rail clears", async () => {
+    railReady = false
+    await mount()
+    await act(async () => setInput("25"))
+    await act(async () => button("Next")?.click())
+    await act(async () => button("Confirm")?.click())
+    expect(button("Connecting…")?.disabled).toBe(true)
+    expect(createSponsoredLink).not.toHaveBeenCalled()
+    railReady = true
+    await mount()
+    expect(button("Create paylink")?.disabled).toBe(false)
+    expect(button("Back")).toBeDefined()
+  })
+
+  it.each([true, false])(
+    "waits for the review check to return %s",
+    async (available) => {
+      let resolve!: (value: boolean) => void
+      voucherAvailable.mockReturnValue(
+        new Promise<boolean>((answer) => {
+          resolve = answer
+        }),
+      )
+      await act(async () => setInput("25"))
+      await act(async () => button("Next")?.click())
+      await act(async () => button("Confirm")?.click())
+      const recipient = container.querySelector('[data-detail="Recipient"]')!
+      expect(recipient.textContent).toBe("Checking…")
+      expect(button("Connecting…")?.disabled).toBe(true)
+      expect(createSponsoredLink).not.toHaveBeenCalled()
+      await act(async () => resolve(available))
+      expect(recipient.textContent).toBe(
+        available ? "No account needed" : "Needs a zk.money account",
+      )
+      await act(async () => button("Create paylink")?.click())
+      expect(createSponsoredLink.mock.calls[0]![3].voucher).toBe(available)
+    },
+  )
 
   describe("the tag a ticket-sized link gives", () => {
     const GRANT = "This link can be used by a new user to get their zk.money tag for free."

@@ -102,7 +102,7 @@ export function OneTimeAddressWarning({
       <span className="ww-deposit__connect-icon ww-deposit-warning__icon">
         <Icon name="alert-triangle" size={32} color="#fff" />
       </span>
-      <GradientText size={24} weight={700}>
+      <GradientText className="zkm-type-sheet-title">
         {privacy ? (
           <>
             This is a unique
@@ -141,7 +141,7 @@ export function OneTimeAddressWarning({
             if (privacy && dontShowAgain) hideOneTimeAddressWarning()
             onGotIt()
           }}
-          style={{ width: 166, height: 48 }}
+          style={{ width: 166 }}
         />
       </div>
     </Modal>

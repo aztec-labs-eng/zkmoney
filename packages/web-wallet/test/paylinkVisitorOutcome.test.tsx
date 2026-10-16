@@ -87,6 +87,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
+vi.mock("../src/features/withdraw/useOxideTuple", () => ({ useOxideTuple: () => undefined }))
 vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ cleared: true, screener: {} }),
   ScreeningNotice: () => null,

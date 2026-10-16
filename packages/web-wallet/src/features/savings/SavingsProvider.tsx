@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   SavingsProvider,
+  type SavingsSource,
   isSavingsMovePending,
   needsVaultFigures,
   useAccountContext,
@@ -12,6 +13,7 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
+import { demoScenario } from "../../dev/demoFlag"
 import { createSavingsSource, getSavingsTuple } from "./savingsGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
@@ -30,6 +32,11 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const { tokenService } = useAssetContext()
   const { contractService } = useContractServiceContext()
   const [savings, setSavings] = useState<OxideEnvTuple | null>(null)
+  const [demoSource, setDemoSource] = useState<SavingsSource | null>(null)
+  useEffect(() => {
+    if (!import.meta.env.DEV || demoScenario() !== "savings") return
+    void import("../../dev/demoSavings").then((demo) => setDemoSource(demo.demoSavingsSource()))
+  }, [])
   useEffect(() => {
     let cancelled = false
     let retry: ReturnType<typeof setTimeout> | undefined
@@ -49,7 +56,7 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
     }
   }, [])
   const ready = useBootReady("savings")
-  const source = useMemo(
+  const realSource = useMemo(
     () =>
       ready &&
       savings &&
@@ -79,6 +86,7 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
       currentNetwork,
     ],
   )
+  const source = demoSource ?? realSource
   const { records } = useCachedRecords(useMemo(getSavingsMoveStore, []))
   const { records: burns } = useCachedRecords(useMemo(getWithdrawalStore, []))
   // Burns with Sky meta the store does not know: a rescan rebuilt them, and the pass adopts them.

@@ -163,6 +163,7 @@ export function WithdrawEtherfiScreen() {
               <span>ether.fi Cash address</span>
               <span className="ww-withdraw__box">
                 <input
+                  className="zkm-type-input"
                   aria-label="ether.fi Cash address"
                   placeholder="Paste the address from ether.fi"
                   spellCheck={false}

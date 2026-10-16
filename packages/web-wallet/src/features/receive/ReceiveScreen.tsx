@@ -1,307 +1,116 @@
-import { useEffect, useRef, useState } from "react"
-import { createPortal } from "react-dom"
+import { useCallback, useEffect, useRef } from "react"
 import { useNavigate } from "react-router-dom"
-import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { useAssetContext } from "@obsidion/front-core"
-import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
-import { fireEvent, requestAmountBucket } from "../../lib/analytics"
-import { BrandLockup } from "../../ui/BrandLockup"
+import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { PanelScrollArea } from "../../ui/PanelScrollArea"
 import { StyledQr } from "../../ui/StyledQr"
-import { usePhoneLayout } from "../../ui/usePhoneLayout"
-import { useBack, useLinkSharing, useWakeLock } from "../../ui/hooks"
-import { requestShareText } from "../requests/shareView"
+import { useWakeLock } from "../../ui/hooks"
+import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { useRegistrationDepositOwed } from "../onboarding/openRegistration"
-import { REQUESTS_PATH } from "../requests/nonContactView"
-import { requestFromContact } from "../contacts/contactPay"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { PAYMENTS_PATH } from "../payments/paths"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
-import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
-import { parseRequestAmount } from "./receiveView"
-import { RequestContactPicker } from "./RequestContactPicker"
-import { useCodeForm } from "./useCodeForm"
+import { CODE_LOGO, ReceivePaid } from "./ReceiveCodeFace"
 import { useReceiveCode } from "./useReceiveCode"
 
-/**
- * New request, routed at /receive: the amount and note, then who from. A contact gets it in their
- * Received list; anyone else scans the code or opens the link. Full screen shows the live code and
- * saves or prints the permanent one.
- */
+/** The menu's generic payment code, displayed inside the wallet card. */
 export function ReceiveScreen() {
   const navigate = useNavigate()
-  const back = useBack(REQUESTS_PATH)
-  // A request names the tag as payee, so until the name is activated the way on is the deposit.
   const awaitingActivation = useRegistrationDepositOwed()
-  const { tag, code, payment, setAmount, showCode } = useReceiveCode(!awaitingActivation)
-  const { copied, copy, share } = useLinkSharing(
-    code?.url,
-    "Pay me",
-    requestShareText(code?.amount ?? 0),
-  )
-  const [full, setFull] = useState(false)
+  const { tag, code, payment, failed, showCode } = useReceiveCode(!awaitingActivation)
+  const card = useSaveCard(tag ?? "")
+  const closeSlot = useRef<HTMLSpanElement>(null)
+  const close = useCallback(() => navigate(PAYMENTS_PATH, { replace: true }), [navigate])
   useWakeLock(!!code && !payment)
 
-  // A link request counts once handed out: copied, shared or shown full screen. Codes re-mint
-  // unseen, so minting is no measure.
-  const counted = useRef<string | undefined>(undefined)
-  const handOut = () => {
-    if (!code || counted.current === code.requestId) return
-    counted.current = code.requestId
-    fireEvent("request_created", {
-      source: "link",
-      amount_bucket: requestAmountBucket(code.amount),
-    })
-  }
-
-  const enterFull = () => {
-    handOut()
-    setFull(true)
-    document.documentElement.requestFullscreen?.().catch(() => {})
-  }
-  const exitFull = () => {
-    setFull(false)
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-  }
-  // A payment closes full screen onto the paid state; the next code shows only after Show code.
+  const counted = useRef(false)
   useEffect(() => {
-    if (payment) exitFull()
-  }, [payment])
-  // Leaving browser full screen leaves ours too, and Escape closes ours where there is none.
+    if (!code || counted.current) return
+    counted.current = true
+    fireEvent("request_created", { source: "link", amount_bucket: requestAmountBucket(code.amount) })
+  }, [code])
+  useEffect(() => closeSlot.current?.querySelector("button")?.focus(), [])
   useEffect(() => {
-    if (!full) return
-    const onChange = () => !document.fullscreenElement && setFull(false)
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFull(false)
-    document.addEventListener("fullscreenchange", onChange)
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !document.querySelector("dialog[open]")
+      ) {
+        event.preventDefault()
+        close()
+      }
+    }
     document.addEventListener("keydown", onKey)
-    const overflow = document.documentElement.style.overflow
-    document.documentElement.style.overflow = "hidden"
-    return () => {
-      document.documentElement.style.overflow = overflow
-      document.removeEventListener("fullscreenchange", onChange)
-      document.removeEventListener("keydown", onKey)
-    }
-  }, [full])
-
-  const form = useCodeForm(code, setAmount)
-  const phone = usePhoneLayout()
-  const card = useSaveCard(tag ?? "")
-  const { tokenService } = useAssetContext()
-  const [who, setWho] = useState<"contact" | "anyone">("anyone")
-  const [sending, setSending] = useState<string>()
-  const [sendError, setSendError] = useState("")
-  const [shake, setShake] = useState(false)
-  const amountInput = useRef<HTMLInputElement>(null)
-  const amount = parseRequestAmount(form.amount)
-
-  const requestContact = async (contact: string) => {
-    const requesterTag = loadWalletIdentity()?.handle
-    if (!amount) {
-      setShake(true)
-      amountInput.current?.focus()
-      return
-    }
-    if (!tokenService || !requesterTag) return
-    setSending(contact)
-    setSendError("")
-    try {
-      await requestFromContact(
-        { tokenService },
-        {
-          tag: contact,
-          requesterTag,
-          amountDisplay: String(amount),
-          note: form.note.trim() || undefined,
-        },
-      )
-      fireEvent("request_created", {
-        source: "contact",
-        amount_bucket: requestAmountBucket(amount),
-      })
-      navigate(REQUESTS_PATH)
-    } catch (e) {
-      setSendError(e instanceof Error ? e.message : "Couldn't send the request")
-      setSending(undefined)
-    }
-  }
-
-  const tab = (value: typeof who, label: string, icon: string) => (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={who === value}
-      className="zkm-btn-reset ww-request-who__tab"
-      onClick={() => setWho(value)}
-    >
-      <Icon name={icon} size={18} />
-      {label}
-    </button>
-  )
-
-  const content = payment ? (
-    <ReceivePaid payment={payment} next={code} onShowCode={showCode} />
-  ) : awaitingActivation || !tag ? (
-    <div className="ww-receive__card">
-      <span className="ww-receive__eyebrow">Scan to pay</span>
-      <button
-        type="button"
-        className="zkm-btn-reset ww-receive__qr ww-receive__qr--empty"
-        onClick={() => navigate("/deposit")}
-      >
-        Your code shows once your name is active.
-      </button>
-    </div>
-  ) : (
-    <>
-      <section className="ww-request-form">
-        <label className={`zkm-field${form.amountError ? " zkm-field--error" : ""}`}>
-          <span className="zkm-field__label">Amount</span>
-          <span
-            className="zkm-field__box ww-request-form__amount"
-            data-shake={shake || undefined}
-            onAnimationEnd={() => setShake(false)}
-          >
-            <span className="ww-request-form__currency">$</span>
-            <input
-              ref={amountInput}
-              className="zkm-field__input"
-              aria-label="Amount"
-              placeholder="0.00"
-              inputMode="decimal"
-              value={form.amount}
-              onChange={(e) => form.setAmount(e.target.value.replace(/^\$/, ""))}
-            />
-            <span className="ww-request-form__unit">USD</span>
-          </span>
-          {form.amountError && <span className="zkm-field__error">{form.amountError}</span>}
-        </label>
-        <label className="zkm-field">
-          <span className="zkm-field__label ww-request-form__label">
-            Note <i>Optional</i>
-          </span>
-          <span className="zkm-field__box">
-            <input
-              className="zkm-field__input"
-              aria-label="Note"
-              maxLength={PAYMENT_REQUEST_NOTE_MAX_LEN}
-              placeholder="What's it for?"
-              value={form.note}
-              onChange={(e) => form.setNote(e.target.value)}
-            />
-          </span>
-        </label>
-        {form.error && <span className="ww-receive__error">{form.error}</span>}
-      </section>
-      <span className="ww-receive__who">Who from?</span>
-      <div className="ww-request-who" role="tablist" aria-label="Who from" data-who={who}>
-        {tab("contact", "A contact", "person")}
-        {tab("anyone", "Anyone", "link")}
-      </div>
-      {who === "anyone" ? (
-        <div role="tabpanel" className="ww-request-anyone">
-          <div className="ww-request-anyone__code">
-            <button
-              type="button"
-              className={`zkm-btn-reset ww-request-anyone__qr${
-                code ? "" : " ww-deposit-sheet__qr--pulse"
-              }`}
-              aria-label="Fill the screen with your code"
-              disabled={!code}
-              onClick={enterFull}
-            >
-              {code && (
-                <StyledQr value={code.url} icon={CODE_LOGO} label="Your pay code" size={128} />
-              )}
-            </button>
-            <span className="ww-request-anyone__text">
-              <b>Scan or share</b>
-              <span>Pay from zk.money or any Ethereum wallet</span>
-              <button
-                type="button"
-                className="zkm-btn-reset ww-receive__full"
-                disabled={!code}
-                onClick={enterFull}
-              >
-                <Icon name="qr-code" size={14} />
-                Full screen
-              </button>
-            </span>
-          </div>
-        </div>
-      ) : (
-        <div role="tabpanel">
-          <RequestContactPicker
-            sending={sending}
-            dimmed={!amount}
-            onRequest={(tag) => void requestContact(tag)}
-          />
-          {sendError && <span className="ww-receive__error">{sendError}</span>}
-        </div>
-      )}
-      {who === "anyone" && (
-        <section className="ww-receive__rows">
-          <PrimaryGradientButton
-            title={phone ? "Share link" : copied ? "Copied" : "Copy link"}
-            leadingIcon={phone ? "share" : copied ? "check" : "copy"}
-            isDisabled={!code}
-            onClick={() => {
-              handOut()
-              void (phone ? share() : copy())
-            }}
-          />
-        </section>
-      )}
-    </>
-  )
+    return () => document.removeEventListener("keydown", onKey)
+  }, [close])
 
   return (
     <div className="ww-panel ww-receive">
       <div className="ww-panel__head ww-modal__head">
         <span className="ww-modal__head-slot">
-          <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={back} />
+          <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={close} />
         </span>
         <span className="ww-modal__head-title">
-          <GradientText size={24} weight={700}>
-            New request
-          </GradientText>
+          <GradientText className="zkm-type-page-title">Your QR code</GradientText>
         </span>
-        <span className="ww-modal__head-slot" />
+        <span className="ww-modal__head-slot" ref={closeSlot}>
+          <TopNavIconButton icon="x" ariaLabel="Close QR code" onClick={close} />
+        </span>
       </div>
-      <div className="ww-panel__scroll ww-receive__body">{content}</div>
-
-      {full &&
-        !payment &&
-        tag &&
-        code &&
-        createPortal(
-          <div className="ww-receive-full" role="dialog" aria-label="Your code">
-            <div className="ww-receive-full__bar">
-              <BrandLockup />
-              <TopNavIconButton icon="x" ariaLabel="Close full screen" onClick={exitFull} />
+      <PanelScrollArea
+        innerClassName={`ww-receive__body${payment ? "" : " ww-receive__body--expanded"}`}
+      >
+        {payment ? (
+          <ReceivePaid payment={payment} next={code} onShowCode={showCode} />
+        ) : awaitingActivation || !tag ? (
+          <div className="ww-empty">
+            <span className="zkm-type-body">Your code shows once your name is active.</span>
+            <PrimaryGradientButton title="Deposit funds" onClick={() => navigate("/deposit")} />
+          </div>
+        ) : (
+          <section className="ww-receive-expanded" aria-label="Your code">
+            <div className="ww-receive-expanded__code">
+              <div
+                className={`ww-receive-expanded__qr${code ? "" : " ww-deposit-sheet__qr--pulse"}`}
+                aria-busy={!code}
+              >
+                {code && (
+                  <StyledQr value={code.url} icon={CODE_LOGO} label="Your pay code" size={512} />
+                )}
+              </div>
             </div>
-            <ReceiveCodeCard tag={tag} code={code} />
-            <div className="ww-receive-full__print">
+            <p className="ww-request-code__copy zkm-type-body" aria-live="polite">
+              {code
+                ? "Anyone can scan this code to pay you."
+                : failed
+                ? "Your code couldn't be generated. Retrying…"
+                : "Generating your code…"}
+            </p>
+            <div className="ww-receive-expanded__print">
               <div className="ww-receive__actions">
                 <PrimaryGradientButton
                   title="Save"
                   buttonStyle="dark"
                   leadingIcon="download"
                   isLoading={card.saving}
+                  isDisabled={!code}
                   onClick={() => void card.save()}
                 />
                 <PrimaryGradientButton
                   title="Print"
                   buttonStyle="dark"
                   leadingIcon="print"
+                  isDisabled={!code}
                   onClick={() => window.print()}
                 />
               </div>
-              <span className="ww-receive-full__note">
+              <span className="ww-receive-expanded__note">
                 Save and Print use {printedCodeHost(tag)}, which never expires.
               </span>
             </div>
             <PrintedCard tag={tag} />
-          </div>,
-          document.body,
+          </section>
         )}
+      </PanelScrollArea>
     </div>
   )
 }

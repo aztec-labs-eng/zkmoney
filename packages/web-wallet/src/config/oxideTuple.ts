@@ -12,14 +12,19 @@ import {
 import { loadRetiredRollupSources } from "@obsidion/core/oxide"
 import { l1Transport, type WebWalletConfig } from "./env"
 
-let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
+let cached: { key: string; tuple: Promise<OxideEnvTuple>; resolved?: OxideEnvTuple } | undefined
 
 const cacheKey = (config: WebWalletConfig) =>
   `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal}`
 
 /** Dev demo seam: satisfy the profile from a fixture so nothing dials the env registry. */
 export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): void {
-  cached = { key: cacheKey(config), tuple: Promise.resolve(tuple) }
+  cached = { key: cacheKey(config), tuple: Promise.resolve(tuple), resolved: tuple }
+}
+
+/** An already loaded deployment, without a new asynchronous read on screen entry. */
+export function getCachedOxideTuple(config: WebWalletConfig): OxideEnvTuple | undefined {
+  return cached?.key === cacheKey(config) ? cached.resolved : undefined
 }
 
 /**
@@ -34,9 +39,14 @@ export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
       (loaded) => withRegistryController(config, loaded),
     )
     cached = { key, tuple }
-    tuple.catch(() => {
-      if (cached?.tuple === tuple) cached = undefined
-    })
+    void tuple.then(
+      (resolved) => {
+        if (cached?.tuple === tuple) cached.resolved = resolved
+      },
+      () => {
+        if (cached?.tuple === tuple) cached = undefined
+      },
+    )
   }
   return cached.tuple
 }

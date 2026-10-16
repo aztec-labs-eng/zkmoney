@@ -211,13 +211,12 @@ export function WithdrawScreen() {
       </div>
       {step === "pick" ? (
         <>
-          <GradientText size={24} weight={700}>
-            Withdraw
-          </GradientText>
+          <GradientText className="zkm-type-sheet-title">Withdraw</GradientText>
           <div className="ww-fund__fields">
             <span className="ww-withdraw__box">
               <Icon name="search" size={16} color="var(--text-secondary)" />
               <input
+                className="zkm-type-input"
                 aria-label="Address"
                 placeholder="Search, or paste an address or ENS name"
                 spellCheck={false}
@@ -235,7 +234,11 @@ export function WithdrawScreen() {
                   <Icon name="x" size={12} />
                 </button>
               ) : (
-                <button type="button" className="zkm-btn-reset ww-withdraw__paste" onClick={paste}>
+                <button
+                  type="button"
+                  className="zkm-btn-reset zkm-type-button-secondary ww-withdraw__paste"
+                  onClick={paste}
+                >
                   Paste <Icon name="copy" size={12} />
                 </button>
               )}
@@ -290,10 +293,11 @@ export function WithdrawScreen() {
               </span>
             </button>
             {naming && (
-              <label className="ww-withdraw__field">
+              <label className="ww-withdraw__field zkm-type-body-med">
                 <span>Wallet name (optional)</span>
                 <span className="ww-withdraw__box">
                   <input
+                    className="zkm-type-input"
                     autoFocus
                     placeholder="e.g. Rainbow"
                     value={typedName}
@@ -393,7 +397,7 @@ export function WithdrawScreen() {
           </div>
           {!isDesktopL1SubmitActive() && (
             <div className="ww-fund__fields">
-              <div className="ww-deposit__or">
+              <div className="ww-deposit__or zkm-type-body-med">
                 <hr className="ww-divider" />
                 <span>or</span>
                 <hr className="ww-divider" />
@@ -418,7 +422,12 @@ export function WithdrawScreen() {
                       : "Use Rainbow, MetaMask, Rabby, or WalletConnect"}
                   </span>
                 </span>
-                <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+                <Icon
+                  className="ww-entry-option__chevron"
+                  name="chevron-right"
+                  size={16}
+                  color="var(--text-secondary)"
+                />
               </button>
               {connected && (
                 <button
@@ -436,9 +445,7 @@ export function WithdrawScreen() {
         chosen && (
           <>
             <div className="ww-sheet__title" style={{ gap: 10 }}>
-              <GradientText size={24} weight={700}>
-                You'll lose privacy
-              </GradientText>
+              <GradientText className="zkm-type-sheet-title">You'll lose privacy</GradientText>
               <small>
                 None of this can be undone later.
                 {freshOffered &&
@@ -446,7 +453,7 @@ export function WithdrawScreen() {
               </small>
             </div>
             <div className="ww-fund__fields">
-              <div className="ww-withdraw__field">
+              <div className="ww-withdraw__field zkm-type-body-med">
                 <span>{chosen.name ?? "Address"}</span>
                 <span
                   className="ww-withdraw__box"
@@ -466,12 +473,11 @@ export function WithdrawScreen() {
                 <PrimaryGradientButton
                   title="Use a fresh address instead"
                   onClick={() => navigate("/withdraw/fresh", { replace: true })}
-                  style={{ width: "100%", height: 48 }}
                 />
               )}
               <button
                 type="button"
-                className="zkm-btn-reset zkm-pressable ww-deposit__btn"
+                className="zkm-btn-reset zkm-pressable zkm-type-button-secondary ww-deposit__btn"
                 style={{ flex: "none", width: "100%" }}
                 onClick={() => setStep("amount")}
               >

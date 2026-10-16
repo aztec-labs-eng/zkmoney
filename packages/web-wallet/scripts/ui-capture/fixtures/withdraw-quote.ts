@@ -4,7 +4,7 @@ import { DEMO_FPC_FUNDING_CUT } from "../../../src/dev/fakeL1Rpc"
 import { fixtureState, pause } from "./control"
 export * from "../../../src/features/withdraw/withdrawQuote"
 const RELAYER_TIP = 3n * 10n ** 18n
-const simulate: actual.SimulateSwap = async ({ output, amountAtomic, proverTip = 0n }) => {
+const simulate: actual.SimulateSwap = async ({ output, amountAtomic, proverTip = 0n, daiForGas = 0n }) => {
   const state = new URLSearchParams(location.search).get("quoteFixture") ?? "ready"
   if (!["ready", "loading", "unavailable", "amount-unavailable"].includes(state))
     throw new Error(`Unknown quote fixture: ${state}`)
@@ -20,14 +20,14 @@ const simulate: actual.SimulateSwap = async ({ output, amountAtomic, proverTip =
     proverTip,
     floorAtomic: WITHDRAW_RELAYER_TIP + DEMO_FPC_FUNDING_CUT + proverTip + RELAYER_TIP,
   }
-  if (amountAtomic === undefined || amountAtomic <= fee.floorAtomic) return { fee }
-  const swapInput = amountAtomic - fee.floorAtomic
+  if (amountAtomic === undefined || amountAtomic <= fee.floorAtomic + daiForGas) return { fee }
+  const swapInput = amountAtomic - fee.floorAtomic - daiForGas
+  const [amountOut, decimals]: [bigint, number] = output === "ETH"
+    ? [swapInput / 2500n, 18]
+    : output === "DAI" ? [swapInput, 18] : [swapInput / 10n ** 12n, 6]
   return {
     fee,
-    estimate:
-      output === "ETH"
-        ? { amountOut: swapInput / 2500n, decimals: 18 }
-        : { amountOut: swapInput / 10n ** 12n, decimals: 6 },
+    estimate: { amountOut, decimals, ...(daiForGas > 0n ? { gasOut: daiForGas / 2500n } : {}) },
   }
 }
 export const useSwapSimulation: typeof actual.useSwapSimulation = (opts) =>

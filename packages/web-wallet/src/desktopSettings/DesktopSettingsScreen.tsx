@@ -339,7 +339,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         <input
           id="config-profile-url"
           type="url"
-          className="ww-endpoints__input"
+          className="ww-endpoints__input zkm-type-input"
           placeholder={
             !state.profile.overridden && state.profile.url
               ? `${state.profile.url} (default)`

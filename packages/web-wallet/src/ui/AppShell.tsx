@@ -30,10 +30,25 @@ import {
 } from "@obsidion/front-core"
 import { ensClient } from "../lib/ens"
 import { isDemoMode } from "../dev/demoFlag"
+import { PAYMENTS_PATH } from "../features/payments/paths"
 import { REQUESTS_PATH } from "../features/requests/nonContactView"
 import { useSavingsAvailable } from "../features/savings/savingsGateway"
 import { createContext, useContext, useMemo } from "react"
 import "./shell.css"
+
+function observeShellHeader(header: HTMLDivElement | null) {
+  const shell = header?.closest<HTMLElement>(".ww-shell")
+  if (!header || !shell || typeof ResizeObserver === "undefined") return
+  const observer = new ResizeObserver(([entry]) => {
+    const height = entry.borderBoxSize?.[0]?.blockSize ?? header.getBoundingClientRect().height
+    shell.style.setProperty("--ww-shell-header-h", `${height}px`)
+  })
+  observer.observe(header)
+  return () => {
+    observer.disconnect()
+    shell.style.removeProperty("--ww-shell-header-h")
+  }
+}
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
@@ -63,50 +78,36 @@ const NAV_MAIN: NavItem[] = [
   { label: "Home", icon: "home", path: "/" },
   { label: "Savings", icon: "earn", path: "/savings" },
   { label: "Deposit", icon: "coins", path: "/deposit" },
-  { label: "Send", icon: "send", path: "/send" },
-  { label: "Requests", icon: "payments-arrows", path: REQUESTS_PATH },
-  { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
-  { label: "Activity", icon: "history-clock", path: "/activity" },
-]
-const NAV_PHONE: NavItem[] = [
-  { label: "Home", icon: "home", path: "/" },
-  { label: "Savings", icon: "earn", path: "/savings" },
-  { label: "Deposit", icon: "coins", path: "/deposit" },
-  { label: "Requests", icon: "payments-arrows", path: REQUESTS_PATH },
-  { label: "Send", icon: "send", path: "/send" },
+  { label: "Payments", icon: "payments-arrows", path: PAYMENTS_PATH },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
-/** Phone tab bar: Home and the four payment actions, in the menu's order. */
-const NAV_TABS: NavItem[] = NAV_PHONE.filter(
+const NAV_TABS: NavItem[] = NAV_MAIN.filter(
   ({ path }) => path !== "/activity" && path !== "/savings",
 )
-/** Savings shows only once its deployment is known. */
-const navItems = (items: NavItem[], savings: boolean) =>
-  items.filter((item) => item.path !== "/savings" || savings)
-/** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
-const ACTIVATION_GATED = new Set(["/deposit", "/send", REQUESTS_PATH, "/withdraw"])
+/** With a name still waiting for its deposit, fund actions lead to Deposit. */
+const ACTIVATION_GATED = new Set(["/deposit", PAYMENTS_PATH, "/withdraw"])
 
-function activePath(pathname: string): string {
-  // Receive and Contacts have no nav item: Requests is the way in.
+function activePath(pathname: string, search: string): string {
   if (
+    pathname === "/savings" ||
+    (pathname === "/" && new URLSearchParams(search).get("account") === "savings")
+  ) {
+    return "/savings"
+  }
+  if (
+    pathname.startsWith(PAYMENTS_PATH) ||
+    pathname.startsWith("/send") ||
+    pathname.startsWith("/links") ||
     pathname.startsWith("/receive") ||
     pathname.startsWith("/contacts") ||
     pathname.startsWith("/connect") ||
     pathname.startsWith(REQUESTS_PATH)
   ) {
-    return REQUESTS_PATH
+    return PAYMENTS_PATH
   }
-  for (const p of [
-    "/savings",
-    "/activity",
-    "/settings",
-    "/deposit",
-    "/withdraw",
-    "/send",
-    "/links",
-  ]) {
+  for (const p of ["/activity", "/settings", "/deposit", "/withdraw"]) {
     if (pathname.startsWith(p)) return p
   }
   return "/"
@@ -142,7 +143,9 @@ export function SidebarLayout({
   const awaitingActivation = useRegistrationDepositOwed()
   // An unpicked drawn tag is never shown: no account button and no share.
   const unpicked = useTagUnpicked()
-  const active = activePath(location.pathname)
+  const active = activePath(location.pathname, location.search)
+  const activeTab = active === "/savings" ? "/" : active
+  const savingsAvailable = useSavingsAvailable()
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
@@ -158,7 +161,6 @@ export function SidebarLayout({
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
-  const savings = useSavingsAvailable()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =
     enablePhoneScan &&
@@ -240,17 +242,14 @@ export function SidebarLayout({
     if (notificationsOpen) setOpen(false)
   }, [notificationsOpen])
   useEffect(() => nameL1ContactsByEns(ensClient), [])
-  // The phone header sticks once the page scrolls past its top padding.
   const [stuck, setStuck] = useState(false)
   useEffect(() => {
-    const scroller = main.current
-    if (!phone || !scroller) return
-    const update = () => setStuck(scroller.scrollTop > 8)
+    if (!phone) return
+    const update = () => setStuck(window.scrollY > 8)
     update()
-    scroller.addEventListener("scroll", update, { passive: true })
-    return () => scroller.removeEventListener("scroll", update)
+    window.addEventListener("scroll", update, { passive: true })
+    return () => window.removeEventListener("scroll", update)
   }, [phone])
-
   const go = (item: NavItem) => {
     setOpen(false)
     navigate(awaitingActivation && ACTIVATION_GATED.has(item.path) ? "/deposit" : item.path)
@@ -307,7 +306,7 @@ export function SidebarLayout({
         type="button"
         className="zkm-btn-reset ww-sidebar__identity"
         aria-label={`Home, ${identityLabel}`}
-        onClick={() => go(NAV_PHONE[0])}
+        onClick={() => go(NAV_MAIN[0])}
       >
         {identityMeta}
       </button>
@@ -352,7 +351,7 @@ export function SidebarLayout({
       </div>
       <hr className="ww-divider" />
       <div className="ww-sidebar__menu">
-        {navItems(phone ? NAV_PHONE : NAV_MAIN, savings).map(navButton)}
+        {NAV_MAIN.filter((item) => item.path !== "/savings" || savingsAvailable).map(navButton)}
         <hr className="ww-divider" />
         {navButton(NAV_SETTINGS)}
       </div>
@@ -391,11 +390,11 @@ export function SidebarLayout({
           type="button"
           className={[
             "zkm-btn-reset ww-tabbar__item",
-            active === item.path ? "ww-tabbar__item--active" : "",
+            activeTab === item.path ? "ww-tabbar__item--active" : "",
           ]
             .filter(Boolean)
             .join(" ")}
-          aria-current={active === item.path ? "page" : undefined}
+          aria-current={activeTab === item.path ? "page" : undefined}
           onClick={() => go(item)}
         >
           <PhoneIcon name={item.icon} />
@@ -410,7 +409,7 @@ export function SidebarLayout({
       <div
         className={[
           "ww-shell",
-          phone && location.pathname === "/" ? "ww-shell--home" : "",
+          phone && ["/", "/savings"].includes(location.pathname) ? "ww-shell--home" : "",
           tabBar ? "ww-shell--tabbar" : "",
         ]
           .filter(Boolean)
@@ -427,7 +426,7 @@ export function SidebarLayout({
         <main ref={main} className="ww-main">
           <div className="ww-content">
             {!pageHeader && (
-              <div className="ww-shell-header" data-stuck={(phone && stuck && !notificationsOpen) || undefined}>
+              <div ref={observeShellHeader} className="ww-shell-header" data-stuck={stuck || undefined}>
                 <div className="ww-topbar">
                   {(!phone || unlocked) && <TagSearchBar placeholder={phone ? "tag" : undefined} />}
                   {phone && !unlocked && <BrandLockup />}

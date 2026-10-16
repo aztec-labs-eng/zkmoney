@@ -558,7 +558,7 @@ export function ClaimToL1Modal({
           <span className="ww-deposit__connect-icon">
             <Icon name="coins" size={24} color="#fff" />
           </span>
-          <GradientText size={24} weight={700}>
+          <GradientText className="zkm-type-sheet-title">
             {phase === "confirm" ? "Review your claim" : "Claim to an Ethereum wallet"}
           </GradientText>
         </>
@@ -567,10 +567,11 @@ export function ClaimToL1Modal({
       {phase === "recipient" && (
         <>
           <div className="ww-fund__fields">
-            <label className="ww-withdraw__field">
+            <label className="ww-withdraw__field zkm-type-body-med">
               <span>Claim manually</span>
               <span className="ww-withdraw__box">
                 <input
+                  className="zkm-type-input"
                   placeholder="Paste an address"
                   spellCheck={false}
                   value={recipient}
@@ -591,7 +592,7 @@ export function ClaimToL1Modal({
                 ) : (
                   <button
                     type="button"
-                    className="zkm-btn-reset ww-withdraw__paste"
+                    className="zkm-btn-reset zkm-type-button-secondary ww-withdraw__paste"
                     onClick={paste}
                   >
                     Paste <Icon name="copy" size={12} />
@@ -625,7 +626,7 @@ export function ClaimToL1Modal({
             )}
             {!isDesktopL1SubmitActive() && (
               <>
-                <div className="ww-deposit__or">
+                <div className="ww-deposit__or zkm-type-body-med">
                   <hr className="ww-divider" />
                   <span>or</span>
                   <hr className="ww-divider" />
@@ -668,7 +669,6 @@ export function ClaimToL1Modal({
             title="Claim"
             isDisabled={!valid || !cleared || overLimit}
             onClick={() => setPhase("confirm")}
-            style={{ width: "100%", height: 48 }}
           />
           {onClaimInstead && (
             <button
@@ -728,7 +728,6 @@ export function ClaimToL1Modal({
               belowDirectFloor
             }
             onClick={needsEmailProof ? verifyEmail : run}
-            style={{ width: "100%", height: 48 }}
           />
           <button type="button" className="zkm-btn-reset ww-claim-l1__alt" onClick={backToForm}>
             Cancel

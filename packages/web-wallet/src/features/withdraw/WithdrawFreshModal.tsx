@@ -1,5 +1,7 @@
 import { Modal } from "../../ui/Modal"
-import { useRef, useState } from "react"
+import { useRef, useState, type ReactNode } from "react"
+import { useOutletContext } from "react-router-dom"
+import type { WithdrawalOutlet } from "./WithdrawMethodScreen"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -101,12 +103,14 @@ const dollars = (atomic?: bigint) =>
 export function WithdrawFreshModal({
   recipient,
   walletName,
+  entryFields,
   onClose,
   onDone,
 }: {
-  recipient: Address
+  recipient: Address | null
   /** User label for the destination; saved with the contact on success. */
   walletName?: string
+  entryFields?: ReactNode
   onClose: () => void
   onDone: () => void
 }) {
@@ -117,7 +121,9 @@ export function WithdrawFreshModal({
   const { walletAsset, walletBalance, assetsLoaded } = useBalance()
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
 
-  const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
+  const [phase, setPhase] = useState<"destination" | "amount" | "confirm" | "working">(
+    entryFields === undefined ? "amount" : "destination",
+  )
   const [cancellable, setCancellable] = useState(true)
   const [amount, setAmount] = useState("")
   // MAX sticks: the amount follows the chip, the asset and the priced fee until it is edited.
@@ -149,11 +155,14 @@ export function WithdrawFreshModal({
   const direct = withdrawalReceiveAsset(fundsAsset).direct && daiForGas === 0n
 
   // Kept through the working phase, so a failed or cancelled flow comes back to the same choice.
-  const speed = useSpeedChoice({ active: phase !== "amount", node: obsidionWallet?.node })
+  const speed = useSpeedChoice({
+    active: phase === "confirm" || phase === "working",
+    node: obsidionWallet?.node,
+  })
   const quote = useSwapSimulation({
     receiveAsset: fundsAsset,
     amountAtomic: charged !== undefined ? freshBurnAmount(charged, String(gas), floor) : undefined,
-    recipient,
+    recipient: recipient ?? undefined,
     network,
     proverTip: speed.pricedTip,
     daiForGas,
@@ -185,7 +194,7 @@ export function WithdrawFreshModal({
     fundsAtomic !== undefined
       ? withdrawalLimitProblem(fundsAtomic + gasAtomic + learned)
       : undefined
-  const valid = complete && !problem
+  const valid = !!recipient && complete && !problem
   const balance = walletAsset?.balanceAtomic ?? 0n
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent = assetsLoaded && complete && totalAtomic !== undefined && totalAtomic > balance
@@ -234,15 +243,19 @@ export function WithdrawFreshModal({
   const { proverTip } = speedOutcome
   // The fee on screen was priced with the tip the burn will carry.
   const confirmable = quote.fee?.proverTip === proverTip
-  const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
+  const railReady = useOutletContext<WithdrawalOutlet | undefined>()?.railReady ?? true
+  const ready = railReady && !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
-  const destination = walletName
-    ? `${walletName} · ${shortL1Addr(recipient)}`
-    : shortL1Addr(recipient)
+  const destination = recipient
+    ? walletName
+      ? `${walletName} · ${shortL1Addr(recipient)}`
+      : shortL1Addr(recipient)
+    : undefined
+  const enteringDestination = phase === "destination"
 
   const run = async () => {
-    if (!valid || !committed || charged === undefined) return
+    if (!ready || !recipient || !valid || !committed || charged === undefined) return
     if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
     outcome.start("building")
     setPhase("working")
@@ -306,17 +319,26 @@ export function WithdrawFreshModal({
 
   // No dismissing while working: Cancel is the way out until the passkey opens.
   const dismiss = phase === "working" ? undefined : onClose
+  const screeningNotice = recipient && !cleared && (
+    <ScreeningNotice
+      verdict={verdict}
+      checkingCopy="Checking address…"
+      blockedFallback="This address can't receive withdrawals."
+      errorCopy="Couldn't verify this address. Check your internet connection or try another address."
+      onRetry={rescreen}
+    />
+  )
 
   return (
     <Modal variant="bare" label="Withdraw" className="ww-deposit-warning ww-fund" onClose={dismiss}>
       {phase !== "working" && (
         <>
-          {phase === "confirm" && (
+          {(phase === "confirm" || (phase === "amount" && entryFields !== undefined)) && (
             <div className="ww-deposit-warning__back">
               <TopNavIconButton
                 icon="chevron-left"
                 ariaLabel="Back"
-                onClick={() => setPhase("amount")}
+                onClick={() => setPhase(phase === "confirm" ? "amount" : "destination")}
               />
             </div>
           )}
@@ -327,12 +349,26 @@ export function WithdrawFreshModal({
             <Icon name="tray-withdraw" size={24} color="#fff" />
           </span>
           <div>
-            <GradientText size={24} weight={700}>
-              Withdraw
+            <GradientText className="zkm-type-sheet-title">
+              {enteringDestination ? "Withdraw to a fresh address" : "Withdraw"}
             </GradientText>
-            <div className="ww-fund__addr">{destination}</div>
+            {!enteringDestination && <div className="ww-fund__addr">{destination}</div>}
           </div>
           <TeeSignerNotice />
+        </>
+      )}
+
+      {phase === "destination" && (
+        <>
+          <div className="ww-fund__fields">
+            {entryFields}
+            {screeningNotice}
+          </div>
+          <PrimaryGradientButton
+            title="Continue"
+            isDisabled={!recipient || !cleared}
+            onClick={() => setPhase("amount")}
+          />
         </>
       )}
 
@@ -363,7 +399,7 @@ export function WithdrawFreshModal({
               <span className="ww-withdraw__amount-side">
                 <button
                   type="button"
-                  className="zkm-btn-reset ww-withdraw__paste"
+                  className="zkm-btn-reset zkm-type-button-secondary ww-withdraw__paste"
                   onClick={() => setMaxed(true)}
                 >
                   MAX
@@ -440,26 +476,17 @@ export function WithdrawFreshModal({
                 />
               )}
             </div>
-            {!cleared && (
-              <ScreeningNotice
-                verdict={verdict}
-                checkingCopy="Checking address…"
-                blockedFallback="This address can't receive withdrawals."
-                errorCopy="Couldn't verify this address. Check your internet connection or try another address."
-                onRetry={rescreen}
-              />
-            )}
+            {screeningNotice}
           </div>
           <PrimaryGradientButton
             title="Review"
             isDisabled={!valid || overspent || !cleared}
             onClick={() => setPhase("confirm")}
-            style={{ width: "100%", height: 48 }}
           />
         </>
       )}
 
-      {phase === "confirm" && (
+      {phase === "confirm" && recipient && (
         <>
           <div className="ww-fund__fields">
             <WithdrawReview
@@ -485,7 +512,6 @@ export function WithdrawFreshModal({
             title={busy ? busyLabel : ready ? "Withdraw privately" : "Connecting…"}
             isDisabled={!ready || !valid || overspent || !confirmable || busy}
             onClick={run}
-            style={{ width: "100%", height: 48 }}
           />
         </>
       )}

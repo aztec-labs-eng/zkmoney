@@ -1,5 +1,7 @@
 import { Modal } from "../../ui/Modal"
 import { useRef, useState } from "react"
+import { useOutletContext } from "react-router-dom"
+import type { WithdrawalOutlet } from "./WithdrawMethodScreen"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -207,7 +209,8 @@ export function WithdrawToWalletModal({
   // The fee on screen was priced with the tip the burn will carry.
   const confirmable =
     (receiveOption.direct || swapCommit !== undefined) && quote.fee?.proverTip === proverTip
-  const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
+  const railReady = useOutletContext<WithdrawalOutlet | undefined>()?.railReady ?? true
+  const ready = railReady && !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
   // What the recipient should receive, in the burned asset; a swap route swaps it.
@@ -219,7 +222,7 @@ export function WithdrawToWalletModal({
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
 
   const run = async () => {
-    if (!valid || burnAtomic === undefined) return
+    if (!ready || !valid || burnAtomic === undefined) return
     if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
     outcome.start("building")
     setPhase("working")
@@ -299,9 +302,7 @@ export function WithdrawToWalletModal({
               <Icon name="tray-withdraw" size={24} color="#fff" />
             </span>
           )}
-          <GradientText size={24} weight={700}>
-            Withdraw
-          </GradientText>
+          <GradientText className="zkm-type-sheet-title">Withdraw</GradientText>
           <TeeSignerNotice />
         </>
       )}
@@ -334,7 +335,7 @@ export function WithdrawToWalletModal({
               <span className="ww-withdraw__amount-side">
                 <button
                   type="button"
-                  className="zkm-btn-reset ww-withdraw__paste"
+                  className="zkm-btn-reset zkm-type-button-secondary ww-withdraw__paste"
                   disabled={!maxAmount}
                   onClick={() => setMaxed(true)}
                 >
@@ -413,7 +414,6 @@ export function WithdrawToWalletModal({
             title="Review"
             isDisabled={!valid || overspent || !cleared}
             onClick={() => setPhase("confirm")}
-            style={{ width: "100%", height: 48 }}
           />
         </>
       )}

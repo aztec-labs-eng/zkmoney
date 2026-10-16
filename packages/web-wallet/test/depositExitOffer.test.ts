@@ -54,6 +54,7 @@ describe("depositExitOffer", () => {
       sweepable: true,
       waiting: true,
       title: "Recover",
+      kind: "recover",
     })
   })
 
@@ -64,6 +65,7 @@ describe("depositExitOffer", () => {
       sweepable: true,
       waiting: true,
       title: "Sweep manually",
+      kind: "sweep",
     })
   })
 
@@ -88,6 +90,7 @@ describe("depositExitOffer", () => {
     expect(depositExitOffer(stuck, cleared)).toMatchObject({
       canSweep: true,
       title: "Sweep manually",
+      kind: "sweep",
     })
   })
 })
@@ -99,6 +102,7 @@ describe("depositDetailOffer", () => {
     expect(depositDetailOffer(fresh, cleared)).toMatchObject({
       canSweep: true,
       title: "Sweep manually",
+      kind: "sweep",
     })
   })
 

@@ -19,7 +19,11 @@ export function LogoutModal({
       <div className="ww-logout__icon">
         <Icon name="logout" size={32} color="#fff" />
       </div>
-      <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+      <GradientText
+        gradient="title"
+        className="zkm-type-sheet-title"
+        style={{ textAlign: "center" }}
+      >
         {losesTransaction ? "A transaction is still being sent" : "Log out of zk.money?"}
       </GradientText>
       {losesTransaction && (

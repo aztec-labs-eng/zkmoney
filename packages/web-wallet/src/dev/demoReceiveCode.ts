@@ -1,11 +1,9 @@
-/**
- * Dev demo: Receive's code without a wallet. The deposit fixture address stands in for a pooled one,
- * and the request is minted but not stored. The token stands in too: the L2 fixture is not a field.
- */
-import { mintRequestLink, randomCodeRequestId } from "@obsidion/front-core"
+/** Dev Receive uses fixture addresses and tokens, with requests saved in the demo wallet. */
+import { mintRequestLink, randomCodeRequestId, RequestStorage } from "@obsidion/front-core"
 import { receiveCodeKey, type CodeDeps } from "../features/receive/receiveCode"
 import type { CodePayment } from "../features/receive/useReceiveCode"
 import { demoDepositAddress } from "./demoDeposit"
+import { DEMO_L2_ADDRESS } from "./demoFixtures"
 
 export function demoCodeDeps(tag: string): CodeDeps {
   return {
@@ -14,20 +12,24 @@ export function demoCodeDeps(tag: string): CodeDeps {
       address: demoDepositAddress(tag).address,
       day: Math.floor(Date.now() / 86_400_000),
     }),
-    mint: async (args) =>
-      mintRequestLink({
+    mint: async (args) => {
+      const minted = mintRequestLink({
         requestId: randomCodeRequestId(),
         compact: true,
         sipaDeployment: "0x0de70de7",
         requesterTag: tag,
+        requesterAddress: DEMO_L2_ADDRESS,
         tokenAddress: `0x0${"5c".repeat(31)}c`,
         tokenDecimals: 6,
         tokenSymbol: "USDC",
         networkId: `0x${"de".repeat(20)}`,
         baseUrl: location.origin,
         ...args,
-      }),
-    cancel: async () => {},
+      })
+      await RequestStorage.get().add(minted.row)
+      return minted
+    },
+    cancel: (id) => RequestStorage.get().applyStatus(id, "cancelled"),
     paid: async () => false,
   }
 }

@@ -326,7 +326,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await sendUnresolved()
 
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
-    expect(container.querySelector(".ww-deposit__stealth > span")!.textContent).toBe(
+    expect(container.querySelector(".ww-deposit .ww-panel__head > span")!.textContent).toBe(
       "Deposit funds",
     )
     expect(addressSheet()).toBeNull()

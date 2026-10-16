@@ -38,7 +38,12 @@ export function ExitWalletRow({ l1, chainName }: { l1: ExitWallet; chainName: st
             : "Use Rainbow, MetaMask, Rabby, or WalletConnect"}
         </span>
       </span>
-      <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+      <Icon
+        className="ww-entry-option__chevron"
+        name="chevron-right"
+        size={16}
+        color="var(--text-secondary)"
+      />
     </button>
   )
 }

@@ -15,6 +15,11 @@ import { provingProgress } from "@obsidion/proving-progress"
 import { asOperation, endSigningAndHandOff } from "./support/handOff"
 
 const submit = vi.fn()
+const rail = vi.hoisted(() => ({ railReady: true }))
+vi.mock("react-router-dom", async (original) => ({
+  ...(await original<typeof import("react-router-dom")>()),
+  useOutletContext: () => rail,
+}))
 // What the mocked portal reads back as FPC_FUNDING_CUT, so the fee is the tip plus a quarter.
 const CUT = vi.hoisted(() => 250_000_000_000_000_000n)
 const FEE = "0.35"
@@ -38,7 +43,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: submit }))
 // Config resolves only after boot; the sandbox network is what the quote path below expects.
-vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ network: "sandbox", oxideProfile: { manifestUrl: "manifest", portal: "portal" } }),
+}))
 // A tuple with the portal alone prices the direct route off the mocked FPC_FUNDING_CUT read and
 // leaves the swap simulation's own fields missing, so a swap route is deterministically unavailable
 // with no network fetch.
@@ -170,6 +177,7 @@ describe("WithdrawToWalletModal", () => {
     })
 
   beforeEach(async () => {
+    rail.railReady = true
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.mocked(fireEvent).mockClear()
     submit.mockReset()
@@ -208,6 +216,24 @@ describe("WithdrawToWalletModal", () => {
     allowanceGate.reason = undefined
     await act(async () => root.unmount())
     container.remove()
+  })
+
+  it("keeps the review visible with confirmation disabled until the route check clears", async () => {
+    rail.railReady = false
+    await type("2")
+    await click("Review")
+    const review = container.querySelector(".ww-modal")!
+    expect(button("Connecting…").disabled).toBe(true)
+    await click("Connecting…")
+    expect(submit).not.toHaveBeenCalled()
+    rail.railReady = true
+    await act(async () => root.render(
+      <ScreeningProvider screener={passThroughScreener}>
+        <WithdrawToWalletModal recipient={RECIPIENT} walletName="Rainbow" receiveAsset="DAI" onClose={onClose} onDone={onDone} />
+      </ScreeningProvider>,
+    ))
+    expect(review.isConnected).toBe(true)
+    expect(button("Confirm withdrawal").disabled).toBe(false)
   })
 
   it("holds the withdrawal, with the reason beside it, when the allowance proves it cannot be paid for", async () => {

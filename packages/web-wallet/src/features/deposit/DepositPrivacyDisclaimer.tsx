@@ -34,7 +34,7 @@ export function DepositPrivacyDisclaimer({
         <img src={questionMark} alt="" width={32} height={32} />
       </span>
       <div className="ww-deposit-sheet__head">
-        <GradientText size={24} weight={700} style={{ maxWidth: 288 }}>
+        <GradientText className="zkm-type-sheet-title" style={{ maxWidth: 288 }}>
           How do private deposits work?
         </GradientText>
         <p className="ww-deposit-disclaimer__body">
@@ -52,7 +52,7 @@ export function DepositPrivacyDisclaimer({
       </label>
       <button
         type="button"
-        className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost"
+        className="zkm-btn-reset zkm-pressable zkm-type-button-secondary ww-deposit__btn ww-deposit-sheet__ghost"
         onClick={() => {
           if (dontShowAgain) deviceStorage.setItem(HIDE_KEY, "true")
           onClose()

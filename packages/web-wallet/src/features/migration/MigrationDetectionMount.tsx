@@ -677,7 +677,11 @@ export function MigrationDetectionMount() {
         onClose={() => setRepointDismissed(true)}
       >
         <div data-testid="migration-repoint-modal" className="ww-migration">
-          <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+          <GradientText
+            gradient="title"
+            className="zkm-type-sheet-title"
+            style={{ textAlign: "center" }}
+          >
             A new version of zk.money is live
           </GradientText>
           <p className="ww-logout__body">Reload to upgrade to it.</p>
@@ -793,8 +797,7 @@ export function MigrationDetectionMount() {
               <>
                 <GradientText
                   gradient="title"
-                  size={24}
-                  weight={700}
+                  className="zkm-type-sheet-title"
                   style={{ textAlign: "center" }}
                 >
                   Couldn't check your old funds

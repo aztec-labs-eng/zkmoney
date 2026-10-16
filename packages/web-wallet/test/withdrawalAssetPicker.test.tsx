@@ -3,8 +3,8 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@obsidion/web-ds", () => ({ Icon: () => null }))
-vi.mock("../src/config/env", () => ({ getConfig: () => ({}) }))
-vi.mock("../src/config/oxideTuple", () => ({ getOxideTuple: () => new Promise(() => {}) }))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({ oxideProfile: { manifestUrl: "manifest", portal: "portal" } }) }))
+vi.mock("../src/config/oxideTuple", () => ({ getCachedOxideTuple: () => undefined, getOxideTuple: () => new Promise(() => {}) }))
 
 const { WithdrawalAssetPicker } = await import("../src/features/withdraw/WithdrawalAssetPicker")
 const { Modal } = await import("../src/ui/Modal")

@@ -34,6 +34,7 @@ import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { useBack } from "../../ui/hooks"
+import { PanelScrollArea } from "../../ui/PanelScrollArea"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
@@ -117,15 +118,10 @@ export function ContactDetailScreen() {
   const routeVisit = useRef(0)
   useEffect(() => {
     const el = chatBody.current
-    if (phone) {
-      const footer = chatFooter.current
-      const latest = footer?.getClientRects().length ? footer : el?.lastElementChild
-      latest?.scrollIntoView({ block: "end" })
-    }
-    else if (el) el.scrollTop = el.scrollHeight
+    if (el) el.scrollTop = el.scrollHeight
   }, [messages, phone])
 
-  // Phones scroll the page, so the request form and its error can open below the fold.
+  // Validation can change the request footer's height.
   const requestAmountError = amountError(requestDraft?.amount ?? "")
   const requestAmountInvalid = Boolean(requestAmountError)
   const requesting = Boolean(requestDraft)
@@ -420,17 +416,19 @@ export function ContactDetailScreen() {
           <span>Contact</span>
           <span style={{ width: 40 }} />
         </div>
-        <div className="ww-empty">
-          {entry === undefined ? (
-            <Spinner size={20} />
-          ) : (
-            <span>
-              {lookupFailed
-                ? "Couldn't look up this contact. Check your connection and try again."
-                : "Contact not found."}
-            </span>
-          )}
-        </div>
+        <PanelScrollArea>
+          <div className="ww-empty">
+            {entry === undefined ? (
+              <Spinner size={20} />
+            ) : (
+              <span className="zkm-type-body">
+                {lookupFailed
+                  ? "Couldn't look up this contact. Check your connection and try again."
+                  : "Contact not found."}
+              </span>
+            )}
+          </div>
+        </PanelScrollArea>
       </div>
     )
   }
@@ -524,19 +522,28 @@ export function ContactDetailScreen() {
         </div>
       )}
 
-      {messages.length === 0 ? (
-        <div className="ww-empty">
-          <img src={emptyArt} alt="" width={118} height={121} />
-          <GradientText size={18} weight={700}>
-            No transactions yet
-          </GradientText>
-          <span>
-            {payable ? "Send or request funds" : isL1 ? "Send or receive funds" : "No activity yet"}
-          </span>
-        </div>
-      ) : (
-        <div className="ww-chat__body" ref={chatBody}>
-          {messages.map((m, i) => (
+      <PanelScrollArea
+        scrollRef={chatBody}
+        innerClassName={
+          messages.length === 0 ? "ww-chat__body ww-chat__body--empty" : "ww-chat__body"
+        }
+      >
+        {messages.length === 0 ? (
+          <div className="ww-empty">
+            <img src={emptyArt} alt="" width={118} height={121} />
+            <GradientText className="zkm-type-empty-title">
+              No transactions yet
+            </GradientText>
+            <span className="zkm-type-body">
+              {payable
+                ? "Send or request funds"
+                : isL1
+                  ? "Send or receive funds"
+                  : "No activity yet"}
+            </span>
+          </div>
+        ) : (
+          messages.map((m, i) => (
             <Fragment key={`${m.id}-${i}`}>
               {(i === 0 || messages[i - 1].dateLabel !== m.dateLabel) && (
                 <div className="ww-chat__date">{m.dateLabel}</div>
@@ -549,11 +556,11 @@ export function ContactDetailScreen() {
                 onOpen={() => openMessage(m)}
               />
             </Fragment>
-          ))}
-        </div>
-      )}
+          ))
+        )}
+      </PanelScrollArea>
 
-      <div className="ww-chat__foot" ref={chatFooter}>
+      <div className={`ww-chat__foot${inlineCard ? " ww-chat__foot--editing" : ""}`} ref={chatFooter}>
         {isL1 && !inlineCard && (
           <>
             <button

@@ -1,31 +1,36 @@
-import { useMemo } from "react"
+import { useMemo, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   recentContacts,
   useContactsDirectory,
   type ContactRow as DirectoryRow,
 } from "@obsidion/front-core"
-import { ContactRow, GradientText, Icon, TopNavIconButton, avatarColors } from "@obsidion/web-ds"
+import { ContactRow, GradientText, TopNavIconButton, avatarColors } from "@obsidion/web-ds"
 import { PhoneIcon } from "../../ui/PhoneIcon"
 import { useShellActions } from "../../ui/AppShell"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack } from "../../ui/hooks"
-import { REQUESTS_PATH } from "../requests/nonContactView"
+import { PAYMENTS_PATH } from "../payments/paths"
+import { PanelScrollArea } from "../../ui/PanelScrollArea"
+import { PanelActionButton } from "../../ui/PanelActionButton"
 import { TagSearchBar } from "./TagSearchBar"
 import { useContactActivity } from "./useContactActivity"
 import emptyArt from "../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
-import { NonContactRequestsEntry } from "../requests/NonContactRequestsScreen"
 
-function ContactGroup({ label, contacts, phone }: {
+function ContactGroup({ label, contacts, phone, action }: {
   label: string
   contacts: DirectoryRow[]
   phone: boolean
+  action?: ReactNode
 }) {
   const navigate = useNavigate()
   return (
     <div className="ww-contacts__section">
-      <span className="ww-contacts__label">{label}</span>
+      <div className="ww-contacts__section-head">
+        <span className="ww-contacts__label zkm-type-caption-med">{label}</span>
+        {action}
+      </div>
       <div className="ww-contacts__group">
         {contacts.map((c) => (
           <ContactRow
@@ -51,9 +56,10 @@ export function ContactsScreen() {
   const { contacts } = useContactsDirectory()
   const phone = usePhoneLayout()
   const { openScanner, scannerAvailable } = useShellActions()
-  const back = useBack(REQUESTS_PATH)
+  const back = useBack(PAYMENTS_PATH)
   const sources = useContactActivity(phone)
   const recent = useMemo(() => recentContacts(contacts, sources), [contacts, sources])
+  const addContact = () => navigate("/contacts", { replace: true, state: { searchFocus: true } })
 
   return (
     <div className="ww-panel ww-contacts">
@@ -69,23 +75,11 @@ export function ContactsScreen() {
             <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={back} />
           </span>
         )}
-        <GradientText size={24} weight={700}>
-          Contacts
-        </GradientText>
-        {!phone && (
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-contacts__add"
-            onClick={() => navigate("/contacts", { replace: true, state: { searchFocus: true } })}
-          >
-            <Icon name="user-follow" size={16} color="#fff" />
-            Add contact
-          </button>
-        )}
+        <GradientText className="zkm-type-page-title">Contacts</GradientText>
       </div>
       {phone && (
         <div className="ww-contacts__search">
-          <TagSearchBar />
+          <TagSearchBar placeholder="Search @tag to add contacts" />
           {scannerAvailable && (
             <button type="button" className="zkm-btn-reset zkm-pressable ww-contacts__search-action"
               aria-label="Scan QR code" onClick={openScanner}>
@@ -95,24 +89,30 @@ export function ContactsScreen() {
         </div>
       )}
       <MessagingBanner />
-      {contacts.length === 0 ? (
-        <>
-          <NonContactRequestsEntry className="ww-contacts__requests-entry" />
+      <PanelScrollArea innerClassName="ww-contacts__inner">
+        {contacts.length === 0 ? (
           <div className="ww-empty">
             <img src={emptyArt} alt="" width={88} height={86} />
-            <GradientText size={18} weight={700}>
-              No contacts yet
-            </GradientText>
-            <span>Add contacts by searching for your friends @tags</span>
+            <GradientText className="zkm-type-empty-title">No contacts yet</GradientText>
+            <span className="zkm-type-body">Add contacts by searching for your friends @tags</span>
+            {!phone && (
+              <PanelActionButton icon="user-add" label="Add contact" onClick={addContact} />
+            )}
           </div>
-        </>
-      ) : (
-        <div className="ww-panel__scroll">
-          <NonContactRequestsEntry />
-          {phone && recent.length > 0 && <ContactGroup label="Recent contacts" contacts={recent} phone={phone} />}
-          <ContactGroup label="All contacts" contacts={contacts} phone={phone} />
-        </div>
-      )}
+        ) : (
+          <>
+            {phone && recent.length > 0 && <ContactGroup label="Recent contacts" contacts={recent} phone={phone} />}
+            <ContactGroup
+              label="All contacts"
+              contacts={contacts}
+              phone={phone}
+              action={
+                !phone && <PanelActionButton icon="user-add" label="Add contact" onClick={addContact} />
+              }
+            />
+          </>
+        )}
+      </PanelScrollArea>
     </div>
   )
 }

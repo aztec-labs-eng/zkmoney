@@ -378,14 +378,12 @@ export function DepositFromWalletModal({
         }
         isLoading={l1.connecting}
         onClick={l1.switchNetwork}
-        style={{ width: "100%", height: 48 }}
       />
     ) : phase === "form" ? (
       <PrimaryGradientButton
         title={payee ? "Continue" : "Deposit funds"}
         isDisabled={!canSubmit}
         onClick={() => setPhase("confirm")}
-        style={{ width: "100%", height: 48 }}
       />
     ) : (
       <PrimaryGradientButton
@@ -399,7 +397,6 @@ export function DepositFromWalletModal({
         isLoading={phase === "depositing"}
         isDisabled={phase === "confirm" && !canSubmit}
         onClick={run}
-        style={{ width: "100%", height: 48 }}
       />
     )
 
@@ -421,7 +418,7 @@ export function DepositFromWalletModal({
         {phase === "form" ? (
           <>
             <div>
-              <GradientText size={24} weight={700}>
+              <GradientText className="zkm-type-sheet-title">
                 {payee
                   ? `Pay @${payee}`
                   : `Deposit from ${bridgeMode ? "your browser" : l1.walletName ?? "wallet"}`}

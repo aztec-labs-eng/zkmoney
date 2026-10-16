@@ -1,72 +1,115 @@
 {
   "scenario": "activity",
+  "path": "/payments?flowFixture=success",
+  "ready": {
+    "text": "Request via link"
+  },
   "steps": [
     {
       "action": "screenshot",
-      "file": "entry.png",
-      "state": "entry"
+      "file": "request-entry.png",
+      "state": "Payments with Send via Paylink, Request via link, and recent contacts"
     },
     {
       "action": "click",
       "role": "button",
-      "name": "Request via paylink",
-      "exact": false
+      "name": "Request via link"
+    },
+    {
+      "action": "waitFor",
+      "label": "Amount (optional)"
+    },
+    {
+      "action": "screenshot",
+      "file": "request-details.png",
+      "state": "Optional amount and note sheet"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Generate link",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "img",
+      "name": "Your pay code",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "any-amount.png",
+      "state": "Any-amount link and QR inside the sheet"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Back",
+      "exact": true
     },
     {
       "action": "fill",
-      "label": "Amount",
+      "label": "Amount (optional)",
       "value": "24"
     },
     {
       "action": "fill",
-      "label": "Add note (optional)",
+      "label": "Note (optional)",
       "value": "Dinner and groceries for the weekend, including the train tickets home."
     },
     {
       "action": "click",
       "role": "button",
-      "name": "Request funds",
-      "exact": true
-    },
-    {
-      "action": "screenshot",
-      "file": "review.png",
-      "state": "review"
-    },
-    {
-      "action": "click",
-      "role": "button",
-      "name": "Create paylink",
+      "name": "Generate link",
       "exact": true
     },
     {
       "action": "waitFor",
-      "role": "button",
-      "name": "Share",
+      "role": "img",
+      "name": "Your pay code",
       "exact": true
     },
     {
       "action": "screenshot",
-      "file": "created-details.png",
-      "state": "created details"
+      "file": "code-with-amount.png",
+      "state": "Request link and QR with amount and note"
     },
     {
-      "action": "reachable",
+      "action": "click",
       "role": "button",
-      "name": "Share",
+      "name": "Close",
       "exact": true
     },
     {
-      "action": "scroll",
-      "selector": ".ww-modal",
-      "top": "end"
+      "action": "goto",
+      "path": "/receive"
+    },
+    {
+      "action": "waitFor",
+      "role": "img",
+      "name": "Your pay code",
+      "exact": true
     },
     {
       "action": "screenshot",
-      "file": "created-details-bottom.png",
-      "state": "created details bottom"
+      "file": "generic-code.png",
+      "state": "Generic QR inside the screen card with Save and Print"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Close QR code",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "Request via link"
+    },
+    {
+      "action": "screenshot",
+      "file": "payments.png",
+      "state": "Payments after closing the generic code"
     }
   ],
-  "finalScreenshot": false,
-  "path": "/receive?flowFixture=success"
+  "finalScreenshot": false
 }

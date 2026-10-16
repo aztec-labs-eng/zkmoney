@@ -114,9 +114,7 @@ describe("SettingsScreen Payment requests row", () => {
       (b) => b.textContent === "3 pending",
     )!
     await act(async () => pending.click())
-    expect(container.querySelector('[data-testid="where"]')?.textContent).toBe(
-      "/requests/non-contacts",
-    )
+    expect(container.querySelector('[data-testid="where"]')?.textContent).toBe("/payments/requests")
   })
 
   it("turns requests from non-contacts off", async () => {

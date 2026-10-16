@@ -124,6 +124,15 @@ export async function replaceCode(
 
 const BLANK_FORM: CodeForm = { amountInput: "", noteInput: "" }
 
+/** A new request takes its own address and keeps earlier request links payable. */
+export async function generateRequestCode(
+  deps: CodeDeps,
+  form: CodeForm,
+  now: number = Date.now(),
+): Promise<ReceiveCode> {
+  return replaceCode(deps, null, { ready: await deps.readyAddress(), form }, now)
+}
+
 const formOf = (code: ReceiveCode | null): CodeForm => ({
   amountInput: code && code.amount > 0 ? String(code.amount) : "",
   noteInput: code?.note ?? "",

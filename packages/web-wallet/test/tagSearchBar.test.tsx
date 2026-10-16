@@ -119,6 +119,18 @@ describe.each([false, true])("TagSearchBar phone=%s", (phone) => {
       act(() => rows.at(-1)!.click())
       expect(state.navigate).toHaveBeenCalledWith("/contacts")
     })
+    it.each(["/activity", "/activity?account=savings", "/activity/"])(
+      "keeps contact search without See all contacts on %s",
+      (path) => {
+        const url = new URL(path, "http://localhost")
+        state.location = { ...state.location, pathname: url.pathname, search: url.search }
+        fill("ada")
+        expect(results()).not.toBeNull()
+        expect(results()!.textContent).not.toContain("See all contacts")
+        act(() => results()!.querySelector<HTMLButtonElement>("button")!.click())
+        expect(state.navigate).toHaveBeenCalledWith("/contacts/ada")
+      },
+    )
     it("dismisses results when keyboard focus moves outside", () => {
       fill("ada")
       act(() => host.querySelector<HTMLButtonElement>("#outside")!.focus())

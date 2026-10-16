@@ -32,6 +32,7 @@
     "test:wallet-modal": "node --test test/browser/rainbowkitModal.browser.mjs",
     "test:modal-badges": "node --test --test-concurrency=1 test/browser/modalBadges.browser.mjs",
     "test:qr-sheets": "node --test --test-concurrency=1 test/browser/qrSheets.browser.mjs",
+    "test:sheet-scroll": "node --test test/browser/sheetScrolling.browser.mjs",
     "test:phone-sheets": "node --test --test-concurrency=1 test/browser/phoneSheets.browser.mjs",
     "test:in-app-host-bar": "node --test --test-concurrency=1 test/browser/inAppHostBar.browser.mjs",
     "test:ticket-layout": "node --test test/browser/ticketTagStep.browser.mjs",

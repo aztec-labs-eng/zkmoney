@@ -55,7 +55,7 @@
     },
     {
       "action": "scroll",
-      "selector": "dialog:modal .ww-modal",
+      "selector": "dialog:modal .ww-modal__body",
       "top": "end"
     },
     {
