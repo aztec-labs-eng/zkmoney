@@ -294,7 +294,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     let { controller } = f
     // What the quote says moves is what the run refunds below: both notes.
     const quoted = await f.service.quote()
-    expect(quoted).toEqual({ movable: 50n * TIP, stranded: 0n, waiting: 0n, batches: 2 })
+    expect(quoted).toMatchObject({ movable: 50n * TIP, stranded: 0n, waiting: 0n, batches: 2 })
     await controller.advance(true)
     expect(controller.getSnapshot()?.error).toBeUndefined()
     expect(f.sends).toHaveLength(1)

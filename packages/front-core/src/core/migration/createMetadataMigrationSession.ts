@@ -20,7 +20,11 @@ import {
 } from "@obsidion/sdk"
 import { toBytes, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { deriveBootstrapKey, selfSipaResolverKeys } from "../../oxide/oxideAccountKeys"
-import { signMetadataConsent, type MetadataConsentSigner } from "../../oxide/metadataConsent"
+import {
+  metadataConsentPrompts,
+  signMetadataConsent,
+  type MetadataConsentSigner,
+} from "../../oxide/metadataConsent"
 import { metadataMigrationBinding } from "../../oxide/metadataMigrationBinding"
 import { deploymentScanRange } from "../../oxide/deploymentScanRange"
 import type { IStorageAdapter, StorageLock } from "../storages/adapter"
@@ -150,6 +154,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     },
     signConsent: (digest) =>
       signMetadataConsent({ client: o.client, owner, bootstrap, passkey }, digest),
+    consentPrompts: () => metadataConsentPrompts({ client: o.client, owner }),
   })
   return {
     service,

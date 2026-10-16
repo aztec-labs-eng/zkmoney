@@ -16,6 +16,7 @@ import {
 } from "@oxide/l1-contracts"
 import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { erc20Abi, keccak256, toHex, type Address, type Hex } from "viem"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   prepareMetadataUpdate,
   assertMetadataUpdateFresh,
@@ -118,6 +119,10 @@ export interface MigrationSourceQuote {
   waiting: bigint
   /** How many refund batches move it. */
   batches?: number
+  /** Approvals a run asks for: the consent until the first refund settles, and one per batch. */
+  approvals?: number
+  /** What the batches pay: each one's relayer tip and its deposit's fee. */
+  fees?: bigint
 }
 
 type FpcOptions = MigrationBootstrapOptions["fpc"]
@@ -136,6 +141,8 @@ export interface MetadataMigrationServiceOptions
   >
   bindingWitness(nameHash: Hex): Promise<OxideAccountBinding>
   signConsent(digest: Hex): Promise<Hex>
+  /** Whether the consent asks a passkey, so a run's approvals count it. */
+  consentPrompts?(): Promise<boolean>
   /** Scan bound captured before publication, persisted with the signed plan. */
   fromBlock?: bigint
 }
@@ -254,7 +261,8 @@ export class MetadataMigrationService {
     // A current destination record publishes no bootstrap, so its refund would never be broadcast.
     const first = await this.firstBatch(async () => sourceState)
     // The consent, then one approval per batch, counted up front for the run's screen.
-    const total = 1 + (sourceState === "frozen" ? await this.batches(first) : 0)
+    const consent = await this.consentApprovals()
+    const total = consent + (sourceState === "frozen" ? await this.batches(first) : 0)
     await onApproval?.(0, total)
     signal?.throwIfAborted()
     const metadata = await prepareMetadataUpdate({
@@ -267,12 +275,12 @@ export class MetadataMigrationService {
       recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
       signConsent: o.signConsent,
     })
-    await onApproval?.(1, total)
+    await onApproval?.(consent, total)
     const batch =
       sourceState === "empty" || first.skipped
         ? undefined
         : await this.firstSourceBatch(saved, metadata.sipa, first.minimum, saveDraft, signal)
-    const before = batch ? 2 : 1
+    const before = consent + (batch ? 1 : 0)
     if (batch) await onApproval?.(before, total)
     signal?.throwIfAborted()
     if (sourceState === "frozen")
@@ -303,6 +311,11 @@ export class MetadataMigrationService {
     } satisfies Plan)
     this.prepared = { plan, batch: prepared }
     return plan
+  }
+
+  /** The consent counts as an approval when it asks a passkey. */
+  private async consentApprovals(): Promise<number> {
+    return (await this.options.consentPrompts?.()) === false ? 0 : 1
   }
 
   /** How many batches a frozen source moves now, by the rules preparing applies. */
@@ -470,11 +483,20 @@ export class MetadataMigrationService {
   async quote(opts: { firstBatchSettled?: boolean } = {}): Promise<MigrationSourceQuote> {
     const o = this.options
     if (!o.source.quote) throw new Error("This migration source cannot quote its funds")
-    const later = (await readOrdinaryDepositFee(o.client, o.destination)) + 1n
+    const ordinary = await readOrdinaryDepositFee(o.client, o.destination)
+    const later = ordinary + 1n
     const first = opts.firstBatchSettled
       ? later
       : (await this.firstBatch(() => o.source.state())).minimum
-    return o.source.quote({ first, later })
+    const quote = await o.source.quote({ first, later })
+    if (quote.batches === undefined) return quote
+    const batches = BigInt(quote.batches)
+    return {
+      ...quote,
+      approvals: quote.batches + (opts.firstBatchSettled ? 0 : await this.consentApprovals()),
+      // The first deposit pays the fee its minimum covers; every later one the ordinary fee.
+      fees: batches && batches * WITHDRAW_RELAYER_TIP + first - 1n + (batches - 1n) * ordinary,
+    }
   }
 
   async movable(): Promise<boolean> {
