@@ -56,10 +56,12 @@ const BLOCK = 7
 /** A PaylinkDirect class from before the current one, as a reviewed manifest would list it. */
 const OLDER_DIRECT = Fr.fromHexString(`0x${"1d".repeat(32)}`)
 
+const hex = (f: Fr) => f.toString() as Hex
 const contractService = {
   getArtifactForContract: (name: ContractName) => getHardcodedArtifact(name),
+  getKnownClassIds: async (name: ContractName) =>
+    name === DEFAULT_CONTRACTS.paylinkDirect ? [hex(OLDER_DIRECT)] : [],
 }
-const hex = (f: Fr) => f.toString() as Hex
 
 interface Leaf {
   escrow: ContractInstanceWithAddress
