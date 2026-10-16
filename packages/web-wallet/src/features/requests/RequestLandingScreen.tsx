@@ -210,7 +210,8 @@ function SignedInRequest({
           },
         })
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e))
+        console.error("Payment request failed to open", e)
+        if (!cancelled) setError("Couldn't open this request. Check your connection and reload.")
       }
     })()
     return () => {
@@ -240,7 +241,7 @@ type PanelState =
   | { kind: "loading" }
   | { kind: "problem"; problem: PayProblem }
   | { kind: "resolved"; result: AccountlessResolveResult }
-  | { kind: "error"; message: string; retryable: boolean }
+  | { kind: "error"; final?: string }
 
 /** No-account surface: the requested amount over the two ways to pay it. */
 /** `signedIn`: the payer has an account and picked the Ethereum route on the send sheet, so the
@@ -339,8 +340,11 @@ function AccountlessRequest({
             return { kind: "problem", problem: "wrongToken" }
           }
           const message = e instanceof Error ? e.message : String(e)
-          // Registry identity failures are final; network/resolve failures retry.
-          return { kind: "error", message, retryable: !message.includes("no longer") }
+          // Registry identity failures are final and worded for the payer; anything else retries and
+          // stays in the console.
+          if (message.includes("no longer")) return { kind: "error", final: message }
+          console.error("Payment address failed to prepare", e)
+          return { kind: "error" }
         }
       })()
       inFlight.current = { packet, attempt, result }
@@ -501,19 +505,14 @@ function AccountlessRequest({
               </button>
             </div>
 
-            {state.kind === "error" && (
-              <>
+            {state.kind === "error" &&
+              (state.final ? (
                 <p className="ww-invite-modal-error" role="alert">
-                  {state.message}
+                  {state.final}
                 </p>
-                {state.retryable && (
-                  <PrimaryGradientButton
-                    title="Try again"
-                    onClick={() => setAttempt((n) => n + 1)}
-                  />
-                )}
-              </>
-            )}
+              ) : (
+                <PrimaryGradientButton title="Try again" onClick={() => setAttempt((n) => n + 1)} />
+              ))}
           </>
         )}
 

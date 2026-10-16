@@ -353,7 +353,9 @@ describe("RequestLandingScreen accountless landing", () => {
     )
     await render(fragmentFor(), true)
     expect(resolve).toHaveBeenCalledTimes(1)
-    expect(container.textContent).toContain("RPC unavailable")
+    // The raw failure goes to the console, never the page.
+    expect(container.textContent).not.toContain("RPC unavailable")
+    expect(container.textContent).toContain("Couldn't prepare a payment address.")
     await click("Try again")
     expect(resolve).toHaveBeenCalledTimes(2)
     expect(button("Pay with an Ethereum wallet").disabled).toBe(true)

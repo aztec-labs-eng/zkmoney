@@ -225,6 +225,15 @@ export function SidebarLayout({
   useEffect(() => {
     if (notificationsOpen) setOpen(false)
   }, [notificationsOpen])
+  // The phone header sticks once the page scrolls past its top padding.
+  const [stuck, setStuck] = useState(false)
+  useEffect(() => {
+    if (!phone) return
+    const update = () => setStuck(window.scrollY > 8)
+    update()
+    window.addEventListener("scroll", update, { passive: true })
+    return () => window.removeEventListener("scroll", update)
+  }, [phone])
 
   const go = (item: NavItem) => {
     setOpen(false)
@@ -398,7 +407,7 @@ export function SidebarLayout({
         <main ref={main} className="ww-main">
           <div className="ww-content">
             {!pageHeader && (
-              <div className="ww-shell-header">
+              <div className="ww-shell-header" data-stuck={(phone && stuck && !notificationsOpen) || undefined}>
                 <div className="ww-topbar">
                   {(!phone || unlocked) && <TagSearchBar placeholder={phone ? "tag" : undefined} />}
                   <div className="ww-topbar__actions">
