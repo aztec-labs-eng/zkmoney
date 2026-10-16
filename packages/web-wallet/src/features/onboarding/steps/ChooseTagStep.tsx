@@ -125,32 +125,34 @@ export function ChooseTagStep({
           />
           {split && <div className="ww-ticket-rows">{split}</div>}
           {warning}
-          <PrimaryGradientButton
-            title={
-              recoverBoundGrant
-                ? "Continue with passkey"
-                : (valid &&
-                    ticketClaimLabel(
-                      typed,
-                      ticket.amount,
-                      ticket.tokenDecimals,
-                      ticket.tokenSymbol,
-                    )) ||
-                  "Claim tag"
-            }
-            isDisabled={!submittable || held}
-            isLoading={busy}
-            onClick={submit}
-          />
-          {busy && (
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-invite-cancel"
-              onClick={onCancel}
-            >
-              Cancel
-            </button>
-          )}
+          <div className="ww-sheet__actions">
+            <PrimaryGradientButton
+              title={
+                recoverBoundGrant
+                  ? "Continue with passkey"
+                  : (valid &&
+                      ticketClaimLabel(
+                        typed,
+                        ticket.amount,
+                        ticket.tokenDecimals,
+                        ticket.tokenSymbol,
+                      )) ||
+                    "Claim tag"
+              }
+              isDisabled={!submittable || held}
+              isLoading={busy}
+              onClick={submit}
+            />
+            {busy && (
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-invite-cancel"
+                onClick={onCancel}
+              >
+                Cancel
+              </button>
+            )}
+          </div>
           <p className="ww-invite-modal-foot">
             Already have an account?{" "}
             <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>

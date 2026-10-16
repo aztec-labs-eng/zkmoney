@@ -2776,7 +2776,7 @@ export function OnboardingScreen({
         }}
       />
     ) : (
-      <div className="ww-deposit-actions">
+      <div className={fromPaylink ? "ww-deposit-actions ww-sheet__actions" : "ww-deposit-actions"}>
         <PrimaryGradientButton
           title={
             fromPaylink

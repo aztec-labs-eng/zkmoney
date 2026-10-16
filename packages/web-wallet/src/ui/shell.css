@@ -8263,6 +8263,16 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 12px;
 }
 
+/* A sheet's main action stays in reach while its content scrolls under it. */
+.ww-sheet__actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: -16px;
+  padding-top: 16px;
+  background: linear-gradient(to bottom, transparent, var(--surface-sheet) 16px);
+}
+
 /* Paylink-funded signup: the three-step modal (Figma 11118:53472 / 53767 / 54014). */
 .ww-signup-step form {
   display: contents;
