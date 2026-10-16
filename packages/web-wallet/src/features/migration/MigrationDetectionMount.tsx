@@ -723,7 +723,10 @@ export function MigrationDetectionMount() {
       </Modal>
     )
   }
-  const phase = metadataRecord ? metadataMigrationPhaseLabel[metadataRecord.phase] : undefined
+  // A stop while the run is going is one it is trying again: the user sees only the one it ends on.
+  const retrying = runActive && metadataRecord?.phase === "needsAttention"
+  const phase =
+    metadataRecord && !retrying ? metadataMigrationPhaseLabel[metadataRecord.phase] : undefined
   const working = runActive && !handedOff && (handsOff || !metadataFlow)
   const approvals = metadataRecord?.approvals
   return (
@@ -818,7 +821,7 @@ export function MigrationDetectionMount() {
               </p>
             )}
             {phase && <p className="ww-migration__note">{phase}</p>}
-            {metadataRecord?.error && (
+            {metadataRecord?.error && !retrying && (
               <p className="ww-migration__note" role="alert">
                 {metadataRecord.error}
               </p>
