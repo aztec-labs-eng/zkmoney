@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import type { Address } from "viem"
-import { lookupEnsName } from "../lib/ens"
+import { lookupEnsName } from "@obsidion/front-core"
+import { ensClient } from "../lib/ens"
 import { shortAddr } from "./format"
 
 /** An L1 address as its ENS primary name on the active L1, else `0x1234…abcd`. */
@@ -9,7 +10,7 @@ export function L1AddressLabel({ address }: { address: string }) {
   useEffect(() => {
     let live = true
     setName(null)
-    void lookupEnsName(address as Address).then((n) => live && setName(n))
+    void lookupEnsName(ensClient, address as Address).then((n) => live && setName(n))
     return () => {
       live = false
     }
