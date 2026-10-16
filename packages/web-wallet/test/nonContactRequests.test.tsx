@@ -16,6 +16,11 @@ vi.mock("../src/features/requests/useNonContactRequests", () => ({
 }))
 const declineRequestById = vi.hoisted(() => vi.fn(async (_id: string) => true))
 vi.mock("../src/features/contacts/requestActions", () => ({ declineRequestById }))
+const saveUnsavedContact = vi.hoisted(() => vi.fn(async () => "added" as const))
+vi.mock("../src/features/contacts/unsavedContact", () => ({
+  lookUpUnsavedContact: async (tag: string) => ({ name: tag, tag, address: "0x1" }),
+  saveUnsavedContact,
+}))
 vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   // The glass buttons need optics jsdom cannot render; these tests are about what they say.
@@ -114,6 +119,18 @@ describe("NonContactRequestsScreen", () => {
         request: { id: "r1", tag: "mina", amount: 42, note: "Dinner split" },
       })}`,
     )
+  })
+
+  it("adds the requester from the detail sheet and keeps it open", async () => {
+    await mount("/requests/non-contacts", <NonContactRequestsScreen />)
+    await act(async () => buttons("View")[0].click())
+    await act(async () => buttons("Add contact")[0].click())
+    expect(saveUnsavedContact).toHaveBeenCalledWith({ name: "mina", tag: "mina", address: "0x1" })
+
+    inbox.requests = [request("r2", "paul_c")]
+    await mount("/requests/non-contacts", <NonContactRequestsScreen />)
+    expect(document.querySelector("dialog")?.textContent).toContain("Added to your contacts")
+    expect(buttons("Send")).toHaveLength(1)
   })
 
   it("closes the detail sheet once its request leaves the list", async () => {

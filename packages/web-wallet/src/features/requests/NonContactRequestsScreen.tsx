@@ -111,8 +111,11 @@ export function NonContactRequestsScreen() {
   const back = useBack("/contacts")
   const { requests, allowed, unavailable } = useNonContactRequests()
   const [detailId, setDetailId] = useState<string | null>(null)
-  // Closes when the request leaves the list: expired, answered, declined, or no longer checkable.
-  const detail = requests.find((r) => r.id === detailId)
+  /** Its sender was just added, so it left this inbox; its sheet stays open. */
+  const [added, setAdded] = useState<PaymentRequest | null>(null)
+  // Otherwise closes when the request leaves the list: expired, answered, declined, or uncheckable.
+  const detail =
+    requests.find((r) => r.id === detailId) ?? (added?.id === detailId ? added : undefined)
   const [decliningAll, setDecliningAll] = useState(false)
   const now = Date.now()
 
@@ -204,6 +207,7 @@ export function NonContactRequestsScreen() {
         <IncomingRequestDetailModal
           request={detail}
           fromNonContact
+          onAdded={() => setAdded(detail)}
           onClose={() => setDetailId(null)}
           onDecline={() => {
             decline(detail.id)

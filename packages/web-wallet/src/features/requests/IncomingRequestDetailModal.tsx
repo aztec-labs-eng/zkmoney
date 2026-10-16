@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Modal } from "../../ui/Modal"
 import type { PaymentRequest } from "@obsidion/front-core"
 import {
@@ -9,10 +10,18 @@ import {
 import { whenLabel } from "../../ui/detailRows"
 import { requestAmountLabel } from "../../ui/format"
 import { PayModalChrome } from "../../ui/PayModalChrome"
+import { lookUpUnsavedContact, saveUnsavedContact } from "../contacts/unsavedContact"
+
+type AddState = "idle" | "adding" | "added" | "changed" | "failed"
+
+const ADD_ERROR: Partial<Record<AddState, string>> = {
+  changed: "This tag's details changed. Search for it to add it.",
+  failed: "Couldn't add this contact. Try again.",
+}
 
 /**
  * "You owe" sheet for a pending incoming request: Decline or go pay it. A request from outside the
- * contact book carries a warning, and paying it saves the requester.
+ * contact book offers to save the requester; paying it saves them too.
  */
 export function IncomingRequestDetailModal({
   request,
@@ -20,15 +29,31 @@ export function IncomingRequestDetailModal({
   onClose,
   onDecline,
   onSend,
+  onAdded,
 }: {
   request: PaymentRequest
   fromNonContact?: boolean
+  /** The requester was saved, so the request now leaves the non-contact inbox. */
+  onAdded?: () => void
   onClose: () => void
   onDecline: () => void
   onSend: () => void
 }) {
   const amount = requestAmountLabel(request.amount)
   const handle = `${request.contactTag}.zk.money`
+  const [add, setAdd] = useState<AddState>("idle")
+  const addContact = async () => {
+    setAdd("adding")
+    try {
+      const contact = await lookUpUnsavedContact(request.contactTag)
+      const result = contact ? await saveUnsavedContact(contact) : "failed"
+      setAdd(result)
+      if (result === "added") onAdded?.()
+    } catch (e) {
+      console.warn(e)
+      setAdd("failed")
+    }
+  }
   return (
     <Modal variant="bare" label="Payment request" className="ww-txd ww-txd--request" onClose={onClose}>
       <PayModalChrome
@@ -43,17 +68,30 @@ export function IncomingRequestDetailModal({
         onClose={onClose}
       />
       {fromNonContact && (
-        <div className="ww-withdraw__warning" data-tone="warning" role="note">
-          <span className="ww-withdraw__warning-head">
-            <Icon name="shield-exclamation" size={16} />
-            {handle} is not in your contacts
+        <div className="ww-txd__add-contact" data-added={add === "added" || undefined}>
+          <Icon name={add === "added" ? "check-circle" : "user-follow"} size={20} />
+          <span className="ww-txd__add-contact-text">
+            <strong>
+              {add === "added" ? "Added to your contacts" : `Add ${request.contactTag}?`}
+            </strong>
+            {add !== "added" && <span>{handle} is not in your contacts yet.</span>}
           </span>
-          <div className="ww-withdraw__warning-body">
-            <p>
-              Only send if you know who this is. After accepting, zk.money cannot reverse a payment.
-            </p>
-          </div>
+          {add !== "added" && (
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-txd__add-contact-btn"
+              disabled={add === "adding"}
+              onClick={() => void addContact()}
+            >
+              {add === "adding" ? "Adding…" : "Add contact"}
+            </button>
+          )}
         </div>
+      )}
+      {ADD_ERROR[add] && (
+        <p role="alert" className="ww-txd__add-contact-error">
+          {ADD_ERROR[add]}
+        </p>
       )}
       <div className="ww-txd__card">
         {fromNonContact && <ConfirmationSheetDetailRow label="From" value={handle} />}
