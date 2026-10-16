@@ -257,6 +257,7 @@ export async function initializePortalAndRegisterTeeForOxideToken(params: {
   relayerAccount: BaseAccount
   feePaymentMethod: FeePaymentMethod
   bridgeArtifact: ContractArtifact
+  nodeUrl?: string
 }): Promise<void> {
   const { oxideStack, l2BridgeAddress } = params
   await initializePortal(
@@ -284,6 +285,7 @@ export async function initializePortalAndRegisterTeeForOxideToken(params: {
     l1Client: extendedL1Client,
     network: Network.SANDBOX,
     feePaymentMethod: params.feePaymentMethod,
+    nodeUrl: params.nodeUrl,
   })
 }
 

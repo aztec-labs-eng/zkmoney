@@ -105,6 +105,7 @@ export interface ConsumeTeeSignerRegistrationParams {
   feePaymentMethod?: FeePaymentMethod
   /** Max seconds to wait for the L1→L2 message to become consumable. Default 300. */
   timeoutSeconds?: number
+  nodeUrl?: string
   logger?: Logger
 }
 
@@ -240,6 +241,7 @@ export async function consumeTeeSignerRegistrationOnL2(
     messageHash: messageKey,
     network: params.network,
     timeoutSeconds,
+    nodeUrl: params.nodeUrl,
     logger,
   })
 
@@ -290,6 +292,7 @@ async function waitForL1ToL2MessageConsumable(args: {
   messageHash: Fr
   network: NetworkType
   timeoutSeconds: number
+  nodeUrl?: string
   logger: Logger
 }): Promise<void> {
   const { wallet, messageHash, network, logger } = args
@@ -299,6 +302,7 @@ async function waitForL1ToL2MessageConsumable(args: {
   if (network === Network.SANDBOX) {
     await waitForSandboxL1ToL2Message(wallet.node, messageHash, {
       timeoutSeconds: args.timeoutSeconds,
+      nodeUrl: args.nodeUrl,
     })
     logger.info("L1→L2 message is consumable")
     return

@@ -79,6 +79,7 @@ export async function prepareLiveMetadataSource(
     relayerAccount: accounts[0]!,
     feePaymentMethod: sponsoredFeePaymentMethod,
     bridgeArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
+    nodeUrl: chain.nodeUrl,
   })
   const total = 50n * 10n ** 18n
   const deposit = await l1DepositAndClaimPrivateBalance({
