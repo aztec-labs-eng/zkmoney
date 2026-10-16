@@ -174,3 +174,7 @@ export async function redeemGoldenTicketForLink(args: {
 
 const ticketsPaused = (err: unknown): boolean =>
   err instanceof AccountServiceError && err.status === 503 && err.message === "ticket_paused"
+
+/** Another passkey redeemed this link's ticket first. */
+export const ticketSpent = (err: unknown): boolean =>
+  err instanceof AccountServiceError && err.status === 409 && err.message === "ticket_spent"

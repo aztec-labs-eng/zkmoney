@@ -6,9 +6,10 @@
 export const CLAIM_STASH_KEY = "obsidion.pending-claim"
 
 /**
- * The link is paying for the signup it opened: the visitor chose "Receive to zk.money" on a
- * network that issues golden tickets. Only this marker turns a stashed link into a ticket-funded
- * registration; a link stashed for an ordinary claim on Home never does.
+ * The link is paying for a signup: the visitor chose "Receive to zk.money" on a network that
+ * issues golden tickets, or an ordinary signup took the link's ticket onto its new passkey
+ * (`stashedLinkTicket`). Only this marker turns a stashed link into a ticket-funded registration;
+ * a link stashed for an ordinary claim on Home never does.
  */
 export const TICKET_STASH_KEY = "obsidion.pending-claim.ticket"
 

@@ -129,6 +129,27 @@ export function saveTicketSignupAccount(
   walletStorage.setItem(keyFor(rpId, paylinkId), JSON.stringify(account))
 }
 
+/**
+ * Binds the link's signup to the account an ordinary signup is about to spend its ticket on, over
+ * any attempt another passkey made. Resolves once saved, with the undo for a ticket the account did
+ * not get: it puts the earlier record back while this binding still stands.
+ */
+export async function takeTicketSignupAccount(
+  rpId: string,
+  paylinkId: string,
+  account: Required<TicketSignupAccount>,
+): Promise<() => void> {
+  const key = keyFor(rpId, paylinkId)
+  const prior = walletStorage.getItem(key)
+  const taken = JSON.stringify(account)
+  await walletStorage.commitItem(key, taken)
+  return () => {
+    if (walletStorage.getItem(key) !== taken) return
+    if (prior === null) walletStorage.removeItem(key)
+    else walletStorage.setItem(key, prior)
+  }
+}
+
 /** A payment link's signup bound this passkey: only that link's signup continues its account. */
 export function boundToTicketSignup(rpId: string, credentialId: string): boolean {
   const prefix = keyFor(rpId, "")

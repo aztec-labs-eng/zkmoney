@@ -148,6 +148,8 @@ const h = vi.hoisted(() => ({
     error: undefined,
     retry: vi.fn(),
   },
+  /** Sponsored claims the stashed link's escrow can still pay for, read by an ordinary signup. */
+  linkVoucherUses: vi.fn(async () => 0),
   /** The network's ticket offer the visitor page reads. */
   offer: {
     offer: {
@@ -420,6 +422,11 @@ vi.mock("../src/features/onboarding/goldenTicket", async (importOriginal) => ({
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   claimSponsoredLink: h.claimSponsoredLink,
   viewLink: h.viewLink,
+  decodeLink: (fragment: string) => ({ fragment, flavor: "direct", status: "unclaimed" }),
+}))
+vi.mock("../src/features/paylink/paylinkExit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/paylink/paylinkExit")>()),
+  linkVoucherUses: h.linkVoucherUses,
 }))
 vi.mock("../src/features/paylink/emailClaim", () => ({
   obtainEmailClaimProof: h.obtainEmailClaimProof,
@@ -433,6 +440,7 @@ vi.mock("../src/features/paylink/usePaylinkDeps", async (importOriginal) => ({
 }))
 vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
   useGoldenTicketOffer: () => h.offer,
+  fetchGoldenTicketOffer: async () => h.offer.offer,
 }))
 /** The tip the split decides; its quote and decision have a suite of their own. */
 const splitTip = vi.hoisted(() => ({ value: (10n ** 18n) as bigint | undefined }))
@@ -535,7 +543,8 @@ const realOxideOnboarding = await vi.importActual<
 const { loadWalletIdentity, saveWalletIdentity } = await import(
   "../src/features/identity/walletIdentity"
 )
-const { clearNameGrant } = await import("../src/features/onboarding/nameGrant")
+const { clearNameGrant, stashDrawnGrant } = await import("../src/features/onboarding/nameGrant")
+const { ticketSignupContinuation } = await import("../src/features/paylink/ticketContinuation")
 const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
@@ -726,6 +735,7 @@ beforeEach(async () => {
     ...extras,
   }))
   h.claimSponsoredLink.mockResolvedValue("0xclaim")
+  h.linkVoucherUses.mockReset().mockResolvedValue(0)
   h.viewLink.mockResolvedValue({ flavor: "direct" })
   h.obtainEmailClaimProof.mockResolvedValue({ vkey: [], proof: [], public_inputs: [] })
   h.paylinkDeps = { wallet: true }
@@ -4317,6 +4327,103 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(container.textContent).not.toContain("Claim your payment")
   })
 
+  describe("an ordinary signup with a stashed golden ticket link", () => {
+    const LINK = "paylink-frag"
+    const TICKET_CLAIM = {
+      ...WAIVED_CLAIM,
+      terms: { ...WAIVED_CLAIM.terms, reduced: true, ticket: true },
+    }
+    /** The visitor page's read of a 20 DAI note, as this tab keeps it. */
+    const readNote = (amount = "20") =>
+      sessionStorage.setItem(
+        `obsidion.link-read:id:${LINK}`,
+        JSON.stringify({ amount, claimableFrom: 0 }),
+      )
+    const claimAs = (claim: object) =>
+      h.claimTag.mockImplementation(async () => {
+        await seedRecord({ tag: "taga" })
+        return { kind: "pending", oxideAccount: ACCOUNT, claim }
+      })
+    const signUp = async () => {
+      await render("/claim/taga")
+      await click("landing-signin")
+      await clickDeposit()
+      await settleReads()
+    }
+    /** What the claim was handed: the link's ticket, and whether it follows this signup. */
+    const handedTicket = () => (h.claimTag.mock.calls[0] as unknown[]).slice(8)
+    beforeEach(() => {
+      sessionStorage.setItem(CLAIM_STASH_KEY, LINK)
+      readNote()
+      h.linkVoucherUses.mockResolvedValue(1)
+    })
+
+    it("takes the link's ticket onto its new passkey, never the passkey an earlier attempt bound", async () => {
+      saveTicketSignupAccount("localhost", `id:${LINK}`, {
+        credentialId: "cred-held",
+        l2Address: `0x${"ef".repeat(32)}`,
+        tag: "other",
+      })
+      h.getAuthService.mockReturnValue({
+        recoverFromCache: async () => ({
+          credentialId: "cred-held",
+          expectedAddress: `0x${"ef".repeat(32)}`,
+        }),
+        clear: vi.fn(),
+        lockOut: vi.fn(),
+      })
+      claimAs(TICKET_CLAIM)
+      await signUp()
+      expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
+      expect(h.createAccount).toHaveBeenCalled()
+      expect(handedTicket()).toEqual([
+        expect.objectContaining({
+          fragment: LINK,
+          threshold: h.offer.offer.threshold,
+          schedule: h.offer.offer.schedule,
+          amount: (20n * 10n ** 18n).toString(),
+        }),
+        true,
+      ])
+      expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
+        paylinkFunded: true,
+        paylinkId: `id:${LINK}`,
+      })
+      // Home's claim of the link funds this account's registration.
+      expect(ticketSignupContinuation(LINK, L2_ADDRESS, [])?.activation.state).toBe("ready")
+      expect(enteredWallet()).toBe(true)
+    })
+
+    it("a quote that does not honor the ticket keeps the ordinary terms, and Home claims the link", async () => {
+      claimAs(WAIVED_CLAIM)
+      await signUp()
+      expect(handedTicket()[1]).toBe(true)
+      expect(loadRegistrationTerms(ACCOUNT, "taga")).not.toHaveProperty("paylinkId")
+      expect(sessionStorage.getItem(TICKET_STASH_KEY)).toBeNull()
+      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe(LINK)
+      expect(enteredWallet()).toBe(true)
+    })
+
+    it.each([
+      ["no link is stashed", () => sessionStorage.removeItem(CLAIM_STASH_KEY)],
+      ["the note is below the threshold", () => readNote("1")],
+      ["the network offers no ticket", () => (h.offer.offer = null as never)],
+      ["the link holds no voucher", () => h.linkVoucherUses.mockResolvedValue(0)],
+      ["the tag is granted", () => stashDrawnGrant("taga", "grant-token")],
+    ])("leaves the signup on its own terms when %s", async (_, arrange) => {
+      const offer = h.offer.offer
+      arrange()
+      try {
+        claimAs(WAIVED_CLAIM)
+        await signUp()
+        expect(handedTicket()).toEqual([null, false])
+        expect(sessionStorage.getItem(TICKET_STASH_KEY)).toBeNull()
+      } finally {
+        h.offer.offer = offer
+      }
+    })
+  })
+
   describe("a ticket-funded signup (the link pays for the account)", () => {
     const ONE = 10n ** 18n
     /** The signer marks a ticket's terms as such; a reduced flag alone is an earned tag. */
@@ -6453,6 +6560,8 @@ describe("deposit terms step — before any passkey prompt", () => {
         undefined,
         undefined,
         expect.objectContaining({ fragment: "paylink-frag" }),
+        // The visitor's own ticket: a refusal fails the signup rather than dropping the ticket.
+        false,
       )
 
       // The link stays stashed for Home's claim; nothing here spends it.

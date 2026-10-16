@@ -71,8 +71,13 @@ import {
   forgetReplacedRegistration,
   getPendingStore,
 } from "./webRegistration"
-import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
-import { redeemGoldenTicketForLink } from "./goldenTicket"
+import {
+  clearTicketSignup,
+  updateTicketSignup,
+  type TicketSignupStash,
+} from "../paylink/claimStash"
+import { takeTicketSignupAccount } from "../paylink/ticketSignupAccount"
+import { redeemGoldenTicketForLink, ticketSpent } from "./goldenTicket"
 import { rememberRegistrationPayload } from "../broadcasts/broadcasts"
 import {
   ContractService,
@@ -84,7 +89,12 @@ import {
   type PrfSlot,
   type RecoverPasskeyResult,
 } from "@obsidion/sdk"
-import { getOxideTuple, l1PublicClient, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
+import {
+  getOxideTuple,
+  l1PublicClient,
+  oxideEnvFor,
+  requireTupleField,
+} from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import {
   PasskeyPolicyError,
@@ -182,11 +192,15 @@ function pubkeyHexFrom(x: Buffer, y: Buffer): string {
 
 /** Persist the account so a reload's `useAccount` mount can recover it. */
 async function persistAccount(account: ObsidionAccount, credentialId: string, pubkey: string) {
-  await AccountStorage.get().addWebauthnAccount("Account 1", account.getCompleteAddress().toString(), {
-    credentialId,
-    pubkey,
-    authenticatorType: "platform",
-  })
+  await AccountStorage.get().addWebauthnAccount(
+    "Account 1",
+    account.getCompleteAddress().toString(),
+    {
+      credentialId,
+      pubkey,
+      authenticatorType: "platform",
+    },
+  )
 }
 
 /**
@@ -400,7 +414,8 @@ async function ceremonyFor(
 }
 
 /** A gate that hands out no attempt signal (the tests' stand-ins) gets one that never cancels. */
-const attemptFrom = (signal: AbortSignal | undefined): AbortSignal => signal ?? new AbortController().signal
+const attemptFrom = (signal: AbortSignal | undefined): AbortSignal =>
+  signal ?? new AbortController().signal
 
 /**
  * The ceremony `request` describes, after the screen's gate, with the attempt the gate started.
@@ -520,7 +535,9 @@ async function installedKeyFor(
     console.warn("[oxideOnboarding] installed passkey key: timeout; asking the passkey again")
   } else if (outcome.kind === "read-failed") {
     const name = outcome.error instanceof Error ? outcome.error.name : "unknown"
-    console.warn(`[oxideOnboarding] installed passkey key: read-failed (${name}); asking the passkey again`)
+    console.warn(
+      `[oxideOnboarding] installed passkey key: read-failed (${name}); asking the passkey again`,
+    )
   }
   return undefined
 }
@@ -665,7 +682,11 @@ export async function reusePasskeyAccount(
   const owns = () => !attempt?.aborted && !signal?.aborted
   const settled = await settleRecovery(recovered, gate, attempt)
   if (!owns()) throw new GateCancelledError()
-  const picked = await candidateDeriving(settled, expectedL2Address, deriveAddressWith(wallet, settled.pubkey))
+  const picked = await candidateDeriving(
+    settled,
+    expectedL2Address,
+    deriveAddressWith(wallet, settled.pubkey),
+  )
   if (!picked) throw new PasskeyMismatchError()
   const account = await adoptRecoveredAccount(
     wallet,
@@ -729,7 +750,9 @@ export function accountServiceFor(
 async function requireCredentialId(): Promise<string> {
   const credentialId = await resolveStoredCredentialId()
   if (!credentialId) {
-    throw new Error("no passkey credential id for the current account — cannot install the r1 key on registration")
+    throw new Error(
+      "no passkey credential id for the current account — cannot install the r1 key on registration",
+    )
   }
   return credentialId
 }
@@ -834,6 +857,52 @@ export async function redeemLinkedGoldenTicket(
 }
 
 /**
+ * An ordinary signup takes the stashed link's ticket onto its own passkey. The link's signup is
+ * bound to this account before the redeem, so reopening the link resumes this one. A ticket this
+ * passkey does not get (paused, below the threshold, short of the burn, or redeemed by another
+ * passkey) puts the earlier binding back and drops the marker: the claim goes on at the ordinary
+ * price and Home claims the link like any other. True when the ticket follows.
+ */
+export async function redeemFollowingTicket(
+  keys: OnboardingKeys,
+  config: WebWalletConfig,
+  wallet: ObsidionWallet | undefined,
+  ticket: TicketSignupStash,
+  account: { credentialId: string; tag: string },
+  onProving?: () => void,
+): Promise<boolean> {
+  if (!wallet) throw new Error("wallet is still starting, try again in a moment")
+  const undo = await takeTicketSignupAccount(config.rpId, linkIdentity(ticket.fragment), {
+    ...account,
+    l2Address: keys.account.getAddress().toString(),
+  })
+  const forgo = () => {
+    undo()
+    clearTicketSignup()
+  }
+  try {
+    const outcome = await redeemGoldenTicketForLink({
+      wallet,
+      accountService: accountServiceFor(config, keys),
+      secretKey: keys.secretKey,
+      fragment: ticket.fragment,
+      covers: linkCoversTicketBurn,
+      onProving,
+    })
+    if (outcome.status === "created" || outcome.status === "repeat") {
+      if (outcome.amount !== undefined) updateTicketSignup({ amount: outcome.amount.toString() })
+      return true
+    }
+  } catch (err) {
+    forgo()
+    if (ticketSpent(err)) return false
+    throw err
+  }
+  forgo()
+  return false
+}
+
+/**
  * What a registration checkpoint makes durable beside its record: the quote, and the link whose
  * ticket the quote honours. A reopen finds the registration this link funds by that identity, and
  * never proves or claims again for it.
@@ -871,6 +940,8 @@ export async function claimTag(
   refundedRecord?: PendingRegistrationRecord,
   replacedRecord?: PendingRegistrationRecord,
   ticket: TicketSignupStash | null = null,
+  /** `ticket` is the stashed link's, taken by an ordinary signup (`redeemFollowingTicket`). */
+  ticketFollows = false,
 ): Promise<ClaimTagOutcome> {
   let ticketUnavailable = false
   let entry: PendingRegistrationRecord["refundedEntry"]
@@ -955,10 +1026,16 @@ export async function claimTag(
     signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
       // The session checks the name and account on L1 before requesting terms. Redeeming here
       // avoids spending a ticket on an account that already owns a name or on a taken name.
-      ticketUnavailable =
-        (await redeemLinkedGoldenTicket(keys, config, wallet, ticket, () =>
-          onStage?.("ticket_prove"),
-        )) === "unavailable"
+      const onProving = () => onStage?.("ticket_prove")
+      if (ticket && ticketFollows) {
+        const account = { credentialId: deps.credentialId, tag: handle }
+        if (!(await redeemFollowingTicket(keys, config, wallet, ticket, account, onProving)))
+          ticket = null
+      } else {
+        ticketUnavailable =
+          (await redeemLinkedGoldenTicket(keys, config, wallet, ticket, onProving)) ===
+          "unavailable"
+      }
       if (ticket) onStage?.("reserve")
       const claim = await accountService.signDomain(...args)
       if (requireEarnedQuote || refundedRecord)
@@ -1174,9 +1251,10 @@ export async function enterWithPasskey(
   let verdict: MismatchVerdict | undefined
   try {
     const grantToken = handle ? options.grantToken : undefined
-    const grant = grantToken && handle
-      ? { nameHash: composeWireNameHash(handle, ensDomain), token: grantToken }
-      : undefined
+    const grant =
+      grantToken && handle
+        ? { nameHash: composeWireNameHash(handle, ensDomain), token: grantToken }
+        : undefined
     resolved = await resolveRecoveredMsk(
       recovered,
       deriver.derive,
@@ -1209,11 +1287,23 @@ export async function enterWithPasskey(
   const remembered = strict ? undefined : usertagFor(config.rpId, recovered.credentialId)
 
   const identity = requireVerifiedIdentity(
-    await resolveOxideIdentity(generations, deriveBootstrapKey(msk).address, await deriver.derive(msk)),
+    await resolveOxideIdentity(
+      generations,
+      deriveBootstrapKey(msk).address,
+      await deriver.derive(msk),
+    ),
   )
   throwIfEnded()
   const adopt = async () => {
-    const adopted = await adoptRecoveredAccount(wallet, recovered, msk, slot, cancel, undefined, active)
+    const adopted = await adoptRecoveredAccount(
+      wallet,
+      recovered,
+      msk,
+      slot,
+      cancel,
+      undefined,
+      active,
+    )
     // The commit stands, but a scope that ended while the account was persisted hands nothing back:
     // no result reaches a screen the user left.
     throwIfEnded()
@@ -1258,7 +1348,11 @@ export function tagMatches(entered: EnteredClaim, handle: string): string | null
 }
 
 /** The bare form of `handle` that hashes to any of `nameHashes`; null when none does. */
-export function reservedTagMatch(nameHashes: readonly Hex[], ensDomain: string, handle: string): string | null {
+export function reservedTagMatch(
+  nameHashes: readonly Hex[],
+  ensDomain: string,
+  handle: string,
+): string | null {
   for (const nameHash of nameHashes) {
     const matched = matchWireNameHash(handle, ensDomain, nameHash)
     if (matched) return matched
@@ -1266,7 +1360,10 @@ export function reservedTagMatch(nameHashes: readonly Hex[], ensDomain: string, 
   return null
 }
 
-export function confirmTag(entered: EnteredClaim, handle: string): { handle: string; address: string } {
+export function confirmTag(
+  entered: EnteredClaim,
+  handle: string,
+): { handle: string; address: string } {
   const matched = tagMatches(entered, handle)
   if (!matched) throw new Error(`@${handle} is not the tag this passkey claimed`)
   // The matched form is what re-hashes to the claim on every later detection tick.

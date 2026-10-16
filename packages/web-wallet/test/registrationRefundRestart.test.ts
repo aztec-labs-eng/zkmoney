@@ -12,6 +12,7 @@ import {
 } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
+  AccountServiceError,
   NameClaimStore,
   SIPADepositStore,
   composeWireNameHash,
@@ -42,7 +43,19 @@ import { reconcileRegistrationRefund } from "../src/features/onboarding/registra
 import { recordDepositAdmission, hasDepositAdmission } from "../src/features/identity/admission"
 import { saveWalletIdentity } from "../src/features/identity/walletIdentity"
 import { signOut } from "../src/features/identity/signOut"
-import { ticketSignupRegistration } from "../src/features/paylink/ticketContinuation"
+import {
+  ticketSignupContinuation,
+  ticketSignupRegistration,
+} from "../src/features/paylink/ticketContinuation"
+import {
+  peekClaimStash,
+  peekTicketSignup,
+  stashTicketSignup,
+} from "../src/features/paylink/claimStash"
+import {
+  loadTicketSignupAccount,
+  saveTicketSignupAccount,
+} from "../src/features/paylink/ticketSignupAccount"
 import {
   DAI,
   earnedTerms,
@@ -90,7 +103,8 @@ vi.mock("@obsidion/front-core", async (original) => ({
     getCode: async () => undefined,
   }),
 }))
-vi.mock("../src/features/onboarding/goldenTicket", () => ({
+vi.mock("../src/features/onboarding/goldenTicket", async (original) => ({
+  ...(await original<object>()),
   redeemGoldenTicketForLink: h.redeem,
 }))
 // Fake fragments never decode; the checkpoint only needs a stable identity for one.
@@ -1109,5 +1123,91 @@ describe("ticket redemption after registration preflight", () => {
     expect(getPendingStore().get(OWNER)).toMatchObject({ sipaAddress: NEW })
     expect(loadRegistrationTerms(OWNER, "demo")).not.toHaveProperty("paylinkId")
     expect(ticketSignupRegistration("ticket-link", L2)).toBeNull()
+  })
+})
+
+describe("a stashed link's ticket on an ordinary signup's new passkey", () => {
+  const LINK = "ticket-link"
+  /** The binding an abandoned attempt on another passkey left for the link. */
+  const ABANDONED = {
+    credentialId: "abandoned-passkey",
+    l2Address: `0x${"99".repeat(32)}`,
+    tag: "other",
+  }
+  beforeEach(() => {
+    sessionStorage.clear()
+    stashTicketSignup({ fragment: LINK, schedule: { fee: "500000000000000000", minDeposit: "0" } })
+    saveTicketSignupAccount("localhost", `id:${LINK}`, ABANDONED)
+  })
+  const register = () =>
+    claimTag(
+      "demo",
+      keys,
+      h.config,
+      {} as never,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      peekTicketSignup(),
+      true,
+    )
+
+  it("redeems it for this passkey over another's binding, and Home claims the link into this account", async () => {
+    h.sign.mockResolvedValue(nameClaim({ terms: earnedTerms({ ticket: true }) }))
+    h.redeem.mockImplementation(async () => {
+      // Bound before the ticket is spent, so reopening the link resumes this account.
+      expect(loadTicketSignupAccount("localhost", `id:${LINK}`)).toEqual({
+        credentialId: "cred-demo",
+        l2Address: L2,
+        tag: "demo",
+      })
+      return { status: "created", amount: 20n * DAI }
+    })
+    await expect(register()).resolves.toMatchObject({ kind: "pending" })
+    expect(h.redeem).toHaveBeenCalledWith(expect.objectContaining({ fragment: LINK }))
+    expect(loadTicketSignupAccount("localhost", `id:${LINK}`)?.credentialId).toBe("cred-demo")
+    expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
+      paylinkFunded: true,
+      paylinkId: `id:${LINK}`,
+    })
+    expect(ticketSignupContinuation(LINK, L2, [])?.activation.state).toBe("ready")
+    expect(ticketSignupContinuation(LINK, ABANDONED.l2Address, [])).toBeNull()
+  })
+
+  it.each([
+    [
+      "another passkey redeemed it",
+      () => h.redeem.mockRejectedValue(new AccountServiceError(409, "ticket_spent")),
+    ],
+    [
+      "the note is below the threshold",
+      () => h.redeem.mockResolvedValue({ status: "below_threshold" }),
+    ],
+    ["tickets are paused", () => h.redeem.mockResolvedValue({ status: "unavailable" })],
+  ])(
+    "when %s, the signup goes on at the ordinary price and Home claims the link as any other",
+    async (_, refuse) => {
+      refuse()
+      h.sign.mockResolvedValue(standardClaim())
+      await expect(register()).resolves.toMatchObject({ kind: "pending" })
+      expect(h.sign).toHaveBeenCalledTimes(1)
+      expect(loadRegistrationTerms(OWNER, "demo")).not.toHaveProperty("paylinkId")
+      // The link's own signup is where it was, and the link waits for an ordinary claim on Home.
+      expect(loadTicketSignupAccount("localhost", `id:${LINK}`)).toEqual(ABANDONED)
+      expect(peekTicketSignup()).toBeNull()
+      expect(peekClaimStash()).toBe(LINK)
+      expect(ticketSignupContinuation(LINK, L2, [])).toBeNull()
+    },
+  )
+
+  it("still surfaces a redeem failure that says nothing about the ticket", async () => {
+    h.redeem.mockRejectedValue(new Error("prover crashed"))
+    await expect(register()).rejects.toThrow("prover crashed")
+    expect(h.sign).not.toHaveBeenCalled()
+    expect(loadTicketSignupAccount("localhost", `id:${LINK}`)).toEqual(ABANDONED)
+    // The retry decides again; a signup left here leaves the link for Home.
+    expect(peekTicketSignup()).toBeNull()
+    expect(peekClaimStash()).toBe(LINK)
   })
 })
