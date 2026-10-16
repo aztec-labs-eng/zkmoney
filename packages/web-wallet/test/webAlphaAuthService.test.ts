@@ -1314,7 +1314,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
         }
         browser("Microsoft Edge", async () => null)
         expect(await probe()).toEqual(row)
-        browser("Microsoft Edge", Promise.resolve.bind(Promise))
+        browser("Microsoft Edge", Object.create)
         expect(await probe()).toEqual(row)
       })
 
@@ -1347,7 +1347,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
         await byPhone.service.createPasskey("@alice", undefined, { route: "phone" })
         expect(localRefusalCount()).toBe(1)
 
-        browser("Google Chrome", Promise.resolve.bind(Promise))
+        browser("Google Chrome", Object.create)
         const hello = held({ aaguid: WINDOWS_HELLO_AAGUID })
         await expect(
           hello.service.createPasskey("@alice", undefined, { route: "this-device" }),

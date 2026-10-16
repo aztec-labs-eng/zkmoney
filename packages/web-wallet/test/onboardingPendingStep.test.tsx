@@ -2,6 +2,8 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
+import { SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
+import { onePasswordCreate, otherCreate } from "./support/passkeyExtensionStubs"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SignInRoute } from "@obsidion/core/types"
@@ -5021,10 +5023,10 @@ describe("deposit terms step — before any passkey prompt", () => {
       return ids
     }
     const credentials = Object.getOwnPropertyDescriptor(navigator, "credentials")
-    /** A script answers the page's passkey creation, as a password manager's extension does. */
-    const extensionAnswers = () =>
+    /** 1Password's script answers the page's passkey creation, or another manager's. */
+    const extensionAnswers = (script: () => unknown = onePasswordCreate) =>
       Object.defineProperty(navigator, "credentials", {
-        value: { create: async () => null },
+        value: { create: script() },
         configurable: true,
       })
     afterEach(() => {
@@ -5271,6 +5273,71 @@ describe("deposit terms step — before any passkey prompt", () => {
           })
           expect(useLaptopCreation).toHaveBeenCalledWith(ONEPASSWORD_ONLY, "1password")
           expect(route(0)).toBe("this-device")
+        })
+
+        it("with another manager's script, offers no 1Password and warns in red while the creation runs", async () => {
+          ticketStash({ amount: 20n * ONE })
+          extensionAnswers(otherCreate)
+          await toSheet(ONEPASSWORD_ONLY)
+          expect(byId("phone-steps")?.dataset.choice).toBe("phone")
+          expect(await offered()).toEqual(["phone", "key"])
+          expect(byId("phone-steps-extension-warning")).toBeNull()
+          h.createAccount.mockImplementationOnce(() => new Promise(() => {}))
+          await clickId("phone-steps-continue")
+          await settleReads()
+          expect(h.createAccount).toHaveBeenCalledTimes(1)
+          const warning = byId("phone-steps-extension-warning")
+          expect(warning?.textContent).toBe(SIGN_UP_SHEET_COPY.extensionWarning)
+          expect(warning?.getAttribute("role")).toBe("alert")
+        })
+
+        it("with 1Password's script, the running sheet carries no warning", async () => {
+          ticketStash({ amount: 20n * ONE })
+          extensionAnswers()
+          await toSheet(ONEPASSWORD_ONLY)
+          h.createAccount.mockImplementationOnce(() => new Promise(() => {}))
+          await clickId("phone-steps-continue")
+          await settleReads()
+          expect(h.createAccount).toHaveBeenCalledTimes(1)
+          expect(byId("phone-steps-extension-warning")).toBeNull()
+        })
+
+        it("a ticket bound after its sheet opened signs in without the creation's warning", async () => {
+          ticketStash({ amount: 20n * ONE })
+          extensionAnswers(otherCreate)
+          await toSheet(ONEPASSWORD_ONLY)
+          expect(byId("phone-steps")?.dataset.choice).toBe("phone")
+          saveTicketSignupAccount("localhost", "id:paylink-frag", {
+            credentialId: "other-tab-passkey",
+            l2Address: L2_ADDRESS,
+            tag: "taga",
+          })
+          h.reusePasskeyAccount.mockImplementationOnce(() => new Promise(() => {}))
+          await clickId("phone-steps-continue")
+          await settleReads()
+          expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(1)
+          expect(h.createAccount).not.toHaveBeenCalled()
+          expect(byId("phone-steps-extension-warning")).toBeNull()
+        })
+
+        it("a sheet re-opened at the tap hands its own warning to the run", async () => {
+          ticketStash({ amount: 20n * ONE })
+          await toSheet(MAC, PHONE_ONLY)
+          expect(byId("phone-steps")?.dataset.choice).toBe("computer")
+          // A script that arrives after the ticket sheet read the page: the re-opened sheet reads it.
+          extensionAnswers(otherCreate)
+          await clickId("phone-steps-continue")
+          await settleReads()
+          expect(h.createAccount).not.toHaveBeenCalled()
+          expect(byId("phone-steps")?.dataset.choice).toBe("phone")
+          expect(byId("phone-steps-extension-warning")).toBeNull()
+          h.createAccount.mockImplementationOnce(() => new Promise(() => {}))
+          await clickId("phone-steps-continue")
+          await settleReads()
+          expect(h.createAccount).toHaveBeenCalledTimes(1)
+          expect(byId("phone-steps-extension-warning")?.textContent).toBe(
+            SIGN_UP_SHEET_COPY.extensionWarning,
+          )
         })
 
         it("a row no longer offered at the tap holds the sheet on the phone, and creates nothing on this computer", async () => {

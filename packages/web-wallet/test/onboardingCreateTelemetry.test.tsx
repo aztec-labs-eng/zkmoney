@@ -33,6 +33,7 @@ import {
   passkeyEvents,
   passkeyTelemetryHarness,
 } from "./support/passkeyTelemetryHarness"
+import { nativeCreate, onePasswordCreate, otherCreate } from "./support/passkeyExtensionStubs"
 import { nameClaim, resetRegistrationStores } from "./support/registrationFixtures"
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -612,6 +613,148 @@ describe("signup create on this computer — passkey telemetry", () => {
     h.probeLaptopCreation.mockResolvedValue(MAC)
   })
 
+  describe("the warning while the creation runs", () => {
+    const credentials = Object.getOwnPropertyDescriptor(navigator, "credentials")
+    const install = (value: unknown) =>
+      Object.defineProperty(navigator, "credentials", { value, configurable: true })
+    const warning = () => byTestId("phone-steps-extension-warning")
+    const refusal = () =>
+      markPasskeyWritten(
+        new UnsupportedProviderError("manager", {
+          providerName: "Bitwarden",
+          localManagers: ["apple", "gpm"],
+        }),
+      )
+    afterEach(() => {
+      if (credentials) Object.defineProperty(navigator, "credentials", credentials)
+      else delete (navigator as { credentials?: unknown }).credentials
+    })
+
+    it("shows over the spinner from the first running render, until the passkey exists", async () => {
+      install({ create: otherCreate() })
+      const held = heldCreate()
+      await toLocalSheet()
+      expect(warning()).toBeNull()
+      await act(async () => byTestId("phone-steps-continue")!.click())
+      expect(warning()?.textContent).toBe(SIGN_UP_SHEET_COPY.extensionWarning)
+      expect(warning()?.getAttribute("role")).toBe("alert")
+      expect(byTestId("phone-steps-loading") ?? byTestId("phone-steps")).toBeNull()
+      h.claimTag.mockImplementationOnce(() => new Promise(() => {}))
+      await act(async () => held.request!.answer(GPM_ANSWER))
+      await flush()
+      expect(container.textContent).toContain("Preparing deposit address…")
+      expect(warning()).toBeNull()
+    })
+
+    it("shows on the phone route too", async () => {
+      install({ create: otherCreate() })
+      heldCreate()
+      await toLocalSheet()
+      await pick("phone")
+      await continueAtSteps()
+      expect(createRoute(0)).toBe("phone")
+      expect(warning()?.textContent).toBe(SIGN_UP_SHEET_COPY.extensionWarning)
+    })
+
+    it("is gone on the refusal card and back on the retry's run", async () => {
+      install({ create: otherCreate() })
+      refusedCreate(GPM_ANSWER, refusal)
+      await toLocalSheet()
+      await continueAtSteps()
+      expect(byTestId("create-refused")!.dataset.reason).toBe("UnsupportedProviderError")
+      expect(warning()).toBeNull()
+      heldCreate()
+      await press(() => byTestId("create-retry"))
+      expect(choice()).toBe("computer")
+      await continueAtSteps()
+      expect(warning()?.textContent).toBe(SIGN_UP_SHEET_COPY.extensionWarning)
+    })
+
+    it("is in the first busy render, not added after it", async () => {
+      install({ create: otherCreate() })
+      heldCreate()
+      await toLocalSheet()
+      // Each record is one commit: the spinner must arrive with its warning, never grow one later.
+      const commits: boolean[] = []
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (!(node instanceof HTMLElement)) continue
+            const spinner =
+              node.matches(".ww-invite-spinner") || !!node.querySelector(".ww-invite-spinner")
+            const alert =
+              node.matches(".ww-phone-steps__warning") ||
+              !!node.querySelector(".ww-phone-steps__warning")
+            if (spinner) commits.push(alert)
+            else if (alert) commits.push(false)
+          }
+        }
+      })
+      observer.observe(container, { childList: true, subtree: true })
+      await act(async () => byTestId("phone-steps-continue")!.click())
+      await flush()
+      observer.disconnect()
+      expect(commits).toEqual([true])
+    })
+
+    it("is back on the run a closed prompt's re-opened sheet starts", async () => {
+      install({ create: otherCreate() })
+      closedCreate()
+      await toLocalSheet()
+      await continueAtSteps()
+      expect(choice()).toBe("computer")
+      expect(warning()).toBeNull()
+      heldCreate()
+      await continueAtSteps()
+      expect(warning()?.textContent).toBe(SIGN_UP_SHEET_COPY.extensionWarning)
+    })
+
+    it("stays off during the retry's browser check", async () => {
+      install({ create: otherCreate() })
+      refusedCreate(GPM_ANSWER, refusal)
+      await toLocalSheet()
+      await continueAtSteps()
+      expect(byTestId("create-refused")).not.toBeNull()
+      h.probeLaptopCreation.mockImplementationOnce(() => new Promise(() => {}))
+      await press(() => byTestId("create-retry"))
+      expect(container.textContent).toContain("Checking this browser…")
+      expect(warning()).toBeNull()
+    })
+
+    it("is off on the retry's run once the script is gone", async () => {
+      install({ create: otherCreate() })
+      refusedCreate(GPM_ANSWER, refusal)
+      await toLocalSheet()
+      await continueAtSteps()
+      expect(byTestId("create-refused")).not.toBeNull()
+      install({ create: nativeCreate })
+      heldCreate()
+      await press(() => byTestId("create-retry"))
+      expect(choice()).toBe("computer")
+      await continueAtSteps()
+      expect(
+        byTestId("phone-steps-loading") ?? container.querySelector(".ww-invite-spinner"),
+      ).not.toBeNull()
+      expect(warning()).toBeNull()
+    })
+
+    it("stays off with 1Password's script, and with none", async () => {
+      for (const create of [onePasswordCreate(), nativeCreate]) {
+        install({ create })
+        heldCreate()
+        await toLocalSheet()
+        await continueAtSteps()
+        expect(
+          byTestId("phone-steps-loading") ?? container.querySelector(".ww-invite-spinner"),
+        ).not.toBeNull()
+        expect(warning()).toBeNull()
+        await act(async () => root.unmount())
+        root = createRoot(container)
+        await render()
+      }
+    })
+  })
+
   it("creates on this computer and reports the manager that answered", async () => {
     const held = heldCreate()
     await toLocalSheet()
@@ -771,14 +914,20 @@ describe("signup create on this computer — passkey telemetry", () => {
 
     it.each([
       [
-        "names the extension's pop-up where a script answers",
-        { create: async () => null },
+        "names the extension's pop-up where 1Password's script answers",
+        { create: onePasswordCreate() },
         "1password",
         "use",
       ],
       [
         "says to install the extension where the browser's own prompt answers",
-        { create: Promise.resolve.bind(Promise) },
+        { create: nativeCreate },
+        "computer",
+        "install",
+      ],
+      [
+        "says to install the extension where another manager's script answers",
+        { create: otherCreate() },
         "computer",
         "install",
       ],
@@ -796,7 +945,7 @@ describe("signup create on this computer — passkey telemetry", () => {
 
     it("retries This computer's refusal on 1Password, whose option the pop-up answers", async () => {
       h.probeLaptopCreation.mockResolvedValue(WINDOWS)
-      install({ create: async () => null })
+      install({ create: onePasswordCreate() })
       refusedCreate(ONEPASSWORD_ANSWER, () => noKey())
       await toLocalSheet("1password")
       await pick("computer")
@@ -809,7 +958,7 @@ describe("signup create on this computer — passkey telemetry", () => {
 
     it("stays off when another manager answered without key material, and for another refusal", async () => {
       h.probeLaptopCreation.mockResolvedValue(WINDOWS)
-      install({ create: async () => null })
+      install({ create: onePasswordCreate() })
       refusedCreate(GPM_ANSWER, () => noKey("gpm"))
       await toLocalSheet("1password")
       await continueAtSteps()
@@ -827,7 +976,7 @@ describe("signup create on this computer — passkey telemetry", () => {
     })
 
     it("stays off on a Mac row, and on a Windows row that does not admit 1Password", async () => {
-      install({ create: async () => null })
+      install({ create: onePasswordCreate() })
       refusedCreate(ONEPASSWORD_ANSWER, () => noKey())
       await toLocalSheet()
       await continueAtSteps()
@@ -848,7 +997,7 @@ describe("signup create on this computer — passkey telemetry", () => {
 
     it("stays off on the phone route", async () => {
       h.probeLaptopCreation.mockResolvedValue(WINDOWS)
-      install({ create: async () => null })
+      install({ create: onePasswordCreate() })
       refusedCreate(ONEPASSWORD_ANSWER, () => noKey())
       await toLocalSheet("1password")
       await pick("phone")
@@ -879,7 +1028,7 @@ describe("signup create on this computer — passkey telemetry", () => {
     beforeEach(() => {
       h.probeLaptopCreation.mockResolvedValue(ONEPASSWORD_ONLY)
       Object.defineProperty(navigator, "credentials", {
-        value: { create: async () => null },
+        value: { create: onePasswordCreate() },
         configurable: true,
       })
     })
@@ -979,12 +1128,12 @@ describe("signup create on this computer — passkey telemetry", () => {
 
     it("an extension that appears after the sheet opened moves nothing", async () => {
       Object.defineProperty(navigator, "credentials", {
-        value: { create: Promise.resolve.bind(Promise) },
+        value: { create: nativeCreate },
         configurable: true,
       })
       await toLocalSheet("phone")
       Object.defineProperty(navigator, "credentials", {
-        value: { create: async () => null },
+        value: { create: onePasswordCreate() },
         configurable: true,
       })
       expect(await offered()).toEqual(["phone", "key"])
@@ -1212,9 +1361,9 @@ describe("signup create in Firefox on Windows", () => {
     expect(h.useLaptopCreation).toHaveBeenLastCalledWith(FIREFOX_ROW, "phone-or-key")
   })
 
-  it("with an extension, opens on 1Password", async () => {
+  it("with 1Password's extension, opens on 1Password", async () => {
     Object.defineProperty(navigator, "credentials", {
-      value: { create: async () => null },
+      value: { create: onePasswordCreate() },
       configurable: true,
     })
     heldCreate()

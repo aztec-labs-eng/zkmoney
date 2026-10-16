@@ -23,7 +23,7 @@ import {
   currentMacCopyMayBeWrong,
   currentUserAgentInfoSync,
   type ExtensionAdvice,
-  extensionAnswersPasskeys,
+  passkeyExtensionFor,
   inAppBrowserRefusal,
   isPasskeyPolicyError,
   type PasskeyAttemptHandle,
@@ -167,8 +167,8 @@ const NO_RETRY = new Set<string>([
 /**
  * A Windows sign-in refused for want of key material, where this computer answered, gets the
  * 1Password advice: its Windows app returns none, its browser extension does. A sign-in cannot
- * name what answered, so the line is advice beside the refusal; its wording follows whether an
- * extension answers the page's sign-ins.
+ * name what answered, so the line is advice beside the refusal; its wording follows whether the
+ * script answering the page's passkey creation is 1Password's.
  */
 function extensionAdviceFor(e: {
   name: string
@@ -176,7 +176,7 @@ function extensionAdviceFor(e: {
 }): ExtensionAdvice | undefined {
   if (e.name !== "NoPrfError" || e.observed?.attachment !== "platform") return undefined
   if (currentUserAgentInfoSync().osFamily !== "windows") return undefined
-  return extensionAnswersPasskeys("get") ? "use" : "install"
+  return passkeyExtensionFor() === "1password" ? "use" : "install"
 }
 
 /**

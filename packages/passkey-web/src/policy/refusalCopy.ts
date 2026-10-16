@@ -348,15 +348,17 @@ export const SIGN_UP_SHEET_COPY = {
   onePassword: {
     label: "1Password",
     description: "Saved by the 1Password extension in this browser",
-    /** The extension that answers may not be 1Password's. */
-    only: "If a browser extension other than 1Password pops up, dismiss it.",
   },
+  /** Over the running button while a script zk.money cannot use answers the page's creation. */
+  extensionWarning:
+    "Unsupported browser extension detected! If it opens its own pop-up, close it and use the " +
+    "native passkey prompt.",
   computer: {
     label: "This computer",
     macLabel: "This Mac",
     /** Followed by the managers This computer reaches, joined by "or". */
     savedIn: "Saved in",
-    /** A Mac row with 1Password alone and no extension. */
+    /** A Mac row with 1Password alone and no extension-backed 1Password option. */
     macWindow: "Saved in 1Password through your Mac's passkey window",
   },
   phone: {
@@ -484,7 +486,7 @@ export const MAC_BROWSER_FLOOR_COPY =
   "or later. Update this browser, or sign up in Chrome or on your phone. Safari updates are in " +
   "System Settings > General > Software Update."
 
-/** Which wording the advice takes: `use` where an extension answers this page's passkeys. */
+/** Which wording the advice takes: `use` where 1Password's script answers the page's creation. */
 export type ExtensionAdvice = "use" | "install"
 
 const WINDOWS_PASSKEY_WINDOW =
