@@ -101,6 +101,7 @@ describe("the tab's read of a link", () => {
     claimableFrom: 1_800_000_100,
     claimableUntil: 1_800_086_500,
     memo: "Pizza dinner",
+    senderTag: "river",
     txHash: "0xfund",
     email: "never@cached.example",
     tokenAddress: "0xtoken",
@@ -120,7 +121,7 @@ describe("the tab's read of a link", () => {
     watchLink(deps, "frag", vi.fn(), vi.fn())
     await vi.advanceTimersByTimeAsync(0)
 
-    // A reload: the link opens with the amount, window, memo and funding tx, and nothing else.
+    // A reload: the link opens with the amount, window, memo, sender and funding tx, and nothing else.
     expect(seededLink("frag")).toEqual({
       fragment: "frag",
       status: "unclaimed",
@@ -129,6 +130,7 @@ describe("the tab's read of a link", () => {
       claimableFrom: 1_800_000_100,
       claimableUntil: 1_800_086_500,
       memo: "Pizza dinner",
+      senderTag: "river",
       txHash: "0xfund",
     })
     expect(JSON.stringify(sessionStorage)).not.toContain("never@cached.example")
@@ -182,12 +184,14 @@ describe("the tab's read of a link", () => {
       schedule: { fee: "1", minDeposit: "0" },
       amount: (25n * 10n ** 18n).toString(),
       claimableFrom: 1_800_000_100,
+      senderTag: "river",
       tokenAddress: "0xtoken",
       txHash: "0xfund",
     })
     expect(seededLink("frag")).toMatchObject({
       amount: "25",
       claimableFrom: 1_800_000_100,
+      senderTag: "river",
       tokenAddress: "0xtoken",
       txHash: "0xfund",
     })

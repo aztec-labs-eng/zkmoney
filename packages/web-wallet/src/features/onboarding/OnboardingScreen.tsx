@@ -2715,6 +2715,7 @@ export function OnboardingScreen({
           amount={ticketAmount}
           tokenDecimals={tokenDecimalsForNetwork(config.network)}
           tokenSymbol={WALLET_TOKEN_SYMBOL}
+          senderTag={ticketStash?.senderTag}
         />
       )}
       {ticketRows}
@@ -2925,6 +2926,7 @@ export function OnboardingScreen({
             amount: ticketAmount,
             tokenDecimals: tokenDecimalsForNetwork(config.network),
             tokenSymbol: WALLET_TOKEN_SYMBOL,
+            senderTag: ticketStash?.senderTag,
           }}
           initialHandle={handle || undefined}
           busy={inviteBusy}
