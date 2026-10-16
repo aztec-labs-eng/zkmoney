@@ -63,10 +63,12 @@ export function LinkViewScreen() {
   // Settled either way: the visitor page's voucher read waits on it, and a failed check must not
   // hold that read forever.
   const [statusSettled, setStatusSettled] = useState(false)
+  const [noteMissed, setNoteMissed] = useState(false)
   const [statusAttempt, setStatusAttempt] = useState(0)
   useEffect(() => {
     if (handoff || !decoded || !statusDeps) return
     setStatusSettled(false)
+    setNoteMissed(false)
     return watchLink(
       statusDeps,
       fragment,
@@ -79,7 +81,10 @@ export function LinkViewScreen() {
           }`,
         })
       },
-      () => setStatusSettled(true),
+      (noteRead) => {
+        setStatusSettled(true)
+        setNoteMissed(!noteRead)
+      },
     )
   }, [handoff, decoded, statusDeps, fragment, statusAttempt])
 
@@ -97,6 +102,7 @@ export function LinkViewScreen() {
       <PaylinkVisitorScreen
         link={withExpiry(link, chainNow)}
         statusSettled={statusSettled}
+        noteMissed={noteMissed}
         onRetryStatus={() => setStatusAttempt((n) => n + 1)}
       />
     )

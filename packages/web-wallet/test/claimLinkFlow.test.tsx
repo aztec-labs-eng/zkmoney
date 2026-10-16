@@ -496,6 +496,48 @@ describe("useClaimLinkFlow", () => {
     expect(button("Accept")).toBeDefined()
   })
 
+  // Only a read here supplies the token (the Ethereum claim's fee) and an email link's email and
+  // commitment; this tab's earlier read keeps the amount and the window, never those.
+  it.each([
+    ["direct", directLink, "Accept", "Accept"],
+    ["email", emailLink, "Reading link…", "Claim with Google"],
+  ])(
+    "offers a %s link's re-read once every read misses the note this tab read before",
+    async (_flavor, read, offered, claim) => {
+      const decoded = { ...read, email: undefined, commitment: undefined }
+      vi.useFakeTimers()
+      try {
+        decodeLink.mockReturnValue({ ...decoded, amount: undefined, claimableFrom: undefined })
+        ticketMarker.value = {
+          fragment: "frag",
+          amount: (20n * 10n ** 18n).toString(),
+          claimableFrom: 0,
+        }
+        viewLink.mockResolvedValue({ ...decoded, amount: undefined, claimableFrom: undefined })
+        aztec.obsidionWallet = {}
+        contracts.contractService = {}
+        paylinkDeps = { account: { getAddress: () => "0xme" } }
+        await render()
+        expect(container.textContent).toContain("$20")
+        expect(button(offered)).toBeDefined()
+
+        await act(async () => vi.advanceTimersByTimeAsync(60_000))
+        expect(viewLink).toHaveBeenCalledTimes(13)
+        expect(button(offered)).toBeUndefined()
+        expect(button("Claim to an Ethereum wallet instead")).toBeUndefined()
+        expect(container.textContent).toContain("Couldn't check when this link can be claimed.")
+
+        viewLink.mockResolvedValueOnce({ ...read, amount: "20", claimableFrom: 0 })
+        await act(async () => button("Try again")!.click())
+        expect(button("Try again")).toBeUndefined()
+        expect(button(claim)).toBeDefined()
+        expect(button("Claim to an Ethereum wallet instead")).toBeDefined()
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+
   it("offers a re-read, never Accept, when the read ends without the claim window", async () => {
     decodeLink.mockReturnValue({ ...directLink, amount: undefined, claimableFrom: undefined })
     viewLink.mockRejectedValueOnce(new Error("node down"))
@@ -1141,6 +1183,26 @@ describe("useClaimLinkFlow", () => {
       // The window read open, Home's own claim starts with no tap.
       expect(claimSponsoredLink).toHaveBeenCalledOnce()
       expect(onDone).toHaveBeenCalledOnce()
+    })
+
+    it("a review off the visitor page's read whose own read fails says so, not that it is checking", async () => {
+      entered()
+      decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined, amount: undefined })
+      // The window opens later, so Home's own try waits and the review is the one asked for.
+      ticketMarker.value = {
+        fragment: "frag",
+        amount: (20n * ONE).toString(),
+        claimableFrom: 1_800_000_100,
+      }
+      viewLink.mockRejectedValueOnce(new Error("node down"))
+      await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
+      await settle()
+      expect(review()).not.toBeNull()
+      expect(container.textContent).toContain("Couldn't check when this link can be claimed.")
+      expect(container.textContent).not.toContain("Checking when this link can be claimed…")
+      expect(container.textContent).toContain("Unclaimed")
+      expect(button("Try again")).toBeDefined()
+      expect(button("Claim")!.disabled).toBe(true)
     })
 
     it("closing a review asked for before Home's own try leaves that try to run", async () => {

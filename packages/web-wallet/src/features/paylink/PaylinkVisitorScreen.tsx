@@ -52,12 +52,16 @@ import type { PaymentLink } from "./types"
 export function PaylinkVisitorScreen({
   link,
   statusSettled = true,
+  noteMissed = false,
   onRetryStatus,
 }: {
   link: PaymentLink
   /** The page's status read is over. The voucher read waits for it: a fresh escrow's note is
    *  readable only a few blocks late, and the voucher read would miss it the same way. */
   statusSettled?: boolean
+  /** The status reads stopped without the note: this tab's earlier read shows its amount and
+   *  window, but not the token the cash-out prices its fee in. */
+  noteMissed?: boolean
   /** Reads the link's status again. */
   onRetryStatus: () => void
 }) {
@@ -67,8 +71,9 @@ export function PaylinkVisitorScreen({
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)
   const claimWait = claimWaitSeconds(link.claimableFrom, chainNow)
   const countdown = useClaimCountdown(claimWait, chainNow, obsidionWallet?.node)
-  // The status reads stopped without the note, so the window stays unknown until a re-read.
-  const unreadable = statusSettled && link.status === "unclaimed" && link.claimableFrom == null
+  // The status reads stopped without the note, so the cash-out waits on a re-read.
+  const unreadable =
+    statusSettled && link.status === "unclaimed" && (noteMissed || link.claimableFrom == null)
   const { uses, deps, error, retry } = useLinkVoucher(link, { enabled: statusSettled })
   const withdrawal = useLinkWithdrawal(link)
   const [signup, setSignup] = useState(false)

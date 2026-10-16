@@ -47,7 +47,7 @@ describe("watchLink", () => {
     await vi.advanceTimersByTimeAsync(59_999)
     expect(settled).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
-    expect(settled).toHaveBeenCalledTimes(1)
+    expect(settled.mock.calls).toEqual([[false]])
     await vi.advanceTimersByTimeAsync(60_000)
     expect(viewLink).toHaveBeenCalledTimes(13)
     stop()
@@ -61,7 +61,7 @@ describe("watchLink", () => {
     watchLink(deps, "frag", vi.fn(), onError, settled)
     await vi.advanceTimersByTimeAsync(0)
     expect(onError).toHaveBeenCalledWith(error)
-    expect(settled).toHaveBeenCalledTimes(1)
+    expect(settled.mock.calls).toEqual([[false]])
 
     let resolve!: (value: typeof known) => void
     viewLink.mockReturnValue(
@@ -146,8 +146,25 @@ describe("the tab's read of a link", () => {
     expect(settled).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(5_000)
     expect(onLink).toHaveBeenLastCalledWith(read)
-    expect(settled).toHaveBeenCalledOnce()
+    expect(settled.mock.calls).toEqual([[true]])
     expect(viewLink).toHaveBeenCalledTimes(3)
+  })
+
+  it("says the note went unread when every read misses it, though the earlier read fills the window", async () => {
+    viewLink.mockResolvedValueOnce(read)
+    watchLink(deps, "frag", vi.fn(), vi.fn())
+    await vi.advanceTimersByTimeAsync(0)
+
+    viewLink.mockResolvedValue(unknownTiming)
+    const onLink = vi.fn()
+    const settled = vi.fn()
+    watchLink(deps, "frag", onLink, vi.fn(), settled)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(onLink).toHaveBeenLastCalledWith(
+      expect.objectContaining({ amount: "25", claimableFrom: 1_800_000_100 }),
+    )
+    expect(onLink.mock.lastCall?.[0]).not.toHaveProperty("tokenAddress")
+    expect(settled.mock.calls).toEqual([[false]])
   })
 
   it("forgets a link once it reads as claimed", async () => {

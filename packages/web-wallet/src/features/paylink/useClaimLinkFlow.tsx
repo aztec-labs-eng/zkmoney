@@ -298,9 +298,11 @@ export function useClaimLinkFlow(
   )
 
   const [readSettled, setReadSettled] = useState(false)
+  const [noteMissed, setNoteMissed] = useState(false)
   const [readAttempt, setReadAttempt] = useState(0)
   useEffect(() => {
     setReadSettled(false)
+    setNoteMissed(false)
     if (!statusDeps || !fragment) return
     return watchLink(
       statusDeps,
@@ -315,7 +317,10 @@ export function useClaimLinkFlow(
             e instanceof Error ? e.message : String(e)
           }`,
         }),
-      () => setReadSettled(true),
+      (noteRead) => {
+        setReadSettled(true)
+        setNoteMissed(!noteRead)
+      },
     )
   }, [statusDeps, fragment, readAttempt])
 
@@ -324,13 +329,13 @@ export function useClaimLinkFlow(
   // window is known to be open.
   const claimWait = claimWaitSeconds(link?.claimableFrom, chainNow)
   const countdown = useClaimCountdown(claimWait, chainNow, obsidionWallet?.node)
-  // The reads stopped without the note, so the window stays unknown until the link is read again.
+  // The reads stopped with the window unknown: Home's own claim waits for a re-read.
   const unreadable = readSettled && link?.status === "unclaimed" && link.claimableFrom == null
   const retryRead = () => setReadAttempt((n) => n + 1)
-  // What the prompt and the review offer on: nothing off the seed alone, a re-read once the reads
-  // stopped without answering.
-  const offeredWait = seedOnly ? undefined : claimWait
-  const offerRetry = unreadable || (seedOnly && readSettled)
+  // The prompt and the review offer nothing off this tab's earlier read alone, and a re-read once
+  // the reads stopped without the note: only a read here supplies its token, email and commitment.
+  const offerRetry = readSettled && link?.status === "unclaimed" && noteMissed
+  const offeredWait = seedOnly || offerRetry ? undefined : claimWait
 
   /**
    * Starts the claim; false when nothing could start. `auto`: Home's own try, retried, which may
@@ -661,7 +666,7 @@ export function useClaimLinkFlow(
             ? "Claiming"
             : submitted
             ? hold
-            : link.status !== "unclaimed" || unreadable
+            : link.status !== "unclaimed" || offerRetry
             ? LINK_STATUS_LABEL[link.status]
             : offeredWait === undefined
             ? "Checking when this link can be claimed…"

@@ -212,6 +212,36 @@ describe("the visitor page's reads", () => {
     )
   })
 
+  it("reads a reloaded link again from the cash-out when every read missed the note", async () => {
+    await open()
+    await elapse(0)
+    await act(async () => root.unmount())
+
+    root = createRoot(container)
+    chain.noteReadable = false
+    vi.clearAllMocks()
+    await open()
+    await elapse(60_000)
+    expect(viewLink).toHaveBeenCalledTimes(13)
+    expect(container.textContent).toContain("$20")
+
+    // The voucher read, behind the status reads, misses the note too; its retry finds it.
+    chain.noteReadable = true
+    await act(async () => button("Try again")!.click())
+    await elapse(0)
+    // Only this tab's earlier read has the window: the cash-out's fee needs the token.
+    expect(container.textContent).toContain("Tap to try again.")
+    await act(async () => button("Claim to an Ethereum wallet")!.click())
+    await elapse(0)
+    expect(container.querySelector("[data-testid=cash-out]")).toBeNull()
+    expect(viewLink).toHaveBeenCalledTimes(14)
+    expectCashOutOffered()
+    await act(async () => button("Claim to an Ethereum wallet")!.click())
+    expect(container.querySelector("[data-testid=cash-out]")?.getAttribute("data-token")).toBe(
+      NOTE.tokenAddress,
+    )
+  })
+
   it("offers the Ethereum cash-out when the escrow's cold first read outlasts the voucher deadline", async () => {
     // A phone takes 15 s to register the escrow and read its note, inside the status read's cap.
     chain.coldMs = 15_000

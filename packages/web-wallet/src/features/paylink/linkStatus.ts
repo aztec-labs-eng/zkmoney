@@ -103,8 +103,12 @@ export function watchLink(
   fragment: string,
   onLink: (link: PaymentLink) => void,
   onError: (e: unknown) => void,
-  /** Runs once reads stop, so another escrow registration can safely start. */
-  onSettled?: () => void,
+  /**
+   * Runs once reads stop, so another escrow registration can safely start. `noteRead`: a read here
+   * found an unclaimed link's note itself, so its token and an email link's email and commitment are
+   * known, not only what this tab read before.
+   */
+  onSettled?: (noteRead: boolean) => void,
 ): () => void {
   let cancelled = false
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -123,13 +127,13 @@ export function watchLink(
         if (missed && attempt < NOTE_RETRIES) {
           timer = setTimeout(() => read(attempt + 1), NOTE_RETRY_MS)
         } else {
-          onSettled?.()
+          onSettled?.(!missed)
         }
       })
       .catch((e: unknown) => {
         if (cancelled) return
         onError(e)
-        onSettled?.()
+        onSettled?.(false)
       })
   read(0)
   return () => {
