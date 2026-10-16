@@ -105,13 +105,7 @@ export function nameL1ContactsByEns(getClient: GetEnsClient): () => void {
           entries.filter(unnamedL1).map(async ({ address, l1Wallet }) => {
             const name = await lookupEnsName(getClient, address as Address)
             if (!name) return
-            await storage.upsertL1WalletContact({
-              name,
-              address,
-              provider: l1Wallet!.provider,
-              provenance: l1Wallet!.provenance,
-              lastUsedAt: l1Wallet!.lastUsedAt ?? 0,
-            })
+            await storage.nameUnlabeledL1Contact({ address, provider: l1Wallet!.provider }, name)
           }),
         ),
       )

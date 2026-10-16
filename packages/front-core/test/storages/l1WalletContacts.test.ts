@@ -188,3 +188,28 @@ describe("nameL1ContactsByEns", () => {
     stop()
   })
 })
+
+describe("nameL1ContactsByEns, racing the user", () => {
+  it("leaves a contact the user renamed while its ENS name was being looked up", async () => {
+    // Its own address: ENS lookups are cached per address across tests.
+    const ADDR = "0x2222222222222222222222222222222222222222"
+    await upsertSavedL1WalletContact({ address: ADDR })
+    const renaming = async () => {
+      await updateSavedL1WalletContact({
+        originalAddress: ADDR,
+        provider: "manual",
+        address: ADDR,
+        name: "Savings",
+      })
+      return "late.eth"
+    }
+    const stop = nameL1ContactsByEns(() => ({ getEnsName: renaming } as unknown as EnsClient))
+
+    await vi.waitFor(async () =>
+      expect((await ContactStorage.get().getEntries())[0].name).toBe("Savings"),
+    )
+    await new Promise((r) => setTimeout(r, 20))
+    expect((await ContactStorage.get().getEntries())[0].name).toBe("Savings")
+    stop()
+  })
+})
