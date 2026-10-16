@@ -75,7 +75,7 @@ function ActivationSteps(props: {
       <header className="ww-activation__head">
         {props.onBack && (
           <span style={{ alignSelf: "flex-start" }}>
-            <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={props.onBack} />
+            <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={props.onBack} />
           </span>
         )}
         <div className="ww-activation__title">
