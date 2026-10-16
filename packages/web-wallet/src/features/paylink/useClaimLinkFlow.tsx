@@ -37,17 +37,19 @@ import { openClaimPrompt } from "./claimPrompt"
 import { clearClaimStash } from "./claimStash"
 import {
   autoClaimGaveUp,
+  claimFailed,
   endClaim,
   holdAutoClaim,
   isClaimRunning,
   resetRunningClaims,
   startClaim,
+  useClaimFailure,
   useClaimRunning,
   type AutoClaimHold,
 } from "./runningClaims"
 import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
-import { readBefore, seededLink, watchLink } from "./linkStatus"
+import { LINK_READ_BUDGET_MS, readBefore, seededLink, watchLink } from "./linkStatus"
 import { paylinkSignupQuote } from "./paylinkSignupQuote"
 import { useRegistrationSpeed } from "./registrationProverTip"
 import { SpeedRow } from "../withdraw/speedChoice"
@@ -94,12 +96,12 @@ export interface ClaimLinkFlow {
  * registration's address and burning its slice: the signup entered the wallet as soon as its name
  * was reserved, so the claim starts once the link's window is open and hands off to the bell at
  * once, with no review. That happens once per page and link, with two more tries after a read that
- * timed out; a claim that failed or was cancelled shows the review with its Claim for the retry, as
- * does an email-locked link, whose sign-in needs the tap. Closing the review keeps the link stashed
- * — the signup's funding waits for its claim, and Home's own try still runs. A signup whose renewed
- * quote the link can no longer pay, whose reservation lapsed or whose burn already went out claims
- * nothing and shows nothing here: the hero on Home says why, and the link is still that signup's,
- * never an ordinary claim, until the signup is renewed or abandoned.
+ * timed out; a claim that failed or was cancelled shows the review with its Claim for the retry,
+ * and why it failed, as does an email-locked link, whose sign-in needs the tap. Closing the review
+ * keeps the link stashed — the signup's funding waits for its claim, and Home's own try still runs.
+ * A signup whose renewed quote the link can no longer pay, whose reservation lapsed or whose burn
+ * already went out claims nothing and shows nothing here: the hero on Home says why, and the link
+ * is still that signup's, never an ordinary claim, until the signup is renewed or abandoned.
  */
 
 /** Links Home has tried to claim on its own in this page. */
@@ -202,6 +204,8 @@ export function useClaimLinkFlow(
   // stand, its status may not, so a spent link is never offered off it.
   const [seedOnly, setSeedOnly] = useState(false)
   const [claiming, setClaiming] = useState(false)
+  // The claim this mount runs started from a tap, not as Home's own try.
+  const [tapped, setTapped] = useState(false)
   // The signup this link paid for, when this account still owes it the claim's burn. Read again at
   // the click: the terms can lapse, and the burn can go out elsewhere, after the render.
   const readContinuation = () =>
@@ -226,6 +230,7 @@ export function useClaimLinkFlow(
   }, [fragment])
   // A claim of this link at work, from this mount or an earlier one.
   const running = useClaimRunning(fragment)
+  const failure = useClaimFailure(fragment)
   // The link's registration moved past the claim, its funds seen and the name confirmed: the link
   // is done with, and so is its review.
   useEffect(() => {
@@ -306,10 +311,23 @@ export function useClaimLinkFlow(
     setReadSettled(false)
     setNoteMissed(false)
     if (!statusDeps || !fragment) return
-    return watchLink(
+    const settle = (noteRead: boolean) => {
+      setReadSettled(true)
+      setNoteMissed(!noteRead)
+    }
+    // A read that does not answer in the time the reads are given ends where reads that kept
+    // missing the note do: on the re-read. A later answer still lands.
+    let stalled: ReturnType<typeof setTimeout> | undefined
+    const awaitAnswer = () => {
+      clearTimeout(stalled)
+      stalled = setTimeout(() => settle(false), LINK_READ_BUDGET_MS)
+    }
+    awaitAnswer()
+    const stop = watchLink(
       statusDeps,
       fragment,
       (fresh) => {
+        awaitAnswer()
         setLink(fresh)
         setSeedOnly(false)
       },
@@ -320,10 +338,14 @@ export function useClaimLinkFlow(
           }`,
         }),
       (noteRead) => {
-        setReadSettled(true)
-        setNoteMissed(!noteRead)
+        clearTimeout(stalled)
+        settle(noteRead)
       },
     )
+    return () => {
+      clearTimeout(stalled)
+      stop()
+    }
   }, [statusDeps, fragment, readAttempt])
 
   const loading = !readSettled && link?.status === "unclaimed" && link.amount === undefined
@@ -373,6 +395,7 @@ export function useClaimLinkFlow(
     handedOff.current = false
     startClaim(owned)
     setClaiming(true)
+    setTapped(!auto)
     setBeat(undefined)
     // Only the Google popup is abortable; once the proof or the claim is running, nothing is.
     const signIn = new AbortController()
@@ -392,6 +415,7 @@ export function useClaimLinkFlow(
         () => {
           endClaim(owned)
           signInAbort.current = null
+          if (live()) handOff()
         },
         (e: unknown) => {
           // Still running while it waits, so nothing else starts the same claim.
@@ -402,9 +426,12 @@ export function useClaimLinkFlow(
           }
           endClaim(owned)
           signInAbort.current = null
-          // The claim reached the node and its operation hands off; offering Accept again would burn
+          // The claim reached the node and the bell follows it; offering Accept again would burn
           // the note twice.
-          if (e instanceof TxInFlightError) return
+          if (e instanceof TxInFlightError) {
+            if (live()) handOff()
+            return
+          }
           // Home's own claim ended: the review, with its Claim, is the retry, so Home is asked to
           // show it again; the error sheet, when there is one, opens over it.
           const autoRan = autoRun.current === owned
@@ -417,23 +444,20 @@ export function useClaimLinkFlow(
             if (live()) setClaiming(false)
             return
           }
+          const windowCopy = claimWindowRevertCopy(e)
+          const reason =
+            windowCopy?.message ?? (e instanceof Error ? e.message : "Something went wrong")
+          // The review says why wherever it opens next, its Claim the retry.
+          claimFailed(owned, reason)
           // Failed before the hand-off: the reopened prompt is the retry, and the sheet says why.
           if (!live() && !autoRan) return
           if (live()) setClaiming(false)
-          const windowCopy = claimWindowRevertCopy(e)
           if (e instanceof EmailMismatchError) {
-            showErrorModal({
-              title: "Email mismatch",
-              message: e.message,
-              context: "paylink:claim",
-            })
+            showErrorModal({ title: "Email mismatch", message: reason, context: "paylink:claim" })
           } else if (windowCopy) {
             showErrorModal({ ...windowCopy, context: "paylink:claim" })
           } else {
-            showReportableError(e, "paylink:claim", {
-              title: "Claim failed",
-              message: e instanceof Error ? e.message : "Something went wrong",
-            })
+            showReportableError(e, "paylink:claim", { title: "Claim failed", message: reason })
           }
         },
       )
@@ -634,6 +658,9 @@ export function useClaimLinkFlow(
   const proverTip =
     reviewSpeed.proverTip ?? (reviewShown ? undefined : committedProverTip(reviewTerms))
 
+  // A signup's claim keeps its review on screen while it runs, so it closes there: one asked for,
+  // or one tapped on a direct link. An email link's sign-in has the claim sheet.
+  const reviewKept = continuation !== null && (requested || (tapped && link?.flavor === "direct"))
   const modal =
     !fragment || !link ? null : l1Open ? (
       <ClaimToL1Modal
@@ -657,15 +684,15 @@ export function useClaimLinkFlow(
         }
         node={obsidionWallet?.node}
       />
-    ) : claiming && !(continuation && requested) ? (
+    ) : claiming && !reviewKept ? (
       <ClaimProvingModal
         beat={beat}
         onCancel={beat === "signing-in" ? () => signInAbort.current?.abort() : undefined}
         onLeave={handOff}
       />
     ) : continuation && !reviewing ? null : continuation ? (
-      // A signup's claim keeps its own step: the review, which an asked-for open can close while
-      // a claim runs on in the background, its status the review's word.
+      // A signup's claim keeps its own step: the review, which closes while a claim runs on in the
+      // background, its status the review's word.
       <ClaimReviewStep
         quote={
           deductions === undefined || !reviewSchedule || proverTip === undefined
@@ -704,7 +731,7 @@ export function useClaimLinkFlow(
             ? undefined
             : closedLinkMessage(link.status) ??
               hold ??
-              (offerRetry ? "Couldn't check when this link can be claimed." : undefined)
+              (offerRetry ? "Couldn't check when this link can be claimed." : failure)
         }
         notices={
           hold && !submitted ? (

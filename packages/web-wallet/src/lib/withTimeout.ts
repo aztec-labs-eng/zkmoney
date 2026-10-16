@@ -13,3 +13,19 @@ export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
     p.then(resolve, reject).finally(() => clearTimeout(id))
   })
 }
+
+/**
+ * One bounded wait over several steps: a step still pending once `ms` has passed rejects with
+ * `expired()`, so the flow ends at the step that stalled. `clear` once the bounded part is over.
+ */
+export function deadline(ms: number, expired: () => Error) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const passed = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(expired()), ms)
+  })
+  passed.catch(() => {})
+  return {
+    within: <T>(step: Promise<T>): Promise<T> => Promise.race([step, passed]),
+    clear: () => clearTimeout(timer),
+  }
+}

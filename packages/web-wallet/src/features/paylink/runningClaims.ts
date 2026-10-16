@@ -17,6 +17,7 @@ export function isClaimRunning(fragment: string): boolean {
 
 export function startClaim(fragment: string): void {
   running.add(fragment)
+  failures.delete(fragment)
   emit()
 }
 
@@ -33,6 +34,25 @@ export function useClaimRunning(fragment: string | null): boolean {
       return () => listeners.delete(listener)
     },
     () => fragment !== null && running.has(fragment),
+  )
+}
+
+/** Why a link's last claim on this page failed, until it is claimed again: its review says so. */
+const failures = new Map<string, string>()
+
+export function claimFailed(fragment: string, reason: string): void {
+  failures.set(fragment, reason)
+  emit()
+}
+
+/** Live: why the last claim of this link failed, if it did. */
+export function useClaimFailure(fragment: string | null): string | undefined {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => (fragment === null ? undefined : failures.get(fragment)),
   )
 }
 
@@ -92,6 +112,7 @@ export function useAutoClaimHold(fragment: string | null): AutoClaimHold | undef
 /** Test seam. */
 export function resetRunningClaims(): void {
   running.clear()
+  failures.clear()
   gaveUp.clear()
   holds.clear()
 }

@@ -664,6 +664,37 @@ describe("the claim's bell row", () => {
   })
 })
 
+describe("the claim's preparation", () => {
+  const running = () => getOperationsInProgress().map((op) => op.operationId)
+  afterEach(() => vi.useRealTimers())
+
+  it("ends a claim whose read never answers, with nothing sent, so a retry can run", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    h.note.mockImplementationOnce(() => new Promise(() => {}))
+    const before = running()
+    const outcome = fund().then(
+      () => "sent",
+      (e: Error) => e,
+    )
+    await vi.advanceTimersByTimeAsync(111_000)
+    const ended = await Promise.race([outcome, Promise.resolve("still preparing")])
+    expect(ended).toBeInstanceOf(Error)
+    expect((ended as Error).message).toMatch(/took too long to prepare/)
+    expect((ended as Error).cause).toBeInstanceOf(TimeoutError)
+    expect(h.claimSdk).not.toHaveBeenCalled()
+    expect(running()).toEqual(before)
+    expect(await fund()).toBe(HASH)
+  })
+
+  it("never cuts its proof short", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    h.claimSdk.mockImplementationOnce(() => new Promise((r) => setTimeout(() => r(HASH), 300_000)))
+    const claim = fund()
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(await claim).toBe(HASH)
+  })
+})
+
 describe("the claim's voucher read", () => {
   afterEach(() => vi.useRealTimers())
 

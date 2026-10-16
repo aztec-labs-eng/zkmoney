@@ -1,7 +1,7 @@
-import type { ReactNode } from "react"
+import { useRef, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import type { PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
-import { OperationHandOff } from "../../operations/OperationHandOff"
+import { OperationHandOff, type OperationHandOffHandle } from "../../operations/OperationHandOff"
 import { OnboardingCard } from "../OnboardingCard"
 import { formatTokenAmount } from "./DepositTermsRows"
 import { PaylinkSignupRows } from "./PaylinkSignupRows"
@@ -11,7 +11,8 @@ import { SignupStepper } from "./SignupStepper"
  * Step three of a paylink-funded signup (Figma 11118:54014): the payment, its memo and the exact
  * split the claim commits to — what the tag costs, what the network and prover take, what opens the
  * wallet — before the one batch that claims the link and funds the registration SIPA. Closing keeps
- * the payment unclaimed and the reservation held; Home offers the claim again.
+ * the payment unclaimed and the reservation held; Home offers the claim again. Closing while the
+ * claim runs hands it to the bell, as its own hand-off would, and it runs on.
  */
 export function ClaimReviewStep({
   quote,
@@ -53,11 +54,10 @@ export function ClaimReviewStep({
   onClose: () => void
 }) {
   const amount = (v: bigint) => formatTokenAmount(v, tokenDecimals, tokenSymbol)
+  const working = useRef<OperationHandOffHandle>(null)
+  const close = busy ? () => working.current?.leave() : onClose
   return (
-    <OnboardingCard
-      className="ww-modal--create ww-signup-step"
-      onClose={busy ? undefined : onClose}
-    >
+    <OnboardingCard className="ww-modal--create ww-signup-step" onClose={close}>
       <SignupStepper current={2} />
       <div className="ww-claim-review">
         <div className="ww-claim-review__payment">
@@ -96,26 +96,23 @@ export function ClaimReviewStep({
         </p>
       )}
       {notices && <div className="ww-claim-review__notices">{notices}</div>}
-      {busy ? (
-        <OperationHandOff onLeave={onHandOff ?? (() => {})} until="sent" />
-      ) : (
-        <div className="ww-claim-review__actions">
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-claim-review__close"
-            onClick={onClose}
-          >
-            Close
-          </button>
-          {!settled && (
-            <PrimaryGradientButton
-              title="Claim"
-              isDisabled={quote === undefined || quote.covers === false || !claimable}
-              onClick={onClaim}
-            />
-          )}
-        </div>
-      )}
+      {busy && <OperationHandOff ref={working} onLeave={onHandOff ?? onClose} until="sent" />}
+      <div className="ww-claim-review__actions">
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-claim-review__close"
+          onClick={close}
+        >
+          Close
+        </button>
+        {!settled && !busy && (
+          <PrimaryGradientButton
+            title="Claim"
+            isDisabled={quote === undefined || quote.covers === false || !claimable}
+            onClick={onClaim}
+          />
+        )}
+      </div>
     </OnboardingCard>
   )
 }

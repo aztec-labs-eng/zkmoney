@@ -86,7 +86,7 @@ import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { withTimeout } from "../../lib/withTimeout"
+import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
   firePaylinkEvent,
@@ -150,6 +150,14 @@ const VOUCHER_CHECK_TIMEOUT_MS = 8_000
 const REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS = 30_000
 /** How long a ticket claim waits for the chain to decide a broadcast of its address already sent. */
 const PUBLISH_SETTLE_MS = 60_000
+/**
+ * Cap on a claim's preparation, its reads before it sends anything: room for the capped waits it
+ * can pass through back to back. Its proof is never capped.
+ */
+const CLAIM_PREPARE_TIMEOUT_MS =
+  NOTE_READ_TIMEOUT_MS + REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS + PUBLISH_SETTLE_MS
+const CLAIM_PREPARE_TIMEOUT_MESSAGE =
+  "The claim took too long to prepare. Nothing was sent, so you can try again."
 
 /**
  * Whether a ticket claim's own batch carries the registration broadcast its burn pays into. The
@@ -750,7 +758,19 @@ export async function claimSponsoredLink(
         flow: "paylink-claim",
         summary: linkSummary(null),
       },
-      (op) => claimSponsoredLinkFlow(op, deps, fragment, onStage, zkProof, opts),
+      (op) => {
+        // From inside the gate: a background proof the claim waits out is not its preparation.
+        const prepare = deadline(
+          CLAIM_PREPARE_TIMEOUT_MS,
+          () =>
+            new Error(CLAIM_PREPARE_TIMEOUT_MESSAGE, {
+              cause: new TimeoutError(CLAIM_PREPARE_TIMEOUT_MS),
+            }),
+        )
+        return claimSponsoredLinkFlow(op, deps, fragment, prepare, onStage, zkProof, opts).finally(
+          prepare.clear,
+        )
+      },
       (txHash) => txHash,
     )
   } finally {
@@ -770,6 +790,7 @@ async function claimSponsoredLinkFlow(
   op: OperationHandle,
   deps: SponsoredPaylinkDeps,
   fragment: string,
+  prepare: ReturnType<typeof deadline>,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
   opts?: ClaimSponsoredLinkOptions,
@@ -784,13 +805,15 @@ async function claimSponsoredLinkFlow(
   // The operation's row is up already; these reads only fill it in. The note read reaches the PXE
   // first, so the voucher read's deadline waits for it.
   const noteRead = readPaylinkNote(svc, params)
-  const [{ sponsor, voucherRail }, note] = await Promise.all([
-    claimRail(deps, params, Boolean(opts?.fundRegistration), noteRead),
-    noteRead,
-    isEmail
-      ? deps.contractService.registerContractWithName(DEFAULT_CONTRACTS.oidcKeyRegistry)
-      : undefined,
-  ])
+  const [{ sponsor, voucherRail }, note] = await prepare.within(
+    Promise.all([
+      claimRail(deps, params, Boolean(opts?.fundRegistration), noteRead),
+      noteRead,
+      isEmail
+        ? deps.contractService.registerContractWithName(DEFAULT_CONTRACTS.oidcKeyRegistry)
+        : undefined,
+    ]),
+  )
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
@@ -812,11 +835,15 @@ async function claimSponsoredLinkFlow(
     if (burn && !(await burn.saved())) throw new Error("registration burn hash not saved")
   })
   try {
-    const slice = await registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration))
+    const slice = await prepare.within(
+      registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration)),
+    )
     const batched = opts?.batchRegistrationBroadcast ?? CLAIM_BATCHES_REGISTRATION_BROADCAST
     publish = slice?.unpublished
-      ? await registrationPublish(deps, slice.unpublished, batched)
+      ? await prepare.within(registrationPublish(deps, slice.unpublished, batched))
       : undefined
+    // What follows sends, and is never cut short.
+    prepare.clear()
     // The address the burn pays is published before the burn, by the batch or on its own.
     if (publish && !publish.calls) {
       await publish.alone()

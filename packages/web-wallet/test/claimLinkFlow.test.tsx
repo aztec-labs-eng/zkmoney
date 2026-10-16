@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../src/features/paylink/claimWindow"
+import { TimeoutError } from "../src/lib/withTimeout"
 import { asOperation, endSigningAndHandOff } from "./support/handOff"
 
 vi.mock("../src/features/operations/operations", async () =>
@@ -223,6 +224,7 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     status,
     onClaim,
     onClose,
+    onHandOff,
   }: {
     quote?: { paylink?: bigint; youReceive?: bigint; provingFee: bigint }
     memo?: string
@@ -234,6 +236,7 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     status?: string
     onClaim: () => void
     onClose: () => void
+    onHandOff?: () => void
   }) => (
     <div data-testid="claim-review">
       <span>
@@ -245,17 +248,13 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
       {status && <span>{status}</span>}
       {error && <span role="alert">{error}</span>}
       {notices}
-      {busy ? (
-        <span>working</span>
-      ) : (
-        <>
-          <button onClick={onClose}>Close</button>
-          {!settled && (
-            <button disabled={!claimable} onClick={onClaim}>
-              Claim
-            </button>
-          )}
-        </>
+      {busy && <span>working</span>}
+      {/* While the claim runs, Close takes the hand-off's leave, as the step does. */}
+      <button onClick={busy ? onHandOff : onClose}>Close</button>
+      {!settled && !busy && (
+        <button disabled={!claimable} onClick={onClaim}>
+          Claim
+        </button>
       )}
     </div>
   ),
@@ -1330,6 +1329,99 @@ describe("useClaimLinkFlow", () => {
       await act(async () => button("Check registration")!.click())
       expect(navigate).toHaveBeenCalledWith("/claim/taga")
       expect(clearClaimStash).not.toHaveBeenCalled()
+    })
+
+    /** Home's own try was cancelled: Home shows the review again, unasked, with its Claim. */
+    const reviewAfterHomeTry = async () => {
+      entered()
+      claimSponsoredLink.mockRejectedValueOnce(cancelled())
+      await render()
+      await settle()
+      takeClaimPromptRequest()
+      await remount()
+      expect(button("Claim")?.disabled).toBe(false)
+    }
+
+    it("keeps the review while its claim runs, so it can be closed there", async () => {
+      await reviewAfterHomeTry()
+      claimSponsoredLink.mockReturnValueOnce(new Promise(() => {}))
+      await act(async () => button("Claim")!.click())
+      expect(review()).not.toBeNull()
+      expect(container.textContent).toContain("working")
+      expect(button("Claim")).toBeUndefined()
+      onDone.mockClear()
+      await act(async () => button("Close")!.click())
+      expect(onDone).toHaveBeenCalledOnce()
+    })
+
+    it.each([
+      ["fails", new Error("Transaction simulation failed"), "Transaction simulation failed"],
+      [
+        "runs out of time to prepare",
+        new Error("The claim took too long to prepare.", { cause: new TimeoutError(110_000) }),
+        "The claim took too long to prepare.",
+      ],
+    ])(
+      "a claim that %s returns the review to its Claim, saying why",
+      async (_, failure, reason) => {
+        await reviewAfterHomeTry()
+        claimSponsoredLink.mockRejectedValueOnce(failure)
+        await act(async () => button("Claim")!.click())
+        expect(container.textContent).not.toContain("working")
+        expect(container.querySelector('[role="alert"]')?.textContent).toBe(reason)
+        expect(button("Claim")?.disabled).toBe(false)
+        expect(claimSponsoredLink).toHaveBeenCalledTimes(2)
+      },
+    )
+
+    it("a claim left running when its review closed reports its failure in the review it reopens", async () => {
+      await reviewAfterHomeTry()
+      let fail!: (e: unknown) => void
+      claimSponsoredLink.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+      await act(async () => root.render(<HomeHarness onDone={onDone} asked />))
+      await act(async () => button("Claim")!.click())
+      await act(async () => button("Close")!.click())
+      expect(review()).toBeNull()
+      showReportableError.mockClear()
+
+      await act(async () => fail(new Error("Transaction simulation failed")))
+      // The bell reports it while the review is closed.
+      expect(showReportableError).not.toHaveBeenCalled()
+      await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
+      await settle()
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+        "Transaction simulation failed",
+      )
+      expect(button("Claim")?.disabled).toBe(false)
+    })
+
+    it("a review whose own read never answers offers the re-read once the reads' time is up", async () => {
+      vi.useFakeTimers()
+      try {
+        entered()
+        decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined, amount: undefined })
+        // The window opens later, so Home's own try waits and the review is the one asked for.
+        ticketMarker.value = {
+          fragment: "frag",
+          amount: (20n * ONE).toString(),
+          claimableFrom: 1_800_000_100,
+        }
+        viewLink.mockReturnValue(new Promise(() => {}))
+        await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
+        expect(container.textContent).toContain("Checking when this link can be claimed…")
+        expect(button("Try again")).toBeUndefined()
+
+        await act(async () => vi.advanceTimersByTimeAsync(60_000))
+        expect(container.textContent).not.toContain("Checking when this link can be claimed…")
+        expect(container.textContent).toContain("Couldn't check when this link can be claimed.")
+        viewLink.mockResolvedValueOnce({ ...directLink, claimableFrom: 1_800_000_100 })
+        await act(async () => button("Try again")!.click())
+        expect(viewLink).toHaveBeenCalledTimes(2)
+        expect(button("Try again")).toBeUndefined()
+        expect(container.textContent).toContain(PAYLINK_NOT_CLAIMABLE_YET_MESSAGE)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it("a review rebuilt without the signup's own note read takes the amount and memo from the link", async () => {

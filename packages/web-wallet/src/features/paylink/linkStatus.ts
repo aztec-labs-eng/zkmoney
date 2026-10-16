@@ -8,6 +8,8 @@ import type { PaymentLink } from "./types"
 
 const NOTE_RETRY_MS = 5_000
 const NOTE_RETRIES = 12
+/** How long the reads of a link retry a note they keep missing before they stop. */
+export const LINK_READ_BUDGET_MS = NOTE_RETRIES * NOTE_RETRY_MS
 const READ_CACHE_PREFIX = "obsidion.link-read:"
 
 /** What a read of the escrow note says that never changes: the amount, the window, the memo, the funding tx. */

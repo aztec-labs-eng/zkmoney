@@ -5,12 +5,15 @@
  */
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { act } from "react"
+import { act, createRef } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
 import { getOperationStore, type OperationFlow } from "../src/features/operations/operations"
-import { OperationHandOff } from "../src/features/operations/OperationHandOff"
+import {
+  OperationHandOff,
+  type OperationHandOffHandle,
+} from "../src/features/operations/OperationHandOff"
 
 const hash = `0x${"ab".repeat(32)}`
 
@@ -90,6 +93,20 @@ describe("OperationHandOff", () => {
     expect(onLeave).not.toHaveBeenCalled()
     expect(container.textContent).toContain("Keep this tab open")
     await act(async () => store().markSent("op-held", hash))
+    expect(onLeave).toHaveBeenCalledOnce()
+  })
+
+  it("leaves the same way, once, when its surface is closed while the flow runs", async () => {
+    await begin("op-closed")
+    const handle = createRef<OperationHandOffHandle>()
+    await act(async () =>
+      root.render(<OperationHandOff ref={handle} onLeave={onLeave} until="sent" />),
+    )
+    await act(async () => handle.current!.leave())
+    expect(onLeave).toHaveBeenCalledOnce()
+    // The bell, not the closed screen, reports a failure before proving.
+    expect(store().get("op-closed")?.handedOffAt).toBeDefined()
+    await act(async () => store().markSent("op-closed", hash))
     expect(onLeave).toHaveBeenCalledOnce()
   })
 
