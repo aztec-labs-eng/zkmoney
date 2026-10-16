@@ -438,9 +438,20 @@ describe("funded metadata migration through the real relayer", () => {
     controller = await restartWallet()
     await controller.advance()
     if (migrationSource) {
+      // The later batches sent by the time the first later refund executed on L1.
+      let sentAtFirstRefund: string[] | undefined
       await until(async () => {
         const record = await controller.advance()
         if (record?.phase === "needsAttention") throw new Error(record.error)
+        if (frozenSource && !sentAtFirstRefund) {
+          const later = [...(await savedBatches())].filter(([id]) => id.startsWith("remaining"))
+          for (const [, batch] of later) {
+            const id = Fr.fromString(batch.sourceSelection![0]!)
+            if (!batch.broadcastTx || !(await frozenSource.portal.isRefundNullifierSpent(id))) continue
+            sentAtFirstRefund = later.filter(([, b]) => b.broadcastTx).map(([key]) => key).sort()
+            break
+          }
+        }
         if (record?.phase === "done") return true
         for (const batch of (await savedBatches()).values()) {
           if (!batch.broadcastTx || batch.received) continue
@@ -463,6 +474,9 @@ describe("funded metadata migration through the real relayer", () => {
       }, 900_000)
       expect(await migrationSource.remainingComplete()).toBe(true)
       const stored = await savedBatches()
+      // Sent in a row: by the first later refund on L1, every later batch was sent; none waited for one.
+      if (frozenSource)
+        expect(sentAtFirstRefund).toEqual([...stored.keys()].filter((id) => id.startsWith("remaining")).sort())
       const remainders = [...stored.keys()].filter((key) => key.startsWith("remaining")).length
       expect(remainders).toBeGreaterThan(0)
       // Each source operation pays its exit fee once, though a remainder record repeats the batch it was prepared

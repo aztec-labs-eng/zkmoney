@@ -66,6 +66,9 @@ function fixture() {
       chain.order.push("batch rebuilt")
       return { netAmount: 10n, operation: { proven: true } }
     }),
+    prepareRemaining: vi.fn(async () => {
+      chain.order.push("later batches")
+    }),
   }
   const resolve = vi.fn(async () => ({
     recipientHash: { toString: () => "0xrecipient" },
@@ -122,7 +125,21 @@ describe("preparing an upgrade", () => {
       "consent",
       "draft day,nonce,sourceBatch",
       "batch approval",
+      "later batches",
     ])
+  })
+
+  it("proves every later batch beside the first batch and the plan's own coordinates", async () => {
+    const { service, source } = fixture()
+
+    const plan = JSON.parse(await service.prepare(undefined, async () => {}))
+
+    expect(source.prepareRemaining).toHaveBeenCalledWith(3n, {
+      exclude: "batch-1",
+      reserved: [{ day: plan.day, nonce: plan.nonce }],
+      signal: undefined,
+      onApproval: undefined,
+    })
   })
 
   it("resumes a draft at its coordinates and rebuilds its saved batch", async () => {
@@ -176,6 +193,31 @@ describe("a saved plan", () => {
     await expect(fresh.ready(raw)).rejects.toBeInstanceOf(StalePlanError)
 
     expect(chain.prepareMetadataUpdate).not.toHaveBeenCalled()
+  })
+
+  it("after publication, approves what is missing without checking its consent again", async () => {
+    const { service } = fixture()
+    const raw = await service.prepare(undefined, async () => {})
+    const fresh = fixture()
+    chain.prepareMetadataUpdate.mockClear()
+    chain.state = "0xpublished"
+
+    await fresh.service.ready(raw, undefined, true)
+
+    expect(chain.prepareMetadataUpdate).not.toHaveBeenCalled()
+    expect(fresh.source.restore).not.toHaveBeenCalled()
+    expect(fresh.source.prepareRemaining).toHaveBeenCalledOnce()
+  })
+
+  it("approves funds that reached a source that was empty when it was prepared", async () => {
+    const { service, source } = fixture()
+    source.state.mockResolvedValue("empty" as never)
+    const raw = await service.prepare(undefined, async () => {})
+    expect(JSON.parse(raw).sourceState).toBe("empty")
+
+    await service.ready(raw, undefined, true)
+
+    expect(source.prepareRemaining).toHaveBeenCalledOnce()
   })
 
   it("is rebuilt from saved approvals before publication, once", async () => {

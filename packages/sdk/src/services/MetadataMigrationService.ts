@@ -83,6 +83,21 @@ export interface MetadataMigrationSource {
   fund(id: string, recipient: Address, signal?: AbortSignal): Promise<void>
   /** Existing source recovery adapter, restricted to ordinary DepositSIPAs after bootstrap. */
   recoverRemaining(signal?: AbortSignal): Promise<void>
+  /**
+   * Plan and prove every later batch inside the user's action, so recovery only sends. A source
+   * without it plans each batch during recovery.
+   */
+  prepareRemaining?(
+    minimumNetAmount: bigint,
+    opts: {
+      exclude?: string
+      reserved?: { day: number; nonce: number }[]
+      signal?: AbortSignal
+      onApproval?: (approved: number, total: number) => Promise<void>
+    },
+  ): Promise<void>
+  /** Whether every planned later batch has been sent. */
+  remainingSent?(): Promise<boolean>
   remainingComplete(): Promise<boolean>
   /**
    * What a run moves from here now, by the rule each batch applies: the first must net at least
@@ -214,6 +229,7 @@ export class MetadataMigrationService {
     draft?: string,
     saveDraft?: (draft: string) => Promise<void>,
     signal?: AbortSignal,
+    onApproval?: (approved: number, total: number) => Promise<void>,
   ): Promise<string> {
     const o = this.options
     if (!o.bootstrap.fpcAddress.equals(o.registered.fpcAddress)) {
@@ -248,6 +264,9 @@ export class MetadataMigrationService {
       sourceState === "empty" || first.skipped
         ? undefined
         : await this.firstSourceBatch(saved, metadata.sipa, first.minimum, saveDraft, signal)
+    signal?.throwIfAborted()
+    if (sourceState === "frozen")
+      await this.prepareLater({ day, nonce, sourceBatch: batch?.id }, signal, onApproval)
     signal?.throwIfAborted()
     if (batch && batch.netAmount <= metadata.fee)
       throw new Error("The first batch cannot fund the migration fee and a positive deposit")
@@ -295,22 +314,48 @@ export class MetadataMigrationService {
     })
   }
 
-  /**
-   * Rebuild what the next publication needs from saved approvals, so a cancel can stop it before
-   * anything is sent. A no-op for a plan with no source batch.
-   */
-  async ready(raw: string, signal?: AbortSignal): Promise<void> {
+  /** Plan and prove every later batch, beside the first batch and the plan's own coordinates. */
+  private async prepareLater(
+    plan: Pick<Plan, "day" | "nonce" | "sourceBatch">,
+    signal?: AbortSignal,
+    onApproval?: (approved: number, total: number) => Promise<void>,
+  ) {
     const o = this.options
-    if (this.prepared?.plan === raw) return
-    const { plan, resolution, metadata, sipa } = await this.restore(raw, true)
-    if (!plan.sourceBatch) return
-    signal?.throwIfAborted()
-    const batch = await o.source.restore(plan.sourceBatch, sipa)
-    signal?.throwIfAborted()
-    this.prepared = {
-      plan: raw,
-      batch: await this.bootstrap(metadata!, resolution.messageSecret, batch.operation),
+    if (!o.source.prepareRemaining) return
+    await o.source.prepareRemaining((await readOrdinaryDepositFee(o.client, o.destination)) + 1n, {
+      exclude: plan.sourceBatch,
+      reserved: [{ day: plan.day, nonce: plan.nonce }],
+      signal,
+      onApproval,
+    })
+  }
+
+  /**
+   * The user's own step before anything else is sent: rebuild from saved approvals what the next
+   * publication needs, approve any planned batch whose approval is missing, and plan and prove funds
+   * that reached the source since. A cancel during it sends nothing.
+   */
+  async ready(
+    raw: string,
+    signal?: AbortSignal,
+    published = false,
+    onApproval?: (approved: number, total: number) => Promise<void>,
+  ): Promise<void> {
+    const o = this.options
+    const plan = JSON.parse(raw) as Plan
+    if (!published && plan.sourceBatch && this.prepared?.plan !== raw) {
+      const { resolution, metadata, sipa } = await this.restore(raw, true)
+      signal?.throwIfAborted()
+      const batch = await o.source.restore(plan.sourceBatch, sipa)
+      signal?.throwIfAborted()
+      this.prepared = {
+        plan: raw,
+        batch: await this.bootstrap(metadata!, resolution.messageSecret, batch.operation),
+      }
     }
+    signal?.throwIfAborted()
+    // The plan's state is a snapshot: a source empty at preparation can hold refundable funds now.
+    await this.prepareLater(plan, signal, onApproval)
   }
 
   private async restore(raw: string, verifyConsent = false) {
@@ -564,6 +609,7 @@ export class MetadataMigrationService {
         depositReady &&
         (message?.status === "consumable" || recurringSponsorship),
       recurringSponsorship,
+      sent: (await o.source.remainingSent?.()) ?? false,
       // A verified sweep + imported message + locally stored deposit establishes the receipt.
       // Storing is repeatable and always uses chain events, including after a PXE restart. A
       // destination record that was already current published no bootstrap, so no first deposit.

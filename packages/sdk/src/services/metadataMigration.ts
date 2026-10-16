@@ -51,6 +51,17 @@ export class StalePlanError extends Error {
   }
 }
 
+/**
+ * A step needs an approval it has not been given, outside a user's own action. The durable flow
+ * stops for one press instead of prompting from a background pass.
+ */
+export class ApprovalNeededError extends Error {
+  constructor(message = "This upgrade needs your approval to continue") {
+    super(message)
+    this.name = "ApprovalNeededError"
+  }
+}
+
 function address(value: string | undefined, field: string): Address {
   if (!value || !/^0x[0-9a-f]{40}$/i.test(value) || value.toLowerCase() === zeroAddress) {
     throw new Error(`Metadata migration requires ${field} in the destination manifest`)

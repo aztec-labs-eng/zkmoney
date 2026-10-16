@@ -1,3 +1,4 @@
+import { ApprovalNeededError } from "@obsidion/sdk"
 import { bytesToHex, hexToBytes, keccak256, stringToHex, type Hex } from "viem"
 import type { IStorageAdapter } from "../storages/adapter"
 
@@ -40,13 +41,18 @@ export const webAuthnAssertionCodec: ApprovalCodec<{
   },
 }
 
-/** Who may be asked for an approval now: the controller holds the running advance's signal. */
+/**
+ * Who may be asked for an approval now. The controller sets both for each advance: its signal, and
+ * whether the user started it. Anything else may use saved approvals but never opens a prompt.
+ */
 export class ApprovalGate {
   signal?: AbortSignal
+  prompts = true
 
-  /** Throws once the run is cancelled; checked immediately before a prompt opens. */
+  /** Checked immediately before a prompt opens. */
   check() {
     this.signal?.throwIfAborted()
+    if (!this.prompts) throw new ApprovalNeededError()
   }
 }
 

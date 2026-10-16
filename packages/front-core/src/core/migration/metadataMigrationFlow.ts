@@ -1,4 +1,4 @@
-import { StalePlanError } from "@obsidion/sdk"
+import { ApprovalNeededError, StalePlanError } from "@obsidion/sdk"
 
 /** Shared migration driver. Contract actions live in the SDK adapter; this layer owns durability. */
 export type MetadataMigrationPhase =
@@ -8,8 +8,10 @@ export type MetadataMigrationPhase =
   | "awaitingMessages"
   | "subscribing"
   | "recovering"
+  | "arriving"
   | "done"
   | "needsAttention"
+  | "needsApproval"
 
 export type MigrationTxState = "unknown" | "pending" | "included" | "reverted" | "dropped"
 
@@ -30,6 +32,8 @@ export interface MetadataMigrationRecord {
   error?: string
   /** The error was a stale plan, so the next run prepares again. */
   stale?: boolean
+  /** Batch approvals given so far in this run's preparation, of how many. */
+  approvals?: { approved: number; total: number }
 }
 
 export interface MetadataMigrationObservation {
@@ -41,6 +45,8 @@ export interface MetadataMigrationObservation {
   messagesReady: boolean
   /** A synced recurring-rail subscription with executable allowance. */
   recurringSponsorship: boolean
+  /** Every planned later batch has been sent: what is left needs no tab. */
+  sent: boolean
   /** Destination deposit receipt verified, including all selected source batches. */
   complete: boolean
 }
@@ -55,9 +61,18 @@ export interface MetadataMigrationSteps {
     draft: string | undefined,
     saveDraft: (draft: string) => Promise<void>,
     signal?: AbortSignal,
+    onApproval?: (approved: number, total: number) => Promise<void>,
   ): Promise<string>
-  /** Rebuild from saved approvals what the next publication needs, before anything is sent. */
-  ready(plan: string, signal?: AbortSignal): Promise<void>
+  /**
+   * The user's own step before the run sends anything more: rebuild what the next send needs from
+   * saved approvals, approve what is missing, and prove funds that reached the source since.
+   */
+  ready(
+    plan: string,
+    signal?: AbortSignal,
+    published?: boolean,
+    onApproval?: (approved: number, total: number) => Promise<void>,
+  ): Promise<void>
   observe(record: MetadataMigrationRecord): Promise<MetadataMigrationObservation>
   /** The callback MUST resolve durably before the proven tx is submitted to the node. */
   broadcast(plan: string, onTxHash: (txHash: string) => Promise<void>): Promise<void>
@@ -81,14 +96,23 @@ export const metadataMigrationPhaseLabel: Record<MetadataMigrationPhase, string>
   funding: "Waiting for migration funding",
   awaitingMessages: "Waiting for your deposit and sponsorship",
   subscribing: "Activating recurring sponsorship",
-  recovering: "Recovering remaining funds",
+  recovering: "Sending your remaining funds",
+  arriving: "Your funds are on their way",
   done: "Migration complete",
   needsAttention: "Migration needs attention",
+  needsApproval: "Your upgrade needs your approval",
 }
 
 /** Matched by name too: the error may come from another copy of the sdk module. */
 function isStalePlan(error: unknown): boolean {
   return error instanceof StalePlanError || (error as Error | undefined)?.name === "StalePlanError"
+}
+
+function needsApproval(error: unknown): boolean {
+  return (
+    error instanceof ApprovalNeededError ||
+    (error as Error | undefined)?.name === "ApprovalNeededError"
+  )
 }
 
 /**
@@ -110,6 +134,7 @@ export async function advanceMetadataMigration(
     record = { ...record, ...patch }
     await persist(record)
   }
+  const progress = (approved: number, total: number) => save({ approvals: { approved, total } })
   try {
     if ((await steps.binding()) !== record.binding) {
       throw new Error("Switch back to the account and deployments used to start this migration")
@@ -122,11 +147,11 @@ export async function advanceMetadataMigration(
     }
     if (!record.plan) {
       await save({ phase: "preparing", error: undefined, stale: undefined })
-      const plan = await steps.prepare(record.draft, (draft) => save({ draft }), signal)
+      const plan = await steps.prepare(record.draft, (draft) => save({ draft }), signal, progress)
       signal?.throwIfAborted()
       await save({ plan, draft: undefined, phase: "broadcasting" })
-    } else if (start && unpublished) {
-      await steps.ready(record.plan, signal)
+    } else if (start) {
+      await steps.ready(record.plan, signal, !unpublished, progress)
       signal?.throwIfAborted()
     }
     const plan = record.plan!
@@ -146,7 +171,7 @@ export async function advanceMetadataMigration(
     if (observed.complete && observed.recurringSponsorship && observed.metadataSettled) {
       await save({ phase: "done", error: undefined })
     } else if (observed.recurringSponsorship && observed.metadataSettled) {
-      await save({ phase: "recovering", error: undefined })
+      await save({ phase: observed.sent ? "arriving" : "recovering", error: undefined })
       signal?.throwIfAborted()
       await steps.recoverRemaining(plan, !!record.bootstrapTx, signal)
     } else if (observed.messagesReady) {
@@ -210,6 +235,10 @@ export async function advanceMetadataMigration(
     }
   } catch (error) {
     if (signal?.aborted) return record
+    if (needsApproval(error)) {
+      await save({ phase: "needsApproval", error: (error as Error).message })
+      return record
+    }
     await save({
       phase: "needsAttention",
       error: error instanceof Error ? error.message : String(error),
