@@ -1,9 +1,18 @@
 import { useEffect, useState } from "react"
 import { createPublicClient, type Address } from "viem"
+import { normalize } from "viem/ens"
 import { getConfig, l1ChainFor, l1Transport } from "../config/env"
 import { shortAddr } from "./format"
 
 const names = new Map<string, Promise<string | null>>()
+
+function isNormalized(name: string): boolean {
+  try {
+    return normalize(name) === name
+  } catch {
+    return false
+  }
+}
 
 /** The address's ENS primary name on the active L1. Best effort: any failure reads as no name. */
 function ensName(address: Address): Promise<string | null> {
@@ -15,7 +24,10 @@ function ensName(address: Address): Promise<string | null> {
       const chain = l1ChainFor(config.l1ChainId)
       // A local chain has no ENS registry.
       if (!chain.contracts?.ensUniversalResolver) return null
-      return createPublicClient({ chain, transport: l1Transport(config) }).getEnsName({ address })
+      const client = createPublicClient({ chain, transport: l1Transport(config) })
+      const primary = await client.getEnsName({ address })
+      // ENSIP-19: an unnormalized primary name reads as none, so a look-alike name never shows.
+      return primary && isNormalized(primary) ? primary : null
     })().catch(() => {
       names.delete(key)
       return null
