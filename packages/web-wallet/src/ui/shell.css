@@ -5669,6 +5669,10 @@
   text-decoration: none;
   text-align: right;
 }
+.ww-blockie {
+  flex-shrink: 0;
+  border-radius: 50%;
+}
 .ww-sheet__fact b[data-tone="pending"] {
   color: #eed04e;
 }

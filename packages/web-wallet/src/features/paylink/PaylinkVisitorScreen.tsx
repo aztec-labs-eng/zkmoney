@@ -10,7 +10,7 @@ import {
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
-import { shortAddr, usdFigure } from "../../ui/format"
+import { shortL1Addr, usdFigure } from "../../ui/format"
 import { BalanceSkeleton } from "../../ui/Skeletons"
 import type { EntryOpener, NotificationScope } from "../../ui/NotificationsPanel"
 import { NotificationsBell } from "../../ui/NotificationsBell"
@@ -483,7 +483,7 @@ function VisitorSummary({
       {(withdrawal || closed || noVoucher) && (
         <p className="ww-paylink-summary__caption">
           {withdrawal
-            ? `${withdrawalStatus(withdrawal).label} — to ${shortAddr(withdrawal.recipient)}`
+            ? `${withdrawalStatus(withdrawal).label} — to ${shortL1Addr(withdrawal.recipient)}`
             : closed
             ? closed.caption
             : "Log in or sign up to zk.money to receive your payment"}

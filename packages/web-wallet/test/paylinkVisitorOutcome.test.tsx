@@ -112,7 +112,11 @@ vi.mock("../src/features/withdraw/withdrawQuote", () => ({
 }))
 vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailL1Proof: vi.fn() }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
-vi.mock("../src/ui/format", () => ({ shortAddr: (v: string) => v, usdFigure: (v: string) => v }))
+vi.mock("../src/ui/format", () => ({
+  shortAddr: (v: string) => v,
+  shortL1Addr: (v: string) => v,
+  usdFigure: (v: string) => v,
+}))
 
 import { PaylinkVisitorScreen } from "../src/features/paylink/PaylinkVisitorScreen"
 

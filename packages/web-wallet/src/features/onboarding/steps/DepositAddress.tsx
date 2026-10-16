@@ -18,7 +18,7 @@ import {
 import { getConfig, l1ChainFor } from "../../../config/env"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import { showErrorModal, showReportableError } from "../../../errors/errorModal"
-import { shortAddr } from "../../../ui/format"
+import { shortL1Addr } from "../../../ui/format"
 import { useCopy } from "../../../ui/hooks"
 import { Modal } from "../../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
@@ -446,7 +446,7 @@ function ConnectedWalletPay({
     ? "Use Rainbow, MetaMask, Rabby, or WalletConnect"
     : total === 0n
     ? "Send any amount to the address above"
-    : shortAddr(l1.account)
+    : shortL1Addr(l1.account)
   // A payment already sent can still be rechecked; only a new one is held.
   const disabled =
     state !== "check" &&
@@ -519,7 +519,7 @@ function ConnectedWalletPay({
       {/* Once the transfer is broadcast the row tracks it; the modal is only the ask. */}
       {confirming && l1.account && state in PAY_STAGE_LABEL && (
         <PayConfirmModal
-          from={`${l1.walletName ?? "Wallet"} · ${shortAddr(l1.account)}`}
+          from={`${l1.walletName ?? "Wallet"} · ${shortL1Addr(l1.account)}`}
           to={address}
           total={total}
           feeToken={tokens[0]}

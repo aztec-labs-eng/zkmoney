@@ -12,7 +12,7 @@ import { Card, GradientText, Icon, PrimaryGradientButton, TopNavIconButton } fro
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { ensClient } from "../../lib/ens"
-import { shortAddr } from "../../ui/format"
+import { shortL1Addr } from "../../ui/format"
 import { useBack } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
@@ -435,7 +435,7 @@ export function WithdrawScreen() {
                   <b>{connected ? "Use your connected wallet" : "Connect your wallet"}</b>
                   <span>
                     {connected
-                      ? `${l1.walletName ?? "Wallet"} · ${shortAddr(connected)}`
+                      ? `${l1.walletName ?? "Wallet"} · ${shortL1Addr(connected)}`
                       : "Use Rainbow, MetaMask, Rabby, or WalletConnect"}
                   </span>
                 </span>

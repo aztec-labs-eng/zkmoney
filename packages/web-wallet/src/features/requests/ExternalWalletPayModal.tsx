@@ -24,7 +24,7 @@ import {
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { shortAddr, usdBalance, usdFigure } from "../../ui/format"
+import { usdBalance, usdFigure, shortL1Addr } from "../../ui/format"
 import { useCopy } from "../../ui/hooks"
 import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
@@ -305,7 +305,7 @@ export function ExternalWalletPayModal({
                   onClick={copyAddress}
                   title={result.sipaAddress}
                 >
-                  {shortAddr(result.sipaAddress)}
+                  {shortL1Addr(result.sipaAddress)}
                   <Icon name={copied ? "check" : "copy"} size={16} />
                 </button>
               </div>

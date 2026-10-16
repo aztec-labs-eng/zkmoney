@@ -1,4 +1,4 @@
-import { formatUnits } from "viem"
+import { formatUnits, getAddress, isAddress } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   AMOUNT_MAX_DECIMALS,
@@ -12,6 +12,12 @@ import {
 /** `0x1234…abcd` — the app-wide middle ellipsis for addresses and hashes. */
 export function shortAddr(value: string): string {
   return value.length <= 10 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`
+}
+
+/** `0xAbCdE…12345`: checksummed and cut like MetaMask, so an address reads the same in both. */
+export function shortL1Addr(address: string): string {
+  const value = isAddress(address, { strict: false }) ? getAddress(address) : address
+  return value.length <= 12 ? value : `${value.slice(0, 7)}…${value.slice(-5)}`
 }
 
 export { normalizeAmountInput as decimalInput, tokenAmount } from "@obsidion/front-core"

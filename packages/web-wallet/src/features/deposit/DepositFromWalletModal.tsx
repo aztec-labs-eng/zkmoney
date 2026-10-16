@@ -7,7 +7,7 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { amountError, decimalInput, parseAmount, shortAddr } from "../../ui/format"
+import { amountError, decimalInput, parseAmount, shortL1Addr } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import {
   DesktopBridgeUpdateRequiredError,
@@ -345,7 +345,7 @@ export function DepositFromWalletModal({
   const receiveLabel = payee ? `@${payee} receives` : "You receive"
   const from = bridgeMode
     ? "Your browser wallet"
-    : `${l1.walletName ?? "Wallet"} · ${l1.account ? shortAddr(l1.account) : ""}`
+    : `${l1.walletName ?? "Wallet"} · ${l1.account ? shortL1Addr(l1.account) : ""}`
   const breakdown = (
     <>
       <div className="ww-deposit__fact">
@@ -426,7 +426,7 @@ export function DepositFromWalletModal({
                   ? `Pay @${payee}`
                   : `Deposit from ${bridgeMode ? "your browser" : l1.walletName ?? "wallet"}`}
               </GradientText>
-              <div className="ww-fund__addr">{l1.account ? shortAddr(l1.account) : ""}</div>
+              <div className="ww-fund__addr">{l1.account ? shortL1Addr(l1.account) : ""}</div>
             </div>
             <div className="ww-fund__fields">
               <span className="ww-fund__label">{payee ? receiveLabel : "Amount to receive"}</span>
