@@ -28,7 +28,7 @@ describe("GoldenTicketHead", () => {
     const { container, unmount } = await render(25n * ONE)
     expect(container.textContent).toContain("Golden ticket")
     expect(container.querySelector("h2")?.textContent).toBe("Pick any name, free")
-    expect(container.textContent).toContain("@sender sent you")
+    expect(container.textContent).toContain("Someone sent you")
     expect(container.querySelector('[data-testid="paylink-signup-paylink"]')?.textContent).toBe(
       "25.00 DAI",
     )

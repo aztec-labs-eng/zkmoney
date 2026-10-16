@@ -372,13 +372,11 @@ export async function advanceChain(
 /** Produces blocks the way the stack allows until an L1→L2 message is consumable. */
 export async function waitForBridgeMessage(
   node: AztecNode,
-  wallet: ObsidionWallet,
-  account: Account,
   messageHash: Fr,
   { timeoutSeconds = 120 }: { timeoutSeconds?: number } = {},
 ): Promise<void> {
   if (!sharedStack()) {
-    await waitForSandboxL1ToL2Message(wallet, account, messageHash, { timeoutSeconds })
+    await waitForSandboxL1ToL2Message(node, messageHash, { timeoutSeconds })
     return
   }
   const deadline = Date.now() + timeoutSeconds * 1000

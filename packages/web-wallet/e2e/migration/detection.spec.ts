@@ -140,7 +140,7 @@ test("portal roll A → B → C: residuals on A pop the dialog, Upgrade now move
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
     await navigateTo(page, "Withdraw")
     const sheet = await startExistingWithdrawal(page)
-    await sheet.getByPlaceholder("Search or paste an address").fill(WITHDRAW_EOA)
+    await sheet.getByLabel("Address", { exact: true }).fill(WITHDRAW_EOA)
     await sheet.getByRole("button", { name: "New address" }).click()
     await sheet.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
     await continueToAmount(page, sheet)

@@ -449,10 +449,7 @@ describe("deposit capacity: positive-rate portal, funded race and real refill", 
         sweeps[0]!.index,
       )
       expect(messageKey).not.toBeNull()
-      await waitForSandboxL1ToL2Message(sandbox.wallet, admin, messageKey!, {
-        timeoutSeconds: 300,
-        feePaymentMethod: sandbox.sponsoredFeePaymentMethod,
-      })
+      await waitForSandboxL1ToL2Message(sandbox.node, messageKey!, { timeoutSeconds: 300 })
       const before = await sandbox.tokenService.getBalance(recipient)
       await sandbox.tokenContract
         .withWallet(sandbox.wallet)
