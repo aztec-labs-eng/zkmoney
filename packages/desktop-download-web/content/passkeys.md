@@ -38,8 +38,8 @@ to the phone, only after the browser asks for it. A key that is already plugged 
 **On a computer, at sign-up**, zk.money asks **Where should your passkey live?** and lists the
 places this browser can use. Pick one, then choose **Continue**:
 
-- **1Password**, shown when a password manager's browser extension is detected and the browser can
-  use 1Password. If a browser extension other than 1Password pops up, dismiss it.
+- **1Password**, shown when the 1Password browser extension is recognized and the browser can use
+  1Password.
 - **This computer** (**This Mac** on a Mac), a password manager on the computer itself where
   zk.money knows it reads the passkey right: Google Password Manager in Chrome (on Windows, a Mac or
   Linux, signed in to your Google account), or Apple Passwords on a Mac on macOS 15 or later, in
@@ -51,6 +51,11 @@ places this browser can use. Pick one, then choose **Continue**:
 - **Security key**: a YubiKey 5 you plug in or tap. Open **About security keys** under it first:
   the key keeps the only copy of your passkey.
 
+While the passkey is being created, whichever option you picked, a red line above the button or
+spinner asks you to close a browser extension's own pop-up if one opens and to use the native
+passkey prompt.
+It shows when the sheet has recognized an extension zk.money cannot use.
+
 Safari and Firefox can't be asked to open their prompt on a phone or on a security key, so there the
 two are one option, **Your phone or a security key**, and you pick the device in the browser's
 prompt. In Firefox on Windows, choose "iPhone, iPad or Android device" for your phone, or "Security
@@ -58,12 +63,15 @@ key", not Windows Hello.
 
 1Password works on the computer through its browser extension: on Windows or Linux in Chrome, Edge,
 Brave or another Chromium browser, and on a Mac in Chrome, Edge, Brave or Safari 26.4 or later (see
-[1Password on a computer: use the browser extension](#1password-extension)). On Windows or Linux
-without the extension, the sheet asks you to install it and reload the page. On a Mac the 1Password
+[1Password on a computer: use the browser extension](#1password-extension)). On Windows or Linux, in a
+browser where 1Password's extension works for zk.money, the sheet asks you to install it and reload
+the page when no extension answers. With another manager's extension, Chrome still offers **This
+computer** with Google Password Manager; Edge, Brave and other Chromium browsers offer your phone
+or a security key. On a Mac the 1Password
 app can also save the passkey as the Mac's passkey provider: choose **This Mac**, then pick
 1Password when the Mac asks where to save it. In Firefox 153 or later that is the way, and if the
-Mac doesn't offer 1Password, use your phone. In the other Mac browsers, with the extension
-detected, you can choose **1Password** instead. Other browsers and other Macs use the phone or a
+Mac doesn't offer 1Password, use your phone. In the other Mac browsers, with the 1Password
+extension recognized, you can choose **1Password** instead. Other browsers and other Macs use the phone or a
 key. On macOS 15 or later, updating an older Safari or Firefox may let you save the passkey on the
 Mac with no QR code.
 
