@@ -60,3 +60,10 @@ export function slimArtifacts(): Plugin {
     },
   }
 }
+
+/** Only a build run with `STRIP_CONTRACT_DEBUG=true` slims; every other build ships the artifacts as compiled. */
+export function slimArtifactsIfAsked(
+  env: Record<string, string | undefined> = process.env,
+): Plugin[] {
+  return env.STRIP_CONTRACT_DEBUG === "true" ? [slimArtifacts()] : []
+}

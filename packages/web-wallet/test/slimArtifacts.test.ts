@@ -2,7 +2,7 @@
 /**
  * Every contract artifact the build ships slim keeps what the chain and the prover read: each
  * function's bytecode and verification key byte for byte, and the contract class id. Only the
- * debug-only fields may differ.
+ * debug-only fields may differ. Only a build run with STRIP_CONTRACT_DEBUG=true slims them.
  */
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs"
@@ -11,10 +11,12 @@ import { BarretenbergSync } from "@aztec/bb.js"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { beforeAll, describe, expect, it } from "vitest"
+import type { Plugin, UserConfig } from "vite"
 import {
   isCompiledContract,
   isSlimSource,
   slimArtifacts,
+  slimArtifactsIfAsked,
   slimContractArtifact,
 } from "../slimArtifacts"
 
@@ -116,4 +118,58 @@ describe("slim contract artifacts", () => {
     expect(slim.file_map ?? slim.fileMap).toEqual({})
     expect(load(join(REPO, "packages/web-wallet/package.json"))).toBeNull()
   })
+})
+
+describe("the STRIP_CONTRACT_DEBUG switch", () => {
+  /** The plugins `vite build` runs under this environment. */
+  async function buildPlugins(flag: string | undefined): Promise<Plugin[]> {
+    const saved = process.env.STRIP_CONTRACT_DEBUG
+    if (flag === undefined) delete process.env.STRIP_CONTRACT_DEBUG
+    else process.env.STRIP_CONTRACT_DEBUG = flag
+    try {
+      const { default: viteConfig } = await import("../vite.config")
+      const config = (viteConfig as (env: object) => UserConfig)({
+        mode: "production",
+        command: "build",
+        isSsrBuild: false,
+        isPreview: false,
+      })
+      return (config.plugins ?? []).flat(Infinity as 1) as Plugin[]
+    } finally {
+      if (saved === undefined) delete process.env.STRIP_CONTRACT_DEBUG
+      else process.env.STRIP_CONTRACT_DEBUG = saved
+    }
+  }
+
+  /** What the build loads for an artifact: the first plugin `load` that answers, else the file. */
+  async function builtArtifact(plugins: Plugin[], file: string): Promise<string> {
+    for (const plugin of plugins) {
+      const load = typeof plugin?.load === "function" ? plugin.load : plugin?.load?.handler
+      const out = await load?.call({} as never, file)
+      if (out != null) return typeof out === "string" ? out : out.code
+    }
+    return readFileSync(file, "utf8")
+  }
+
+  it.each([undefined, "", "false", "1"])(
+    "leaves every artifact as compiled when it is %j",
+    async (flag) => {
+      expect(
+        slimArtifactsIfAsked(flag === undefined ? {} : { STRIP_CONTRACT_DEBUG: flag }),
+      ).toEqual([])
+      const plugins = await buildPlugins(flag)
+      expect(plugins.map((p) => p?.name)).not.toContain("slim-artifacts")
+      for (const file of [...files.ours, ...files.aztec]) {
+        expect(await builtArtifact(plugins, file)).toBe(readFileSync(file, "utf8"))
+      }
+    },
+    120_000,
+  )
+
+  it("slims them in a build run with it set to true", async () => {
+    const plugins = await buildPlugins("true")
+    expect(plugins.map((p) => p?.name)).toContain("slim-artifacts")
+    const built = JSON.parse(await builtArtifact(plugins, files.ours[0]))
+    expect(built.file_map ?? built.fileMap).toEqual({})
+  }, 120_000)
 })
