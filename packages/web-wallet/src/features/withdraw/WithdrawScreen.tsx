@@ -13,6 +13,7 @@ import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { ensClient } from "../../lib/ens"
 import { shortL1Addr } from "../../ui/format"
+import { Blockie, L1AddressText } from "../../ui/L1AddressText"
 import { useBack } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
@@ -68,18 +69,6 @@ export function useSavedL1Wallets(limit = 3): SavedL1Wallet[] {
 const TAGS = { "linked-deposit": "Has history", "withdrew-before": "Used before" } as const
 /** How long a pressed row waits on Ethereum before the address reads as unchecked. */
 const VERDICT_WAIT_MS = 5_000
-
-/** The first and last four hex digits stand out, so a destination can be checked by eye. */
-function HexAddress({ address, full }: { address: string; full?: boolean }) {
-  const strong = { color: "var(--text-primary)" }
-  return (
-    <span style={{ overflowWrap: "anywhere" }}>
-      0x<strong style={strong}>{address.slice(2, 6)}</strong>
-      {full ? address.slice(6, -4) : `${address.slice(6, 10)}…${address.slice(-8, -4)}`}
-      <strong style={strong}>{address.slice(-4)}</strong>
-    </span>
-  )
-}
 
 /**
  * Existing-address withdrawal, as a sheet over the method step: pick or paste a destination, read
@@ -332,15 +321,10 @@ export function WithdrawScreen() {
                         style={{ flex: 1, paddingBlock: 12, background: "none" }}
                         onClick={() => setGoing(true)}
                       >
-                        <span
-                          className="ww-deposit__connect-icon"
-                          style={{ width: 44, height: 44 }}
-                        >
-                          <img src={walletIcon} alt="" width={16} height={14} />
-                        </span>
+                        <Blockie address={target} size={44} />
                         <span className="ww-deposit__connect-text">
                           <b>{name ?? "Address"}</b>
-                          <HexAddress address={target} />
+                          <L1AddressText address={target} cut />
                         </span>
                         {tie(target) && (
                           <span
@@ -377,15 +361,10 @@ export function WithdrawScreen() {
                           }}
                           onClick={() => (ensPick ? setGoing(true) : pick(w.address))}
                         >
-                          <span
-                            className="ww-deposit__connect-icon"
-                            style={{ width: 44, height: 44 }}
-                          >
-                            <img src={walletIcon} alt="" width={16} height={14} />
-                          </span>
+                          <Blockie address={w.address} size={44} />
                           <span className="ww-deposit__connect-text">
                             <b>{w.name}</b>
-                            <HexAddress address={w.address} />
+                            <L1AddressText address={w.address} cut />
                           </span>
                           {tag && (
                             <span
@@ -473,7 +452,8 @@ export function WithdrawScreen() {
                   className="ww-withdraw__box"
                   style={{ fontSize: 11, boxShadow: "inset 0 0 0 1px var(--accent-pink)" }}
                 >
-                  <HexAddress address={chosen.recipient} full />
+                  <Blockie address={chosen.recipient} />
+                  <L1AddressText address={chosen.recipient} />
                 </span>
               </div>
               <VerdictCard kind={chosen.kind} address={chosen.recipient} />
