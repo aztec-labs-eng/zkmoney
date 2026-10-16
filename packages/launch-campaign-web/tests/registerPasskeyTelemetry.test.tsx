@@ -178,6 +178,7 @@ describe("the register screen reports each passkey attempt once", () => {
         // not tell.
         platform_authenticator: "unknown",
         device_class: "phone",
+        extension: "none",
         os: "ios",
         os_major: 18,
         browser: "safari",
@@ -262,6 +263,7 @@ describe("the register screen reports each passkey attempt once", () => {
       route: "unknown",
       prompts: "0",
       device_class: "laptop",
+      extension: "none",
       os: "macos",
       browser: "safari",
       browser_major: 17,
