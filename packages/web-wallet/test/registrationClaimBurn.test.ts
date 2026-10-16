@@ -32,6 +32,9 @@ const h = vi.hoisted(() => ({
   cacheClaim: vi.fn(async (..._args: unknown[]) => {}),
   broadcastCalls: vi.fn(async (..._args: unknown[]) => [{ __fake: "notify" }, { __fake: "sweep" }]),
   sendAlone: vi.fn(async (..._args: unknown[]) => "0xbroadcast"),
+  // The claim's two reads of the escrow: its voucher and its note.
+  voucherUses: vi.fn(async (..._args: unknown[]) => 1),
+  note: vi.fn(async (..._args: unknown[]) => ({ amount: 3n * 10n ** 18n })),
 }))
 vi.mock("../src/features/broadcasts/registrationExecutor", () => ({
   registrationBroadcastPayload: h.payload,
@@ -52,7 +55,7 @@ vi.mock("@obsidion/sdk", async (original) => ({
     paylinkType: "paylink_direct",
     secret: { toString: () => "secret", toBuffer: () => new Uint8Array(32) },
   }),
-  paylinkVoucherUses: async () => 1,
+  paylinkVoucherUses: h.voucherUses,
 }))
 vi.mock("../src/config/env", async (original) => ({
   ...(await original<typeof import("../src/config/env")>()),
@@ -65,7 +68,7 @@ vi.mock("../src/config/oxideTuple", async (original) => ({
 }))
 vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<typeof import("@obsidion/front-core")>()),
-  readPaylinkNote: async () => ({ amount: 3n * 10n ** 18n }),
+  readPaylinkNote: h.note,
   TxLifecycleService: {
     getInstance: () => ({
       startTrackingTx: async () => "claim-row",
@@ -105,7 +108,10 @@ const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGa
 const { getBroadcastLedger, freshPayloads, resetBroadcastsForTests, startBroadcasts } =
   await import("../src/features/broadcasts/broadcasts")
 const { ClaimBatchFullError } = await import("@obsidion/sdk")
-const { getOperationStore } = await import("../src/features/operations/operations")
+const { getOperationStore, getOperationsInProgress } = await import(
+  "../src/features/operations/operations"
+)
+const { trackBackgroundProve } = await import("../src/features/provingGate")
 
 const account = `0x${"aa".repeat(20)}`
 const l2Address = `0x${"bb".repeat(32)}` as const
@@ -624,5 +630,36 @@ describe("a registration-funding claim's burn record", () => {
     h.getTxReceipt.mockResolvedValue({ status: TxStatus.DROPPED } as never)
     await expect(fund()).rejects.toThrow("Node rejected the batch")
     expect(withdrawals()[0]).toMatchObject({ phase: "failed", error: "Node rejected the batch" })
+  })
+})
+
+describe("the claim's bell row", () => {
+  const row = () => getOperationsInProgress().find((op) => op.flow === "paylink-claim")
+
+  it("is listed before the voucher and note reads answer, which run together", async () => {
+    let answerVoucher!: (uses: number) => void
+    let answerNote!: (note: { amount: bigint }) => void
+    h.voucherUses.mockImplementationOnce(() => new Promise((r) => (answerVoucher = r)))
+    h.note.mockImplementationOnce(() => new Promise((r) => (answerNote = r)))
+    const claim = fund()
+    await vi.waitFor(() => expect(h.note).toHaveBeenCalled())
+    expect(h.voucherUses).toHaveBeenCalled()
+    const { operationId, summary } = row()!
+    expect(summary).toBe("Paylink")
+
+    answerVoucher(1)
+    answerNote({ amount: 3n * 10n ** 18n })
+    expect(await claim).toBe(HASH)
+    expect(getOperationStore().get(operationId)?.summary).toBe("$3 paylink")
+  })
+
+  it("is listed while a background proof finishes ahead of the claim", async () => {
+    let finishProof!: () => void
+    void trackBackgroundProve(() => new Promise<void>((r) => (finishProof = r)))
+    const claim = fund()
+    await vi.waitFor(() => expect(row()).toBeDefined())
+    expect(h.voucherUses).not.toHaveBeenCalled()
+    finishProof()
+    expect(await claim).toBe(HASH)
   })
 })

@@ -775,17 +775,20 @@ async function claimSponsoredLinkFlow(
   onStage?.("building")
   const svc = service(deps)
   const params = decodePaylinkInline(fragment)
-  const { sponsor, voucherRail } = await claimRail(deps, params, Boolean(opts?.fundRegistration))
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
     throw new Error("This link is locked to an email — sign in first to prove ownership")
   }
-  if (isEmail) {
-    await deps.contractService.registerContractWithName(DEFAULT_CONTRACTS.oidcKeyRegistry)
-  }
+  // The operation's row is up already; these reads only fill it in, and none waits on another.
+  const [{ sponsor, voucherRail }, note] = await Promise.all([
+    claimRail(deps, params, Boolean(opts?.fundRegistration)),
+    readPaylinkNote(svc, params),
+    isEmail
+      ? deps.contractService.registerContractWithName(DEFAULT_CONTRACTS.oidcKeyRegistry)
+      : undefined,
+  ])
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
   const decimals = tokenDecimalsForNetwork(getConfig().network)
-  const note = await readPaylinkNote(svc, params)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
   const { queueId, operationId } = await startPaylinkRow(
     deps,
