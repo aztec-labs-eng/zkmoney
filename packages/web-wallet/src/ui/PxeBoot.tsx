@@ -35,6 +35,7 @@ import { fireEvent } from "../lib/analytics"
 import { createExternalState } from "../lib/externalState"
 import { provingDevice } from "../lib/provingDevice"
 import { isActiveTab } from "../platform/storage/activeTab"
+import { barretenbergWasm } from "../platform/bbWasm"
 import { reloadPage } from "../platform/storage/walletStorage"
 
 /** `idle`: the boot waits for a screen that needs it (`bootWaitsForDemand`). */
@@ -212,6 +213,8 @@ function bootOnce(
     await initializePXE({
       node,
       proverEnabled: getConfig().proverEnabled,
+      // The boot's bb.js, so the first proof downloads it no second time.
+      bbWasmPath: barretenbergWasm().wasmPath,
       store,
       chainIdentity: identity,
     }).catch((e: unknown) => {
