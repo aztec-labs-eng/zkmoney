@@ -9,7 +9,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { Modal, ModalSuspension } = await import("../src/ui/Modal")
+const { Modal, ModalCard, ModalFrame, ModalSuspension } = await import("../src/ui/Modal")
 const { BrowserPasskeyCeremony } = await import("@obsidion/passkey-web")
 
 const CEREMONY_TIMING = {
@@ -68,6 +68,45 @@ describe("Modal", () => {
   async function render(node: React.ReactElement) {
     await act(async () => root.render(node))
   }
+
+  it("keeps chrome outside the scroll body", async () => {
+    await render(
+      <Modal title="Details" chrome={<button>Fixed action</button>}>
+        <p>Scrollable details</p>
+      </Modal>,
+    )
+    const chrome = container.querySelector(".ww-modal > button")!
+    const body = container.querySelector(".ww-modal__body")!
+    expect(chrome.textContent).toBe("Fixed action")
+    expect(body.contains(chrome)).toBe(false)
+    expect(body.textContent).toBe("Scrollable details")
+  })
+
+  it("lets content own its scroll container", async () => {
+    await render(<Modal bodyScroll={false}><button>List action</button></Modal>)
+    expect(container.querySelector(".ww-modal__body")).toBeNull()
+    expect(container.querySelector(".ww-modal > button")?.textContent).toBe("List action")
+  })
+
+  it("shares a frame without flattening a nested modal", async () => {
+    function Setup() {
+      const [open, setOpen] = React.useState(false)
+      return (
+        <ModalFrame label="Account setup">
+          <ModalCard variant="bare">
+            <button onClick={() => setOpen(true)}>Deposit</button>
+            {open && <Modal title="Deposit"><button>Continue</button></Modal>}
+          </ModalCard>
+        </ModalFrame>
+      )
+    }
+    await render(<Setup />)
+    act(() => container.querySelector("button")!.click())
+    expect(container.querySelectorAll("dialog")).toHaveLength(2)
+    const inner = container.querySelector('dialog[aria-label="Deposit"]')!
+    expect(inner.closest(".ww-modal__inner")).not.toBeNull()
+    expect(inner.contains(document.activeElement)).toBe(true)
+  })
 
   it("is named, takes focus on open, and hands it back on close", async () => {
     await render(
@@ -294,7 +333,7 @@ describe("Modal", () => {
     await render(form(false))
     const frame = dialog() as HTMLDialogElement
     const input = container.querySelector("input")!
-    const connect = container.querySelector(".ww-modal > button") as HTMLButtonElement
+    const connect = container.querySelector(".ww-modal__inner > button") as HTMLButtonElement
     input.value = "123"
     connect.focus()
     await render(form(true))

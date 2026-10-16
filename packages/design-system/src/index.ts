@@ -47,9 +47,19 @@ export {
   STATUS_STYLE,
   statusBadgeStyle,
   type ActivityListRowProps,
+  type ActivityListRowVariant,
   type StatusLabel,
   type TransactionRowAction,
 } from "./components/ActivityListRow"
+export {
+  ActivityRowVariantContext,
+  useActivityRowVariant,
+} from "./components/ActivityRowVariantContext"
+export {
+  ActionMenu,
+  type ActionMenuAction,
+  type ActionMenuTriggerProps,
+} from "./components/ActionMenu"
 export {
   SettingsRow,
   ContactRow,

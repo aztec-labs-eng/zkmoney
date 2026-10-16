@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { extensionAnswersPasskeys, onPasskeyRequest } from "@obsidion/passkey-web"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
+import { ScrollArea } from "./ScrollArea"
 
 type ModalLifecycle = { suspend: () => void; resume: () => void }
 const SuspensionContext = createContext<{
@@ -279,29 +280,76 @@ export function ModalFrame({ label, role = "dialog", onClose, overlayClassName, 
   </FrameContext.Provider>
 }
 
-/**
- * Shared flow sheet. Callers omit onClose while an operation must finish through its own controls.
- * Create and bare variants keep caller-owned content and existing specialized scroll containers.
- */
-export function Modal({
-  title,
-  label,
-  onBack,
-  onClose,
-  className,
-  variant,
-  role = "dialog",
-  children,
-}: {
+interface ModalProps {
   title?: string
   label?: string
   onBack?: () => void
   onClose?: () => void
   className?: string
+  contentClassName?: string
   variant?: "create" | "bare" | "page"
+  desktopSize?: "medium" | "wide"
   role?: "dialog" | "alertdialog"
+  chrome?: ReactNode
+  bodyScroll?: boolean
   children: ReactNode
-}) {
+}
+
+/** A sheet card that can share a persistent dialog with other steps. */
+export function ModalCard({
+  title,
+  onBack,
+  onClose,
+  className,
+  contentClassName,
+  variant,
+  desktopSize,
+  chrome,
+  bodyScroll = true,
+  children,
+}: ModalProps) {
+  return (
+    <div
+      tabIndex={-1}
+      onClick={(e: MouseEvent) => e.stopPropagation()}
+      className={[
+        "ww-modal",
+        variant === "create" && "ww-modal--create",
+        variant === "page" && "ww-modal--page",
+        desktopSize && `ww-modal--${desktopSize}`,
+        className,
+      ].filter(Boolean).join(" ")}
+    >
+      {variant === "create" && onClose && (
+        <div className="ww-modal__close">
+          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        </div>
+      )}
+      {(variant === undefined || variant === "page") && (title || onBack || onClose) && (
+        <div className="ww-modal__head">
+          <span className="ww-modal__head-slot">
+            {onBack && <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />}
+          </span>
+          <span className="ww-modal__head-title">
+            {title && <GradientText className="zkm-type-sheet-title">{title}</GradientText>}
+          </span>
+          <span className="ww-modal__head-slot">
+            {onClose && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
+          </span>
+        </div>
+      )}
+      {chrome}
+      {variant === "page" || !bodyScroll ? children : (
+        <ScrollArea variant="sheet" innerClassName={contentClassName}>
+          {children}
+        </ScrollArea>
+      )}
+    </div>
+  )
+}
+
+/** Shared flow sheet with native focus and background interaction. */
+export function Modal({ label, title, role = "dialog", onClose, variant, ...props }: ModalProps) {
   return (
     <ModalFrame
       label={label ?? title}
@@ -309,36 +357,7 @@ export function Modal({
       onClose={onClose}
       overlayClassName={variant === "page" ? "ww-modal-overlay--page" : undefined}
     >
-      <div
-        tabIndex={-1}
-        onClick={(e: MouseEvent) => e.stopPropagation()}
-        className={[
-          "ww-modal",
-          variant === "create" && "ww-modal--create",
-          variant === "page" && "ww-modal--page",
-          className,
-        ].filter(Boolean).join(" ")}
-      >
-        {variant === "create" && onClose && (
-          <div className="ww-modal__close">
-            <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-          </div>
-        )}
-        {(variant === undefined || variant === "page") && (title || onBack || onClose) && (
-          <div className="ww-modal__head">
-            <span className="ww-modal__head-slot">
-              {onBack && <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />}
-            </span>
-            <span className="ww-modal__head-title">
-              {title && <GradientText size={24} weight={700}>{title}</GradientText>}
-            </span>
-            <span className="ww-modal__head-slot">
-              {onClose && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
-            </span>
-          </div>
-        )}
-        {children}
-      </div>
+      <ModalCard title={title} onClose={onClose} variant={variant} {...props} />
     </ModalFrame>
   )
 }

@@ -49,18 +49,24 @@ export interface StatusBadgeProps {
   label: string
   badgeStyle: StatusBadgeStyle
   className?: string
+  variant?: "pill" | "text"
 }
 
-/** Tiny colored capsule under a row amount (Pending / Unclaimed / You owe / Failed / Cancelled). */
-export function StatusBadge({ label, badgeStyle, className }: StatusBadgeProps) {
+/** Colored status under a row amount, as a pill or plain text. */
+export function StatusBadge({ label, badgeStyle, className, variant = "pill" }: StatusBadgeProps) {
   const color = BADGE_COLORS[badgeStyle]
   return (
     <span
-      className={["zkm-status-badge", className].filter(Boolean).join(" ")}
-      style={{ color, background: `color-mix(in srgb, ${color} 3%, transparent)` }}
+      className={["zkm-status-badge", variant === "text" && "zkm-status-badge--text", className]
+        .filter(Boolean)
+        .join(" ")}
+      style={{
+        color,
+        background: variant === "pill" ? `color-mix(in srgb, ${color} 3%, transparent)` : undefined,
+      }}
     >
       <span>{label}</span>
-      {BADGE_CLOCK[badgeStyle] && <Icon name="clock" size={12} />}
+      {variant === "pill" && BADGE_CLOCK[badgeStyle] && <Icon name="clock" size={12} />}
     </span>
   )
 }
