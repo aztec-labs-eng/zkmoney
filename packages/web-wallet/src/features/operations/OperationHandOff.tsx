@@ -25,9 +25,11 @@ export interface OperationHandOffProps {
   renderWorking?: (beat: PayWorkingBeat, label?: string, hint?: ReactNode) => ReactNode
   /**
    * `sent` holds the beat through the proof, for a flow whose next screen would compete with it:
-   * it leaves once the operation is sent.
+   * it leaves once the operation is sent. `prepared` holds it through every ceremony and proof the
+   * flow asks for, until `prepared` is set.
    */
-  until?: "handoff" | "sent"
+  until?: "handoff" | "sent" | "prepared"
+  prepared?: boolean
 }
 
 /** Settled, or `sent` and released: the chain has it, and nothing is left for this page to show. */
@@ -40,6 +42,7 @@ export function OperationHandOff({
   onCancel,
   renderWorking,
   until = "handoff",
+  prepared = false,
 }: OperationHandOffProps) {
   const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
   const [, refresh] = useReducer((n: number) => n + 1, 0)
@@ -61,6 +64,11 @@ export function OperationHandOff({
     const check = () => {
       rootId.current ??= currentOperation(store.list())?.operationId
       const root = rootId.current ? store.get(rootId.current) : null
+      if (until === "prepared") {
+        if (root && leftPage(root, store.isLive(root.operationId))) leave()
+        else refresh()
+        return
+      }
       if (until === "sent") {
         if (root?.state === "sent" || root?.state === "settled") return leave()
         if (root?.provingStartedAt !== undefined) setBeat("proving")
@@ -80,11 +88,15 @@ export function OperationHandOff({
   }, [leave, until])
 
   useEffect(() => {
+    if (until === "prepared" && prepared) leave()
+  }, [leave, until, prepared])
+
+  useEffect(() => {
     const onStart = () => setBeat("signing")
     const onEnd = (e: { failed?: boolean }) => {
       if (e.failed) return
-      if (until === "sent") setBeat("proving")
-      else leave()
+      if (until === "handoff") leave()
+      else setBeat("proving")
     }
     provingProgress.on("signing-start", onStart)
     provingProgress.on("signing-end", onEnd)

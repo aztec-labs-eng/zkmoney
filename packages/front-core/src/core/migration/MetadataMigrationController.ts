@@ -42,12 +42,13 @@ export class MetadataMigrationController {
 
   /**
    * start=true is the user's initial action; subsequent calls reconcile the same saved plan.
-   * `observeOnly` never prepares, signs or sends.
+   * `observeOnly` never prepares, signs or sends; `onPrepared` fires once a start has approved and
+   * proven everything it needs.
    */
   advance(
     start = false,
     signal?: AbortSignal,
-    { observeOnly = false }: { observeOnly?: boolean } = {},
+    { observeOnly = false, onPrepared }: { observeOnly?: boolean; onPrepared?: () => void } = {},
   ): Promise<MetadataMigrationRecord | null> {
     if (this.running) return this.running
     const run = this.lock(async () => {
@@ -66,7 +67,7 @@ export class MetadataMigrationController {
           await this.storage.setItem(this.key, JSON.stringify(next))
           this.publish(next)
         },
-        { start, signal, observeOnly },
+        { start, signal, observeOnly, onPrepared },
       )
       this.publish(result)
       return result

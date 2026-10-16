@@ -57,6 +57,25 @@ describe("OperationHandOff", () => {
     expect(onLeave).toHaveBeenCalledOnce()
   })
 
+  it("holds a flow with several ceremonies and proofs until it says it is prepared", async () => {
+    await begin("op-prepared")
+    const prepared = (done: boolean) =>
+      act(async () =>
+        root.render(<OperationHandOff onLeave={onLeave} until="prepared" prepared={done} />),
+      )
+    await prepared(false)
+    await act(async () => provingProgress.emitSigningStart())
+    await act(async () => provingProgress.emitSigningEnd())
+    expect(container.textContent).toContain("Proving privately")
+    await act(async () => provingProgress.emitStageStart("proving", "op-prepared"))
+    await act(async () => provingProgress.emitSigningStart())
+    expect(container.textContent).toContain("Confirm with passkey")
+    expect(onLeave).not.toHaveBeenCalled()
+    await prepared(true)
+    expect(onLeave).toHaveBeenCalledOnce()
+    expect(store().get("op-prepared")?.handedOffAt).toBeDefined()
+  })
+
   it("leaves when a flow with no ceremony starts proving", async () => {
     await begin("op-no-ceremony")
     await render()

@@ -12,15 +12,23 @@ export async function runMetadataMigration(
      * stops once the run needs the user, never signing or sending.
      */
     observeOnly?: boolean
+    /** Fires once the user's start has approved and proven everything: the rest needs no prompt. */
+    onPrepared?: () => void
+    /** Return once every batch is sent: what is left needs no tab. */
+    untilArriving?: boolean
   },
 ) {
   const observeOnly = options.observeOnly ?? false
   let start = !observeOnly
   while (!options.signal.aborted) {
-    const record = await controller.advance(start, options.signal, { observeOnly })
+    const record = await controller.advance(start, options.signal, {
+      observeOnly,
+      ...(start && options.onPrepared ? { onPrepared: options.onPrepared } : {}),
+    })
     start = false
     await options.onProgress?.()
     if (observeOnly && record?.phase !== "arriving") return record
+    if (options.untilArriving && record?.phase === "arriving") return record
     if (
       !record ||
       record.phase === "done" ||

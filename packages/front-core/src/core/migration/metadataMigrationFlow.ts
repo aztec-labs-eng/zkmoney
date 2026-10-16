@@ -123,8 +123,9 @@ function needsApproval(error: unknown): boolean {
  * A completed migration is observed again, since funds can reach the source after it.
  *
  * `start` is the user's own action: before anything is published it first rebuilds the saved plan,
- * so `signal` can still stop it. A cancel leaves the record as last saved. `observeOnly` reconciles
- * what was sent and saves what it sees, but never prepares, signs or sends.
+ * so `signal` can still stop it. A cancel leaves the record as last saved. `onPrepared` fires once
+ * that pass has nothing left to approve or prove. `observeOnly` reconciles what was sent and saves
+ * what it sees, but never prepares, signs or sends.
  */
 export async function advanceMetadataMigration(
   initial: MetadataMigrationRecord,
@@ -134,7 +135,13 @@ export async function advanceMetadataMigration(
     start = false,
     signal,
     observeOnly = false,
-  }: { start?: boolean; signal?: AbortSignal; observeOnly?: boolean } = {},
+    onPrepared,
+  }: {
+    start?: boolean
+    signal?: AbortSignal
+    observeOnly?: boolean
+    onPrepared?: () => void
+  } = {},
 ): Promise<MetadataMigrationRecord> {
   let record = { ...initial }
   const save = async (patch: Partial<MetadataMigrationRecord>) => {
@@ -162,6 +169,7 @@ export async function advanceMetadataMigration(
       await steps.ready(record.plan, signal, !unpublished, progress)
       signal?.throwIfAborted()
     }
+    if (start && !observeOnly) onPrepared?.()
     const plan = record.plan!
     const observed = await steps.observe(record)
     await save({

@@ -98,6 +98,10 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(entry({ type: "migration.residuals" }))).toEqual({ migration: true })
   })
 
+  it("opens the migration dialog, in place, for an upgrade that needs the user", () => {
+    expect(notificationRoute(entry({ type: "migration.run" }))).toEqual({ migration: true })
+  })
+
   it("opens the claim screen for a registration in flight", () => {
     expect(notificationRoute(entry({ type: "registration.pending", tag: "alice" }))).toEqual({
       to: "/claim/alice",
