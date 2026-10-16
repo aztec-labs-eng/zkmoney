@@ -2504,28 +2504,28 @@ order by approvals desc`,
       {
         name: "Signup conversion",
         description:
-          "Signup steps in the range, counted once by uuid, and each step as a percent of the one before (_pct) and of landings (completed_of_landed_pct). get_started counts every Get started click. accounts counts new passkeys only, not a reused one. The tag draw is left out: an own-tag or ticket signup skips it.",
+          "Signup steps in the range, counted once by uuid, ending when the registration deposit is first funded. Each step is a percent of the one before (_pct); funded_of_landed_pct is the whole chain. get_started counts every Get started click; accounts counts new passkeys only. A ticket signup owes no deposit, so it stops at completed.",
         query: hogql(
           `
-select landed, get_started, passkeys, accounts, completed, entered_wallet,
+select landed, get_started, passkeys, accounts, completed, deposit_funded,
   round(100 * get_started / nullIf(landed, 0), 1) as get_started_pct,
   round(100 * passkeys / nullIf(get_started, 0), 1) as passkeys_pct,
   round(100 * accounts / nullIf(passkeys, 0), 1) as accounts_pct,
   round(100 * completed / nullIf(accounts, 0), 1) as completed_pct,
-  round(100 * entered_wallet / nullIf(completed, 0), 1) as entered_wallet_pct,
-  round(100 * completed / nullIf(landed, 0), 1) as completed_of_landed_pct
+  round(100 * deposit_funded / nullIf(completed, 0), 1) as deposit_funded_pct,
+  round(100 * deposit_funded / nullIf(landed, 0), 1) as funded_of_landed_pct
 from (
   select countIf(event = 'onboarding_started') as landed,
     countIf(event = 'onboarding_create_attempted') as get_started,
     countIf(event = 'passkey_ceremony') as passkeys,
     countIf(event = 'onboarding_account_created' and mode = 'create') as accounts,
     countIf(event = 'onboarding_completed') as completed,
-    countIf(event = 'wallet_entered') as entered_wallet
+    countIf(event = 'registration_deposit_funded') as deposit_funded
   from (
     select distinct uuid, event, properties.mode as mode
     from events
     where (event in ('onboarding_started', 'onboarding_create_attempted',
-        'onboarding_account_created', 'onboarding_completed', 'wallet_entered')
+        'onboarding_account_created', 'onboarding_completed', 'registration_deposit_funded')
       or (event = 'passkey_ceremony' and properties.platform = 'web-signup'
         and properties.ceremony = 'create' and properties.outcome = 'succeeded'))
       and {filters}
