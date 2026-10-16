@@ -60,6 +60,12 @@ export type MigrationRunNotificationTarget = {
   type: "migration.run"
 }
 
+/** One upgrade's batches and their arrivals: activity's row for the run. */
+export type UpgradeRunNotificationTarget = {
+  type: "upgrade.run"
+  run: string
+}
+
 export type AppNotificationTarget =
   | BridgeNotificationTarget
   | TransferNotificationTarget
@@ -69,6 +75,7 @@ export type AppNotificationTarget =
   | ContactAddedNotificationTarget
   | MigrationResidualsNotificationTarget
   | MigrationRunNotificationTarget
+  | UpgradeRunNotificationTarget
   | {
       type: string
       [key: string]: unknown

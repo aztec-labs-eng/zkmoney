@@ -1,5 +1,6 @@
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
+import type { SIPADepositRecord } from "../services/deposits/SIPADepositStore"
 import type { MetadataMigrationRecord } from "./metadataMigrationFlow"
 
 /** One refund batch of an upgrade, as activity shows it. */
@@ -18,6 +19,11 @@ export interface UpgradeBatchItem {
   state: "planned" | "sent" | "refunded" | "received"
   tx?: string
   startTime: number
+}
+
+/** A batch has arrived once its deposit is credited; a recovery to Ethereum or a failure is not. */
+export function upgradeBatchArrived(arrival?: Pick<SIPADepositRecord, "phase">): boolean {
+  return arrival?.phase === "claimed"
 }
 
 const RUNS_KEY = "metadata-migration/runs"
