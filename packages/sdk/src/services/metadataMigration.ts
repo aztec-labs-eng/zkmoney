@@ -51,15 +51,15 @@ export class StalePlanError extends Error {
   }
 }
 
-/** Why a retry repeats a stop: another account or deployment is signed in, or chain state forbids it. */
-export type MigrationHalt = "account" | "chain"
+/**
+ * Why a retry soon repeats a stop: another account or deployment is in use, a sent transaction
+ * reverted, or a saved transfer's deposit address no longer resolves to the one approved.
+ */
+export type MigrationHalt = "account" | "reverted" | "recipient"
 
-/** A stop no retry clears, so the durable flow stops for the user at once. */
+/** A stop a blind retry repeats, so the durable flow stops for the user at once. */
 export class MigrationHaltedError extends Error {
-  constructor(
-    readonly halt: MigrationHalt,
-    message: string,
-  ) {
+  constructor(readonly halt: MigrationHalt, message: string) {
     super(message)
     this.name = "MigrationHaltedError"
   }

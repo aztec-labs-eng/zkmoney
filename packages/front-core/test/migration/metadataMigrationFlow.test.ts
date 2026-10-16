@@ -133,10 +133,14 @@ describe("shared metadata migration", () => {
     steps.prepare = vi.fn(async (draft, saveDraft) => {
       if (draft) return "signed-plan"
       await saveDraft("coordinates")
-      throw new Error("The operation either timed out or was not allowed")
+      throw new DOMException("The operation either timed out or was not allowed", "NotAllowedError")
     })
     await drive({ start: true })
-    expect(stored()).toMatchObject({ phase: "needsAttention", draft: "coordinates" })
+    expect(stored()).toMatchObject({
+      phase: "needsAttention",
+      draft: "coordinates",
+      refused: true,
+    })
     expect(stored().plan).toBeUndefined()
     await drive({ start: true })
     expect(steps.prepare).toHaveBeenLastCalledWith(
@@ -326,7 +330,7 @@ describe("shared metadata migration", () => {
       phase: "needsAttention",
       allowance: "spent",
       bootstrapStatus: "reverted",
-      halt: "chain",
+      halt: "reverted",
     })
     expect(steps.broadcast).toHaveBeenCalledTimes(1)
     expect(steps.fund).not.toHaveBeenCalled()

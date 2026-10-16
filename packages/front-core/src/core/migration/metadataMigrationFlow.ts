@@ -37,8 +37,10 @@ export interface MetadataMigrationRecord {
   error?: string
   /** The error was a stale plan, so the next run prepares again. */
   stale?: boolean
-  /** The error repeats on every retry, and why. */
+  /** The error repeats on a retry soon, and why. */
   halt?: MigrationHalt
+  /** The user closed a passkey prompt, or it timed out. */
+  refused?: boolean
   /** Batch approvals given so far in this run's preparation, of how many. */
   approvals?: { approved: number; total: number }
 }
@@ -109,6 +111,12 @@ function haltOf(error: unknown): MigrationHalt | undefined {
   return (error as Error | undefined)?.name === "MigrationHaltedError"
     ? (error as MigrationHaltedError).halt
     : undefined
+}
+
+/** A browser passkey prompt that was closed or timed out before it answered. */
+function refusedPrompt(error: unknown): boolean {
+  const name = (error as { name?: unknown } | undefined)?.name
+  return name === "NotAllowedError" || name === "AbortError"
 }
 
 function needsApproval(error: unknown): boolean {
@@ -201,7 +209,7 @@ export async function advanceMetadataMigration(
       if (record.subscriptionTx && observed.subscriptionStatus !== "dropped") {
         if (observed.subscriptionStatus === "reverted") {
           throw new MigrationHaltedError(
-            "chain",
+            "reverted",
             "The sponsorship transaction reverted. Its consumed attestation and subscription must be reconciled before retrying",
           )
         }
@@ -217,7 +225,7 @@ export async function advanceMetadataMigration(
     } else if (record.bootstrapTx) {
       if (observed.bootstrapStatus === "reverted") {
         throw new MigrationHaltedError(
-          "chain",
+          "reverted",
           "The upgrade transaction was included but its public execution reverted. The initial sponsored allowance may be spent; a free retry is unavailable",
         )
       }
@@ -242,8 +250,7 @@ export async function advanceMetadataMigration(
       }
     } else {
       if (observed.bootstrapSpent && !observed.recurringSponsorship) {
-        throw new MigrationHaltedError(
-          "chain",
+        throw new Error(
           "This identity has already used its initial sponsored transaction on this FPC. Changing metadata does not renew that allowance",
         )
       }
@@ -270,6 +277,7 @@ export async function advanceMetadataMigration(
       error: error instanceof Error ? error.message : String(error),
       stale: isStalePlan(error) || undefined,
       halt: haltOf(error),
+      refused: refusedPrompt(error) || undefined,
     })
   }
   return record

@@ -5,12 +5,12 @@ import type { MetadataMigrationController } from "../../src/core/migration/Metad
 afterEach(() => vi.useRealTimers())
 
 describe("authorized migration run", () => {
-  it("continues through message waits and stops on an error a retry repeats", async () => {
+  it("continues through message waits and stops on an actionable error", async () => {
     vi.useFakeTimers()
     const advance = vi
       .fn()
       .mockResolvedValueOnce({ phase: "awaitingMessages" })
-      .mockResolvedValueOnce({ phase: "needsAttention", error: "reverted", halt: "chain" })
+      .mockResolvedValueOnce({ phase: "needsAttention", error: "source unavailable" })
     const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
       signal: new AbortController().signal,
       pollMs: 10,
@@ -18,49 +18,43 @@ describe("authorized migration run", () => {
     await vi.advanceTimersByTimeAsync(10)
     expect(await run).toMatchObject({ phase: "needsAttention" })
     expect(advance.mock.calls).toEqual([
-      [true, expect.any(AbortSignal), { observeOnly: false, onPrepared: expect.any(Function) }],
+      [true, expect.any(AbortSignal), { observeOnly: false }],
       [false, expect.any(AbortSignal), { observeOnly: false }],
     ])
     await vi.advanceTimersByTimeAsync(100)
     expect(advance).toHaveBeenCalledTimes(2)
   })
 
-  it("tries a failed step again by itself once the user's approvals are given", async () => {
+  it("tries a failed step again by itself when its passes cannot prompt", async () => {
     vi.useFakeTimers()
     const advance = vi
       .fn()
-      .mockImplementationOnce(async (_start, _signal, { onPrepared }) => {
-        onPrepared()
-        return { phase: "needsAttention", error: "relayer unavailable" }
-      })
+      .mockResolvedValueOnce({ phase: "needsAttention", error: "relayer unavailable" })
       .mockResolvedValueOnce({ phase: "needsAttention", error: "relayer unavailable" })
       .mockResolvedValueOnce({ phase: "done" })
     const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
       signal: new AbortController().signal,
       pollMs: 10,
+      retry: true,
     })
     await vi.advanceTimersByTimeAsync(30)
     expect(await run).toMatchObject({ phase: "done" })
     expect(advance.mock.calls.map(([start]) => start)).toEqual([true, false, false])
   })
 
-  it("leaves a failure among the user's approvals, and a stale plan, to the user", async () => {
+  it("leaves a closed prompt, a stale plan and a repeating stop to the user", async () => {
     vi.useFakeTimers()
-    const refused = vi.fn().mockResolvedValueOnce({ phase: "needsAttention", error: "NotAllowed" })
-    const stale = vi
-      .fn()
-      .mockResolvedValueOnce({ phase: "awaitingMessages" })
-      .mockResolvedValueOnce({ phase: "needsAttention", error: "changed", stale: true })
-    for (const advance of [refused, stale]) {
+    for (const stop of [{ refused: true }, { stale: true }, { halt: "reverted" }]) {
+      const advance = vi.fn().mockResolvedValue({ phase: "needsAttention", error: "x", ...stop })
       const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
         signal: new AbortController().signal,
         pollMs: 10,
+        retry: true,
       })
       await vi.advanceTimersByTimeAsync(100)
       expect(await run).toMatchObject({ phase: "needsAttention" })
+      expect(advance).toHaveBeenCalledTimes(1)
     }
-    expect(refused).toHaveBeenCalledTimes(1)
-    expect(stale).toHaveBeenCalledTimes(2)
   })
 
   it("stops for the user once the retries run out", async () => {
