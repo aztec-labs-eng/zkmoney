@@ -133,6 +133,26 @@ describe("OperationHandOff", () => {
     expect(onLeave).toHaveBeenCalledOnce()
   })
 
+  it("keeps the Cancel button's space once the flow withdraws it, so the card holds still", async () => {
+    await begin("op-a")
+    const cancel = () => container.querySelector<HTMLButtonElement>(".ww-pay__cancel")
+    await act(async () => root.render(<OperationHandOff onLeave={onLeave} onCancel={() => {}} />))
+    expect(cancel()?.disabled).toBe(false)
+    expect(cancel()?.style.visibility).toBe("")
+    await act(async () => root.render(<OperationHandOff onLeave={onLeave} />))
+    expect(cancel()?.disabled).toBe(true)
+    expect(cancel()?.style.visibility).toBe("hidden")
+    await act(async () => provingProgress.emitSigningStart())
+    expect(container.textContent).toContain("Confirm with passkey")
+    expect(cancel()?.style.visibility).toBe("hidden")
+  })
+
+  it("leaves no Cancel space on a card that never offered it", async () => {
+    await begin("op-a")
+    await render()
+    expect(container.querySelector(".ww-pay__cancel")).toBeNull()
+  })
+
   it("names a running child operation in place of the preparing text", async () => {
     await begin("op-root", "migration")
     await render()
