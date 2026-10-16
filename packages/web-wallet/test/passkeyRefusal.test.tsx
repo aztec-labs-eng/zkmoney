@@ -172,6 +172,96 @@ describe("PasskeyRefusal", () => {
   })
 })
 
+describe("PasskeyRefusal's macOS update line", () => {
+  const MAC_CHROME =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
+    "Chrome/155.0.0.0 Safari/537.36"
+  const MAC_SAFARI =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+    "Version/26.4 Safari/605.1.15"
+  const userAgent = Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent")!
+  /** The browser's user agent, and Client Hints answering with `platformVersion`. */
+  const browser = (ua: string, platformVersion?: () => Promise<{ platformVersion: string }>) => {
+    Object.defineProperty(navigator, "userAgent", { value: ua, configurable: true })
+    Object.defineProperty(navigator, "userAgentData", {
+      value: platformVersion
+        ? { platform: "macOS", brands: [], getHighEntropyValues: platformVersion }
+        : undefined,
+      configurable: true,
+    })
+  }
+  afterEach(() => {
+    Object.defineProperty(navigator, "userAgent", userAgent)
+    delete (navigator as { userAgentData?: unknown }).userAgentData
+    vi.useRealTimers()
+  })
+  const wrongKey = (macUpdate: boolean): RouteRefusal => ({
+    name: "StoredAddressMismatchError",
+    message: "",
+    verdict: "wrong-key",
+    ...(macUpdate ? { macUpdate } : {}),
+  })
+  const line = () => container.querySelector('[data-testid="passkey-mac-update"]')?.textContent
+  const show = (error: RouteRefusal) =>
+    act(async () => root.render(<PasskeyRefusal error={error} verdict={error.verdict} />))
+
+  it("words the line by the reported macOS, and gives none past the floors", async () => {
+    browser(MAC_CHROME, async () => ({ platformVersion: "26.2.0" }))
+    await show(wrongKey(true))
+    expect(line()).toBe(errors.MAC_UPDATE_COPY.below)
+
+    act(() => root.unmount())
+    root = createRoot(container)
+    browser(MAC_CHROME, async () => ({ platformVersion: "26.4.1" }))
+    await show(wrongKey(true))
+    expect(line()).toBeUndefined()
+  })
+
+  it("Safari, which reports no version, gets the conditional line", async () => {
+    browser(MAC_SAFARI)
+    await show(wrongKey(true))
+    expect(line()).toBe(errors.MAC_UPDATE_COPY.unknown)
+  })
+
+  it("a card the screen did not mark shows no line", async () => {
+    browser(MAC_CHROME, async () => ({ platformVersion: "26.2.0" }))
+    await show(wrongKey(false))
+    expect(line()).toBeUndefined()
+  })
+
+  it("hints that never answer leave the conditional line; a late answer still counts", async () => {
+    vi.useFakeTimers()
+    let answer!: (v: { platformVersion: string }) => void
+    browser(MAC_CHROME, () => new Promise((resolve) => (answer = resolve)))
+    await show(wrongKey(true))
+    expect(line()).toBeUndefined()
+    await act(async () => vi.advanceTimersByTime(1_000))
+    expect(line()).toBe(errors.MAC_UPDATE_COPY.unknown)
+    await act(async () => answer({ platformVersion: "15.6.1" }))
+    expect(line()).toBe(errors.MAC_UPDATE_COPY.below)
+  })
+
+  it("a late answer past the floors takes the line away", async () => {
+    vi.useFakeTimers()
+    let answer!: (v: { platformVersion: string }) => void
+    browser(MAC_CHROME, () => new Promise((resolve) => (answer = resolve)))
+    await show(wrongKey(true))
+    await act(async () => vi.advanceTimersByTime(1_000))
+    expect(line()).toBe(errors.MAC_UPDATE_COPY.unknown)
+    await act(async () => answer({ platformVersion: "26.6.2" }))
+    expect(line()).toBeUndefined()
+  })
+
+  it("a card swapped for one without the line before the answer shows none", async () => {
+    let answer!: (v: { platformVersion: string }) => void
+    browser(MAC_CHROME, () => new Promise((resolve) => (answer = resolve)))
+    await show(wrongKey(true))
+    await show(wrongKey(false))
+    await act(async () => answer({ platformVersion: "15.6.1" }))
+    expect(line()).toBeUndefined()
+  })
+})
+
 describe("PasskeyRefusal after a creation on this computer", () => {
   const phoneExit = () =>
     container.querySelector<HTMLButtonElement>('[data-testid="passkey-phone"]')
@@ -188,7 +278,7 @@ describe("PasskeyRefusal after a creation on this computer", () => {
       name: e.name,
       message: e.message,
       leftover: true,
-      belowMacFloor: e.belowMacFloor,
+      appleRefusedHere: e.appleRefusedHere,
       route: "this-device",
       reach: "ok",
       ...over,
@@ -197,33 +287,18 @@ describe("PasskeyRefusal after a creation on this computer", () => {
   const whyLink = () =>
     container.querySelector<HTMLAnchorElement>('[data-testid="passkey-apple-floor"] a')
 
-  it("adds the Safari line under the floor link, in the wording named", async () => {
-    const line = () => container.querySelector('[data-testid="passkey-safari-advice"]')
-    for (const wording of ["version", "chrome"] as const) {
-      await act(async () =>
-        root.render(
-          <PasskeyRefusal error={refused({ safariAdvice: wording })} onRetry={() => {}} />,
-        ),
-      )
-      expect(line()?.textContent).toBe(errors.SAFARI_REFUSAL_COPY[wording])
-      expect(whyLink()).not.toBeNull()
-    }
-    await act(async () => root.render(<PasskeyRefusal error={refused()} onRetry={() => {}} />))
-    expect(line()).toBeNull()
-  })
-
-  it("names the floor, links the cleanup, and leads with the phone", async () => {
+  it("says why Apple Passwords was refused, links the cleanup, and leads with the phone", async () => {
     const onRetry = vi.fn()
     const onPhone = vi.fn()
     await act(async () =>
       root.render(<PasskeyRefusal error={refused()} onRetry={onRetry} onPhone={onPhone} />),
     )
     expect(container.querySelector("h2")?.textContent).toBe("Save the passkey somewhere else")
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "only on macOS 15.7.5 or a later macOS 15, or macOS 26.4.1 or later",
-    )
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("an Apple bug")
-    expect(whyLink()!.textContent).toBe("Why Apple Passwords is refused on this Mac")
+    const message = container.querySelector('[role="alert"]')?.textContent
+    expect(message).toContain("Apple Passwords can't protect a wallet on macOS before 15")
+    expect(message).toContain("Update macOS to use it")
+    expect(message).not.toMatch(/15\.7\.5|26\.4\.1/)
+    expect(whyLink()!.textContent).toBe("Why Apple Passwords didn't work here")
     expect(whyLink()!.getAttribute("href")).toBe(
       "https://docs.zk.money/docs/passkeys#save-somewhere-else",
     )
@@ -311,14 +386,17 @@ describe("PasskeyRefusal after a creation on this computer", () => {
     expect(isPill(retry())).toBe(false)
   })
 
-  it("links the reason, and leads with the phone, only where the macOS floor is what refused Apple Passwords", async () => {
+  it("links the reason, and leads with the phone, only where Apple Passwords was refused here", async () => {
     const withdrawn = new errors.LaptopPasskeyRefusedError("apple", ["gpm"], {
       appleWithdrawn: true,
     })
     await act(async () =>
       root.render(
         <PasskeyRefusal
-          error={refused({ message: withdrawn.message, belowMacFloor: withdrawn.belowMacFloor })}
+          error={refused({
+            message: withdrawn.message,
+            appleRefusedHere: withdrawn.appleRefusedHere,
+          })}
           onRetry={() => {}}
           onPhone={() => {}}
         />,
@@ -340,7 +418,7 @@ describe("PasskeyRefusal after a creation on this computer", () => {
           error={refused({
             name: unsupported.name,
             message: unsupported.message,
-            belowMacFloor: false,
+            appleRefusedHere: false,
           })}
           onRetry={() => {}}
           onPhone={() => {}}

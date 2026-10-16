@@ -204,7 +204,7 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
         { timeout: 360_000, interval: 10_000 },
       )
       expect(await balance(dai.token as Address, built.escrow.toString() as Address)).toBe(0n)
-      await waitForBridgeMessage(node, wallet, accounts[0]!, Fr.fromHexString(deposit.key!))
+      await waitForBridgeMessage(node, Fr.fromHexString(deposit.key!))
       await (staking ? savings : main).claimSweptDeposit({
         inboxIndex: deposit.index!,
         amount: deposit.amount!,

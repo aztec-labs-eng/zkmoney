@@ -16,7 +16,7 @@ import { Account } from "@aztec/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { waitForSandboxL1ToL2Message, ObsidionWallet } from "@obsidion/sdk"
+import { waitForSandboxL1ToL2Message } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 
 /**
@@ -270,15 +270,12 @@ export class FeeJuiceBridgeHandler {
 
     const messageHash = Fr.fromHexString(result.messageHash)
     // Local tx-driven sequencers (sandbox, migration harness) mine a block only when a tx arrives,
-    // and a message is stamped `inbox lag + 1` checkpoints ahead of the tip. Drive empty blocks via
-    // the node admin RPC (minTxsPerBlock:0) until the message ripens — no account signing, no client
-    // proving; falls back to proven empty txs if the admin API is unreachable.
-    // Callers must pass `account` only for local sequencers. Wall-clock sequencers (testnet/mainnet)
-    // advance on their own — pass undefined so we poll readiness instead of sendEmptyTx.
+    // and a message is stamped `inbox lag + 1` checkpoints ahead of the tip, so blocks are driven
+    // until the message ripens. Callers must pass `account` only for local sequencers.
+    // Wall-clock sequencers (testnet/mainnet) advance on their own — pass undefined so we poll
+    // readiness instead.
     if (account) {
-      await waitForSandboxL1ToL2Message(this.wallet as unknown as ObsidionWallet, account, messageHash, {
-        timeoutSeconds,
-      })
+      await waitForSandboxL1ToL2Message(this.wallet.node, messageHash, { timeoutSeconds })
     } else {
       await waitForL1ToL2MessageReady(this.wallet.node, messageHash, { timeoutSeconds })
     }

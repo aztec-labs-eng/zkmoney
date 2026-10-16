@@ -2,6 +2,7 @@
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { bytesToHex, hexToBytes } from "../src/ceremony/bytes.js"
+import { NATIVE_CREATE, NATIVE_GET, installCredentials } from "./support/extensionWrappers.js"
 import { type UserHandleProvenance, encodeUserHandle } from "../src/ceremony/userHandle.js"
 import {
   BrowserPasskeyCeremony,
@@ -73,6 +74,8 @@ function harness(options: Partial<PasskeyTelemetryOptions> = {}) {
       userAgent: parseUserAgent({ userAgent: CHROME_MAC }),
     }),
     pageHideTarget,
+    // Rows here are compared whole; the extension read is exercised by its own tests below.
+    extension: () => undefined as never,
     ...options,
   })
   return {
@@ -1266,6 +1269,108 @@ describe("the phone's platform-authenticator answer", () => {
     expect(late).not.toHaveBeenCalled()
     expect(syncLaptop.sent[0]).toMatchObject({ device_class: "phone" })
     expect(syncLaptop.sent[0]).not.toHaveProperty("platform_authenticator")
+  })
+})
+
+describe("extension", () => {
+  const createOnce = (h: ReturnType<typeof harness>, steps: Step[]) =>
+    caught(
+      h.telemetry.track({ ceremony: "create" }, (own) =>
+        own(scripted(h.telemetry.requestHook, h.advance, steps)).create(createRequest()),
+      ),
+    )
+  const signInOnce = (h: ReturnType<typeof harness>) =>
+    caught(
+      h.telemetry.track({ ceremony: "sign_in" }, (own) =>
+        own(scripted(h.telemetry.requestHook, h.advance, [{ answer: LOCAL_ASSERT }])).assert(
+          assertRequest(),
+        ),
+      ),
+    )
+
+  it("rides on every row, whatever the ceremony and outcome", async () => {
+    const reader = vi.fn(() => "1password" as const)
+    const h = harness({ extension: reader })
+    await signInOnce(h)
+    await createOnce(h, [{ answer: QR_CREATE }])
+    await createOnce(h, [{ answer: QR_CREATE, error: { name: "NoPrfError" } }])
+    await createOnce(h, [{ error: new DOMException("closed", "NotAllowedError") }])
+    await createOnce(h, [{ error: new Error("boom") }])
+    h.telemetry.begin({ ceremony: "unlock" }).end({ outcome: "refused", reason: "phone_required" })
+    const ceremony = h.telemetry.wrap(
+      scripted(h.telemetry.requestHook, h.advance, [
+        { answer: LOCAL_ASSERT },
+        { answer: LOCAL_ASSERT },
+      ]),
+    )
+    await h.telemetry.track({ ceremony: "approve_tx", flow: "send" }, () =>
+      ceremony.assert(assertRequest()),
+    )
+    await ceremony.assert(assertRequest())
+    h.telemetry.begin({ ceremony: "create" })
+    h.pageHide()
+    expect(h.sent.map((p) => [p.ceremony, p.outcome, p.extension])).toEqual([
+      ["sign_in", "succeeded", "1password"],
+      ["create", "succeeded", "1password"],
+      ["create", "refused", "1password"],
+      ["create", "cancelled", "1password"],
+      ["create", "failed", "1password"],
+      ["unlock", "refused", "1password"],
+      ["approve_tx", "succeeded", "1password"],
+      ["untracked", "succeeded", "1password"],
+      ["create", "abandoned", "1password"],
+    ])
+    expect(reader).toHaveBeenCalledTimes(h.sent.length)
+  })
+
+  it("is read once per row, as the row is sent, and not for a prompt-free repeat", () => {
+    const answers = ["other", "1password", "none"] as const
+    let calls = 0
+    const h = harness({ extension: () => answers[calls++]! })
+    const refuse = () =>
+      h.telemetry.begin({ ceremony: "create" }).end({ outcome: "refused", reason: "no_prf" })
+    refuse()
+    refuse()
+    h.telemetry.begin({ ceremony: "sign_in" }).end({ outcome: "refused", reason: "no_prf" })
+    expect(h.sent.map((p) => p.extension)).toEqual(["other", "1password"])
+    expect(calls).toBe(2)
+  })
+
+  it("leaves the prop off when the read throws or answers off the list, and the rest of the row whole", async () => {
+    const control = harness({ extension: () => "none" as const })
+    await signInOnce(control)
+    const { extension, ...rest } = control.sent[0]!
+    expect(extension).toBe("none")
+    for (const read of [
+      () => {
+        throw new Error("blocked")
+      },
+      () => "dashlane" as never,
+    ]) {
+      const h = harness({ extension: read })
+      await signInOnce(h)
+      expect(h.sent[0]).toEqual(rest)
+    }
+  })
+
+  it("reads the page's create wrapper by default", async () => {
+    const restore = installCredentials({ get: NATIVE_GET, create: NATIVE_CREATE })
+    try {
+      const native = harness({ extension: undefined })
+      await signInOnce(native)
+      expect(native.sent[0]).toMatchObject({ extension: "none" })
+      restore()
+      const second = installCredentials({ get: NATIVE_GET, create: async () => null })
+      try {
+        const script = harness({ extension: undefined })
+        await signInOnce(script)
+        expect(script.sent[0]).toMatchObject({ extension: "other" })
+      } finally {
+        second()
+      }
+    } finally {
+      restore()
+    }
   })
 })
 

@@ -70,9 +70,11 @@ import {
   savingsMoveOfWithdrawal,
   useSavingsPosition,
   useSavingsSource,
+  useEnsName,
   type SavingsMoveRecord,
   type UpgradeBatchItem,
 } from "@obsidion/front-core"
+import { ensClient } from "../../lib/ens"
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
 import { unlistedCodeRequestIds } from "../../features/receive/receiveCode"
@@ -100,7 +102,7 @@ import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { IncomingRequestDetailModal } from "../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
-import { RemoveRequestLinkModal } from "../../features/requests/RemoveRequestLinkModal"
+import { CancelRequestLinkModal } from "../../features/requests/CancelRequestLinkModal"
 import { SavingsMoveDetailModal } from "../../features/savings/SavingsMoveDetailModal"
 import { UpgradeBatchDetailModal } from "./UpgradeBatchDetailModal"
 import { savingsFinalizeDeployment } from "../../features/savings/savingsGateway"
@@ -117,7 +119,7 @@ import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { migrationAmounts } from "../../features/migration/migrationFee"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { rowTimestamp, shortAddr, usdFigure } from "../format"
+import { rowTimestamp, usdFigure, shortL1Addr } from "../format"
 import { writeClipboard } from "../hooks"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { arrivingFunds, type ArrivingFunds } from "./arrivingFunds"
@@ -234,6 +236,7 @@ function WithdrawalRow({
   // A burn to this wallet's registration SIPA paid for its tag, not a withdrawal to a stranger.
   const registrationTag = registrationTagForSipa(record.recipient)
   const migration = record.intent === "migration"
+  const ensName = useEnsName(record.recipient, ensClient)
   return (
     <ActivityListRow
       counterparty={
@@ -241,7 +244,7 @@ function WithdrawalRow({
           ? "Migration"
           : registrationTag
           ? `@${registrationTag}`
-          : record.recipientAlias ?? shortAddr(record.recipient)
+          : record.recipientAlias ?? ensName ?? shortL1Addr(record.recipient)
       }
       counterpartyBadge={
         migration
@@ -391,8 +394,8 @@ type BridgeExit =
   | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
   | { kind: "skyEscrow"; move: SavingsMoveRecord; burn: WithdrawalRecord }
 
-/** Actionable pending-request row — Decline/Send incoming, Cancel/Remind to a contact, Remove/Share on
- *  a link. Remove only drops the local row: nothing can revoke a minted link. */
+/** Actionable pending-request row — Decline/Send incoming, Cancel/Remind to a contact, Cancel/Share on
+ *  a link. Cancelling a link only drops the local row: nothing can revoke a minted link. */
 export function RequestRow({
   row,
   reminded,
@@ -400,7 +403,6 @@ export function RequestRow({
   onSend,
   onCancel,
   onRemind,
-  onRemove,
   onOpen,
   compact = false,
 }: {
@@ -412,7 +414,6 @@ export function RequestRow({
   onSend: (row: RequestRowView) => void
   onCancel: (id: string) => void
   onRemind: (id: string) => void
-  onRemove?: (id: string) => void
   onOpen?: () => void
 }) {
   const isLink = row.kind === "outgoingLink"
@@ -432,7 +433,7 @@ export function RequestRow({
           },
         ]
       : [
-          ...(onRemove ? [{ title: "Remove", onClick: () => onRemove(row.id) }] : []),
+          { title: "Cancel", onClick: () => onCancel(row.id) },
           ...(onOpen
             ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }]
             : []),
@@ -635,7 +636,8 @@ export function useActivityEntries(): ActivityEntriesState {
   const [tagDetailId, setTagDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
   const [cancelRequestId, setCancelRequestId] = useState<string | null>(null)
-  const [removeLinkId, setRemoveLinkId] = useState<string | null>(null)
+  const [cancelLinkId, setCancelLinkId] = useState<string | null>(null)
+  const [sentDetailId, setSentDetailId] = useState<string | null>(null)
   const [incomingDetailId, setIncomingDetailId] = useState<string | null>(null)
   // Held by value, unlike the details above: a submitted exit advances its record straight out of
   // the filtered list, and a sheet mid-submit must not go with it.
@@ -970,17 +972,14 @@ export function useActivityEntries(): ActivityEntriesState {
       reminded={remindedIds.has(row.id)}
       onDecline={onDecline}
       onSend={onSend}
-      onCancel={onCancel}
+      onCancel={row.kind === "outgoingLink" ? setCancelLinkId : onCancel}
       onRemind={onRemind}
-      onRemove={row.kind === "outgoingLink" ? setRemoveLinkId : undefined}
       onOpen={
         row.kind === "outgoingLink"
           ? () => openLinkDetail(row.id)
           : row.kind === "incoming"
           ? () => setIncomingDetailId(row.id)
-          : row.contactTag
-          ? () => navigate(`/contacts/${encodeURIComponent(row.contactTag!)}`)
-          : undefined
+          : () => setSentDetailId(row.id)
       }
     />
   )
@@ -1090,7 +1089,7 @@ export function useActivityEntries(): ActivityEntriesState {
         node: (
           <ActivityListRow
             key={group.groupId}
-            counterparty={head.recipientAlias ?? shortAddr(head.recipient)}
+            counterparty={head.recipientAlias ?? shortL1Addr(head.recipient)}
             counterpartyBadge="Fresh address"
             timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(withdrawalGroupTime(group))}
             amount={`-${usdFigure(withdrawalGroupAmount(group))}`}
@@ -1501,15 +1500,27 @@ export function useActivityEntries(): ActivityEntriesState {
             onClose={() => setSavingsDetailId(null)}
           />
         )}
-        {removeLinkId && (
-          <RemoveRequestLinkModal requestId={removeLinkId} onClose={() => setRemoveLinkId(null)} />
+        {cancelLinkId && (
+          <CancelRequestLinkModal requestId={cancelLinkId} onClose={() => setCancelLinkId(null)} />
         )}
         {requestLinkDetail && (
           <SharePaylinkModal
             request={requestLinkDetail}
             requesterTag={loadWalletIdentity()?.handle ?? ""}
             payer={payerForRequest(requestLinkDetail)}
+            onCancel={() => {
+              setRequestLinkDetail(null)
+              setCancelLinkId(requestLinkDetail.id)
+            }}
             onClose={() => setRequestLinkDetail(null)}
+          />
+        )}
+        {sentDetailId && (
+          <RequestDetailModal
+            requestId={sentDetailId}
+            reminded={remindedIds.has(sentDetailId)}
+            onRemind={() => onRemind(sentDetailId)}
+            onClose={() => setSentDetailId(null)}
           />
         )}
         {cancelRequestId && (

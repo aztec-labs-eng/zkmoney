@@ -79,6 +79,7 @@ function buildApp(latest = fixture.blockNumber, ticketConfig = config): Express 
           latestBlock: async () => latest,
           noteHashTreeRoot: async (n) => (n === fixture.blockNumber ? fixture.root : undefined),
         },
+        reviewedClassIds: async () => [],
       },
     ),
   )

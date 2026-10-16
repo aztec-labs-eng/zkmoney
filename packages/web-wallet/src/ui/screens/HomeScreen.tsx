@@ -351,6 +351,7 @@ export function HomeScreen() {
       setClaimAsked(false)
     },
     claimAsked,
+    () => setClaimAsked(false),
   )
   const customEndpoints = customEndpointsLabel(getConfig().endpoints)
   const requestEntries = entries.filter((entry) => entry.incomingRequest)

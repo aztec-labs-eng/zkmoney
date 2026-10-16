@@ -37,7 +37,12 @@ test("request link: minted from Receive, read by a browser with no account", asy
   await page.getByRole("button", { name: "New request" }).click()
   await page.getByLabel("Amount", { exact: true }).fill(REQUEST_AMOUNT)
   await page.getByLabel("Note", { exact: true }).fill(REQUEST_NOTE)
-  await expect(page.getByText(`Waiting for $${REQUEST_AMOUNT}.00`)).toBeVisible({ timeout: 60_000 })
+  // The full-screen card quotes the amount once the code holds it.
+  await page.getByRole("button", { name: "Fill the screen with your code" }).click()
+  await expect(page.getByText(`$${REQUEST_AMOUNT}.00`, { exact: true })).toBeVisible({
+    timeout: 60_000,
+  })
+  await page.getByRole("button", { name: "Close full screen" }).click()
 
   // The code's link, handed to a browser with nothing in it.
   await page.getByRole("button", { name: "Copy link" }).click()
