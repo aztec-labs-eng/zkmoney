@@ -1,12 +1,11 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
-import {
-  type LaptopCreation,
-  type LocalCreation,
-  type LocalManager,
-  MAC_FLOORS_ADMITTED,
-} from "./laptopCreation.js"
+import type { LaptopCreation, LocalCreation, LocalManager } from "./laptopCreation.js"
 import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "./passkeyCapabilities.js"
-import { IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
+import {
+  type UserAgentInfo,
+  IOS_PASSKEY_FLOOR,
+  macosSyncedCopyReadsRight,
+} from "./userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
   "This browser doesn't support passkeys, or the browser features the wallet needs with them. " +
@@ -77,25 +76,13 @@ export const LEFTOVER_PASSKEY_COPY = {
 } as const
 
 /**
- * The link under an Apple Passwords refusal (`belowMacFloor`), to the docs entry on where Apple
- * Passwords is admitted. Each front builds the href from its passkeys docs URL and `anchor`.
+ * The link under an Apple Passwords refusal (`appleRefusedHere`), to the docs entry on where Apple
+ * Passwords works. Each front builds the href from its passkeys docs URL and `anchor`.
  */
 export const APPLE_FLOOR_COPY = {
-  link: "Why Apple Passwords is refused on this Mac",
+  link: "Why Apple Passwords didn't work here",
   anchor: "save-somewhere-else",
 } as const
-
-/** Which wording the Safari line takes: `chrome` adds where Chrome can save, while Chrome admits Apple. */
-export type SafariAdvice = "version" | "chrome"
-
-const SAFARI_VERSION_UNREAD =
-  "Safari doesn't report which macOS this Mac runs, so Apple Passwords can't be used here."
-
-/** Under an Apple Passwords refusal on Safari's row, where the refusal is not about this Mac. */
-export const SAFARI_REFUSAL_COPY: Readonly<Record<SafariAdvice, string>> = {
-  version: SAFARI_VERSION_UNREAD,
-  chrome: `${SAFARI_VERSION_UNREAD} Chrome can use it on ${MAC_FLOORS_ADMITTED}.`,
-}
 
 /**
  * The words around an Open in browser link. `hintAlone` stands where no link is shown. In X's app,
@@ -279,17 +266,12 @@ export const PHONE_STEPS_COPY = {
     },
   },
   /**
-   * Where another browser keeps phone creation and Chrome would not: a label beside the supported
-   * passkeys, whose tip says why. `apple` is for Safari and Firefox on a Mac, which cannot say
-   * which macOS they run on; `gpm` for another browser on Windows or Linux, which has no Google
-   * Password Manager.
+   * Where another browser on Windows or Linux keeps phone creation and Chrome would not: a label
+   * beside the supported passkeys, whose tip says Chrome has Google Password Manager.
    */
   chromeTip: {
     label: "Chrome recommended",
     title: "Skip the QR code",
-    apple:
-      `On ${MAC_FLOORS_ADMITTED}, Chrome can save the passkey in Apple Passwords ` +
-      "with no QR code.",
     gpm: "In Chrome, you can save the passkey in Google Password Manager with no QR code.",
   },
 } as const
@@ -442,6 +424,33 @@ export const MISMATCH_COPY: Readonly<Record<"wrong-key" | "not-reproduced", Refu
       "That passkey didn't open your wallet this time. Try again, or open it with your phone or a " +
       "security key.",
   },
+}
+
+const MAC_UPDATE_FIXED = "later versions fixed this on the Macs we tested."
+
+/** Under a Mac sign-in card the Apple bug may explain: an update is worth a try, never a promise. */
+export const MAC_UPDATE_COPY = {
+  below: `Updating macOS is worth a try: ${MAC_UPDATE_FIXED}`,
+  unknown: `If this Mac isn't on the latest macOS, updating it is worth a try: ${MAC_UPDATE_FIXED}`,
+} as const
+
+export type MacUpdateAdvice = keyof typeof MAC_UPDATE_COPY
+
+/** Which update line a Mac gets: none where the reported macOS already reads its synced copy right. */
+export function macUpdateAdviceFor(ua: UserAgentInfo): MacUpdateAdvice | undefined {
+  if (ua.osFamily !== "macos") return undefined
+  if (!ua.osVersionFromHints) return "unknown"
+  return macosSyncedCopyReadsRight(ua.osVersionReported) ? undefined : "below"
+}
+
+/** The certain wrong key on a Mac, whose card leads with the phone. */
+export const MAC_WRONG_KEY_COPY: RefusalRow = {
+  title: "This computer is returning the wrong key",
+  retry: false,
+  message:
+    "This Mac's copy of your passkey is returning the wrong key, a known Apple bug on some macOS " +
+    "versions. Your wallet is fine. Use your phone this time and scan the QR code with it. After " +
+    "that, you stay signed in until you sign out or this browser clears its data.",
 }
 
 /**

@@ -256,17 +256,22 @@ Caveats:
   whose steer was suppressed (the e2e build). Every value names the device class, OS family and
   route the creating page asked for, never which authenticator answered, and nothing verifies it.
   It rides the row's own channel: the wallet's enter and unlock rows carry it only with consent,
-  while onboarding, hand-off and campaign rows carry it identifier-free.
+  while onboarding, hand-off and campaign rows carry it identifier-free. It is also the watch for a
+  passkey made on a Mac that later reads wrong: `sign_in` and `unlock` rows refused as
+  `passkey_mismatch` or `no_wallet_for_passkey` with `made_on = mac_local`. The signal is partial,
+  for the reasons above, and does not separate that case from the known bug with a passkey made on
+  an iPhone.
 - **Three refusal reasons belong to a laptop creating on its own manager.** `apple_below_floor` is
-  an Apple Passwords answer where the policy does not admit it (a Mac whose reported macOS is
-  outside the admitted ranges, 15.7.5 or a later macOS 15 or 26.4.1 or later, or a Windows row),
+  an Apple Passwords answer the wallet cannot keep: one the policy does not admit (Chromium
+  reporting macOS 14 or earlier, or a Windows row), or one with no key material on a row that
+  admits it (Safari or Firefox, which report no macOS version, on macOS 14 or earlier),
   `provider_unnamed` an answer whose id the browser withheld or zeroed, and
   `local_route_mismatch` another device answering a request for this one. All three come after a
   passkey was made (`credential_created = yes`), so each is an orphan passkey the user was told
-  about; a rise in `apple_below_floor` on one macOS major is a floor being hit, not a defect. The
-  event carries the major version only (`os_major`), which tells macOS 15 from 26 but not which
-  side of a floor a Mac is on; sign-in and unlock rows carry no patch version either, and say
-  where the passkey was made only through `made_on`, described above.
+  about; `apple_below_floor` on macOS 14 is the macOS 15 floor being hit, not a defect, while one
+  on macOS 15 or 26 is unexpected and worth a look. The event carries the major version only
+  (`os_major`), and only from Chromium; sign-in and unlock rows carry no patch version either, and
+  say where the passkey was made only through `made_on`, described above.
 - **Provider is reported only on creation.** Assertions carry no AAGUID, so sign-in, unlock and
   approval events report `unknown`.
 - **`not_reported` readings are hypotheses.** An all-zero AAGUID names no provider (security keys

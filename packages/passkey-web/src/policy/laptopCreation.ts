@@ -2,9 +2,9 @@ import type { DevicePosture } from "./devicePosture.js"
 import { TRUSTED_CHROMIUM, trustsAttachmentLabel } from "./passkeyCapabilities.js"
 import {
   type UserAgentInfo,
-  MACOS_SYNCED_COPY_FLOORS,
+  atLeast,
   currentUserAgentInfo,
-  macosSyncedCopyReadsRight,
+  macosGivesApplePrf,
 } from "./userAgentInfo.js"
 
 /**
@@ -13,10 +13,12 @@ import {
  * attempt before the steps sheet opens; the sheet shows the answer and the creation driver checks
  * the manager that answered against it.
  *
- * Apple Passwords needs the macOS version, which only Client Hints carry (Safari and Firefox
- * freeze theirs), and is admitted only where a Mac is known to read its own synced passkey
- * correctly: macOS 15.7.5 or a later macOS 15, or 26.4.1 or later. Outside those ranges an Apple
- * answer is refused after creation. Google Password Manager lives in Chrome. 1Password needs
+ * Apple Passwords returns no key material before macOS 15. A Mac's own new passkey reads right on
+ * that Mac and on iPhones, so Chromium, whose Client Hints carry the version, admits Apple from
+ * macOS 15. Safari and Firefox cannot report the version: they admit Apple from the browser version
+ * that labels the answer truthfully (Safari 26.4) or names its provider (Firefox 153), and an
+ * Apple answer there that brings no key is refused after creation. Google Password Manager lives
+ * in Chrome. 1Password needs
  * only a browser whose attachment label is trusted: its extension and the macOS passkey sheet
  * both answer under its id with key material, while its Windows app returns none and is refused
  * after creation. The sheet decides where it opens; the row only says what is admitted.
@@ -28,17 +30,17 @@ export type Row =
   | "macChrome"
   | "macEdgeBrave"
   | "macSafari"
+  | "macFirefox"
   | "windowsChrome"
   | "windowsEdgeBrave"
   | "linuxChrome"
   | "linuxEdgeBrave"
 
 /**
- * A line saying Chrome can create on this computer, and in which manager: Apple Passwords on a
- * Mac, Google Password Manager elsewhere. Named only while that system's Chrome row still admits
- * the manager.
+ * A line saying Chrome can create on this computer in Google Password Manager. Named only while
+ * that system's Chrome row still admits it.
  */
-export type ChromeTip = "apple" | "gpm"
+export type ChromeTip = "gpm"
 
 export type LaptopCreation =
   | {
@@ -60,11 +62,6 @@ export type LaptopCreation =
 /** A `LaptopCreation` that offers the local route. */
 export type LocalCreation = Extract<LaptopCreation, { local: true }>
 
-/** The admitted macOS ranges, for the Chrome tip and the refusal of an Apple answer elsewhere. */
-export const MAC_FLOORS_ADMITTED =
-  `macOS ${MACOS_SYNCED_COPY_FLOORS.sequoia} or a later macOS 15, ` +
-  `or macOS ${MACOS_SYNCED_COPY_FLOORS.tahoe} or later`
-
 export type Withdrawn = Readonly<Record<Row, readonly LocalManager[]>>
 
 /** Managers a release gate withdrew, per row. Empty at launch; one entry removes a manager. */
@@ -72,16 +69,27 @@ export const WITHDRAWN: Withdrawn = {
   macChrome: [],
   macEdgeBrave: [],
   macSafari: [],
+  macFirefox: [],
   windowsChrome: [],
   windowsEdgeBrave: [],
   linuxChrome: [],
   linuxEdgeBrave: [],
 }
 
+/** The first Firefox that reports the provider's id for a passkey made on a Mac; older ones zero it. */
+export const MAC_FIREFOX_PROVIDER_ID_FLOOR = "153"
+
+/**
+ * Whether an Apple answer on this row must bring its key with the creation, never on a follow-up:
+ * Safari and Firefox can't say which macOS they run on, and Safari's label was measured on one Mac,
+ * so a phone's passkey passed off as this Mac's could be read back from this Mac's wrong copy.
+ */
+export const appleKeyAtCreation = (creation: LocalCreation): boolean =>
+  creation.row === "macSafari" || creation.row === "macFirefox"
+
 const PHONE: LaptopCreation = { local: false, chromeTip: false }
 
-const appleAdmitted = (ua: UserAgentInfo): boolean =>
-  macosSyncedCopyReadsRight(ua.osVersionReported)
+const appleAdmitted = (ua: UserAgentInfo): boolean => macosGivesApplePrf(ua.osVersionReported)
 
 /**
  * A row after withdrawals. The tip is kept only on a row left with 1Password alone, and on the
@@ -136,15 +144,16 @@ export function laptopCreationFor(
     return { local: false, chromeTip: gpmTip ?? false }
   }
   if (!hinted) {
-    const appleTip = admits("macChrome", "apple") ? "apple" : undefined
-    // Safari cannot report the macOS version, so Apple Passwords stays off its row; 1Password
-    // needs only the trusted label Safari 26.4 and later report.
     if (ua.osFamily === "macos" && ua.browserFamily === "safari" && trustsAttachmentLabel(ua)) {
-      return row("macos", "macSafari", ["1password"], withdrawn, appleTip)
+      return row("macos", "macSafari", ["apple", "1password"], withdrawn)
     }
-    const macWebKitOrGecko =
-      ua.osFamily === "macos" && (ua.browserFamily === "safari" || ua.browserFamily === "firefox")
-    return { local: false, chromeTip: (macWebKitOrGecko && appleTip) || false }
+    const firefoxNamesProvider =
+      ua.browserFamily === "firefox" &&
+      atLeast(ua.browserVersionReported, MAC_FIREFOX_PROVIDER_ID_FLOOR)
+    if (ua.osFamily === "macos" && firefoxNamesProvider) {
+      return row("macos", "macFirefox", ["apple"], withdrawn)
+    }
+    return PHONE
   }
   if (ua.osFamily === "macos" && googleChrome) {
     return row(
@@ -166,6 +175,14 @@ export function laptopCreationFor(
     )
   }
   return PHONE
+}
+
+/** `creation` with `manager` taken off its row; a row left empty falls back to the phone, tip kept. */
+export function withoutManager(creation: LaptopCreation, manager: LocalManager): LaptopCreation {
+  if (!creation.local || !creation.managers.includes(manager)) return creation
+  const managers = creation.managers.filter((m) => m !== manager)
+  if (managers.length === 0) return { local: false, chromeTip: creation.chromeTip ?? false }
+  return { ...creation, managers }
 }
 
 /** The live browser's decision. A phone never creates on a laptop's terms, so it reads no hints. */

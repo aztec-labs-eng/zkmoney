@@ -105,7 +105,7 @@ function SupportedPasskeys({ copy }: { copy: SupportedCopy }) {
 }
 
 /** Where Chrome could create on this computer and this browser cannot: why to switch, behind a label. */
-function ChromeTip({ kind }: { kind: "apple" | "gpm" }) {
+function ChromeTip({ kind }: { kind: "gpm" }) {
   const { label, title } = PHONE_STEPS_COPY.chromeTip
   return (
     <TipRow
@@ -120,13 +120,7 @@ function ChromeTip({ kind }: { kind: "apple" | "gpm" }) {
 }
 
 /** Under a variant's button: which passkeys work on it, the Chrome tip where one applies, and the docs link. */
-function Facts({
-  supported,
-  chromeTip,
-}: {
-  supported: SupportedCopy
-  chromeTip?: "apple" | "gpm"
-}) {
+function Facts({ supported, chromeTip }: { supported: SupportedCopy; chromeTip?: "gpm" }) {
   return (
     <div className="ww-phone-steps__facts">
       <SupportedPasskeys copy={supported} />

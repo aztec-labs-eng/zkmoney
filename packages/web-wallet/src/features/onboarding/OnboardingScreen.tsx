@@ -57,6 +57,7 @@ import {
 import { GateStep, PhoneSteps } from "../identity/PhoneSteps"
 import { signOut } from "../identity/signOut"
 import {
+  LaptopPasskeyRefusedError,
   NoPrfError,
   currentDevicePosture,
   currentOpenInBrowserHref,
@@ -66,7 +67,6 @@ import {
   isPasskeyPolicyError,
   passkeyWritten,
   type ExtensionAdvice,
-  type SafariAdvice,
   type LaptopCreation,
   type PasskeyAttemptContext,
   type PasskeyAttemptHandle,
@@ -287,19 +287,6 @@ type CreateRefusal = RouteRefusal & { from?: SheetVariant; ticketAttemptId?: str
 /** A sign-up saved on this computer, in a browser whose sheet said Chrome could keep it here. */
 const chromeAdviceFor = (err: { name: string }, attempted: CreateAttempt | undefined): boolean =>
   err.name === "PhoneRequiredError" && attempted?.creation?.chromeTip === "gpm"
-
-/**
- * An Apple Passwords refusal on Safari's row: Safari cannot report the macOS version, so the
- * refusal is not about this Mac. Chrome is named only while Mac Chrome still admits Apple.
- */
-function safariAdviceFor(
-  belowMacFloor: boolean,
-  attempted: CreateAttempt | undefined,
-): SafariAdvice | undefined {
-  const creation = attempted?.creation
-  if (!belowMacFloor || !creation?.local || creation.row !== "macSafari") return undefined
-  return creation.chromeTip === "apple" ? "chrome" : "version"
-}
 
 /**
  * A Windows sign-up on this computer that 1Password answered without key material gets the
@@ -1048,13 +1035,12 @@ export function OnboardingScreen({
             retryRef.current?.()
           }
         } else if (isPasskeyPolicyError(err)) {
-          const belowMacFloor = (err as { belowMacFloor?: boolean }).belowMacFloor === true
+          const appleRefusedHere = err instanceof LaptopPasskeyRefusedError && err.appleRefusedHere
           setModalRefusal({
             name: err.name,
             message: err.message,
             leftover,
-            ...(belowMacFloor ? { belowMacFloor } : {}),
-            safariAdvice: safariAdviceFor(belowMacFloor, attempted),
+            ...(appleRefusedHere ? { appleRefusedHere } : {}),
             ...(chromeAdviceFor(err, attempted) ? { chromeAdvice: true } : {}),
             extensionAdvice: extensionAdviceFor(err, attempted),
             ...attempted,

@@ -78,8 +78,13 @@ export type PasskeyCreationOptions = {
    * Create on the laptop's own password manager: ask for this device and admit only a `platform`
    * answer from one of `managers`. Absent, a laptop is sent to a phone or a key as always. The
    * value comes from `laptopCreationFor`, probed once for the attempt the sheet showed.
+   * `appleKeyAtCreation` says an Apple answer must bring its key with the creation.
    */
-  localCreation?: { managers: readonly LocalManager[]; appleWithdrawn?: boolean }
+  localCreation?: {
+    managers: readonly LocalManager[]
+    appleWithdrawn?: boolean
+    appleKeyAtCreation?: boolean
+  }
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
   extraProviders?: readonly string[]
   /** The challenge the chained assertion signs; asked for only when creation left a gap. */
@@ -210,6 +215,19 @@ export async function runPasskeyCreation(
       // The follow-up names the credential but not the device, and a corrected answer's passkey may
       // already have synced to this one, so nothing can keep the follow-up on the phone.
       if (corrected) throw new IncompleteCreationError()
+      // Likewise on this computer's route where the label can't be trusted, or for Apple where the
+      // row says so: a phone may have made the passkey, and the copy just synced here could answer
+      // with this Mac's wrong key.
+      const labelUntrusted = !options.attachmentLabelTrusted || options.misreportsCrossDevice
+      const apple = localManagerFor(created.aaguid) === "apple"
+      const appleNeedsKey = apple && options.localCreation?.appleKeyAtCreation === true
+      if (localManagers && !securityKey && (labelUntrusted || appleNeedsKey)) {
+        if (!apple) throw new IncompleteCreationError("unverified")
+        throw new LaptopPasskeyRefusedError(
+          "apple",
+          localManagers.filter((m) => m !== "apple"),
+        )
+      }
       // Some providers only return PRF on an assertion, some evaluate one salt at creation, and
       // some responses carry no readable flags. The assertion has to stand on its own: nothing
       // from the create result is kept.
@@ -265,7 +283,9 @@ export async function runPasskeyCreation(
 /**
  * The key material, or a refusal the user can act on. Only a total absence is translated: an
  * unreadable backup flag and a value in the wrong slot keep their own refusals. A key gets its own
- * refusal; a platform passkey keeps `NoPrfError`, naming the laptop manager the creation reported.
+ * refusal; on this computer's route Apple Passwords gets the Apple refusal, whose retry offers the
+ * row's other managers; any other platform passkey keeps `NoPrfError`, naming the laptop manager
+ * the creation reported.
  */
 function readPrfOrRefuseKey(
   evidence: Evidence,
@@ -279,7 +299,14 @@ function readPrfOrRefuseKey(
   } catch (err) {
     if (!(err instanceof NoPrfError)) throw err
     if (securityKey) throw new SecurityKeyNoPrfError()
-    throw new NoPrfError({ localManagers, manager: localManagerFor(createdAaguid) })
+    const manager = localManagerFor(createdAaguid)
+    if (localManagers && manager === "apple") {
+      throw new LaptopPasskeyRefusedError(
+        "apple",
+        localManagers.filter((m) => m !== "apple"),
+      )
+    }
+    throw new NoPrfError({ localManagers, manager })
   }
 }
 
@@ -359,6 +386,9 @@ export type PasskeyAssertionOptions = {
   /** Admit the laptop's own passkey: open the sheet on this device, send no transport restriction,
    *  and let a `platform` answer through the route check. Default false keeps today's rule. */
   localAllowed?: boolean
+  /** Steer the sheet to another device (the cross-device hints and transports) whatever
+   *  `localAllowed` lets through the route check. */
+  steerToPhone?: boolean
   /** The credentials are a hardware key's, as far as the consumer knows: a security key is named
    *  beside the local route, so the sheet keeps that row and a manager's extension stands aside. */
   securityKey?: boolean
@@ -376,17 +406,13 @@ export async function runPasskeyAssertion(
   ceremony: PasskeyCeremony,
   options: PasskeyAssertionOptions,
 ): Promise<PasskeyAssertResult> {
+  const steersLocal = options.localAllowed && !options.steerToPhone
   const reported = await ceremony.assert({
     rpId: options.rpId,
     challenge: options.challenge,
     credentialIds: options.credentialIds,
-    transports: offerableTransports(options.posture, options.transports, options.localAllowed),
-    hints: signInHintsFor(
-      options.posture,
-      options.laptopHints,
-      options.localAllowed,
-      options.securityKey,
-    ),
+    transports: offerableTransports(options.posture, options.transports, steersLocal),
+    hints: signInHintsFor(options.posture, options.laptopHints, steersLocal, options.securityKey),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(await prfSalts()),
   })

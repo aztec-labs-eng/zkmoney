@@ -2,19 +2,25 @@
 import { describe, expect, it } from "vitest"
 import * as errors from "../src/policy/passkeyErrors.js"
 import {
+  APPLE_FLOOR_COPY,
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
+  MAC_UPDATE_COPY,
+  MAC_WRONG_KEY_COPY,
+  MISMATCH_COPY,
   PHONE_STEPS_COPY,
   REFUSAL_FALLBACK,
   REFUSAL_ROWS,
   UPDATE_CHROME_COPY,
   extensionLineFor,
   localNoteFor,
+  macUpdateAdviceFor,
   refusalFor,
   repeatedRefusalLineFor,
   stepsCopyFor,
   supportedFor,
 } from "../src/policy/refusalCopy.js"
+import { parseUserAgent } from "../src/policy/userAgentInfo.js"
 
 const POLICY_ERRORS = [
   errors.PhoneRequiredError,
@@ -113,8 +119,7 @@ describe("copy selection", () => {
     os: "macos",
     row: "macSafari",
     managers: ["1password"],
-    withdrawn: [],
-    chromeTip: "apple",
+    withdrawn: ["apple"],
   } as const
 
   it("picks the steps from what the browser said about reaching a phone", () => {
@@ -124,7 +129,6 @@ describe("copy selection", () => {
     }
     // A laptop that may not create on its own manager reads today's steps whatever it says.
     for (const creation of [
-      { local: false, chromeTip: "apple" },
       { local: false, chromeTip: "gpm" },
       { local: false, chromeTip: false },
     ] as const) {
@@ -191,8 +195,56 @@ describe("copy selection", () => {
     expect(
       supportedFor({ ...macChrome, managers: ["apple"], withdrawn: ["gpm"] }).providers,
     ).not.toContain("Google Password Manager")
-    expect(supportedFor({ local: false, chromeTip: "apple" })).toBe(PHONE_STEPS_COPY.supported)
+    expect(supportedFor({ local: false, chromeTip: "gpm" })).toBe(PHONE_STEPS_COPY.supported)
     expect(supportedFor()).toBe(PHONE_STEPS_COPY.supported)
+  })
+})
+
+describe("macUpdateAdviceFor", () => {
+  const hinted = (platform: string, platformVersion: string) =>
+    parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/155.0.0.0 Safari/537.36",
+      userAgentData: { platform, platformVersion },
+    })
+
+  it("words the line by what the browser reports, and gives none past the floors", () => {
+    const safari = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+        "Version/26.4 Safari/605.1.15",
+    })
+    expect(macUpdateAdviceFor(safari)).toBe("unknown")
+    expect(macUpdateAdviceFor(hinted("macOS", "26.2.0"))).toBe("below")
+    expect(macUpdateAdviceFor(hinted("macOS", "14.6"))).toBe("below")
+    expect(macUpdateAdviceFor(hinted("macOS", "26.4.1"))).toBeUndefined()
+    expect(macUpdateAdviceFor(hinted("macOS", "15.7.5"))).toBeUndefined()
+    const windows = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/155.0.0.0 Safari/537.36",
+    })
+    expect(macUpdateAdviceFor(windows)).toBeUndefined()
+  })
+
+  it("never promises", () => {
+    for (const line of Object.values(MAC_UPDATE_COPY)) {
+      expect(line).toContain("worth a try")
+      expect(line).not.toMatch(/\bwill\b|\bfixes\b/)
+    }
+  })
+})
+
+describe("the wrong-key card", () => {
+  it("on a Mac sends the user to the phone and says how long the browser keeps them signed in", () => {
+    expect(MAC_WRONG_KEY_COPY.retry).toBe(false)
+    expect(MAC_WRONG_KEY_COPY.title).toBe(MISMATCH_COPY["wrong-key"].title)
+    expect(MAC_WRONG_KEY_COPY.message).toContain("Use your phone")
+    expect(MAC_WRONG_KEY_COPY.message).toContain(
+      "until you sign out or this browser clears its data",
+    )
+    expect(MAC_WRONG_KEY_COPY.message).not.toMatch(/\d+\.\d+/)
   })
 })
 
@@ -214,5 +266,11 @@ describe("refusal messages", () => {
     const noKey = new errors.UnsupportedProviderError("manager", { keyOfferable: false })
     expect(offer.message).toMatch(/security key/)
     expect(noKey.message).not.toMatch(/security key/)
+  })
+})
+
+describe("the sign-up refusal copy", () => {
+  it("names no macOS point release", () => {
+    expect(JSON.stringify({ PHONE_STEPS_COPY, APPLE_FLOOR_COPY })).not.toMatch(/15\.7\.5|26\.4\.1/)
   })
 })

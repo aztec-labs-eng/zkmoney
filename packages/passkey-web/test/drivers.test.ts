@@ -17,6 +17,7 @@ import type { DevicePosture } from "../src/policy/devicePosture.js"
 import type { LocalManager } from "../src/policy/laptopCreation.js"
 import {
   type ObservedCeremony,
+  type PasskeyCreationOptions,
   runPasskeyAssertion,
   renamePasskey,
   runPasskeyCreation,
@@ -56,7 +57,7 @@ function create(
     signal?: AbortSignal
     userAgent?: UserAgentInfo
     laptopHints?: readonly PasskeyHint[] | null
-    localCreation?: { managers: readonly LocalManager[]; appleWithdrawn?: boolean }
+    localCreation?: PasskeyCreationOptions["localCreation"]
     extraProviders?: readonly string[]
   } = {},
 ) {
@@ -67,6 +68,8 @@ function create(
     rpName: "zk.money",
     userName: "@alice",
     challengeForChained: () => CHALLENGE,
+    // Every local row but Firefox's is on a browser whose label is trusted.
+    ...(extra.localCreation ? { attachmentLabelTrusted: true } : {}),
     ...extra,
   })
   return { ceremony, run }
@@ -157,15 +160,14 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     expect(seam.ceremony.assertRequests[0]!.hints).toBeUndefined()
   })
 
-  it("refuses Apple where the row leaves it out, with the floor or the withdrawal in the copy", async () => {
+  it("refuses Apple where the row leaves it out, as refused here or as withdrawn", async () => {
     const floor = local({ manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID }, belowFloor)
     await expect(floor.run).rejects.toThrow(
       expect.objectContaining({
         name: "LaptopPasskeyRefusedError",
         kind: "apple",
-        message: expect.stringMatching(
-          /only on macOS 15\.7\.5 or a later macOS 15, or macOS 26\.4\.1 or later/,
-        ),
+        appleRefusedHere: true,
+        message: expect.stringContaining("on macOS before 15"),
       }),
     )
     // The row refuses an Apple answer before any key material is read.
@@ -183,8 +185,39 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     await expect(withdrawn.run).rejects.toThrow(
       expect.objectContaining({
         kind: "apple",
-        message: expect.not.stringMatching(/15\.7\.5|26\.4\.1/),
+        appleRefusedHere: false,
+        message: expect.stringContaining("isn't available for a wallet on this browser yet"),
       }),
+    )
+  })
+
+  it("refuses an Apple answer with no key as Apple, and keeps NoPrfError for another manager", async () => {
+    const safariRow: Local = { managers: ["apple", "1password"] }
+    const apple = local(
+      { manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID, prfAtCreate: false, prfAtAssert: false },
+      safariRow,
+    )
+    await expect(apple.run).rejects.toThrow(
+      expect.objectContaining({
+        name: "LaptopPasskeyRefusedError",
+        kind: "apple",
+        managers: ["1password"],
+        appleRefusedHere: true,
+      }),
+    )
+    const alone = local(
+      { manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID, prfAtCreate: false, prfAtAssert: false },
+      { managers: ["apple"] },
+    )
+    await expect(alone.run).rejects.toThrow(
+      expect.objectContaining({ kind: "apple", managers: [] }),
+    )
+    const onePassword = local(
+      { manager: "1password", aaguid: ONEPASSWORD_AAGUID, prfAtCreate: false, prfAtAssert: false },
+      safariRow,
+    )
+    await expect(onePassword.run).rejects.toThrow(
+      expect.objectContaining({ name: "NoPrfError", manager: "1password" }),
     )
   })
 
@@ -196,6 +229,139 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       )
       expect(ceremony.assertRequests).toHaveLength(0)
     }
+  })
+
+  describe("Firefox's row: Apple alone, behind a label that is not trusted", () => {
+    const firefox = (fake: FakeCeremonyOptions, managers: LocalManager[] = ["apple"]) =>
+      create(
+        "laptop",
+        { route: "local", ...fake },
+        { localCreation: { managers }, attachmentLabelTrusted: false },
+      )
+
+    it("binds an Apple answer that brings its key, from the local slot", async () => {
+      const { ceremony, run } = firefox({ manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID })
+      const result = await run
+      expect(result.slot).toBe("second")
+      expect(bytesToHex(result.prfOutput)).toBe(
+        bytesToHex(ceremony.prfFor(result.created.credentialId, "second")),
+      )
+    })
+
+    it("refuses a zero id as unnamed, and other managers' ids as unsupported", async () => {
+      await expect(firefox({ aaguid: ZERO_AAGUID }).run).rejects.toThrow(
+        expect.objectContaining({ kind: "unnamed" }),
+      )
+      for (const aaguid of [GPM_AAGUID, ONEPASSWORD_AAGUID]) {
+        await expect(firefox({ aaguid }).run).rejects.toThrow(named("UnsupportedProviderError"))
+      }
+    })
+
+    it("never asks again for an Apple answer without its key: the Apple refusal, nothing bound", async () => {
+      const { ceremony, run } = firefox({
+        manager: "icloud",
+        aaguid: APPLE_ICLOUD_AAGUID,
+        prfAtCreate: false,
+        // A follow-up would be answered by this Mac's copy with a different value.
+        divergent: true,
+      })
+      await expect(run).rejects.toThrow(
+        expect.objectContaining({ name: "LaptopPasskeyRefusedError", kind: "apple", managers: [] }),
+      )
+      expect(ceremony.assertRequests).toHaveLength(0)
+    })
+
+    it("treats a trusted label on a browser that mislabels cross-device answers as untrusted", async () => {
+      const { ceremony, run } = create(
+        "laptop",
+        {
+          route: "local",
+          manager: "icloud",
+          aaguid: APPLE_ICLOUD_AAGUID,
+          prfAtCreate: false,
+          divergent: true,
+        },
+        {
+          localCreation: { managers: ["apple", "1password"] },
+          attachmentLabelTrusted: true,
+          misreportsCrossDevice: true,
+        },
+      )
+      await expect(run).rejects.toThrow(
+        expect.objectContaining({ kind: "apple", managers: ["1password"] }),
+      )
+      expect(ceremony.assertRequests).toHaveLength(0)
+    })
+
+    it("refuses another admitted manager's answer without its key with no browser named", async () => {
+      const { ceremony, run } = firefox(
+        { manager: "1password", aaguid: ONEPASSWORD_AAGUID, prfAtCreate: false },
+        ["apple", "1password"],
+      )
+      await expect(run).rejects.toThrow(
+        expect.objectContaining({
+          name: "IncompleteCreationError",
+          kind: "unverified",
+          message: expect.not.stringMatching(/Safari|Chrome|Firefox/),
+        }),
+      )
+      expect(ceremony.assertRequests).toHaveLength(0)
+    })
+
+    it("lets a security key's follow-up run, pinned to the key", async () => {
+      const { ceremony, run } = create(
+        "laptop",
+        {
+          route: "cross-device",
+          aaguid: YUBIKEY_5_USB_A_AAGUID,
+          transports: ["usb"],
+          prfAtCreate: false,
+        },
+        { localCreation: { managers: ["apple"] }, attachmentLabelTrusted: false },
+      )
+      const result = await run
+      expect(result.securityKey).toBe(true)
+      expect(ceremony.assertRequests[0]).toMatchObject({ transports: ["usb"] })
+    })
+
+    it("a trusted label keeps the follow-up for the same Apple answer on Chromium's row", async () => {
+      const { ceremony, run } = create(
+        "laptop",
+        { route: "local", manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID, prfAtCreate: false },
+        { localCreation: { managers: ["apple", "gpm"] }, attachmentLabelTrusted: true },
+      )
+      expect((await run).chained).toBeDefined()
+      expect(ceremony.assertRequests).toHaveLength(1)
+    })
+  })
+
+  describe("Safari's row: Apple must bring its key with the creation", () => {
+    const safari = (fake: FakeCeremonyOptions) =>
+      create(
+        "laptop",
+        { route: "local", prfAtCreate: false, ...fake },
+        { localCreation: { managers: ["apple", "1password"], appleKeyAtCreation: true } },
+      )
+
+    it("never asks again for an Apple answer without its key: the Apple refusal, nothing bound", async () => {
+      const { ceremony, run } = safari({
+        manager: "icloud",
+        aaguid: APPLE_ICLOUD_AAGUID,
+        divergent: true,
+      })
+      await expect(run).rejects.toThrow(
+        expect.objectContaining({ kind: "apple", managers: ["1password"] }),
+      )
+      expect(ceremony.assertRequests).toHaveLength(0)
+    })
+
+    it("still asks again for 1Password's answer, and binds an Apple answer that brings its key", async () => {
+      const onePassword = safari({ manager: "1password", aaguid: ONEPASSWORD_AAGUID })
+      expect((await onePassword.run).chained).toBeDefined()
+      const apple = safari({ manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID, prfAtCreate: true })
+      expect((await apple.run).slot).toBe("second")
+      expect(apple.ceremony.assertRequests).toHaveLength(0)
+    })
   })
 
   it("refuses a manager a gate withdrew, and the unmeasured ones, with the local-route copy", async () => {
@@ -260,7 +426,10 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     const windowsChrome: Local = { managers: ["gpm", "1password"] }
     const silent = { prfAtCreate: false, prfAtAssert: false }
     // 1Password's Windows app in the Windows passkey window: its id, and no key material.
-    const app = local({ manager: "1password", aaguid: ONEPASSWORD_AAGUID, ...silent }, windowsChrome)
+    const app = local(
+      { manager: "1password", aaguid: ONEPASSWORD_AAGUID, ...silent },
+      windowsChrome,
+    )
     await expect(app.run).rejects.toMatchObject({ name: "NoPrfError", manager: "1password" })
     expect(app.ceremony.asserts).toHaveLength(1)
     const other = local({ manager: "gpm", aaguid: GPM_AAGUID, ...silent }, windowsChrome)
@@ -292,6 +461,21 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       )
       expect(ceremony.assertRequests).toHaveLength(0)
     }
+    // Safari's row: a phone's Apple answer without its key, refused before any follow-up.
+    const phoneApple = create(
+      "laptop",
+      {
+        route: "cross-device",
+        aaguid: APPLE_ICLOUD_AAGUID,
+        transports: ["hybrid", "internal"],
+        prfAtCreate: false,
+      },
+      { localCreation: { managers: ["apple", "1password"] } },
+    )
+    await expect(phoneApple.run).rejects.toThrow(
+      expect.objectContaining({ name: "LaptopPasskeyRefusedError", kind: "not-local" }),
+    )
+    expect(phoneApple.ceremony.assertRequests).toHaveLength(0)
     const unreported = local({ attachment: null, aaguid: GPM_AAGUID })
     await expect(unreported.run).rejects.toThrow(
       expect.objectContaining({
@@ -1766,6 +1950,45 @@ describe("runPasskeyAssertion", () => {
     expect(candidatesFrom(raw).second).toBeDefined()
     expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
     expect(ceremony.assertRequests[0]!.hints).toBeUndefined()
+  })
+
+  describe("steered to the phone", () => {
+    async function steered(fake: FakeCeremonyOptions, localAllowed: boolean) {
+      const ceremony = new FakePasskeyCeremony(fake)
+      const created = await ceremony.create({
+        rpId: "localhost",
+        rpName: "zk.money",
+        userName: "@alice",
+        prfFirstSalt: new Uint8Array(32),
+      })
+      const result = runPasskeyAssertion(ceremony, {
+        posture: "laptop",
+        rpId: "localhost",
+        challenge: CHALLENGE,
+        credentialIds: [created.credentialId],
+        transports: ["internal", "hybrid"],
+        localAllowed,
+        steerToPhone: true,
+      })
+      return { ceremony, result }
+    }
+
+    it("sends the cross-device hints and drops this device's transport", async () => {
+      const { ceremony, result } = await steered({ route: "cross-device" }, true)
+      await result
+      expect(ceremony.assertRequests[0]!.hints).toEqual(["hybrid", "security-key"])
+      expect(ceremony.assertRequests[0]!.transports).toEqual(["hybrid"])
+    })
+
+    it("still admits this device's answer where the local route is allowed", async () => {
+      const { result } = await steered({ route: "local" }, true)
+      expect((await result).authenticatorAttachment).toBe("platform")
+    })
+
+    it("refuses this device's answer where it is not", async () => {
+      const { result } = await steered({ route: "local" }, false)
+      await expect(result).rejects.toThrow(named("PhoneRequiredError"))
+    })
   })
 
   it("waits for the observer before checking the route", async () => {
