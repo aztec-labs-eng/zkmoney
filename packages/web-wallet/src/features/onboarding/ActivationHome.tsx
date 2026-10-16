@@ -72,12 +72,12 @@ function ActivationSteps(props: {
   const at = props.steps.findIndex((step) => !step.done)
   return (
     <section className="ww-activation" data-testid={props.testId}>
+      {props.onBack && (
+        <span className="ww-activation__back">
+          <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={props.onBack} />
+        </span>
+      )}
       <header className="ww-activation__head">
-        {props.onBack && (
-          <span style={{ alignSelf: "flex-start" }}>
-            <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={props.onBack} />
-          </span>
-        )}
         <div className="ww-activation__title">
           <h2 className="ww-activation__welcome">
             Hi, you’re
