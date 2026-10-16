@@ -71,7 +71,12 @@ const VOUCHER_ANSWER_MS = 12_000
  * whose escrow still holds a voucher. `uses` is undefined while the read is in flight and 0 when
  * the link carries none, so the caller can hold the choice back rather than offer one that fails.
  */
-export function useLinkVoucher(link: PaymentLink | null | undefined): {
+export function useLinkVoucher(
+  link: PaymentLink | null | undefined,
+  /** `enabled: false` holds the read (answer stays unknown): for a caller whose own read of the
+   *  escrow is still running, which a fresh escrow's note must land for first. */
+  { enabled = true }: { enabled?: boolean } = {},
+): {
   uses: number | undefined
   deps: PaylinkExitDeps | undefined
   error: string | undefined
@@ -92,13 +97,13 @@ export function useLinkVoucher(link: PaymentLink | null | undefined): {
   const retry = useCallback(() => setAttempt((n) => n + 1), [])
   const eligible = !!link && link.status === "unclaimed"
   const fragment = link?.fragment
-  // The token as the page's status read found it; the voucher read starts without waiting for it.
+  // The token the page's own read found, so the voucher read skips its own read of the note.
   const token = useRef(link?.tokenAddress)
   token.current = link?.tokenAddress
   useEffect(() => {
     setUses(undefined)
     setError(undefined)
-    if (!eligible || !fragment) return
+    if (!eligible || !enabled || !fragment) return
     let stale = false
     const fail = () => {
       if (stale) return
@@ -123,7 +128,7 @@ export function useLinkVoucher(link: PaymentLink | null | undefined): {
       stale = true
       clearTimeout(timer)
     }
-  }, [eligible, readDeps, fragment, attempt])
+  }, [eligible, enabled, readDeps, fragment, attempt])
   return { uses: eligible ? uses : 0, deps, error: eligible ? error : undefined, retry }
 }
 

@@ -54,8 +54,8 @@ export function PaylinkVisitorScreen({
   onRetryStatus,
 }: {
   link: PaymentLink
-  /** The page's status read is over. The voucher read runs beside it: both share one registration
-   *  of the escrow and one read of its note. */
+  /** The page's status read is over. The voucher read waits for it: a fresh escrow's note is
+   *  readable only a few blocks late, and the voucher read would miss it the same way. */
   statusSettled?: boolean
   /** Reads the link's status again. */
   onRetryStatus: () => void
@@ -68,7 +68,7 @@ export function PaylinkVisitorScreen({
   const countdown = useClaimCountdown(claimWait, chainNow, obsidionWallet?.node)
   // The status reads stopped without the note, so the window stays unknown until a re-read.
   const unreadable = statusSettled && link.status === "unclaimed" && link.claimableFrom == null
-  const { uses, deps, error, retry } = useLinkVoucher(link)
+  const { uses, deps, error, retry } = useLinkVoucher(link, { enabled: statusSettled })
   const withdrawal = useLinkWithdrawal(link)
   const [signup, setSignup] = useState(false)
   // Decided once, when signup starts: the claim that ends the ticket signup clears its stash, and
