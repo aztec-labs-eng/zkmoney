@@ -664,14 +664,12 @@ describe("PaylinkVisitorScreen", () => {
       ["below the threshold", link()],
       ["not read", link({ amount: undefined })],
     ])(
-      "a link whose ticket signup already bound an account resumes it with the note %s",
+      "a link whose ticket signup already bound an account goes straight back into it with the note %s",
       (_, open) => {
         voucher.uses = 1
         offer.value = ticketOffer(30n * ONE)
         resumable.value = true
         render({ link: open })
-        expect(button("Receive to zk.money")?.disabled).toBe(false)
-        act(() => button("Receive to zk.money")!.click())
         expect(stashTicketSignup).toHaveBeenCalledOnce()
         expect(testId("ticket-signup")).toBeTruthy()
       },

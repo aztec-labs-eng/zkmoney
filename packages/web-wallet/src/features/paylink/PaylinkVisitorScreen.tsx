@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { canSelfFinalizeWithdrawal, useAztecContext, withdrawalAmounts } from "@obsidion/front-core"
@@ -198,6 +198,17 @@ export function PaylinkVisitorScreen({
     setCashOut(false)
     setSignup(true)
   }
+
+  // A link whose ticket signup already holds a passkey or a registration goes straight back into
+  // it, as after the reload that follows the passkey's creation; the choice was already made.
+  const resumable = ticketSignupResumable(link.fragment)
+  const resumed = useRef(false)
+  useEffect(() => {
+    if (resumed.current || signup || tracking || !resumable) return
+    if (offer === undefined || ticketUnread) return
+    resumed.current = true
+    startSignup()
+  })
 
   const closed = link.status === "unclaimed" ? undefined : CLOSED_LINK_COPY[link.status]
   const summary = (
