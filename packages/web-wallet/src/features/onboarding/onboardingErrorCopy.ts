@@ -46,6 +46,26 @@ export const enterErrorMessage = (err: unknown): string => {
   return withCause("Couldn't enter with your passkey", err)
 }
 
+/** The golden ticket circuit's refusals, in words a payer can act on. */
+const TICKET_CIRCUIT_REFUSALS: [string, string][] = [
+  [
+    "escrow class is not a paylink",
+    "Couldn't finish signup with this payment. Its link was made with another version of the app.",
+  ],
+  [
+    "paylink note is not under the root",
+    "Your payment isn't visible on the network yet. Try again in a moment.",
+  ],
+  [
+    "paylink amount below threshold",
+    "Couldn't finish signup with this payment. It's below the amount that waives the tag price.",
+  ],
+  [
+    "paylink token mismatch",
+    "Couldn't finish signup with this payment. It's in a token that can't waive the tag price.",
+  ],
+]
+
 const clearsAt = (untilSeconds: number | undefined, nowMs: number): string => {
   const untilMs = untilSeconds === undefined ? NaN : untilSeconds * 1000
   if (!(untilMs > nowMs)) return "within an hour"
@@ -78,6 +98,12 @@ export const claimErrorMessage = (
     return withCause("Your payment isn't visible on the network yet. Try again in a moment", err)
   }
   const cause = errorSummary(err)
+  const refusal = TICKET_CIRCUIT_REFUSALS.find(([message]) => cause.includes(message))
+  if (refusal) return refusal[1]
+  // A circuit assert the prover could not name.
+  if (/^Assertion failed\b/.test(cause)) {
+    return "Couldn't claim your tag. Your payment couldn't be proven. Try again."
+  }
   if (
     /cannot cover the account deposit|did not waive the tag price|not issuing paylink tickets|below the amount that waives/.test(
       cause,

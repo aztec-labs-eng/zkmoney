@@ -95,4 +95,18 @@ describe("claimErrorMessage", () => {
       ),
     ).toMatch(/^Couldn't finish signup with this payment\./)
   })
+
+  it("says what a golden ticket circuit refusal means, never the bare assert", () => {
+    expect(claimErrorMessage(new Error("escrow class is not a paylink"))).toBe(
+      "Couldn't finish signup with this payment. Its link was made with another version of the app.",
+    )
+    expect(claimErrorMessage(new Error("paylink amount below threshold"))).toMatch(
+      /^Couldn't finish signup with this payment\. It's below the amount/,
+    )
+    for (const raw of ["Assertion failed", "Assertion failed: some other check"]) {
+      const message = claimErrorMessage(new Error(raw))
+      expect(message).not.toContain("Assertion failed")
+      expect(message).toBe("Couldn't claim your tag. Your payment couldn't be proven. Try again.")
+    }
+  })
 })

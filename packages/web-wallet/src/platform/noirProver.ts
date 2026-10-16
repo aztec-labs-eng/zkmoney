@@ -1,6 +1,10 @@
 /** Proves a plain Noir circuit in the browser, on bb.js UltraHonk's default verifier target. */
-import initACVM, { compressWitness, executeCircuit } from "@aztec/noir-acvm_js/web/acvm_js.js"
-import initABI, { abiEncode } from "@aztec/noir-noirc_abi/web/noirc_abi_wasm.js"
+import initACVM, {
+  compressWitness,
+  executeCircuit,
+  type ExecutionError,
+} from "@aztec/noir-acvm_js/web/acvm_js.js"
+import initABI, { abiDecodeError, abiEncode } from "@aztec/noir-noirc_abi/web/noirc_abi_wasm.js"
 import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
 import { createLogger } from "@aztec/foundation/log"
 
@@ -39,6 +43,18 @@ export function warmNoirProver(): Promise<void> {
   return Promise.all([initWasm(), proverBackend()]).then(() => undefined)
 }
 
+/** A failed assert as the circuit's own message, when its ABI names one; else the error as thrown. */
+function circuitError(circuit: NoirCircuit, err: unknown): unknown {
+  const payload = (err as ExecutionError | undefined)?.rawAssertionPayload
+  if (!payload) return err
+  try {
+    const message: unknown = abiDecodeError(circuit.abi as never, payload)
+    return typeof message === "string" ? new Error(message, { cause: err }) : err
+  } catch {
+    return err
+  }
+}
+
 export async function proveNoirCircuit(
   circuit: NoirCircuit,
   inputs: Record<string, unknown>,
@@ -59,6 +75,8 @@ export async function proveNoirCircuit(
   const bytecode = Uint8Array.from(atob(circuit.bytecode), (c) => c.charCodeAt(0))
   const solved = await executeCircuit(bytecode, witnessMap, () => {
     throw new Error(`${label} has no oracles — a foreign call means the wrong circuit`)
+  }).catch((err: unknown) => {
+    throw circuitError(circuit, err)
   })
   step("witness", "witness solved")
   const backend = new UltraHonkBackend(circuit.bytecode, await proverBackend())
