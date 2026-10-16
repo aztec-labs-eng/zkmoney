@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { canSelfFinalizeWithdrawal, useAztecContext, withdrawalAmounts } from "@obsidion/front-core"
+import {
+  canSelfFinalizeWithdrawal,
+  useAztecContext,
+  withdrawalAmounts,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
@@ -19,7 +24,7 @@ import { swapExitReasonFor, type SwapExitReason } from "../withdraw/swapRecovery
 import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { clearTicketSignup, stashClaimLink, stashTicketSignup } from "./claimStash"
-import { useGoldenTicketOffer } from "./goldenTicketOffer"
+import { useGoldenTicketOffer, type GoldenTicketOffer } from "./goldenTicketOffer"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
 import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
 import {
@@ -201,43 +206,12 @@ export function PaylinkVisitorScreen({
 
   const closed = link.status === "unclaimed" ? undefined : CLOSED_LINK_COPY[link.status]
   const summary = (
-    <>
-      <span className="ww-invite-modal-badge">
-        <Icon name="link" size={32} color="#fff" />
-      </span>
-      <div className="ww-paylink-summary">
-        <span className="ww-paylink-summary__label">
-          {tracking ? "You withdrew" : closed ? closed.title : "Someone sent you"}
-        </span>
-        {/* A cash-out spends the escrow note the link's amount is read from; the record keeps it,
-            gross of the fee the receipt itemizes. */}
-        {tracking ? (
-          <span className="ww-paylink-summary__amount">
-            {usdFigure(withdrawalAmounts(withdrawal).grossDisplay)}
-          </span>
-        ) : link.amount ? (
-          <span className="ww-paylink-summary__amount">${link.amount}</span>
-        ) : (
-          // The amount's line (40px/1.3), held while the note is read.
-          !closed && !statusSettled && <BalanceSkeleton width={120} height={40} />
-        )}
-        {link.memo && <span className="ww-paylink-summary__note">{link.memo}</span>}
-      </div>
-      {link.flavor === "email" && link.email && !tracking && (
-        <span className="ww-paylink-summary__pill">
-          EMAIL <b>{link.email}</b>
-        </span>
-      )}
-      {(tracking || closed || (known && !canCashOut)) && (
-        <p className="ww-paylink-summary__caption">
-          {tracking
-            ? `${withdrawalStatus(withdrawal).label} — to ${shortAddr(withdrawal.recipient)}`
-            : closed
-            ? closed.caption
-            : "Log in or sign up to zk.money to receive your payment"}
-        </p>
-      )}
-    </>
+    <VisitorSummary
+      link={link}
+      statusSettled={statusSettled}
+      withdrawal={tracking ? withdrawal : undefined}
+      noVoucher={known && !canCashOut}
+    />
   )
 
   let page: ReactNode
@@ -289,7 +263,7 @@ export function PaylinkVisitorScreen({
     const externalCaption = error
       ? "Couldn't check availability."
       : checking
-      ? "Checking availability…"
+      ? EXTERNAL_CHECKING_NOTE
       : unreadable
       ? "Couldn't check when this link can be claimed. Tap to try again."
       : countdown
@@ -302,48 +276,29 @@ export function PaylinkVisitorScreen({
       <InvitationChrome actions={bell}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
           {summary}
-          <p className="ww-paylink-summary__caption">Choose how to receive payment</p>
-          <div className="ww-paymethods">
-            {/* Until the offer, voucher and amount are read the button promises nothing: a click
-                here would have to pick the paid signup for a visitor the link may be about to pay
-                for. A read that failed is not a confirmed absence, so the click retries it. */}
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
-              disabled={signup || accountChecking || thresholdNote !== undefined}
-              onClick={accountRetry ?? startSignup}
-            >
-              {offer !== undefined && (
-                <span className="ww-paymethod__flag">
-                  <span>Private</span>
-                </span>
-              )}
-              <span className="ww-deposit__connect-icon">
-                <Icon name="lock-shield" size={24} color="#fff" />
-              </span>
-              <span className="ww-deposit__connect-text">
-                <b>Receive to zk.money</b>
-                <OptionNote pending={accountChecking}>
-                  {accountRetry
-                    ? "Couldn't check what this link pays for. Tap to try again."
-                    : accountChecking
-                    ? "Checking what this link pays for…"
-                    : thresholdNote
-                    ? thresholdNote
-                    : offer === null
-                    ? "Create an account to receive it. Your balance stays private."
-                    : "Instant. Your balance stays private."}
-                </OptionNote>
-              </span>
-              <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-            </button>
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod"
-              disabled={
-                !known || !canCashOut || signup || (!unreadable && (!deps || claimWait !== 0))
-              }
-              onClick={() => {
+          <VisitorChoices
+            privateFlag={offer !== undefined}
+            account={{
+              // Until the offer, voucher and amount are read the button promises nothing: a click
+              // here would have to pick the paid signup for a visitor the link may be about to pay
+              // for. A read that failed is not a confirmed absence, so the click retries it.
+              disabled: signup || accountChecking || thresholdNote !== undefined,
+              onClick: accountRetry ?? startSignup,
+              pending: accountChecking,
+              note: accountRetry
+                ? "Couldn't check what this link pays for. Tap to try again."
+                : accountChecking
+                ? ACCOUNT_CHECKING_NOTE
+                : thresholdNote
+                ? thresholdNote
+                : offer === null
+                ? "Create an account to receive it. Your balance stays private."
+                : "Instant. Your balance stays private.",
+            }}
+            external={{
+              disabled:
+                !known || !canCashOut || signup || (!unreadable && (!deps || claimWait !== 0)),
+              onClick: () => {
                 if (unreadable) return onRetryStatus()
                 fireEvent("paylink_visitor_chose", {
                   choice: "ethereum",
@@ -351,36 +306,14 @@ export function PaylinkVisitorScreen({
                   ...(offer !== undefined ? { ticket: Boolean(offer) } : {}),
                 })
                 setCashOut(true)
-              }}
-            >
-              <span className="ww-deposit__connect-icon">
-                <Icon name="wallet" size={24} color="#fff" />
-              </span>
-              <span className="ww-deposit__connect-text">
-                <b>Claim to an Ethereum wallet</b>
-                <OptionNote pending={externalPending}>{externalCaption}</OptionNote>
-              </span>
-              <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-            </button>
-          </div>
-          {error && (
-            <>
-              <p className="ww-invite-modal-error" role="alert">
-                {error}
-              </p>
-              <PrimaryGradientButton title="Try again" buttonStyle="dark" onClick={retry} />
-            </>
-          )}
-          <p className="ww-invite-modal-foot">
-            Already have an account?{" "}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={() => navigate("/enter")}
-            >
-              Log in
-            </button>
-          </p>
+              },
+              pending: externalPending,
+              note: externalCaption,
+            }}
+            error={error}
+            onRetry={retry}
+            onLogIn={() => navigate("/enter")}
+          />
         </div>
         {signup && ticketSignup && (
           <PaylinkOnboardingScreen
@@ -452,6 +385,175 @@ export function PaylinkVisitorScreen({
           onClose={() => setReceiptOpen(false)}
         />
       )}
+    </>
+  )
+}
+
+const ACCOUNT_CHECKING_NOTE = "Checking what this link pays for…"
+const EXTERNAL_CHECKING_NOTE = "Checking availability…"
+
+/**
+ * The page before any of its reads, as the wallet first renders it: shown while the wallet starts,
+ * so it paints before the PXE without looking different once the page itself takes over. Taps that
+ * need the wallet wait for it.
+ */
+export function PaylinkVisitorPending({
+  link,
+  offer,
+  bell,
+  onLogIn,
+}: {
+  link: PaymentLink
+  /** The network's ticket offer, once read. */
+  offer: GoldenTicketOffer | null | undefined
+  bell: ReactNode
+  onLogIn: () => void
+}) {
+  return (
+    <InvitationChrome actions={bell}>
+      <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
+        <VisitorSummary link={link} statusSettled={false} noVoucher={false} />
+        {link.status === "unclaimed" && (
+          <VisitorChoices
+            privateFlag={offer !== undefined}
+            account={{ disabled: true, pending: true, note: ACCOUNT_CHECKING_NOTE }}
+            external={{ disabled: true, pending: true, note: EXTERNAL_CHECKING_NOTE }}
+            onLogIn={onLogIn}
+          />
+        )}
+      </div>
+    </InvitationChrome>
+  )
+}
+
+/** What the link pays, or why it no longer can, or the cash-out this browser made with it. */
+function VisitorSummary({
+  link,
+  statusSettled,
+  withdrawal,
+  noVoucher,
+}: {
+  link: PaymentLink
+  statusSettled: boolean
+  /** This browser's cash-out of the link, which the summary reports instead. */
+  withdrawal?: WithdrawalRecord
+  /** The voucher read found no way to cash the link out. */
+  noVoucher: boolean
+}) {
+  const closed = link.status === "unclaimed" ? undefined : CLOSED_LINK_COPY[link.status]
+  return (
+    <>
+      <span className="ww-invite-modal-badge">
+        <Icon name="link" size={32} color="#fff" />
+      </span>
+      <div className="ww-paylink-summary">
+        <span className="ww-paylink-summary__label">
+          {withdrawal ? "You withdrew" : closed ? closed.title : "Someone sent you"}
+        </span>
+        {/* A cash-out spends the escrow note the link's amount is read from; the record keeps it,
+            gross of the fee the receipt itemizes. */}
+        {withdrawal ? (
+          <span className="ww-paylink-summary__amount">
+            {usdFigure(withdrawalAmounts(withdrawal).grossDisplay)}
+          </span>
+        ) : link.amount ? (
+          <span className="ww-paylink-summary__amount">${link.amount}</span>
+        ) : (
+          // The amount's line (40px/1.3), held while the note is read.
+          !closed && !statusSettled && <BalanceSkeleton width={120} height={40} />
+        )}
+        {link.memo && <span className="ww-paylink-summary__note">{link.memo}</span>}
+      </div>
+      {link.flavor === "email" && link.email && !withdrawal && (
+        <span className="ww-paylink-summary__pill">
+          EMAIL <b>{link.email}</b>
+        </span>
+      )}
+      {(withdrawal || closed || noVoucher) && (
+        <p className="ww-paylink-summary__caption">
+          {withdrawal
+            ? `${withdrawalStatus(withdrawal).label} — to ${shortAddr(withdrawal.recipient)}`
+            : closed
+            ? closed.caption
+            : "Log in or sign up to zk.money to receive your payment"}
+        </p>
+      )}
+    </>
+  )
+}
+
+type VisitorOption = { disabled: boolean; onClick?: () => void; pending: boolean; note: string }
+
+/** The two ways to receive the link's funds, and the way in for an existing account. */
+function VisitorChoices({
+  privateFlag,
+  account,
+  external,
+  error,
+  onRetry,
+  onLogIn,
+}: {
+  privateFlag: boolean
+  account: VisitorOption
+  external: VisitorOption
+  error?: string
+  onRetry?: () => void
+  onLogIn: () => void
+}) {
+  return (
+    <>
+      <p className="ww-paylink-summary__caption">Choose how to receive payment</p>
+      <div className="ww-paymethods">
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
+          disabled={account.disabled}
+          onClick={account.onClick}
+        >
+          {privateFlag && (
+            <span className="ww-paymethod__flag">
+              <span>Private</span>
+            </span>
+          )}
+          <span className="ww-deposit__connect-icon">
+            <Icon name="lock-shield" size={24} color="#fff" />
+          </span>
+          <span className="ww-deposit__connect-text">
+            <b>Receive to zk.money</b>
+            <OptionNote pending={account.pending}>{account.note}</OptionNote>
+          </span>
+          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+        </button>
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod"
+          disabled={external.disabled}
+          onClick={external.onClick}
+        >
+          <span className="ww-deposit__connect-icon">
+            <Icon name="wallet" size={24} color="#fff" />
+          </span>
+          <span className="ww-deposit__connect-text">
+            <b>Claim to an Ethereum wallet</b>
+            <OptionNote pending={external.pending}>{external.note}</OptionNote>
+          </span>
+          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+        </button>
+      </div>
+      {error && (
+        <>
+          <p className="ww-invite-modal-error" role="alert">
+            {error}
+          </p>
+          <PrimaryGradientButton title="Try again" buttonStyle="dark" onClick={onRetry} />
+        </>
+      )}
+      <p className="ww-invite-modal-foot">
+        Already have an account?{" "}
+        <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+          Log in
+        </button>
+      </p>
     </>
   )
 }

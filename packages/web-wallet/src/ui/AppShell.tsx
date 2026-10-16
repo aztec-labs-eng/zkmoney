@@ -36,9 +36,17 @@ import "./shell.css"
  */
 export function AppShell({ notice }: { notice?: ReactNode }) {
   return (
-    <ZkMoneyRoot flush style={{ minHeight: "100dvh" }}>
+    <ShellRoot>
       {notice}
       <Outlet />
+    </ShellRoot>
+  )
+}
+
+export function ShellRoot({ children }: { children: ReactNode }) {
+  return (
+    <ZkMoneyRoot flush style={{ minHeight: "100dvh" }}>
+      {children}
     </ZkMoneyRoot>
   )
 }
