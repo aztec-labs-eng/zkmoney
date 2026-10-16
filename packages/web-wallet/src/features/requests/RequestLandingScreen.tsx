@@ -37,7 +37,7 @@ import { getOxideTuple } from "../../config/oxideTuple"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { usdBalance, usdFigure } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
-import { usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
+import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
@@ -218,20 +218,16 @@ function SignedInRequest({
     }
   }, [packet, standing, navigate])
 
+  // The boot screen stays up through the hand-off to the send screen.
+  if (!problem && !error) return <BootSplash />
   return (
     <div className="ww-flow">
       <ScreenNavBar title="Payment request" />
-      {problem || error ? (
-        <Card style={{ marginTop: 24 }}>
-          <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
-            {problem ? PROBLEM_COPY[problem] : error}
-          </div>
-        </Card>
-      ) : (
-        <div style={{ display: "flex", justifyContent: "center", padding: "48px 0" }}>
-          <Spinner />
+      <Card style={{ marginTop: 24 }}>
+        <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
+          {problem ? PROBLEM_COPY[problem] : error}
         </div>
-      )}
+      </Card>
     </div>
   )
 }
