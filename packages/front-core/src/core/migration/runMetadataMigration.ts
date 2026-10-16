@@ -4,9 +4,9 @@ import type { MetadataMigrationRecord } from "./metadataMigrationFlow"
 /** Failed passes in a row the run tries again, with growing waits, before it stops for the user. */
 const RETRIES = 5
 
-/** A stop past the user's own approvals that a retry may clear, with no prompt. */
-function retryable(record: MetadataMigrationRecord | null, prepared: boolean): boolean {
-  return record?.phase === "needsAttention" && prepared && !record.stale && !record.halt
+/** A stop the user need not act on: a later pass, which never prompts, may clear it. */
+function retryable(record: MetadataMigrationRecord | null): boolean {
+  return record?.phase === "needsAttention" && !record.stale && !record.halt && !record.refused
 }
 
 /** Continue an explicitly authorized migration; release storage locks between observations. */
@@ -25,29 +25,26 @@ export async function runMetadataMigration(
     onPrepared?: () => void
     /** Return once every batch is sent: what is left needs no tab. */
     untilArriving?: boolean
+    /**
+     * Try a failed pass again before stopping. Only for a run whose later passes cannot prompt, as
+     * a frozen source's cannot; an observe-only run always does.
+     */
+    retry?: boolean
   },
 ) {
   const observeOnly = options.observeOnly ?? false
   const pollMs = options.pollMs ?? 5_000
+  const retries = observeOnly || options.retry ? RETRIES : 0
   let start = !observeOnly
   let failures = 0
   while (!options.signal.aborted) {
-    // Only a start prompts, and only until it is prepared.
-    let prepared = !start
     const record = await controller.advance(start, options.signal, {
       observeOnly,
-      ...(start
-        ? {
-            onPrepared: () => {
-              prepared = true
-              options.onPrepared?.()
-            },
-          }
-        : {}),
+      ...(start && options.onPrepared ? { onPrepared: options.onPrepared } : {}),
     })
     start = false
     await options.onProgress?.()
-    const retry = retryable(record, prepared) && failures < RETRIES
+    const retry = retryable(record) && failures < retries
     failures = retry ? failures + 1 : 0
     if (!retry) {
       if (observeOnly && record?.phase !== "arriving") return record

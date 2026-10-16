@@ -564,12 +564,17 @@ export function MigrationDetectionMount() {
           let shownPlan: string | undefined
           const progress = {
             signal: run.signal,
+            // Display only: a failed read never stops the run, and the next pass reads again.
             onProgress: async () => {
               const plan = session.controller.getSnapshot()?.plan
               if (plan && plan !== shownPlan) {
-                const funding = await session.service.funding(plan)
-                if (!run.signal.aborted) setFunding(funding)
-                shownPlan = plan
+                try {
+                  const funding = await session.service.funding(plan)
+                  if (!run.signal.aborted) setFunding(funding)
+                  shownPlan = plan
+                } catch (error) {
+                  console.warn("[migration] funding read failed:", error)
+                }
               }
             },
           }
@@ -584,6 +589,7 @@ export function MigrationDetectionMount() {
                 async () => {
                   const record = await runMetadataMigration(session.controller, {
                     ...progress,
+                    retry: true,
                     untilArriving: true,
                     onPrepared: () => setPrepared(true),
                   })
