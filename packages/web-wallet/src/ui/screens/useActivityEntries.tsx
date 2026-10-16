@@ -645,7 +645,12 @@ export function useActivityEntries(): ActivityEntriesState {
   // time crosses those boundaries, and offers neither until the tip has been read.
   const chainNow = usePolledChainSeconds(paylinkDeps?.wallet.node)
 
-  useEffect(() => feed.onChanged(setItems), [feed])
+  // Read again once subscribed: a source can load between the first render and this effect.
+  useEffect(() => {
+    const unsubscribe = feed.onChanged(setItems)
+    setItems(feed.list())
+    return unsubscribe
+  }, [feed])
 
   // A just-created paylink or a tapped notification lands here with its row key in router state;
   // open its detail once the row exists, then clear the state so a back/refresh doesn't reopen it.
