@@ -5,12 +5,16 @@ import { computeUniqueNoteHash, siloNoteHash } from "@aztec/stdlib/hash"
 
 const ESCROW = 0xe5c0n
 const CLASS_ID = new Fr(0xc1a55n)
+const EMAIL_CLASS_ID = new Fr(0xe1a55n)
+const OLDER_DIRECT = new Fr(0x01d0n)
+const OLDER_EMAIL = new Fr(0x01e0n)
 const h = vi.hoisted(() => ({ registerEscrow: vi.fn() }))
 
 vi.mock("../../src/services/paylink/paylinkVoucher", () => ({ registerEscrow: h.registerEscrow }))
+// A stub artifact names its class; the current direct and email artifacts carry theirs.
 vi.mock("@aztec/stdlib/contract", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@aztec/stdlib/contract")>()),
-  getContractClassFromArtifact: async () => ({ id: CLASS_ID }),
+  getContractClassFromArtifact: async (artifact: { classId?: Fr }) => ({ id: artifact.classId }),
 }))
 
 const {
@@ -19,8 +23,11 @@ const {
   finishGoldenTicketWitness,
   goldenTicketNullifier,
   GoldenTicketWitnessError,
+  paylinkClassIds,
   prepareGoldenTicketWitness,
 } = await import("../../src/services/paylink/goldenTicket")
+const { registerEscrow } = await import("../../src/services/paylink/escrowRegistration")
+const { LINK_CLASS_REFUSAL } = await import("../../src/services/paylink/paylinkInlineCodec")
 const { AztecAddress } = await import("@aztec/stdlib/aztec-address")
 
 const AMOUNT = 3n * 10n ** 18n
@@ -57,10 +64,26 @@ function deps(notes = [dao]) {
   }
   return {
     wallet: { pxe: { debug: { getNotes: vi.fn(async () => notes) } }, node },
-    contractService: { getArtifactForContract: async () => ({}) },
+    contractService: {
+      getArtifactForContract: async (name: string) => ({
+        classId: name === "paylinkEmail" ? EMAIL_CLASS_ID : CLASS_ID,
+      }),
+      getKnownClassIds: vi.fn(async (name: string) =>
+        (name === "paylinkEmail" ? [EMAIL_CLASS_ID, OLDER_EMAIL] : [CLASS_ID, OLDER_DIRECT]).map(
+          String,
+        ),
+      ),
+    },
     node,
   }
 }
+
+/** The link's escrow as `registerEscrow` resolves it, under `classId`. */
+const escrowUnder = (classId: Fr) => ({
+  instance: { address: AztecAddress.fromBigIntUnsafe(ESCROW), currentContractClassId: classId },
+  keys,
+  artifact: {},
+})
 
 const OWNER = EthAddress.fromString(`0x${"ab".repeat(20)}`)
 const THRESHOLD = 2n * 10n ** 18n
@@ -68,11 +91,7 @@ const THRESHOLD = 2n * 10n ** 18n
 describe("golden ticket witness, prepared before the owner is known", () => {
   beforeEach(() => {
     h.registerEscrow.mockReset()
-    h.registerEscrow.mockResolvedValue({
-      instance: { address: AztecAddress.fromBigIntUnsafe(ESCROW) },
-      keys,
-      artifact: {},
-    })
+    h.registerEscrow.mockResolvedValue(escrowUnder(CLASS_ID))
   })
 
   it("reads the note, root and path without an owner, and the nullifier from the leaf alone", async () => {
@@ -141,5 +160,84 @@ describe("golden ticket witness, prepared before the owner is known", () => {
     await expect(
       assertGoldenTicketNoteSettled(deps([other]) as never, {} as never, prepared),
     ).rejects.toBeInstanceOf(GoldenTicketWitnessError)
+  })
+})
+
+describe("golden ticket class pair", () => {
+  const direct = { paylinkType: "paylinkDirect" }
+  const email = { paylinkType: "paylinkEmail" }
+
+  beforeEach(() => {
+    h.registerEscrow.mockReset()
+  })
+
+  it("sends the current pair for a link under the current direct class, with no manifest read", async () => {
+    h.registerEscrow.mockResolvedValue(escrowUnder(CLASS_ID))
+    const d = deps()
+    const prepared = await prepareGoldenTicketWitness(d as never, direct as never)
+    expect(prepared.classIds).toEqual([CLASS_ID, EMAIL_CLASS_ID])
+    expect(prepared.inputs).toMatchObject({
+      class_ids: [CLASS_ID.toString(), EMAIL_CLASS_ID.toString()],
+      class_id: CLASS_ID.toString(),
+    })
+    expect(d.contractService.getKnownClassIds).not.toHaveBeenCalled()
+  })
+
+  it("puts an older direct link's own class in the direct slot, as the witness and public inputs", async () => {
+    h.registerEscrow.mockResolvedValue(escrowUnder(OLDER_DIRECT))
+    const prepared = await prepareGoldenTicketWitness(deps() as never, direct as never)
+    const ticket = finishGoldenTicketWitness(prepared, { threshold: THRESHOLD, owner: OWNER })
+    expect(ticket.publicInputs.classIds).toEqual([OLDER_DIRECT, EMAIL_CLASS_ID])
+    expect(ticket.inputs).toMatchObject({
+      class_ids: [OLDER_DIRECT.toString(), EMAIL_CLASS_ID.toString()],
+      class_id: OLDER_DIRECT.toString(),
+    })
+  })
+
+  it("puts an older email link's own class in the email slot", async () => {
+    const pair = await paylinkClassIds(deps().contractService, email.paylinkType, {
+      currentContractClassId: OLDER_EMAIL,
+    })
+    expect(pair).toEqual([CLASS_ID, OLDER_EMAIL])
+  })
+
+  it("refuses a link whose class its own flavor never had, before any read", async () => {
+    // A reviewed email class resolves by id alone, so a direct link can carry one.
+    for (const classId of [EMAIL_CLASS_ID, OLDER_EMAIL]) {
+      h.registerEscrow.mockResolvedValue(escrowUnder(classId))
+      const d = deps()
+      await expect(prepareGoldenTicketWitness(d as never, direct as never)).rejects.toThrow(
+        LINK_CLASS_REFUSAL,
+      )
+      expect(d.wallet.pxe.debug.getNotes).not.toHaveBeenCalled()
+      expect(d.node.getBlockNumber).not.toHaveBeenCalled()
+    }
+    h.registerEscrow.mockResolvedValue(escrowUnder(OLDER_DIRECT))
+    await expect(prepareGoldenTicketWitness(deps() as never, email as never)).rejects.toThrow(
+      LINK_CLASS_REFUSAL,
+    )
+  })
+
+  it("refuses a link under a class this deployment never reviewed, before any read", async () => {
+    h.registerEscrow.mockImplementation(registerEscrow)
+    const d = deps()
+    const contractService = {
+      ...d.contractService,
+      getArtifactForClass: async (classId: string) => {
+        throw new Error(`No artifact for contract class ${classId}`)
+      },
+      getKnownClassIds: async () => [CLASS_ID.toString(), OLDER_DIRECT.toString()],
+    }
+    const link = {
+      ...direct,
+      classId: new Fr(0xbadn),
+      secret: new Fr(1n),
+      fallbackKeyHash: new Fr(2n),
+    }
+    await expect(
+      prepareGoldenTicketWitness({ ...d, contractService } as never, link as never),
+    ).rejects.toThrow(LINK_CLASS_REFUSAL)
+    expect(d.wallet.pxe.debug.getNotes).not.toHaveBeenCalled()
+    expect(d.node.getBlockNumber).not.toHaveBeenCalled()
   })
 })

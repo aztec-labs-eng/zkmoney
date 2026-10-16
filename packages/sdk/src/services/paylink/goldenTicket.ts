@@ -15,6 +15,7 @@ import { type ContractName, type ContractService, DEFAULT_CONTRACTS } from "@obs
 import { DOM_SEP__GOLDEN_TICKET } from "@obsidion/core/constants"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type { PaylinkParams } from "../PaylinkService.js"
+import { LINK_CLASS_REFUSAL } from "./paylinkInlineCodec.js"
 import { unpackPaylinkData } from "./paylinkNoteData.js"
 import { registerEscrow } from "./paylinkVoucher.js"
 
@@ -62,11 +63,30 @@ export interface GoldenTicketWitness {
 
 const hex = (f: { toString(): string }) => f.toString()
 
-/** Direct and email paylink class ids from the configured artifacts. */
-export async function paylinkClassIds(contractService: ContractService): Promise<[Fr, Fr]> {
-  const id = async (name: ContractName) =>
-    (await getContractClassFromArtifact(await contractService.getArtifactForContract(name))).id
-  return [await id(DEFAULT_CONTRACTS.paylinkDirect), await id(DEFAULT_CONTRACTS.paylinkEmail)]
+/**
+ * The class pair a ticket proves against, direct then email: the link's own class in its flavor's
+ * slot and the other flavor's current class in the other, so a link under an older reviewed class
+ * still proves and a link under the current classes sends the current pair. `escrow` is the link's
+ * escrow as `registerEscrow` resolves it. Its class must be one its own flavor has had here:
+ * `registerEscrow` finds a reviewed class by id alone, whatever flavor the manifest lists it under.
+ */
+export async function paylinkClassIds(
+  contractService: Pick<ContractService, "getArtifactForContract" | "getKnownClassIds">,
+  paylinkType: string,
+  escrow: { currentContractClassId: Fr },
+): Promise<[Fr, Fr]> {
+  const own = escrow.currentContractClassId
+  const slot = async (name: ContractName) => {
+    const current = (
+      await getContractClassFromArtifact(await contractService.getArtifactForContract(name))
+    ).id
+    if (paylinkType !== name || own.equals(current)) return current
+    if (!(await contractService.getKnownClassIds(name)).includes(own.toString())) {
+      throw new Error(LINK_CLASS_REFUSAL)
+    }
+    return own
+  }
+  return [await slot(DEFAULT_CONTRACTS.paylinkDirect), await slot(DEFAULT_CONTRACTS.paylinkEmail)]
 }
 
 export function goldenTicketNullifier(uniqueNoteHash: Fr): Promise<Fr> {
@@ -136,7 +156,8 @@ export async function prepareGoldenTicketWitness(
   params: PaylinkParams,
   opts: { blockNumber?: number } = {},
 ): Promise<PreparedGoldenTicketWitness> {
-  const { instance, keys, artifact } = await registerEscrow(deps, params)
+  const { instance, keys } = await registerEscrow(deps, params)
+  const classIds = await paylinkClassIds(deps.contractService, params.paylinkType, instance)
   const escrow = instance.address
   const dao = await readSettledPaylinkNote(deps.wallet.pxe, escrow)
   if (!dao) {
@@ -166,8 +187,6 @@ export async function prepareGoldenTicketWitness(
     )
   }
 
-  const classIds = await paylinkClassIds(deps.contractService)
-  const classId = (await getContractClassFromArtifact(artifact)).id
   const token = AztecAddress.fromFieldUnsafe(dao.note.items[6]!)
   const pk = keys.publicKeys
   const inputs: Record<string, unknown> = {
@@ -191,7 +210,7 @@ export async function prepareGoldenTicketWitness(
       mspk_m_hash: hex(pk.mspkMHash),
       fbpk_m_hash: hex(pk.fbpkMHash),
     },
-    class_id: hex(classId),
+    class_id: hex(instance.currentContractClassId),
   }
   return {
     inputs,

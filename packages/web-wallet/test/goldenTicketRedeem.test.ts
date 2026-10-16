@@ -106,7 +106,11 @@ describe("redeemGoldenTicketForLink", () => {
       threshold: `0x${(2n * DAI).toString(16)}`,
     })
     expect(h.redeem).toHaveBeenCalledWith(
-      expect.objectContaining({ blockNumber: 5, owner: `0x${"11".repeat(20)}` }),
+      expect.objectContaining({
+        blockNumber: 5,
+        owner: `0x${"11".repeat(20)}`,
+        classIds: [new Fr(3n).toString(), new Fr(4n).toString()],
+      }),
     )
   })
 

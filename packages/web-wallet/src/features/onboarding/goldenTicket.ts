@@ -161,6 +161,7 @@ export async function redeemGoldenTicketForLink(args: {
       blockNumber: ticket.publicInputs.blockNumber,
       nullifier: ticket.nullifier.toString() as Hex,
       owner: ownerHex,
+      classIds: ticket.publicInputs.classIds.map(String) as [Hex, Hex],
     })
     return { status, amount }
   } catch (err) {
