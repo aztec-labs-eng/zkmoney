@@ -57,6 +57,8 @@ export interface IncomingRequestInput {
   networkId: string
   note?: string
   expiresAt?: number
+  /** When the DM was sent (epoch ms); tells a replayed old request from a new one. */
+  sentAtMs?: number
 }
 
 /** One decoded `AztecPaymentRequestContent` message. */
@@ -64,6 +66,8 @@ export interface RequestReceiveInput {
   content: AztecPaymentRequestContent
   /** Every address on the DM peer's inbox; empty if unresolvable. Used by the tag check. */
   senderXmtpAddresses?: readonly string[]
+  /** When the DM was sent (epoch ms). */
+  sentAtMs?: number
 }
 
 /**

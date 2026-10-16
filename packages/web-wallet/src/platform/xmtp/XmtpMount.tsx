@@ -24,6 +24,7 @@ import {
   flushPendingConnectBacks,
   getActiveNetworkId,
   importHistory,
+  loadTransferScanJoined,
   startArchivePublisher,
   startHistoryImporter,
   useLocalConfigStore,
@@ -43,7 +44,6 @@ import {
 import { WebXmtpClient } from "./WebXmtpClient"
 import {
   XmtpLifecycle,
-  getXmtpInboxState,
   messagingCapability,
   setXmtpInboxState,
   setXmtpSender,
@@ -135,14 +135,20 @@ async function mountReceivePipeline(
 
   // Sender- and binding-gated — see RequestReceiver.
   const requestReceiver = new RequestReceiver(
-    createRequestStoreWrites(RequestStorage.get(), (request) => {
-      // The catch-up drain replays old DMs.
-      if (getXmtpInboxState() !== "ready") return
-      void isApprovedContact(contactStorage, request.contactTag)
-        .then((contact) =>
-          notifications.createIfAbsent(requestReceivedNotificationInput(request, contact)),
-        )
-        .catch((err) => console.warn("[XmtpMount] request notification failed", err))
+    createRequestStoreWrites(RequestStorage.get(), (request, sentAtMs) => {
+      void (async () => {
+        // Catch-up and device sync replay DMs sent before this device joined the account.
+        const identity = loadWalletIdentity()
+        const networkId = getActiveNetworkId()
+        if (sentAtMs === undefined || !identity || !networkId) return
+        const joined = await loadTransferScanJoined(storage, {
+          accountAddress: identity.address,
+          networkId,
+        })
+        if (!joined || sentAtMs <= joined.ms) return
+        const contact = await isApprovedContact(contactStorage, request.contactTag)
+        await notifications.createIfAbsent(requestReceivedNotificationInput(request, contact))
+      })().catch((err) => console.warn("[XmtpMount] request notification failed", err))
     }),
     receiverLogger,
     createRequestBindingResolver(),

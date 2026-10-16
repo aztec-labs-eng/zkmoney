@@ -109,18 +109,18 @@ export function createRequestSenderPolicy(
 
 /**
  * Receiver writes over the front-core `RequestStorage`, via the shared row mapping. `onInserted`
- * sees each request the first time it is stored.
+ * sees each request the first time it is stored, with the DM's send time.
  */
 export function createRequestStoreWrites(
   store: RequestStorage,
-  onInserted?: (request: PaymentRequest) => void,
+  onInserted?: (request: PaymentRequest, sentAtMs: number | undefined) => void,
 ): RequestStoreWrites {
   return {
     findById: (requestId: string) => store.findById(requestId),
     addIncomingRequest: async (input: IncomingRequestInput) => {
       const row = incomingRequestToRow(input)
       const result = await store.addIfAbsent(row)
-      if (result.inserted) onInserted?.(row)
+      if (result.inserted) onInserted?.(row, input.sentAtMs)
       return result
     },
     applyStatus: (requestId, status: RequestTerminalStatus, txHash?: string) =>

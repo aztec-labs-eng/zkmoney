@@ -75,6 +75,7 @@ export class RequestReceiver {
   private async run({
     content,
     senderXmtpAddresses,
+    sentAtMs,
   }: RequestReceiveInput): Promise<RequestReceiveStatus> {
     switch (content.kind) {
       case "request": {
@@ -95,6 +96,7 @@ export class RequestReceiver {
           networkId: content.networkId,
           note: content.note,
           expiresAt: content.expiresAt,
+          sentAtMs,
         })
         return inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }
       }
