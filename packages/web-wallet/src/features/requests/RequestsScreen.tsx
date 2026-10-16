@@ -61,7 +61,8 @@ export function RequestsScreen() {
             <Icon name="qr-code" size={36} color="#141413" />
           </span>
           <span className="ww-requests__code-text">
-            <b>Scan to get paid</b>
+            <b>Get paid</b>
+            <span>Create a payment code or request link</span>
           </span>
           <div className="ww-chip-row ww-requests__code-actions">
             {chip("New request", true, () => navigate("/receive"))}
