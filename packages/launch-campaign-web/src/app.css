@@ -382,12 +382,12 @@ button {
   filter: brightness(0.95);
 }
 
-.lcw-close:not(:disabled):hover {
+.lcw-close:hover {
   background-color: rgba(255, 255, 255, 0.2);
   color: #fff;
 }
 
-.lcw-close:not(:disabled):active {
+.lcw-close:active {
   transform: scale(0.92);
 }
 
@@ -395,12 +395,12 @@ button {
   background-color: rgba(255, 255, 255, 0.4);
 }
 
-.lcw-connect:not(:disabled):hover,
+.lcw-connect:where(:not(:disabled)):hover,
 .lcw-wallets__item:hover {
   background-color: rgba(255, 255, 255, 0.09);
 }
 
-.lcw-connect:not(:disabled):active,
+.lcw-connect:where(:not(:disabled)):active,
 .lcw-wallets__item:active {
   background-color: rgba(255, 255, 255, 0.07);
 }
