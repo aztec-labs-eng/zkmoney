@@ -331,12 +331,13 @@ describe("frozen migration quote", () => {
       movable: AMOUNTS.large! + 1n,
       stranded: 2n,
       waiting: 0n,
+      batches: 1,
     })
   })
 
   it("splits notes above the portal's amount cap across batches", async () => {
     const f = fixture([note("a", 600n * TIP), note("b", 600n * TIP)])
-    expect((await f.make().quote(minimums)).movable).toBe(1200n * TIP)
+    expect(await f.make().quote(minimums)).toMatchObject({ movable: 1200n * TIP, batches: 2 })
   })
 
   it("moves nothing when the first batch can't fund the migration, even if later ones could", async () => {
@@ -345,6 +346,7 @@ describe("frozen migration quote", () => {
       movable: 0n,
       stranded: AMOUNTS.medium,
       waiting: 0n,
+      batches: 0,
     })
     expect((await f.make().quote({ first: minimums.later, later: minimums.later })).movable).toBe(
       AMOUNTS.medium,
@@ -369,6 +371,7 @@ describe("frozen migration quote", () => {
       movable: AMOUNTS.deposit,
       stranded: AMOUNTS.small,
       waiting: 7n * TIP,
+      batches: 1,
     })
   })
 })

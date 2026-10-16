@@ -202,10 +202,13 @@ describe("keeping saved batches disjoint and complete", () => {
 
     expect(f.saved.get("remaining-0")).toMatchObject({ abandoned: true })
     expect(f.saved.get("remaining-1")).toMatchObject({ sourceSelection: ["n2"], approved: true })
-    expect(progress).toEqual([[1, 1]])
+    expect(progress).toEqual([
+      [0, 1],
+      [1, 1],
+    ])
   })
 
-  it("reports progress again once a batch is abandoned while proven, and zero when none is open", async () => {
+  it("reports progress before the first approval, again once a batch is abandoned, and zero when none is open", async () => {
     const f = fixture([deposit("a"), deposit("b")])
     const progress: [number, number][] = []
     const onApproval = async (approved: number, total: number) =>
@@ -216,6 +219,7 @@ describe("keeping saved batches disjoint and complete", () => {
 
     await f.make().prepareRemaining(3n, { onApproval })
     expect(progress).toEqual([
+      [0, 2],
       [1, 2],
       [1, 1],
     ])

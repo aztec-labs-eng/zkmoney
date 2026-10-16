@@ -1,4 +1,9 @@
-import { ApprovalNeededError, StalePlanError } from "@obsidion/sdk"
+import {
+  ApprovalNeededError,
+  MigrationHaltedError,
+  StalePlanError,
+  type MigrationHalt,
+} from "@obsidion/sdk"
 
 /** Shared migration driver. Contract actions live in the SDK adapter; this layer owns durability. */
 export type MetadataMigrationPhase =
@@ -32,6 +37,10 @@ export interface MetadataMigrationRecord {
   error?: string
   /** The error was a stale plan, so the next run prepares again. */
   stale?: boolean
+  /** The error repeats on a retry soon, and why. */
+  halt?: MigrationHalt
+  /** The user closed a passkey prompt, or it timed out. */
+  refused?: boolean
   /** Batch approvals given so far in this run's preparation, of how many. */
   approvals?: { approved: number; total: number }
 }
@@ -110,6 +119,19 @@ function isStalePlan(error: unknown): boolean {
   return error instanceof StalePlanError || (error as Error | undefined)?.name === "StalePlanError"
 }
 
+function haltOf(error: unknown): MigrationHalt | undefined {
+  if (error instanceof MigrationHaltedError) return error.halt
+  return (error as Error | undefined)?.name === "MigrationHaltedError"
+    ? (error as MigrationHaltedError).halt
+    : undefined
+}
+
+/** A browser passkey prompt that was closed or timed out before it answered. */
+function refusedPrompt(error: unknown): boolean {
+  const name = (error as { name?: unknown } | undefined)?.name
+  return name === "NotAllowedError" || name === "AbortError"
+}
+
 function needsApproval(error: unknown): boolean {
   return (
     error instanceof ApprovalNeededError ||
@@ -123,8 +145,9 @@ function needsApproval(error: unknown): boolean {
  * A completed migration is observed again, since funds can reach the source after it.
  *
  * `start` is the user's own action: before anything is published it first rebuilds the saved plan,
- * so `signal` can still stop it. A cancel leaves the record as last saved. `observeOnly` reconciles
- * what was sent and saves what it sees, but never prepares, signs or sends.
+ * so `signal` can still stop it. A cancel leaves the record as last saved. `onPrepared` fires once
+ * that pass has nothing left to approve or prove. `observeOnly` reconciles what was sent and saves
+ * what it sees, but never prepares, signs or sends.
  */
 export async function advanceMetadataMigration(
   initial: MetadataMigrationRecord,
@@ -134,7 +157,13 @@ export async function advanceMetadataMigration(
     start = false,
     signal,
     observeOnly = false,
-  }: { start?: boolean; signal?: AbortSignal; observeOnly?: boolean } = {},
+    onPrepared,
+  }: {
+    start?: boolean
+    signal?: AbortSignal
+    observeOnly?: boolean
+    onPrepared?: () => void
+  } = {},
 ): Promise<MetadataMigrationRecord> {
   let record = { ...initial }
   const save = async (patch: Partial<MetadataMigrationRecord>) => {
@@ -144,7 +173,10 @@ export async function advanceMetadataMigration(
   const progress = (approved: number, total: number) => save({ approvals: { approved, total } })
   try {
     if ((await steps.binding()) !== record.binding) {
-      throw new Error("Switch back to the account and deployments used to start this migration")
+      throw new MigrationHaltedError(
+        "account",
+        "Switch back to the account and deployments used to start this migration",
+      )
     }
     // No hash means this driver never authorized RPC submission. A stale plan is prepared again,
     // with fresh consent; any other stop keeps it and its saved approvals. Submitted plans stay intact.
@@ -162,6 +194,7 @@ export async function advanceMetadataMigration(
       await steps.ready(record.plan, signal, !unpublished, progress)
       signal?.throwIfAborted()
     }
+    if (start && !observeOnly) onPrepared?.()
     const plan = record.plan!
     const observed = await steps.observe(record)
     await save({
@@ -188,7 +221,8 @@ export async function advanceMetadataMigration(
     } else if (observed.messagesReady) {
       if (record.subscriptionTx && observed.subscriptionStatus !== "dropped") {
         if (observed.subscriptionStatus === "reverted") {
-          throw new Error(
+          throw new MigrationHaltedError(
+            "reverted",
             "The sponsorship transaction reverted. Its consumed attestation and subscription must be reconciled before retrying",
           )
         }
@@ -203,7 +237,8 @@ export async function advanceMetadataMigration(
       })
     } else if (record.bootstrapTx) {
       if (observed.bootstrapStatus === "reverted") {
-        throw new Error(
+        throw new MigrationHaltedError(
+          "reverted",
           "The migration transaction was included but its public execution reverted. The initial sponsored allowance may be spent; a free retry is unavailable",
         )
       }
@@ -254,6 +289,8 @@ export async function advanceMetadataMigration(
       phase: "needsAttention",
       error: error instanceof Error ? error.message : String(error),
       stale: isStalePlan(error) || undefined,
+      halt: haltOf(error),
+      refused: refusedPrompt(error) || undefined,
     })
   }
   return record

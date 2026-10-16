@@ -55,6 +55,11 @@ export type MigrationResidualsNotificationTarget = {
   type: "migration.residuals"
 }
 
+/** An upgrade that stopped for the user: the migration dialog continues it. */
+export type MigrationRunNotificationTarget = {
+  type: "migration.run"
+}
+
 export type AppNotificationTarget =
   | BridgeNotificationTarget
   | TransferNotificationTarget
@@ -63,6 +68,7 @@ export type AppNotificationTarget =
   | ReorgNotificationTarget
   | ContactAddedNotificationTarget
   | MigrationResidualsNotificationTarget
+  | MigrationRunNotificationTarget
   | {
       type: string
       [key: string]: unknown

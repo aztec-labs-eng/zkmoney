@@ -116,6 +116,8 @@ export interface MigrationSourceQuote {
   stranded: bigint
   /** What the source can't refund yet. */
   waiting: bigint
+  /** How many refund batches move it. */
+  batches?: number
 }
 
 type FpcOptions = MigrationBootstrapOptions["fpc"]
@@ -248,6 +250,12 @@ export class MetadataMigrationService {
     const { day, nonce } = saved
     if (!draft) await saveDraft?.(JSON.stringify(saved))
     const resolution = await this.resolve(day, nonce)
+    const sourceState = await o.source.state()
+    // A current destination record publishes no bootstrap, so its refund would never be broadcast.
+    const first = await this.firstBatch(async () => sourceState)
+    // The consent, then one approval per batch, counted up front for the run's screen.
+    const total = 1 + (sourceState === "frozen" ? await this.batches(first) : 0)
+    await onApproval?.(0, total)
     signal?.throwIfAborted()
     const metadata = await prepareMetadataUpdate({
       client: o.client,
@@ -259,16 +267,20 @@ export class MetadataMigrationService {
       recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
       signConsent: o.signConsent,
     })
-    const sourceState = await o.source.state()
-    // A current destination record publishes no bootstrap, so its refund would never be broadcast.
-    const first = await this.firstBatch(async () => sourceState)
+    await onApproval?.(1, total)
     const batch =
       sourceState === "empty" || first.skipped
         ? undefined
         : await this.firstSourceBatch(saved, metadata.sipa, first.minimum, saveDraft, signal)
+    const before = batch ? 2 : 1
+    if (batch) await onApproval?.(before, total)
     signal?.throwIfAborted()
     if (sourceState === "frozen")
-      await this.prepareLater({ day, nonce, sourceBatch: batch?.id }, signal, onApproval)
+      await this.prepareLater(
+        { day, nonce, sourceBatch: batch?.id },
+        signal,
+        onApproval && ((approved, of) => onApproval(before + approved, before + of)),
+      )
     signal?.throwIfAborted()
     if (batch && batch.netAmount <= metadata.fee)
       throw new Error("The first batch cannot fund the migration fee and a positive deposit")
@@ -291,6 +303,15 @@ export class MetadataMigrationService {
     } satisfies Plan)
     this.prepared = { plan, batch: prepared }
     return plan
+  }
+
+  /** How many batches a frozen source moves now, by the rules preparing applies. */
+  private async batches(first: { minimum: bigint; skipped: boolean }): Promise<number> {
+    const o = this.options
+    if (!o.source.quote) return 0
+    const later = (await readOrdinaryDepositFee(o.client, o.destination)) + 1n
+    const quote = await o.source.quote({ first: first.skipped ? later : first.minimum, later })
+    return quote.batches ?? 0
   }
 
   /** The draft's batch when it still pays this SIPA, else a new selection saved before its approval. */

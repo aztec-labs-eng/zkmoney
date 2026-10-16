@@ -129,6 +129,40 @@ describe("preparing an upgrade", () => {
     ])
   })
 
+  it("counts every approval before the first, the consent first", async () => {
+    const { service, source } = fixture()
+    Object.assign(source, {
+      quote: async () => ({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3 }),
+    })
+    source.prepareRemaining.mockImplementation(
+      async (_minimum: bigint, opts: { onApproval(a: number, t: number): Promise<void> }) => {
+        await opts.onApproval(0, 2)
+        await opts.onApproval(1, 2)
+        await opts.onApproval(2, 2)
+      },
+    )
+    const progress: [number, number][] = []
+
+    await service.prepare(
+      undefined,
+      async () => {},
+      undefined,
+      async (approved, total) => {
+        progress.push([approved, total])
+        if (!approved) expect(chain.order).toEqual([])
+      },
+    )
+
+    expect(progress).toEqual([
+      [0, 4],
+      [1, 4],
+      [2, 4],
+      [2, 4],
+      [3, 4],
+      [4, 4],
+    ])
+  })
+
   it("proves every later batch beside the first batch and the plan's own coordinates", async () => {
     const { service, source } = fixture()
 

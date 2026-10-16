@@ -393,7 +393,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
       expect(detectedModal()?.textContent).toContain("Amount $50.00")
       // The run's first refund executes before it stops.
       quotes.b = 20n
-      h.runMetadata.mockResolvedValue(record)
+      h.runMetadata.mockResolvedValue({ ...record, phase: "needsAttention", error: "x" })
       await act(async () => button("Continue migration")!.click())
       expect(detectedModal()?.textContent).toContain("Amount $20.00")
     })
@@ -630,9 +630,9 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     probe(live({ balance: 85n * 10n ** 18n, ...transit }))
     await render()
     expect(detectedModal()?.textContent).toContain("Also there: $10.00 in transit")
-    // The deposit arrives while the run is paused.
+    // The deposit arrives before the run stops.
     probe(live({ balance: 95n * 10n ** 18n }))
-    h.runMetadata.mockResolvedValue({ plan: "signed-plan", phase: "recovering" })
+    h.runMetadata.mockResolvedValue({ plan: "signed-plan", phase: "needsAttention", error: "x" })
     await act(async () => button("Move funds")!.click())
     expect(detectedModal()?.textContent).not.toContain("in transit")
   })
@@ -827,6 +827,231 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
     h.runMetadata.mockResolvedValue({ ...record, phase: "recovering" })
     await render()
     expect(button("Continue migration")).toBeDefined()
+  })
+})
+
+describe("MigrationDetectionMount — the upgrade's run", () => {
+  const source = { ...incomplete.tuple, portal: "0x" + "02".repeat(20) }
+  type RunRecord = {
+    phase: string
+    plan?: string
+    draft?: string
+    error?: string
+    approvals?: { approved: number; total: number }
+  }
+  let snapshot: RunRecord | null
+  let publish: () => void
+  let quote: ReturnType<typeof vi.fn>
+  let saved: { mockRestore(): void } | undefined
+  const runRow = () => notes.store.get("migration:run")
+  const operation = () =>
+    getOperationStore()
+      .list()
+      .find((r) => r.flow === "migration")
+  /** Runs until the mount aborts it, as on unmount. */
+  const untilAborted = (signal: AbortSignal) =>
+    new Promise((resolve) => signal.addEventListener("abort", () => resolve(snapshot)))
+  /** The run ends at `record`, after preparing when `prepared`; with no record it goes on. */
+  const runTo = (record: RunRecord | null, prepared = true) =>
+    h.runMetadata.mockImplementationOnce(
+      async (_c: unknown, o: { onPrepared?: () => void; signal: AbortSignal }) => {
+        if (prepared) o.onPrepared?.()
+        if (!record) return untilAborted(o.signal)
+        snapshot = record
+        publish()
+        return record
+      },
+    )
+  const boot = (record: RunRecord) => {
+    const read = webStorage.getItem.bind(webStorage)
+    saved = vi
+      .spyOn(webStorage, "getItem")
+      .mockImplementation(async (key) =>
+        key === "migration-test" ? JSON.stringify(record) : read(key),
+      )
+  }
+  beforeEach(async () => {
+    withTokenService()
+    snapshot = null
+    publish = () => {}
+    quote = vi.fn(async () => ({ movable: 20n * 10n ** 18n, stranded: 0n, waiting: 0n }))
+    await notes.store.remove("migration:run")
+    for (const r of getOperationStore().list()) await getOperationStore().remove(r.operationId)
+    h.metadataSession.mockResolvedValue({
+      controller: {
+        load: async () => {},
+        getSnapshot: () => snapshot,
+        subscribe: (listener: () => void) => {
+          publish = listener
+          return () => {}
+        },
+      },
+      service: { quote, needsMigration: async () => false },
+    })
+    h.probe.mockResolvedValue({
+      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      historic: [source],
+      residuals: [
+        { ...incomplete, tuple: source, frozen: true, incomplete: false, sweptDeposits: 2 },
+      ],
+      pendingWithdrawals: 0,
+    })
+  })
+  afterEach(() => {
+    saved?.mockRestore()
+    saved = undefined
+  })
+  const move = async () => {
+    await render()
+    await act(async () => button("Move funds")!.click())
+  }
+
+  it("holds the dialog through every approval, and a cancel sends nothing", async () => {
+    let signal!: AbortSignal
+    h.runMetadata.mockImplementationOnce((_c: unknown, o: { signal: AbortSignal }) => {
+      signal = o.signal
+      return untilAborted(o.signal)
+    })
+    await move()
+    expect(detectedModal()?.textContent).toContain("Preparing transaction")
+    expect(operation()?.state).toBe("local")
+    await act(async () => button("Cancel")!.click())
+    expect(signal.aborted).toBe(true)
+    expect(operation()).toBeUndefined()
+    expect(showReportableError).not.toHaveBeenCalled()
+  })
+
+  it("hands the run to the bell once everything is approved, and a close then keeps it", async () => {
+    let signal!: AbortSignal
+    h.runMetadata.mockImplementationOnce(
+      (_c: unknown, o: { onPrepared(): void; signal: AbortSignal }) => {
+        signal = o.signal
+        o.onPrepared()
+        return untilAborted(o.signal)
+      },
+    )
+    await move()
+    expect(detectedModal()).toBeNull()
+    expect(operation()?.handedOffAt).toBeDefined()
+    await act(async () => openMigrationDialog())
+    await act(async () => button("Close")!.click())
+    expect(signal.aborted).toBe(false)
+  })
+
+  it("settles once every batch is sent, then follows the rest without a prompt or a send", async () => {
+    runTo({ phase: "arriving", plan: "p" })
+    runTo(null)
+    await move()
+    expect(operation()?.state).toBe("settled")
+    expect(h.runMetadata).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ observeOnly: true }),
+    )
+  })
+
+  it("keeps a stop after the hand-off in the bell, until the run moves on", async () => {
+    runTo({ phase: "needsAttention", plan: "p", error: "The relayer is down" })
+    await move()
+    expect(runRow()).toMatchObject({
+      title: "Your upgrade needs you",
+      severity: "error",
+      target: { type: "migration.run" },
+    })
+    expect(showReportableError).not.toHaveBeenCalled()
+    runTo(null, false)
+    await act(async () => openMigrationDialog())
+    await act(async () => button("Continue migration")!.click())
+    expect(runRow()).toBeNull()
+  })
+
+  it("keeps a run the tab left mid-send in the bell at boot, with no prompt", async () => {
+    boot({ phase: "recovering", plan: "p" })
+    await render()
+    expect(h.runMetadata).not.toHaveBeenCalled()
+    expect(runRow()).toMatchObject({ description: "Your upgrade is paused. Open it to continue." })
+  })
+
+  it("continues a refused approval from where it stopped", async () => {
+    boot({ phase: "needsAttention", draft: "d", approvals: { approved: 1, total: 6 } })
+    await render()
+    expect(button("Continue approving (2 of 6)")).toBeDefined()
+  })
+
+  it("asks to approve funds that reached the old version later", async () => {
+    boot({ phase: "needsApproval", plan: "p" })
+    await render()
+    expect(button("Approve new funds")).toBeDefined()
+  })
+
+  it("continues approvals a saved plan's refused prompt left", async () => {
+    boot({ phase: "needsAttention", plan: "p", approvals: { approved: 1, total: 3 } })
+    await render()
+    expect(button("Continue approving (2 of 3)")).toBeDefined()
+  })
+
+  it("keeps a stop in the bell while the scan after it is still running", async () => {
+    runTo({ phase: "needsAttention", plan: "p", error: "The relayer is down" })
+    await render()
+    h.probe.mockImplementation(() => new Promise(() => {}))
+    await act(async () => button("Move funds")!.click())
+    expect(runRow()).toMatchObject({ title: "Your upgrade needs you" })
+  })
+
+  it("shows a refused approval while the scan after it is still running", async () => {
+    runTo(
+      { phase: "needsAttention", error: "Not allowed", approvals: { approved: 1, total: 6 } },
+      false,
+    )
+    await render()
+    h.probe.mockImplementation(() => new Promise(() => {}))
+    await act(async () => button("Move funds")!.click())
+    expect(detectedModal()?.textContent).toContain("Not allowed")
+    expect(button("Continue approving (2 of 6)")?.disabled).toBe(false)
+  })
+
+  it("hands a resumed frozen run to the bell once its old version holds nothing more", async () => {
+    boot({ phase: "recovering", plan: JSON.stringify({ sourceState: "frozen" }) })
+    h.probe.mockResolvedValue({
+      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      historic: [source],
+      residuals: [],
+      pendingWithdrawals: 0,
+    })
+    runTo(null)
+    await render()
+    await act(async () => button("Continue migration")!.click())
+    expect(detectedModal()).toBeNull()
+    expect(operation()?.handedOffAt).toBeDefined()
+  })
+
+  it("quotes only once the latest run's scan answers, when runs and their scans overlap", async () => {
+    await render()
+    const inventory = await h.probe.mock.results[0]!.value
+    const scans: ((found: unknown) => void)[] = []
+    h.probe.mockImplementation(() => new Promise((resolve) => scans.push(resolve)))
+    runTo({ phase: "needsAttention", plan: "p", error: "first" }, false)
+    await act(async () => button("Move funds")!.click())
+    runTo({ phase: "needsAttention", plan: "p", error: "second" }, false)
+    await act(async () => button("Continue migration")!.click())
+    const quotes = quote.mock.calls.length
+    await act(async () => scans[0]!(inventory))
+    expect(quote.mock.calls.length).toBe(quotes)
+    await act(async () => scans[1]!(inventory))
+    expect(quote.mock.calls.length).toBeGreaterThan(quotes)
+  })
+
+  // A live source still withdraws its later batches when it reaches them, inside the dialog.
+  it("keeps the dialog for a live source", async () => {
+    h.probe.mockResolvedValue({
+      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      historic: [source],
+      residuals: [{ ...incomplete, tuple: source, incomplete: false, balance: 20n * 10n ** 18n }],
+      pendingWithdrawals: 0,
+    })
+    runTo(null)
+    await move()
+    expect(detectedModal()).not.toBeNull()
+    expect(operation()).toBeUndefined()
   })
 })
 

@@ -267,7 +267,8 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
             ) {
               continued = true
               stamp(`refused: ${await alert.first().textContent()}`)
-              await modal.getByRole("button", { name: "Continue migration" }).click()
+              // The consent is saved: the notes' approval is the second of six.
+              await modal.getByRole("button", { name: "Continue approving (2 of 6)" }).click()
               return now
             }
             if (await alert.count()) return `alert: ${await alert.first().textContent()}`

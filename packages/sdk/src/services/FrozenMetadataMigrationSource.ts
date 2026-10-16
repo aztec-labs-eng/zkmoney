@@ -9,7 +9,12 @@ import type { MetadataMigrationSource, MigrationSourceQuote } from "./MetadataMi
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
-import { ApprovalNeededError, readOrdinaryDepositFee, StalePlanError } from "./metadataMigration.js"
+import {
+  ApprovalNeededError,
+  MigrationHaltedError,
+  readOrdinaryDepositFee,
+  StalePlanError,
+} from "./metadataMigration.js"
 import {
   migrationDepositCalls,
   migrationSipaCoordinates,
@@ -211,6 +216,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     const { candidates, waiting = 0n, ...limits } = await this.o.runtime.candidates()
     let left = candidates
     let movable = 0n
+    let batches = 0
     for (let minimumNetAmount = minimums.first; ; minimumNetAmount = minimums.later) {
       const batch = selectFrozenBatch({
         ...limits,
@@ -220,10 +226,11 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       })
       if (!batch) break
       movable += batch.amount
+      batches++
       left = left.filter((c) => !batch.ids.includes(c.id))
     }
     const stranded = left.reduce((sum, c) => sum + BigInt(c.amount), 0n)
-    return { movable, stranded, waiting }
+    return { movable, stranded, waiting, batches }
   }
 
   /** Keys a proof by what it commits to, so a batch stored under another id reuses it. */
@@ -433,6 +440,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     ]
     let approved = open.filter(({ batch }) => batch.approved).length
     let total = open.length
+    await opts.onApproval?.(approved, total)
     for (const { id, batch } of order) {
       opts.signal?.throwIfAborted()
       try {
@@ -452,7 +460,6 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       }
       await opts.onApproval?.(approved, total)
     }
-    if (!open.length) await opts.onApproval?.(0, 0)
   }
 
   /**
@@ -475,7 +482,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       signal?.throwIfAborted()
       const resolved = await this.resolve(batch)
       if (resolved.sipaAddress.toLowerCase() !== batch.recipient.toLowerCase())
-        throw new Error("Remaining-funds SIPA changed")
+        throw new MigrationHaltedError("recipient", "Remaining-funds SIPA changed")
       const { operation } = await this.restore(id, resolved.sipaAddress)
       const innerCalls = [
         ...(await broadcastL1Operation(o.broadcaster, operation).request()).calls,
@@ -509,7 +516,8 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         if (!(await o.runtime.refunded(batch.sourceSelection!))) {
           const receipt = await o.wallet.node.getTxReceipt(TxHash.fromString(batch.broadcastTx))
           if (receipt.executionResult === TxExecutionResult.REVERTED)
-            throw new Error(
+            throw new MigrationHaltedError(
+              "reverted",
               "Remaining-funds broadcast reverted; its saved refund requires attention",
             )
           continue

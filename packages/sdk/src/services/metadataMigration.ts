@@ -52,6 +52,20 @@ export class StalePlanError extends Error {
 }
 
 /**
+ * Why a retry soon repeats a stop: another account or deployment is in use, a sent transaction
+ * reverted, or a saved transfer's deposit address no longer resolves to the one approved.
+ */
+export type MigrationHalt = "account" | "reverted" | "recipient"
+
+/** A stop a blind retry repeats, so the durable flow stops for the user at once. */
+export class MigrationHaltedError extends Error {
+  constructor(readonly halt: MigrationHalt, message: string) {
+    super(message)
+    this.name = "MigrationHaltedError"
+  }
+}
+
+/**
  * A step needs an approval it has not been given, outside a user's own action. The durable flow
  * stops for one press instead of prompting from a background pass.
  */
