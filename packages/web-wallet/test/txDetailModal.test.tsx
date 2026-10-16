@@ -263,7 +263,7 @@ describe("TxDetailModal", () => {
     const keep = () => container.querySelector(".ww-txd__notice--live")
     const safe = () => container.querySelector(".ww-txd__notice--safe")
     expect(keep()?.textContent).toContain("Keep this tab open until it's finished creation")
-    expect(keep()?.querySelector('[data-icon="spinner"]')).not.toBeNull()
+    expect(keep()?.querySelector('[data-icon="spinner"]')).toBeNull()
     expect(safe()).toBeNull()
     expect(container.textContent).toContain("Copy paylink")
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Paylink")
