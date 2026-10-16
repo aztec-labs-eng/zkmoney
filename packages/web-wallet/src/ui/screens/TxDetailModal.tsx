@@ -191,7 +191,8 @@ export function TxDetailModal({
   // The counterparty's chat is where all of that user's transactions live; an unsaved tag opens it
   // unsaved.
   const contactId = row.contact?.id ?? row.counterpartyTag
-  const contactPath = contactId && !row.paylink ? `/contacts/${encodeURIComponent(contactId)}` : null
+  const contactPath =
+    contactId && !row.paylink ? `/contacts/${encodeURIComponent(contactId)}` : null
   const openContact =
     contactPath && pathname !== contactPath
       ? () => {
@@ -338,7 +339,9 @@ export function TxDetailModal({
               <PrimaryGradientButton
                 title={copied ? "Copied!" : "Copy paylink"}
                 leadingIcon={copied ? "check" : "file-copy"}
-                onClick={() => void copy(row.paylink!)}
+                onClick={() =>
+                  void copy(row.paylink!).then((copiedLink) => copiedLink && onClose())
+                }
               />
             </div>
           )}
