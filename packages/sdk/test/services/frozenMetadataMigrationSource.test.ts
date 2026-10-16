@@ -1,12 +1,20 @@
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 
 const ORDINARY_FEE = vi.hoisted(() => 2n)
+const quoteTip = vi.hoisted(() => vi.fn())
+vi.mock("../../src/oxide/frozenRefundTip.js", () => ({ quoteFrozenRefundTip: quoteTip }))
 vi.mock("../../src/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../src/services/metadataMigration.js")>()),
   readOrdinaryDepositFee: async () => ORDINARY_FEE,
+}))
+vi.mock("../../src/services/migrationDeposit.js", async (original) => ({
+  ...(await original<typeof import("../../src/services/migrationDeposit.js")>()),
+  resolveMigrationDeposit: async () => ({
+    sipaAddress: "0x0000000000000000000000000000000000000001",
+  }),
 }))
 
 const { FrozenMetadataMigrationSource, selectFrozenBatch } = await import(
@@ -14,6 +22,11 @@ const { FrozenMetadataMigrationSource, selectFrozenBatch } = await import(
 )
 type Runtime = import("../../src/services/FrozenMetadataMigrationSource.js").FrozenMigrationRuntime
 type Candidate = import("../../src/services/FrozenMetadataMigrationSource.js").FrozenRefundCandidate
+
+beforeEach(() => {
+  quoteTip.mockReset()
+  quoteTip.mockResolvedValue({ relayerTip: TIP, minPayout: TIP })
+})
 
 const AMOUNTS: Record<string, bigint> = {
   small: TIP,
@@ -47,8 +60,9 @@ function fixture(candidates: Candidate[] = [note("small"), note("medium"), note(
   const options = {
     runtime,
     destinationAsset: recipient,
-    destination: { portal: recipient, factory: recipient, rollupVersion: 5n },
+    destination: { portal: recipient, factory: recipient, rollupVersion: 5n, chainId: 1n },
     registered: { user: AztecAddress.ZERO },
+    wallet: { node: {} },
     client: { getBlockNumber: async () => 1n, call: vi.fn(async () => ({})) },
     batches: {
       get: async (id: string) => saved.get(id),
@@ -319,6 +333,68 @@ describe("frozen migration batch selection and restart", () => {
     expect(f.runtime.candidates).toHaveBeenLastCalledWith({ fresh: true })
     expect(await source.movable(ORDINARY_FEE)).toBe(true)
   })
+  it("commits the quoted tip and quotes on the destination's L1", async () => {
+    const f = fixture()
+    quoteTip.mockResolvedValue({ relayerTip: 2n * TIP, minPayout: TIP })
+    const prepared = await f.make().prepare(f.recipient, 15n * TIP)
+    expect(quoteTip).toHaveBeenCalledWith(f.client, 1n)
+    expect(prepared.netAmount).toBe(19n * TIP)
+    expect(f.runtime.build).toHaveBeenCalledWith(
+      { kind: "note", ids: ["large", "small"] },
+      f.recipient,
+      2n * TIP,
+    )
+    expect(f.saved.get(prepared.id)).toMatchObject({ exitFee: String(2n * TIP) })
+  })
+
+  it("selects only batches that net enough after the quoted tip", async () => {
+    const f = fixture()
+    expect(await f.make().movable(27n * TIP)).toBe(true)
+    quoteTip.mockResolvedValue({ relayerTip: 2n * TIP, minPayout: 2n * TIP })
+    expect(await f.make().movable(27n * TIP)).toBe(false)
+  })
+
+  it("surfaces a failed quote and proves nothing", async () => {
+    const f = fixture()
+    quoteTip.mockRejectedValue(new Error("price feed is stale"))
+    await expect(f.make().prepare(f.recipient, 15n * TIP)).rejects.toThrow("price feed is stale")
+    await expect(f.make().movable(15n * TIP)).rejects.toThrow("price feed is stale")
+    expect(f.runtime.build).not.toHaveBeenCalled()
+    expect(f.saved.size).toBe(0)
+  })
+
+  it("refuses to restore a tip below the relayer's floor now", async () => {
+    const f = fixture()
+    const prepared = await f.make().prepare(f.recipient, 15n * TIP)
+    quoteTip.mockResolvedValue({ relayerTip: 3n * TIP, minPayout: TIP + 1n })
+    await expect(f.make().restore(prepared.id, f.recipient)).rejects.toThrow("no longer covers")
+  })
+
+  it("plans again a remainder never sent whose tip no longer covers L1 gas", async () => {
+    const f = fixture([note("large")])
+    f.saved.set("remaining-0", {
+      binding: f.make().identity,
+      recipient: f.recipient,
+      amount: String(20n * TIP),
+      exitFee: String(TIP),
+      fromBlock: "1",
+      day: 1,
+      nonce: 1,
+      sourceSelection: ["large"],
+    })
+    quoteTip.mockResolvedValue({ relayerTip: 3n * TIP, minPayout: 2n * TIP })
+    await f.make().prepareRemaining(ORDINARY_FEE)
+    expect(f.saved.get("remaining-0")!.abandoned).toBe(true)
+    expect(f.saved.get("remaining-1")).toMatchObject({
+      exitFee: String(3n * TIP),
+      sourceSelection: ["large"],
+    })
+    expect(f.runtime.build).toHaveBeenCalledWith(
+      { kind: "note", ids: ["large"] },
+      f.recipient,
+      3n * TIP,
+    )
+  })
 })
 
 describe("frozen migration quote", () => {
@@ -332,12 +408,17 @@ describe("frozen migration quote", () => {
       stranded: 2n,
       waiting: 0n,
       batches: 1,
+      tip: TIP,
     })
   })
 
   it("splits notes above the portal's amount cap across batches", async () => {
     const f = fixture([note("a", 600n * TIP), note("b", 600n * TIP)])
-    expect(await f.make().quote(minimums)).toMatchObject({ movable: 1200n * TIP, batches: 2 })
+    expect(await f.make().quote(minimums)).toMatchObject({
+      movable: 1200n * TIP,
+      batches: 2,
+      tip: TIP,
+    })
   })
 
   it("moves nothing when the first batch can't fund the migration, even if later ones could", async () => {
@@ -347,6 +428,7 @@ describe("frozen migration quote", () => {
       stranded: AMOUNTS.medium,
       waiting: 0n,
       batches: 0,
+      tip: TIP,
     })
     expect((await f.make().quote({ first: minimums.later, later: minimums.later })).movable).toBe(
       AMOUNTS.medium,
@@ -372,6 +454,7 @@ describe("frozen migration quote", () => {
       stranded: AMOUNTS.small,
       waiting: 7n * TIP,
       batches: 1,
+      tip: TIP,
     })
   })
 })

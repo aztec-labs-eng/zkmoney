@@ -43,6 +43,15 @@ vi.mock("../../../sdk/src/feePaymentMethod/claimSponsoredCall.js", () => ({
 vi.mock("../../../sdk/src/feePaymentMethod/claimFpcBatchGas.js", () => ({
   claimFpcSponsoredFee: () => ({}),
 }))
+vi.mock("../../../sdk/src/oxide/frozenRefundTip.js", async () => {
+  const { WITHDRAW_RELAYER_TIP } = await import("@obsidion/core/constants")
+  return {
+    quoteFrozenRefundTip: async () => ({
+      relayerTip: WITHDRAW_RELAYER_TIP,
+      minPayout: WITHDRAW_RELAYER_TIP,
+    }),
+  }
+})
 vi.mock("../../../sdk/src/services/claimSponsor.js", () => ({
   claimFpcSubscriptionUses: async () => (chain.recurring ? 10 : 0),
   hasClaimFpcSubscription: async () => chain.recurring,
