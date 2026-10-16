@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { decimalInput } from "../src/ui/format"
-import { parseRequestAmount } from "../src/features/receive/receiveView"
+import { parseRequestAmount, requestAmountError } from "../src/features/receive/receiveView"
 
 describe("parseRequestAmount", () => {
   it("accepts positive amounts, with or without a $ prefix", () => {
@@ -27,4 +27,17 @@ describe("request amount safety", () => {
       expect(parseRequestAmount(decimalInput(input))).toBeNull()
     },
   )
+})
+
+describe("requestAmountError", () => {
+  it.each([
+    ["", undefined],
+    ["12.50", undefined],
+    ["0", "Enter an amount above $0."],
+    ["2029379329372933232", "Amount is too large"],
+    ["1.001", "Use up to 2 decimal places"],
+    ["ten", "Enter a number"],
+  ])("%s → %s", (input, error) => {
+    expect(requestAmountError(input)).toBe(error)
+  })
 })
