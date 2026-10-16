@@ -623,6 +623,7 @@ function rpErrorFor(rpId: string, error: unknown): unknown {
   ) {
     return new RelatedOriginPasskeyError(error, {
       iosBelowFloor: iosBelowFloor(parseUserAgent({ userAgent: navigator.userAgent })),
+      bitwarden: describeError(error).message === BITWARDEN_RP_REFUSAL_MESSAGE,
     })
   }
   const { name, message } = describeError(error)

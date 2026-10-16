@@ -18,6 +18,12 @@ export class PasskeyPolicyError extends Error {}
  */
 export type LocalRouteOptions = { localManagers?: readonly LocalManager[] }
 
+/** A line added after the message, saying how to keep what answered out of the next attempt. */
+type Advice = { advice?: string }
+
+const withAdvice = (message: string, advice?: string): string =>
+  advice ? `${message} ${advice}` : message
+
 /** "Try again and choose X or Y, or use your phone instead."; with no manager left, the phone. */
 const tryAgainLocally = (managers: readonly LocalManager[]): string =>
   managers.length
@@ -45,13 +51,17 @@ export class PhoneRequiredError extends PasskeyPolicyError {
   readonly providerName?: string
 
   constructor(
-    options: { providerName?: string; ceremony?: "create" | "sign-in" } & LocalRouteOptions = {},
+    options: { providerName?: string; ceremony?: "create" | "sign-in" } & LocalRouteOptions &
+      Advice = {},
   ) {
     super(
-      options.localManagers
-        ? "The browser didn't say where that passkey was saved. " +
-            tryAgainLocally(options.localManagers)
-        : phoneRequiredMessage(options.providerName, options.ceremony ?? "sign-in"),
+      withAdvice(
+        options.localManagers
+          ? "The browser didn't say where that passkey was saved. " +
+              tryAgainLocally(options.localManagers)
+          : phoneRequiredMessage(options.providerName, options.ceremony ?? "sign-in"),
+        options.advice,
+      ),
     )
     this.providerName = options.providerName
     this.name = "PhoneRequiredError"
@@ -221,9 +231,9 @@ export class UnsupportedProviderError extends PasskeyPolicyError {
 
   constructor(
     readonly kind: "manager" | "security-key",
-    options: { providerName?: string; keyOfferable?: boolean } & LocalRouteOptions = {},
+    options: { providerName?: string; keyOfferable?: boolean } & LocalRouteOptions & Advice = {},
   ) {
-    super(unsupportedProviderMessage(kind, options))
+    super(withAdvice(unsupportedProviderMessage(kind, options), options.advice))
     this.providerName = options.providerName
     this.name = "UnsupportedProviderError"
   }
@@ -299,15 +309,25 @@ export class AmbiguousPasskeyError extends PasskeyPolicyError {
 
 /** The browser refused a request for a passkey that belongs to another zk.money site. */
 export class RelatedOriginPasskeyError extends PasskeyPolicyError {
-  constructor(cause?: unknown, options: { iosBelowFloor?: boolean } = {}) {
+  /** Bitwarden's extension sent the refusal. */
+  readonly bitwarden: boolean
+
+  constructor(
+    cause?: unknown,
+    options: { iosBelowFloor?: boolean; bitwarden?: boolean } & Advice = {},
+  ) {
     super(
-      options.iosBelowFloor
-        ? IOS_FLOOR_COPY
-        : "A browser extension, such as a password manager, may have blocked the passkey request on this site. " +
-            "Turn off the extension's passkey option for this site, or use another browser, then try again. " +
-            "If it still fails, contact support.",
+      withAdvice(
+        options.iosBelowFloor
+          ? IOS_FLOOR_COPY
+          : "A browser extension, such as a password manager, may have blocked the passkey request on this site. " +
+              "Turn off the extension's passkey option for this site, or use another browser, then try again. " +
+              "If it still fails, contact support.",
+        options.advice,
+      ),
       { cause },
     )
+    this.bitwarden = options.bitwarden ?? false
     this.name = "RelatedOriginPasskeyError"
   }
 }

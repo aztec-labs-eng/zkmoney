@@ -1147,7 +1147,9 @@ describe("extension refusals", () => {
     async (operation) => {
       const error = await rejection(operation, "auth.zk.money", bitwardenRefusal())
       expect(error).toBeInstanceOf(RelatedOriginPasskeyError)
-      expect((error as Error).name).toBe("RelatedOriginPasskeyError")
+      expect(error).toMatchObject({ name: "RelatedOriginPasskeyError", bitwarden: true })
+      const other = new DOMException("RP not authorized", "SecurityError")
+      expect(await rejection(operation, "auth.zk.money", other)).toMatchObject({ bitwarden: false })
     },
   )
 

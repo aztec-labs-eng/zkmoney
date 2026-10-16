@@ -14,6 +14,7 @@ import {
   markPasskeyWritten,
   passkeyWritten,
 } from "../src/policy/passkeyErrors.js"
+import { bitwardenLineFor } from "../src/policy/refusalCopy.js"
 
 const BITWARDEN_FRAME =
   "CredentialsContainer.<anonymous> (chrome-extension://nngceckbapebfimnlniiiahkandclblb/content/fido2-page-script.js:1259:27)"
@@ -97,6 +98,66 @@ describe("the laptop's own route refusals", () => {
     expect(unverified.message).toContain("use your mobile instead")
     expect(unverified.message).not.toMatch(/Safari|Chrome|Firefox/)
     expect(unverified.message).not.toMatch(/try again/i)
+  })
+})
+
+describe("the line a refusal adds after its message", () => {
+  const advice = bitwardenLineFor("wallet.test.zk.money")
+
+  it("names the exact host to exclude", () => {
+    expect(advice).toBe(
+      "To stop Bitwarden popping up here, add wallet.test.zk.money to Bitwarden's excluded " +
+        "domains, then try again.",
+    )
+  })
+
+  it("follows the phone refusal in each of its forms, changing nothing else", () => {
+    for (const options of [
+      { ceremony: "create" as const },
+      { ceremony: "create" as const, providerName: "Bitwarden" },
+      { localManagers: ["apple", "gpm"] as const },
+    ]) {
+      const plain = new PhoneRequiredError(options)
+      const advised = new PhoneRequiredError({ ...options, advice })
+      expect(advised).toBeInstanceOf(PhoneRequiredError)
+      expect(advised.name).toBe("PhoneRequiredError")
+      expect(advised.providerName).toBe(plain.providerName)
+      expect(advised.message).toBe(`${plain.message} ${advice}`)
+    }
+  })
+
+  it("follows the unsupported-provider refusal on this computer's route and the others", () => {
+    const local = new UnsupportedProviderError("manager", {
+      providerName: "Bitwarden",
+      keyOfferable: true,
+      localManagers: ["apple", "gpm"],
+      advice,
+    })
+    expect(local.message).toBe(
+      "Bitwarden can't protect a wallet yet. Try again and choose Apple Passwords or Google " +
+        `Password Manager (sign in to Chrome first), or use your phone instead. ${advice}`,
+    )
+    const plain = new UnsupportedProviderError("manager", {
+      providerName: "Bitwarden",
+      keyOfferable: true,
+      advice,
+    })
+    expect(plain.message).toBe(
+      "Bitwarden can't protect a wallet yet. Try again with iCloud Keychain, Google Password " +
+        `Manager, or 1Password, or a YubiKey 5 security key. ${advice}`,
+    )
+    for (const err of [local, plain]) {
+      expect(err).toBeInstanceOf(UnsupportedProviderError)
+      expect(err).toMatchObject({
+        name: "UnsupportedProviderError",
+        kind: "manager",
+        providerName: "Bitwarden",
+      })
+    }
+    expect(new UnsupportedProviderError("manager", { providerName: "Bitwarden" }).message).toBe(
+      "Bitwarden can't protect a wallet yet. Try again with iCloud Keychain, Google Password " +
+        "Manager, or 1Password.",
+    )
   })
 })
 

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { classifyDevicePosture } from "../src/policy/devicePosture.js"
 import {
   type LaptopCreation,
   type LocalManager,
@@ -10,6 +11,9 @@ import {
   withoutManager,
 } from "../src/policy/laptopCreation.js"
 import { MACOS_APPLE_PRF_FLOOR, parseUserAgent } from "../src/policy/userAgentInfo.js"
+
+/** The Firefox rows as they read once a gate admits them. */
+const FIREFOX_ADMITTED: Withdrawn = { ...WITHDRAWN, windowsFirefox: [], linuxFirefox: [] }
 
 const MAC_CHROME_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
@@ -22,6 +26,8 @@ const LINUX_CHROME_UA =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
 const CROS_UA =
   "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+const CROS_FIREFOX_UA =
+  "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0; rv:139.0) Gecko/20100101 Firefox/139.0"
 const macSafariUa = (version: string) =>
   `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${version} Safari/605.1.15`
 const MAC_SAFARI_UA = macSafariUa("26.4")
@@ -29,6 +35,13 @@ const MAC_FIREFOX_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:139.0) Gecko/20100101 Firefox/139.0"
 const WINDOWS_FIREFOX_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:139.0) Gecko/20100101 Firefox/139.0"
+/** Firefox on Linux, and Firefox on an Android phone asking for the desktop site: the same claim. */
+const LINUX_FIREFOX_UA = "Mozilla/5.0 (X11; Linux x86_64; rv:139.0) Gecko/20100101 Firefox/139.0"
+const ANDROID_FIREFOX_UA = "Mozilla/5.0 (Android 15; Mobile; rv:139.0) Gecko/139.0 Firefox/139.0"
+/** Firefox forks: LibreWolf sends Firefox's string; one that appends its own token reads the same. */
+const LIBREWOLF_UA = LINUX_FIREFOX_UA
+const WATERFOX_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0 Waterfox/6.5.0"
 const IPAD_CHROME_DESKTOP_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/154.0.8037.55 Safari/604.1"
 
@@ -129,6 +142,15 @@ const onePasswordOn = (
   withdrawn,
   ...(chromeTip ? { chromeTip } : {}),
 })
+/** Firefox's row of Windows or Linux: 1Password alone, Chrome tipped while it has GPM. */
+const firefoxOn = (os: "windows" | "linux", chromeTip: "gpm" | false = "gpm"): LaptopCreation => ({
+  local: true,
+  os,
+  row: os === "windows" ? "windowsFirefox" : "linuxFirefox",
+  managers: ["1password"],
+  withdrawn: [],
+  ...(chromeTip ? { chromeTip } : {}),
+})
 
 describe("laptopCreationFor", () => {
   /** macOS 15 and later, the synced-copy floors' inside and outside alike. */
@@ -223,13 +245,30 @@ describe("laptopCreationFor", () => {
     }
   })
 
-  it("keeps Firefox on Windows on phone creation with the Chrome tip", () => {
+  it("offers Firefox on Windows and Linux 1Password alone from its user-agent string, with the Chrome tip", () => {
     const hinted = parseUserAgent({
       userAgent: WINDOWS_FIREFOX_UA,
       userAgentData: { platform: "Windows", platformVersion: "15.0.0" },
     })
     for (const ua of [hinted, parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA })]) {
-      expect(laptopCreationFor(ua)).toEqual(tipsChrome)
+      expect(laptopCreationFor(ua, FIREFOX_ADMITTED)).toEqual(firefoxOn("windows"))
+    }
+    expect(
+      laptopCreationFor(parseUserAgent({ userAgent: LINUX_FIREFOX_UA }), FIREFOX_ADMITTED),
+    ).toEqual(firefoxOn("linux"))
+  })
+
+  it("puts Firefox forks on Firefox's rows, and neither a phone's Firefox nor ChromeOS on Linux's", () => {
+    expect(
+      laptopCreationFor(parseUserAgent({ userAgent: LIBREWOLF_UA }), FIREFOX_ADMITTED),
+    ).toEqual(firefoxOn("linux"))
+    expect(laptopCreationFor(parseUserAgent({ userAgent: WATERFOX_UA }), FIREFOX_ADMITTED)).toEqual(
+      firefoxOn("windows"),
+    )
+    expect(classifyDevicePosture({ userAgent: ANDROID_FIREFOX_UA })).toBe("phone")
+    expect(laptopCreationFor(parseUserAgent({ userAgent: ANDROID_FIREFOX_UA }))).toEqual(phone)
+    for (const userAgent of [CROS_UA, CROS_FIREFOX_UA]) {
+      expect(laptopCreationFor(parseUserAgent({ userAgent }))).toEqual(phone)
     }
   })
 
@@ -307,8 +346,10 @@ describe("laptopCreationFor", () => {
       macFirefox: [],
       windowsChrome: [],
       windowsEdgeBrave: [],
+      windowsFirefox: [],
       linuxChrome: [],
       linuxEdgeBrave: [],
+      linuxFirefox: [],
       ...overrides,
     })
 
@@ -370,6 +411,12 @@ describe("laptopCreationFor", () => {
       expect(laptopCreationFor(linux(brave), noGpm("linuxChrome"))).toEqual(
         onePasswordOn("linux", [], false),
       )
+      expect(
+        laptopCreationFor(
+          parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }),
+          noGpm("windowsChrome"),
+        ),
+      ).toEqual(firefoxOn("windows", false))
       expect(laptopCreationFor(mac("14.6", edge), noGpm("macChrome"))).toEqual(
         macEdgeBrave(["1password"]),
       )
@@ -394,7 +441,7 @@ describe("laptopCreationFor", () => {
       expect(
         laptopCreationFor(
           parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }),
-          withdrawing({ windowsChrome: ["gpm"] }),
+          withdrawing({ windowsChrome: ["gpm"], windowsFirefox: ["1password"] }),
         ),
       ).toEqual(phone)
     })
@@ -405,6 +452,18 @@ describe("laptopCreationFor", () => {
       ).toEqual(tipsChrome)
       expect(
         laptopCreationFor(linux(brave), withdrawing({ linuxEdgeBrave: ["1password"] })),
+      ).toEqual(tipsChrome)
+      expect(
+        laptopCreationFor(
+          parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }),
+          withdrawing({ windowsFirefox: ["1password"] }),
+        ),
+      ).toEqual(tipsChrome)
+      expect(
+        laptopCreationFor(
+          parseUserAgent({ userAgent: LINUX_FIREFOX_UA }),
+          withdrawing({ linuxFirefox: ["1password"] }),
+        ),
       ).toEqual(tipsChrome)
       expect(
         laptopCreationFor(mac("14.6", edge), withdrawing({ macEdgeBrave: ["1password"] })),
@@ -432,17 +491,13 @@ describe("laptopCreationFor", () => {
       ).toMatchObject({ local: false })
     })
 
-    it("ships with nothing withdrawn", () => {
-      expect(WITHDRAWN).toEqual({
-        macChrome: [],
-        macEdgeBrave: [],
-        macSafari: [],
-        macFirefox: [],
-        windowsChrome: [],
-        windowsEdgeBrave: [],
-        linuxChrome: [],
-        linuxEdgeBrave: [],
-      })
+    it("ships with 1Password withdrawn from Firefox on Windows and Linux, and nothing else", () => {
+      expect(WITHDRAWN).toEqual(
+        withdrawing({ windowsFirefox: ["1password"], linuxFirefox: ["1password"] }),
+      )
+      for (const userAgent of [WINDOWS_FIREFOX_UA, LINUX_FIREFOX_UA]) {
+        expect(laptopCreationFor(parseUserAgent({ userAgent }))).toEqual(tipsChrome)
+      }
     })
   })
 })
@@ -492,6 +547,11 @@ describe("currentLaptopCreation", () => {
   it("offers Safari its row from the user-agent string alone", async () => {
     vi.stubGlobal("navigator", { userAgent: MAC_SAFARI_UA })
     expect(await currentLaptopCreation("laptop")).toEqual(macSafari())
+  })
+
+  it("keeps Firefox on Windows on the phone while its row is withdrawn, tipping Chrome", async () => {
+    vi.stubGlobal("navigator", { userAgent: WINDOWS_FIREFOX_UA })
+    expect(await currentLaptopCreation("laptop")).toEqual(tipsChrome)
   })
 })
 

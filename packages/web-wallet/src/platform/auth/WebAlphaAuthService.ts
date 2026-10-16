@@ -23,6 +23,7 @@ import {
   type PhoneReach,
   type PrfCandidates,
   RotatedCredentialError,
+  type SignUpChoice,
   type UserAgentInfo,
   appleKeyAtCreation,
   bytesToBase64Url,
@@ -242,8 +243,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly extraProviders: readonly string[] | undefined
   private readonly probeEnabled: boolean
   private readonly laptopCreation: () => Promise<LaptopCreation>
-  /** The gate's answer for the next creation only; `createPasskey` consumes it. */
-  private heldCreation?: LaptopCreation
+  /** The gate's answer and the sheet's pick, for the next creation only; `createPasskey` consumes both. */
+  private heldCreation?: { creation: LaptopCreation; choice?: SignUpChoice }
   /** Apple Passwords gave no key on this page, so a retry stops offering it here. */
   private appleRefused = false
 
@@ -285,15 +286,19 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   /**
    * The UI hints for a creation route: a phone opens the sheet on the QR flow, a security key names
-   * itself so a manager's extension stands aside, this device asks for its own managers without
-   * naming a key. `creationHintsFor` adds the security-key hint where it must. A configuration that
-   * sends no hints (the browser tests) keeps sending none.
+   * itself so a manager's extension stands aside. This device takes `creationHintsFor`'s default,
+   * which names a key too, except where 1Password was picked: its extension answers only a request
+   * that names none. `creationHintsFor` adds the security-key hint where it must. A configuration
+   * that sends no hints (the browser tests) keeps sending none.
    */
-  private laptopHintsForRoute(route?: SignInRoute): readonly PasskeyHint[] | null | undefined {
+  private laptopHintsForRoute(
+    route?: SignInRoute,
+    choice?: SignUpChoice,
+  ): readonly PasskeyHint[] | null | undefined {
     if (this.laptopHints === null) return null
     if (route === "phone") return ["hybrid"]
     if (route === "security-key") return ["security-key"]
-    if (route === "this-device") return LAPTOP_LOCAL_HINTS
+    if (route === "this-device" && choice === "1password") return LAPTOP_LOCAL_HINTS
     return undefined
   }
 
@@ -554,9 +559,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return answeredInTime(creation, { local: false, chromeTip: false })
   }
 
-  /** The snapshot the gate decided from, for the creation that follows at once. */
-  useLaptopCreation(creation: LaptopCreation): void {
-    this.heldCreation = creation
+  /** The snapshot the gate decided from and the option picked, for the creation that follows at once. */
+  useLaptopCreation(creation: LaptopCreation, choice?: SignUpChoice): void {
+    this.heldCreation = { creation, choice }
   }
 
   private recovered(
@@ -777,7 +782,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     transports?: readonly string[]
   }> {
     const posture = this.posture()
-    const creation = this.heldCreation
+    const { creation, choice } = this.heldCreation ?? {}
     this.heldCreation = undefined
     // The gate makes this unreachable: it hands out "this-device" only with a snapshot that allows it.
     if (opts?.route === "this-device" && !creation?.local) {
@@ -807,7 +812,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       rpName: this.rpName,
       userName: accountName,
       userAgent,
-      laptopHints: this.laptopHintsForRoute(opts?.route),
+      laptopHints: this.laptopHintsForRoute(opts?.route, choice),
       ...(localCreation ? { localCreation } : {}),
       extraProviders: this.extraProviders,
       misreportsCrossDevice: this.misreportsCrossDevice(),

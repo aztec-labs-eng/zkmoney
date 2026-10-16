@@ -255,12 +255,15 @@ Caveats:
   before the handle carried it, by the iOS app, by a creation that wrote nothing, or by a laptop
   whose steer was suppressed (the e2e build). Every value names the device class, OS family and
   route the creating page asked for, never which authenticator answered, and nothing verifies it.
-  It rides the row's own channel: the wallet's enter and unlock rows carry it only with consent,
-  while onboarding, hand-off and campaign rows carry it identifier-free. It is also the watch for a
-  passkey made on a Mac that later reads wrong: `sign_in` and `unlock` rows refused as
-  `passkey_mismatch` or `no_wallet_for_passkey` with `made_on = mac_local`. The signal is partial,
-  for the reasons above, and does not separate that case from the known bug with a passkey made on
-  an iPhone.
+  On a laptop that route is the one the sheet asked for, so `*_qr` from Safari or Firefox, whose one
+  "phone or a security key" option asks for another device, means phone or key, and `*_local` may
+  be a security key picked under This computer; a `create` row's `route` is the route the answer
+  came back on. It rides the row's own channel: the wallet's enter and unlock rows carry it only
+  with consent, while onboarding, hand-off and campaign rows carry it identifier-free. It is also
+  the watch for a passkey made on a Mac that later reads wrong: `sign_in` and `unlock` rows refused
+  as `passkey_mismatch` or `no_wallet_for_passkey` with `made_on = mac_local`. The signal is
+  partial, for the reasons above, and does not separate that case from the known bug with a passkey
+  made on an iPhone.
 - **Three refusal reasons belong to a laptop creating on its own manager.** `apple_below_floor` is
   an Apple Passwords answer the wallet cannot keep: one the policy does not admit (Chromium
   reporting macOS 14 or earlier, or a Windows row), or one with no key material on a row that
