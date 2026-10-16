@@ -19,7 +19,7 @@ export type RegistrationRoute = (typeof REGISTRATION_ROUTES)[number]
 const memory = new Set<string>()
 
 /** True exactly once per key; storage failure degrades to a page-lifetime latch. */
-function latch(key: string): boolean {
+export function latch(key: string): boolean {
   if (memory.has(key)) return false
   memory.add(key)
   try {
@@ -33,7 +33,7 @@ function latch(key: string): boolean {
   return true
 }
 
-function lap(ms: number): number {
+export function lap(ms: number): number {
   return Math.max(0, Math.round(ms))
 }
 

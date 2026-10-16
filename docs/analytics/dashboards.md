@@ -46,7 +46,7 @@ Nothing here can be recovered by replaying earlier behavior after consent, and t
 
 ## Dashboards
 
-Ten dashboards — one per funnel, the signup funnel, cross-flow activation, passkey results, and wallet geography — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
+Eleven dashboards — one per funnel, the signup funnel and its conversion view, cross-flow activation, passkey results, and wallet geography — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 
@@ -85,7 +85,24 @@ Every signup's steps, from the "Create wallet" screen to the confirmed tag (see 
 | Deposit addresses by route | Trends, breakdown by `route` (`random` \| `paid` \| `invite` \| `past_user` \| `ticket`) — how the tag whose deposit address showed was got. A registration this browser did not start reports no route; a ticket signup asks no deposit | `registration_deposit_shown` |
 | Name sheet opens and routes | Trends — Choose your name sheets opened, by `screen` (`activation` \| `deposit` \| `settings`), and names chosen through it, by `route` (`pay` \| `invite` \| `past_user`) | `name_sheet_opened`, `name_route_chosen` |
 | Name sheet verdicts | Trends, breakdown by `status` (`available` \| `taken` \| `blocked`), once per distinct name the sheet checked | `onboarding_handle_checked` |
+| Tag changes by day | HogQL table: one count per tag-change step per UTC day, counted once by `uuid` — opened from Settings, route chosen, Change tag confirmed, funding batch mined, new tag registered, and every exit | `tag_change_opened`, `_route_chosen`, `_confirmed`, `_funded`, `_registered`, `_abandoned` |
+| Tag-change routes and confirmations | Trends — routes chosen by `route` (`pay` \| `invite` \| `past_user`), and confirmations by `amount_bucket` (the balance's range) and `speed` (`standard` \| `faster`) | `tag_change_route_chosen`, `tag_change_confirmed` |
+| Tag-change exits | Trends, breakdown by `step` (`sheet` \| `confirm` \| `account` \| `funding`) and `reason` (`cancelled`, the funding guard's `balance_short` \| `records_pending` \| `savings_held` \| `allowance_short`, `passkey_refused`, `failed`) | `tag_change_abandoned` |
 | Failed signup steps | Trends, breakdown by `step` (`draw` \| `account` \| `claim`) and `code`. Passkey failures are on the Passkeys dashboard | `onboarding_failed` |
+
+### 1d. Signup flow
+
+How far signups and tag changes get. The same identifier-free events as §1c, read as step counts and step-to-step ratios over the dashboard's range. A ratio compares two counts in one range, not a group of people followed through, and each step is dated to its own hour.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Signup conversion | HogQL table, default 7 days: landed → Get started clicks → passkeys created → accounts with a new passkey (`mode = create`) → completed → registration deposit first funded, each with its percent of the step before, and funded as a percent of landings. The flow ends when the registration SIPA receives the deposit; a ticket signup owes none, so it stops at completed. The tag draw is left out because an own-tag or ticket signup skips it | `onboarding_started`, `onboarding_create_attempted`, signup `passkey_ceremony` creations, `onboarding_account_created`, `onboarding_completed`, `registration_deposit_funded` |
+| Signup completion by day | HogQL line: Get started clicks and completed signups as a percent of that day's landings | `onboarding_started`, `onboarding_create_attempted`, `onboarding_completed` |
+| Time to sign up | Trends: median and p90 `total_duration_ms` (Create wallet screen to completed), and median `duration_ms` of the passkey and key step | `onboarding_completed`, `onboarding_account_created` |
+| Signup passkey outcomes | HogQL stacked bar per day: signup passkey creations by `outcome` (`succeeded` \| `cancelled` \| `refused` \| `failed` \| `abandoned`) | `passkey_ceremony` (`web-signup`, `create`) |
+| Registration deposit conversion | HogQL table: addresses shown, funded, swept and lapsed, with funded as a percent of shown and swept as a percent of funded | `registration_deposit_shown`, `_funded`, `_swept`, `registration_lapsed` |
+| Tag-change conversion | HogQL table: opened → route chosen → confirmed → funded → registered, each with its percent of the step before, plus every exit | `tag_change_opened`, `_route_chosen`, `_confirmed`, `_funded`, `_registered`, `_abandoned` |
+| Time to change tag | Trends: median `duration_ms` from confirmed to funded, and from funded to registered | `tag_change_funded`, `tag_change_registered` |
 
 ### 2. Send (contact send + pay-a-request)
 
@@ -343,7 +360,7 @@ filter, then open the seeded dashboard and compare the rendered values with the 
 including series count, percentage formatting, axis assignment, and the values after a date-filter
 change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
 
-Apply migrations `010_posthog_passkey_cursor.sql` and `016_ticket_proof_forward_index.sql` before
+Apply migrations `010_posthog_passkey_cursor.sql` and `017_tag_change_forward_index.sql` before
 deploying the API. They add the cursor and the index the hourly send reads; without them the send
 logs `[posthog-passkey] forward failed` every run and sends nothing, while ingest is unaffected.
 

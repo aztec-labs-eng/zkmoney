@@ -135,6 +135,12 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "registration_deposit_funded",
   "registration_deposit_swept",
   "registration_lapsed",
+  "tag_change_opened",
+  "tag_change_route_chosen",
+  "tag_change_confirmed",
+  "tag_change_funded",
+  "tag_change_registered",
+  "tag_change_abandoned",
   "handoff_received",
   "handoff_adopted",
 ])
@@ -838,7 +844,27 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
     onboarding_tag_custody: { duration_ms: INT },
     onboarding_tag_claimed: { custody_to_confirmed_ms: INT, duration_ms: INT },
     onboarding_completed: { total_duration_ms: INT, named: BOOL },
-    registration_lapsed: { phase: enumOf("awaiting_deposit", "funded") },
+    registration_lapsed: { phase: enumOf("awaiting_deposit", "funded", "none") },
+    tag_change_opened: {},
+    tag_change_route_chosen: { route: enumOf("pay", "invite", "past_user") },
+    tag_change_confirmed: {
+      amount_bucket: enumOf("<5", "<10", "<50", "<100", "<500", "<1k", ">=1k"),
+      speed: enumOf("standard", "faster"),
+    },
+    tag_change_funded: { duration_ms: INT },
+    tag_change_registered: { duration_ms: INT },
+    tag_change_abandoned: {
+      step: enumOf("sheet", "confirm", "account", "funding"),
+      reason: enumOf(
+        "cancelled",
+        "balance_short",
+        "records_pending",
+        "savings_held",
+        "allowance_short",
+        "passkey_refused",
+        "failed",
+      ),
+    },
     // One per wallet page load a hand-off reached: sealed material taken, refused, or absent.
     handoff_received: {
       receipt: enumOf("accepted", "rejected", "plain"),
