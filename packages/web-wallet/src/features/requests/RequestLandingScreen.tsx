@@ -37,7 +37,7 @@ import { getOxideTuple } from "../../config/oxideTuple"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { usdBalance, usdFigure } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
-import { usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
+import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
@@ -219,21 +219,34 @@ function SignedInRequest({
     }
   }, [packet, standing, navigate])
 
+  // The boot screen stays up through the hand-off to the send screen.
+  if (!problem && !error) return <BootSplash />
   return (
-    <div className="ww-flow">
-      <ScreenNavBar title="Payment request" />
-      {problem || error ? (
-        <Card style={{ marginTop: 24 }}>
-          <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
-            {problem ? PROBLEM_COPY[problem] : error}
-          </div>
-        </Card>
-      ) : (
-        <div style={{ display: "flex", justifyContent: "center", padding: "48px 0" }}>
-          <Spinner />
-        </div>
-      )}
-    </div>
+    <InvitationChrome>
+      <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
+        <PaySummary packet={packet} />
+        <p className="ww-paylink-summary__caption">{problem ? PROBLEM_COPY[problem] : error}</p>
+      </div>
+    </InvitationChrome>
+  )
+}
+
+/** The payee and amount a pay page opens with. */
+function PaySummary({ packet }: { packet: RequestInlinePacket }) {
+  const amountDisplay = requestAmountDisplay(packet)
+  return (
+    <>
+      <span className="ww-invite-modal-badge">
+        <Icon name="arrow-down" size={32} color="#fff" />
+      </span>
+      <div className="ww-paylink-summary">
+        <span className="ww-paylink-summary__label">Pay @{packet.requesterTag}</span>
+        <span className="ww-paylink-summary__amount">
+          {amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
+        </span>
+        {packet.note && <span className="ww-paylink-summary__note">{packet.note}</span>}
+      </div>
+    </>
   )
 }
 
@@ -434,16 +447,7 @@ function AccountlessRequest({
             <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={back} />
           </span>
         )}
-        <span className="ww-invite-modal-badge">
-          <Icon name="arrow-down" size={32} color="#fff" />
-        </span>
-        <div className="ww-paylink-summary">
-          <span className="ww-paylink-summary__label">Pay @{packet.requesterTag}</span>
-          <span className="ww-paylink-summary__amount">
-            {amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
-          </span>
-          {packet.note && <span className="ww-paylink-summary__note">{packet.note}</span>}
-        </div>
+        <PaySummary packet={packet} />
 
         {state.kind === "problem" ? (
           <p className="ww-paylink-summary__caption">{PROBLEM_COPY[state.problem]}</p>
