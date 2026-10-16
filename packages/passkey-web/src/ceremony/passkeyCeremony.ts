@@ -6,6 +6,7 @@
  */
 
 import { RelatedOriginPasskeyError, markPasskeyWritten } from "../policy/passkeyErrors.js"
+import type { PasskeyExtension } from "../policy/passkeyTelemetryVocabulary.js"
 import { type UserHandleProvenance, encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../policy/relyingParty.js"
 import { iosBelowFloor, parseUserAgent } from "../policy/userAgentInfo.js"
@@ -194,17 +195,51 @@ export function onPasskeyRequest(listener: (active: boolean) => void): () => voi
   return () => listeners.delete(listener)
 }
 
+type CredentialCall = "get" | "create"
+
+/** The method's source text, or nothing where it cannot be read. */
+function credentialSource(call: CredentialCall): string | undefined {
+  try {
+    return Function.prototype.toString.call(navigator.credentials[call])
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * A browser's own method prints `function create() { [native code] }`, whitespace aside. A script
+ * prints its JavaScript; a bound function or a Proxy prints as native without the name (Safari
+ * keeps a bound function's name, the one wrapper this misses).
+ */
+function scripted(call: CredentialCall, source: string): boolean {
+  const own = new RegExp(`^function ${call}\\(\\)\\s*\\{\\s*\\[native code\\]\\s*\\}$`)
+  return !own.test(source.trim())
+}
+
+/** Bitwarden's page script tests `fallbackRequested`; 1Password's reads the request's `hints`. */
+const BITWARDEN_MARKER = /\bfallbackRequested\b/
+const ONEPASSWORD_MARKER = /\bhints\b/
+
+/**
+ * Which extension's script wraps the page's passkey creation, read from the wrapper's source.
+ * Sign-up decides on `create`, and every measured extension wraps `get` the same way.
+ */
+export function passkeyExtensionFor(): PasskeyExtension {
+  const source = credentialSource("create")
+  if (source === undefined || !scripted("create", source)) return "none"
+  if (BITWARDEN_MARKER.test(source)) return "bitwarden"
+  if (ONEPASSWORD_MARKER.test(source)) return "1password"
+  return "other"
+}
+
 /**
  * An extension (1Password, Bitwarden, …) answers WebAuthn inside the page when it has swapped
  * `navigator.credentials.get`, or `.create` for a creation, for its own script. Browser and OS
  * prompts leave both native.
  */
-export function extensionAnswersPasskeys(call: "get" | "create" = "get"): boolean {
-  try {
-    return !Function.prototype.toString.call(navigator.credentials[call]).includes("[native code]")
-  } catch {
-    return false
-  }
+export function extensionAnswersPasskeys(call: CredentialCall = "get"): boolean {
+  const source = credentialSource(call)
+  return source !== undefined && scripted(call, source)
 }
 
 function announce(slot: TabSlot, active: boolean): void {
