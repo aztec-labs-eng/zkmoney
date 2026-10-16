@@ -8323,7 +8323,7 @@ details[open] .ww-withdraw__warning-chevron {
     position: sticky;
     bottom: calc(-1 * var(--sheet-actions-below));
     z-index: 1;
-    margin-top: calc(-1 * var(--sheet-actions-fade));
+    margin-top: 0;
     margin-bottom: calc(-1 * var(--sheet-actions-below));
     padding-top: calc(var(--sheet-actions-fade) + var(--sheet-actions-pad));
     padding-bottom: var(--sheet-actions-below);
