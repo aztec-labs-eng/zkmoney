@@ -48,15 +48,20 @@ export const enterErrorMessage = (err: unknown): string => {
 
 const OTHER_VERSION_LINK =
   "Couldn't finish signup with this payment. Its link was made with another version of the app."
+const TICKET_RETRY_SOON =
+  "Couldn't finish signup with this payment right now. Try again in a moment."
 
 /** The golden ticket's circuit and service refusals, in words a payer can act on. */
 const TICKET_REFUSALS: [string, string][] = [
   ["escrow class is not a paylink", OTHER_VERSION_LINK],
   ["ticket_class_unreviewed", OTHER_VERSION_LINK],
-  [
-    "ticket_classes_unavailable",
-    "Couldn't finish signup with this payment right now. Try again in a moment.",
-  ],
+  ["ticket_classes_unavailable", TICKET_RETRY_SOON],
+  // The chain moved past the proof's root; a fresh proof reads a newer one.
+  ["ticket_root_stale", TICKET_RETRY_SOON],
+  ["ticket_root_mismatch", TICKET_RETRY_SOON],
+  ["ticket_spent", "Couldn't finish signup with this payment. Its free tag was already used."],
+  ["ticket_invalid", "Couldn't finish signup with this payment. Its free tag check didn't pass."],
+  ["ticket_owner_mismatch", "Couldn't finish signup with this payment. Try again."],
   // Reached after the witness reads passed: the leaf is wrong, not late, so a retry fails too.
   [
     "paylink note is not under the root",
