@@ -395,12 +395,12 @@ button {
   background-color: rgba(255, 255, 255, 0.4);
 }
 
-.lcw-connect:hover,
+.lcw-connect:where(:not(:disabled)):hover,
 .lcw-wallets__item:hover {
   background-color: rgba(255, 255, 255, 0.09);
 }
 
-.lcw-connect:active,
+.lcw-connect:where(:not(:disabled)):active,
 .lcw-wallets__item:active {
   background-color: rgba(255, 255, 255, 0.07);
 }
