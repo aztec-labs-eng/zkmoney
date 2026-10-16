@@ -148,7 +148,7 @@ export function SettingsScreen() {
             trailing={
               <>
                 <Trailing>{identity ? `@${identity.handle}` : "—"}</Trailing>
-                {tagChangeable ? (
+                {tagChangeable && (
                   <button
                     type="button"
                     className="zkm-btn-reset ww-deposit__link"
@@ -156,8 +156,6 @@ export function SettingsScreen() {
                   >
                     Change
                   </button>
-                ) : (
-                  <Icon name="lock" size={16} color="var(--text-secondary)" />
                 )}
               </>
             }
