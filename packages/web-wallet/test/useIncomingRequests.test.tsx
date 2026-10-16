@@ -176,14 +176,16 @@ it("stops retrying once unmounted, even when a read fails after the unmount", as
   root = createRoot(container)
 })
 
-it("does not apply a read that a later read overtook", async () => {
+it("coalesces invalidations and suppresses the invalidated read until a current read lands", async () => {
   state.contacts = []
   const reads: Array<(rows: Transaction[]) => void> = []
   state.transactions = () => new Promise((resolve) => reads.push(resolve))
   await render()
   await refresh()
-  await act(async () => reads[1]!([sendFor("pending")]))
+  expect(reads).toHaveLength(1)
   await act(async () => reads[0]!([]))
+  expect(listed()).toBe("")
+  await act(async () => reads[1]!([sendFor("pending")]))
   expect(listed()).toBe("")
 })
 

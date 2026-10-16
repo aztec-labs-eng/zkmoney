@@ -23,6 +23,7 @@ import {
 import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { pauseWhenHidden } from "../../platform/visibilityScheduler"
 
 const SWEEP_MS = 60_000
 
@@ -43,15 +44,10 @@ export function PaylinkClaimMount(): null {
     if (!obsidionWallet || !obsidionAccount || !tokenService || !contractService) return
     const controller = new AbortController()
     const accountAddress = obsidionAccount.getAddress().toString()
-    const paylinkService = new PaylinkService(
-      obsidionWallet,
-      obsidionAccount,
-      tokenService,
-      contractService,
-    )
+    const paylinkService = new PaylinkService(obsidionWallet, obsidionAccount, tokenService, contractService)
     const reconciler = new PaylinkClaimReconciler({
       checkSpent: checkSpentViaPaylinkService(paylinkService),
-      getActiveAccount: () => accountAddress,
+      getActiveAccount: () => (controller.signal.aborted ? undefined : accountAddress),
     })
     active = reconciler
     const rescan = async () => {
@@ -67,6 +63,7 @@ export function PaylinkClaimMount(): null {
         return
       }
       const token = await tokenService.fetchTokenInformation()
+      if (controller.signal.aborted) return
       await rebuildPaylinks({
         source: createTransferEventSource({
           wallet: obsidionWallet,
@@ -86,21 +83,22 @@ export function PaylinkClaimMount(): null {
         token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
       })
     }
-    const run = () => {
-      if (controller.signal.aborted || document.visibilityState !== "visible") return
-      void rescan()
-        .catch((err) => console.warn("[PaylinkClaimMount] paylink rescan failed", err))
-        .then(() => {
-          if (!controller.signal.aborted) return reconciler.reconcile()
-        })
+    let running = false
+    const run = async () => {
+      if (running || controller.signal.aborted || document.visibilityState !== "visible") return
+      running = true
+      try {
+        await rescan().catch((err) => console.warn("[PaylinkClaimMount] paylink rescan failed", err))
+        if (!controller.signal.aborted) await reconciler.reconcile()
+      } finally {
+        running = false
+      }
     }
-    run()
-    document.addEventListener("visibilitychange", run)
-    const timer = setInterval(run, SWEEP_MS)
+    void run()
+    const timer = pauseWhenHidden.setInterval(() => void run(), SWEEP_MS)
     return () => {
       controller.abort()
-      clearInterval(timer)
-      document.removeEventListener("visibilitychange", run)
+      pauseWhenHidden.clearInterval(timer)
       if (active === reconciler) active = undefined
     }
   }, [obsidionWallet, obsidionAccount, tokenService, contractService])

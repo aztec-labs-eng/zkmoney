@@ -266,6 +266,7 @@ describe("useContactsDirectory", () => {
       "theo",
     )
     expect(result.current.lookupByAddress(L1_ADDRESS)).toBeUndefined()
+    expect(result.current.lookupByAnyAddress(L1_ADDRESS)?.name).toBe("Rainbow")
   })
 
   it("lookup matches by id or tag", async () => {
@@ -277,4 +278,31 @@ describe("useContactsDirectory", () => {
     expect(result.current.lookup("theo")?.address).toBe(L2_ADDRESS)
     expect(result.current.lookup("missing")).toBeUndefined()
   })
+
+  it("preserves the first matching row when legacy contacts share a tag or address", async () => {
+    mockEntries.current = [
+      { name: "First", address: L2_ADDRESS, tag: "theo" },
+      { name: "Second", address: L2_ADDRESS.toUpperCase(), tag: "other" },
+      { name: "Third", address: `0x${"ab".repeat(32)}`, tag: "theo" },
+    ]
+    const { result } = renderHook(() => useContactsDirectory())
+    await waitFor(() => expect(result.current.hydrated).toBe(true))
+    expect(result.current.lookup("theo")?.name).toBe("First")
+    expect(result.current.lookupByAddress(L2_ADDRESS)?.name).toBe("First")
+    expect(result.current.lookupByAnyAddress(L2_ADDRESS)?.name).toBe("First")
+    expect(result.current.lookup("other")?.name).toBe("Second")
+  })
+
+  it("rebuilds indexes when contacts change and removes deleted identities", async () => {
+    mockEntries.current = [{ name: "Theo", address: L2_ADDRESS, tag: "theo" }]
+    const { result } = renderHook(() => useContactsDirectory())
+    await waitFor(() => expect(result.current.hydrated).toBe(true))
+    mockEntries.current = [{ name: "Mina", address: L1_ADDRESS, tag: "mina" }]
+    act(() => mockListeners.forEach((listener) => listener()))
+    await waitFor(() => expect(result.current.lookup("mina")?.name).toBe("Mina"))
+    expect(result.current.lookup("theo")).toBeUndefined()
+    expect(result.current.lookupByAddress(L2_ADDRESS)).toBeUndefined()
+    expect(result.current.lookupByAddress(L1_ADDRESS)?.name).toBe("Mina")
+  })
+
 })

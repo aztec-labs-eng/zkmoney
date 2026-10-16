@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { SavingsMoveRecord, WithdrawalRecord } from "@obsidion/front-core"
 import {
   isSavingsMoveSettled,
   recoveredTo,
   savingsMoveFigure,
   savingsMoveStatus,
+  savingsMoveEntries,
 } from "../src/features/savings/SavingsMoveRow"
 import { savingsEtaCopy } from "../src/features/savings/savingsMoveTiming"
 
@@ -120,4 +121,17 @@ describe("savingsMoveStatus", () => {
     expect(savingsMoveStatus(move(), burn("failed"))).toBe("Failed")
     expect(savingsMoveStatus(move())).toBe("Moving to Savings")
   })
+})
+
+it("builds row JSX and countdowns only for the three visible moves in a 1,000-move Home preview", () => {
+  const moves = Array.from({ length: 1_000 }, (_, index) =>
+    move({ withdrawalLocalId: `move-${index}`, startTime: index }),
+  )
+  const etaFor = vi.fn(() => undefined)
+  const entries = savingsMoveEntries(moves, new Map(), vi.fn(), PRICE, etaFor)
+  expect(entries).toHaveLength(1_000)
+  expect(etaFor).not.toHaveBeenCalled()
+  const visible = entries.slice(0, 3).map((entry) => entry.render())
+  expect(visible).toHaveLength(3)
+  expect(etaFor).toHaveBeenCalledTimes(3)
 })

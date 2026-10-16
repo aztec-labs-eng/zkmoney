@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useContactsDirectory } from "@obsidion/front-core"
 import { avatarColors } from "@obsidion/web-ds"
 import { requestAmountLabel } from "../../ui/format"
 import { declineRequestById } from "../contacts/requestActions"
@@ -42,8 +41,8 @@ export function NonContactRequestsEntry({
 
 export function IncomingRequestsScreen() {
   const navigate = useNavigate()
-  const directory = useContactsDirectory()
-  const { requests, contactRequests, otherRequests, hydrated, unavailable } = useIncomingRequests()
+  const { requests, contactRequests, otherRequests, hydrated, unavailable, lookupContact } =
+    useIncomingRequests()
   const [detailId, setDetailId] = useState<string | null>(null)
   const detail = requests.find((r) => r.id === detailId)
   useEffect(() => {
@@ -99,7 +98,7 @@ export function IncomingRequestsScreen() {
                 avatar={{ name: request.contactTag, colors: avatarColors(request.contactTag) }}
                 title={
                   (group.title === "Contacts"
-                    ? directory.lookup(request.contactTag)?.name
+                    ? lookupContact(request.contactTag)?.name
                     : undefined) || requesterHandle(request.contactTag)
                 }
                 meta={requestMeta(request, Date.now())}

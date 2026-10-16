@@ -14,6 +14,16 @@ import { useCachedRecords } from "../hooks/useCachedRecords"
 export const SAVINGS_READ_INTERVAL_MS = 60_000
 
 const NO_MOVES = { load: async () => {}, list: () => [], onListChanged: () => () => {} }
+const defaultScheduler = {
+  setInterval: (callback: () => void, ms: number): unknown => setInterval(callback, ms),
+  clearInterval: (handle: unknown) => clearInterval(handle as ReturnType<typeof setInterval>),
+}
+
+interface PositionRead {
+  source: SavingsSource | null
+  pending?: Promise<void>
+  again: boolean
+}
 
 interface SavingsContextValue {
   /** Null where the profile lists no savings asset; `useSavings` then reports `available: false`. */
@@ -35,28 +45,55 @@ const SavingsContext = createContext<SavingsContextValue>({
 export function SavingsProvider({
   source,
   children,
+  scheduler = defaultScheduler,
 }: {
   source: SavingsSource | null
   children: ReactNode
+  scheduler?: {
+    setInterval(callback: () => void, ms: number): unknown
+    clearInterval(handle: unknown): void
+  }
 }) {
   const { records: moves } = useCachedRecords(source?.moves ?? NO_MOVES)
-  // Tagged with its source, so a new source starts unread; only the latest read lands.
+  // A new source starts unread; repeated refreshes share one read and one follow-up.
   const [read, setRead] = useState<{ source: SavingsSource; position: SavingsPosition | null }>()
-  const latest = useRef(0)
-  const refresh = useCallback(async () => {
-    if (!source) return
-    const id = ++latest.current
-    let position: SavingsPosition | null | undefined
-    try {
-      position = await source.read()
-    } catch (err) {
-      console.warn("[useSavings] position read failed:", err)
+  const session = useRef<PositionRead>(undefined)
+  useEffect(() => {
+    session.current = { source, again: false }
+    return () => {
+      session.current = undefined
     }
-    if (id !== latest.current) return
-    setRead((prev) => ({
-      source,
-      position: position ?? (prev?.source === source ? prev.position : null),
-    }))
+  }, [source])
+  const refresh = useCallback((followUp = true): Promise<void> => {
+    const current = session.current
+    if (!source || current?.source !== source) return Promise.resolve()
+    if (current.pending) {
+      if (followUp) current.again = true
+      return current.pending
+    }
+    const run = async () => {
+      do {
+        current.again = false
+        let position: SavingsPosition | undefined
+        try {
+          position = await source.read()
+        } catch (err) {
+          console.warn("[useSavings] position read failed:", err)
+        }
+        if (session.current !== current) return
+        if (!current.again) {
+          setRead((prev) => ({
+            source,
+            position: position ?? (prev?.source === source ? prev.position : null),
+          }))
+        }
+      } while (current.again)
+    }
+    const pending = run().finally(() => {
+      current.pending = undefined
+    })
+    current.pending = pending
+    return pending
   }, [source])
   const current = read?.source === source ? read : undefined
   const position = current?.position ?? null
@@ -65,9 +102,9 @@ export function SavingsProvider({
   useEffect(() => {
     if (!source) return
     void refresh()
-    const timer = setInterval(() => void refresh(), SAVINGS_READ_INTERVAL_MS)
-    return () => clearInterval(timer)
-  }, [source, refresh, claimed])
+    const timer = scheduler.setInterval(() => void refresh(false), SAVINGS_READ_INTERVAL_MS)
+    return () => scheduler.clearInterval(timer)
+  }, [source, refresh, claimed, scheduler])
   const value = useMemo(
     () => ({ source, position, hydrated, refresh }),
     [source, position, hydrated, refresh],

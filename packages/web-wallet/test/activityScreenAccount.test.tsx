@@ -33,7 +33,7 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
         category: "payment",
         direction: "in",
         pending: false,
-        node: <div key="m">Main row</div>,
+        render: () => <div key="m">Main row</div>,
       },
     ],
     savingsEntries: [
@@ -43,7 +43,7 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
         category: "deposit",
         direction: "in",
         pending: false,
-        node: <div key="s">Savings row</div>,
+        render: () => <div key="s">Savings row</div>,
       },
     ],
     hydrated: true,
@@ -101,7 +101,7 @@ const entry = (
   pending,
   unpaidRequest,
   ts: Date.now(),
-  node: (
+  render: () => (
     <p key={id} data-row>
       {id}
     </p>

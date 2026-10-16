@@ -137,10 +137,16 @@ it("measures the menu, follows its trigger, and closes when the trigger leaves v
     expect(menu.style.left).toBe("8px")
     expect(menu.style.top).toBe("574px")
     trigger = { ...trigger, top: 600, bottom: 632 }
-    await act(async () => window.dispatchEvent(new Event("scroll")))
+    await act(async () => {
+      window.dispatchEvent(new Event("scroll"))
+      await new Promise(requestAnimationFrame)
+    })
     expect(menu.style.top).toBe("638px")
     trigger = { ...trigger, top: -132, bottom: -100 }
-    await act(async () => window.dispatchEvent(new Event("scroll")))
+    await act(async () => {
+      window.dispatchEvent(new Event("scroll"))
+      await new Promise(requestAnimationFrame)
+    })
     expect(document.querySelector('[role="menu"]')).toBeNull()
   } finally {
     bounds.mockRestore()

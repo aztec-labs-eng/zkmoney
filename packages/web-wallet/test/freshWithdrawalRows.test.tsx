@@ -112,7 +112,7 @@ function Feed() {
     <>
       {entries.map((e) => (
         <div key={e.id} data-testid="entry" data-pending={String(e.pending)}>
-          {e.node}
+          {e.render()}
         </div>
       ))}
       {detailModals}

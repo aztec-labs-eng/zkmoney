@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ContactStorage } from "../core"
 import type { Contact } from "../core"
 import { isZeroAddress, shortenAddressSm } from "../utils"
@@ -107,27 +107,31 @@ export function useContactsDirectory() {
     }
   }, [refresh])
 
-  const lookup = useCallback(
-    (idOrTag: string): ContactRow | undefined =>
-      contacts.find((c) => c.id === idOrTag || c.tag === idOrTag),
-    [contacts],
-  )
-
-  // Address-keyed L2 lookup. Reads from the already-loaded `contacts` list —
-  // no additional storage reads. Case-insensitive defensively; Aztec L2
-  // addresses canonicalize lowercase but a manually-entered contact might
-  // not. L1 contacts are excluded so an ETH/L2 address collision (40 vs 64
-  // hex chars makes this near-impossible anyway) can never confuse the
-  // activity feed.
+  const indexes = useMemo(() => {
+    const byIdentity = new Map<string, ContactRow>()
+    const byAddress = new Map<string, ContactRow>()
+    const byAnyAddress = new Map<string, ContactRow>()
+    for (const contact of contacts) {
+      for (const identity of [contact.id, contact.tag]) {
+        if (!byIdentity.has(identity)) byIdentity.set(identity, contact)
+      }
+      const address = contact.address.toLowerCase()
+      if (!byAnyAddress.has(address)) byAnyAddress.set(address, contact)
+      if (contact.addressKind === "ethereum-l1") continue
+      if (!byAddress.has(address)) byAddress.set(address, contact)
+    }
+    return { byIdentity, byAddress, byAnyAddress }
+  }, [contacts])
+  const lookup = useCallback((idOrTag: string) => indexes.byIdentity.get(idOrTag), [indexes])
   const lookupByAddress = useCallback(
-    (address: string): ContactRow | undefined => {
-      const needle = address.toLowerCase()
-      return contacts.find(
-        (c) => c.addressKind !== "ethereum-l1" && c.address.toLowerCase() === needle,
-      )
-    },
-    [contacts],
+    (address: string) => indexes.byAddress.get(address.toLowerCase()),
+    [indexes],
   )
 
-  return { contacts, hydrated, failed, refresh, lookup, lookupByAddress }
+  const lookupByAnyAddress = useCallback(
+    (address: string) => indexes.byAnyAddress.get(address.toLowerCase()),
+    [indexes],
+  )
+
+  return { contacts, hydrated, failed, refresh, lookup, lookupByAddress, lookupByAnyAddress }
 }

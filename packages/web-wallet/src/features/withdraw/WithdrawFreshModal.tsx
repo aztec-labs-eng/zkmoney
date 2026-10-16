@@ -160,6 +160,7 @@ export function WithdrawFreshModal({
     node: obsidionWallet?.node,
   })
   const quote = useSwapSimulation({
+    enabled: phase === "amount" || phase === "confirm",
     receiveAsset: fundsAsset,
     amountAtomic: charged !== undefined ? freshBurnAmount(charged, String(gas), floor) : undefined,
     recipient: recipient ?? undefined,

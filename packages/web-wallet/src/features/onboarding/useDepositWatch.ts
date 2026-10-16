@@ -3,6 +3,7 @@ import type { Address } from "viem"
 import { readSipaHolding } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
+import { pauseWhenHidden } from "../../platform/visibilityScheduler"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 
 const POLL_MS = 5_000
@@ -50,8 +51,10 @@ export function useDepositWatch(
     // The poll and a manual read overlap; a read that lands after a newer one is stale.
     let started = 0
     let applied = 0
+    let reading = 0
     const read = async () => {
       const mine = ++started
+      reading++
       try {
         const holding = await readSipaHolding(client, address, tokens)
         const seen = holding.status.scaledBalance
@@ -62,15 +65,19 @@ export function useDepositWatch(
         setObserved({ at, balance: seen, token: held, readAt: Date.now() })
       } catch (err) {
         console.warn("deposit balance read failed", err)
+      } finally {
+        reading--
       }
     }
     readRef.current = read
     void read()
-    const timer = setInterval(() => void read(), POLL_MS)
+    const timer = pauseWhenHidden.setInterval(() => {
+      if (reading === 0) void read()
+    }, POLL_MS)
     return () => {
       live = false
       readRef.current = undefined
-      clearInterval(timer)
+      pauseWhenHidden.clearInterval(timer)
     }
   }, [token, address, at])
   const read = useCallback(() => readRef.current?.() ?? Promise.resolve(), [])

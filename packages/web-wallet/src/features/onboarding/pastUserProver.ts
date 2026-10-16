@@ -18,11 +18,19 @@ export function pastUserLeavesUrl(): string {
 }
 
 /** Runs one request in a one-shot worker. */
-function inWorker(req: PastUserProofRequest): Promise<PastUserProofReply & { ok: true }> {
+function inWorker(
+  req: PastUserProofRequest,
+  signal?: AbortSignal,
+): Promise<PastUserProofReply & { ok: true }> {
+  const aborted = () => signal?.reason ?? new DOMException("The check was cancelled.", "AbortError")
+  if (signal?.aborted) return Promise.reject(aborted())
   const worker = new Worker(new URL("./pastUserProof.worker.ts", import.meta.url), {
     type: "module",
   })
+  let onAbort: (() => void) | undefined
   return new Promise<PastUserProofReply & { ok: true }>((resolve, reject) => {
+    onAbort = () => reject(aborted())
+    signal?.addEventListener("abort", onAbort, { once: true })
     worker.onmessage = ({ data }: MessageEvent<PastUserProofReply>) => {
       if (data.ok) resolve(data)
       else {
@@ -34,22 +42,26 @@ function inWorker(req: PastUserProofRequest): Promise<PastUserProofReply & { ok:
       console.error("[past-user] worker error", event.message, event.filename, event.lineno, event)
       reject(new Error(event.message || "The proving worker did not load."))
     }
+    worker.onmessageerror = () => reject(new Error("The proving worker gave an unreadable reply."))
     worker.postMessage(req)
-  }).finally(() => worker.terminate())
+  }).finally(() => {
+    if (onAbort) signal?.removeEventListener("abort", onAbort)
+    worker.terminate()
+  })
 }
 
 /** Proves that `signature` comes from a past user, for the subject `owner`. */
-export async function provePastUser(req: {
-  signature: Hex
-  owner: Hex
-}): Promise<{ proof: Hex; publicInputs: string[] }> {
-  const reply = await inWorker({ kind: "prove", ...req, leavesUrl: pastUserLeavesUrl() })
+export async function provePastUser(
+  req: { signature: Hex; owner: Hex },
+  signal?: AbortSignal,
+): Promise<{ proof: Hex; publicInputs: string[] }> {
+  const reply = await inWorker({ kind: "prove", ...req, leavesUrl: pastUserLeavesUrl() }, signal)
   if (!("proof" in reply)) throw new Error("The proving worker gave no proof.")
   return reply
 }
 
 /** Whether `address` is on the past-user list. The address stays in this browser. */
-export async function lookupPastUser(address: Hex): Promise<boolean> {
-  const reply = await inWorker({ kind: "lookup", address, leavesUrl: pastUserLeavesUrl() })
+export async function lookupPastUser(address: Hex, signal?: AbortSignal): Promise<boolean> {
+  const reply = await inWorker({ kind: "lookup", address, leavesUrl: pastUserLeavesUrl() }, signal)
   return "eligible" in reply && reply.eligible
 }

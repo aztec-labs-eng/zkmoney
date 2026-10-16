@@ -63,6 +63,7 @@ function errorCopy(err: unknown): string {
 }
 
 async function runCheck(account: Hex, obsidionAccount: ObsidionAccount | undefined) {
+  if (running) return
   const owner = obsidionAccount?.getAddress().toString()
   running = true
   dispatch(owner, { type: "connected", account })

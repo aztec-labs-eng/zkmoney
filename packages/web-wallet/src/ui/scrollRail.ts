@@ -18,6 +18,9 @@ export function useScrollRail(
 
     let hideTimer: ReturnType<typeof setTimeout>
     let pointerId: number | null = null
+    let frame = 0
+    let maxScroll = 0
+    let travel = 0
     const reveal = () => {
       if (rail.style.visibility !== "visible") return
       rail.dataset.scrolling = ""
@@ -27,13 +30,20 @@ export function useScrollRail(
       }, 900)
     }
 
-    const update = () => {
+    const positionThumb = () => {
+      if (maxScroll <= 0 || travel <= 0) return
+      const offset = Math.max(0, Math.min(scroll.scrollTop, maxScroll))
+      thumb.style.transform = `translateY(${(offset / maxScroll) * travel}px)`
+    }
+    const measure = () => {
+      const viewportHeight = scroll.clientHeight
+      const contentHeight = scroll.scrollHeight
       if (alignToScroller) {
         rail.style.top = `${scroll.offsetTop}px`
         rail.style.bottom = "auto"
-        rail.style.height = `${scroll.clientHeight}px`
+        rail.style.height = `${viewportHeight}px`
       }
-      const maxScroll = scroll.scrollHeight - scroll.clientHeight
+      maxScroll = contentHeight - viewportHeight
       const railHeight = rail.clientHeight
       rail.style.visibility = maxScroll > 0 && railHeight > 0 ? "visible" : "hidden"
       if (maxScroll <= 0 || railHeight <= 0) {
@@ -43,19 +53,23 @@ export function useScrollRail(
 
       const thumbHeight = Math.min(
         railHeight,
-        Math.max(32, (scroll.clientHeight / scroll.scrollHeight) * railHeight),
+        Math.max(32, (viewportHeight / contentHeight) * railHeight),
       )
+      travel = railHeight - thumbHeight
       thumb.style.height = `${thumbHeight}px`
-      thumb.style.transform = `translateY(${
-        (scroll.scrollTop / maxScroll) * (railHeight - thumbHeight)
-      }px)`
+      positionThumb()
     }
     const onScroll = () => {
-      update()
-      reveal()
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        if (observer) positionThumb()
+        else measure()
+        reveal()
+      })
     }
 
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update)
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
     observer?.observe(scroll)
     if (scroll.firstElementChild) observer?.observe(scroll.firstElementChild)
     if (!alignToScroller) observer?.observe(rail)
@@ -96,10 +110,11 @@ export function useScrollRail(
     surface.addEventListener("pointerup", up)
     surface.addEventListener("pointercancel", up)
     surface.addEventListener("lostpointercapture", up)
-    update()
+    measure()
 
     return () => {
       observer?.disconnect()
+      cancelAnimationFrame(frame)
       clearTimeout(hideTimer)
       delete rail.dataset.scrolling
       scroll.removeEventListener("scroll", onScroll)
