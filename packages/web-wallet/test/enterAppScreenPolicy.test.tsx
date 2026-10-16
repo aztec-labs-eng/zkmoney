@@ -8,6 +8,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { nativeCreate, onePasswordCreate, otherCreate } from "./support/passkeyExtensionStubs"
 import { setActiveCredentialId } from "../src/platform/storage/activeStorage"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import {
@@ -405,10 +406,19 @@ describe("EnterAppScreen refusals", () => {
     })
 
     it.each([
-      ["names the extension's pop-up where a script answers", { get: async () => null }, "use"],
+      [
+        "names the extension's pop-up where 1Password's script answers",
+        { create: onePasswordCreate() },
+        "use",
+      ],
       [
         "says to install the extension where the browser's own prompt answers",
-        { get: Promise.resolve.bind(Promise) },
+        { create: nativeCreate },
+        "install",
+      ],
+      [
+        "says to install the extension where another manager's script answers",
+        { create: otherCreate() },
         "install",
       ],
     ] as const)("on Windows, where this computer answered, %s", async (_n, calls, wording) => {

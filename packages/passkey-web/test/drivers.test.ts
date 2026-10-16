@@ -1327,7 +1327,7 @@ describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
   /** A creation answered by a script, as an extension's is, or by the browser's own prompt. */
   const answering = (extension: boolean) =>
     vi.stubGlobal("navigator", {
-      credentials: { create: extension ? async () => null : Promise.resolve.bind(Promise) },
+      credentials: { create: extension ? async () => null : Object.create },
     })
 
   beforeEach(() => {

@@ -1,6 +1,7 @@
 import type { SignInRoute } from "@obsidion/core/types"
 import type { LaptopCreation, LocalManager } from "./laptopCreation.js"
 import type { PhoneReach } from "./passkeyCapabilities.js"
+import type { PasskeyExtension } from "./passkeyTelemetryVocabulary.js"
 import {
   PHONE_HELP_COPY,
   PHONE_STEPS_COPY,
@@ -31,13 +32,15 @@ export type SignUpOptions = {
   options: readonly SignUpOption[]
   selected: SignUpChoice
   line?: SignUpSheetLine
+  /** Shown while the chosen option runs, where a script zk.money cannot use answers the page. */
+  warning?: string
 }
 
 export type SignUpOptionsInput = {
   creation: LaptopCreation
   reach: PhoneReach
-  /** An extension answers the page's creation. */
-  extension: boolean
+  /** Which extension's script answers the page's creation. */
+  extension: PasskeyExtension
   /** Refusals on this computer are past the limit while an extension answers. */
   refusedOften: boolean
   /** See `ignoresHintsFor`. */
@@ -92,8 +95,8 @@ const lines = (...xs: (string | false | undefined)[]): string[] =>
  * The laptop sign-up sheet's picker: where the new passkey may live, in a fixed order (this
  * computer's own first, then another device, the key last), the option it opens on, and at most one
  * line above it. "This computer" names a security key in its hints so 1Password's extension stands
- * aside; "1Password" names none so it answers. Where the browser ignores hints, phone and key are
- * one option.
+ * aside; "1Password" names none so it answers, and is offered only where the script answering the
+ * page is 1Password's. Where the browser ignores hints, phone and key are one option.
  */
 export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   const { creation, reach, extension, refusedOften, ignoresHints, os, preferred, unfinished } =
@@ -105,9 +108,12 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   const mac = row?.os === "macos"
   const listsOnePassword = row?.managers.includes("1password") ?? false
   const onePasswordAlone = row !== undefined && own.length === 0
+  const script = extension !== "none"
+  // A script the page cannot use: any pop-up it opens must be closed.
+  const unsupported = extension === "bitwarden" || extension === "other"
   // A row whose extension surface is withdrawn offers 1Password through the Mac's window alone, as
   // a Mac with no extension does; off a Mac its app gives no key.
-  const viaExtension = extension && !row?.extensionWithdrawn
+  const viaExtension = extension === "1password" && !row?.extensionWithdrawn
   // With no 1Password option beside it, This Mac reaches 1Password through the Mac's window.
   const macOnePassword = mac && listsOnePassword && !viaExtension
   const macWindow = macOnePassword && onePasswordAlone
@@ -115,7 +121,7 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   const offersOnePassword = viaExtension && listsOnePassword
   const phone = reach === "no-hybrid" ? undefined : ignoresHints ? "phone-or-key" : "phone"
   const computerLabel = mac ? copy.computer.macLabel : copy.computer.label
-  const crossDevice = extension && PHONE_STEPS_COPY.extension
+  const crossDevice = script && PHONE_STEPS_COPY.extension
   const windows = os === "windows"
 
   const options: SignUpOption[] = []
@@ -124,7 +130,7 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
       id: "1password",
       label: copy.onePassword.label,
       description: copy.onePassword.description,
-      advice: [copy.onePassword.only],
+      advice: [],
       supported: names(["1password"]),
     })
   }
@@ -135,7 +141,7 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
       label: computerLabel,
       description: `${copy.computer.savedIn} ${either(managers)}`,
       advice: lines(
-        extension ? localCopy.extension : listsOnePassword && !mac && localCopy.installExtension,
+        script ? localCopy.extension : listsOnePassword && !mac && localCopy.installExtension,
         refusedOften && localCopy.refusedOften,
       ),
       supported: managers,
@@ -145,7 +151,11 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
       id: "computer",
       label: computerLabel,
       description: copy.computer.macWindow,
-      advice: lines(localCopy.pickOnePassword, phone && localCopy.noOnePasswordHere),
+      advice: lines(
+        localCopy.pickOnePassword,
+        phone && localCopy.noOnePasswordHere,
+        unsupported && localCopy.extension,
+      ),
       supported: names(["1password"]),
     })
   }
@@ -202,8 +212,13 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
     ? { kind: "unfinished", text: localCopy.unfinished }
     : steer && selected !== "computer"
     ? { kind: "steered", text: localCopy.steered[selected === "key" ? "key" : "phone"] }
-    : onePasswordAlone && !mac && !extension
+    : onePasswordAlone && !mac && !script
     ? { kind: "install-extension", text: localCopy.installExtension }
     : undefined
-  return { options, selected, ...(line ? { line } : {}) }
+  return {
+    options,
+    selected,
+    ...(line ? { line } : {}),
+    ...(unsupported ? { warning: copy.extensionWarning } : {}),
+  }
 }

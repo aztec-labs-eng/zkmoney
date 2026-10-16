@@ -223,6 +223,15 @@ function SheetFoot({ onCancel, cancelLabel }: { onCancel?: () => void; cancelLab
   )
 }
 
+/** The red line over a running creation: a script zk.money cannot use answers the page. */
+export function ExtensionWarning({ text }: { text: string }) {
+  return (
+    <p className="ww-phone-steps__warning" role="alert" data-testid="phone-steps-extension-warning">
+      {text}
+    </p>
+  )
+}
+
 /**
  * The laptop sign-up sheet: where the new passkey will live, picked from what `signUpOptionsFor`
  * offers, the picked option's advice, and one Continue that opens the browser's prompt. The options
@@ -242,10 +251,11 @@ export function PhoneSteps({
   disabled,
   loading,
   busy,
+  warning,
   tag,
 }: {
-  /** The option picked, and the managers behind it. */
-  onChoose: (choice: SignUpChoice, supported: readonly string[]) => void
+  /** The option picked, the managers behind it, and the warning the running sheet then shows. */
+  onChoose: (choice: SignUpChoice, supported: readonly string[], warning?: string) => void
   onCancel?: () => void
   cancelLabel?: string
   reach: PhoneReach
@@ -262,6 +272,8 @@ export function PhoneSteps({
   loading?: boolean
   /** The chosen option is running: the loading layout under this label. */
   busy?: string
+  /** Over the running button, while the creation runs with an extension zk.money cannot use. */
+  warning?: string
   /** Bare tag the passkey is for, shown under the heading. */
   tag?: string
 }) {
@@ -295,6 +307,7 @@ export function PhoneSteps({
     return (
       <div className={classes} data-testid="phone-steps">
         {top}
+        {busy && warning && <ExtensionWarning text={warning} />}
         <PrimaryGradientButton
           title={busy ?? "Checking this browser…"}
           testId="phone-steps-loading"
@@ -305,7 +318,7 @@ export function PhoneSteps({
     )
   }
 
-  const { options, selected, line } = sheet.current
+  const { options, selected, line, warning: sheetWarning } = sheet.current
   const option = options.find((o) => o.id === (picked ?? selected)) ?? options[0]
   return (
     <div className={classes} data-testid="phone-steps" data-choice={option.id}>
@@ -350,7 +363,7 @@ export function PhoneSteps({
         title={SIGN_UP_SHEET_COPY.continueLabel}
         testId="phone-steps-continue"
         isDisabled={disabled}
-        onClick={() => onChoose(option.id, option.supported)}
+        onClick={() => onChoose(option.id, option.supported, sheetWarning)}
       />
       <DocsLink />
       <SheetFoot onCancel={onCancel} cancelLabel={cancelLabel} />
@@ -453,6 +466,7 @@ export function GateStep({
   cancelLabel,
   details,
   tag,
+  onPick,
 }: {
   state: Extract<GateState, { kind: "awaiting-action" }>
   onCancel?: () => void
@@ -461,6 +475,8 @@ export function GateStep({
   details?: ReactNode
   /** Bare tag the passkey is for. */
   tag?: string
+  /** The sheet's warning for the run that follows, handed over in the same click as the pick. */
+  onPick?: (warning: string | undefined) => void
 }) {
   if (state.prompt === "approve-again") {
     return (
@@ -482,7 +498,10 @@ export function GateStep({
   }
   return (
     <PhoneSteps
-      onChoose={(choice) => state.proceed(choice)}
+      onChoose={(choice, _supported, warning) => {
+        onPick?.(warning)
+        state.proceed(choice)
+      }}
       onCancel={onCancel}
       cancelLabel={cancelLabel}
       reach={state.reach}

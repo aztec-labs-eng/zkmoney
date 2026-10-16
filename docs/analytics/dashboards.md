@@ -170,8 +170,9 @@ route, request count (`prompts`), attempt number, last request duration (`elapse
 creations the phone-route check (`phone_reach`), on failed rows that ended on a thrown value the
 thrown value's name from a closed list (`error_name`, never its text), on phone rows what the
 browser answered about a built-in authenticator (`platform_authenticator`, read once per page load),
-on assertions where the passkey was made as its user handle claims (`made_on`), device class, and
-OS and browser families with majors. The values are the closed list in
+which password-manager script wraps the page's passkey creation (`extension`, read as the row is
+sent), on assertions where the passkey was made as its user handle claims (`made_on`), device
+class, and OS and browser families with majors. The values are the closed list in
 `packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
 
 This data comes from two collection methods, and `platform` tells them apart. A passkey step that the
@@ -240,6 +241,17 @@ Caveats:
   code after the request reads `TypeError`, so read that name with `reason` and the release before
   blaming the browser. `platform_authenticator` is what the browser claimed, once per page load,
   not what the request met; a row sent before the read settled carries none.
+- **`extension` is the wrapper's class as the row is sent, named by two markers.** A call is
+  scripted unless its source is the browser's own print, `function create() { [native code] }`
+  (a bound function or a Proxy prints without the name on Chrome, Edge, Brave and Firefox; Safari
+  keeps a bound function's name and misses it). The word `fallbackRequested` names Bitwarden and the word
+  `hints` 1Password, so `other` is every script the markers do not name, a 1Password build they
+  miss and a native-printing wrapper such as Dashlane's included, and `none` is a method that
+  printed as the browser's own or a source the page could not read. An absent prop is a row from a
+  front built before the prop, a row the API projected before it listed the prop, or a reader that
+  threw outside the classifier or answered off the list, never `none`. It is not the provider that answered and not a count
+  of people. A fall in `1password` with a matching rise in `other` across a release is the signal
+  to re-capture 1Password's wrapper.
 - **`phone_reach` sizes laptops that cannot reach a phone; it does not explain closed QR sheets.**
   It is what the browser answered (`ok`, `no_hybrid`, `unknown`) on a laptop creation the check
   let start. A `no_hybrid` laptop is offered only a security key, so every closed QR sheet reads
