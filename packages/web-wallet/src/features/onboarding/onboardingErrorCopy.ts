@@ -46,15 +46,21 @@ export const enterErrorMessage = (err: unknown): string => {
   return withCause("Couldn't enter with your passkey", err)
 }
 
-/** The golden ticket circuit's refusals, in words a payer can act on. */
-const TICKET_CIRCUIT_REFUSALS: [string, string][] = [
+const OTHER_VERSION_LINK =
+  "Couldn't finish signup with this payment. Its link was made with another version of the app."
+
+/** The golden ticket's circuit and service refusals, in words a payer can act on. */
+const TICKET_REFUSALS: [string, string][] = [
+  ["escrow class is not a paylink", OTHER_VERSION_LINK],
+  ["ticket_class_unreviewed", OTHER_VERSION_LINK],
   [
-    "escrow class is not a paylink",
-    "Couldn't finish signup with this payment. Its link was made with another version of the app.",
+    "ticket_classes_unavailable",
+    "Couldn't finish signup with this payment right now. Try again in a moment.",
   ],
+  // Reached after the witness reads passed: the leaf is wrong, not late, so a retry fails too.
   [
     "paylink note is not under the root",
-    "Your payment isn't visible on the network yet. Try again in a moment.",
+    "Couldn't finish signup with this payment. Its link can't be proven to waive the tag price.",
   ],
   [
     "paylink amount below threshold",
@@ -98,7 +104,7 @@ export const claimErrorMessage = (
     return withCause("Your payment isn't visible on the network yet. Try again in a moment", err)
   }
   const cause = errorSummary(err)
-  const refusal = TICKET_CIRCUIT_REFUSALS.find(([message]) => cause.includes(message))
+  const refusal = TICKET_REFUSALS.find(([message]) => cause.includes(message))
   if (refusal) return refusal[1]
   // A circuit assert the prover could not name.
   if (/^Assertion failed\b/.test(cause)) {
