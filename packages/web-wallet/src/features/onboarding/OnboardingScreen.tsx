@@ -552,7 +552,7 @@ export function OnboardingScreen({
         "",
     ) ?? "",
   )
-  // "Get started", tapped while the wallet started: busy from the first frame, run once below.
+  // "Open account", tapped while the wallet started: busy from the first frame, run once below.
   const [startedBeforeBoot] = useState(() => freshStart && peekPreBootCreate())
   const [inviteBusy, setInviteBusy] = useState(startedBeforeBoot)
   // Embedded, the pill is in the host page's frame, out of reach of a prop.
@@ -863,7 +863,7 @@ export function OnboardingScreen({
     setInviteBusy(false)
   }
 
-  /** "Get started": the claim server draws the tag, and the passkey and claim run at once. */
+  /** "Open account": the claim server draws the tag, and the passkey and claim run at once. */
   const createDrawnWallet = async () => {
     setInviteNotice(undefined)
     setInviteBusy(true)

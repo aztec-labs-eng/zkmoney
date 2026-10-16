@@ -13,7 +13,7 @@ test("the landing offers one way in, and a claim link's field gates on a valid h
   page,
 }) => {
   await page.goto("/claim")
-  await expect(page.getByRole("heading", { name: "Your money, private by default" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "Money that moves privately" })).toBeVisible({
     timeout: 15_000,
   })
   await expect(page.getByRole("textbox", { name: "Your tag" })).toHaveCount(0)
@@ -46,7 +46,7 @@ test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", 
     navigator.credentials.get = () => new Promise(() => {})
   })
   await page.goto("/claim")
-  await expect(page.getByRole("heading", { name: "Your money, private by default" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "Money that moves privately" })).toBeVisible({
     timeout: 15_000,
   })
   await page.getByTestId("have-wallet").click()
@@ -111,7 +111,7 @@ test("the invitation pill saves a node, and the wallet boots on it after the rel
   page,
 }) => {
   await page.goto("/claim")
-  const heading = page.getByRole("heading", { name: "Your money, private by default" })
+  const heading = page.getByRole("heading", { name: "Money that moves privately" })
   await expect(heading).toBeVisible({ timeout: 15_000 })
   const pill = page.getByTestId("invite-endpoints")
   await expect(pill).toHaveText("ENDPOINTS")

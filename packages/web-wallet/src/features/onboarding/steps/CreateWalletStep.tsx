@@ -32,9 +32,12 @@ export function CreateWalletStep({
         <div style={{ marginBottom: 32 }}>
           <BrandLockup />
         </div>
-        <h1 className="ww-invite__title">Your money, private by default</h1>
+        <h1 className="ww-invite__title">Money that moves privately</h1>
+        <p className="ww-invite__subtitle">
+          Pay, get paid and save onchain. Your balance and transactions are private by default.
+        </p>
         <PrimaryGradientButton
-          title="Get started"
+          title="Open account"
           isLoading={busy}
           onClick={onCreate}
           testId="create-wallet"
