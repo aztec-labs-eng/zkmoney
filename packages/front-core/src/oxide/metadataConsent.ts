@@ -17,6 +17,13 @@ export interface MetadataConsentSigner {
   }
 }
 
+/** Whether the consent asks a passkey: with no installed key, the bootstrap key signs it. */
+export async function metadataConsentPrompts(
+  deps: Pick<MetadataConsentSigner, "client" | "owner">,
+): Promise<boolean> {
+  return (await getAuthKeys(deps.client, deps.owner)).length > 0
+}
+
 /** Receives Oxide's PersonalSign digest, already domain-separated for this account. */
 export async function signMetadataConsent(deps: MetadataConsentSigner, digest: Hex): Promise<Hex> {
   const keys = await getAuthKeys(deps.client, deps.owner)

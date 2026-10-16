@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const chain = vi.hoisted(() => ({
   state: "0xsigned-over" as string,
+  uses: 0,
   order: [] as string[],
   prepareMetadataUpdate: vi.fn(),
 }))
@@ -18,7 +19,7 @@ vi.mock("../../src/services/migrationBootstrap.js", () => ({
   claimFpcIdentitySubscribed: async () => false,
 }))
 vi.mock("../../src/services/claimSponsor.js", () => ({
-  claimFpcSubscriptionUses: async () => 0,
+  claimFpcSubscriptionUses: async () => chain.uses,
   hasClaimFpcSubscription: async () => false,
 }))
 vi.mock("@oxide/l1-contracts", async (original) => ({
@@ -38,6 +39,7 @@ vi.mock("@oxide/l1-contracts", async (original) => ({
   }),
 }))
 
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { StalePlanError } from "../../src/services/metadataMigration.js"
 import {
   MetadataMigrationService,
@@ -50,7 +52,7 @@ const NAME_PORTAL = "0x00000000000000000000000000000000000000a3"
 const FPC = "0x00000000000000000000000000000000000000a4"
 const SIPA = "0x00000000000000000000000000000000000000a5"
 
-function fixture() {
+function fixture(options: object = {}) {
   const fpc = { equals: () => true, toString: () => FPC }
   const source = {
     identity: "frozen-source",
@@ -92,6 +94,7 @@ function fixture() {
     client: { getBlockNumber: async () => 100n },
     nameClaim: async () => ({ kind: "nameClaim" }),
     signConsent: async () => "0xconsent",
+    ...options,
   } as never)
   const drafts: string[] = []
   const saveDraft = vi.fn(async (draft: string) => {
@@ -103,6 +106,7 @@ function fixture() {
 
 beforeEach(() => {
   chain.state = "0xsigned-over"
+  chain.uses = 0
   chain.order = []
   chain.prepareMetadataUpdate.mockReset()
   chain.prepareMetadataUpdate.mockImplementation(
@@ -161,6 +165,80 @@ describe("preparing an upgrade", () => {
       [3, 4],
       [4, 4],
     ])
+  })
+
+  it("quotes the approvals and fees preparing then asks for", async () => {
+    const { service, source } = fixture()
+    Object.assign(source, {
+      quote: async () => ({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3 }),
+    })
+    const totals: number[] = []
+
+    const quote = await service.quote()
+    await service.prepare(
+      undefined,
+      async () => {},
+      undefined,
+      async (_approved, total) => {
+        totals.push(total)
+      },
+    )
+
+    // The metadata fee on the first deposit, the ordinary fee on the other two, a tip on each.
+    expect(quote).toMatchObject({ approvals: 4, fees: 3n * WITHDRAW_RELAYER_TIP + 5n + 2n * 2n })
+    expect(totals[0]).toBe(quote.approvals)
+    expect(await service.quote({ firstBatchSettled: true })).toMatchObject({
+      approvals: 3,
+      fees: 3n * WITHDRAW_RELAYER_TIP + 3n * 2n,
+    })
+  })
+
+  it("counts no consent approval for an account that signs it with its bootstrap key", async () => {
+    const { service, source } = fixture({ consentPrompts: async () => false })
+    Object.assign(source, {
+      quote: async () => ({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3 }),
+    })
+    const progress: [number, number][] = []
+
+    const quote = await service.quote()
+    await service.prepare(
+      undefined,
+      async () => {},
+      undefined,
+      async (approved, total) => {
+        progress.push([approved, total])
+      },
+    )
+
+    expect(quote.approvals).toBe(3)
+    expect(progress.slice(0, 3)).toEqual([
+      [0, 3],
+      [0, 3],
+      [1, 3],
+    ])
+  })
+
+  it("quotes every deposit at the ordinary fee when the destination record is current", async () => {
+    chain.uses = 1
+    chain.state = "0xcurrent"
+    const { service, source } = fixture()
+    Object.assign(source, {
+      quote: async () => ({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3 }),
+    })
+    const totals: number[] = []
+
+    const quote = await service.quote()
+    await service.prepare(
+      undefined,
+      async () => {},
+      undefined,
+      async (_approved, total) => {
+        totals.push(total)
+      },
+    )
+
+    expect(quote).toMatchObject({ approvals: 4, fees: 3n * WITHDRAW_RELAYER_TIP + 3n * 2n })
+    expect(totals[0]).toBe(quote.approvals)
   })
 
   it("proves every later batch beside the first batch and the plan's own coordinates", async () => {

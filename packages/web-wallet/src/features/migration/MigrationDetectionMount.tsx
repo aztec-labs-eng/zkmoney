@@ -418,6 +418,13 @@ export function MigrationDetectionMount() {
   // when it reaches it, and an externally funded run waits on the user's transfer: both stay here.
   const handsOff =
     metadataFlow && (!!executing?.frozen || planSourceState(metadataRecord) === "frozen")
+  // What a fresh run's batches pay, and the approvals they ask for. A resumed run keeps the
+  // selections it saved, which the quote can't see.
+  const sourceQuote = !(resumeSource && metadataRecord) && executing && quoteOf(executing)
+  const summary =
+    sourceQuote && sourceQuote.fees !== undefined && sourceQuote.approvals !== undefined
+      ? { movable: sourceQuote.movable, fees: sourceQuote.fees, approvals: sourceQuote.approvals }
+      : undefined
   const amount = moving > 0n ? usd(dollars(moving)) : ""
   // Read per deployment pair; a failed read shows no fee and blocks nothing.
   const fee = useQuery({
@@ -771,7 +778,7 @@ export function MigrationDetectionMount() {
                 ? (amount
                     ? `${amount} sits on a retired version of the network. Move it now. `
                     : "Your funds sit on a retired version of the network. Move them now. ") +
-                  "One tap, your keys stay the same."
+                  (handsOff ? "Your keys stay the same." : "One tap, your keys stay the same.")
                 : source
                   ? "Update your wallet registration for this version. With no old funds, you " +
                     "will need to fund the migration address."
@@ -796,8 +803,28 @@ export function MigrationDetectionMount() {
                     />
                   </>
                 )}
-                <ConfirmationSheetDetailRow label="Takes" value="About an hour, hands-off" />
+                {summary && (
+                  <>
+                    <ConfirmationSheetDetailRow label="Fees" value={usd(dollars(summary.fees))} />
+                    <ConfirmationSheetDetailRow
+                      label="You'll receive"
+                      value={usd(dollars(summary.movable - summary.fees))}
+                    />
+                    <ConfirmationSheetDetailRow
+                      label="Approvals"
+                      value={String(summary.approvals)}
+                    />
+                  </>
+                )}
+                {!handsOff && (
+                  <ConfirmationSheetDetailRow label="Takes" value="About an hour, hands-off" />
+                )}
               </div>
+            )}
+            {handsOff && migratable && (
+              <p className="ww-migration__note">
+                Keep this tab open until your funds are sent, usually a few minutes.
+              </p>
             )}
             {phase && <p className="ww-migration__note">{phase}</p>}
             {metadataRecord?.error && !retrying && (

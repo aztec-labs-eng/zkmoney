@@ -281,6 +281,44 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(button("Move funds")).toBeDefined()
   })
 
+  it("sums up what the upgrade moves, what it pays and the approvals it asks for", async () => {
+    withTokenService()
+    session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4, fees: 15n * 10n ** 17n })
+    probe(frozen({ balance: 10n * 10n ** 18n, sweptDeposits: 2 }))
+    await render()
+    const text = detectedModal()?.textContent
+    expect(text).toContain("Amount $30.00")
+    expect(text).toContain("Fees $1.50")
+    expect(text).toContain("You'll receive $28.50")
+    expect(text).toContain("Approvals 4")
+    expect(text).toContain("Keep this tab open until your funds are sent, usually a few minutes.")
+    expect(text).not.toContain("About an hour")
+  })
+
+  // Its saved batches keep their selections, which the quote can't see.
+  it("shows no fees or approvals for a resumed run", async () => {
+    withTokenService()
+    session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4, fees: 15n * 10n ** 17n })
+    probe(frozen({ balance: 10n * 10n ** 18n, sweptDeposits: 2 }))
+    const read = webStorage.getItem.bind(webStorage)
+    const saved = vi
+      .spyOn(webStorage, "getItem")
+      .mockImplementation(async (key) =>
+        key === "migration-test"
+          ? JSON.stringify({ phase: "needsAttention", plan: "p", error: "x" })
+          : read(key),
+      )
+    try {
+      await render()
+      const text = detectedModal()?.textContent
+      expect(text).toContain("Amount $30.00")
+      expect(text).not.toContain("Fees")
+      expect(text).not.toContain("Approvals")
+    } finally {
+      saved.mockRestore()
+    }
+  })
+
   it("adds the refunds a run takes to the notes, and names what no batch can afford", async () => {
     withTokenService()
     session({ movable: 30n * 10n ** 18n, stranded: 3n * 10n ** 17n })
@@ -1038,6 +1076,23 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(quote.mock.calls.length).toBe(quotes)
     await act(async () => scans[1]!(inventory))
     expect(quote.mock.calls.length).toBeGreaterThan(quotes)
+  })
+
+  it("sums up a fresh run once an earlier one completed", async () => {
+    quote.mockResolvedValue({
+      movable: 20n * 10n ** 18n,
+      stranded: 0n,
+      waiting: 0n,
+      batches: 2,
+      approvals: 3,
+      fees: 10n ** 18n,
+    })
+    runTo({ phase: "arriving", plan: "p" })
+    runTo({ phase: "done", plan: "p" }, false)
+    await move()
+    await act(async () => openMigrationDialog())
+    expect(detectedModal()?.textContent).toContain("Fees $1.00")
+    expect(detectedModal()?.textContent).toContain("Approvals 3")
   })
 
   // A live source still withdraws its later batches when it reaches them, inside the dialog.
