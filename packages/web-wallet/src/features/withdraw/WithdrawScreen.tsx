@@ -5,11 +5,13 @@ import {
   ContactStorage,
   L1_PLACEHOLDER_NAME,
   contactRowFromEntry,
+  useEnsAddress,
   type Contact,
 } from "@obsidion/front-core"
 import { Card, GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
+import { ensClient } from "../../lib/ens"
 import { shortAddr } from "../../ui/format"
 import { useBack } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
@@ -113,7 +115,10 @@ export function WithdrawScreen() {
   const connected = l1.account
 
   const search = query.trim()
-  const raw = search || (picked === "connected" ? connected : picked) || ""
+  const ens = useEnsAddress(search, ensClient)
+  const raw = ens.name
+    ? ens.address ?? ""
+    : search || (picked === "connected" ? connected : picked) || ""
   const target = isAddress(raw) ? getAddress(raw) : null
   const same = (address?: string | null) =>
     !!target && address?.toLowerCase() === target.toLowerCase()
@@ -123,6 +128,7 @@ export function WithdrawScreen() {
     (match && match.name !== L1_PLACEHOLDER_NAME && match.name) ||
     (same(connected) && l1.walletName) ||
     (same(prefill.recipient) && prefill.alias) ||
+    ens.name ||
     undefined
 
   const contacts = saved.map((w) => w.entry)
@@ -155,7 +161,13 @@ export function WithdrawScreen() {
     setStep(kind === "fresh" ? "amount" : "privacy")
   }, [going, target, screened.cleared, kind, name])
 
-  const rows = search
+  // A name being resolved lists only the wallet it resolves to: a saved wallet of the same name may
+  // hold an address the name has moved off (stealth names hand out a fresh one per lookup). Text
+  // that is not a name, or a name with no address, searches as usual (e.g. "ether.fi Cash").
+  const ensPick = !!ens.name && (ens.state === "resolving" || ens.state === "found")
+  const rows = ensPick
+    ? saved.filter((w) => same(w.address))
+    : search
     ? saved.filter((w) => `${w.name} ${w.address}`.toLowerCase().includes(search.toLowerCase()))
     : saved.filter((w, i) => i < 3 || same(w.address))
 
@@ -218,7 +230,7 @@ export function WithdrawScreen() {
               <Icon name="search" size={16} color="var(--text-secondary)" />
               <input
                 aria-label="Address"
-                placeholder="Search or paste an address"
+                placeholder="Search, or paste an address or ENS name"
                 spellCheck={false}
                 data-autofocus
                 value={query}
@@ -239,6 +251,17 @@ export function WithdrawScreen() {
                 </button>
               )}
             </span>
+            {ens.name && ens.state !== "found" && (
+              <span className="ww-fund__label">
+                {ens.state === "resolving"
+                  ? "Looking up this name…"
+                  : ens.state === "missing"
+                  ? "No address resolution found for this name."
+                  : ens.state === "invalid"
+                  ? "This isn't a valid ENS name."
+                  : "Couldn't look up this name. Try again, or paste the address."}
+              </span>
+            )}
             {target && !screened.cleared ? (
               <ScreeningNotice
                 verdict={screened.verdict}
@@ -352,7 +375,7 @@ export function WithdrawScreen() {
                             paddingRight: 0,
                             background: "none",
                           }}
-                          onClick={() => pick(w.address)}
+                          onClick={() => (ensPick ? setGoing(true) : pick(w.address))}
                         >
                           <span
                             className="ww-deposit__connect-icon"

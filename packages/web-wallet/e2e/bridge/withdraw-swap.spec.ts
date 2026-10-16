@@ -99,7 +99,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
 
   await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()
   const sheet = await startExistingWithdrawal(page)
-  await sheet.getByPlaceholder("Search or paste an address").fill(RECIPIENT)
+  await sheet.getByLabel("Address", { exact: true }).fill(RECIPIENT)
   await continueToAmount(page, sheet)
 
   const amountDialog = page.getByRole("dialog", { name: "Withdraw", exact: true })
