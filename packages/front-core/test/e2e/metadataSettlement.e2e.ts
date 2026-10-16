@@ -92,8 +92,8 @@ import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/
  * `v5-frozen` (`METADATA_V5_SOURCE=1`) migrates from the Oxide v5 release on Aztec 5.2.0. Oxide's pinned source runner
  * runs it on the sandbox's anvil, and the web wallet's v5 bundle (`@obsidion/generation-v5`, built or fetched) reads
  * and refunds it in a headless browser. The test makes two deposits for the account's v5 address, which the freeze
- * archive holds. The runner artifact comes from Oxide's private `migration-sources` release through `gh`, or from
- * `MIGRATION_SOURCE_ARTIFACTS`.
+ * archive holds. The runner artifact comes from Oxide's private `migration-sources` release through the GitHub REST
+ * API, with `GH_TOKEN` or `GITHUB_TOKEN`, or from `MIGRATION_SOURCE_ARTIFACTS`.
  */
 
 const SOURCE_NODE_URL = process.env.METADATA_SOURCE_NODE_URL
