@@ -428,6 +428,8 @@ describe("InvitationStep availability", () => {
   })
 
   it("on a phone the tag field waits for a tap instead of focusing as the sheet opens", async () => {
+    const { deviceStorage } = await import("../src/platform/storage/rollupStorage")
+    deviceStorage.setItem("webwallet.ticket-intro-seen", "1")
     const media = { matches: true, addEventListener() {}, removeEventListener() {} }
     vi.stubGlobal("matchMedia", () => media)
     vi.stubGlobal("fetch", answering({ status: "available" }))
@@ -447,6 +449,7 @@ describe("InvitationStep availability", () => {
     expect(field.hasAttribute("data-autofocus")).toBe(false)
     expect(document.activeElement).not.toBe(field)
     media.matches = false
+    deviceStorage.removeItem("webwallet.ticket-intro-seen")
   })
 
   it("holds a seeded paylink tag while availability is pending", async () => {
