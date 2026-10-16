@@ -51,6 +51,20 @@ export class StalePlanError extends Error {
   }
 }
 
+/** Why a retry repeats a stop: another account or deployment is signed in, or chain state forbids it. */
+export type MigrationHalt = "account" | "chain"
+
+/** A stop no retry clears, so the durable flow stops for the user at once. */
+export class MigrationHaltedError extends Error {
+  constructor(
+    readonly halt: MigrationHalt,
+    message: string,
+  ) {
+    super(message)
+    this.name = "MigrationHaltedError"
+  }
+}
+
 /**
  * A step needs an approval it has not been given, outside a user's own action. The durable flow
  * stops for one press instead of prompting from a background pass.

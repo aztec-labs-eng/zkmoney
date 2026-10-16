@@ -326,6 +326,7 @@ describe("shared metadata migration", () => {
       phase: "needsAttention",
       allowance: "spent",
       bootstrapStatus: "reverted",
+      halt: "chain",
     })
     expect(steps.broadcast).toHaveBeenCalledTimes(1)
     expect(steps.fund).not.toHaveBeenCalled()
