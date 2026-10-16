@@ -161,9 +161,11 @@ export function WithdrawScreen() {
     setStep(kind === "fresh" ? "amount" : "privacy")
   }, [going, target, screened.cleared, kind, name])
 
-  // An ENS name lists only the wallet it resolves to: a saved wallet of the same name may hold an
-  // address the name has moved off (stealth names hand out a fresh one per lookup).
-  const rows = ens.name
+  // A name being resolved lists only the wallet it resolves to: a saved wallet of the same name may
+  // hold an address the name has moved off (stealth names hand out a fresh one per lookup). Text
+  // that is not a name, or a name with no address, searches as usual (e.g. "ether.fi Cash").
+  const ensPick = !!ens.name && (ens.state === "resolving" || ens.state === "found")
+  const rows = ensPick
     ? saved.filter((w) => same(w.address))
     : search
     ? saved.filter((w) => `${w.name} ${w.address}`.toLowerCase().includes(search.toLowerCase()))
@@ -373,7 +375,7 @@ export function WithdrawScreen() {
                             paddingRight: 0,
                             background: "none",
                           }}
-                          onClick={() => (ens.name ? setGoing(true) : pick(w.address))}
+                          onClick={() => (ensPick ? setGoing(true) : pick(w.address))}
                         >
                           <span
                             className="ww-deposit__connect-icon"

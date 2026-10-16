@@ -285,6 +285,16 @@ describe("WithdrawScreen", () => {
     expect(sheet()).toMatchObject({ recipient: TYPED, walletName: "alice.fkey.id" })
   })
 
+  it("searches saved wallets as usual when dotted text is not a name to resolve", async () => {
+    h.ens = { name: "ether.fi Cash", state: "invalid" }
+    h.entries = [wallet("ether.fi Cash", TYPED)]
+    await render()
+    await type(field(), "ether.fi Cash")
+    await click(rows()[0])
+    await click(button("Continue without privacy"))
+    expect(sheet()).toMatchObject({ recipient: TYPED, walletName: "ether.fi Cash" })
+  })
+
   it("marks a pressed wallet while the screener holds it, and leaves when it clears", async () => {
     Object.assign(h, { entries: [wallet("Rainbow", TYPED)], cleared: false })
     await render()
