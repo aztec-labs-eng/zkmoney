@@ -30,7 +30,12 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { openTicketClaimReview } from "../paylink/claimPrompt"
 import { peekClaimStash } from "../paylink/claimStash"
-import { useAutoClaimGaveUp, useClaimRunning } from "../paylink/runningClaims"
+import {
+  useAutoClaimGaveUp,
+  useAutoClaimHold,
+  useClaimRunning,
+  type AutoClaimHold,
+} from "../paylink/runningClaims"
 import { decodeLink } from "../paylink/sponsoredPaylink"
 import { ticketActivation } from "../paylink/ticketContinuation"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
@@ -65,6 +70,13 @@ function directLink(fragment: string): boolean {
   } catch {
     return false
   }
+}
+
+/** What the hero says while Home's own claim of the link waits to start. */
+function holdBody(hold: AutoClaimHold): string {
+  return hold === "preparing"
+    ? "Getting your wallet ready to claim your payment."
+    : `${hold.countdown}. New links wait a moment so the sender can cancel a mistake.`
 }
 
 /**
@@ -180,6 +192,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const stashed = peekClaimStash()
   const claimRunning = useClaimRunning(stashed)
   const autoGaveUp = useAutoClaimGaveUp(stashed)
+  const autoHold = useAutoClaimHold(stashed)
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
   const [readAttempt, setReadAttempt] = useState(0)
@@ -222,8 +235,12 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     const claimingLink =
       (claimRunning && (ticket.state === "ready" || ticket.state === "submitted")) ||
       (ticket.state === "ready" && !autoGaveUp && directLink(ticket.stash.fragment))
+    // Home's own claim has not started: what it waits for, since the bell has nothing yet.
+    const held = claimingLink && !claimRunning ? autoHold : undefined
     const submitted = claimingLink || ticket.state === "submitted"
-    const title = submitted
+    const title = held
+      ? `Claiming @${record.tag} shortly`
+      : submitted
       ? `Claiming @${record.tag}`
       : ticket.state === "ready"
       ? "Claim your payment"
@@ -232,7 +249,9 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       : ticket.state === "renew"
       ? "Refresh your reservation"
       : "Open your payment link"
-    const body = claimingLink
+    const body = held
+      ? holdBody(held)
+      : claimingLink
       ? "Claiming your payment and setting up your account."
       : ticket.state === "submitted"
       ? rail

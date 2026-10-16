@@ -38,10 +38,12 @@ import { clearClaimStash } from "./claimStash"
 import {
   autoClaimGaveUp,
   endClaim,
+  holdAutoClaim,
   isClaimRunning,
   resetRunningClaims,
   startClaim,
   useClaimRunning,
+  type AutoClaimHold,
 } from "./runningClaims"
 import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
@@ -473,6 +475,27 @@ export function useClaimLinkFlow(
     console.info(`[paylink] automatic claim ${autoHeld ? `held: ${autoHeld}` : "starting"}`)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per change of the gate
   }, [ticketLink, autoHeld])
+  // What Home's own claim of a ticket link waits for, which the hero says until the claim starts;
+  // the hero shows it only for a link Home claims by itself.
+  const autoHold: AutoClaimHold | undefined =
+    !ticketLink ||
+    fragment === null ||
+    autoClaimed.has(fragment) ||
+    claiming ||
+    isClaimRunning(fragment)
+      ? undefined
+      : claimWait && countdown
+      ? { countdown }
+      : "preparing"
+  const holdKey = typeof autoHold === "object" ? autoHold.countdown : autoHold
+  useEffect(() => {
+    if (fragment) holdAutoClaim(fragment, autoHold)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key folds the hold in
+  }, [fragment, holdKey])
+  useEffect(() => {
+    if (!fragment) return
+    return () => holdAutoClaim(fragment, undefined)
+  }, [fragment])
   // What the automatic claim cannot get past on its own: the hero asks for the tap from here.
   const autoBlocked =
     continuation?.activation.state === "ready" &&

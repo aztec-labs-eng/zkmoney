@@ -147,7 +147,7 @@ const { REGISTRATIONS_PAUSED_NOTICE } = await import(
 )
 const { stashClaimLink, stashTicketSignup } = await import("../src/features/paylink/claimStash")
 const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
-const { startClaim, endClaim, autoClaimGaveUp, resetRunningClaims } = await import(
+const { startClaim, endClaim, autoClaimGaveUp, holdAutoClaim, resetRunningClaims } = await import(
   "../src/features/paylink/runningClaims"
 )
 const { ActivationHome } = await import("../src/features/onboarding/ActivationHome")
@@ -989,6 +989,25 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
 
     await act(async () => endClaim("paylink-frag"))
     expect(container.textContent).toContain("Nothing to send")
+  })
+
+  it("says what Home's own claim waits for before it starts, then reads as claiming", async () => {
+    await pendingName()
+    ticketTerms()
+    stash()
+    await render()
+    await settleReads()
+    await act(async () => holdAutoClaim("paylink-frag", { countdown: "Ready to claim in 0:49" }))
+    expect(container.textContent).toContain("Claiming @taga shortly")
+    expect(container.textContent).toContain(
+      "Ready to claim in 0:49. New links wait a moment so the sender can cancel a mistake.",
+    )
+    await act(async () => holdAutoClaim("paylink-frag", "preparing"))
+    expect(container.textContent).toContain("Getting your wallet ready to claim your payment.")
+
+    await act(async () => startClaim("paylink-frag"))
+    expect(container.textContent).not.toContain("shortly")
+    expect(container.textContent).toContain("Claiming your payment and setting up your account.")
   })
 
   it("asks for the claim once Home's own try is over without one, or for an email link", async () => {

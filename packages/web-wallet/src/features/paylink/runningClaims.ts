@@ -60,8 +60,38 @@ export function useAutoClaimGaveUp(fragment: string | null): boolean {
   )
 }
 
+/**
+ * What Home's automatic claim of a ticket link waits for before it starts: the claim window, with
+ * its countdown, or the wallet and the link to be read. Nothing runs yet, so the bell has no row,
+ * and the activation surfaces say this instead of claiming.
+ */
+export type AutoClaimHold = { countdown: string } | "preparing"
+const holds = new Map<string, AutoClaimHold>()
+
+const holdLabel = (hold: AutoClaimHold | undefined) =>
+  typeof hold === "object" ? hold.countdown : hold
+
+export function holdAutoClaim(fragment: string, hold: AutoClaimHold | undefined): void {
+  if (holdLabel(holds.get(fragment)) === holdLabel(hold)) return
+  if (hold === undefined) holds.delete(fragment)
+  else holds.set(fragment, hold)
+  emit()
+}
+
+/** Live: what Home's automatic claim of this link still waits for, if it has not started. */
+export function useAutoClaimHold(fragment: string | null): AutoClaimHold | undefined {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => (fragment === null ? undefined : holds.get(fragment)),
+  )
+}
+
 /** Test seam. */
 export function resetRunningClaims(): void {
   running.clear()
   gaveUp.clear()
+  holds.clear()
 }

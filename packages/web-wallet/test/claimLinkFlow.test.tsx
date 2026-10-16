@@ -289,6 +289,7 @@ const { useClaimLinkFlow, resetRunningClaimsForTests } = await import(
   "../src/features/paylink/useClaimLinkFlow"
 )
 const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
+const { useAutoClaimHold } = await import("../src/features/paylink/runningClaims")
 const { VoucherReadError } = (await import(
   "../src/features/paylink/sponsoredPaylink"
 )) as unknown as {
@@ -1105,6 +1106,43 @@ describe("useClaimLinkFlow", () => {
       } finally {
         committed.value = false
         info.mockRestore()
+      }
+    })
+
+    it("tells the hero what its own claim waits for, until the claim starts", async () => {
+      // The hero's read of the hold, beside Home's flow.
+      const Hold = () => {
+        const hold = useAutoClaimHold("frag")
+        return <output>{typeof hold === "object" ? hold.countdown : hold ?? "none"}</output>
+      }
+      const home = () =>
+        act(async () =>
+          root.render(
+            <>
+              <Harness fragment="frag" onDone={onDone} />
+              <Hold />
+            </>,
+          ),
+        )
+      const hold = () => container.querySelector("output")?.textContent
+      committed.value = true
+      try {
+        entered()
+        decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
+        let resolveView: (v: unknown) => void = () => {}
+        viewLink.mockReturnValue(new Promise((r) => (resolveView = r)))
+        await home()
+        expect(hold()).toBe("preparing")
+
+        await act(async () => resolveView({ ...directLink, claimableFrom: 1_800_000_100 }))
+        expect(hold()).toBe("Ready to claim in 2:10")
+
+        chainNowRef.now = 1_800_000_130
+        await home()
+        expect(claimSponsoredLink).toHaveBeenCalledOnce()
+        expect(hold()).toBe("none")
+      } finally {
+        committed.value = false
       }
     })
 
