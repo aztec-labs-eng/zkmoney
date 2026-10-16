@@ -62,11 +62,22 @@ export interface GoldenTicketWitness {
 
 const hex = (f: { toString(): string }) => f.toString()
 
-/** Direct and email paylink class ids from the configured artifacts. */
-export async function paylinkClassIds(contractService: ContractService): Promise<[Fr, Fr]> {
-  const id = async (name: ContractName) =>
-    (await getContractClassFromArtifact(await contractService.getArtifactForContract(name))).id
-  return [await id(DEFAULT_CONTRACTS.paylinkDirect), await id(DEFAULT_CONTRACTS.paylinkEmail)]
+/**
+ * The class pair a ticket proves against, direct then email: the link's own class in its flavor's
+ * slot and the other flavor's current class in the other, so a link under an older reviewed class
+ * still proves and a link under the current classes sends the current pair. `escrow` is the link's
+ * escrow as `registerEscrow` resolves it, which refuses a class this deployment never reviewed.
+ */
+export async function paylinkClassIds(
+  contractService: Pick<ContractService, "getArtifactForContract">,
+  paylinkType: string,
+  escrow: { currentContractClassId: Fr },
+): Promise<[Fr, Fr]> {
+  const slot = async (name: ContractName) =>
+    paylinkType === name
+      ? escrow.currentContractClassId
+      : (await getContractClassFromArtifact(await contractService.getArtifactForContract(name))).id
+  return [await slot(DEFAULT_CONTRACTS.paylinkDirect), await slot(DEFAULT_CONTRACTS.paylinkEmail)]
 }
 
 export function goldenTicketNullifier(uniqueNoteHash: Fr): Promise<Fr> {
@@ -136,7 +147,7 @@ export async function prepareGoldenTicketWitness(
   params: PaylinkParams,
   opts: { blockNumber?: number } = {},
 ): Promise<PreparedGoldenTicketWitness> {
-  const { instance, keys, artifact } = await registerEscrow(deps, params)
+  const { instance, keys } = await registerEscrow(deps, params)
   const escrow = instance.address
   const dao = await readSettledPaylinkNote(deps.wallet.pxe, escrow)
   if (!dao) {
@@ -166,8 +177,7 @@ export async function prepareGoldenTicketWitness(
     )
   }
 
-  const classIds = await paylinkClassIds(deps.contractService)
-  const classId = (await getContractClassFromArtifact(artifact)).id
+  const classIds = await paylinkClassIds(deps.contractService, params.paylinkType, instance)
   const token = AztecAddress.fromFieldUnsafe(dao.note.items[6]!)
   const pk = keys.publicKeys
   const inputs: Record<string, unknown> = {
@@ -191,7 +201,7 @@ export async function prepareGoldenTicketWitness(
       mspk_m_hash: hex(pk.mspkMHash),
       fbpk_m_hash: hex(pk.fbpkMHash),
     },
-    class_id: hex(classId),
+    class_id: hex(instance.currentContractClassId),
   }
   return {
     inputs,
