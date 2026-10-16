@@ -38,6 +38,9 @@ export function proverBackend(): Promise<Barretenberg> {
   })
 }
 
+/** The simulator's wasm, which the PXE shares: started ahead of a page's first simulation. */
+export const warmNoirWasm = initWasm
+
 /** Starts the witness wasm and the proving backend, so a later proof finds both ready. */
 export function warmNoirProver(): Promise<void> {
   return Promise.all([initWasm(), proverBackend()]).then(() => undefined)

@@ -1,3 +1,5 @@
+import { BarretenbergSync } from "@aztec/bb.js"
+
 /** Baked by `bbWasmAsset.ts`; undefined outside a build. */
 declare const __BB_WASM_PATH__: string | undefined
 
@@ -9,4 +11,12 @@ export function barretenbergWasm(): { wasmPath?: string } {
   const wasmPath = typeof __BB_WASM_PATH__ === "string" ? __BB_WASM_PATH__ : undefined
   const shared = typeof SharedArrayBuffer !== "undefined" && globalThis.crossOriginIsolated === true
   return wasmPath && shared ? { wasmPath } : {}
+}
+
+/** Starts bb.js on these options; a failure resurfaces where the PXE first hashes. */
+export function warmBarretenberg(): Promise<void> {
+  return BarretenbergSync.initSingleton(barretenbergWasm()).then(
+    () => {},
+    () => {},
+  )
 }

@@ -2,15 +2,14 @@ import { BootGate } from "./BootGate"
 import bakedProfile from "virtual:baked-config-profile"
 import { resolveBootConfig, type ResolveBootConfigInput, type WebBootConfig } from "./config/env"
 import { demoScenario } from "./dev/demoFlag"
-import { originWasFresh } from "./platform/storage/freshOrigin"
+import { warmBoot } from "./bootWarmup"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too). After the wallet's imports, so they win ties with its CSS.
 import "../../design-system/src/styles/styles.css"
 import "../../design-system/src/styles/cards-modals.css"
 
-// Before this page creates a wallet database of its own.
-void originWasFresh()
+warmBoot(location.pathname)
 
 /**
  * Profile first, fixtures last: `seedDemo` reads `getConfig()`, which exists only once
