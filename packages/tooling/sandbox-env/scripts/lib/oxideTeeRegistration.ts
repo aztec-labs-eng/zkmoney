@@ -1,11 +1,7 @@
-import type { Account } from "@aztec-labs/aztec.js/account"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import {
-  waitForSandboxL1ToL2Message,
-  type EmptyTxFeePaymentMethod,
-  type ObsidionWallet,
-} from "@obsidion/sdk"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { waitForSandboxL1ToL2Message } from "@obsidion/sdk"
 import {
   MockNitroValidatorAbi,
   TeeRegistryAbi,
@@ -19,10 +15,8 @@ export interface RegisterLiveEnclaveParams {
   enclaveUrl: string
   teeRegistry: TeeRegistryContract
   l1Client: ExtendedViemWalletClient
-  /** Drives the local sequencer until the registration message is in the L1->L2 message tree. */
-  wallet: ObsidionWallet
-  account: Account
-  paymentMethod?: EmptyTxFeePaymentMethod
+  /** Its debug RPC mines blocks until the registration message is in the L1->L2 message tree. */
+  node: AztecNode
 }
 
 /**
@@ -74,8 +68,5 @@ export async function registerLiveEnclave(params: RegisterLiveEnclaveParams): Pr
   }
 
   const { messageKey } = await teeRegistry.getRegistrationMessage(tee)
-  await waitForSandboxL1ToL2Message(params.wallet, params.account, messageKey, {
-    timeoutSeconds: 5 * 60,
-    feePaymentMethod: params.paymentMethod,
-  })
+  await waitForSandboxL1ToL2Message(params.node, messageKey, { timeoutSeconds: 5 * 60 })
 }

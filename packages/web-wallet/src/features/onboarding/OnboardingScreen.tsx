@@ -2605,9 +2605,8 @@ export function OnboardingScreen({
     !!ticketStash &&
     (paylinkQuote === undefined || paylinkQuote.tagWaived === undefined)
   const ticketUncovered = fromPaylink && !!ticketStash && paylinkQuote?.covers === false
-  // The cut and the sweep fee price the split; while either is unread the hold says so.
-  const ticketFeeUnread =
-    fromPaylink && !!ticketStash && (sweepDeductions === undefined || relayerFee === undefined)
+  // The sweep fee prices the split; while it is unread the hold says so.
+  const ticketFeeUnread = fromPaylink && !!ticketStash && relayerFee === undefined
   // A new passkey spends the ticket next, so it needs the note at or above the threshold. A bound
   // account resumes what it committed; its redeem checks the live threshold before spending.
   const ticketThreshold =

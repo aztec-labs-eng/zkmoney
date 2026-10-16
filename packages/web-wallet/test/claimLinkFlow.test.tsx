@@ -1289,7 +1289,7 @@ describe("useClaimLinkFlow", () => {
       commitTip.mockClear()
       await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
       await settle()
-      expect(container.textContent).toContain(`receive ${19_390_000_000_000_000_000n - 20n}`)
+      expect(container.textContent).toContain(`receive ${19_390_000_000_000_000_000n}`)
       expect(container.textContent).toContain("proving 0")
       expect(commitTip).not.toHaveBeenCalled()
     })

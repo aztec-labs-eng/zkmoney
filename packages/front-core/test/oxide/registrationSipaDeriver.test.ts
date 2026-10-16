@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
-import { Fr } from "@aztec/foundation/curves/bn254"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 const h = vi.hoisted(() => ({

@@ -1590,8 +1590,9 @@ export class PaylinkService extends ServiceBase {
       },
       withdraw.withdrawal,
     )
-    // The claim, the release broadcast, the extra calls and `publish_da`.
-    const calls = 2 + payout.broadcasts.length + broadcasts.length
+    // The claim, the payout's and the extra broadcasts, the finalization request the TEE batch
+    // appends, and `publish_da`.
+    const calls = 3 + payout.broadcasts.length + broadcasts.length
     if (calls > MAX_SPONSORED_CALLS) {
       throw new ClaimBatchFullError(
         `the claim batch would need ${calls} calls; the FPC dispatches at most ${MAX_SPONSORED_CALLS}`,

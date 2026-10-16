@@ -88,10 +88,8 @@ export async function bringUpOxideTokenSpike(options: {
   await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenContract.address)
   await awaitTeeRegistrationMessage({
     wallet: walletA,
-    account: relayerAlpha,
     registration: oxideStack.teeRegistration,
     network: Network.SANDBOX,
-    feePaymentMethod: sponsoredFeePaymentMethod,
   })
   const { teeSigner } = linkSandboxTeeSigner(unlinked, oxideStack)
   senderTokenService.setTeeSigner(teeSigner)
