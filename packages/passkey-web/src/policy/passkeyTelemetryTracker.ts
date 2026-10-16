@@ -13,6 +13,7 @@ import type {
   PasskeyRequestHook,
   PasskeyRequestSignal,
 } from "../ceremony/passkeyCeremony.js"
+import { passkeyExtensionFor } from "../ceremony/passkeyCeremony.js"
 import { decodeUserHandleProvenance } from "../ceremony/userHandle.js"
 import { currentDevicePosture } from "./devicePosture.js"
 import {
@@ -42,6 +43,7 @@ import {
 } from "./passkeyTelemetry.js"
 import {
   PASSKEY_CEREMONIES,
+  PASSKEY_EXTENSIONS,
   PASSKEY_FLOWS,
   PASSKEY_PLATFORM_AUTHENTICATORS,
   PASSKEY_PROVIDERS,
@@ -51,6 +53,7 @@ import {
   type PasskeyCredentialCreated,
   type PasskeyElapsed,
   type PasskeyErrorName,
+  type PasskeyExtension,
   type PasskeyFlow,
   type PasskeyMadeOn,
   type PasskeyOutcome,
@@ -83,6 +86,8 @@ export type PasskeyCeremonyProps = {
   error_name?: PasskeyErrorName
   /** On a phone row once the probe has settled. */
   platform_authenticator?: PasskeyPlatformAuthenticator
+  /** Which extension's script wraps the page's passkey creation, read as the row is sent. */
+  extension?: PasskeyExtension
 } & PasskeyEnvironmentProps
 
 export type PasskeyTelemetryEnvironment = Pick<PasskeyTelemetrySnapshot, "posture" | "userAgent">
@@ -151,6 +156,8 @@ export type PasskeyTelemetryOptions = {
    * on a phone; nothing waits on it, so a row sent before it settles carries no answer.
    */
   platformAuthenticator?: () => Promise<PasskeyPlatformAuthenticator>
+  /** Which extension's script wraps the page's creation; read once per row, as it is sent. */
+  extension?: () => PasskeyExtension
   /** The provider a snapshot names before any request of this page load. */
   fallbackProvider?: () => PasskeyProvider
   pageHideTarget?: EventTarget
@@ -401,6 +408,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       undefined,
     )
     const env = currentEnvironment()
+    const extension = quiet(() => (options.extension ?? passkeyExtensionFor)())
     const props: PasskeyCeremonyProps = {
       ceremony: attempt.ceremony,
       ...(attempt.flow ? { flow: attempt.flow } : {}),
@@ -426,6 +434,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       ...(platformAuthenticator && env.posture === "phone"
         ? { platform_authenticator: platformAuthenticator }
         : {}),
+      ...(listed(PASSKEY_EXTENSIONS, extension) ? { extension } : {}),
       ...passkeyEnvironmentPropsFor(env),
     }
     quiet(() => Promise.resolve(options.send(props)).catch(() => {}))
