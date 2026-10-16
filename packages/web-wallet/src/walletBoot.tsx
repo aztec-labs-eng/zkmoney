@@ -10,7 +10,7 @@ import { warmBoot } from "./bootWarmup"
 import "../../design-system/src/styles/styles.css"
 import "../../design-system/src/styles/cards-modals.css"
 
-warmBoot(location.pathname)
+void warmBoot(location.pathname)
 
 /**
  * Profile first, fixtures last: `seedDemo` reads `getConfig()`, which exists only once
