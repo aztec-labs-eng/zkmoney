@@ -2226,7 +2226,8 @@
   .ww-shell__glow {
     position: absolute;
   }
-  /* Pinned. Margins cancel padding, so the pill keeps its place until it sticks. */
+  /* Pinned. Margins cancel padding, so the pill keeps its place until it sticks. Once stuck, the
+     glass fades in and the row shrinks by transform and opacity alone, so nothing re-lays out. */
   .ww-shell-header {
     position: sticky;
     top: 0;
@@ -2235,33 +2236,30 @@
       calc(-24px - var(--ww-safe-area-left));
     padding: calc(6px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right)) 6px
       calc(24px + var(--ww-safe-area-left));
-    transition:
-      background-color 200ms ease,
-      backdrop-filter 200ms ease,
-      margin-bottom 200ms ease;
   }
-  .ww-shell-header .ww-search {
-    transition: padding 200ms ease;
-  }
-  .ww-shell-header .ww-iconbtn--lg {
-    transition:
-      width 200ms ease,
-      height 200ms ease;
-  }
-  /* Stuck: purple glass, with the pill and buttons at 40px. The bottom margin takes up the 10px so
-     the page does not move. */
-  .ww-shell-header[data-stuck] {
-    margin-bottom: 4px;
-    background-color: rgba(29, 10, 58, 0.6);
+  .ww-shell-header::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: rgba(29, 10, 58, 0.6);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
+    opacity: 0;
+    transition:
+      opacity 200ms ease,
+      transform 200ms ease;
   }
-  .ww-shell-header[data-stuck] .ww-search {
-    padding-block: 11px;
+  .ww-shell-header .ww-topbar {
+    transition: transform 200ms ease;
   }
-  .ww-shell-header[data-stuck] .ww-iconbtn--lg {
-    width: 40px;
-    height: 40px;
+  .ww-shell-header[data-stuck]::before {
+    opacity: 1;
+    transform: translateY(-10px);
+  }
+  /* Full size while the search, the bell's panel or a toast is open, so none is scaled. */
+  .ww-shell-header[data-stuck]:not(:focus-within, :has(.ww-notifications__toast)) .ww-topbar {
+    transform: translateY(-5px) scale(0.8);
   }
   .ww-topbar {
     position: relative;
@@ -9674,6 +9672,10 @@ details[open] .ww-withdraw__warning-chevron {
   flex-direction: column;
   gap: 2px;
   font-size: 16px;
+}
+.ww-requests__code-text span {
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 .ww-chip-row.ww-requests__code-actions {
   flex: none;
