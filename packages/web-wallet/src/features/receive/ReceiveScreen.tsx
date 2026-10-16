@@ -15,7 +15,7 @@ import { REQUESTS_PATH } from "../requests/nonContactView"
 import { requestFromContact } from "../contacts/contactPay"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
-import { CODE_LOGO, ReceiveCodeCard, ReceivePaid, WaitingLine } from "./ReceiveCodeFace"
+import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
 import { parseRequestAmount } from "./receiveView"
 import { RequestContactPicker } from "./RequestContactPicker"
 import { useCodeForm } from "./useCodeForm"
@@ -211,7 +211,6 @@ export function ReceiveScreen() {
               </button>
             </span>
           </div>
-          <WaitingLine code={code} />
         </div>
       ) : (
         <div role="tabpanel">
@@ -262,7 +261,6 @@ export function ReceiveScreen() {
               <TopNavIconButton icon="x" ariaLabel="Close full screen" onClick={exitFull} />
             </div>
             <ReceiveCodeCard tag={tag} code={code} />
-            <WaitingLine code={code} />
             <div className="ww-receive-full__print">
               <div className="ww-receive__actions">
                 <PrimaryGradientButton
