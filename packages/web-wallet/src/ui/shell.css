@@ -6779,7 +6779,7 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-activity__foot {
   display: flex;
   justify-content: flex-end;
-  padding: 0 40px 24px;
+  padding: 16px 40px 24px;
 }
 @media (max-width: 640px) {
   .ww-activity__foot {
@@ -6791,7 +6791,12 @@ details[open] .ww-withdraw__warning-chevron {
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  color: var(--text-secondary);
+  color: var(--text-primary);
+  opacity: 0.8;
+  transition: opacity 120ms ease;
+}
+.ww-activity__export:is(:hover, :focus-visible) {
+  opacity: 1;
 }
 
 /* Send panel: paylink option row + "or select a contact" divider. */
