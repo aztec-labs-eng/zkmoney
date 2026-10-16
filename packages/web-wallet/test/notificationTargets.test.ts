@@ -97,7 +97,7 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(entry({ type: "contact.added" }))).toBeNull()
   })
 
-  it("opens a new request's notice on the requester's page", () => {
+  it("opens a new request's notice on the requester's page, or a non-contact's in their inbox", () => {
     const request = {
       id: "req-1",
       contactTag: "bo",
@@ -107,12 +107,16 @@ describe("notification target -> activity detail", () => {
       status: "pending" as const,
       createdAt: 1,
     }
-    const input = requestReceivedNotificationInput(request)
+    const input = requestReceivedNotificationInput(request, true)
     expect(input.description).toBe("@bo requested $24.00")
-    expect(requestReceivedNotificationInput({ ...request, amount: 0 }).description).toBe(
+    expect(requestReceivedNotificationInput({ ...request, amount: 0 }, true).description).toBe(
       "@bo sent you a request",
     )
     expect(notificationRoute(entry(input.target))).toEqual({ to: "/contacts/bo" })
+
+    const stranger = requestReceivedNotificationInput(request, false)
+    expect(stranger.description).toBe("@bo (not a contact) requested $24.00")
+    expect(notificationRoute(entry(stranger.target))).toEqual({ to: "/requests/non-contacts" })
   })
 
   it("opens the migration dialog, in place, for funds left on an old version", () => {

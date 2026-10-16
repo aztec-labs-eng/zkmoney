@@ -18,6 +18,7 @@ import { openMigrationDialog } from "../features/migration/migrationDialog"
 import { operationEntry, operationIdOf } from "../features/operations/operationEntries"
 import { openTicketClaimReview } from "../features/paylink/claimPrompt"
 import { pendingTicketRegistration } from "../features/paylink/ticketContinuation"
+import { NON_CONTACT_REQUESTS_PATH } from "../features/requests/nonContactView"
 import { TabLine, type TabPlace } from "../features/operations/TabLine"
 import {
   getOperationStore,
@@ -61,8 +62,9 @@ export interface NotificationRoute {
 }
 
 /**
- * Where a row tap lands: a mutual add or a request opens the contact, funds on an old version the
- * migration dialog, everything else the matching activity detail.
+ * Where a row tap lands: a mutual add or a request opens the contact (a non-contact's request opens
+ * their inbox), funds on an old version the migration dialog, everything else the matching activity
+ * detail.
  */
 export function notificationRoute(entry: AppNotificationEntry): NotificationRoute | null {
   const t = entry.target as {
@@ -71,7 +73,9 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
     bridgeKind?: string
     sourceId?: string
     contactId?: string
+    nonContact?: boolean
   }
+  if (t.type === "request.received" && t.nonContact) return { to: NON_CONTACT_REQUESTS_PATH }
   if (t.type === "contact.added" || t.type === "request.received") {
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
   }

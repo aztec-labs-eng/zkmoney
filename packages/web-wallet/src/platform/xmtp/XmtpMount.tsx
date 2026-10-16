@@ -136,12 +136,12 @@ async function mountReceivePipeline(
   // Sender- and binding-gated — see RequestReceiver.
   const requestReceiver = new RequestReceiver(
     createRequestStoreWrites(RequestStorage.get(), (request) => {
-      // The catch-up drain replays old DMs; non-contacts' requests stay in their own inbox.
+      // The catch-up drain replays old DMs.
       if (getXmtpInboxState() !== "ready") return
       void isApprovedContact(contactStorage, request.contactTag)
-        .then(async (contact) => {
-          if (contact) await notifications.createIfAbsent(requestReceivedNotificationInput(request))
-        })
+        .then((contact) =>
+          notifications.createIfAbsent(requestReceivedNotificationInput(request, contact)),
+        )
         .catch((err) => console.warn("[XmtpMount] request notification failed", err))
     }),
     receiverLogger,
