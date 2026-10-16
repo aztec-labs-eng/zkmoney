@@ -194,7 +194,7 @@ const fakeKeys = {
 }
 const CUSTODY = {
   kind: "custody",
-  confirmed: false,
+  confirmed: true,
   oxideAccount: ACCOUNT,
   claim: nameClaim(),
 }

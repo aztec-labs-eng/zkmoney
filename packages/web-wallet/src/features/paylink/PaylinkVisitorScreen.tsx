@@ -165,6 +165,9 @@ export function PaylinkVisitorScreen({
     amount,
     canCashOut && !ticketSignupResumable(link.fragment),
   )
+  // Whether the network offered to pay this visitor's registration; unset until that is known.
+  const ticketOffered =
+    offer === undefined || eligibility === "unknown" ? undefined : eligibility === "eligible"
   // The status reads stopped without the note: their re-read is the retry.
   const amountFailed = eligibility === "unknown" && statusSettled
   const thresholdNote =
@@ -185,7 +188,7 @@ export function PaylinkVisitorScreen({
     if (offer === undefined || ticketUnread) return
     const ticket = !!offer && canCashOut
     if (eligibility !== undefined && eligibility !== "eligible") return
-    fireEvent("paylink_visitor_chose", { choice: "account", ticket })
+    fireEvent("paylink_visitor_chose", { choice: "account", ticket: ticketOffered })
     if (ticket) {
       stashTicketSignup({
         fragment: link.fragment,
@@ -313,11 +316,7 @@ export function PaylinkVisitorScreen({
                 !known || !canCashOut || signup || (!unreadable && (!deps || claimWait !== 0)),
               onClick: () => {
                 if (unreadable) return onRetryStatus()
-                fireEvent("paylink_visitor_chose", {
-                  choice: "ethereum",
-                  // Whether a free account was on offer; unset while that read is pending or failed.
-                  ...(offer !== undefined ? { ticket: Boolean(offer) } : {}),
-                })
+                fireEvent("paylink_visitor_chose", { choice: "ethereum", ticket: ticketOffered })
                 setCashOut(true)
               },
               pending: externalPending,

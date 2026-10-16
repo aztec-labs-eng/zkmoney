@@ -60,6 +60,7 @@ import {
 } from "./registrationTerms"
 import { REGISTRATIONS_PAUSED_NOTICE } from "./onboardingErrorCopy"
 import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
+import { reportRegistrationLapsed } from "./registrationFunnel"
 
 const CLOCK_MS = 60_000
 
@@ -218,6 +219,10 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     return () => clearInterval(timer)
   }, [record])
   const [detailOpen, setDetailOpen] = useState(false)
+  const lapsed = !!open && depositOwed(open.stage) && !depositAdmitted && quoteExpired(terms, nowMs)
+  useEffect(() => {
+    if (lapsed && record) reportRegistrationLapsed(record.account, record.phase)
+  }, [lapsed, record])
 
   if (!open || !record) return null
   const { stage } = open
