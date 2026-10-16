@@ -40,7 +40,7 @@ export function WelcomeStep({
             <span className="ww-invite-modal-badge">
               <Icon name="user-follow" size={32} color="#fff" />
             </span>
-            <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">
+            <h2 className="ww-invite-modal-title ww-invite-modal-title--lg zkm-type-sheet-title">
               {resuming ? "Continue your signup" : `Welcome ${tag}!`}
             </h2>
           </div>

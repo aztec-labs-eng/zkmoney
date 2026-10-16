@@ -33,7 +33,7 @@ vi.mock("../src/features/onboarding/steps/SignupStepper", () => ({
   SignupStepper: () => null,
 }))
 
-const { drawTag, probeNameAvailability } = await import(
+const { drawTag, probeNameAvailability, useNameAvailability } = await import(
   "../src/features/onboarding/nameAvailability"
 )
 const { InvitationStep } = await import("../src/features/onboarding/steps/InvitationStep")
@@ -175,6 +175,22 @@ describe("InvitationStep availability", () => {
     await act(async () => root.unmount())
     container.remove()
     vi.unstubAllGlobals()
+  })
+
+  it("uses the supplied availability reader without a service request", async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal("fetch", fetchMock)
+    const probe = vi.fn(async () => ({ status: "available" as const, grantValid: false, grantBound: false }))
+    function Preview() {
+      const check = useNameAvailability("demo", true, undefined, probe)
+      return <span>{check.checking ? "Checking" : check.status}</span>
+    }
+    await act(async () => root.render(<Preview />))
+    expect(container.textContent).toBe("Checking")
+    await settle()
+    expect(container.textContent).toBe("available")
+    expect(probe).toHaveBeenCalledWith("demo", undefined)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it("blocks a name held by another claim", async () => {

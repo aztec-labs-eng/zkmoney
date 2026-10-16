@@ -100,6 +100,7 @@ vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
   Spinner: () => null,
   GradientSpinner: () => null,
+  StatusPill: ({ label }: { label: string }) => <span>{label}</span>,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
     <button onClick={onClick}>{title}</button>
   ),
@@ -708,9 +709,10 @@ describe("ActivationHome", () => {
       )
     })
     await settleReads()
-    const lede = container.querySelector(".ww-activation__lede")?.textContent
-    expect(lede).toContain("Your own tag, free as a past zk.money user.")
-    expect(lede).toContain("Verified 0x")
+    const summary = container.querySelector('[data-step="tag"]')?.textContent
+    expect(summary).toContain("Your own tag, free as a past zk.money user.")
+    expect(summary).toContain("Verified 0x")
+    expect(summary).toContain("Completed")
   })
 })
 

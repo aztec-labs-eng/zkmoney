@@ -23,6 +23,7 @@ test("a fresh visitor enters on a drawn tag after one passkey prompt", async ({
     timeout: 15_000,
   })
   await page.getByTestId("create-wallet").click()
+  await page.getByTestId("activation-keep-tag").click()
   // Adding the passkey keeps the drawn tag shown in the card's header.
   await page.getByTestId("activation-create-passkey").click()
   await continuePastPhoneSteps(page)

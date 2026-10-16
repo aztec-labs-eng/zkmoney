@@ -103,6 +103,7 @@ export function useNameAvailability(
   handle: string,
   enabled: boolean,
   grantToken?: string,
+  probe = probeNameAvailability,
 ): NameCheck {
   const [check, setCheck] = useState<StoredNameCheck>({
     handle: null,
@@ -132,7 +133,7 @@ export function useNameAvailability(
     })
     let live = true
     const timer = setTimeout(() => {
-      void probeNameAvailability(handle, grantToken).then((result) => {
+      void probe(handle, grantToken).then((result) => {
         if (live) setCheck({ handle, grantToken, ...result, checking: false })
       })
     }, DEBOUNCE_MS)
@@ -140,7 +141,7 @@ export function useNameAvailability(
       live = false
       clearTimeout(timer)
     }
-  }, [handle, enabled, grantToken])
+  }, [handle, enabled, grantToken, probe])
   if (!enabled || normalizeTag(handle) === null)
     return { status: "unknown", checking: false, grantValid: false, grantBound: false }
   // A seeded tag and a just-edited tag must wait even before the effect schedules their probe.

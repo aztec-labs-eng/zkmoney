@@ -35,7 +35,7 @@ export function ClaimTagModal({
     <OnboardingCard onClose={onClose}>
       <div className="ww-invite-modal-head">
         <Icon name="check-seal" size={56} color="#A000FF" />
-        <h2 className="ww-invite-modal-title">You're almost in</h2>
+        <h2 className="ww-invite-modal-title zkm-type-sheet-title">You're almost in</h2>
         <p className="ww-invite-modal-body">
           Claim '{handle}.zk.money' as your zk.money payments @tag.
         </p>
