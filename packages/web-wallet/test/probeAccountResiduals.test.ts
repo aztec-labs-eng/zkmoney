@@ -150,6 +150,7 @@ describe("probeAccountResiduals — pending paylinks", () => {
       historic: [],
       residuals: [],
       pendingWithdrawals: 0,
+      chainTimeUnknown: false,
     })
     expect(h.reconcile).not.toHaveBeenCalled()
     expect(h.latestChainSeconds).not.toHaveBeenCalled()
@@ -163,6 +164,7 @@ describe("probeAccountResiduals — pending paylinks", () => {
     h.probe.mockResolvedValue([lockedSummary])
     const result = await probeAccountResiduals(wallet, account)
     expect(h.probe.mock.calls[0]![0].nowSec).toBeNull()
+    expect(result?.chainTimeUnknown).toBe(true)
     expect(result?.residuals).toEqual([lockedSummary])
   })
 

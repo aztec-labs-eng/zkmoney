@@ -143,7 +143,12 @@ curl -s -X POST http://localhost:8080 -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}'
 ```
 
-A JSON response with `l1ContractAddresses` confirms it's up.
+A JSON response with `l1ContractAddresses` confirms it's up. Then remove anvil's block timestamp interval (see `packages/tooling/sandbox-env/README.md`):
+
+```shell
+curl -s -X POST http://localhost:8545 -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","method":"anvil_removeBlockTimestampInterval","params":[],"id":1}'
+```
 
 ## Monorepo Structure
 

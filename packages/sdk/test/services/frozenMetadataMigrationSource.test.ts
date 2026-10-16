@@ -305,3 +305,55 @@ describe("frozen migration batch selection and restart", () => {
     expect(await source.movable(ORDINARY_FEE)).toBe(true)
   })
 })
+
+describe("frozen migration quote", () => {
+  const minimums = { first: 15n * TIP, later: ORDINARY_FEE + 1n }
+
+  it("quotes every batch a run takes, and leaves what none can afford stranded", async () => {
+    // Two notes per batch: dust rides along with the large note; the rest can't pay a batch.
+    const f = fixture([note("large"), note("d1", 1n), note("d2", 1n), note("d3", 1n)])
+    expect(await f.make().quote(minimums)).toEqual({
+      movable: AMOUNTS.large! + 1n,
+      stranded: 2n,
+      waiting: 0n,
+    })
+  })
+
+  it("splits notes above the portal's amount cap across batches", async () => {
+    const f = fixture([note("a", 600n * TIP), note("b", 600n * TIP)])
+    expect((await f.make().quote(minimums)).movable).toBe(1200n * TIP)
+  })
+
+  it("moves nothing when the first batch can't fund the migration, even if later ones could", async () => {
+    const f = fixture([note("medium")])
+    expect(await f.make().quote(minimums)).toEqual({
+      movable: 0n,
+      stranded: AMOUNTS.medium,
+      waiting: 0n,
+    })
+    expect((await f.make().quote({ first: minimums.later, later: minimums.later })).movable).toBe(
+      AMOUNTS.medium,
+    )
+  })
+
+  it("counts a deposit by itself, and the runtime's waiting deposits apart", async () => {
+    const f = fixture([
+      note("small"),
+      { id: "deposit", amount: String(AMOUNTS.deposit), kind: "frozen-deposit" },
+    ])
+    vi.mocked(f.runtime.candidates).mockResolvedValue({
+      maxNotesPerBatch: 2,
+      maxBatchAmount: 1000n * TIP,
+      candidates: [
+        note("small"),
+        { id: "deposit", amount: String(AMOUNTS.deposit), kind: "frozen-deposit" },
+      ],
+      waiting: 7n * TIP,
+    })
+    expect(await f.make().quote(minimums)).toEqual({
+      movable: AMOUNTS.deposit,
+      stranded: AMOUNTS.small,
+      waiting: 7n * TIP,
+    })
+  })
+})

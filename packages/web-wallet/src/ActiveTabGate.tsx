@@ -34,8 +34,10 @@ import { BootErrorScreen } from "./ui/BootErrorScreen"
 import {
   BootSplash,
   assertCustomL1RpcSimulates,
+  bootWaitsForDemand,
   describeBootError,
   identityReads,
+  isPayPath,
   reportBootFailure,
   verifiedIdentity,
   type PxeBootTarget,
@@ -102,10 +104,16 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       // None of these needs a store, so they load while the stores open: the chain reads the
       // identity check judges, and the genesis block and hashing WASM the PXE starts with.
       reads ??= identityReads(config, node)
-      void node.getBlock(BlockNumber.ZERO)
-      // A failure resurfaces where the PXE first hashes.
-      BarretenbergSync.initSingleton().catch(() => {})
+      const warmPxe = () => {
+        void node.getBlock(BlockNumber.ZERO)
+        // A failure resurfaces where the PXE first hashes.
+        BarretenbergSync.initSingleton().catch(() => {})
+      }
+      // Whether the PXE boot waits needs the wallet database; only a pay page can wait.
+      const payPage = isPayPath(location.pathname)
+      if (!payPage) warmPxe()
       await openWalletStore(activeRollup(), { persistent: await opfsAvailable() })
+      if (payPage && !bootWaitsForDemand()) warmPxe()
       try {
         await bindStoredConsent()
         // Checked once per page, after consent is bound so the check's events are sent. The wallet

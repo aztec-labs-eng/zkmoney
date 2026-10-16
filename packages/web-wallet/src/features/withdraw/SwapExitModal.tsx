@@ -25,6 +25,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { usdAtomicFloor } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { withdrawKind } from "./withdrawFunnel"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
@@ -169,6 +170,7 @@ export function SwapExitModal({
       fireEvent(next === "execute" ? "withdrawal_swap_executed" : "withdrawal_swap_recovered", {
         duration_ms: elapsed(),
         reason,
+        kind: withdrawKind(record),
       })
     } catch (e) {
       setPhase("form")

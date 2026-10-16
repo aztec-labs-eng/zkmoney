@@ -60,7 +60,11 @@ export function TransferScannerMount(): null {
     if (!tokenService || !obsidionWallet || !identity || !networkId || !currentNetwork) return
 
     const transactionStore = TransactionStorage.get(webStorage)
-    const stopReconciler = startRequestFulfillmentReconciler(RequestStorage.get(), transactionStore)
+    const stopReconciler = startRequestFulfillmentReconciler(
+      RequestStorage.get(),
+      transactionStore,
+      ContactStorage.get(),
+    )
 
     let disposed = false
     let building = false

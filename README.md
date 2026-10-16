@@ -28,6 +28,13 @@ curl -s -X POST http://localhost:8080 -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}'
 ```
 
+Then remove anvil's block timestamp interval ([why](packages/tooling/sandbox-env/README.md#l1-block-timestamp-interval)):
+
+```shell
+curl -s -X POST http://localhost:8545 -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","method":"anvil_removeBlockTimestampInterval","params":[],"id":1}'
+```
+
 ### Build
 
 ```shell

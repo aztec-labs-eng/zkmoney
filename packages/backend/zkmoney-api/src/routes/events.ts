@@ -67,8 +67,7 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
-  // Admission gate + registration terms (ULT-777).
-  "admission_checked",
+  // Registration terms (ULT-777).
   "registration_terms_accepted",
   // Find my passkey by tag: the L1 read found the tag's credential.
   "passkey_by_tag_lookup_resolved",
@@ -126,6 +125,7 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "onboarding_handle_checked",
   "onboarding_account_created",
   "onboarding_tag_claimed",
+  // Sent by no current build; listed so the hourly scan keeps matching its index (015).
   "onboarding_tag_custody",
   "onboarding_oxide_stage",
   "onboarding_completed",
@@ -216,6 +216,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "withdrawal:swap-execute",
     "withdrawal:swap-recover",
   ),
+  // deposit_address_shown: where the shown address came from. `pooled` is sent by older builds.
+  address_source: enumOf("pool", "filling", "derived"),
   amount_bucket: enumOf("<5", "<10", "<50", "<100", "<500", "<1k", ">=1k", "any"),
   // The campaign reservation attempt lifecycle: the page load's first attempt or a later one.
   attempt: enumOf("1", "2+"),
@@ -335,13 +337,18 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // campaign_in_app_*, and campaign_landing_view / campaign_reserved with `via`: the platform and
   // app whose built-in browser showed the card.
   in_app: enumOf("ios_x", "ios_other", "android_x", "android_other"),
+  // send_submitted: the send left the device but its receipt was not back when the sheet closed.
+  in_flight: BOOL,
   kernel_witgen_ms: INT,
   // registration_deposit_shown: which registration schedule the ask was quoted on;
-  // campaign_wallet_handoff: which route the hand-off carries.
-  kind: enumOf("standard", "earned_tag"),
+  // campaign_wallet_handoff: which route the hand-off carries; the withdraw exit modals: which
+  // flow the record belongs to.
+  kind: enumOf("standard", "earned_tag", "withdraw", "savings", "paylink"),
   // profile_rollup_skew: the portal's rollup version.
   l1_version: INT,
   l1_wait_ms: INT,
+  // withdraw_opened: the withdraw screen opened (`picker` only when it shows on its own).
+  method: enumOf("picker", "existing", "fresh", "etherfi"),
   mode: enumOf("create", "enter"),
   // passkey_by_tag_lookup_resolved: the account holds more keys than the one pinned.
   more_keys: BOOL,
@@ -368,12 +375,23 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   phase: enumOf("awaiting_deposit", "funded", "none"),
   pooled: BOOL,
   prev_stage_ms: INT,
+  // request_paid: paid from an Ethereum wallet rather than the zk.money balance.
+  route: enumOf("ethereum"),
   // profile_rollup_skew: the profile's rollup version.
   profile_version: INT,
   proving_ms: INT,
   // RecoveryReason (DepositExitModal) and SwapExitReason (SwapExitModal), plus the registration
   // self-sweep. `stuck` is shared; the two exits differ on whether the escrow can still fill.
-  reason: enumOf("registration", "stuck", "unswappable", "unsweepable"),
+  reason: enumOf(
+    "registration",
+    "stuck",
+    "unswappable",
+    "unsweepable",
+    "registration-quote",
+    "stranded",
+  ),
+  // The deposit funnel events of a registration deposit, which the deposit funnel leaves out.
+  registration: BOOL,
   // campaign_wallet_handoff: the campaign screen the user left from.
   screen: enumOf("tag_reserved", "granted", "verified", "tag_claimed", "landing", "name_sheet"),
   // campaign_phone_help_*: how long the passkey request was open before it closed.
@@ -384,9 +402,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // Time from a withdrawal's start, before its proof, to its L1 leg becoming finalizable
   // (withdrawFunnel).
   since_confirm_ms: INT,
-  // request events (contact|link) + the campaign acquisition-channel taxonomy (ULT-775;
+  // request events (contact|link|pay_page) + the campaign acquisition-channel taxonomy (ULT-775;
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule).
-  source: enumOf("contact", "link", "direct", "email", "x-post", "x-ads", "invite"),
+  source: enumOf("contact", "link", "pay_page", "direct", "email", "x-post", "x-ads", "invite"),
   // admission_checked: which surface ran the verify.
   surface: enumOf("gate", "enter", "onboarding"),
   stage: enumOf(
@@ -645,6 +663,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
       "other",
     ],
     platform_authenticator: ["yes", "no", "unknown"],
+    extension: ["none", "1password", "bitwarden", "other"],
     made_on: [
       "unknown",
       "ios_app",

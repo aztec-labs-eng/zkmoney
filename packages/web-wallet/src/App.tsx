@@ -52,14 +52,15 @@ import {
   useRegistrationDepositOwed,
 } from "./features/onboarding/openRegistration"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
+import { prefetchLiveSavingsApy } from "./features/savings/savingsGateway"
 import { drawnOfferTag, subscribeDrawnOffer } from "./features/onboarding/nameGrant"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
-import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
-import { NON_CONTACT_REQUESTS_PATH } from "./features/requests/nonContactView"
+import { RequestsScreen } from "./features/requests/RequestsScreen"
+import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
@@ -86,8 +87,13 @@ import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
 import { BootErrorScreen } from "./ui/BootErrorScreen"
-import { OnboardingLayout } from "./ui/OnboardingLayout"
-import { BootSplash, PxeBootProvider, usePxeBoot, type PxeBootTarget } from "./ui/PxeBoot"
+import {
+  BootDemand,
+  BootSplash,
+  PxeBootProvider,
+  usePxeBoot,
+  type PxeBootTarget,
+} from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
@@ -232,10 +238,11 @@ function useBootReady(): boolean {
   return bootStatus === "ready" && (Boolean(contractService) || isDemoMode())
 }
 
-/** Holds a surface until the PXE and the contract service are up. */
+/** Holds a surface until the PXE and the contract service are up, starting a boot that waits. */
 export function BootHold() {
-  const { bootStatus, bootError, retryBoot } = usePxeBoot()
+  const { bootStatus, bootError, retryBoot, demandBoot } = usePxeBoot()
   const ready = useBootReady()
+  useEffect(demandBoot, [demandBoot])
   if (bootStatus === "error")
     return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen />
   if (!ready) return <BootSplash />
@@ -414,6 +421,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
       // Bound before first render so even pre-route events (PXE boot) are consent-gated.
       bindAnalyticsConsent(() => services.configService.get("analyticsConsent"))
       wireTxTimingAnalytics()
+      prefetchLiveSavingsApy()
       setConfigReady(true)
     })
   }, [services])
@@ -450,6 +458,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                   <OperationsMount node={services.node} activeSince={activeTab.activeSince} />
                   <BroadcastsMount />
                   <BrowserRouter>
+                    <BootDemand />
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                     <ScanNavigationProvider>
                       <ScreeningProvider screener={services.screener}>
@@ -475,19 +484,31 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                               />
                             }
                           >
-                            {/* Payment-request link entry. The page itself sits outside AccountGate so
-                      the SIPA pay-QR paints before PXE is up; the accountless right pane
-                      nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
-                            <Route
-                              path="request"
-                              element={<RequestLandingScreen node={services.node} />}
-                            >
-                              <Route element={<AccountGate />}>
-                                <Route element={<BootHold />}>
-                                  <Route index element={<OnboardingScreen embedded />} />
+                            {/* The pay page, and the older request-link entry. It sits outside
+                      AccountGate so the SIPA pay-QR paints before PXE is up; the accountless right
+                      pane nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
+                            {["pay/:tag", "request"].map((path) => (
+                              <Route
+                                key={path}
+                                path={path}
+                                element={
+                                  <RequestLandingScreen
+                                    node={services.node}
+                                    chainIdentity={
+                                      activeTab.pxeBoot.kind === "pxe"
+                                        ? activeTab.pxeBoot.identity
+                                        : undefined
+                                    }
+                                  />
+                                }
+                              >
+                                <Route element={<AccountGate />}>
+                                  <Route element={<BootHold />}>
+                                    <Route index element={<OnboardingScreen embedded />} />
+                                  </Route>
                                 </Route>
                               </Route>
-                            </Route>
+                            ))}
                             {/* AccountProvider (useAccount) for every surface; BootHold PXE-gates each one. */}
                             <Route element={<AccountGate />}>
                               {/* Onboarding needs only useAccount — kept out of the asset layer, except the
@@ -523,6 +544,10 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                           <Route path="receive" element={<ReceiveScreen />} />
                                           <Route path="contacts" element={<ContactsScreen />} />
                                           <Route
+                                            path={REQUESTS_PATH}
+                                            element={<RequestsScreen />}
+                                          />
+                                          <Route
                                             path="connect"
                                             element={<ConnectReceiveScreen />}
                                           />
@@ -547,10 +572,6 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                           <Route element={<ClaimPendingGate />}>
                                             <Route element={<SponsoredRailGate />}>
                                               <Route path="links/new" element={<NewLinkScreen />} />
-                                              <Route
-                                                path="requests/new"
-                                                element={<NewRequestLinkScreen />}
-                                              />
                                               <Route path="send" element={<SendScreen />} />
                                               <Route path="withdraw">
                                                 <Route element={<WithdrawMethodScreen />}>
@@ -583,9 +604,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                               </Route>
                             </Route>
                             {/* Unknown routes: branded 404 outside the PXE gate — no boot splash for a dead URL. */}
-                            <Route element={<OnboardingLayout />}>
-                              <Route path="*" element={<NotFoundScreen />} />
-                            </Route>
+                            <Route path="*" element={<NotFoundScreen />} />
                           </Route>
                         </Routes>
                       </ScreeningProvider>

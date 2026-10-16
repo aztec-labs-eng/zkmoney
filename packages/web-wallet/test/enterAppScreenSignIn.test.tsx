@@ -9,7 +9,13 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { walletStorage } from "../src/platform/storage/walletStorage"
+import {
+  closeWalletStore,
+  openWalletStore,
+  walletStorage,
+} from "../src/platform/storage/walletStorage"
+import { sandboxProfile } from "./fixtures/sandboxProfile"
+import { testWalletDbs } from "./support/fakeWalletDb"
 import type { SignInStart } from "../src/features/onboarding/steps/ConfirmTagModal"
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -276,6 +282,7 @@ type EnterOptions = {
   strictTag?: boolean
   signal?: AbortSignal
   chooser?: boolean
+  phone?: boolean
   cacheOnly?: boolean
   restoreCache?: boolean
 }
@@ -857,6 +864,71 @@ describe("the remembered accounts", () => {
   })
 })
 
+describe("the accounts from earlier rollups", () => {
+  /** A root record another rollup's database remembers. */
+  function rememberOn(version: string, credentialId: string, usertag: string, createdAt = 1) {
+    const db = testWalletDbs().db(version)
+    const raw = db.state.get(MAP_KEY)
+    const map = raw ? JSON.parse(raw) : { version: 1, entries: {} }
+    map.entries[credentialId] = {
+      credentialId,
+      rpId: "localhost",
+      l2Address: L2,
+      pubkey: `0x${"CD".repeat(64)}`,
+      isMskRoot: true,
+      createdAt,
+      usertag,
+    }
+    db.state.set(MAP_KEY, JSON.stringify(map))
+  }
+  const persistent = async () => {
+    await closeWalletStore()
+    await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: true })
+  }
+  const tags = () =>
+    Array.from(
+      container.querySelectorAll('[data-testid="sign-in-account"]'),
+      (row) => (row as HTMLElement).dataset.tag,
+    )
+
+  it("are listed after this rollup's own, which win a duplicate", async () => {
+    await persistent()
+    remember("cred-alice", "alice")
+    rememberOn("1000000001", "cred-alice", "alice-before")
+    rememberOn("1000000001", "cred-bob", "bob", 5)
+    await arrive()
+    expect(tags()).toEqual(["alice", "bob"])
+  })
+
+  it("pin a tapped row's passkey, as this rollup's rows do", async () => {
+    await persistent()
+    rememberOn("1000000001", "cred-bob", "bob")
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce(named("bob"))
+    await click("sign-in-account")
+    expect(h.lookup).not.toHaveBeenCalled()
+    expect(h.enterWithPasskey).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      "bob",
+      expect.objectContaining({ hints: { credentialId: "cred-bob", pubkeyHex: "cd".repeat(64) } }),
+    )
+    expect(walletStorage.getItem(MAP_KEY)).toBeNull()
+  })
+
+  it("are not read from a store that is not persistent", async () => {
+    rememberOn("1000000001", "cred-bob", "bob")
+    const list = vi.spyOn(testWalletDbs(), "list")
+    try {
+      await arrive()
+      expect(tags()).toEqual([])
+      expect(list).not.toHaveBeenCalled()
+    } finally {
+      list.mockRestore()
+    }
+  })
+})
+
 describe("Show passkeys and the cancels", () => {
   it("a write that failed after the chooser's answer committed shows the re-probe card, no Back", async () => {
     await arrive()
@@ -1387,6 +1459,82 @@ describe("the pinned sign-in", () => {
     h.enterWithPasskey.mockResolvedValueOnce(named())
     await click("enter-show-passkeys")
     expect(lastOptions()).toMatchObject({ chooser: true, restoreCache: false })
+  })
+
+  describe("on a Mac", () => {
+    const MAC_CHROME =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
+      "Chrome/155.0.0.0 Safari/537.36"
+    const onMac = () =>
+      Object.defineProperty(navigator, "userAgent", { value: MAC_CHROME, configurable: true })
+    const localCopyMiss = () => ({
+      entered: false,
+      reason: "unknown",
+      credentialId: CANDIDATE.credentialId,
+      addresses: [OTHER, `0x${"ce".repeat(32)}`],
+      observed: { credentialId: CANDIDATE.credentialId, attachment: "platform" },
+    })
+
+    it("this computer's wrong key leads with the phone, which pins the same passkey again", async () => {
+      onMac()
+      await reachFound()
+      h.enterWithPasskey.mockResolvedValueOnce(localCopyMiss())
+      await click("sign-in-login")
+      expect(refused()?.dataset.reason).toBe("StoredAddressMismatchError")
+      expect(container.textContent).toContain("until you sign out or this browser clears its data")
+      expect(byTestId("enter-retry")).toBeNull()
+      expect(byTestId("enter-show-passkeys")).not.toBeNull()
+      h.enterWithPasskey.mockResolvedValueOnce(named())
+      await click("enter-phone")
+      expect(lastOptions()).toMatchObject({ hints: CANDIDATE, phone: true })
+    })
+
+    it("a dismissed phone attempt offers a retry that stays on the phone, twice over", async () => {
+      onMac()
+      await reachFound()
+      h.enterWithPasskey.mockResolvedValueOnce(localCopyMiss())
+      await click("sign-in-login")
+      h.enterWithPasskey.mockRejectedValueOnce(closed())
+      await click("enter-phone")
+      expect(refused()?.dataset.reason).toBe("PasskeyNotOnDeviceError")
+      h.enterWithPasskey.mockRejectedValueOnce(closed())
+      await click("enter-retry")
+      expect(lastOptions()).toMatchObject({ hints: CANDIDATE, phone: true })
+      expect(refused()?.dataset.reason).toBe("PasskeyNotOnDeviceError")
+      expect(byTestId("enter-retry")).not.toBeNull()
+    })
+
+    it("a key mismatch suggests a macOS update for this computer's answer, not another device's", async () => {
+      const update = () => byTestId("passkey-mac-update")
+      for (const [attachment, shown] of [
+        ["platform", true],
+        ["cross-platform", false],
+      ] as const) {
+        onMac()
+        resolvedLookup("alice", true)
+        await arrive("/enter?handle=alice")
+        h.enterWithPasskey.mockResolvedValueOnce({
+          ...localCopyMiss(),
+          observed: { credentialId: CANDIDATE.credentialId, attachment },
+        })
+        await click("sign-in-login")
+        expect(refused()?.dataset.reason).toBe("PasskeyKeyMismatchError")
+        expect(update() !== null).toBe(shown)
+        act(() => root.unmount())
+        root = createRoot(container)
+      }
+    })
+
+    it("Show passkeys from that card runs the chooser without the phone", async () => {
+      onMac()
+      await reachFound()
+      h.enterWithPasskey.mockResolvedValueOnce(localCopyMiss())
+      await click("sign-in-login")
+      h.enterWithPasskey.mockResolvedValueOnce(named())
+      await click("enter-show-passkeys")
+      expect(lastOptions()).toMatchObject({ chooser: true })
+      expect(lastOptions().phone).toBeUndefined()
+    })
   })
 
   it("a policy refusal on the pinned path keeps its retry and Back", async () => {

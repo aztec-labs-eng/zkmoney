@@ -55,10 +55,10 @@ Signup timings and failures. The signup steps are on the onboarding stream, so t
 | Panel                             | Insight                                                                                                                                                                                                                                                                                 | Events                                                                                                         |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | Wallet entries by source          | Trends, breakdown by `entry` (`direct` \| `link`) — signups entering the wallet, once per account, by direct arrival or shared claim link. Every signup reports; counts are events, not people | `wallet_entered`                                                                                               |
-| Completions and pending tag claims | Trends — completed signups, and signups whose tag claim the bundler still held at the end (confirmed later as `onboarding_tag_claimed`) | `onboarding_completed`, `onboarding_tag_custody` |
+| Completed signups | Trends — completed signups | `onboarding_completed` |
 | Time before each Oxide stage      | Trends, avg of `prev_stage_ms` broken down by `stage` (`derive` / `claim` / `broadcast`). The event for a stage fires when that stage starts, so its value is the time since the previous stage (or since the claim started), not the time spent in the named stage | `onboarding_oxide_stage`                                                                                       |
-| Onboarding failures               | Trends, breakdown by `code`, filtered `action` in (`unlock_access`, `claim_tag`, `enter`, `enter_passkey`, `create_account`, `check_pending`, `pending_retry`, `reregister_check`, `identity:unlock`) — the onboarding/entry action names (`enter` is the returning-user passkey entry) | `action_failed`                                                                                                |
-| Tag confirmation delay            | Trends, avg `custody_to_confirmed_ms`                                                                                                                                                                                                                                                   | `onboarding_tag_claimed`                                                                                       |
+| Onboarding failures               | Trends, breakdown by `code`, filtered `action` in (`unlock_access`, `draw_tag`, `claim_tag`, `enter`, `enter_passkey`, `create_account`, `check_pending`, `pending_retry`, `reregister_check`, `identity:unlock`) — the onboarding/entry action names (`enter` is the returning-user passkey entry). Only consenting browsers report, so a new user's signup failures are mostly missing; they are on the Signup funnel's Failed signup steps | `action_failed`                                                                                                |
+| Tag confirmation delay            | Trends, avg `custody_to_confirmed_ms`: from the registration deposit being funded to the tag's confirmation; a tag registered without a deposit sends none                                                                                                                                                                                                                                                   | `onboarding_tag_claimed`                                                                                       |
 | Find my passkey by tag            | Trends, breakdown by `code` — lookups that found the tag's passkey (`resolved`, which carries no code) beside the `enter:by-tag` failures                                                                                                                                             | `passkey_by_tag_lookup_resolved`, `action_failed`                                                              |
 
 ### 1b. Registration deposit
@@ -67,11 +67,10 @@ The deposit that registers a new account's tag. Shown, funded, swept and lapsed 
 
 | Panel                   | Insight                                                                                                                                                                         | Events                                                                                                                      |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Deposit intent at terms | Trends, breakdown by `deposit_intent` — who chooses the deposit at the fork | `registration_terms_accepted` |
-| Deposit funding time    | Trends, avg `duration_ms` on funded (shown→funded) and swept (funded→swept, the relayer's delay)                                                                           | `registration_deposit_funded`, `registration_deposit_swept`                                                                 |
-| Lapsed reservations     | Trends, breakdown by `phase` — reservations that hit their deadline unfunded, previously completely silent                                                                      | `registration_lapsed`                                                                                                       |
-| Registration failures   | Trends, breakdown by `code`, filtered `action` in (`registration_deposit`, `admission_check`) — includes `reservation_lapsed`, `deposit_below_minimum`, `admission_unreachable` | `action_failed`                                                                                                             |
-| Passkey refusals        | Trends, breakdown by `code`, filtered `action` in (`enter`, `enter_passkey`, `create_account`, `identity:unlock`, `pending_retry`, `registration_deposit`, `deposit:self-sweep`, `deposit:recover`) — the web passkey policy's refusals: `passkey_wrong_device`, `passkey_device_bound`, `passkey_no_key_material`, `passkey_incomplete_creation`, `passkey_no_wallet`, `passkey_unsupported_provider`, `passkey_phone_unreachable` | `action_failed`                                                                                                             |
+| Deposit intent at terms | Trends, breakdown by `deposit_intent` — who chooses the deposit at the fork. Only signups that reach the terms step report (an invite, a returning visit or a ticket signup; a drawn tag skips it), and only with consent, which is asked after signup, so few do | `registration_terms_accepted` |
+| Deposit funding time    | Trends, avg `duration_ms` on funded (reservation start→funded) and swept (funded→swept, the relayer's delay)                                                                           | `registration_deposit_funded`, `registration_deposit_swept`                                                                 |
+| Lapsed reservations     | Trends, breakdown by `phase` — reservations that hit their deadline unfunded, seen on the pending step or on Home, once per registration                                                                      | `registration_lapsed`                                                                                                       |
+| Registration failures   | Trends, breakdown by `code`, filtered `action` in `registration_deposit` — includes `reservation_lapsed`, `deposit_below_minimum` | `action_failed`                                                                                                             |
 
 ### 1c. Signup funnel
 
@@ -109,37 +108,37 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 | Panel                             | Insight                                                                                                                                                                              | Events                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
 | Contact-send funnel               | Funnel: contact → amount → send, with `send_submitted` filtered `fulfills_request = false` — fulfilling sends enter via `request_opened` and never emit steps 1–2                    | `send_contact_selected` → `send_amount_confirmed` → `send_submitted` |
-| Send duration                     | Trends, percentiles of `duration_ms` (confirm→mine); all sends, fulfilling included                                                                                                  | `send_submitted`                                                     |
+| Send duration                     | Trends, percentiles of `duration_ms` (confirm→mine); all sends, fulfilling included. A send whose receipt was not back when the sheet closed carries `in_flight` and no duration                                                                                                  | `send_submitted`                                                     |
 | Send count by amount range        | Trends, breakdown by `amount_bucket` — counts sends, not the funds sent                                                                                                              | `send_submitted`                                                     |
-| Request creation                  | Trends by `source` — a separate panel because `request_created` fires on the requester's device while open/pay/decline fire on the payer's, so a distinct_id funnel cannot join them | `request_created`                                                    |
-| Pay-a-request funnel (payer side) | Funnel, breakdown by `source` (`contact` / `link`)                                                                                                                                   | `request_opened` → `request_paid`                                    |
-| Decline rate                      | HogQL: `request_declined` / (`request_paid` + `request_declined`) per week                                                                                                           | `request_declined`, `request_paid`                                   |
-| Created→paid rate                 | HogQL: weekly count(`request_paid`) / count(`request_created`) — a cross-device _rate_, not a per-request join                                                                       | `request_created`, `request_paid`                                    |
+| Request creation                  | Trends by `source`: a contact request, or a request link the first time it is copied, shared or shown full screen — a separate panel because `request_created` fires on the requester's device while open/pay/decline fire on the payer's, so a distinct_id funnel cannot join them | `request_created`                                                    |
+| Pay-a-request funnel (payer side) | Funnel, breakdown by `source` (`contact` / `link` / `pay_page`, the standing pay page a scanned payment code opens); an Ethereum payment carries `route = ethereum`                                                                                                                                   | `request_opened` → `request_paid`                                    |
+| Decline rate                      | HogQL: `request_declined` / (`request_paid` + `request_declined`) per week, over contact requests only: links and the pay page cannot be declined                                                                                                           | `request_declined`, `request_paid`                                   |
+| Created→paid rate                 | HogQL: weekly count(`request_paid`) / count(`request_created`), contact requests only — a cross-device _rate_, not a per-request join. Links are left out: a code shown and scanned in person is paid without being handed out                                                                       | `request_created`, `request_paid`                                    |
 | Send failures                     | Trends, breakdown by `code`, `action` in (`contact:send`, `contact:request`)                                                                                                         | `action_failed`                                                      |
 
 ### 3. Withdraw
 
 | Panel                | Insight                                                                     | Events                                                                                                                 |
 | -------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Withdraw funnel      | Funnel                                                                      | `withdraw_opened` → `withdraw_confirmed` → `withdraw_submitted` → `withdraw_finalization_ready` → `withdraw_finalized` |
+| Withdraw funnel      | Funnel. `withdraw_opened` carries `method` (`existing` / `fresh` / `etherfi`, or `picker` when the method picker shows on its own, so a picker visit then a method sends two). Savings moves, paylink claims, registration and migration intents and the gas leg of a split withdrawal send no ready or finalized step | `withdraw_opened` → `withdraw_confirmed` → `withdraw_submitted` → `withdraw_finalization_ready` → `withdraw_finalized` |
 | Time until ready to finalize | Trends, percentiles of `since_confirm_ms`: from the withdrawal's start, before its proof and submission, until the L1 leg can be finalized. Despite the property name, it does not start at the L2 confirmation | `withdraw_finalization_ready`                                                                                          |
 | L1 wait time         | Trends, median and p90 of `l1_wait_ms`: from ready to finalize until finalized on Ethereum | `withdraw_finalized`                                                                                                   |
-| Self-finalize share  | HogQL: `withdrawal_self_finalized` / `withdraw_finalized` per week          | both                                                                                                                   |
+| Self-finalize share  | HogQL: `withdrawal_self_finalized` / `withdraw_finalized` per week, leaving out `kind` = `savings` / `paylink`          | both                                                                                                                   |
 | Withdraw failures    | Trends, breakdown by `code`, `action` = `withdraw:submit`                   | `action_failed`                                                                                                        |
-| Swap exit outcome    | Trends, breakdown by `reason` (`unswappable` / `stuck`)                     | `withdrawal_swap_executed`, `withdrawal_swap_recovered`                                                                |
+| Swap exit outcome    | Trends, breakdown by `kind` (`withdraw` / `savings` / `paylink`; unset on older builds) and `reason` (`unswappable` / `stuck`)                     | `withdrawal_swap_executed`, `withdrawal_swap_recovered`                                                                |
 | Swap exit failures   | Trends, breakdown by `code`, `action` in (`withdrawal:swap-execute`, `withdrawal:swap-recover`) | `action_failed`                                                                                     |
 
 ### 4. Deposit (SIPA)
 
 | Panel                    | Insight                                                                                                                                                                                               | Events                                                                                |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Deposit funnel           | Funnel — the main path is display → funded → swept, agnostic to where the address came from                                                                                                               | `deposit_sheet_opened` → `deposit_address_shown` → `deposit_funded` → `deposit_swept` |
-| Address source split     | Trends, breakdown by `pooled` on `deposit_address_shown` (pool hit vs Generate fallback) and by `funding` on `deposit_funded` (connected-wallet send vs external transfer caught by the funding poll) | `deposit_address_shown`, `deposit_funded`                                             |
-| Generate fallback        | Funnel over the empty-pool path only — a Generate click, or the connected-wallet CTA when no address exists yet                                                                                       | `address_resolve_started` → `address_resolve_succeeded` → `address_published`         |
+| Deposit funnel           | Funnel over plain deposits (`registration` events left out): screen opened → the address sheet shows an address → funded → swept. An outside transfer is caught as funded only while the deposit screen is open; swept counts every claimed deposit, receive codes included | `deposit_sheet_opened` → `deposit_address_shown` → `deposit_funded` → `deposit_swept` |
+| Address source split     | Trends, breakdown by `address_source` on `deposit_address_shown` (`pool`, `filling` = a pool fill still proving, `derived`; older builds send `pooled`) and by `funding` on `deposit_funded` (connected-wallet send vs external transfer caught by the funding poll) | `deposit_address_shown`, `deposit_funded` |
+| Derive fallback          | Funnel over the empty-pool path only: a coin picked when the pool had no address, so one is derived and published | `address_resolve_started` → `address_resolve_succeeded` → `address_published` |
 | Time before each resolve stage | Trends, avg `prev_stage_ms` by `stage`: time since the previous stage (or since the resolve started), not time spent in the named stage                                                     | `deposit_resolve_stage`                                                               |
 | Publish latency          | Trends, percentiles of `duration_ms`                                                                                                                                                                  | `address_published`                                                                   |
 | Resolve/publish failures | Trends                                                                                                                                                                                                | `address_resolve_failed`, `address_publish_failed`                                    |
-| Recovered and self-swept deposits  | Trends, breakdown by `reason` (`registration` = manual registration sweep, `stuck` = plain deposit, `unsweepable` = recovered because the relayer can never sweep it)                                 | `deposit_recovered`, `deposit_self_swept`                                             |
+| Recovered and self-swept deposits  | Trends, breakdown by `reason` (`registration` = manual registration sweep, `stuck` = plain deposit, `unsweepable` = recovered because the relayer can never sweep it, `registration-quote` = refund of a registration deposit whose quote ran out, `stranded` = a token left at a deposit address that no row offers to recover)                                 | `deposit_recovered`, `deposit_self_swept`                                             |
 
 ### 5. Paylink (degraded copy + landing beacon)
 
@@ -154,7 +153,7 @@ Lifecycle stages: `created` (the funding transaction mined), `link_opened` (the 
 | Claimed paylinks (delayed)  | Trends, unique links per day at the `claimed` stage, with or without an observed open. Only consenting browsers send it, so it is fewer than the on-chain claims | `paylink_funnel` (stage=`claimed`)                                                       |
 | Refunded links (delayed)    | Trends, unique links per week at the `refunded` stage                                              | `paylink_funnel` (stage=`refunded`)                                                      |
 | Time-to-claim buckets       | Trends, breakdown by `time_to_claim` (`<1h` / `<1d` / `<1w` / `>=1w` / `out_of_order`) — created → claimed, not opened → claimed, at hour resolution; a claim whose creation was never observed carries no bucket | `paylink_funnel` (stage=`claimed`)                                                       |
-| Paylink create funnel       | Funnel (realtime, `/events` side). It ends at the create click: a created link exists only in `paylink_funnel`, which is never joined to a device | `paylink_create_opened` → `paylink_create_amount_confirmed` → `paylink_create_submitted` |
+| Paylink create funnel       | Funnel (realtime, `/events` side). The middle step is the review sheet opening, once the amount and options are entered. It ends at the create click: a created link exists only in `paylink_funnel`, which is never joined to a device | `paylink_create_opened` → `paylink_create_amount_confirmed` → `paylink_create_submitted` |
 | Create clicks vs created links | Trends, weekly: create clicks (retries count again) beside unique created links. Two separate counts from unjoined streams, not a conversion rate; the latest days of created links arrive 24 to 48 hours late | `paylink_create_submitted`, `paylink_funnel` (stage=`created`)                           |
 | Visitor route split         | Trends, breakdown by `choice` (`account` vs `ethereum`) and `ticket` (whether the network offered to pay the registration; unset on an Ethereum choice made before that was known) | `paylink_visitor_chose`                                                                  |
 | Ticket signups paused       | Trends, weekly — ticket signups that went on without their ticket because the network paused tickets | `paylink_ticket_paused`                                                                  |
@@ -174,7 +173,7 @@ streams out of the denominator. A new wallet is first seen at its first boot aft
 
 | Panel                       | Insight                                                                                                                                                                                                  | Events                                                    |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Wallet boot → deposit → send (30 days) | Funnel, 30-day window — the ULT-719 "started → deposit → payment" sequence, per device; funding and the send can lag the boot by days, so the steps can span several visits and this is not a session. A new wallet is seen from its first boot after consent | `pxe_boot_completed` → `deposit_swept` → `send_submitted` |
+| Wallet boot → deposit → send (30 days) | Funnel, 30-day window — the ULT-719 "started → deposit → payment" sequence, per device; funding and the send can lag the boot by days, so the steps can span several visits and this is not a session. A send is a contact send or a request payment; a paylink or a withdrawal does not count. A new wallet is seen from its first boot after consent | `pxe_boot_completed` → `deposit_swept` → `send_submitted` |
 | First observed send share   | HogQL: devices that booted that week whose first observed send also lands that week / that week's booted devices — the numerator is a subset of the denominator by construction                          | `send_submitted`, `pxe_boot_completed`                    |
 | Time to first observed funding | HogQL: per device, first observed `pxe_boot_completed` → first observed `deposit_funded` (p50/p90 hours), with the time to the first swept deposit alongside, by week of funding — ULT-354's headline metric, reframed boot→funded since the web has no install; a device funded before its first observed boot is excluded | `pxe_boot_completed`, `deposit_funded`, `deposit_swept` |
 | First observed swept deposit share | HogQL: devices that booted that week whose first observed `deposit_swept` also lands that week / that week's booted devices — stands in for a first receive on purpose: no dedicated first-receive event exists | `deposit_swept`, `pxe_boot_completed`                     |
@@ -187,8 +186,9 @@ route, request count (`prompts`), attempt number, last request duration (`elapse
 creations the phone-route check (`phone_reach`), on failed rows that ended on a thrown value the
 thrown value's name from a closed list (`error_name`, never its text), on phone rows what the
 browser answered about a built-in authenticator (`platform_authenticator`, read once per page load),
-on assertions where the passkey was made as its user handle claims (`made_on`), device class, and
-OS and browser families with majors. The values are the closed list in
+which password-manager script wraps the page's passkey creation (`extension`, read as the row is
+sent), on assertions where the passkey was made as its user handle claims (`made_on`), device
+class, and OS and browser families with majors. The values are the closed list in
 `packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
 
 This data comes from two collection methods, and `platform` tells them apart. A passkey step that the
@@ -257,6 +257,17 @@ Caveats:
   code after the request reads `TypeError`, so read that name with `reason` and the release before
   blaming the browser. `platform_authenticator` is what the browser claimed, once per page load,
   not what the request met; a row sent before the read settled carries none.
+- **`extension` is the wrapper's class as the row is sent, named by two markers.** A call is
+  scripted unless its source is the browser's own print, `function create() { [native code] }`
+  (a bound function or a Proxy prints without the name on Chrome, Edge, Brave and Firefox; Safari
+  keeps a bound function's name and misses it). The word `fallbackRequested` names Bitwarden and the word
+  `hints` 1Password, so `other` is every script the markers do not name, a 1Password build they
+  miss and a native-printing wrapper such as Dashlane's included, and `none` is a method that
+  printed as the browser's own or a source the page could not read. An absent prop is a row from a
+  front built before the prop, a row the API projected before it listed the prop, or a reader that
+  threw outside the classifier or answered off the list, never `none`. It is not the provider that answered and not a count
+  of people. A fall in `1password` with a matching rise in `other` across a release is the signal
+  to re-capture 1Password's wrapper.
 - **`phone_reach` sizes laptops that cannot reach a phone; it does not explain closed QR sheets.**
   It is what the browser answered (`ok`, `no_hybrid`, `unknown`) on a laptop creation the check
   let start. A `no_hybrid` laptop is offered only a security key, so every closed QR sheet reads
@@ -272,18 +283,26 @@ Caveats:
   before the handle carried it, by the iOS app, by a creation that wrote nothing, or by a laptop
   whose steer was suppressed (the e2e build). Every value names the device class, OS family and
   route the creating page asked for, never which authenticator answered, and nothing verifies it.
-  It rides the row's own channel: the wallet's enter and unlock rows carry it only with consent,
-  while onboarding, hand-off and campaign rows carry it identifier-free.
+  On a laptop that route is the one the sheet asked for, so `*_qr` from Safari or Firefox, whose one
+  "phone or a security key" option asks for another device, means phone or key, and `*_local` may
+  be a security key picked under This computer; a `create` row's `route` is the route the answer
+  came back on. It rides the row's own channel: the wallet's enter and unlock rows carry it only
+  with consent, while onboarding, hand-off and campaign rows carry it identifier-free. It is also
+  the watch for a passkey made on a Mac that later reads wrong: `sign_in` and `unlock` rows refused
+  as `passkey_mismatch` or `no_wallet_for_passkey` with `made_on = mac_local`. The signal is
+  partial, for the reasons above, and does not separate that case from the known bug with a passkey
+  made on an iPhone.
 - **Three refusal reasons belong to a laptop creating on its own manager.** `apple_below_floor` is
-  an Apple Passwords answer where the policy does not admit it (a Mac whose reported macOS is
-  outside the admitted ranges, 15.7.5 or a later macOS 15 or 26.4.1 or later, or a Windows row),
+  an Apple Passwords answer the wallet cannot keep: one the policy does not admit (Chromium
+  reporting macOS 14 or earlier, or a Windows row), or one with no key material on a row that
+  admits it (Safari or Firefox, which report no macOS version, on macOS 14 or earlier),
   `provider_unnamed` an answer whose id the browser withheld or zeroed, and
   `local_route_mismatch` another device answering a request for this one. All three come after a
   passkey was made (`credential_created = yes`), so each is an orphan passkey the user was told
-  about; a rise in `apple_below_floor` on one macOS major is a floor being hit, not a defect. The
-  event carries the major version only (`os_major`), which tells macOS 15 from 26 but not which
-  side of a floor a Mac is on; sign-in and unlock rows carry no patch version either, and say
-  where the passkey was made only through `made_on`, described above.
+  about; `apple_below_floor` on macOS 14 is the macOS 15 floor being hit, not a defect, while one
+  on macOS 15 or 26 is unexpected and worth a look. The event carries the major version only
+  (`os_major`), and only from Chromium; sign-in and unlock rows carry no patch version either, and
+  say where the passkey was made only through `made_on`, described above.
 - **Provider is reported only on creation.** Assertions carry no AAGUID, so sign-in, unlock and
   approval events report `unknown`.
 - **`not_reported` readings are hypotheses.** An all-zero AAGUID names no provider (security keys

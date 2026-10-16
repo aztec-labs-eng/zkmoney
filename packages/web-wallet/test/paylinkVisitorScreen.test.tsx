@@ -563,6 +563,11 @@ describe("PaylinkVisitorScreen", () => {
       act(() => button("Claim to an Ethereum wallet")!.click())
       expect(testId("cash-out")).toBeTruthy()
       expect(button("claim instead")).toBeUndefined()
+      // The network does not pay this visitor's registration.
+      expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", {
+        choice: "ethereum",
+        ticket: false,
+      })
     })
 
     it.each([
