@@ -847,7 +847,7 @@ export function OnboardingScreen({
       stashDrawnGrant(tag, grantToken)
       // Home holds the keep-or-choose, and the passkey runs from there.
       setDrawnOfferTag(tag)
-      navigate("/", { replace: true })
+      navigate("/")
     } catch (err) {
       if (gen !== inviteGen.current) return
       const code = failureCode(err)
@@ -3142,6 +3142,11 @@ export function OnboardingScreen({
           onChooseOwn={() => setPickingName(true)}
           onCreate={createChosenAccount}
           onReroll={rerollDrawnTag}
+          onBack={() => {
+            setChosenTag(undefined)
+            // WalletEntryGate sends a visitor with no drawn tag and no identity to the landing.
+            setDrawnOfferTag(undefined)
+          }}
         />
       ) : freshStart ? (
         <CreateWalletStep
