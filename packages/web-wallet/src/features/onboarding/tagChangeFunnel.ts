@@ -50,8 +50,8 @@ export function reportTagChangeConfirmed(
 }
 
 /** The funding batch mined. Remembers when, for the registered lap after the switch reloads. */
-export function reportTagChangeFunded(tag: string, sinceConfirmedMs: number): void {
-  if (!latch(`tag_change_funded:${tag}`)) return
+export async function reportTagChangeFunded(tag: string, sinceConfirmedMs: number): Promise<void> {
+  if (!(await latch(`tag_change_funded:${tag}`))) return
   try {
     walletStorage.setItem(FUNDED_KEY, JSON.stringify({ tag, at: Date.now() }))
   } catch {
@@ -61,8 +61,8 @@ export function reportTagChangeFunded(tag: string, sinceConfirmedMs: number): vo
 }
 
 /** The new account's registration sweep confirmed. */
-export function reportTagChangeRegistered(tag: string): void {
-  if (!latch(`tag_change_registered:${tag}`)) return
+export async function reportTagChangeRegistered(tag: string): Promise<void> {
+  if (!(await latch(`tag_change_registered:${tag}`))) return
   let fundedAt: number | undefined
   try {
     const saved = JSON.parse(walletStorage.getItem(FUNDED_KEY) ?? "null") as {

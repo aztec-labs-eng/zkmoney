@@ -5,6 +5,7 @@
  * double-count. Keys carry the SIPA address / account only locally — no event does.
  */
 import { fireOnboardingEvent } from "../../lib/analytics"
+import { FunnelLatch } from "../../lib/funnelLatch"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { getPendingStore } from "./webRegistration"
 
@@ -16,21 +17,14 @@ export const REGISTRATION_ROUTES = ["random", "paid", "invite", "past_user", "ti
 
 export type RegistrationRoute = (typeof REGISTRATION_ROUTES)[number]
 
-const memory = new Set<string>()
+const reported = new FunnelLatch<true>(REPORTED_KEY, {
+  getItem: async (key) => walletStorage.getItem(key),
+  setItem: async (key, value) => walletStorage.setItem(key, value),
+})
 
-/** True exactly once per key; storage failure degrades to a page-lifetime latch. */
-export function latch(key: string): boolean {
-  if (memory.has(key)) return false
-  memory.add(key)
-  try {
-    const map = JSON.parse(walletStorage.getItem(REPORTED_KEY) ?? "{}") as Record<string, true>
-    if (map[key]) return false
-    map[key] = true
-    walletStorage.setItem(REPORTED_KEY, JSON.stringify(map))
-  } catch {
-    // In-memory latch already set.
-  }
-  return true
+/** True exactly once per key. */
+export function latch(key: string): Promise<boolean> {
+  return reported.once(key, true)
 }
 
 export function lap(ms: number): number {
@@ -75,27 +69,33 @@ function shownRoute(sipaAddress: string): string | undefined {
 }
 
 /** The pay-to address became visible (onboarding panel or the feed's detail modal). */
-export function reportRegistrationDepositShown(sipaAddress: string): void {
-  if (!latch(`shown:${sipaAddress}`)) return
+export async function reportRegistrationDepositShown(sipaAddress: string): Promise<void> {
+  if (!(await latch(`shown:${sipaAddress}`))) return
   const route = shownRoute(sipaAddress)
   if (route) fireOnboardingEvent("registration_deposit_shown", { route })
   else fireOnboardingEvent("registration_deposit_shown")
 }
 
 /** Funds first seen at the address; `sinceStartMs` from the durable record's startTime. */
-export function reportRegistrationDepositFunded(sipaAddress: string, sinceStartMs: number): void {
-  if (!latch(`funded:${sipaAddress}`)) return
+export async function reportRegistrationDepositFunded(
+  sipaAddress: string,
+  sinceStartMs: number,
+): Promise<void> {
+  if (!(await latch(`funded:${sipaAddress}`))) return
   fireOnboardingEvent("registration_deposit_funded", { duration_ms: lap(sinceStartMs) })
 }
 
 /** The deposit left the address for the portal (relayer-observed or manual sweep). */
-export function reportRegistrationDepositSwept(account: string, sinceFundedMs: number): void {
-  if (!latch(`swept:${account}`)) return
+export async function reportRegistrationDepositSwept(
+  account: string,
+  sinceFundedMs: number,
+): Promise<void> {
+  if (!(await latch(`swept:${account}`))) return
   fireOnboardingEvent("registration_deposit_swept", { duration_ms: lap(sinceFundedMs) })
 }
 
 /** The signed quote ran out with the deposit still owed (pending step or Home). */
-export function reportRegistrationLapsed(account: string, phase: string): void {
-  if (!latch(`lapsed:${account}`)) return
+export async function reportRegistrationLapsed(account: string, phase: string): Promise<void> {
+  if (!(await latch(`lapsed:${account}`))) return
   fireOnboardingEvent("registration_lapsed", { phase })
 }

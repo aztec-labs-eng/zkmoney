@@ -46,7 +46,7 @@ Nothing here can be recovered by replaying earlier behavior after consent, and t
 
 ## Dashboards
 
-Eleven dashboards — one per funnel, the signup funnel and its conversion view, cross-flow activation, passkey results, and wallet geography — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
+Twelve dashboards — one per funnel, the signup funnel and its conversion view, cross-flow activation, passkey results, wallet geography and upgrades — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 
@@ -414,6 +414,15 @@ The dashboard reads only consenting wallet devices. It does not count campaign v
 | Wallet events with a country, weekly | Line: share of `platform = web` events that carry a country — the coverage the other panels have | all wallet events |
 
 The tables hide groups under 5 devices, except `unknown`, and the entries, deposits and sends table also blanks each count under 5. That is a display choice for the dashboard, not anonymization: the events keep every value, and project members can query them.
+
+### 9. Upgrade
+
+One event per upgrade run and step, from the run's own record, so a step that happens while the tab is closed reports on a later load. `upgrade_started` is the user's start. `upgrade_arriving` (every batch sent; the tab may close) and `upgrade_done` carry `elapsed_s` since the start, `batches` (batches sent) and `approvals` (passkey approvals the run's latest preparation asked for). Runs started on builds without the record's stamps send nothing.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Upgrade funnel | Funnel | `upgrade_started` → `upgrade_arriving` → `upgrade_done` |
+| Upgrade time | Trends, median and p90 of `elapsed_s` | `upgrade_arriving`, `upgrade_done` |
 
 ### Health (pinned to every dashboard)
 

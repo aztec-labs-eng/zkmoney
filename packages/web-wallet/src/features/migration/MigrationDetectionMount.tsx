@@ -66,6 +66,7 @@ import { UpgradeIntro } from "./UpgradeIntro"
 import { continueLabel, upgradePhaseLabel, upgradeStopText } from "./upgradeCopy"
 import "./migration.css"
 import { createWebMetadataMigration, webMetadataMigrationKey } from "./createWebMetadataMigration"
+import { useUpgradeFunnel } from "./upgradeFunnel"
 import {
   setRegistrationMigrationNeeded,
   setUpgradeOffered,
@@ -141,6 +142,7 @@ export function MigrationDetectionMount() {
   // The run itself, not the scan that follows it.
   const [runActive, setRunActive] = useState(false)
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
+  useUpgradeFunnel()
 
   const checkSpent = useMemo(
     () =>

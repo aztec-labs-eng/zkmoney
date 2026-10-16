@@ -43,6 +43,10 @@ export interface MetadataMigrationRecord {
   refused?: boolean
   /** Batch approvals given so far in this run's preparation, of how many. */
   approvals?: { approved: number; total: number }
+  /** When the user started the run, when every batch was sent, and when it finished. Set once each. */
+  startedAt?: number
+  arrivingAt?: number
+  doneAt?: number
 }
 
 export interface MetadataMigrationObservation {
@@ -98,7 +102,18 @@ export interface MetadataMigrationSteps {
 }
 
 export function newMetadataMigration(id: string, binding: string): MetadataMigrationRecord {
-  return { id, binding, phase: "preparing", allowance: "unknown" }
+  return { id, binding, phase: "preparing", allowance: "unknown", startedAt: Date.now() }
+}
+
+/** Stamps the first time the run reaches `arriving` and `done`; a run can skip `arriving`. */
+function stamped(record: MetadataMigrationRecord): MetadataMigrationRecord {
+  const now = Date.now()
+  const done = record.phase === "done"
+  return {
+    ...record,
+    arrivingAt: record.arrivingAt ?? (done || record.phase === "arriving" ? now : undefined),
+    doneAt: record.doneAt ?? (done ? now : undefined),
+  }
 }
 
 /** Matched by name too: the error may come from another copy of the sdk module. */
@@ -154,7 +169,7 @@ export async function advanceMetadataMigration(
 ): Promise<MetadataMigrationRecord> {
   let record = { ...initial }
   const save = async (patch: Partial<MetadataMigrationRecord>) => {
-    record = { ...record, ...patch }
+    record = stamped({ ...record, ...patch })
     await persist(record)
   }
   const progress = (approved: number, total: number) => save({ approvals: { approved, total } })

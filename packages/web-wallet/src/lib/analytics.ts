@@ -84,6 +84,12 @@ export type AnalyticsEvent =
   | "deposit_recovered"
   // The registration terms the user accepted, and whether they chose to pay the deposit.
   | "registration_terms_accepted"
+  // ── Upgrade funnel ── One per run, from the run's own stamps (`upgradeFunnel.ts`): the user's
+  // start, the send of its last batch (the tab may close), and its finish. The last two carry
+  // `elapsed_s` since the start, `batches` and `approvals`.
+  | "upgrade_started"
+  | "upgrade_arriving"
+  | "upgrade_done"
   // ── Find my passkey by tag ── The L1 read found the tag's credential (`more_keys`: the account
   // holds more than the one pinned). Every other by-tag outcome is an action_failed with its own
   // code under action `enter:by-tag`.

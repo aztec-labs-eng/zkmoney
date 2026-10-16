@@ -47,14 +47,14 @@ describe("tag-change funnel reporters", () => {
     ])
   })
 
-  it("funded and registered emit once per tag, registered timed from funded across a reload", () => {
+  it("funded and registered emit once per tag, registered timed from funded across a reload", async () => {
     vi.useFakeTimers({ now: 1_000_000 })
-    reportTagChangeFunded("river", 30_000.4)
-    reportTagChangeFunded("river", 60_000)
+    await reportTagChangeFunded("river", 30_000.4)
+    await reportTagChangeFunded("river", 60_000)
     vi.setSystemTime(1_090_000)
-    reportTagChangeRegistered("river")
-    reportTagChangeRegistered("river")
-    reportTagChangeRegistered("otter")
+    await reportTagChangeRegistered("river")
+    await reportTagChangeRegistered("river")
+    await reportTagChangeRegistered("otter")
     expect(fireEvent.mock.calls).toEqual([
       ["tag_change_funded", { duration_ms: 30_000 }],
       ["tag_change_registered", { duration_ms: 90_000 }],

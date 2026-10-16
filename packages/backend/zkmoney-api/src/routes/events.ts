@@ -69,6 +69,10 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "deposit_recovered",
   // Registration terms (ULT-777).
   "registration_terms_accepted",
+  // An upgrade run's start, the send of its last batch, and its finish.
+  "upgrade_started",
+  "upgrade_arriving",
+  "upgrade_done",
   // Find my passkey by tag: the L1 read found the tag's credential.
   "passkey_by_tag_lookup_resolved",
   // Passkey results; stored and forwarded only through the passkey projection, never
@@ -220,9 +224,12 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // deposit_address_shown: where the shown address came from. `pooled` is sent by older builds.
   address_source: enumOf("pool", "filling", "derived"),
   amount_bucket: enumOf("<5", "<10", "<50", "<100", "<500", "<1k", ">=1k", "any"),
+  // upgrade_arriving and upgrade_done: the run's passkey approvals and sent batches.
+  approvals: INT,
   // The campaign reservation attempt lifecycle: the page load's first attempt or a later one.
   attempt: enumOf("1", "2+"),
   attempts: INT,
+  batches: INT,
   cached: BOOL,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
@@ -311,6 +318,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   custody_to_confirmed_ms: INT,
   duration_ms: INT,
   deposit_intent: BOOL,
+  // upgrade_arriving and upgrade_done: seconds since the run started.
+  elapsed_s: INT,
   email_locked: BOOL,
   enclave_ms: INT,
   fee_waived: BOOL,

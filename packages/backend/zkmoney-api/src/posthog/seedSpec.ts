@@ -100,6 +100,9 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "registration_deposit_funded",
   "registration_deposit_swept",
   "registration_lapsed",
+  "upgrade_started",
+  "upgrade_arriving",
+  "upgrade_done",
   "onboarding_create_attempted",
   "onboarding_tag_drawn",
   "onboarding_failed",
@@ -169,6 +172,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "custody_to_confirmed_ms",
   "deposit_intent",
   "duration_ms",
+  "elapsed_s",
   "enclave_ms",
   "entry",
   "fee_waived",
@@ -1606,6 +1610,50 @@ order by week`,
           "-90d",
           { display: "line", x: "week", y: ["country_share"], percent: true },
         ),
+      },
+    ],
+  },
+  {
+    name: "Upgrade",
+    description:
+      "Upgrades that move an account's funds to a new version (docs/analytics/dashboards.md §9). One event per run and step, from browsers that agreed to analytics. Times are seconds from the user's start.",
+    insights: [
+      {
+        name: "Upgrade funnel",
+        description:
+          "From the user's start to every batch sent, when the tab may close, and to the run's finish.",
+        query: funnel([
+          ev("upgrade_started", { label: "Started" }),
+          ev("upgrade_arriving", { label: "Every batch sent" }),
+          ev("upgrade_done", { label: "Done" }),
+        ]),
+      },
+      {
+        name: "Upgrade time",
+        description:
+          "Seconds from the user's start until every batch is sent, and until the run finishes: daily median and 90th percentile.",
+        query: trends([
+          ev("upgrade_arriving", {
+            math: "median",
+            mathProperty: "elapsed_s",
+            label: "Sent, median s",
+          }),
+          ev("upgrade_arriving", {
+            math: "p90",
+            mathProperty: "elapsed_s",
+            label: "Sent, 90th percentile s",
+          }),
+          ev("upgrade_done", {
+            math: "median",
+            mathProperty: "elapsed_s",
+            label: "Done, median s",
+          }),
+          ev("upgrade_done", {
+            math: "p90",
+            mathProperty: "elapsed_s",
+            label: "Done, 90th percentile s",
+          }),
+        ]),
       },
     ],
   },

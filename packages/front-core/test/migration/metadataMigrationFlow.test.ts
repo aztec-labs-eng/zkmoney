@@ -97,6 +97,52 @@ describe("shared metadata migration", () => {
     expect(steps.prepare).toHaveBeenCalledOnce()
   })
 
+  it("stamps when the run started, sent every batch and finished, once each", async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(1_000)
+      const { drive, observed, stored } = fixture()
+      observed.metadataSettled = true
+      observed.recurringSponsorship = true
+      vi.setSystemTime(2_000)
+      await drive()
+      expect(stored()).toMatchObject({ phase: "recovering", startedAt: 1_000 })
+      expect(stored().arrivingAt).toBeUndefined()
+      observed.sent = true
+      vi.setSystemTime(3_000)
+      await drive()
+      expect(stored()).toMatchObject({ phase: "arriving", arrivingAt: 3_000 })
+      expect(stored().doneAt).toBeUndefined()
+      observed.complete = true
+      vi.setSystemTime(4_000)
+      await drive()
+      expect(stored()).toMatchObject({ phase: "done", arrivingAt: 3_000, doneAt: 4_000 })
+      // Funds that reach the source later move without moving the stamps.
+      observed.complete = false
+      vi.setSystemTime(5_000)
+      await drive()
+      observed.complete = true
+      await drive()
+      expect(stored()).toMatchObject({ startedAt: 1_000, arrivingAt: 3_000, doneAt: 4_000 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("stamps arriving with done when one pass finishes the run", async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(1_000)
+      const { drive, observed, stored } = fixture()
+      Object.assign(observed, { metadataSettled: true, recurringSponsorship: true, complete: true })
+      vi.setSystemTime(2_000)
+      await drive()
+      expect(stored()).toMatchObject({ phase: "done", arrivingAt: 2_000, doneAt: 2_000 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("prepares a stale unpublished plan again on the next attempt", async () => {
     const { steps, drive, stored } = fixture()
     const submit = steps.broadcast
