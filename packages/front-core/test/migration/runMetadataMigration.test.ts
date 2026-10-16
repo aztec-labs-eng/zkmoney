@@ -18,28 +18,39 @@ describe("authorized migration run", () => {
     await vi.advanceTimersByTimeAsync(10)
     expect(await run).toMatchObject({ phase: "needsAttention" })
     expect(advance.mock.calls).toEqual([
-      [true, expect.any(AbortSignal), { observeOnly: false }],
+      [true, expect.any(AbortSignal), { observeOnly: false, onPrepared: expect.any(Function) }],
       [false, expect.any(AbortSignal), { observeOnly: false }],
     ])
     await vi.advanceTimersByTimeAsync(100)
     expect(advance).toHaveBeenCalledTimes(2)
   })
 
-  it("tries a failed step again by itself when its passes cannot prompt", async () => {
+  it("tries a failed step again by itself, a failed start as a start with no prompt", async () => {
     vi.useFakeTimers()
+    const onPrepared = vi.fn()
+    const failed = { phase: "needsAttention", error: "relayer unavailable" }
     const advance = vi
       .fn()
-      .mockResolvedValueOnce({ phase: "needsAttention", error: "relayer unavailable" })
-      .mockResolvedValueOnce({ phase: "needsAttention", error: "relayer unavailable" })
+      .mockResolvedValueOnce(failed)
+      .mockImplementationOnce(async (_start, _signal, opts) => {
+        opts.onPrepared()
+        return failed
+      })
       .mockResolvedValueOnce({ phase: "done" })
     const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
       signal: new AbortController().signal,
       pollMs: 10,
       retry: true,
+      onPrepared,
     })
     await vi.advanceTimersByTimeAsync(30)
     expect(await run).toMatchObject({ phase: "done" })
-    expect(advance.mock.calls.map(([start]) => start)).toEqual([true, false, false])
+    expect(advance.mock.calls.map(([start, , opts]) => [start, opts.prompts])).toEqual([
+      [true, undefined],
+      [true, false],
+      [false, undefined],
+    ])
+    expect(onPrepared).toHaveBeenCalledTimes(1)
   })
 
   it("leaves a closed prompt, a stale plan and a repeating stop to the user", async () => {
