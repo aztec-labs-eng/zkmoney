@@ -43,8 +43,10 @@ places this browser can use. Pick one, then choose **Continue**:
 - **This computer** (**This Mac** on a Mac), a password manager on the computer itself where
   zk.money knows it reads the passkey right: Google Password Manager in Chrome (on Windows, a Mac or
   Linux, signed in to your Google account), or Apple Passwords on a Mac on macOS 15 or later, in
-  Chrome, Edge, Brave, Safari 26.4 or later or Firefox 153 or later. If a password manager's
-  extension pops up, dismiss it and use the browser's own prompt.
+  Chrome, Edge, Brave, Safari 26.4 or later or Firefox 153 or later. On a Mac where the sheet shows
+  no **1Password** option, it also names 1Password: the Mac asks where to save the passkey, and the
+  1Password app can take it there. If a password manager's extension pops up, dismiss it and use
+  the browser's own prompt.
 - **Your phone**: the browser shows a QR code. Scan it with your phone to save the passkey there.
 - **Security key**: a YubiKey 5 you plug in or tap. Open **About security keys** under it first:
   the key keeps the only copy of your passkey.
@@ -55,19 +57,21 @@ prompt. In Firefox on Windows, choose "iPhone, iPad or Android device" for your 
 key", not Windows Hello.
 
 1Password works on the computer through its browser extension: on Windows or Linux in Chrome, Edge,
-Brave or another Chromium browser, and on a Mac in Chrome, Edge, Brave or Safari 26.4 or later
-(see [1Password on a computer: use the browser extension](#1password-extension)). On Windows
-or Linux without the extension, the sheet asks you to install it and reload the page. On a Mac the
-1Password app can also save the passkey as the Mac's passkey provider: choose **This Mac**, then
-pick 1Password when the Mac asks where to save it (the only way where 1Password is the only manager
-the browser can use and no extension is detected); with the extension detected, choose
-**1Password**. Other browsers and other Macs use the phone or a key. On macOS 15 or later, updating
-an older Safari or Firefox may let you save the passkey on the Mac with no QR code.
+Brave or another Chromium browser, and on a Mac in Chrome, Edge, Brave or Safari 26.4 or later (see
+[1Password on a computer: use the browser extension](#1password-extension)). On Windows or Linux
+without the extension, the sheet asks you to install it and reload the page. On a Mac the 1Password
+app can also save the passkey as the Mac's passkey provider: choose **This Mac**, then pick
+1Password when the Mac asks where to save it. In Firefox 153 or later that is the way, and if the
+Mac doesn't offer 1Password, use your phone. In the other Mac browsers, with the extension
+detected, you can choose **1Password** instead. Other browsers and other Macs use the phone or a
+key. On macOS 15 or later, updating an older Safari or Firefox may let you save the passkey on the
+Mac with no QR code.
 
 **On a computer, at sign-in**, the browser offers whatever it can reach:
 
 - a copy of your passkey on this computer: iCloud Keychain on a Mac, Google Password Manager in a
-  Chrome signed in to the same Google account, or the 1Password browser extension
+  Chrome signed in to the same Google account, the 1Password browser extension, or the 1Password app
+  as the Mac's passkey provider
 - your phone, through the QR code
 - a security key
 
@@ -127,8 +131,9 @@ on another device.
 ### <span id="old-browser"></span>"Update this browser, or use Chrome"
 
 On a Mac, signing up needs Safari 26 or later, or Firefox 139 or later. Older versions can still
-sign in. On macOS 15 or later, Safari 26.4 or later and Firefox 153 or later can also save the
-passkey on the Mac in Apple Passwords, with no QR code. Safari updates apart from macOS, in **System Settings > General > Software Update**. Or
+sign in. Safari 26.4 or later and Firefox 153 or later can also save the passkey on the Mac with no
+QR code: in Apple Passwords on macOS 15 or later, or in 1Password. Safari updates apart from macOS,
+in **System Settings > General > Software Update**. Or
 sign up in Chrome, or on your phone. On an iPhone, zk.money needs iOS 18.4 or later, and shows a warning on older versions.
 Update iOS in Settings, or use another device.
 

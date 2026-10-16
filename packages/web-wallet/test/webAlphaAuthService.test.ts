@@ -1176,26 +1176,18 @@ describe("WebAlphaAuthService.createPasskey", () => {
     })
 
     it.each([
-      [
-        "Firefox's row, whose label is not trusted, falls back to the phone",
-        ["apple"],
-        false,
-        { local: false, chromeTip: false },
-      ],
-      [
-        "Safari's row keeps 1Password alone",
-        ["apple", "1password"],
-        true,
-        { local: true, os: "macos", row: "macSafari", managers: ["1password"], withdrawn: [] },
-      ],
+      ["Firefox's row, whose label is not trusted", "macFirefox", false],
+      ["Safari's row", "macSafari", true],
     ] as const)(
-      "an Apple answer with no key is refused with no follow-up, and the next probe on %s",
-      async (_, managers, trusted, after) => {
-        const row: LaptopCreation = {
+      "an Apple answer with no key is refused with no follow-up, and the next probe on %s keeps 1Password alone",
+      async (_, name, trusted) => {
+        const managers = ["apple", "1password"] as const
+        const row: LaptopCreation = { local: true, os: "macos", row: name, managers, withdrawn: [] }
+        const after: LaptopCreation = {
           local: true,
           os: "macos",
-          row: managers.length > 1 ? "macSafari" : "macFirefox",
-          managers,
+          row: name,
+          managers: ["1password"],
           withdrawn: [],
         }
         const ceremony = new FakePasskeyCeremony({

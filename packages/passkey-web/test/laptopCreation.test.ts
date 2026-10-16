@@ -5,6 +5,7 @@ import {
   type LaptopCreation,
   type LocalManager,
   type Withdrawn,
+  EXTENSION_WITHDRAWN,
   WITHDRAWN,
   currentLaptopCreation,
   laptopCreationFor,
@@ -118,13 +119,17 @@ const macSafari = (
   managers,
   withdrawn,
 })
-const macFirefox: LaptopCreation = {
+const macFirefox = (
+  managers: LocalManager[] = ["apple", "1password"],
+  withdrawn: LocalManager[] = [],
+): LaptopCreation => ({
   local: true,
   os: "macos",
   row: "macFirefox",
-  managers: ["apple"],
-  withdrawn: [],
-}
+  managers,
+  withdrawn,
+  ...(managers.includes("1password") ? { extensionWithdrawn: true as const } : {}),
+})
 const firefox = (version: string) =>
   parseUserAgent({
     userAgent: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:${version}) Gecko/20100101 Firefox/${version}`,
@@ -208,9 +213,9 @@ describe("laptopCreationFor", () => {
     }
   })
 
-  it("offers Firefox 153 and later on a Mac Apple Passwords alone", () => {
+  it("offers Firefox 153 and later on a Mac Apple Passwords and 1Password", () => {
     for (const version of ["153.0", "155.0", "160.1"]) {
-      expect(laptopCreationFor(firefox(version))).toEqual(macFirefox)
+      expect(laptopCreationFor(firefox(version))).toEqual(macFirefox())
     }
   })
 
@@ -478,17 +483,20 @@ describe("laptopCreationFor", () => {
       expect(
         laptopCreationFor(safari(), withdrawing({ macSafari: ["apple", "1password"] })),
       ).toEqual(phone)
+      expect(
+        laptopCreationFor(firefox("155.0"), withdrawing({ macFirefox: ["apple", "1password"] })),
+      ).toEqual(phone)
       expect(laptopCreationFor(safari("26.0"))).toEqual(phone)
       expect(laptopCreationFor(firefox("140.0"))).toEqual(phone)
     })
 
-    it("turns Safari back to 1Password alone, and Firefox back to the phone, once Apple is withdrawn", () => {
+    it("turns Safari and Firefox on a Mac back to 1Password alone once Apple is withdrawn", () => {
       expect(laptopCreationFor(safari(), withdrawing({ macSafari: ["apple"] }))).toEqual(
         macSafari(["1password"], ["apple"]),
       )
-      expect(
-        laptopCreationFor(firefox("155.0"), withdrawing({ macFirefox: ["apple"] })),
-      ).toMatchObject({ local: false })
+      expect(laptopCreationFor(firefox("155.0"), withdrawing({ macFirefox: ["apple"] }))).toEqual(
+        macFirefox(["1password"], ["apple"]),
+      )
     })
 
     it("ships with 1Password withdrawn from Firefox on Windows and Linux, and nothing else", () => {
@@ -498,6 +506,16 @@ describe("laptopCreationFor", () => {
       for (const userAgent of [WINDOWS_FIREFOX_UA, LINUX_FIREFOX_UA]) {
         expect(laptopCreationFor(parseUserAgent({ userAgent }))).toEqual(tipsChrome)
       }
+    })
+
+    it("offers 1Password through the Mac's window alone on Firefox's Mac row", () => {
+      expect(EXTENSION_WITHDRAWN).toEqual(["macFirefox"])
+      expect(laptopCreationFor(firefox("155.0"))).toMatchObject({ extensionWithdrawn: true })
+      expect(laptopCreationFor(safari())).not.toHaveProperty("extensionWithdrawn")
+      expect(laptopCreationFor(mac("26.4.1"))).not.toHaveProperty("extensionWithdrawn")
+      expect(
+        laptopCreationFor(firefox("155.0"), withdrawing({ macFirefox: ["1password"] })),
+      ).not.toHaveProperty("extensionWithdrawn")
     })
   })
 })
@@ -558,13 +576,14 @@ describe("currentLaptopCreation", () => {
 describe("withoutManager", () => {
   it("takes the manager off the row", () => {
     expect(withoutManager(macSafari(), "apple")).toEqual(macSafari(["1password"]))
+    expect(withoutManager(macFirefox(), "apple")).toEqual(macFirefox(["1password"]))
     expect(withoutManager(macChrome(["apple", "gpm", "1password"]), "apple")).toEqual(
       macChrome(["gpm", "1password"]),
     )
   })
 
   it("falls back to the phone when the row has nothing left", () => {
-    expect(withoutManager(macFirefox, "apple")).toEqual(phone)
+    expect(withoutManager(macFirefox(["1password"]), "1password")).toEqual(phone)
     expect(withoutManager(macEdgeBrave(["1password"], [], "gpm"), "1password")).toEqual(tipsChrome)
   })
 
