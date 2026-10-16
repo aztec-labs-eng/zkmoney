@@ -504,9 +504,26 @@ describe("EnterAppScreen refusals", () => {
     expect(h.saveWalletIdentity).not.toHaveBeenCalled()
     expect(leftForSignInStart()).toBe(false)
 
-    await act(async () => byTestId("enter-cancel")!.click())
+    await act(async () => byTestId("enter-continue")!.click())
     await flush()
     expect(h.navigate).toHaveBeenCalledWith("/claim?resume=1", { replace: true })
+  })
+
+  it("a nameless account's card offers another passkey, which opens the chooser again", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    await render()
+    expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
+    expect(byTestId("enter-cancel")).not.toBeNull()
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: true,
+      handle: "alice",
+      address: L2,
+      account: {},
+    })
+    await act(async () => byTestId("enter-show-passkeys")!.click())
+    await flush()
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(2)
+    expect(refused()).toBeNull()
   })
 
   it("an arrival read that could not answer shows the screen, unreported, and keeps the user off /claim", async () => {

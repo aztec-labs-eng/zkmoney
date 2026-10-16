@@ -1304,7 +1304,12 @@ export function EnterAppScreen() {
               resumeTag ? (
                 pill("Back", "enter-back", back)
               ) : resuming ? (
-                pill("Continue signing up", "enter-cancel", () => claimRoute("?resume=1"))
+                // A passkey picked by mistake, such as another signup's, needs a way to a different one.
+                <>
+                  {pill("Continue signing up", "enter-continue", () => claimRoute("?resume=1"))}
+                  {pill("Show passkeys", "enter-show-passkeys", showPasskeys)}
+                  {pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
+                </>
               ) : refusal.committed ? (
                 <>
                   {pill("Continue signing up", "enter-continue", continueSignup)}
