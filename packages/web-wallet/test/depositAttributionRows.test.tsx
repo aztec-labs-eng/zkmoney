@@ -102,10 +102,10 @@ describe("DepositDetailModal", () => {
     expect(container.textContent).toContain(FUNDER.slice(0, 6))
   })
 
-  it("falls back to the account this wallet funded from", async () => {
+  it("names only the account this wallet funded from when the source wallet is unnamed", async () => {
     await show(record({ walletName: undefined, walletAddress: WALLET }))
 
-    expect(container.textContent).toContain("Wallet")
+    expect(container.textContent).not.toContain("Wallet")
     expect(container.textContent).toContain(WALLET.slice(0, 6))
   })
 

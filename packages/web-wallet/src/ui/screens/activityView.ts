@@ -119,9 +119,9 @@ export function depositAttribution(record: SIPADepositRecord): {
 }
 
 /** Source-wallet name and funder address the deposit detail sheet puts over the facts. */
-export function depositHeadline(record: SIPADepositRecord): { title: string; address?: string } {
+export function depositHeadline(record: SIPADepositRecord): { title?: string; address?: string } {
   return {
-    title: record.walletName?.trim() || "Wallet",
+    title: record.walletName?.trim() || undefined,
     address: depositAttribution(record).funder,
   }
 }

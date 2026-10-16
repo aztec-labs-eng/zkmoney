@@ -69,8 +69,10 @@ import {
   savingsMoveOfWithdrawal,
   useSavingsPosition,
   useSavingsSource,
+  useEnsName,
   type SavingsMoveRecord,
 } from "@obsidion/front-core"
+import { ensClient } from "../../lib/ens"
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
 import { unlistedCodeRequestIds } from "../../features/receive/receiveCode"
@@ -231,6 +233,7 @@ function WithdrawalRow({
   // A burn to this wallet's registration SIPA paid for its tag, not a withdrawal to a stranger.
   const registrationTag = registrationTagForSipa(record.recipient)
   const migration = record.intent === "migration"
+  const ensName = useEnsName(record.recipient, ensClient)
   return (
     <ActivityListRow
       counterparty={
@@ -238,7 +241,7 @@ function WithdrawalRow({
           ? "Migration"
           : registrationTag
           ? `@${registrationTag}`
-          : record.recipientAlias ?? shortAddr(record.recipient)
+          : record.recipientAlias ?? ensName ?? shortAddr(record.recipient)
       }
       counterpartyBadge={
         migration

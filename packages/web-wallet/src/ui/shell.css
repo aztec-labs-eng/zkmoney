@@ -5653,6 +5653,12 @@
 .ww-sheet__fact > span {
   flex-shrink: 0;
 }
+.ww-ens-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ww-sheet__fact b,
 .ww-sheet__fact a {
   display: inline-flex;
