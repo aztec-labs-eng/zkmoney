@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "./steps/TagAvailabilityNotes"
 import { formatUnits } from "viem"
 import { depositOwed, useAccountContext, useAztecContext } from "@obsidion/front-core"
-import { GradientHeroCard, GradientSpinner, Icon } from "@obsidion/web-ds"
+import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
@@ -67,11 +67,17 @@ function ActivationSteps(props: {
   beside?: Partial<Record<ActivationStep["id"], ReactNode>>
   current: ReactNode
   children?: ReactNode
+  onBack?: () => void
 }) {
   const at = props.steps.findIndex((step) => !step.done)
   return (
     <section className="ww-activation" data-testid={props.testId}>
       <header className="ww-activation__head">
+        {props.onBack && (
+          <span style={{ alignSelf: "flex-start" }}>
+            <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={props.onBack} />
+          </span>
+        )}
         <div className="ww-activation__title">
           <h2 className="ww-activation__welcome">
             Hi, you’re
@@ -251,6 +257,8 @@ export function ActivationDraft(props: {
   onChooseOwn: () => void
   onCreate: () => void
   onReroll: () => Promise<void>
+  /** Drops the drawn tag and returns to the landing. */
+  onBack: () => void
 }) {
   const verifying = useVerifyOpen()
   // Verified and not yet spent: the own tag is free.
@@ -270,6 +278,7 @@ export function ActivationDraft(props: {
     <ActivationSteps
       testId="activation-draft"
       tag={tag}
+      onBack={props.onBack}
       tagActions={
         <TagActions
           tag={tag}

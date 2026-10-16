@@ -3621,6 +3621,16 @@ describe("the wallet owns signup", () => {
     })
   })
 
+  it("Back from Home drops the drawn tag, so the gate returns to the landing", async () => {
+    sessionStorage.setItem("obsidion.drawn-offer", "brisk-otter")
+    await withStubbedAssign(async () => {
+      await render("/claim", DraftHome)
+      await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click())
+      expect(sessionStorage.getItem("obsidion.drawn-offer")).toBeNull()
+      expect(h.createAccount).not.toHaveBeenCalled()
+    })
+  })
+
   it("keeps the drawn tag from Home, then makes the passkey and claims it at the free price", async () => {
     h.claimTag.mockImplementation(async (tag: string) => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))

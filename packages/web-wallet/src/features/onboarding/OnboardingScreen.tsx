@@ -3142,6 +3142,11 @@ export function OnboardingScreen({
           onChooseOwn={() => setPickingName(true)}
           onCreate={createChosenAccount}
           onReroll={rerollDrawnTag}
+          onBack={() => {
+            setChosenTag(undefined)
+            // WalletEntryGate sends a visitor with no drawn tag and no identity to the landing.
+            setDrawnOfferTag(undefined)
+          }}
         />
       ) : freshStart ? (
         <CreateWalletStep
