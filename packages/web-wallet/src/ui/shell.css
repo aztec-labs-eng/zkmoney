@@ -2171,10 +2171,11 @@
   .ww-sidebar__menu {
     flex: none;
   }
+  /* The page scrolls here, not the window, so Safari never collapses its toolbar mid-scroll: on a
+     short page that runs out of room while the toolbar animates and jolts the pinned header. */
   .ww-main {
-    height: auto;
-    min-height: 100svh;
-    overflow: visible;
+    flex: none;
+    overscroll-behavior-y: none;
   }
   .ww-content {
     min-height: 100svh;
@@ -2227,13 +2228,8 @@
     opacity: 1;
     background: rgba(255, 255, 255, 0.2);
   }
-  /* Scrolls with the page: iOS shifts fixed layers as Safari minimizes its address bar, which
-     opens a black band above the glow. */
-  .ww-shell__glow {
-    position: absolute;
-  }
   /* Pinned. Margins cancel padding, so the pill keeps its place until it sticks. Once stuck, the
-     glass fades in and the row shrinks by transform and opacity alone, so nothing re-lays out. */
+     glass shows and the row shrinks by transform and opacity alone, so nothing re-lays out. */
   .ww-shell-header {
     position: sticky;
     top: 0;
@@ -2256,20 +2252,41 @@
       opacity 200ms ease,
       transform 200ms ease;
   }
-  .ww-shell-header :is(.ww-search, .ww-topbar__actions) {
+  .ww-shell-header :is(.ww-search, .ww-brand, .ww-topbar__actions) {
     transition: transform 200ms ease;
   }
+  /* The glass shows at once: a fast flick carries content under the header before a fade ends. */
   .ww-shell-header[data-stuck]::before {
     opacity: 1;
     transform: translateY(-10px);
+    transition-duration: 0ms, 200ms;
+  }
+  /* Where supported the scroll position drives the glass. The stuck flag waits on scroll events,
+     which trail a fast flick by several frames. */
+  @supports (animation-timeline: scroll()) {
+    .ww-shell-header::before {
+      animation: ww-shell-glass linear both;
+      animation-timeline: scroll(nearest block);
+      animation-range: 0 8px;
+    }
+    @keyframes ww-shell-glass {
+      from {
+        opacity: 0;
+        transform: none;
+      }
+      to {
+        opacity: 1;
+        transform: translateY(-10px);
+      }
+    }
   }
   /* Full size while the search, the bell's panel or a toast is open, so none is scaled. */
   .ww-shell-header[data-stuck]:not(:focus-within, :has(.ww-notifications__toast))
-    :is(.ww-search, .ww-topbar__actions) {
+    :is(.ww-search, .ww-brand, .ww-topbar__actions) {
     transform: translateY(-5px) scale(0.8);
   }
   /* Each end shrinks toward its own edge, so the row stays edge to edge. */
-  .ww-shell-header .ww-search {
+  .ww-shell-header :is(.ww-search, .ww-brand) {
     transform-origin: left center;
   }
   .ww-shell-header .ww-topbar__actions {
