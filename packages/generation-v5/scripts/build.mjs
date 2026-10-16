@@ -84,15 +84,28 @@ writeFileSync(
   path.join(adapter, "protocol.ts"),
   boundary.replace('"./index.js"', '"@obsidion/core/types"'),
 )
+// The Noir artifacts embed the absolute paths of their sources. The bundle names them from fixed
+// roots instead, so its manifest digest does not depend on the checkout or the home directory.
+const pathRoots = [
+  [`${source}/`, "v5-wallet/"],
+  [`${path.join(homedir(), "nargo")}/`, "nargo/"],
+]
+const fixPaths = (text) => pathRoots.reduce((out, [from, to]) => out.replaceAll(from, to), text)
 const webWallet = path.join(source, "packages/web-wallet")
 run("pnpm", ["exec", "tsc", "--noEmit", "-p", "generation-adapter/tsconfig.json"], webWallet)
 execFileSync("pnpm", ["exec", "vite", "build", "--config", "generation-adapter/vite.config.ts"], {
   cwd: webWallet,
-  env: { ...env, GENERATION_OUT_DIR: dist, NODE_OPTIONS: "--max-old-space-size=8192" },
+  env: {
+    ...env,
+    GENERATION_OUT_DIR: dist,
+    GENERATION_PATH_ROOTS: JSON.stringify(pathRoots),
+    NODE_OPTIONS: "--max-old-space-size=8192",
+  },
   stdio: "inherit",
 })
 
-const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex")
+const digest = (data) => createHash("sha256").update(data).digest("hex")
+const sha256 = (file) => digest(readFileSync(file))
 const files = (dir) =>
   readdirSync(dir).flatMap((name) => {
     const full = path.join(dir, name)
@@ -111,7 +124,14 @@ writeFileSync(
       refundCircuits: Object.fromEntries(
         circuits.map((name) => [
           name,
-          sha256(path.join(source, `vendor/oxide/noir-projects/${name}/target/${name}.json`)),
+          digest(
+            fixPaths(
+              readFileSync(
+                path.join(source, `vendor/oxide/noir-projects/${name}/target/${name}.json`),
+                "utf8",
+              ),
+            ),
+          ),
         ]),
       ),
       files: Object.fromEntries(
