@@ -128,6 +128,7 @@ afterEach(() => {
   container.remove()
   __resetPreBootTapsForTests()
   window.history.replaceState(null, "", "/")
+  sessionStorage.clear()
 })
 
 async function mountAt(url: string) {
@@ -209,6 +210,14 @@ describe("the landing before the wallet is up", () => {
     expect(window.location.pathname).toBe("/")
     applyPreBootNavigation()
     expect(window.location.pathname).toBe("/enter")
+  })
+
+  it("stays up when its wordmark links to the landing it already is", async () => {
+    await mountAt("/claim")
+    await act(async () => host.querySelector<HTMLAnchorElement>("a.ww-brand")!.click())
+    expect(host.textContent).toContain("Get started")
+    applyPreBootNavigation()
+    expect(window.location.pathname).toBe("/")
   })
 
   it("navigates through the wallet's router once it is up", async () => {
@@ -315,6 +324,8 @@ describe("a payment link before the wallet is up", () => {
     expect(host.childNodes.length).toBe(0)
     applyPreBootNavigation()
     expect(window.location.pathname).toBe("/enter")
+    // The sign-in knows which link it claims.
+    expect(sessionStorage.getItem("obsidion.pending-claim")).toBe("frag")
 
     __resetPreBootTapsForTests()
     act(() => root.unmount())

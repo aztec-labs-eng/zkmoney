@@ -7,6 +7,7 @@ import { hasConnectStash } from "../features/contacts/connectReceive"
 import { InvitationChrome } from "../features/onboarding/InvitationChrome"
 import { drawnOfferTag } from "../features/onboarding/nameGrant"
 import { CreateWalletStep } from "../features/onboarding/steps/CreateWalletStep"
+import { stashClaimLink } from "../features/paylink/claimStash"
 import { withExpiry } from "../features/paylink/claimWindow"
 import {
   prefetchGoldenTicketOffer,
@@ -93,6 +94,8 @@ function PreBootVisitor({ link }: { link: PaymentLink }) {
   const navigate = useNavigate()
   // The offer needs no wallet: read now, the page has it when it mounts.
   useEffect(prefetchGoldenTicketOffer, [])
+  // Saved as the page does, so a sign-in started here still claims the link.
+  useEffect(() => stashClaimLink(link.fragment), [link.fragment])
   const offer = usePrefetchedGoldenTicketOffer()
   return (
     <ShellRoot>

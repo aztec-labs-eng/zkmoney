@@ -44,10 +44,15 @@ export function usePreBootLeft(): boolean {
 
 const pathOf = (to: To) => (typeof to === "string" ? to : createPath(to))
 
+/** The routes the pre-boot landing stands in for. */
+const LANDING = ["/", "/claim"]
+
 function leaveTo(to: To, replace: boolean): void {
-  left.set(true)
-  if (appNavigate) appNavigate(pathOf(to), { replace })
-  else pending = { to: pathOf(to), replace }
+  const path = pathOf(to)
+  // The landing linking to itself stays up; the wallet still takes the route.
+  if (!(LANDING.includes(location.pathname) && LANDING.includes(path))) left.set(true)
+  if (appNavigate) appNavigate(path, { replace })
+  else pending = { to: path, replace }
 }
 
 /** The pre-boot screen's router: its links and navigations become the wallet's. */
