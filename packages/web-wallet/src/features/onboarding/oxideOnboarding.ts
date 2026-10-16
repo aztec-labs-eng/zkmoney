@@ -758,7 +758,6 @@ async function registrationSessionDeps(
       publicClient,
       env,
       tuple,
-      network: config.network,
     }),
     seedSipaDeposit: makeRegistrationDepositSeeder({
       feeToken: env.feeToken,
@@ -787,6 +786,12 @@ export async function linkCoversTicketBurn(
 /** How a ticket-funded signup's redemption went before its claim was signed. */
 export type TicketRedemption = "none" | "redeemed" | "unavailable"
 
+/** The registration session's stages, plus a ticket signup's proof and the NameClaim after it. */
+export type SignupStage = OxideRegistrationStage | "ticket_prove" | "reserve"
+
+export const isRegistrationStage = (stage: SignupStage): stage is OxideRegistrationStage =>
+  stage === "derive" || stage === "claim" || stage === "broadcast"
+
 /**
  * A ticket-funded signup (the visitor chose to receive the link into a new account on a network
  * that issues tickets) redeems its golden ticket first, so the claim below quotes the ticket
@@ -802,6 +807,7 @@ export async function redeemLinkedGoldenTicket(
   config: WebWalletConfig,
   wallet: ObsidionWallet | undefined,
   ticket: TicketSignupStash | null,
+  onProving?: () => void,
 ): Promise<TicketRedemption> {
   if (!ticket) return "none"
   if (!wallet) throw new Error("wallet is still starting, try again in a moment")
@@ -811,6 +817,7 @@ export async function redeemLinkedGoldenTicket(
     secretKey: keys.secretKey,
     fragment: ticket.fragment,
     covers: linkCoversTicketBurn,
+    onProving,
   })
   if (outcome.amount !== undefined) updateTicketSignup({ amount: outcome.amount.toString() })
   switch (outcome.status) {
@@ -857,7 +864,7 @@ export async function claimTag(
   keys: OnboardingKeys,
   config: WebWalletConfig,
   wallet?: ObsidionWallet,
-  onStage?: (stage: OxideRegistrationStage) => void,
+  onStage?: (stage: SignupStage) => void,
   requireEarnedQuote = false,
   refundedRecord?: PendingRegistrationRecord,
   replacedRecord?: PendingRegistrationRecord,
@@ -947,7 +954,10 @@ export async function claimTag(
       // The session checks the name and account on L1 before requesting terms. Redeeming here
       // avoids spending a ticket on an account that already owns a name or on a taken name.
       ticketUnavailable =
-        (await redeemLinkedGoldenTicket(keys, config, wallet, ticket)) === "unavailable"
+        (await redeemLinkedGoldenTicket(keys, config, wallet, ticket, () =>
+          onStage?.("ticket_prove"),
+        )) === "unavailable"
+      if (ticket) onStage?.("reserve")
       const claim = await accountService.signDomain(...args)
       if (requireEarnedQuote || refundedRecord)
         assertEarnedQuote(claim.terms, await currentFpcFundingCut().catch(() => undefined))
@@ -1028,7 +1038,6 @@ export async function buildRetrySignDeps(
       publicClient,
       env,
       tuple,
-      network: config.network,
     }),
     seedSipaDeposit: makeRegistrationDepositSeeder({
       feeToken: env.feeToken,

@@ -150,6 +150,10 @@ describe("resolveBootConfig — golden ticket", () => {
     expect(config.goldenTicket?.token).toBe(MANIFEST_ENTRY.l2Token)
     expect(config.goldenTicket?.nodeUrl).toBe("https://node.staging.example")
     expect(config.goldenTicket?.classIds).toEqual([PAYLINK_DIRECT_CLASS_ID, PAYLINK_EMAIL_CLASS_ID])
+    expect(config.goldenTicket?.artifactManifest).toMatchObject({
+      profileId: "staging-v5",
+      versionId: "0.0.2",
+    })
   })
 
   it("stays off without a threshold, whatever stale token and node values say", async () => {

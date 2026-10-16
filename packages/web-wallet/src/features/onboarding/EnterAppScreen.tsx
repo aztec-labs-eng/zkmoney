@@ -71,6 +71,8 @@ import {
 } from "../../platform/auth/WebPasskeyIdentityMap"
 import { resolveSignInTag } from "../contacts/registryResolution"
 import { peekClaimStash } from "../paylink/claimStash"
+import { linkIdentity } from "../paylink/linkIdentity"
+import { isTicketSignupCreating, loadTicketSignupAttempt } from "../paylink/ticketSignupAccount"
 import { hasConnectStash } from "../contacts/connectReceive"
 import {
   BY_TAG_FAILURE_CODES,
@@ -607,8 +609,30 @@ export function EnterAppScreen() {
     return true
   }
 
-  /** A nameless account's way on: its reservation, else the signup it continues. */
+  /**
+   * The stashed link's signup this passkey's account was made for, picked back up on that link, where
+   * the claim keeps its ticket.
+   */
+  const stashedSignupLink = (result: Unclaimed): string | undefined => {
+    const fragment = peekClaimStash()
+    if (!fragment) return undefined
+    try {
+      const attempt = loadTicketSignupAttempt(config.rpId, linkIdentity(fragment))
+      if (!attempt || isTicketSignupCreating(attempt)) return undefined
+      const address = result.account.getAddress().toString().toLowerCase()
+      return attempt.l2Address.toLowerCase() === address ? fragment : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /** A nameless account's way on: its link's signup, its reservation, else the signup it continues. */
   const settleNameless = async (result: Unclaimed, entry: Entry) => {
+    const fragment = stashedSignupLink(result)
+    if (fragment) {
+      navigate(`/link#${fragment}`, { replace: true })
+      return
+    }
     if (await resumeReservation(result, entry)) return
     setRefusal({ name: GRANTED_REGISTRATION, message: "" })
   }
@@ -1304,7 +1328,12 @@ export function EnterAppScreen() {
               resumeTag ? (
                 pill("Back", "enter-back", back)
               ) : resuming ? (
-                pill("Continue signing up", "enter-cancel", () => claimRoute("?resume=1"))
+                // A passkey picked by mistake, such as another signup's, needs a way to a different one.
+                <>
+                  {pill("Continue signing up", "enter-continue", () => claimRoute("?resume=1"))}
+                  {pill("Show passkeys", "enter-show-passkeys", showPasskeys)}
+                  {pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
+                </>
               ) : refusal.committed ? (
                 <>
                   {pill("Continue signing up", "enter-continue", continueSignup)}

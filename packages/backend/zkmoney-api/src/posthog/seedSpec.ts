@@ -52,6 +52,7 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "onboarding_tag_claimed",
   "onboarding_tag_custody",
   "onboarding_oxide_stage",
+  "golden_ticket_proof",
   "onboarding_completed",
   "wallet_entered",
   "action_failed",
@@ -190,6 +191,11 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "method",
   "prev_stage_ms",
   "proving_ms",
+  "wasm_ms",
+  "witness_ms",
+  "backend_ms",
+  "prove_ms",
+  "total_ms",
   "reason",
   "referred",
   "simulation_ms",
@@ -677,6 +683,39 @@ export const DASHBOARDS: DashboardSpec[] = [
             breakdown: ["stage"],
           },
         ),
+      },
+      {
+        name: "Golden ticket proof time",
+        description:
+          "Median ms of each phase of the golden ticket proof on the visitor's device (wasm ready, witness solved, prover set up, proof), and of the whole proof where it finished. Counts are events, not people.",
+        query: trends([
+          ev("golden_ticket_proof", {
+            math: "median",
+            mathProperty: "wasm_ms",
+            label: "Wasm ready, median ms",
+          }),
+          ev("golden_ticket_proof", {
+            math: "median",
+            mathProperty: "witness_ms",
+            label: "Witness, median ms",
+          }),
+          ev("golden_ticket_proof", {
+            math: "median",
+            mathProperty: "backend_ms",
+            label: "Prover setup, median ms",
+          }),
+          ev("golden_ticket_proof", {
+            math: "median",
+            mathProperty: "prove_ms",
+            label: "Proof, median ms",
+          }),
+          ev("golden_ticket_proof", {
+            math: "median",
+            mathProperty: "total_ms",
+            filters: [where("status", "ok")],
+            label: "Whole proof, median ms",
+          }),
+        ]),
       },
       {
         name: "Onboarding failures",

@@ -346,9 +346,16 @@ function EntryRow({
   )
 }
 
+/** Where a running operation is, off its record: the tab line says once it is sent. */
+function stageOf(operation: OperationRecord): string | undefined {
+  if (operation.state !== "local") return undefined
+  return operation.provingStartedAt === undefined ? "Preparing" : "Proving"
+}
+
 /** A transaction still in progress, read off its operation. */
 function OperationRow({ operation, place }: { operation: OperationRecord; place?: TabPlace }) {
   const copy = flowCopy(operation.flow)
+  const stage = stageOf(operation)
   return (
     <div className="ww-notifications__item" role="status">
       <div className="ww-notifications__row">
@@ -357,7 +364,9 @@ function OperationRow({ operation, place }: { operation: OperationRecord; place?
         </div>
         <span className="ww-notifications__body">
           <span className="ww-notifications__title">{copy.live}</span>
-          <span className="ww-notifications__desc">{operation.summary}</span>
+          <span className="ww-notifications__desc">
+            {stage && stage !== copy.live ? `${operation.summary} · ${stage}` : operation.summary}
+          </span>
           <TabLine operationId={operation.operationId} place={place} />
         </span>
         <span className="ww-notifications__time">
