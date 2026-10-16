@@ -621,13 +621,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /** Sign an Oxide metadata digest as the WebAuthn challenge, without a UserOp or personal-sign wrapper. */
-  async signMetadataChallenge(challenge: `0x${string}`) {
+  async signMetadataChallenge(challenge: `0x${string}`, opts?: { signal?: AbortSignal }) {
     const storageId = getActiveStorageId()
     const credentialId = getActiveCredentialId()
     const provider = await this.getAuthProvider()
     if (!storageId || !credentialId || !(provider instanceof WebAuthnAlphaAuthProvider))
       throw new NoPasskeySessionError()
-    const result = await provider.signChallenge(Buffer.from(challenge.slice(2), "hex"))
+    const result = await provider.signChallenge(Buffer.from(challenge.slice(2), "hex"), opts)
     if (getActiveStorageId() !== storageId || getActiveCredentialId() !== credentialId)
       throw new SessionChangedError()
     const clientDataJSON =

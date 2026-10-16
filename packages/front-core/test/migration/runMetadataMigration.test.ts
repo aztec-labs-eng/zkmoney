@@ -17,7 +17,10 @@ describe("authorized migration run", () => {
     })
     await vi.advanceTimersByTimeAsync(10)
     expect(await run).toMatchObject({ phase: "needsAttention" })
-    expect(advance.mock.calls).toEqual([[true], [false]])
+    expect(advance.mock.calls).toEqual([
+      [true, expect.any(AbortSignal)],
+      [false, expect.any(AbortSignal)],
+    ])
     await vi.advanceTimersByTimeAsync(100)
     expect(advance).toHaveBeenCalledTimes(2)
   })

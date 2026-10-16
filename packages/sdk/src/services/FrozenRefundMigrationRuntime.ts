@@ -37,7 +37,11 @@ import { keccak256, toHex, type Address } from "viem"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
-import { WebAuthnAlphaAuthProvider } from "../obsidion/alpha/auth/WebAuthnAlphaAuthProvider.js"
+import {
+  WebAuthnAlphaAuthProvider,
+  type SignChallengeOptions,
+  type WebAuthnSignResult,
+} from "../obsidion/alpha/auth/WebAuthnAlphaAuthProvider.js"
 import {
   FrozenMetadataMigrationSource,
   type FrozenMigrationRuntime,
@@ -75,13 +79,21 @@ interface Options {
 }
 
 /** The alpha account's passkey as the owner a frozen refund authorizes with. */
+export type RefundChallengeSigner = (
+  challenge: Buffer,
+  opts?: SignChallengeOptions,
+) => Promise<WebAuthnSignResult>
+
+/** `wrapSigner` lets the host reuse an approval it saved for the same challenge. */
 export async function passkeyRefundOwner(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
+  wrapSigner: (sign: RefundChallengeSigner) => RefundChallengeSigner = (sign) => sign,
 ): Promise<RefundOwner> {
   const auth = account.getAuthProvider()
   if (!(auth instanceof WebAuthnAlphaAuthProvider))
     throw new Error("A frozen refund is authorized with the account's passkey")
+  const signChallenge = wrapSigner((challenge, opts) => auth.signChallenge(challenge, opts))
   const address = account.getAddress()
   const instance = await wallet.pxe.getContractInstance(address)
   if (!instance) throw new Error("The account instance is not registered in this PXE")
@@ -100,7 +112,7 @@ export async function passkeyRefundOwner(
       signer: {
         publicKey: { x, y },
         sign: async (message) => {
-          const signed = await auth.signChallenge(message.toBuffer())
+          const signed = await signChallenge(message.toBuffer())
           return {
             authenticatorData: Buffer.from(signed.authenticatorData),
             clientDataJSON: Buffer.from(signed.clientDataJSON),
@@ -492,6 +504,7 @@ export async function createLocalMetadataMigrationSource(
     sourceChain?: { wallet: ObsidionWallet; account: ObsidionAccount }
     /** The source account's swept deposits on the source portal, read on the source rollup. */
     depositDescriptors(opts: { fresh: boolean }): Promise<FrozenDepositDescriptor[]>
+    wrapRefundSigner?: (sign: RefundChallengeSigner) => RefundChallengeSigner
   },
 ) {
   const client = options.client as unknown as ViemClient
@@ -517,7 +530,7 @@ export async function createLocalMetadataMigrationSource(
       inbox: await depositInbox(client, portal),
       rollup: info.l1ContractAddresses.rollupAddress.toString() as Address,
       rollupVersion: BigInt(info.rollupVersion),
-      owner: await passkeyRefundOwner(chain.wallet, chain.account),
+      owner: await passkeyRefundOwner(chain.wallet, chain.account, options.wrapRefundSigner),
       resolveSpendMetadata: await chain.account.makeSpendMetadataResolver(),
       depositMetadata: await (
         await chain.account.makeDepositSpendMetadataResolver()

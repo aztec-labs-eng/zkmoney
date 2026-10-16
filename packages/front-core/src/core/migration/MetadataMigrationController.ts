@@ -5,6 +5,7 @@ import {
   type MetadataMigrationRecord,
   type MetadataMigrationSteps,
 } from "./metadataMigrationFlow"
+import type { ApprovalGate } from "./savedApprovals"
 
 /** Durable migration driver. The host supplies storage and the SDK contract adapter. */
 export class MetadataMigrationController {
@@ -17,6 +18,7 @@ export class MetadataMigrationController {
     private readonly steps: MetadataMigrationSteps,
     private readonly key: string,
     private readonly lock: StorageLock = (fn) => fn(),
+    private readonly gate?: ApprovalGate,
   ) {}
 
   getSnapshot = () => this.record
@@ -39,22 +41,29 @@ export class MetadataMigrationController {
   }
 
   /** start=true is the user's initial action; subsequent calls reconcile the same saved plan. */
-  advance(start = false): Promise<MetadataMigrationRecord | null> {
+  advance(start = false, signal?: AbortSignal): Promise<MetadataMigrationRecord | null> {
     if (this.running) return this.running
     const run = this.lock(async () => {
+      if (this.gate) this.gate.signal = signal
       const raw = await this.storage.getItem(this.key)
       const existing = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : null
       if (!existing && !start) return null
       const record = existing ?? newMetadataMigration(this.key, await this.steps.binding())
-      const result = await advanceMetadataMigration(record, this.steps, async (next) => {
-        await this.storage.setItem(this.key, JSON.stringify(next))
-        this.publish(next)
-      })
+      const result = await advanceMetadataMigration(
+        record,
+        this.steps,
+        async (next) => {
+          await this.storage.setItem(this.key, JSON.stringify(next))
+          this.publish(next)
+        },
+        { start, signal },
+      )
       this.publish(result)
       return result
     })
     this.running = run.finally(() => {
       this.running = undefined
+      if (this.gate) this.gate.signal = undefined
     })
     return this.running
   }

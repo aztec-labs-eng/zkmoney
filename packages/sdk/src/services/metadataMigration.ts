@@ -39,6 +39,18 @@ export interface MetadataDestination {
   operationExecutor: Address
 }
 
+/**
+ * The saved plan no longer matches the chain: its consent, routing or source batch is out of date.
+ * Only this error lets the durable flow discard the plan and prepare again; any other failure keeps
+ * it, so a retry reuses its saved approvals.
+ */
+export class StalePlanError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "StalePlanError"
+  }
+}
+
 function address(value: string | undefined, field: string): Address {
   if (!value || !/^0x[0-9a-f]{40}$/i.test(value) || value.toLowerCase() === zeroAddress) {
     throw new Error(`Metadata migration requires ${field} in the destination manifest`)
@@ -89,7 +101,9 @@ export async function readMetadataDestinationState(
   ])
   if (BigInt(chainId) !== destination.chainId) throw new Error("Destination L1 chain changed")
   if (!same(registry, destination.metadataRegistry) || !same(controller, destination.controller)) {
-    throw new Error("Destination metadata registry or controller changed; prepare migration again")
+    throw new StalePlanError(
+      "Destination metadata registry or controller changed; prepare migration again",
+    )
   }
   if (!same(implementation, destination.implementation)) {
     throw new Error("Destination factory does not serve the requested metadata implementation")
@@ -198,7 +212,9 @@ export async function assertMetadataUpdateFresh(
     prepared.intent.owner,
   )
   if (!same(state, prepared.intent.expectedStateHash)) {
-    throw new Error("Destination metadata changed; prepare migration again before broadcasting")
+    throw new StalePlanError(
+      "Destination metadata changed; prepare migration again before broadcasting",
+    )
   }
 }
 

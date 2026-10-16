@@ -7,7 +7,7 @@ export async function runMetadataMigration(
 ) {
   let start = true
   while (!options.signal.aborted) {
-    const record = await controller.advance(start)
+    const record = await controller.advance(start, options.signal)
     start = false
     await options.onProgress?.()
     if (!record || record.phase === "done" || record.phase === "needsAttention") return record

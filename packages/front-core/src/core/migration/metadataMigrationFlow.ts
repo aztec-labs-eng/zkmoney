@@ -1,3 +1,5 @@
+import { StalePlanError } from "@obsidion/sdk"
+
 /** Shared migration driver. Contract actions live in the SDK adapter; this layer owns durability. */
 export type MetadataMigrationPhase =
   | "preparing"
@@ -18,12 +20,16 @@ export interface MetadataMigrationRecord {
   phase: MetadataMigrationPhase
   /** Signed public plan and derivation coordinates. Routing is re-derived and verified by the SDK. */
   plan?: string
+  /** What an unfinished preparation saved before its approvals; resuming it asks for the same ones. */
+  draft?: string
   bootstrapTx?: string
   bootstrapStatus?: MigrationTxState
   subscriptionTx?: string
   subscriptionStatus?: MigrationTxState
   allowance: "unspent" | "unknown" | "spent" | "registered"
   error?: string
+  /** The error was a stale plan, so the next run prepares again. */
+  stale?: boolean
 }
 
 export interface MetadataMigrationObservation {
@@ -41,19 +47,28 @@ export interface MetadataMigrationObservation {
 
 export interface MetadataMigrationSteps {
   binding(): Promise<string>
-  /** Derive metadata and prepare the first sufficient refund batch and every signature. No tx. */
-  prepare(): Promise<string>
+  /**
+   * Derive metadata and prepare the first sufficient refund batch and every signature. No tx.
+   * Resumes `draft`; `saveDraft` must resolve durably before the approval that follows it.
+   */
+  prepare(
+    draft: string | undefined,
+    saveDraft: (draft: string) => Promise<void>,
+    signal?: AbortSignal,
+  ): Promise<string>
+  /** Rebuild from saved approvals what the next publication needs, before anything is sent. */
+  ready(plan: string, signal?: AbortSignal): Promise<void>
   observe(record: MetadataMigrationRecord): Promise<MetadataMigrationObservation>
   /** The callback MUST resolve durably before the proven tx is submitted to the node. */
   broadcast(plan: string, onTxHash: (txHash: string) => Promise<void>): Promise<void>
   /** Live source: withdraw to the prepared SIPA. Frozen/external: observe funding only. */
-  fund(plan: string): Promise<void>
+  fund(plan: string, signal?: AbortSignal): Promise<void>
   subscribe(plan: string, onTxHash: (txHash: string) => Promise<void>): Promise<void>
   /**
    * Only ordinary DepositSIPAs, and only after recurring sponsorship is established. `published` is
    * false when the destination record was already current, so no bootstrap carried a first deposit.
    */
-  recoverRemaining(plan: string, published: boolean): Promise<void>
+  recoverRemaining(plan: string, published: boolean, signal?: AbortSignal): Promise<void>
 }
 
 export function newMetadataMigration(id: string, binding: string): MetadataMigrationRecord {
@@ -71,15 +86,24 @@ export const metadataMigrationPhaseLabel: Record<MetadataMigrationPhase, string>
   needsAttention: "Migration needs attention",
 }
 
+/** Matched by name too: the error may come from another copy of the sdk module. */
+function isStalePlan(error: unknown): boolean {
+  return error instanceof StalePlanError || (error as Error | undefined)?.name === "StalePlanError"
+}
+
 /**
  * Advance at most one transaction action per invocation. Reconcile before acting, including after
  * a restart or a rejected RPC response. An unknown submission is never treated as a free retry.
  * A completed migration is observed again, since funds can reach the source after it.
+ *
+ * `start` is the user's own action: before anything is published it first rebuilds the saved plan,
+ * so `signal` can still stop it. A cancel leaves the record as last saved.
  */
 export async function advanceMetadataMigration(
   initial: MetadataMigrationRecord,
   steps: MetadataMigrationSteps,
   persist: (record: MetadataMigrationRecord) => Promise<void>,
+  { start = false, signal }: { start?: boolean; signal?: AbortSignal } = {},
 ): Promise<MetadataMigrationRecord> {
   let record = { ...initial }
   const save = async (patch: Partial<MetadataMigrationRecord>) => {
@@ -90,14 +114,20 @@ export async function advanceMetadataMigration(
     if ((await steps.binding()) !== record.binding) {
       throw new Error("Switch back to the account and deployments used to start this migration")
     }
-    // No hash means this driver never authorized RPC submission. A user-triggered retry may
-    // obtain fresh metadata consent after a stale-state rejection. Submitted plans stay intact.
-    if (record.phase === "needsAttention" && !record.bootstrapTx && !record.subscriptionTx) {
-      await save({ plan: undefined, phase: "preparing", error: undefined })
+    // No hash means this driver never authorized RPC submission. A stale plan is prepared again,
+    // with fresh consent; any other stop keeps it and its saved approvals. Submitted plans stay intact.
+    const unpublished = !record.bootstrapTx && !record.subscriptionTx
+    if (record.phase === "needsAttention" && unpublished && record.stale) {
+      await save({ plan: undefined, draft: undefined, phase: "preparing", stale: undefined })
     }
     if (!record.plan) {
-      await save({ phase: "preparing", error: undefined })
-      await save({ plan: await steps.prepare(), phase: "broadcasting" })
+      await save({ phase: "preparing", error: undefined, stale: undefined })
+      const plan = await steps.prepare(record.draft, (draft) => save({ draft }), signal)
+      signal?.throwIfAborted()
+      await save({ plan, draft: undefined, phase: "broadcasting" })
+    } else if (start && unpublished) {
+      await steps.ready(record.plan, signal)
+      signal?.throwIfAborted()
     }
     const plan = record.plan!
     const observed = await steps.observe(record)
@@ -117,7 +147,8 @@ export async function advanceMetadataMigration(
       await save({ phase: "done", error: undefined })
     } else if (observed.recurringSponsorship && observed.metadataSettled) {
       await save({ phase: "recovering", error: undefined })
-      await steps.recoverRemaining(plan, !!record.bootstrapTx)
+      signal?.throwIfAborted()
+      await steps.recoverRemaining(plan, !!record.bootstrapTx, signal)
     } else if (observed.messagesReady) {
       if (record.subscriptionTx && observed.subscriptionStatus !== "dropped") {
         if (observed.subscriptionStatus === "reverted") {
@@ -129,7 +160,9 @@ export async function advanceMetadataMigration(
         return record
       }
       await save({ phase: "subscribing", error: undefined })
+      signal?.throwIfAborted()
       await steps.subscribe(plan, async (txHash) => {
+        signal?.throwIfAborted()
         await save({ subscriptionTx: txHash, subscriptionStatus: "unknown" })
       })
     } else if (record.bootstrapTx) {
@@ -151,7 +184,8 @@ export async function advanceMetadataMigration(
         })
       } else if (observed.bootstrapStatus === "included") {
         await save({ phase: "funding", error: undefined })
-        await steps.fund(plan)
+        signal?.throwIfAborted()
+        await steps.fund(plan, signal)
         await save({ phase: "awaitingMessages" })
       } else {
         await save({ phase: "broadcasting", error: undefined })
@@ -163,7 +197,10 @@ export async function advanceMetadataMigration(
         )
       }
       await save({ phase: "broadcasting", error: undefined })
+      signal?.throwIfAborted()
+      // Called before submission: a cancel here means nothing is sent.
       await steps.broadcast(plan, async (txHash) => {
+        signal?.throwIfAborted()
         await save({
           bootstrapTx: txHash,
           bootstrapStatus: "unknown",
@@ -172,9 +209,11 @@ export async function advanceMetadataMigration(
       })
     }
   } catch (error) {
+    if (signal?.aborted) return record
     await save({
       phase: "needsAttention",
       error: error instanceof Error ? error.message : String(error),
+      stale: isStalePlan(error) || undefined,
     })
   }
   return record
