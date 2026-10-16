@@ -446,7 +446,7 @@ export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_250_000
  * fails the FPC's fee cap. */
 export const CLAIM_FPC_MAX_FEE_PER_GAS = 10n ** 13n
 
-// Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, DAI on
+// Every network runs an 18-dec stablecoin (a mintable mock on sandbox/testnet, DAI on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
 // different decimals is a single-entry change. Nothing here reads env or ambient
 // network, so this stays outside the eager-evaluation ordering contract for the

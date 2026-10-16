@@ -32,7 +32,7 @@ import {
   predictSIPA,
   readRegistrationController,
   readUserAddress,
-  TestERC20Abi,
+  MintableTokenAbi,
   encodeDeploySIPA,
   type RegistrationIntent,
   type SipaDeployArgs,
@@ -637,7 +637,7 @@ describe.skipIf(!dockerAvailable())(
         // The sweep fee went to the relayer and the remainder bridged back; the tag itself cost nothing.
         const sipaLeft = (await publicClient.readContract({
           address: l1.testToken,
-          abi: TestERC20Abi,
+          abi: MintableTokenAbi,
           functionName: "balanceOf",
           args: [sipaAddress],
         })) as bigint

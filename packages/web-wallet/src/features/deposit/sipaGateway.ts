@@ -124,8 +124,8 @@ import { predictSipaCandidate } from "./sipaPredict"
 /** How long one read of the resolver deployments serves the watcher. */
 const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
 
-/** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
-const TEST_ERC20_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
+/** The sandbox token's open mint (faucet convenience; a real sender already holds funds). */
+const SANDBOX_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
 
 /** Progress stages for a wallet-driven deposit. */
 export type DepositStage =
@@ -1436,7 +1436,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       onStage("minting")
       const mintHash = await walletClient.writeContract({
         address: token,
-        abi: TEST_ERC20_MINT_ABI,
+        abi: SANDBOX_MINT_ABI,
         functionName: "mint",
         args: [account, amount],
         account,

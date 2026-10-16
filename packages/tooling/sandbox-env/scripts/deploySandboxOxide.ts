@@ -76,11 +76,9 @@ import {
   MockV3AggregatorBytecode,
   MockWETH9Abi,
   MockWETH9Bytecode,
+  NamePortalAbi,
   MintableTokenAbi,
   MintableTokenBytecode,
-  NamePortalAbi,
-  TestERC20Abi,
-  TestERC20Bytecode,
   RegistrationControllerAbi,
   EntryPointAbi,
   DEPOSIT_SWEEP_FEE,
@@ -191,7 +189,7 @@ const DEFAULT_RESOLVER_L2_ACCOUNT_SALT =
 const DEFAULT_RESOLVER_PRIVATE_KEY =
   "0xf623912686577ff1637a96581f2954966a96a8b4bc5710bb4ff52ff70af524b7"
 // Portal caps in RAW token units, so they have to use the decimals of the token they gate —
-// TestERC20, which is 18-dp (the L2 OxideToken mirrors it below). At a 6-dp scale the global cap
+// the sandbox DAI, which is 18-dp (the L2 OxideToken mirrors it below). At a 6-dp scale the global cap
 // came to 5e11 raw units, a fraction of a single token, and every realistic deposit reverted
 // `Caps__GlobalLimitSurpassed`. 1 token/s, 500k global.
 const ONE_TOKEN = 10n ** 18n
@@ -713,7 +711,7 @@ async function deploySwapOnWithdrawStack(
   await waitFor(
     await client.writeContract({
       address: dai,
-      abi: TestERC20Abi,
+      abi: MintableTokenAbi,
       functionName: "mint",
       args: [daiWethPair, SWAP_PAIR_DAI_RESERVE],
     }),
@@ -944,17 +942,17 @@ async function deploySharedContracts(c: {
   )
   // Deploy the fee token before the registry: the RegistrationController constructor binds
   // FEE_TOKEN as an immutable (registration deposits must arrive in it), so it must exist first.
-  // Sandbox uses the 18-dp TestERC20 the L2 OxideToken mirrors.
+  // Sandbox DAI is an 18-dp MintableToken, which the L2 OxideToken mirrors.
   const tokenHash = await walletClient.deployContract({
     account: deployer,
     chain: foundry,
-    abi: TestERC20Abi,
-    bytecode: TestERC20Bytecode,
-    args: ["DAI", "DAI", deployer.address],
+    abi: MintableTokenAbi,
+    bytecode: MintableTokenBytecode,
+    args: ["DAI", "DAI", 18],
   })
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
   const token = tokenReceipt.contractAddress
-  if (!token) throw new Error("TestERC20 deployment returned no contract address")
+  if (!token) throw new Error("DAI deployment returned no contract address")
   // Registration wiring (registration-by-deposit). Beneficiary id 0 is the domain owner; the operator
   // adds the real FPC funder later via addBeneficiary.
   const domainOwnerAddress = privateKeyToAccount(c.domainOwnerKey).address

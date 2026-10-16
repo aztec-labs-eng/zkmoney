@@ -36,8 +36,8 @@ import {
   deployOxideAccountFactory,
   predictAccountAddress,
   encodeAccountInitCode,
-  TestERC20Abi,
-  TestERC20Bytecode,
+  MintableTokenAbi,
+  MintableTokenBytecode,
   predictSIPA,
   getAuthKeys,
 } from "@oxide/l1-contracts"
@@ -79,10 +79,10 @@ beforeAll(async () => {
     createExtendedL1Client([anvil.rpcUrl], deployer, foundry),
     createLogger("wallet-recovery"),
   )
-  token = await deployContract(wallet, client, TestERC20Abi, TestERC20Bytecode, [
+  token = await deployContract(wallet, client, MintableTokenAbi, MintableTokenBytecode, [
     "Test",
     "T",
-    deployer.address,
+    18,
   ])
   accountFactory = await deployOxideAccountFactory(wallet, client)
   // Recovery never reaches the portal; the mock only gives the table a portal to route to.
@@ -119,7 +119,7 @@ async function mint(address: Address) {
       account: deployer,
       chain: foundry,
       address: token,
-      abi: TestERC20Abi,
+      abi: MintableTokenAbi,
       functionName: "mint",
       args: [address, amount],
     }),

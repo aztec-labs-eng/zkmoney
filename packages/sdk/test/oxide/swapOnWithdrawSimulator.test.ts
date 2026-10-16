@@ -70,7 +70,7 @@ function tokenWithBalanceSlot(slot: bigint | undefined) {
 }
 
 describe("findBalanceOfSlot", () => {
-  it("finds OpenZeppelin's slot 0 (the sandbox TestERC20) in one call", async () => {
+  it("finds OpenZeppelin's slot 0 (the sandbox MintableToken) in one call", async () => {
     const client = tokenWithBalanceSlot(0n)
     await expect(
       findBalanceOfSlot(client, "0x000000000000000000000000000000000000da1a"),

@@ -14,8 +14,8 @@ import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
   OxidePortalContract,
-  TestERC20Abi,
-  TestERC20Bytecode,
+  MintableTokenAbi,
+  MintableTokenBytecode,
   PlainWithdrawalSubsidyAbi,
   deployPortalFactory,
   deployProverSubsidy,
@@ -87,25 +87,9 @@ export async function deploySandboxSky(params: {
 
   console.log("Deploying the Sky L1 contracts...")
   const deployedAtBlock = String(await publicClient.getBlockNumber())
-  const usds = await deploy(TestERC20Abi, TestERC20Bytecode, ["USDS", "USDS", owner])
+  const usds = await deploy(MintableTokenAbi, MintableTokenBytecode, ["USDS", "USDS", 18])
   const daiUsds = await deploy(MockDaiUsdsAbi, MockDaiUsdsBytecode, [dai, usds, owner])
   const sUsds = await deploy(MockSUsdsAbi, MockSUsdsBytecode, [usds, owner])
-  // The converter mints each token for the other, and the vault mints the USDS its yield pays.
-  for (const [token, minter] of [
-    [dai, daiUsds],
-    [usds, daiUsds],
-    [usds, sUsds],
-  ] as const) {
-    const hash = await client.writeContract({
-      address: token,
-      abi: TestERC20Abi,
-      functionName: "addMinter",
-      args: [minter],
-    })
-    if ((await publicClient.waitForTransactionReceipt({ hash })).status !== "success") {
-      throw new Error(`addMinter(${minter}) on ${token} reverted`)
-    }
-  }
   // Sky's portal shares the DAI deployment's TeeRegistry, as it shares its enclave image.
   const teeRegistry = await new OxidePortalContract(client, daiPortal).getTeeRegistry()
   const portalFactory = await deployPortalFactory(client, {

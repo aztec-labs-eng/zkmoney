@@ -4,7 +4,7 @@ import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { foundry } from "viem/chains"
 import { type Address, type Hex } from "viem"
-import { TestERC20Abi } from "@oxide/l1-contracts"
+import { MintableTokenAbi } from "@oxide/l1-contracts"
 import { L1_RPC_URL } from "@obsidion/core/constants"
 import {
   buildWithdrawFinalizationCall,
@@ -38,7 +38,7 @@ export async function finalizePaylinkWithdrawal(
   const balance = () =>
     publicClient.readContract({
       address: deployment.testToken,
-      abi: TestERC20Abi,
+      abi: MintableTokenAbi,
       functionName: "balanceOf",
       args: [recipient],
     })
