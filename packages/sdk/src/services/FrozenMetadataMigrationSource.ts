@@ -9,7 +9,12 @@ import type { MetadataMigrationSource, MigrationSourceQuote } from "./MetadataMi
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
-import { ApprovalNeededError, readOrdinaryDepositFee, StalePlanError } from "./metadataMigration.js"
+import {
+  ApprovalNeededError,
+  MigrationHaltedError,
+  readOrdinaryDepositFee,
+  StalePlanError,
+} from "./metadataMigration.js"
 import {
   migrationDepositCalls,
   migrationSipaCoordinates,
@@ -477,7 +482,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       signal?.throwIfAborted()
       const resolved = await this.resolve(batch)
       if (resolved.sipaAddress.toLowerCase() !== batch.recipient.toLowerCase())
-        throw new Error("Remaining-funds SIPA changed")
+        throw new MigrationHaltedError("recipient", "Remaining-funds SIPA changed")
       const { operation } = await this.restore(id, resolved.sipaAddress)
       const innerCalls = [
         ...(await broadcastL1Operation(o.broadcaster, operation).request()).calls,
@@ -511,7 +516,8 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         if (!(await o.runtime.refunded(batch.sourceSelection!))) {
           const receipt = await o.wallet.node.getTxReceipt(TxHash.fromString(batch.broadcastTx))
           if (receipt.executionResult === TxExecutionResult.REVERTED)
-            throw new Error(
+            throw new MigrationHaltedError(
+              "reverted",
               "Remaining-funds broadcast reverted; its saved refund requires attention",
             )
           continue

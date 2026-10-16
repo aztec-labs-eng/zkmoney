@@ -174,4 +174,15 @@ describe("upgrade activity", () => {
 
     expect(activity.items()[0]).toMatchObject({ first: true, state: "planned" })
   })
+
+  it("saves a batch even when activity cannot read the runs", async () => {
+    const s = storage()
+    s.items.set("metadata-migration/runs", JSON.stringify([RUN]))
+    s.items.set(RUN, "{corrupt")
+    const writes = UpgradeActivity.get(s).reporting(RUN, s)
+
+    await writes.setItem(`${RUN}/source/remaining-0`, JSON.stringify(batch({ broadcastTx: "0xa" })))
+
+    expect(s.items.has(`${RUN}/source/remaining-0`)).toBe(true)
+  })
 })

@@ -23,6 +23,7 @@ import {
   ActivityFeed,
   SIPADepositStore,
   TransactionStorage,
+  UpgradeActivity,
   RequestStorage,
   approvedContactTags,
   buildPaidLinkRows,
@@ -617,6 +618,11 @@ export function useActivityEntries(): ActivityEntriesState {
   const { records: depositRecords, hydrated: depositsHydrated } = useCachedRecords(
     useMemo(() => SIPADepositStore.get(webStorage), []),
   )
+  const upgrades = UpgradeActivity.get(webStorage)
+  const upgradesHydrated = useSyncExternalStore(
+    useCallback((listener: () => void) => upgrades.onChanged(listener), [upgrades]),
+    () => upgrades.loaded(),
+  )
   const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [transactionsHydrated, setTransactionsHydrated] = useState(false)
@@ -644,7 +650,12 @@ export function useActivityEntries(): ActivityEntriesState {
   // time crosses those boundaries, and offers neither until the tip has been read.
   const chainNow = usePolledChainSeconds(paylinkDeps?.wallet.node)
 
-  useEffect(() => feed.onChanged(setItems), [feed])
+  // Read again once subscribed: a source can load between the first render and this effect.
+  useEffect(() => {
+    const unsubscribe = feed.onChanged(setItems)
+    setItems(feed.list())
+    return unsubscribe
+  }, [feed])
 
   // A just-created paylink or a tapped notification lands here with its row key in router state;
   // open its detail once the row exists, then clear the state so a back/refresh doesn't reopen it.
@@ -1344,6 +1355,7 @@ export function useActivityEntries(): ActivityEntriesState {
     }),
     hydrated:
       depositsHydrated &&
+      upgradesHydrated &&
       withdrawalsHydrated &&
       transactionsHydrated &&
       requestsHydrated &&

@@ -755,7 +755,7 @@ describe("MigrationDetectionMount — metadata resume", () => {
     expect(container.textContent).toContain("Waiting for your first transfer to arrive")
     await act(async () => finish())
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      "Your upgrade stopped before it finished. Continue to try again.",
+      "Your upgrade couldn't finish a step. Continue to try again.",
     )
     expect(button.disabled).toBe(false)
     expect(button.textContent).toBe("Continue upgrade")
@@ -874,6 +874,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     plan?: string
     draft?: string
     error?: string
+    refused?: boolean
     approvals?: { approved: number; total: number }
   }
   let snapshot: RunRecord | null
@@ -1014,10 +1015,10 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(button("Continue approving (2 of 6)")).toBeDefined()
   })
 
-  it("asks to approve funds that reached the old version later", async () => {
+  it("asks for an approval the run is missing", async () => {
     boot({ phase: "needsApproval", plan: "p" })
     await render()
-    expect(button("Approve new funds")).toBeDefined()
+    expect(button("Approve and continue")).toBeDefined()
   })
 
   it("continues approvals a saved plan's refused prompt left", async () => {
@@ -1036,13 +1037,18 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
 
   it("shows a refused approval while the scan after it is still running", async () => {
     runTo(
-      { phase: "needsAttention", error: "Not allowed", approvals: { approved: 1, total: 6 } },
+      {
+        phase: "needsAttention",
+        error: "Not allowed",
+        refused: true,
+        approvals: { approved: 1, total: 6 },
+      },
       false,
     )
     await render()
     h.probe.mockImplementation(() => new Promise(() => {}))
     await act(async () => button("Upgrade now")!.click())
-    expect(detectedModal()?.textContent).toContain("The passkey request was cancelled")
+    expect(detectedModal()?.textContent).toContain("The passkey request was closed")
     expect(button("Continue approving (2 of 6)")?.disabled).toBe(false)
   })
 

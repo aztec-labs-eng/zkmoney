@@ -63,7 +63,7 @@ import { runUserFlow, useUserFlowActive } from "../provingGate"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { PayWorking } from "../contacts/PayWorking"
 import { UpgradeIntro } from "./UpgradeIntro"
-import { upgradePhaseLabel, upgradeStopText } from "./upgradeCopy"
+import { continueLabel, upgradePhaseLabel, upgradeStopText } from "./upgradeCopy"
 import "./migration.css"
 import { createWebMetadataMigration, webMetadataMigrationKey } from "./createWebMetadataMigration"
 import {
@@ -510,7 +510,7 @@ export function MigrationDetectionMount() {
       }
       const description =
         waiting === "needsApproval"
-          ? "More funds reached your old version. Approve moving them."
+          ? "Your upgrade needs another approval. Open it to continue."
           : waiting === "needsAttention"
             ? "Your upgrade stopped. Open it to see why and continue."
             : "Your upgrade is paused. Open it to continue."
@@ -576,12 +576,17 @@ export function MigrationDetectionMount() {
           let shownPlan: string | undefined
           const progress = {
             signal: run.signal,
+            // Display only: a failed read never stops the run, and the next pass reads again.
             onProgress: async () => {
               const plan = session.controller.getSnapshot()?.plan
               if (plan && plan !== shownPlan) {
-                const funding = await session.service.funding(plan)
-                if (!run.signal.aborted) setFunding(funding)
-                shownPlan = plan
+                try {
+                  const funding = await session.service.funding(plan)
+                  if (!run.signal.aborted) setFunding(funding)
+                  shownPlan = plan
+                } catch (error) {
+                  console.warn("[migration] funding read failed:", error)
+                }
               }
             },
           }
@@ -596,6 +601,7 @@ export function MigrationDetectionMount() {
                 async () => {
                   const record = await runMetadataMigration(session.controller, {
                     ...progress,
+                    retry: true,
                     untilArriving: true,
                     onPrepared: () => setPrepared(true),
                   })
@@ -737,7 +743,9 @@ export function MigrationDetectionMount() {
       </Modal>
     )
   }
-  const phase = metadataRecord ? upgradePhaseLabel[metadataRecord.phase] : undefined
+  // A stop while the run is going is one it is trying again: the user sees only the one it ends on.
+  const retrying = runActive && metadataRecord?.phase === "needsAttention"
+  const phase = metadataRecord && !retrying ? upgradePhaseLabel[metadataRecord.phase] : undefined
   const working = runActive && !handedOff && (handsOff || !metadataFlow)
   const approvals = metadataRecord?.approvals
   return (
@@ -839,24 +847,16 @@ export function MigrationDetectionMount() {
               </p>
             )}
             {phase && <p className="ww-migration__note">{phase}</p>}
-            {metadataRecord?.error && (
+            {metadataRecord?.error && !retrying && (
               <p className="ww-migration__note" role="alert">
                 {upgradeStopText(metadataRecord)}
               </p>
             )}
-            {funding && metadataRecord?.phase !== "done" && (
+            {funding?.external && metadataRecord?.phase !== "done" && (
               <p className="ww-migration__note">
-                {funding.external ? (
-                  <>
-                    Send at least {formatUnits(funding.minimumAmount, funding.decimals)}{" "}
-                    {funding.symbol} (token <code>{funding.token}</code>) on Ethereum to your
-                    upgrade address <code>{funding.address}</code>.
-                  </>
-                ) : (
-                  <>
-                    Your old funds go to your upgrade address <code>{funding.address}</code>.
-                  </>
-                )}{" "}
+                Send at least {formatUnits(funding.minimumAmount, funding.decimals)}{" "}
+                {funding.symbol} (token <code>{funding.token}</code>) on Ethereum to your upgrade
+                address <code>{funding.address}</code>.{" "}
                 {formatUnits(funding.fee, funding.decimals)} {funding.symbol} pays for the upgrade;
                 the rest reaches your balance.
               </p>
@@ -925,14 +925,6 @@ function planSourceState(record: MetadataMigrationRecord | null): string | undef
   }
 }
 
-/** What continuing a saved run does next. */
-function continueLabel(record: MetadataMigrationRecord): string {
-  if (record.phase === "needsApproval") return "Approve new funds"
-  const approvals = record.approvals
-  if (approvals && approvals.approved < approvals.total)
-    return `Continue approving (${approvals.approved + 1} of ${approvals.total})`
-  return "Continue upgrade"
-}
 
 /** Funds a source's first batch could move: a balance, or a frozen source's unclaimed deposits. */
 function holdsFunds(r: HistoricResidualSummary): boolean {
