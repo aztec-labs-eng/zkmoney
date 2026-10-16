@@ -76,6 +76,8 @@ import {
   MockV3AggregatorBytecode,
   MockWETH9Abi,
   MockWETH9Bytecode,
+  MintableTokenAbi,
+  MintableTokenBytecode,
   NamePortalAbi,
   TestERC20Abi,
   TestERC20Bytecode,
@@ -579,13 +581,19 @@ async function etchRelayerPriceFeed(
   }
 }
 
-// Mock output per 1e18 DAI in: 0.99 tokens (off parity so a rate mixup shows in amounts) and
-// 1/3000 ETH (the price-feed stub's $3,000).
-const SWAP_STABLE_RATE = 99n * 10n ** 16n
+// USDC and USDT have mainnet's 6 decimals: the escrow's stable min-out assumes them, so 18-dp mocks
+// would let any rate through.
+const STABLE_DECIMALS = 6
+const ONE_STABLE = 10n ** BigInt(STABLE_DECIMALS)
+// The mocks price output per 1e18 input units. Per DAI in: 0.99 stablecoins (off parity so a rate
+// mixup shows in amounts) and 1/3000 ETH (the price-feed stub's $3,000).
+const SWAP_STABLE_RATE = (99n * ONE_STABLE) / 100n
 /** The escrow's ETH/USD feed answer, 8-decimal Chainlink scale — the $3,000 SWAP_ETH_RATE assumes. */
 const SWAP_ETH_USD_PRICE = 3000_00000000n
 const SWAP_ETH_RATE = 10n ** 18n / 3000n
-const SWAP_ROUTER_TOKEN_LIQUIDITY = 1_000_000n * ONE_TOKEN
+// The ETH route's router hop sells USDC, so its rate is per USDC rather than per DAI.
+const SWAP_ROUTER_WETH_RATE = (SWAP_ETH_RATE * ONE_TOKEN) / ONE_STABLE
+const SWAP_ROUTER_TOKEN_LIQUIDITY = 1_000_000n * ONE_STABLE
 // Sized off the deployment's own ceiling: 100 ETH covered only 300k DAI of cumulative ETH-route
 // volume, below CAPS_GLOBAL_LIMIT, so the router ran dry before the portal ever refused a deposit.
 const SWAP_ROUTER_ETH_LIQUIDITY = (CAPS_GLOBAL_LIMIT * SWAP_ETH_RATE) / ONE_TOKEN
@@ -595,7 +603,7 @@ const SWAP_PAIR_DAI_RESERVE = 3000n * SWAP_PAIR_WETH_RESERVE
 
 /**
  * Swap-on-withdraw stack: mock output tokens + a pre-funded MockUniversalRouter stand in for
- * Uniswap, so every escrow route executes on sandbox — USDC/USDT pay 18-dp mock ERC20s, the ETH
+ * Uniswap, so every escrow route executes on sandbox — USDC/USDT pay 6-dp mock ERC20s, the ETH
  * route pays raw anvil ETH through the router's UNWRAP_WETH branch. The gas swap sells DAI into a
  * pre-funded MockUniswapV2Pair that pays MockWETH9, which the escrow unwraps. The factory's CREATE2
  * escrows commit to these exact addresses.
@@ -605,12 +613,11 @@ async function deploySwapOnWithdrawStack(
   publicClient: ReturnType<typeof createPublicClient>,
   dai: Address,
 ): Promise<string> {
-  const owner = client.account.address
   const deployToken = async (name: string, symbol: string): Promise<Address> => {
-    const { address } = await deployL1Contract(client, TestERC20Abi, TestERC20Bytecode, [
+    const { address } = await deployL1Contract(client, MintableTokenAbi, MintableTokenBytecode, [
       name,
       symbol,
-      owner,
+      STABLE_DECIMALS,
     ])
     return address.toString() as Address
   }
@@ -663,7 +670,7 @@ async function deploySwapOnWithdrawStack(
       await waitFor(
         await client.writeContract({
           address: token,
-          abi: TestERC20Abi,
+          abi: MintableTokenAbi,
           functionName: "mint",
           args: [holder, SWAP_ROUTER_TOKEN_LIQUIDITY],
         }),
@@ -691,7 +698,7 @@ async function deploySwapOnWithdrawStack(
   for (const [tokenOut, rate] of [
     [usdc, SWAP_STABLE_RATE],
     [usdt, SWAP_STABLE_RATE],
-    [weth, SWAP_ETH_RATE],
+    [weth, SWAP_ROUTER_WETH_RATE],
   ] as const) {
     await waitFor(
       await client.writeContract({
