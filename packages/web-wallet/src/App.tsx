@@ -460,6 +460,8 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                 storageAdapter={services.storageAdapter}
                 contractServiceStorage={services.contractServiceStorage}
                 contractServiceOptions={boot.contractServiceOptions}
+                // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
+                registerSponsorFpc={false}
               >
                 <RegistrationDetectionMount />
                 <LeaveGuardMount />
