@@ -21,6 +21,15 @@ vi.mock("../../src/services/migrationDeposit.js", () => ({
   }),
   migrationDepositCalls: async () => [],
 }))
+vi.mock("../../src/oxide/frozenRefundTip.js", async () => {
+  const { WITHDRAW_RELAYER_TIP } = await import("@obsidion/core/constants")
+  return {
+    quoteFrozenRefundTip: async () => ({
+      relayerTip: WITHDRAW_RELAYER_TIP,
+      minPayout: WITHDRAW_RELAYER_TIP,
+    }),
+  }
+})
 vi.mock("@oxide/oxide-client/broadcaster_calls.js", () => ({
   broadcastL1Operation: () => ({ request: async () => ({ calls: [] }) }),
 }))
