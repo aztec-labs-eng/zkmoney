@@ -2165,10 +2165,11 @@
   .ww-sidebar__menu {
     flex: none;
   }
+  /* The page scrolls here, not the window, so Safari never collapses its toolbar mid-scroll: on a
+     short page that runs out of room while the toolbar animates and jolts the pinned header. */
   .ww-main {
-    height: auto;
-    min-height: 100svh;
-    overflow: visible;
+    flex: none;
+    overscroll-behavior-y: none;
   }
   .ww-content {
     min-height: 100svh;
@@ -2220,16 +2221,6 @@
   .ww-tabbar__item--active {
     opacity: 1;
     background: rgba(255, 255, 255, 0.2);
-  }
-  /* Scrolls with the page: iOS shifts fixed layers as Safari minimizes its address bar, which
-     opens a black band above the glow. */
-  .ww-shell__glow {
-    position: absolute;
-  }
-  /* Safari's rubber band drags a sticky header with the page, and a short page hits it on every
-     flick. */
-  :root {
-    overscroll-behavior-y: none;
   }
   /* Pinned. Margins cancel padding, so the pill keeps its place until it sticks. Once stuck, the
      glass fades in and the row shrinks by transform and opacity alone, so nothing re-lays out. */
