@@ -2250,7 +2250,7 @@
       opacity 200ms ease,
       transform 200ms ease;
   }
-  .ww-shell-header .ww-topbar {
+  .ww-shell-header :is(.ww-search, .ww-topbar__actions) {
     transition: transform 200ms ease;
   }
   .ww-shell-header[data-stuck]::before {
@@ -2258,8 +2258,16 @@
     transform: translateY(-10px);
   }
   /* Full size while the search, the bell's panel or a toast is open, so none is scaled. */
-  .ww-shell-header[data-stuck]:not(:focus-within, :has(.ww-notifications__toast)) .ww-topbar {
+  .ww-shell-header[data-stuck]:not(:focus-within, :has(.ww-notifications__toast))
+    :is(.ww-search, .ww-topbar__actions) {
     transform: translateY(-5px) scale(0.8);
+  }
+  /* Each end shrinks toward its own edge, so the row stays edge to edge. */
+  .ww-shell-header .ww-search {
+    transform-origin: left center;
+  }
+  .ww-shell-header .ww-topbar__actions {
+    transform-origin: right center;
   }
   .ww-topbar {
     position: relative;
