@@ -27,7 +27,7 @@ import {
   lapTimer,
 } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
-import { shortAddr, usdFigure } from "../../ui/format"
+import { usdFigure, shortL1Addr } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { RegistrationPendingError } from "../onboarding/registrationRail"
@@ -801,7 +801,7 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
       : undefined
   const tagLabel = handle ? `@${handle}` : "your @tag"
   const walletLabel = l1.account
-    ? `Deposit from ${l1.walletName ?? "wallet"} · ${shortAddr(l1.account)}`
+    ? `Deposit from ${l1.walletName ?? "wallet"} · ${shortL1Addr(l1.account)}`
     : bridgeMode
     ? "Or deposit from your browser"
     : "Or connect a wallet to fund"
@@ -877,7 +877,7 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
         <>
           <b>Waiting for your browser wallet</b>
           <p>
-            A transfer to {shortAddr(unresolved.address)} may still be sent from your browser
+            A transfer to {shortL1Addr(unresolved.address)} may still be sent from your browser
             wallet. If it is, the deposit appears in your activity.
           </p>
         </>

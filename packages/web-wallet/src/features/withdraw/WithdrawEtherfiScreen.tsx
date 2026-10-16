@@ -10,7 +10,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { fireEvent } from "../../lib/analytics"
-import { shortAddr } from "../../ui/format"
+import { shortL1Addr } from "../../ui/format"
 import { useBack } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
@@ -121,7 +121,7 @@ export function WithdrawEtherfiScreen() {
                   </span>
                   <span className="ww-deposit__connect-text">
                     <b>{ETHERFI_CONTACT_NAME}</b>
-                    <span>{shortAddr(saved)}</span>
+                    <span>{shortL1Addr(saved)}</span>
                   </span>
                 </span>
                 <button

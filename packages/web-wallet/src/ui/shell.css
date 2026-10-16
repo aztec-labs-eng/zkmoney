@@ -5162,14 +5162,6 @@
 .zkm-btn-reset.ww-deposit-sheet__addr:hover:not(:disabled) {
   color: var(--text-primary);
 }
-.ww-deposit-sheet__addr b {
-  font-weight: 500;
-  color: var(--text-primary);
-}
-.ww-deposit-sheet__addr em {
-  font-style: normal;
-  color: var(--text-primary);
-}
 .ww-deposit-sheet__hint {
   font-size: 11px;
   color: var(--text-secondary);
@@ -5668,6 +5660,21 @@
   color: #fdfdfd;
   text-decoration: none;
   text-align: right;
+}
+.ww-blockie {
+  flex-shrink: 0;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.ww-l1-addr {
+  overflow-wrap: anywhere;
+}
+.ww-blockie + .ww-l1-addr {
+  margin-left: 4px;
+}
+.ww-l1-addr strong {
+  font-weight: 600;
+  color: var(--text-primary);
 }
 .ww-sheet__fact b[data-tone="pending"] {
   color: #eed04e;

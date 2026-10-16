@@ -116,7 +116,7 @@ import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { migrationAmounts } from "../../features/migration/migrationFee"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { rowTimestamp, shortAddr, usdFigure } from "../format"
+import { rowTimestamp, usdFigure, shortL1Addr } from "../format"
 import { writeClipboard } from "../hooks"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { arrivingFunds, type ArrivingFunds } from "./arrivingFunds"
@@ -241,7 +241,7 @@ function WithdrawalRow({
           ? "Migration"
           : registrationTag
           ? `@${registrationTag}`
-          : record.recipientAlias ?? ensName ?? shortAddr(record.recipient)
+          : record.recipientAlias ?? ensName ?? shortL1Addr(record.recipient)
       }
       counterpartyBadge={
         migration
@@ -1045,7 +1045,7 @@ export function useActivityEntries(): ActivityEntriesState {
         node: (
           <ActivityListRow
             key={group.groupId}
-            counterparty={head.recipientAlias ?? shortAddr(head.recipient)}
+            counterparty={head.recipientAlias ?? shortL1Addr(head.recipient)}
             counterpartyBadge="Fresh address"
             timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(withdrawalGroupTime(group))}
             amount={`-${usdFigure(withdrawalGroupAmount(group))}`}

@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
 import { onePasswordCreate, otherCreate } from "./support/passkeyExtensionStubs"
+import { shortL1Addr } from "../src/ui/format"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SignInRoute } from "@obsidion/core/types"
@@ -2671,7 +2672,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await click("Recover deposit")
     expect(container.textContent).toContain("Recovery requires ETH for gas")
     expect(h.claimTag).not.toHaveBeenCalled()
-    await click(`Recover to ${ACCOUNT.slice(0, 6)}…${ACCOUNT.slice(-4)}`)
+    await click(`Recover to ${shortL1Addr(ACCOUNT)}`)
     expect(container.textContent).toContain("Deposit recovered")
     expect(getPendingStore().current()?.sipaAddress).toBe(original.sipaAddress)
     await click("Done")
