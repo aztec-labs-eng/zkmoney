@@ -114,7 +114,7 @@ describe("the tab's read of a link", () => {
     vi.clearAllMocks()
   })
 
-  it("shows a reload what the last read found while it reads again, and keeps it on a miss", async () => {
+  it("shows a reload what the last read found, and keeps reading past a miss for the rest of the note", async () => {
     expect(seededLink("frag").amount).toBeUndefined()
     viewLink.mockResolvedValueOnce(read)
     watchLink(deps, "frag", vi.fn(), vi.fn())
@@ -133,8 +133,9 @@ describe("the tab's read of a link", () => {
     })
     expect(JSON.stringify(sessionStorage)).not.toContain("never@cached.example")
 
-    // Its read misses the note: the note never changes, so the window stands and nothing retries.
-    viewLink.mockResolvedValue(unknownTiming)
+    // Its read misses the note: the window stands, and the link is read again for what was not
+    // kept (the token, the email and its commitment).
+    viewLink.mockResolvedValueOnce(unknownTiming).mockResolvedValueOnce(read)
     const onLink = vi.fn()
     const settled = vi.fn()
     watchLink(deps, "frag", onLink, vi.fn(), settled)
@@ -142,8 +143,11 @@ describe("the tab's read of a link", () => {
     expect(onLink).toHaveBeenLastCalledWith(
       expect.objectContaining({ amount: "25", claimableFrom: 1_800_000_100 }),
     )
+    expect(settled).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(onLink).toHaveBeenLastCalledWith(read)
     expect(settled).toHaveBeenCalledOnce()
-    expect(viewLink).toHaveBeenCalledTimes(2)
+    expect(viewLink).toHaveBeenCalledTimes(3)
   })
 
   it("forgets a link once it reads as claimed", async () => {

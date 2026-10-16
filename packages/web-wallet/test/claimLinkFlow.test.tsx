@@ -444,6 +444,58 @@ describe("useClaimLinkFlow", () => {
     expect(detail("Note")?.textContent).toBe("—")
   })
 
+  // This tab's earlier read (here the visitor page's, on the ticket marker) shows the amount and the
+  // window at once; the link may be spent since, so only a read of it now offers the claim.
+  it.each([
+    ["unclaimed", true],
+    ["claimed", false],
+  ])(
+    "offers Accept off this tab's earlier read only once a read finds it %s",
+    async (status, offered) => {
+      decodeLink.mockReturnValue({ ...directLink, amount: undefined, claimableFrom: undefined })
+      ticketMarker.value = {
+        fragment: "frag",
+        amount: (20n * 10n ** 18n).toString(),
+        claimableFrom: 0,
+      }
+      let resolveView: (v: unknown) => void = () => {}
+      viewLink.mockReturnValue(new Promise((r) => (resolveView = r)))
+      aztec.obsidionWallet = {}
+      contracts.contractService = {}
+      paylinkDeps = { account: { getAddress: () => "0xme" } }
+      await render()
+      expect(container.textContent).toContain("$20")
+      expect(button("Accept")).toBeUndefined()
+      await act(async () => button("Checking…")?.click())
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+
+      await act(async () =>
+        resolveView(
+          status === "claimed" ? { ...directLink, status } : { ...directLink, amount: "20" },
+        ),
+      )
+      expect(!!button("Accept")).toBe(offered)
+      expect(!!button("Go to wallet")).toBe(!offered)
+    },
+  )
+
+  it("offers a re-read when this tab's earlier read is all there is", async () => {
+    decodeLink.mockReturnValue({ ...directLink, amount: undefined, claimableFrom: undefined })
+    ticketMarker.value = {
+      fragment: "frag",
+      amount: (20n * 10n ** 18n).toString(),
+      claimableFrom: 0,
+    }
+    viewLink.mockRejectedValueOnce(new Error("node down"))
+    aztec.obsidionWallet = {}
+    contracts.contractService = {}
+    await render()
+    expect(button("Accept")).toBeUndefined()
+    viewLink.mockResolvedValueOnce({ ...directLink, amount: "20" })
+    await act(async () => button("Try again")?.click())
+    expect(button("Accept")).toBeDefined()
+  })
+
   it("offers a re-read, never Accept, when the read ends without the claim window", async () => {
     decodeLink.mockReturnValue({ ...directLink, amount: undefined, claimableFrom: undefined })
     viewLink.mockRejectedValueOnce(new Error("node down"))

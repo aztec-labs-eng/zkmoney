@@ -45,7 +45,7 @@ import {
 } from "./runningClaims"
 import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
-import { seededLink, watchLink } from "./linkStatus"
+import { readBefore, seededLink, watchLink } from "./linkStatus"
 import { paylinkSignupQuote } from "./paylinkSignupQuote"
 import { useRegistrationSpeed } from "./registrationProverTip"
 import { SpeedRow } from "../withdraw/speedChoice"
@@ -196,6 +196,9 @@ export function useClaimLinkFlow(
 
   const [read, setLink] = useState<PaymentLink | null>(null)
   const link = read && withExpiry(read, chainNow)
+  // The link as this tab read it before, until this mount's own read answers: its amount and window
+  // stand, its status may not, so a spent link is never offered off it.
+  const [seedOnly, setSeedOnly] = useState(false)
   const [claiming, setClaiming] = useState(false)
   // The signup this link paid for, when this account still owes it the claim's burn. Read again at
   // the click: the terms can lapse, and the burn can go out elsewhere, after the render.
@@ -262,6 +265,7 @@ export function useClaimLinkFlow(
     try {
       // What this tab already read of the link: Home claims off it while it is read again.
       setLink(seededLink(fragment))
+      setSeedOnly(readBefore(fragment))
     } catch {
       // A fragment that doesn't decode has nothing to prompt for.
       setLink(null)
@@ -301,7 +305,10 @@ export function useClaimLinkFlow(
     return watchLink(
       statusDeps,
       fragment,
-      setLink,
+      (fresh) => {
+        setLink(fresh)
+        setSeedOnly(false)
+      },
       (e) =>
         showReportableError(e, "paylink:status", {
           message: `Could not check the link's status: ${
@@ -320,15 +327,22 @@ export function useClaimLinkFlow(
   // The reads stopped without the note, so the window stays unknown until the link is read again.
   const unreadable = readSettled && link?.status === "unclaimed" && link.claimableFrom == null
   const retryRead = () => setReadAttempt((n) => n + 1)
+  // What the prompt and the review offer on: nothing off the seed alone, a re-read once the reads
+  // stopped without answering.
+  const offeredWait = seedOnly ? undefined : claimWait
+  const offerRetry = unreadable || (seedOnly && readSettled)
 
-  /** Starts the claim; false when nothing could start. `auto`: Home's own try, retried. */
+  /**
+   * Starts the claim; false when nothing could start. `auto`: Home's own try, retried, which may
+   * start off this tab's earlier read.
+   */
   const claim = (auto = false): boolean => {
     if (
       !fragment ||
       !link ||
       link.status !== "unclaimed" ||
       isClaimRunning(fragment) ||
-      claimWait !== 0
+      (auto ? claimWait : offeredWait) !== 0
     )
       return false
     if (continuation) {
@@ -494,7 +508,7 @@ export function useClaimLinkFlow(
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link || isClaimRunning(fragment)) return Promise.resolve()
-    if (link.status !== "unclaimed" || claimWait !== 0) {
+    if (link.status !== "unclaimed" || offeredWait !== 0) {
       return Promise.reject(new Error("This link is not currently claimable"))
     }
     if (!claimDeps) {
@@ -649,9 +663,9 @@ export function useClaimLinkFlow(
             ? hold
             : link.status !== "unclaimed" || unreadable
             ? LINK_STATUS_LABEL[link.status]
-            : claimWait === undefined
+            : offeredWait === undefined
             ? "Checking when this link can be claimed…"
-            : claimWait
+            : offeredWait
             ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
             : LINK_STATUS_LABEL[link.status]
         }
@@ -662,7 +676,7 @@ export function useClaimLinkFlow(
             ? undefined
             : closedLinkMessage(link.status) ??
               hold ??
-              (unreadable ? "Couldn't check when this link can be claimed." : undefined)
+              (offerRetry ? "Couldn't check when this link can be claimed." : undefined)
         }
         notices={
           hold && !submitted ? (
@@ -673,7 +687,7 @@ export function useClaimLinkFlow(
             >
               Check registration
             </button>
-          ) : !hold && unreadable ? (
+          ) : !hold && offerRetry ? (
             <button type="button" className="zkm-btn-reset ww-send-to__link" onClick={retryRead}>
               Try again
             </button>
@@ -682,7 +696,7 @@ export function useClaimLinkFlow(
         claimable={
           continuation.activation.state === "ready" &&
           link.status === "unclaimed" &&
-          claimWait === 0 &&
+          offeredWait === 0 &&
           !running
         }
         onClaim={() => claim()}
@@ -691,10 +705,10 @@ export function useClaimLinkFlow(
     ) : (
       <ClaimLinkModal
         link={link}
-        claimWait={claimWait}
+        claimWait={offeredWait}
         countdown={countdown}
         loading={loading}
-        onRetryRead={unreadable ? retryRead : undefined}
+        onRetryRead={offerRetry ? retryRead : undefined}
         onClose={dismiss}
         onClaim={() => claim()}
         onClaimToL1={() => setL1Open(true)}

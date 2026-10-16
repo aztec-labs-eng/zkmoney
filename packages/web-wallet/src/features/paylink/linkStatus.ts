@@ -76,6 +76,11 @@ function knownRead(fragment: string): KnownRead | null {
   return marker || cached ? { ...marker, ...cached } : null
 }
 
+/** Whether this tab holds an earlier read of the link, which {@link seededLink} shows. */
+export function readBefore(fragment: string): boolean {
+  return knownRead(fragment) !== null
+}
+
 /**
  * The decoded link with what this tab last read of its escrow note, so a reload or the hand-off to
  * Home shows the amount and the window at once while the link is read again. Throws as `decodeLink`.
@@ -87,10 +92,11 @@ export function seededLink(fragment: string): PaymentLink {
 }
 
 /**
- * Read a link's status, then keep re-reading while it is unclaimed with unknown timing: the PXE
+ * Read a link's status, then keep re-reading while an unclaimed link's note is unread: the PXE
  * trails the tip, so a fresh escrow's note becomes readable only a few blocks after creation, and
  * `from_claimable` lives in that note. A read that misses the note keeps what an earlier read
- * found, since the note never changes. `onLink` fires per read; the returned function cancels.
+ * found, since the note never changes, but reads on for what was not kept (the token, the email
+ * and its commitment). `onLink` fires per read; the returned function cancels.
  */
 export function watchLink(
   deps: ViewLinkDeps,
@@ -107,16 +113,14 @@ export function watchLink(
     viewLink(deps, fragment)
       .then((fresh) => {
         if (cancelled) return
-        const link =
-          fresh.status === "unclaimed" && fresh.claimableFrom == null && known
-            ? { ...fresh, ...known }
-            : fresh
+        const missed = fresh.status === "unclaimed" && fresh.claimableFrom == null
+        const link = missed && known ? { ...fresh, ...known } : fresh
         if (link.status === "unclaimed") {
           known = noteRead(link) ?? known
           if (known) writeRead(fragment, known)
         } else writeRead(fragment, null)
         onLink(link)
-        if (link.status === "unclaimed" && link.claimableFrom == null && attempt < NOTE_RETRIES) {
+        if (missed && attempt < NOTE_RETRIES) {
           timer = setTimeout(() => read(attempt + 1), NOTE_RETRY_MS)
         } else {
           onSettled?.()

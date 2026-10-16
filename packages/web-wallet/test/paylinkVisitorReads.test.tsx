@@ -100,7 +100,13 @@ vi.mock("../src/features/onboarding/OnboardingScreen", () => ({
   OnboardingScreen: () => <div data-testid="signup" />,
 }))
 vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({
-  ClaimToL1Modal: () => <div data-testid="cash-out" />,
+  ClaimToL1Modal: ({ link }: { link: { tokenAddress?: string } }) => (
+    <div data-testid="cash-out" data-token={link.tokenAddress} />
+  ),
+}))
+// Fake fragments never decode; the tab's read of the link only needs a stable name for one.
+vi.mock("../src/features/paylink/linkIdentity", () => ({
+  linkIdentity: (fragment: string) => `id:${fragment}`,
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about which CTA is live.
 vi.mock("@obsidion/web-ds", () => ({
@@ -179,6 +185,31 @@ describe("the visitor page's reads", () => {
     expect(container.textContent).toContain("$20")
     expectCashOutOffered()
     expect(linkVoucherUses).toHaveBeenLastCalledWith(expect.anything(), FRAGMENT, NOTE.tokenAddress)
+  })
+
+  it("reads a reloaded link again until it has the token the cash-out prices with", async () => {
+    await open()
+    await elapse(0)
+    expectCashOutOffered()
+    await act(async () => root.unmount())
+
+    // A reload: this tab's last read shows the amount at once, but the PXE misses the note.
+    root = createRoot(container)
+    chain.noteReadable = false
+    vi.clearAllMocks()
+    await open()
+    await elapse(0)
+    expect(container.textContent).toContain("$20")
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+
+    chain.noteReadable = true
+    await elapse(5_000)
+    expect(viewLink).toHaveBeenCalledTimes(2)
+    expectCashOutOffered()
+    await act(async () => button("Claim to an Ethereum wallet")!.click())
+    expect(container.querySelector("[data-testid=cash-out]")?.getAttribute("data-token")).toBe(
+      NOTE.tokenAddress,
+    )
   })
 
   it("offers the Ethereum cash-out when the escrow's cold first read outlasts the voucher deadline", async () => {
