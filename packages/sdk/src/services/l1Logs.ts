@@ -25,27 +25,30 @@ export async function chunkedContractEvents(
     const chunkEnd = from + L1_LOG_RANGE_BLOCKS - 1n
     ranges.push({ from, to: chunkEnd < toBlock ? chunkEnd : toBlock })
   }
-  const chunks: unknown[][] = new Array(ranges.length)
+  const read = (i: number) =>
+    publicClient.getContractEvents({
+      ...request,
+      fromBlock: ranges[i]!.from,
+      toBlock: ranges[i]!.to,
+    } as never) as Promise<unknown[]>
+  const chunks: (unknown[] | undefined)[] = new Array(ranges.length)
   let next = 0
-  // One failed chunk fails the scan; the other workers stop taking chunks.
-  let failed = false
+  // An RPC that rate-limits batched calls refuses a round: stop taking chunks, and read what is left
+  // one at a time below, where the transport's own retry applies to each call.
+  let refused = false
   const worker = async () => {
-    while (next < ranges.length && !failed) {
+    while (next < ranges.length && !refused) {
       const i = next++
       try {
-        chunks[i] = (await publicClient.getContractEvents({
-          ...request,
-          fromBlock: ranges[i]!.from,
-          toBlock: ranges[i]!.to,
-        } as never)) as unknown[]
-      } catch (err) {
-        failed = true
-        throw err
+        chunks[i] = await read(i)
+      } catch {
+        refused = true
       }
     }
   }
   await Promise.all(
     Array.from({ length: Math.min(L1_LOG_CHUNK_CONCURRENCY, ranges.length) }, worker),
   )
-  return chunks.flat()
+  for (let i = 0; i < ranges.length; i++) chunks[i] ??= await read(i)
+  return chunks.flat() as unknown[]
 }

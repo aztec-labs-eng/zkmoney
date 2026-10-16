@@ -50,20 +50,48 @@ describe("chunkedContractEvents", () => {
     expect(windows).toEqual([[7n, 9n]])
   })
 
-  it("fails the scan on a failed chunk and takes no further chunks", async () => {
+  it("reads the rest one at a time after a refused round, still complete and in block order", async () => {
     let calls = 0
+    let inFlight = 0
+    let peakAfterRound = 0
     const client = {
-      getContractEvents: async () => {
+      getContractEvents: async ({ fromBlock }: { fromBlock: bigint }) => {
         calls++
-        if (calls === 2) throw new Error("rpc down")
-        await new Promise((resolve) => setTimeout(resolve, 5))
+        inFlight++
+        if (calls > L1_LOG_CHUNK_CONCURRENCY) peakAfterRound = Math.max(peakAfterRound, inFlight)
+        try {
+          if (calls === 2) throw new Error("429 Too Many Requests")
+          await new Promise((resolve) => setTimeout(resolve, 5))
+          return [{ fromBlock }]
+        } finally {
+          inFlight--
+        }
+      },
+    } as unknown as PublicClient
+    const logs = (await chunkedContractEvents(
+      client,
+      REQUEST,
+      0n,
+      20n * L1_LOG_RANGE_BLOCKS - 1n,
+    )) as { fromBlock: bigint }[]
+    expect(logs.map((l) => l.fromBlock)).toEqual(
+      Array.from({ length: 20 }, (_, i) => BigInt(i) * L1_LOG_RANGE_BLOCKS),
+    )
+    // The first round drains; the refused chunk and every one after the round go alone.
+    expect(calls).toBe(21)
+    expect(peakAfterRound).toBe(1)
+  })
+
+  it("fails the scan when a chunk fails even read alone", async () => {
+    const bad = 3n * L1_LOG_RANGE_BLOCKS
+    const client = {
+      getContractEvents: async ({ fromBlock }: { fromBlock: bigint }) => {
+        if (fromBlock === bad) throw new Error("rpc down")
         return []
       },
     } as unknown as PublicClient
     await expect(
-      chunkedContractEvents(client, REQUEST, 0n, 100n * L1_LOG_RANGE_BLOCKS),
+      chunkedContractEvents(client, REQUEST, 0n, 10n * L1_LOG_RANGE_BLOCKS),
     ).rejects.toThrow("rpc down")
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(calls).toBe(L1_LOG_CHUNK_CONCURRENCY)
   })
 })
