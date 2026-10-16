@@ -17,8 +17,9 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import { createLogger, type Logger } from "@aztec-labs/foundation/log"
+import type { Hex } from "viem"
 
-import type { TeeRegistryContract } from "@oxide/l1-contracts"
+import { TeeRegistryAbi, type TeeRegistryContract } from "@oxide/l1-contracts"
 import { decodeAttestationTbs } from "@oxide/oxide-lib/attestation/attestation_tbs.js"
 import { getCertStagingEntries } from "@oxide/oxide-lib/attestation/cabundle.js"
 import type { EnclaveIdentity } from "@oxide/oxide-lib/types.js"
@@ -95,15 +96,28 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   })
 
   logger.info(`Registering TEE ${signer.ethAddress}`)
-  await teeRegistry.registerTee(
-    attestationTbs,
-    signature,
-    signer.publicKey.x,
-    signer.publicKey.y,
-    signer.encryptionPublicKey.x,
-    signer.encryptionPublicKey.y,
-    { waitForReceipt: true },
-  )
+  // registerTee sends an Inbox message. A tx mined in a later second than its estimate opens a new
+  // Inbox bucket and needs about 40k more gas, so pad the estimate. This vendored
+  // TeeRegistryContract drops `gas`, so send the call here.
+  const call = {
+    address: teeRegistry.address.toString() as Hex,
+    abi: TeeRegistryAbi,
+    functionName: "registerTee",
+    args: [
+      `0x${attestationTbs.toString("hex")}`,
+      `0x${signature.toString("hex")}`,
+      signer.publicKey.x.toString() as Hex,
+      signer.publicKey.y.toString() as Hex,
+      signer.encryptionPublicKey.x.toString() as Hex,
+      signer.encryptionPublicKey.y.toString() as Hex,
+    ],
+  } as const
+  const l1 = params.l1Client
+  const gas = (await l1.estimateContractGas({ ...call, account: l1.account })) + 100_000n
+  const hash = await l1.writeContract({ ...call, gas })
+  const receipt = await l1.waitForTransactionReceipt({ hash })
+  if (receipt.status !== "success")
+    throw new Error(`registerTee ${hash} reverted (gasUsed ${receipt.gasUsed}/${gas})`)
   const registration = await teeRegistry.getRegistrationMessage(signer.ethAddress)
   logger.info(`TEE registered at leaf ${registration.leafIndex}`)
   return registration
