@@ -2226,31 +2226,28 @@
   .ww-shell__glow {
     position: absolute;
   }
-  /* Pinned under the status bar, edge to edge. It fills in once the page scrolls under it. */
+  /* Pinned, in the near-black of Safari's strip around the island so the two read as one bar.
+     Margins cancel padding, so the pill keeps its place until it sticks. */
   .ww-shell-header {
     position: sticky;
     top: 0;
     z-index: 10;
-    margin: calc(-15px - var(--ww-safe-area-top)) calc(-24px - var(--ww-safe-area-right)) -12px
+    margin: calc(-6px - var(--ww-safe-area-top)) calc(-24px - var(--ww-safe-area-right)) -6px
       calc(-24px - var(--ww-safe-area-left));
-    padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right)) 12px
+    padding: calc(6px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right)) 6px
       calc(24px + var(--ww-safe-area-left));
-    background: rgba(7, 7, 7, 0.72);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
+    background: #070707;
   }
   @supports (animation-timeline: scroll()) {
     .ww-shell-header {
       animation: ww-header-fill linear both;
       animation-timeline: scroll(root);
-      animation-range: 0 24px;
+      animation-range: 0 9px;
     }
   }
   @keyframes ww-header-fill {
     from {
       background: transparent;
-      backdrop-filter: none;
-      -webkit-backdrop-filter: none;
     }
   }
   .ww-topbar {
