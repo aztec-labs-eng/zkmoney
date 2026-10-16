@@ -250,7 +250,9 @@ export function WithdrawScreen() {
                   ? `Looking up ${ens.name}…`
                   : ens.state === "missing"
                   ? `${ens.name} doesn't point to an address`
-                  : `Couldn't look up ${ens.name}. Check your connection and try again.`}
+                  : ens.state === "invalid"
+                  ? `${ens.name} isn't a valid ENS name`
+                  : `Couldn't look up ${ens.name}. Try again, or paste the address.`}
               </span>
             )}
             {target && !screened.cleared ? (
