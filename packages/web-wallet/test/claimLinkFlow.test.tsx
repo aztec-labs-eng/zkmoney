@@ -1424,6 +1424,92 @@ describe("useClaimLinkFlow", () => {
       }
     })
 
+    it("a review whose read stalled offers no re-read while Home's own try runs", async () => {
+      vi.useFakeTimers()
+      try {
+        entered()
+        decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined, amount: undefined })
+        ticketMarker.value = {
+          fragment: "frag",
+          amount: (20n * ONE).toString(),
+          claimableFrom: 1_800_000_100,
+        }
+        viewLink.mockReturnValue(new Promise(() => {}))
+        claimSponsoredLink.mockReturnValueOnce(new Promise(() => {}))
+        const asked = () =>
+          act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
+        await asked()
+        await act(async () => vi.advanceTimersByTimeAsync(60_000))
+        expect(button("Try again")).toBeDefined()
+
+        chainNowRef.now = 1_800_000_130
+        await asked()
+        expect(claimSponsoredLink).toHaveBeenCalledOnce()
+        expect(container.textContent).toContain("Claiming")
+        expect(button("Try again")).toBeUndefined()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("a review reopened over a claim whose reads never answer waits for that claim, then says why it failed", async () => {
+      await reviewAfterHomeTry()
+      let fail!: (e: unknown) => void
+      claimSponsoredLink.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+      await act(async () => root.render(<HomeHarness onDone={onDone} asked />))
+      await act(async () => button("Claim")!.click())
+      await act(async () => button("Close")!.click())
+      // The reopened review's read queues behind the claim's on the PXE.
+      viewLink.mockReturnValue(new Promise(() => {}))
+      vi.useFakeTimers()
+      try {
+        await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
+        await act(async () => vi.advanceTimersByTimeAsync(60_000))
+        expect(container.textContent).toContain("Claiming")
+        expect(button("Try again")).toBeUndefined()
+
+        const reason = "The claim took too long to prepare."
+        await act(async () => fail(new Error(reason, { cause: new TimeoutError(110_000) })))
+        const alert = () => container.querySelector('[role="alert"]')?.textContent
+        expect(alert()).toBe(reason)
+        await act(async () => vi.advanceTimersByTimeAsync(60_000))
+        expect(alert()).toBe(reason)
+        expect(button("Claim")?.disabled).toBe(true)
+        viewLink.mockResolvedValueOnce(directLink)
+        await act(async () => button("Try again")!.click())
+        expect(alert()).toBe(reason)
+        expect(button("Claim")?.disabled).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("a review's claim that lands hands off", async () => {
+      await reviewAfterHomeTry()
+      onDone.mockClear()
+      await act(async () => button("Claim")!.click())
+      expect(onDone).toHaveBeenCalledOnce()
+    })
+
+    it("a review's claim the node already has hands off with no failure, and is not offered again", async () => {
+      await reviewAfterHomeTry()
+      await act(async () => root.render(<HomeHarness onDone={onDone} asked />))
+      onDone.mockClear()
+      claimSponsoredLink.mockRejectedValueOnce(new TxInFlightError("0xclaim", new Error("offline")))
+      await act(async () => button("Claim")!.click())
+      expect(onDone).toHaveBeenCalledOnce()
+      expect(review()).toBeNull()
+      expect(showReportableError).not.toHaveBeenCalled()
+
+      // The burn's record, left at its hash, makes the signup submitted.
+      continuation.value = { ...ready, activation: { state: "submitted" } }
+      await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
+      await settle()
+      expect(review()).not.toBeNull()
+      expect(container.querySelector('[role="alert"]')).toBeNull()
+      expect(button("Claim")).toBeUndefined()
+    })
+
     it("a review rebuilt without the signup's own note read takes the amount and memo from the link", async () => {
       paylinkDeps = { account: { getAddress: () => "0xme" } }
       continuation.value = {

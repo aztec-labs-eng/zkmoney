@@ -307,27 +307,16 @@ export function useClaimLinkFlow(
   const [readSettled, setReadSettled] = useState(false)
   const [noteMissed, setNoteMissed] = useState(false)
   const [readAttempt, setReadAttempt] = useState(0)
+  const [answers, setAnswers] = useState(0)
   useEffect(() => {
     setReadSettled(false)
     setNoteMissed(false)
     if (!statusDeps || !fragment) return
-    const settle = (noteRead: boolean) => {
-      setReadSettled(true)
-      setNoteMissed(!noteRead)
-    }
-    // A read that does not answer in the time the reads are given ends where reads that kept
-    // missing the note do: on the re-read. A later answer still lands.
-    let stalled: ReturnType<typeof setTimeout> | undefined
-    const awaitAnswer = () => {
-      clearTimeout(stalled)
-      stalled = setTimeout(() => settle(false), LINK_READ_BUDGET_MS)
-    }
-    awaitAnswer()
-    const stop = watchLink(
+    return watchLink(
       statusDeps,
       fragment,
       (fresh) => {
-        awaitAnswer()
+        setAnswers((n) => n + 1)
         setLink(fresh)
         setSeedOnly(false)
       },
@@ -338,15 +327,23 @@ export function useClaimLinkFlow(
           }`,
         }),
       (noteRead) => {
-        clearTimeout(stalled)
-        settle(noteRead)
+        setReadSettled(true)
+        setNoteMissed(!noteRead)
       },
     )
-    return () => {
-      clearTimeout(stalled)
-      stop()
-    }
   }, [statusDeps, fragment, readAttempt])
+  // A read that does not answer in the time the reads are given ends where reads that kept missing
+  // the note do: on the re-read. A later answer still lands. A claim of this link holds the PXE the
+  // reads queue behind, so that time runs only while none does.
+  const claimBusy = running || claiming
+  useEffect(() => {
+    if (!statusDeps || !fragment || readSettled || claimBusy) return
+    const stalled = setTimeout(() => {
+      setReadSettled(true)
+      setNoteMissed(true)
+    }, LINK_READ_BUDGET_MS)
+    return () => clearTimeout(stalled)
+  }, [statusDeps, fragment, readAttempt, answers, readSettled, claimBusy])
 
   const loading = !readSettled && link?.status === "unclaimed" && link.amount === undefined
   // Grace window: the claim's timestamp check runs at inclusion, so offer a claim only once the
@@ -731,7 +728,8 @@ export function useClaimLinkFlow(
             ? undefined
             : closedLinkMessage(link.status) ??
               hold ??
-              (offerRetry ? "Couldn't check when this link can be claimed." : failure)
+              failure ??
+              (offerRetry ? "Couldn't check when this link can be claimed." : undefined)
         }
         notices={
           hold && !submitted ? (
@@ -742,7 +740,7 @@ export function useClaimLinkFlow(
             >
               Check registration
             </button>
-          ) : !hold && offerRetry ? (
+          ) : !hold && offerRetry && !claimBusy ? (
             <button type="button" className="zkm-btn-reset ww-send-to__link" onClick={retryRead}>
               Try again
             </button>
