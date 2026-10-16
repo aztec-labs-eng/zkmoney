@@ -266,7 +266,10 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts/target
 
+      # The v5 leg starts the sandbox after the v5 setup: a v5 build runs `aztec-up install`, whose
+      # Foundry step refuses to run while anvil is running.
       - name: Start Aztec Sandbox (background)
+        if: matrix.v5 != '1'
         run: nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
 
       - name: Setup pnpm + install workspace
@@ -290,6 +293,10 @@ jobs:
         with:
           oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
           aztec-version: ${{ env.AZTEC_VERSION }}
+
+      - name: Start Aztec Sandbox (background, v5)
+        if: matrix.v5 == '1'
+        run: nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
 
       - name: Install Playwright Chromium
         if: matrix.v5 == '1'
