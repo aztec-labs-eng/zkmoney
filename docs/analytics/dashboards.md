@@ -334,7 +334,7 @@ Caveats:
 - **The 5-event floor is display-only.** Rate panels hide small groups, but the raw events stay
   queryable by PostHog project members.
 
-Staging check (operator, not CI): seed with `pnpm posthog:seed --env staging --dry --prune` first and read what it would remove, then `pnpm posthog:seed --env staging --prune` (see [Metrics environments](./environments.md#dashboards)). The seeder matches insights by name. A panel whose spec lists its former names is renamed in place; a renamed panel without them — the wallet creation chart among them — leaves its predecessor published beside the new one until `--prune`. Then send a fixture set to the staging `/events`
+CI runs a plain seed after each backend roll and daily on staging (see [Metrics environments](./environments.md#dashboards)); it never prunes. Staging check (operator, not CI): seed with `pnpm posthog:seed --env staging --dry --prune` first and read what it would remove, then `pnpm posthog:seed --env staging --prune`. The seeder matches insights by name. A panel whose spec lists its former names is renamed in place; a renamed panel without them — the wallet creation chart among them — leaves its predecessor published beside the new one until `--prune`. Then send a fixture set to the staging `/events`
 endpoint that includes a `SecurityError` creation, a created credential followed by a cancelled
 chained assertion, a failed create followed by a successful sign-in in one page load, a group under
 5 events, more than seven provider groups, and deliberately unequal route volumes (for example 990

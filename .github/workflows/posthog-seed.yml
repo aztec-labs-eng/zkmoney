@@ -1,0 +1,81 @@
+# Plain seed of the PostHog dashboards from packages/backend/zkmoney-api/src/posthog/seedSpec.ts.
+# Never --prune or --reset: retired panels stay published for comparison.
+#
+# Runs after each backend roll (deploy-backend for staging, deploy-new-version for staging and
+# prod), daily on next for staging, and on dispatch. The schedule cannot reach production: its
+# environment admits only v* tags, so production seeds from the release deploy or a dispatch
+# from a release tag.
+#
+# One-time setup per environment: secret POSTHOG_SEED_PERSONAL_API_KEY, a personal key scoped to
+# that project with dashboard and insight read/write. The project ID comes from the tier's SSM.
+
+name: PostHog — Seed dashboards
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "PostHog project (production only from a v* release tag)"
+        required: true
+        type: choice
+        options: [staging, production]
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  seed:
+    name: Seed (${{ inputs.environment || 'staging' }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'staging' }}
+    # In a called workflow, workflow_ref names the caller: a deploy has already rolled, so a
+    # PostHog failure must not fail it. Scheduled and dispatched runs fail loudly.
+    continue-on-error: ${{ !contains(github.workflow_ref, '/posthog-seed.yml@') }}
+    concurrency:
+      group: posthog-seed-${{ inputs.environment || 'staging' }}
+      cancel-in-progress: false
+    timeout-minutes: 15
+    env:
+      SEED_ENV: ${{ inputs.environment || 'staging' }}
+      POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_SEED_PERSONAL_API_KEY }}
+      POSTHOG_API_HOST: ${{ vars.POSTHOG_API_HOST }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      # The seeder's closure only: no oxide submodule needed.
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: --filter "@obsidion/zkmoney-api..."
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ inputs.environment == 'production' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: eu-west-2
+
+      # Not a credential, so left unmasked: the log keeps readable dashboard URLs.
+      - name: Read project ID
+        run: |
+          if [ "$SEED_ENV" = production ]; then tier=prod name=POSTHOG_PRODUCTION_PROJECT_ID
+          else tier=staging name=POSTHOG_STAGING_PROJECT_ID; fi
+          id=$(aws ssm get-parameter --name "/obsidion/$tier/zkmoney-api/$name" --with-decryption \
+            --query Parameter.Value --output text)
+          echo "$name=$id" >> "$GITHUB_ENV"
+
+      - name: Plan (dry run)
+        working-directory: packages/backend/zkmoney-api
+        run: pnpm posthog:seed --env "$SEED_ENV" --dry
+
+      - name: Seed
+        working-directory: packages/backend/zkmoney-api
+        run: pnpm posthog:seed --env "$SEED_ENV"

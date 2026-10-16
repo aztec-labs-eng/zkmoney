@@ -124,7 +124,9 @@ Confirm `distinct_id = 'anonymous'`, the expected properties, and both browser a
 
 ## Dashboards
 
-Use the same checked-in dashboard specification in both projects. The environment argument is mandatory, including dry runs. The CLI prints the environment, API host, and project ID before making requests.
+Use the same checked-in dashboard specification in both projects. A plain seed runs automatically from `.github/workflows/posthog-seed.yml`: after each staging backend roll (`deploy-backend.yml`) and each staging or production roll in `deploy-new-version.yml`, using the deployed commit's spec; daily on `next` for staging; and on dispatch. The schedule cannot seed production, because the `production` environment admits only `v*` tags. Each run prints a `--dry` plan, then seeds. It never passes `--prune` or `--reset`, so retired panels stay published. A failed seed after a deploy does not fail the deploy; a failed scheduled run does. Each job reads the project ID from its tier's SSM and the key from the `POSTHOG_SEED_PERSONAL_API_KEY` secret of its GitHub environment (`staging` / `production`). An optional `POSTHOG_API_HOST` repository variable sets the private API host. Because every run re-applies the spec, hand edits to a seeded panel's query are overwritten. Make comparison copies under a new name without the seed tag.
+
+The environment argument is mandatory for hand runs, including dry runs. The CLI prints the environment, API host, and project ID before making requests.
 
 ```sh
 cd packages/backend/zkmoney-api
@@ -138,7 +140,7 @@ A plain seed renames a seeded dashboard or insight in place when the spec lists 
 
 To rebuild a project's dashboards from scratch, add `--reset`. It soft-deletes every dashboard in the project, including dashboards the seeder did not create, and every insight that carries the seed tag or a spec insight name, then seeds again. Other insights are kept but lose their dashboard placement. Dashboard IDs change, so saved bookmarks stop working. The CLI reads both lists, prints what it will delete and asks you to type the environment name before it writes anything. It reads both lists again before the first delete, deletes only the listed objects (so `--prune` has no effect), prints each delete as it lands, and matches anything created since the plan by name instead of duplicating it. It refuses to run without an interactive terminal. `--dry --reset` prints the plan without asking.
 
-Provide `POSTHOG_PERSONAL_API_KEY` with dashboard/insight read and write permissions restricted to the intended projects. Environment-specific `POSTHOG_STAGING_PERSONAL_API_KEY` and `POSTHOG_PRODUCTION_PERSONAL_API_KEY` override it. The private API uses `POSTHOG_API_HOST` (`https://us.posthog.com` by default), or `POSTHOG_STAGING_API_HOST` / `POSTHOG_PRODUCTION_API_HOST`. Match the projects' regions. Personal keys are operator credentials and do not belong in the application secrets.
+Provide `POSTHOG_PERSONAL_API_KEY` with dashboard/insight read and write permissions restricted to the intended projects. Environment-specific `POSTHOG_STAGING_PERSONAL_API_KEY` and `POSTHOG_PRODUCTION_PERSONAL_API_KEY` override it. The private API uses `POSTHOG_API_HOST` (`https://us.posthog.com` by default), or `POSTHOG_STAGING_API_HOST` / `POSTHOG_PRODUCTION_API_HOST`. Match the projects' regions. Personal keys are operator credentials and do not belong in the application secrets; CI's copy lives only in the GitHub environment secret.
 
 ## Wallet geography rollout
 

@@ -630,6 +630,15 @@ jobs:
           CONFIG_VERSION: ${{ needs['publish-profile'].outputs.version }}
         run: scripts/deployctl backend deploy --target "${{ inputs.target }}" --roll-only
 
+  seed-dashboards:
+    name: Seed PostHog dashboards (${{ inputs.target }})
+    needs: roll
+    if: ${{ !cancelled() && needs.roll.result == 'success' && inputs.target != 'dev' }}
+    uses: ./.github/workflows/posthog-seed.yml
+    with:
+      environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
+    secrets: inherit
+
   publish-web:
     name: Publish web wallet (${{ inputs.target }})
     needs: [prepare, toolchain, build-images, contracts, build-web]

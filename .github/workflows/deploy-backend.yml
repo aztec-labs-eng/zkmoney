@@ -281,3 +281,11 @@ jobs:
             echo "- image: \`${{ matrix.service.name }}-${{ needs.preflight.outputs.commit }}\`"
             echo "- service: \`obsidion-staging-${{ matrix.service.name }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  seed-dashboards:
+    name: Seed PostHog dashboards
+    needs: roll-services
+    uses: ./.github/workflows/posthog-seed.yml
+    with:
+      environment: staging
+    secrets: inherit
