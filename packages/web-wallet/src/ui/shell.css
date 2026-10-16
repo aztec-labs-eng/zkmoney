@@ -6129,6 +6129,15 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 8px;
   width: 100%;
 }
+/* Long names (ENS ones especially) truncate rather than push the row wide. */
+.ww-withdraw__saved .ww-deposit__connect-text {
+  min-width: 0;
+}
+.ww-withdraw__saved .ww-deposit__connect-text b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ww-withdraw__saved-title {
   font-size: 12px;
   font-weight: 500;
@@ -6214,6 +6223,12 @@ details[open] .ww-withdraw__warning-chevron {
   align-items: flex-end;
   gap: 2px;
   min-width: 0;
+}
+.ww-fresh__to > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ww-fresh__to small {
   font-size: 11px;

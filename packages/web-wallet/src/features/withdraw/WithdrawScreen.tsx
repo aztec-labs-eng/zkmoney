@@ -251,12 +251,12 @@ export function WithdrawScreen() {
             {ens.name && ens.state !== "found" && (
               <span className="ww-fund__label">
                 {ens.state === "resolving"
-                  ? `Looking up ${ens.name}…`
+                  ? "Looking up this name…"
                   : ens.state === "missing"
                   ? "No address resolution found for this name."
                   : ens.state === "invalid"
-                  ? `${ens.name} isn't a valid ENS name`
-                  : `Couldn't look up ${ens.name}. Try again, or paste the address.`}
+                  ? "This isn't a valid ENS name."
+                  : "Couldn't look up this name. Try again, or paste the address."}
               </span>
             )}
             {target && !screened.cleared ? (
