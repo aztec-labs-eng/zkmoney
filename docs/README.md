@@ -89,6 +89,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
 | `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned task graph, atomic package scripts, the Oxide build adapter, graph checks, and affected-task commands. |
 | `contributor` | [`conventions/public-immutable-reads.md`](conventions/public-immutable-reads.md) | Why the sdk reads a `PublicImmutable` through the node, what it relies on, its parity test and removal condition. |
+| `contributor` | [`web-wallet/screen-layout.md`](web-wallet/screen-layout.md) | Shared wallet page and panel hierarchy, breakpoint scroll ownership, centered content widths, and `PanelScrollArea` usage. |
 
 ## Historical retired bridge stack
 

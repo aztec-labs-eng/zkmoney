@@ -89,7 +89,7 @@ export function ScreenNavBar({
   ) : null
   const titleStack = (
     <span className="zkm-screen-nav__titles" style={{ alignItems: titleAlignment === "leading" ? "flex-start" : "center" }}>
-      <span className="zkm-top-nav__title">{title}</span>
+      <span className="zkm-top-nav__title zkm-type-page-title">{title}</span>
       {subtitle && <span className="zkm-top-nav__handle">{subtitle}</span>}
     </span>
   )

@@ -24,7 +24,7 @@ export function SettingsRow({
   icon,
   leading,
   label,
-  labelSize = 16,
+  labelSize,
   description,
   disabled = false,
   onClick,
@@ -33,7 +33,7 @@ export function SettingsRow({
 }: SettingsRowProps) {
   const labelNode = (
     <span
-      className="zkm-settings-row__label"
+      className="zkm-settings-row__label zkm-type-card-title-med"
       style={{
         fontSize: labelSize,
         color: disabled ? "rgba(255,255,255,0.4)" : "var(--text-primary)",
@@ -108,10 +108,8 @@ export function ContactRow({ tag, name, isL1 = false, colors, onClick, avatarSty
     <button type="button" className={["zkm-btn-reset zkm-contact-row", className].filter(Boolean).join(" ")} onClick={onClick}>
       <GradientInitialAvatar name={initialSource} colors={colors} size={44} style={avatarStyle} />
       <span className="zkm-contact-row__text">
-        <GradientText size={16} weight={500}>
-          {title}
-        </GradientText>
-        <span className="zkm-contact-row__subtitle">{subtitle}</span>
+        <GradientText className="zkm-type-card-title-med">{title}</GradientText>
+        <span className="zkm-contact-row__subtitle zkm-type-caption">{subtitle}</span>
       </span>
       <span className="zkm-row-spacer" />
       {trailing ?? <RowChevron />}
@@ -134,8 +132,8 @@ export function SearchResultRow({ title, subtitle, onClick, className }: SearchR
         <span className="zkm-search-row__dot" />
       </span>
       <span className="zkm-search-row__text">
-        <span className="zkm-search-row__title">{title}</span>
-        <span className="zkm-search-row__subtitle">{subtitle}</span>
+        <span className="zkm-search-row__title zkm-type-card-title">{title}</span>
+        <span className="zkm-search-row__subtitle zkm-type-caption">{subtitle}</span>
       </span>
     </button>
   )
@@ -160,15 +158,15 @@ export function ListRow({ title, subtitle, disabled = false, leading, trailing, 
       {leading}
       <span className="zkm-list-row__text">
         {disabled ? (
-          <span className="zkm-list-row__title" style={{ color: "#565656" }}>
+          <span className="zkm-list-row__title zkm-type-card-title-med" style={{ color: "#565656" }}>
             {title}
           </span>
         ) : (
-          <GradientText size={16} weight={500} className="zkm-list-row__title">
+          <GradientText className="zkm-list-row__title zkm-type-card-title-med">
             {title}
           </GradientText>
         )}
-        <span className="zkm-list-row__subtitle" style={disabled ? { color: "#565656" } : undefined}>
+        <span className="zkm-list-row__subtitle zkm-type-caption" style={disabled ? { color: "#565656" } : undefined}>
           {subtitle}
         </span>
       </span>

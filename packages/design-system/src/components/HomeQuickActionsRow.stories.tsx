@@ -40,3 +40,13 @@ export const WithDisabled: Story = {
     ],
   },
 }
+
+export const WithHighlighted: Story = {
+  args: {
+    actions: [
+      { title: "Add to Savings", icon: "earn", highlighted: true },
+      { title: "Move to Main Account", icon: "payments-arrows-horizontal" },
+      { title: "Calculate", icon: "calculator" },
+    ],
+  },
+}

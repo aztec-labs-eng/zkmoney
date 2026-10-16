@@ -38,8 +38,8 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
   /* Share @tag and JSON errors use inset mobile cards. */
   .ww-modal.ww-modal:not(.ww-share-tag-modal):not(.ww-modal--page):not(.ww-config-profile__errors-modal) {
     width: 100%;
-    padding-left: calc(var(--flow-pad-x, 24px) + var(--ww-safe-area-left));
-    padding-right: calc(var(--flow-pad-x, 24px) + var(--ww-safe-area-right));
+    --ww-sheet-pad-left: calc(var(--flow-pad-x, 24px) + var(--ww-safe-area-left));
+    --ww-sheet-pad-right: calc(var(--flow-pad-x, 24px) + var(--ww-safe-area-right));
   }
   /* The keyboard's height where it overlays the page instead of resizing it (iOS), as Modal measures
      it: the sheet sits above the keyboard, no taller than what stays visible. */
@@ -53,7 +53,8 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
   .ww-modal.ww-modal.ww-modal--page {
     max-height: min(80dvh, var(--ww-visible-height, 100dvh));
   }
-  .ww-modal.ww-modal:not(.ww-modal--page):not(.ww-config-profile__errors-modal) > * {
+  .ww-modal.ww-modal:not(.ww-modal--page):not(.ww-config-profile__errors-modal) > :not(.ww-modal__surface),
+  .ww-modal__inner > * {
     flex-shrink: 0;
     min-width: 0;
   }
@@ -71,8 +72,8 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
   }
   .ww-modal.ww-deposit-warning,
   .ww-modal.ww-feedback {
-    gap: 24px;
-    padding-top: 32px;
+    --sheet-gap: 24px;
+    --ww-sheet-pad-top: 32px;
   }
   .ww-modal .ww-pay__head,
   .ww-modal .ww-create-modal__head,
@@ -106,35 +107,19 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
 }
 
 @media (max-width: 640px) {
-  /* AppShell sizes its header intrinsically. Pages use the remaining flex space and document scroll. */
-  .ww-panel.ww-panel {
-    max-height: none;
+  /* Standalone previews flow naturally; wallet cards bound their scrolling body. */
+  .ww-panel.ww-panel:not([data-mobile-panel]) {
     overflow: visible;
   }
-  .ww-panel .ww-panel__scroll,
-  .ww-panel .ww-chat__body {
-    overflow-y: visible;
+  .ww-panel:not([data-mobile-panel]) .ww-panel__surface,
+  .ww-panel:not([data-mobile-panel]) .ww-panel__scroll {
+    flex: none;
+    overflow: visible;
   }
-  .ww-panel .ww-panel__head {
-    padding: 24px 16px 0;
-  }
-  .ww-panel .ww-panel__scroll {
-    padding: 24px 16px;
-  }
+
   .ww-panel .ww-chat__head,
-  .ww-panel .ww-chat__body,
-  .ww-panel .ww-chat__foot,
-  .ww-panel .ww-noncontacts__head {
+  .ww-panel .ww-chat__foot {
     padding: 20px 16px;
-  }
-  .ww-shell .ww-panel .ww-noncontacts-entry.ww-contacts__requests-entry {
-    margin: 24px 16px 0;
-  }
-  .ww-panel .ww-noncontacts__head {
-    gap: 12px;
-  }
-  .ww-shell .ww-panel .ww-noncontacts__decline-all {
-    padding: 8px 16px;
   }
   /* The description also uses the toggle's column; otherwise the label column is a few words wide. */
   .ww-settings__described.zkm-settings-row--described {
@@ -150,14 +135,6 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     max-width: min(240px, calc(100% - 36px));
     box-sizing: border-box;
     overflow-wrap: anywhere;
-  }
-  .ww-panel.ww-deposit {
-    padding: 24px 16px;
-  }
-  .ww-panel .ww-deposit__stealth {
-    flex: none;
-    overflow: visible;
-    padding: 24px 16px;
   }
   .ww-panel .ww-deposit__fact {
     height: auto;
@@ -191,6 +168,7 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  --sheet-gap: 16px;
 }
 
 @media (max-width: 640px) {
@@ -201,13 +179,13 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     width: 100%;
     max-height: min(92dvh, calc(100dvh - var(--ww-safe-area-top)));
     border-radius: var(--radius-32) var(--radius-32) 0 0;
-    padding-top: 0;
+    --ww-sheet-pad-top: 0px;
   }
   :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__head {
     padding: 16px 20px;
     gap: 12px;
   }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications > .ww-notifications__list {
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__list {
     min-height: 0;
     flex-shrink: 1;
     overscroll-behavior: contain;

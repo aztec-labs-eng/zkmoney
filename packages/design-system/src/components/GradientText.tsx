@@ -35,8 +35,8 @@ export function GradientText({
         .filter(Boolean)
         .join(" ")}
       style={{
-        fontSize: size ?? (isBrand ? 12 : 20),
-        fontWeight: weight ?? (isBrand ? 400 : 600),
+        fontSize: size,
+        fontWeight: weight,
         fontFamily:
           family === "body" ? "var(--font-body)" : family === "display" ? "var(--font-display)" : undefined,
         ...style,

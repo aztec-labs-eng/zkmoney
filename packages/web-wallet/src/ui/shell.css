@@ -10,6 +10,8 @@
   --ww-safe-area-right: env(safe-area-inset-right, 0px);
   --ww-safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --ww-safe-area-left: env(safe-area-inset-left, 0px);
+  /* Every scrollbar thumb, custom rails and native bars alike. */
+  --ww-scrollbar-thumb: rgba(0, 0, 0, 0.3);
 }
 /* An app's built-in browser draws its own bar over the bottom of the page and reports no inset for
    it, so the phone layout keeps the bar's height clear itself. Sized to X's iPhone bar. */
@@ -222,6 +224,12 @@
   gap: 16px;
   flex: none;
 }
+/* The main column only ever scrolls down: anything wider is cut off, never scrolled to. */
+@media (min-width: 641px) {
+  .ww-main {
+    overflow-x: hidden;
+  }
+}
 .ww-menu-dialog {
   position: fixed;
   inset: 0;
@@ -251,14 +259,17 @@
 }
 
 .ww-content {
+  --ww-content-pad-x: 80px;
+  --ww-content-pad-bottom: 80px;
+  --ww-content-gap: 40px;
   max-width: 1080px;
   margin: 0 auto;
-  padding: 40px 80px 80px;
+  padding: 40px var(--ww-content-pad-x) var(--ww-content-pad-bottom);
   box-sizing: border-box;
   min-height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 40px;
+  gap: var(--ww-content-gap);
 }
 
 /* Top bar: search pill beside notification / QR / account capsules. */
@@ -271,6 +282,7 @@
 .ww-shell .ww-search {
   position: relative;
   flex: 1 1 434px;
+  min-width: 0;
   max-width: 434px;
   display: flex;
   align-items: center;
@@ -352,7 +364,8 @@
 }
 
 .ww-topbar__actions {
-  flex: 0 1 346px;
+  flex: 0 0 346px;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -395,38 +408,25 @@
   font-weight: 500;
 }
 
-/* Home: 434px wallet card beside a 346px banner rail; the rail hides ≤1180px. */
-.ww-home {
-  display: flex;
-  align-items: flex-start;
-  gap: 32px;
+/* Home states share the routed panel's frame and inner column. */
+.ww-home__content {
+  gap: 24px;
 }
-.ww-home > * {
+.ww-home__account {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
   min-width: 0;
 }
 .ww-home__wallet {
-  flex: 1 1 434px;
+  flex: none;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 32px;
-  padding: 40px;
   box-sizing: border-box;
-  border-radius: var(--radius-16);
-  background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-}
-.ww-home > .ww-activation {
-  flex: 1 1 434px;
-  /* .ww-home aligns to the start, and a size container has no content width to shrink to. */
-  align-self: stretch;
-  margin-bottom: 0;
-}
-.ww-home__rail {
-  flex: 0 1 346px;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
 }
 .ww-home__balance {
   width: 100%;
@@ -435,6 +435,7 @@
   gap: 8px;
 }
 .ww-home__balance-label {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -442,7 +443,20 @@
   font-size: 16px;
   font-weight: 500;
 }
-/* The APY pill and the earned figure on one row under the Savings balance. */
+.ww-home__balance-label .ww-account-switcher {
+  position: static;
+}
+.ww-home__balance-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 16px;
+}
+.ww-home__balance-row > .ww-pill {
+  flex: none;
+  white-space: nowrap;
+}
+/* Earnings sit under the Savings balance. */
 .ww-home__balance-meta {
   display: flex;
   flex-wrap: wrap;
@@ -450,16 +464,19 @@
   gap: 8px;
 }
 .ww-home__balance-value {
+  flex: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   color: var(--text-primary);
   font-size: 50px;
   font-weight: 600;
-  line-height: normal;
+  line-height: 1;
+  text-box-trim: trim-end;
+  text-box-edge: cap alphabetic;
 }
 /* The small digits that tick under the Savings figure between reads; count scales with the balance. */
 .ww-home__balance-value small,
-.ww-home__balance .ww-home__earned small,
-.ww-account-switcher__menu strong small,
-.ww-account-switcher__total b small {
+.ww-home__balance .ww-home__earned small {
   margin-left: 2px;
   font-size: 0.42em;
   font-weight: 600;
@@ -609,65 +626,70 @@
   font-size: 6.31px;
   color: #fff;
 }
-/* The Savings empty state: the Earn coin, whole pixels only (no blur, no tilt). */
-.ww-home__cta .ww-savings-art__coin img {
-  width: 120px;
-  height: 120px;
+.ww-savings-empty {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 184px;
+  padding: 24px;
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+  color: var(--text-secondary);
+  text-align: center;
 }
-.ww-home-txns {
+.ww-savings-empty h2,
+.ww-savings-empty p {
+  margin: 0;
+}
+.ww-savings-empty h2 {
+  color: var(--text-primary);
+}
+.ww-savings-empty p {
+  max-width: 320px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.ww-home-activity {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 16px;
-  box-sizing: border-box;
+  gap: 12px;
+}
+.ww-home-activity__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ww-home-activity__head h2 {
+  margin: 0;
+  color: var(--text-primary);
+}
+.ww-home-activity__count {
+  margin-left: 6px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.ww-shell .ww-section-viewall {
+  padding: 0;
+  color: var(--text-primary);
+}
+.ww-home-activity__list {
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: var(--radius-12);
   background: var(--surface-card);
 }
-.ww-home-txns__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.ww-home-activity__list > .zkm-activity-row + .zkm-activity-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
-.ww-home-txns__tabs {
-  display: flex;
-  gap: 24px;
-}
-.ww-home-txns__tabs button {
-  font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 400;
-  color: var(--text-secondary);
-}
-.ww-home-txns__tabs button[data-active] {
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-home-txns__viewall {
-  padding: 2px 8px;
-  border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.1);
-  font-family: var(--font-display);
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-.ww-home-txns__rows {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-/* Incoming request awaiting a reply: purple-outlined card above the transactions widget. */
-.ww-home__request {
-  width: 100%;
-  border-radius: var(--radius-12);
-  box-shadow: 0 0 0 1px #9c04ff;
-}
-.ww-home-txns__empty {
-  padding: 16px 0;
-  text-align: center;
-  font-size: 13px;
-  color: var(--text-secondary);
+.ww-home-activity__list > .zkm-activity-row--compact {
+  justify-content: center;
+  min-height: 84px;
 }
 
 .ww-shell .ww-banner {
@@ -686,144 +708,16 @@
   text-align: left;
   cursor: pointer;
 }
-/* Home rail "Quick actions": one slide per view in a native snap scroller. */
-.ww-quick {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.ww-quick__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 20px;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text-primary);
-}
-.ww-quick__arrows {
-  display: flex;
-  gap: 16px;
-}
-.ww-quick__arrows button:first-child svg {
-  transform: scaleX(-1);
-}
-.ww-quick__slides {
-  display: flex;
-  gap: 16px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-}
-.ww-quick__slides::-webkit-scrollbar {
-  display: none;
-}
-.ww-shell .ww-quick__slide {
-  flex: none;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0;
-  min-height: 152px;
-  padding: 15px;
-  border: 1px solid rgba(253, 253, 253, 0.1);
-  border-radius: var(--radius-12);
-  box-shadow: none;
-  background: rgba(255, 255, 255, 0.1);
-  outline-offset: -2px;
-  scroll-snap-align: start;
-}
-.ww-shell .ww-quick__slide--fresh {
-  background: linear-gradient(90deg, rgba(156, 4, 255, 0.3), rgba(6, 147, 255, 0.3));
-}
-.ww-quick__slide .ww-banner__text {
-  max-width: 234px;
-}
-.ww-quick__slide .ww-banner__title {
-  font-size: 20px;
-  line-height: 1.3;
-  text-wrap: balance;
-}
-.ww-quick__slide .ww-banner__body {
-  font-size: 12px;
-  line-height: normal;
-  letter-spacing: -0.1px;
-  color: var(--text-secondary);
-  opacity: 1;
-}
-.ww-quick__slide img {
-  position: absolute;
-}
-.ww-quick__slide--fresh img {
-  top: -25px;
-  left: 222px;
-  width: 300px;
-}
-.ww-quick__slide--paylink img {
-  top: 25px;
-  left: 229px;
-  width: 169px;
-  transform: rotate(-21.3deg);
-}
-.ww-quick__slide--savings {
-  background: linear-gradient(90deg, #7c3aed 0%, #2563eb 100%);
-}
-.ww-quick__slide--savings img {
-  top: 12px;
-  left: 226px;
-  width: 130px;
-}
-/* The coin starts at 226px; the text stops short of it, and the body's two lines stay even. */
-.ww-quick__slide--savings .ww-banner__text {
-  max-width: 196px;
-}
-.ww-quick__slide--savings .ww-banner__body {
-  text-wrap: balance;
-}
-.ww-shell .ww-quick__slide--savings .ww-banner__body {
-  color: rgba(255, 255, 255, 0.8);
-}
-.ww-quick__stepper {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.5;
-  letter-spacing: -0.132px;
-}
-.ww-quick__track {
-  width: 62px;
-  height: 12px;
-  overflow: hidden;
-  border-radius: var(--radius-full);
-  background: rgba(253, 253, 253, 0.2);
-}
-.ww-quick__track span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: rgba(253, 253, 253, 0.7);
-}
-.ww-shell .ww-banner--row {
-  padding: 24px 16px;
-}
-/* The one registration sheet (Figma 10788:26927 / 10788:27111). The sheet sizes to its content up
-   to the viewport, then clips while the card inside it scrolls, which keeps the close button in
-   its corner. The mock's 611px is a max over content that carries no actions block; honouring it
-   as a hard cap buried the CTA below the fold. */
+/* Registration scrolls beneath fixed Close controls, with room for its actions. */
 .ww-modal.ww-reg-sheet {
   /* The inner card owns base padding; the outer sheet adds only the phone inset. */
-  --sheet-pad-bottom: 0px;
-  display: flex;
-  flex-direction: column;
   max-height: min(calc(100dvh - 48px), calc(100dvh - var(--ww-safe-area-top)));
-  padding: 0;
-  overflow: hidden;
+  --ww-sheet-pad-top: var(--modal-pad-y);
+  --ww-sheet-pad-right: 0px;
+  --sheet-pad-bottom: var(--modal-pad-y);
+  --ww-sheet-pad-left: 0px;
 }
-/* The close sits in the card's corner wherever the sheet opens; `.ww-modal--create` used to be the
-   only thing placing it, so the in-wallet frame left it in the flow at the top of the column.
-   The phone block below deliberately gives it a row of its own instead. */
+/* Phone sheets reserve a separate Close row. */
 .ww-modal.ww-reg-sheet {
   position: relative;
 }
@@ -840,9 +734,7 @@
   align-items: center;
   gap: 24px;
   min-height: 0;
-  padding: var(--modal-pad-y) var(--modal-pad-x);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  padding: 0 var(--modal-pad-x);
 }
 /* Centering the column would otherwise shrink-wrap the actions, and the CTA inside them. */
 .ww-reg-sheet__card > * {
@@ -1099,18 +991,23 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  /* A size container takes no width from its content: in a shrink-wrapping parent it must claim it. */
+  gap: 24px;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
   container-type: inline-size;
-  margin-bottom: 32px;
-  padding: 24px;
-  border-radius: 20px;
-  background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   animation: ww-activation-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.ww-activation__finishing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding-block: 40px;
+}
+.ww-activation__finishing p {
+  margin: 0;
+  color: var(--text-secondary);
 }
 @keyframes ww-activation-in {
   from {
@@ -1126,294 +1023,285 @@
 .ww-activation__head {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-}
-/* The font sits here so the chips' row can match the tag's line height. */
-.ww-activation__title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-  font-size: 28px;
-  line-height: 1.15;
+  gap: 8px;
 }
 .ww-activation__welcome {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25em;
   margin: 0;
   font-family: var(--font-display);
-  font-size: inherit;
+  font-size: clamp(20px, 6cqi, 28px);
   font-weight: 700;
+  line-height: 1.2;
   letter-spacing: -0.02em;
   color: var(--text-primary);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+}
+.ww-activation__welcome .zkm-gradient-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: inherit;
+  font-weight: inherit;
 }
 .ww-activation__lede {
-  max-width: 440px;
   margin: 0;
   font-size: 14px;
   color: var(--text-secondary);
-}
-/* Shuffle and own-tag chips beside the drawn tag. */
-.ww-activation__tag-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  min-height: 1.15em;
-}
-.zkm-btn-reset.ww-activation__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 12px;
-  border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 600;
-  transition: background 200ms ease;
-}
-.ww-activation__chip:disabled {
-  cursor: progress;
-}
-.ww-activation__chip:disabled svg {
-  animation: zkm-spin 0.8s linear infinite;
-}
-.ww-activation__chip:focus-visible {
-  outline: 2px solid var(--blue-400);
-  outline-offset: 3px;
-}
-@media (hover: hover) {
-  .ww-activation__chip:not(:disabled):hover {
-    background: rgba(255, 255, 255, 0.18);
-  }
 }
 .ww-activation__list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-/* A step beside the past-user banner; the hero takes the rest of the row. */
-.ww-activation__pair {
-  display: flex;
-  gap: 8px;
-}
-.ww-activation__pair > .ww-activation__hero,
-.ww-activation__pair > .ww-activation__step {
-  flex: 1;
+.ww-activation__row {
   min-width: 0;
 }
-@media (max-width: 720px) {
-  .ww-activation__pair {
-    flex-direction: column;
-  }
-}
-
-.ww-past-user {
-  position: relative;
-  flex: none;
+.ww-activation__tag-heading {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  width: 252px;
-  min-height: 184px;
-  padding: 24px;
-  box-sizing: border-box;
-  overflow: hidden;
-  border-radius: 12px;
-  box-shadow: inset 0 0 0 1px rgba(253, 253, 253, 0.12);
-  color: #fff;
-  transition: transform 200ms ease, box-shadow 200ms ease;
-}
-@media (max-width: 720px) {
-  .ww-past-user {
-    width: 100%;
-  }
-}
-.ww-past-user__art {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: right bottom;
-  pointer-events: none;
-}
-.ww-past-user > :not(.ww-past-user__art) {
-  position: relative;
-}
-.ww-past-user > b {
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-.ww-past-user > span {
-  max-width: 170px;
-  font-size: 12px;
-  line-height: 1.3;
-  opacity: 0.75;
-}
-.zkm-btn-reset.ww-past-user__verify {
-  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 28px;
-  margin-top: 8px;
-  padding: 0 28px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: var(--text-secondary);
 }
-
-.ww-activation__hero {
-  position: relative;
-  display: flex;
-  border-radius: 20px;
-  color: #fff;
-  box-shadow: 0 18px 40px -24px rgba(160, 0, 255, 0.7);
-  transition: transform 200ms ease, box-shadow 200ms ease;
-}
-.ww-activation__hero .zkm-hero-card {
+.ww-activation__tag-heading > div {
   display: flex;
   flex-direction: column;
-  width: 100%;
-  min-height: 188px;
-  border-radius: inherit;
-  background: radial-gradient(90% 120% at 0% 0%, rgba(160, 0, 255, 0.7) 0%, rgba(160, 0, 255, 0) 70%),
-    linear-gradient(135deg, #2a0b5c 0%, #1c1a5e 55%, #0a4a8f 100%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  gap: 4px;
 }
-.ww-activation__hero .zkm-hero-card__body,
-.ww-activation__hero .zkm-hero-card__footer {
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 6px;
-  padding: 20px 136px 0 20px;
-  text-align: left;
-  background: none;
-}
-.ww-activation__hero .zkm-hero-card__title {
-  font-size: 22px;
-  letter-spacing: -0.01em;
-}
-.ww-activation__hero .zkm-hero-card__subtitle {
-  color: rgba(255, 255, 255, 0.75);
-}
-.ww-activation__hero .zkm-hero-card__footer {
-  margin-top: auto;
-  padding-bottom: 20px;
+.ww-activation__tag-heading h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
 }
 .ww-activation__eyebrow {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  line-height: 1.2;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--text-secondary);
 }
-.ww-activation__hero .ww-activation__cta {
+.ww-activation__row[data-step-state="current"]:not([data-step="tag"]) .ww-activation__eyebrow {
+  color: #c5a5ff;
+}
+.ww-activation__choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.ww-activation__choice {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.12);
+  backdrop-filter: blur(16px);
+  transition: border-color 200ms ease;
+}
+.zkm-btn-reset.ww-activation__choice-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: inherit;
+  color: var(--text-secondary);
+  text-align: left;
+}
+button.ww-activation__choice-main {
+  cursor: pointer;
+}
+.ww-activation__choice-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+}
+.ww-activation__choice[data-selected="true"] .ww-activation__choice-mark {
+  border: none;
+}
+.ww-activation__choice-main > b {
+  max-width: 100%;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.ww-activation__choice-body {
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.ww-activation__choice-checking {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 14px;
-  border-radius: var(--radius-full);
-  background: linear-gradient(90deg, #9c04ff, #0693ff);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
 }
-.ww-tag-swap {
+
+.zkm-btn-reset.ww-activation__action {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 14px;
+  width: 100%;
+  padding: 20px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  backdrop-filter: blur(16px);
+  color: var(--text-secondary);
+  text-align: left;
+  transition: background 200ms ease, border-color 200ms ease;
+}
+.ww-activation__action > svg {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+.ww-activation__action-copy {
+  display: flex;
+  grid-column: 2;
+  grid-row: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.ww-activation__action-copy > b {
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.ww-activation__summary-tag {
   display: inline-block;
-  animation: ww-tag-swap 400ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  color: inherit;
 }
-@keyframes ww-tag-swap {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-    filter: blur(4px);
-  }
+.ww-activation__action-body {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
 }
-@media (prefers-reduced-motion: reduce) {
-  .ww-tag-swap,
-  .ww-activation__chip svg {
-    animation: none;
-  }
+.ww-activation__action-cta.zkm-primary-btn {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  width: auto;
+  min-width: 144px;
+  height: 44px;
+  padding: 0 18px;
 }
-.ww-activation__cta::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 20px;
+.ww-activation__action-cta .zkm-primary-btn__label {
+  font-size: 13px;
+  line-height: 1.2;
 }
-.ww-activation__cta:focus-visible {
-  outline: 2px solid var(--blue-400);
-  outline-offset: 3px;
+.ww-activation__status.zkm-status-pill {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  justify-self: end;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
 }
-.ww-activation__cta {
-  transition: background 200ms ease, color 200ms ease;
+.ww-activation__status > svg {
+  width: 12px;
+  height: 12px;
 }
-.ww-activation__cta svg {
-  transition: transform 200ms ease, width 200ms ease, opacity 200ms ease, margin 200ms ease;
+.ww-activation__row[data-step-state="current"] .ww-activation__action {
+  border-color: rgba(185, 130, 255, 0.6);
+  background: linear-gradient(110deg, #4d177f 0%, #342374 60%, #1c3d76 100%);
+  color: #fff;
+}
+button.ww-activation__action {
+  cursor: pointer;
 }
 .ww-activation__note {
   display: block;
-  margin-top: 8px;
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.6);
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.ww-activation__choice-main:focus-visible,
+.ww-activation__action:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 3px;
 }
 @media (hover: hover) {
-  .ww-activation__hero:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 24px 48px -20px rgba(160, 0, 255, 0.8);
+  .ww-activation__choice:has(button.ww-activation__choice-main:hover) {
+    border-color: rgba(255, 255, 255, 0.2);
   }
-  .ww-past-user:not([data-verified]) {
-    cursor: pointer;
+  button.ww-activation__action:hover {
+    border-color: #b47aff;
   }
-  .ww-past-user:not([data-verified]):hover {
-    transform: translateY(-2px);
-    box-shadow: inset 0 0 0 1px rgba(253, 253, 253, 0.12), 0 24px 48px -20px rgba(160, 0, 255, 0.8);
+}
+@container (max-width: 480px) {
+  .ww-activation__choices {
+    gap: 6px;
   }
-  .ww-activation__hero:hover .ww-activation__cta svg {
-    transform: translateX(3px);
+  .zkm-btn-reset.ww-activation__choice-main {
+    gap: 8px;
+    padding: 12px 10px;
+  }
+  .ww-activation__choice-main > b {
+    min-height: 2.6em;
+    font-size: 12px;
+  }
+  .ww-activation__choice-body {
+    font-size: 11px;
+  }
+
+  .zkm-btn-reset.ww-activation__action {
+    gap: 6px 10px;
+    padding: 16px;
+  }
+  .ww-activation__action > svg {
+    grid-row: 1;
+  }
+  .ww-activation__action-body {
+    grid-column: 2 / -1;
+  }
+  .ww-activation__status.zkm-status-pill {
+    grid-row: 1;
+  }
+  .ww-activation__action-cta.zkm-primary-btn {
+    grid-column: 2 / -1;
+    grid-row: 3;
+    justify-self: start;
+    margin-top: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .ww-activation__action:has(.ww-activation__action-cta) .ww-activation__action-copy {
+    grid-column: 2 / -1;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ww-activation__hero,
-  .ww-past-user,
-  .ww-activation__cta,
-  .ww-activation__cta svg {
+  .ww-activation__choice,
+  .ww-activation__action {
     transition: none;
   }
-}
-.ww-activation__step {
-  display: flex;
-  gap: 12px;
-  padding: 16px;
-  border-radius: var(--radius-12);
-  background: rgba(255, 255, 255, 0.04);
-}
-.ww-activation__step > svg {
-  flex: none;
-}
-.ww-activation__step > span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-activation__step b {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-activation__step[data-step-done="false"] {
-  opacity: 0.7;
 }
 .ww-pick-tag__icon {
   display: grid;
@@ -1481,46 +1369,44 @@
 .ww-modal.ww-verify {
   position: relative;
   width: min(500px, calc(100vw - 32px));
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 0 24px 24px;
+  --sheet-align: center;
+  --ww-sheet-pad-top: 0px;
+  --ww-sheet-pad-right: 24px;
+  --sheet-pad-bottom: 24px;
+  --ww-sheet-pad-left: 24px;
   border-radius: 24px;
   background: #212121;
   box-shadow: inset 0 0 0 1px #303030, 0 0 40px 33px rgba(0, 0, 0, 0.15);
   overflow-wrap: anywhere;
 }
-.ww-modal.ww-verify > * {
+.ww-verify__content > * {
   width: min(368px, 100%);
 }
 .ww-modal.ww-verify--result {
-  gap: 12px;
-  padding: 40px 24px;
+  --sheet-gap: 12px;
+  --ww-sheet-pad-top: 40px;
+  --ww-sheet-pad-right: 24px;
+  --sheet-pad-bottom: 40px;
+  --ww-sheet-pad-left: 24px;
   text-align: center;
 }
-.ww-modal.ww-verify--result > * {
+.ww-verify--result .ww-verify__content > * {
   width: auto;
 }
-.ww-modal.ww-verify--result > .zkm-primary-btn {
+.ww-verify--result .ww-verify__content > .zkm-primary-btn {
   width: min(368px, 100%);
 }
-.ww-modal.ww-verify--result > button {
+.ww-verify--result .ww-verify__content > button {
   margin-top: 12px;
 }
-.ww-modal.ww-verify > .ww-verify__close {
-  position: absolute;
-  top: 22px;
-  right: 22px;
-  z-index: 2;
-  width: auto;
-}
-.ww-modal.ww-verify > .ww-verify__privacy {
-  width: calc(100% + 48px);
+.ww-verify__privacy {
+  flex: none;
+  align-self: stretch;
   min-height: 74px;
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 -24px 24px;
+  margin: 0 calc(-1 * var(--ww-sheet-pad-right)) 24px calc(-1 * var(--ww-sheet-pad-left));
   padding: 10px 66px;
   box-sizing: border-box;
   background: #29312d;
@@ -1536,12 +1422,14 @@
   text-align: left;
   color: var(--accent-green);
 }
-.ww-modal.ww-verify > .ww-verify__art {
+.ww-verify__content > .ww-verify__art {
+  flex: none;
   width: 239px;
   height: 168px;
   margin-bottom: 12px;
 }
-.ww-modal.ww-verify > .ww-verify__badge {
+.ww-verify__content > .ww-verify__badge {
+  flex: none;
   width: 141px;
   height: 141px;
 }
@@ -1553,7 +1441,7 @@
   text-align: center;
   color: var(--text-secondary);
 }
-.ww-modal.ww-verify--result > .ww-verify__body {
+.ww-verify--result .ww-verify__content > .ww-verify__body {
   width: min(310px, 100%);
   margin: 12px 0;
   line-height: 1.5;
@@ -1606,7 +1494,7 @@
   font-size: 12px;
   color: var(--text-secondary);
 }
-.ww-modal.ww-verify > .ww-verify__or {
+.ww-verify__content > .ww-verify__or {
   display: flex;
   align-items: center;
   gap: 24px;
@@ -1736,7 +1624,7 @@
   line-height: 18px;
   color: #7de0b0;
 }
-.ww-modal.ww-verify > .ww-verify__sign {
+.ww-verify__content > .ww-verify__sign {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1768,7 +1656,7 @@
   color: var(--text-secondary);
   cursor: pointer;
 }
-.ww-modal.ww-verify--result > .ww-verify__link {
+.ww-verify--result .ww-verify__content > .ww-verify__link {
   margin-top: 0;
 }
 .zkm-btn-reset.ww-verify__pill {
@@ -1783,11 +1671,6 @@
 }
 .zkm-btn-reset.ww-verify__pill:hover {
   background-color: rgba(255, 255, 255, 0.16);
-}
-@media (max-width: 640px) {
-  .ww-activation__title {
-    font-size: 24px;
-  }
 }
 /* Sized by the column, not the viewport: beside the sidebar a wide window still leaves a narrow one. */
 @container (max-width: 560px) {
@@ -1812,11 +1695,6 @@
     animation: none;
   }
 }
-.ww-shell .ww-banner--row img {
-  width: 64px;
-  height: 64px;
-  flex: none;
-}
 .ww-banner__text {
   flex: 1;
   min-width: 0;
@@ -1834,8 +1712,7 @@
   line-height: 1.2;
   opacity: 0.75;
 }
-.ww-banner__chevron,
-.ww-shell .ww-quick__arrows button {
+.ww-banner__chevron {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1845,115 +1722,11 @@
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.3);
 }
-.ww-shell .ww-banner--ios {
-  padding-left: 120px;
-  cursor: default;
-}
-.ww-shell .ww-banner--ios img {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 104px;
-  height: 104px;
-}
-
-.ww-invite-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 24px;
-  box-sizing: border-box;
-  border-radius: var(--radius-16);
-  background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-}
-.ww-invite-card__title {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  color: var(--text-primary);
-}
-.ww-invite-card__art {
-  width: 80px;
-  height: 80px;
-}
-.ww-shell .ww-invite-card__close {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.12);
-  color: rgba(255, 255, 255, 0.6);
-  cursor: pointer;
-}
-.ww-invite-card__field {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  height: 48px;
-  padding: 12px;
-  box-sizing: border-box;
-  border-radius: var(--radius-12);
-  background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-.ww-invite-card__field > button {
-  display: inline-flex;
-}
-.ww-invite-card__field code {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: right;
-  font: inherit;
-  color: var(--text-primary);
-}
-.ww-invite-card__buttons {
-  width: 100%;
-  display: flex;
-  gap: 8px;
-}
-.ww-shell .ww-invite-card__buttons button {
-  flex: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 12px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-  color: #fff;
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 24px;
-  cursor: pointer;
-}
-
 @media (max-width: 1180px) {
-  .ww-home__rail {
-    display: none;
-  }
-  .ww-home__wallet {
-    flex: 1;
-    width: 100%;
-  }
   .ww-content {
-    padding: 32px 32px 64px;
+    --ww-content-pad-x: 32px;
+    --ww-content-pad-bottom: 64px;
+    padding: 32px var(--ww-content-pad-x) var(--ww-content-pad-bottom);
   }
 }
 
@@ -1981,7 +1754,6 @@
   select,
   .ww-invite-field__input,
   .ww-invite-field__input input,
-  .ww-withdraw__box input,
   .ww-fund__amount input,
   .ww-deposit__input,
   .ww-manual-sweep__destination,
@@ -2017,28 +1789,53 @@
   -webkit-backdrop-filter: blur(8px);
 }
 .ww-modal {
+  --modal-medium-width: min(800px, calc(100vw - 24px));
+  --modal-wide-width: min(1080px, calc(100vw - 24px));
+  --modal-desktop-padding: 44px;
+  --modal-pad-y: 24px;
+  --modal-pad-x: 24px;
+  --sheet-pad-bottom: var(--modal-pad-y);
+  --sheet-gap: 0px;
+  --sheet-align: stretch;
+  --ww-sheet-pad-top: var(--modal-pad-y);
+  --ww-sheet-pad-right: var(--modal-pad-x);
+  --ww-sheet-pad-bottom: var(--sheet-pad-bottom);
+  --ww-sheet-pad-left: var(--modal-pad-x);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   width: min(440px, calc(100vw - 32px));
   max-height: 86dvh;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
   box-sizing: border-box;
   background: var(--surface-sheet);
   border-radius: var(--radius-32);
-  padding: var(--space-24);
+  padding: var(--ww-sheet-pad-top) var(--ww-sheet-pad-right) var(--ww-sheet-pad-bottom) var(--ww-sheet-pad-left);
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   animation: ww-modal-in 0.22s ease;
 }
-/* Safari before 18.2 ignores scrollbar-width/color. */
-.ww-modal::-webkit-scrollbar {
-  width: 6px;
+:where(.ww-modal) {
+  position: relative;
 }
-.ww-modal::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.18);
+/* Sheet chrome and vertical padding frame a bounded scrolling region. */
+.ww-modal__surface {
+  --ww-rail-right: 6px;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin-inline: calc(-1 * var(--ww-sheet-pad-left)) calc(-1 * var(--ww-sheet-pad-right));
 }
-.ww-modal::-webkit-scrollbar-track {
-  background: transparent;
+.ww-modal__body {
+  padding-inline: var(--ww-sheet-pad-left) var(--ww-sheet-pad-right);
+  scroll-padding-inline: var(--ww-sheet-pad-left) var(--ww-sheet-pad-right);
+}
+.ww-modal__inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheet-gap);
+  align-items: var(--sheet-align);
+  min-width: 0;
 }
 
 .ww-modal:focus {
@@ -2108,15 +1905,20 @@
     padding: 24px 12px;
   }
   .ww-content {
-    padding: 24px 20px 48px;
-    gap: 24px;
+    --ww-content-pad-x: 20px;
+    --ww-content-pad-bottom: 48px;
+    --ww-content-gap: 24px;
+    padding: 24px var(--ww-content-pad-x) var(--ww-content-pad-bottom);
   }
   .ww-topbar {
-    flex-wrap: wrap;
     gap: 16px;
   }
   .ww-topbar__actions {
-    flex-basis: 100%;
+    flex: none;
+    margin-left: auto;
+  }
+  .ww-topbar .ww-account {
+    display: none;
   }
   .ww-shell .ww-search {
     max-width: none;
@@ -2127,16 +1929,20 @@
   .ww-home__wallet .zkm-quick-actions {
     gap: 12px;
   }
-  .ww-home-txns {
-    padding: 12px;
+}
+
+@keyframes ww-mobile-header-frost {
+  from {
+    backdrop-filter: blur(0);
+    -webkit-backdrop-filter: blur(0);
   }
-  .ww-home-txns__bar {
-    flex-wrap: wrap;
-    gap: 12px;
+  to {
+    backdrop-filter: blur(32px);
+    -webkit-backdrop-filter: blur(32px);
   }
 }
 
-/* Phone content grows with its header and scrolls as one page. Fixed overlays own their insets. */
+/* Phone overlays own their insets; routed cards bound their scrolling body. */
 @media (max-width: 640px) {
   .ww-shell {
     flex-direction: column;
@@ -2223,22 +2029,27 @@
   .ww-sidebar__menu {
     flex: none;
   }
-  /* The page scrolls here, not the window, so Safari never collapses its toolbar mid-scroll: on a
-     short page that runs out of room while the toolbar animates and jolts the pinned header. */
   .ww-main {
     flex: none;
     overscroll-behavior-y: none;
   }
   .ww-content {
+    --ww-content-pad-top: calc(15px + var(--ww-safe-area-top));
+    --ww-content-pad-right: calc(24px + var(--ww-safe-area-right));
+    --ww-content-pad-left: calc(24px + var(--ww-safe-area-left));
     min-height: 100svh;
-    padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
-      calc(40px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
+    padding: var(--ww-content-pad-top) var(--ww-content-pad-right)
+      calc(40px + var(--ww-safe-area-bottom)) var(--ww-content-pad-left);
     gap: 24px;
   }
-  .ww-shell--tabbar .ww-content {
-    padding-bottom: calc(91px + var(--ww-safe-area-bottom));
+  .ww-shell--tabbar {
+    --ww-tabbar-h: calc(67px + var(--ww-safe-area-bottom));
+    --ww-tabbar-clearance: calc(var(--ww-tabbar-h) + 24px);
   }
-  /* Figma 11756:63978: Home and the four payment actions on a solid strip above the browser bar. */
+  .ww-shell--tabbar .ww-content {
+    padding-bottom: var(--ww-tabbar-clearance);
+  }
+  /* Navigation stays above the browser bar. */
   .ww-tabbar {
     position: fixed;
     right: 0;
@@ -2248,13 +2059,12 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    height: calc(67px + var(--ww-safe-area-bottom));
+    height: var(--ww-tabbar-h);
     padding: 0 calc(12px + var(--ww-safe-area-right)) var(--ww-safe-area-bottom)
       calc(12px + var(--ww-safe-area-left));
     box-sizing: border-box;
     border-radius: 16px 16px 0 0;
     background: #212121;
-    box-shadow: 0 -4px 7.5px 6px rgba(0, 0, 0, 0.5);
   }
   .ww-tabbar__item {
     flex: 1;
@@ -2280,22 +2090,22 @@
     opacity: 1;
     background: rgba(255, 255, 255, 0.2);
   }
-  /* Pinned from the first pixel: margins cancel the content's top padding, so the row never moves.
-     Once scrolled, only the glass fades in. */
+  /* Pinned from the first pixel; only the glass fades in on scroll. */
   .ww-shell-header {
     position: sticky;
     top: 0;
-    z-index: 10;
-    margin: calc(-15px - var(--ww-safe-area-top)) calc(-24px - var(--ww-safe-area-right)) -6px
-      calc(-24px - var(--ww-safe-area-left));
-    padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right)) 6px
-      calc(24px + var(--ww-safe-area-left));
+    z-index: 30;
+    isolation: isolate;
+    margin: calc(-1 * var(--ww-content-pad-top)) calc(-1 * var(--ww-content-pad-right)) -6px
+      calc(-1 * var(--ww-content-pad-left));
+    padding: var(--ww-content-pad-top) var(--ww-content-pad-right) 6px var(--ww-content-pad-left);
   }
   .ww-shell-header::before {
     content: "";
     position: absolute;
     inset: 0;
     z-index: -1;
+    pointer-events: none;
     background: rgba(29, 10, 58, 0.6);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
@@ -2353,17 +2163,6 @@
     min-width: 0;
     max-width: none;
   }
-  .ww-shell--home .ww-content {
-    gap: 39px;
-  }
-  .ww-home {
-    flex-direction: column;
-    gap: 24px;
-  }
-  /* In the column the desktop basis would be a height. */
-  .ww-home > .ww-activation {
-    flex: none;
-  }
   .ww-home__wallet {
     padding: 0;
     gap: 24px;
@@ -2391,7 +2190,6 @@
   }
   .ww-home__balance-value {
     font-size: 50px;
-    overflow-wrap: anywhere;
   }
   .ww-home__balance-value--long {
     font-size: clamp(24px, 8.5vw, 40px);
@@ -2402,19 +2200,7 @@
     justify-content: center;
     background: var(--surface-faint);
   }
-  .ww-home-txns {
-    padding: 16px;
-  }
-  .ww-home-txns__bar {
-    flex-wrap: wrap;
-    gap: 12px;
-  }
-  .ww-home-txns__tabs {
-    gap: 20px;
-  }
-  /* A plain dim: a blur would repaint the screen on every frame of the sheet's slide. The sheet scrolls
-     within itself, so the overlay is clipped: a dialog scrolls to reveal what it focuses, which would
-     pull a sheet that is still below the screen up and drop it back. */
+  /* Sheets scroll inside the clipped overlay. */
   .ww-modal-overlay {
     align-items: flex-end;
     overflow: clip;
@@ -2428,11 +2214,8 @@
     border-radius: var(--radius-32) var(--radius-32) 0 0;
     animation: ww-sheet-in 0.25s cubic-bezier(0, 0, 0.2, 1);
   }
-  /* Doubled class: sheets that set their own padding (.ww-pay, .ww-txd, .ww-modal--create) are
-     declared later in the file and would silently drop the home-indicator inset. They opt into
-     their own base via --sheet-pad-bottom. */
-  .ww-modal.ww-modal {
-    padding-bottom: calc(var(--sheet-pad-bottom, var(--space-24)) + var(--ww-safe-area-bottom));
+  .ww-modal:not(.ww-modal--page) {
+    --ww-sheet-pad-bottom: calc(var(--sheet-pad-bottom) + var(--ww-safe-area-bottom));
   }
 }
 
@@ -2996,11 +2779,11 @@
 .ww-modal--create {
   --modal-pad-y: 40px;
   --modal-pad-x: 64px;
-  --sheet-pad-bottom: var(--modal-pad-y);
   width: min(500px, calc(100vw - 32px));
-  padding: var(--modal-pad-y) var(--modal-pad-x);
-  overflow-x: hidden;
-  overflow-y: auto;
+  --ww-sheet-pad-top: var(--modal-pad-y);
+  --ww-sheet-pad-right: var(--modal-pad-x);
+  --sheet-pad-bottom: var(--modal-pad-y);
+  --ww-sheet-pad-left: var(--modal-pad-x);
   border: 1px solid #303030;
   border-radius: 24px;
   box-shadow: 0 0 40px 33px rgba(0, 0, 0, 0.15);
@@ -3009,16 +2792,31 @@
   align-items: center;
   justify-content: center;
 }
+@media (min-width: 641px) {
+  .ww-modal.ww-modal--medium,
+  .ww-modal.ww-modal--wide {
+    --ww-sheet-pad-top: var(--modal-desktop-padding);
+    --ww-sheet-pad-right: var(--modal-desktop-padding);
+    --sheet-pad-bottom: var(--modal-desktop-padding);
+    --ww-sheet-pad-left: var(--modal-desktop-padding);
+  }
+  .ww-modal.ww-modal--medium {
+    width: var(--modal-medium-width);
+  }
+  .ww-modal.ww-modal--wide {
+    width: var(--modal-wide-width);
+  }
+}
 .ww-modal.ww-modal--page {
   display: flex;
   flex-direction: column;
-  width: min(1080px, calc(100vw - 24px));
+  width: var(--modal-wide-width);
   height: 80dvh;
   max-height: 80dvh;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  padding: 44px;
+  padding: var(--modal-desktop-padding);
   border-radius: var(--radius-32);
   animation: ww-modal-in 0.22s ease;
 }
@@ -3065,14 +2863,14 @@
   background: transparent;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  scrollbar-color: var(--ww-scrollbar-thumb) transparent;
 }
 .ww-page-modal__scroll::-webkit-scrollbar {
   width: 6px;
 }
 .ww-page-modal__scroll::-webkit-scrollbar-thumb {
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.28);
+  background: var(--ww-scrollbar-thumb);
 }
 .ww-page-modal__scroll::-webkit-scrollbar-track {
   background: transparent;
@@ -3109,8 +2907,11 @@
     flex: none;
     padding: 20px 20px 0;
   }
-  .ww-reg-sheet > .ww-modal__close + .ww-reg-sheet__card {
-    padding-top: 12px;
+  .ww-reg-sheet:has(> .ww-modal__close) {
+    --ww-sheet-pad-top: 0px;
+  }
+  .ww-reg-sheet > .ww-modal__close + .ww-modal__surface {
+    margin-top: 12px;
   }
 }
 .ww-invite-modal-badge {
@@ -3124,8 +2925,6 @@
   box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
 }
 .ww-invite-modal-title--lg {
-  font-size: 24px;
-  line-height: 1.3;
   letter-spacing: 0.3px;
   background: var(--gradient-title);
   -webkit-background-clip: text;
@@ -3187,9 +2986,6 @@
 .ww-invite-modal-title {
   margin: 0;
   color: var(--text-primary);
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: 700;
 }
 .ww-invite-modal-body {
   margin: 0 0 20px;
@@ -3539,73 +3335,231 @@
   font-weight: 600;
 }
 
-/* Contacts: the single glass panel (list, chat). It sits at the left edge of the content column, not centred. */
+/* Wallet page cards fill the content column below the top bar. */
 .ww-panel {
-  width: 560px;
-  max-width: 100%;
+  --ww-panel-pad-x: 40px;
+  --ww-panel-inner-max: 480px;
+  --ww-panel-head-pad-top: 24px;
+  width: 100%;
   flex: 1;
   min-height: 0;
-  /* Content padding + top bar + gap: the panel fills the viewport and scrolls inside. */
-  max-height: calc(100dvh - 210px);
-  /* .ww-content is a column flex, so this is the horizontal axis: left-align, not centre. */
-  align-self: flex-start;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   border-radius: var(--radius-16);
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  overflow: hidden;
 }
-/* Send / Receive entry screens breathe wider than the contacts list. */
-.ww-panel--entry .ww-panel__scroll {
-  gap: 24px;
+@media (min-width: 641px) {
+  .ww-panel {
+    --ww-panel-head-pad-top: 48px;
+  }
+  .ww-main:has(.ww-scroll--page) {
+    overflow: hidden;
+  }
+  .ww-content:has(.ww-scroll--page) {
+    height: 100%;
+    min-height: 0;
+  }
 }
 .ww-panel__head {
-  padding: 40px 40px 0;
+  position: relative;
+  padding: var(--ww-panel-head-pad-top) 40px 24px;
   text-align: center;
 }
-.ww-contacts__head {
-  position: relative;
+.ww-panel--entry .ww-panel__inner {
+  gap: 24px;
 }
 .ww-contacts__back-desk {
   position: absolute;
-  top: 36px;
+  top: var(--ww-panel-head-pad-top);
+  bottom: 24px;
   left: 40px;
-}
-.ww-shell .ww-contacts__add {
-  position: absolute;
-  top: 36px;
-  right: 40px;
   display: flex;
   align-items: center;
+}
+.ww-shell .ww-panel-action {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  flex-shrink: 0;
+  white-space: nowrap;
   gap: 6px;
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.1);
-  font-family: var(--font-display);
-  font-size: 14px;
-  font-weight: 600;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: #fff;
 }
-.ww-panel__scroll {
+.ww-shell .ww-panel-action__label {
+  font-size: 14px;
+  font-weight: 700;
+}
+.ww-panel__surface {
+  position: relative;
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
-  overflow-y: auto;
-  padding: 40px;
+  min-width: 0;
+  overflow: hidden;
+}
+.ww-panel__fixed {
+  flex: none;
+  width: calc(100% - 2 * var(--ww-panel-pad-x));
+  max-width: var(--ww-panel-inner-max);
+  min-width: 0;
+  margin: 0 auto;
+  padding: 24px 0 16px;
+}
+.ww-panel__scroll-region {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  height: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.ww-panel__scroll {
+  padding: 0 var(--ww-panel-pad-x);
+}
+.ww-panel__inner {
+  width: 100%;
+  max-width: var(--ww-panel-inner-max);
+  min-width: 0;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 24px 0 12px;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 24px;
+}
+@media (min-width: 1081px) {
+  .ww-panel {
+    --ww-panel-inner-max: 720px;
+  }
+}
+.ww-scroll {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: none;
+}
+.ww-scroll::-webkit-scrollbar {
+  display: none;
+}
+.ww-scroll-rail {
+  position: absolute;
+  top: var(--ww-rail-top, 0px);
+  right: var(--ww-rail-right, 4px);
+  bottom: var(--ww-rail-bottom, 12px);
+  width: 16px;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 180ms ease;
+  pointer-events: none;
+}
+.ww-scroll-rail[data-scrolling] {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-scroll-rail {
+    transition: none;
+  }
+}
+.ww-scroll-rail__thumb {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 6px;
+  border-radius: 3px;
+  background: var(--ww-scrollbar-thumb);
+  pointer-events: none;
+}
+@media (max-width: 759px) {
+  .ww-panel__surface {
+    --ww-rail-right: 1px;
+  }
+}
+@media (max-width: 640px) {
+  .ww-panel {
+    --ww-panel-pad-x: 16px;
+  }
+  .ww-panel .ww-panel__head {
+    padding: 24px 16px;
+  }
+  .ww-panel:not([data-mobile-panel]) .ww-panel__scroll-region {
+    flex: none;
+    height: auto;
+    overflow: visible;
+  }
+  .ww-shell:has(.ww-main[data-mobile-panel]) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: clip;
+  }
+  .ww-main[data-mobile-panel] {
+    height: var(--ww-mobile-main-height, 100dvh);
+    overflow: clip;
+  }
+  .ww-content[data-mobile-panel] {
+    height: 100%;
+    min-height: 0;
+  }
+  .ww-content[data-mobile-panel] > .ww-shell-header {
+    position: relative;
+    padding-bottom: 0;
+    margin-bottom: 0;
+  }
+  .ww-content > .ww-panel[data-mobile-panel] {
+    flex: 1;
+    overflow: hidden;
+  }
+  .ww-panel[data-mobile-panel] > :not(.ww-panel__surface) {
+    flex-shrink: 0;
+  }
+  .ww-panel[data-mobile-panel] > .ww-chat__foot--editing {
+    flex-shrink: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .ww-panel[data-mobile-panel] .ww-panel__surface {
+    flex: 1 1 0;
+    overflow: hidden;
+    margin-bottom: 12px;
+  }
+  .ww-panel[data-mobile-panel] .ww-panel__scroll-region {
+    flex: 1 1 0;
+    height: 0;
+    overflow: hidden;
+  }
+  .ww-panel[data-mobile-panel] .ww-panel__scroll {
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
 }
 .ww-contacts__section {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+.ww-contacts__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .ww-contacts__label {
-  font-size: 12px;
-  font-weight: 500;
   color: var(--text-secondary);
 }
 .ww-contacts__group {
@@ -3615,14 +3569,6 @@
   padding: 12px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
-}
-/* Send and Receive are sibling tabs whose contact lists differ — Receive shows only @tag contacts.
-   The empty state holds a one-row group's height (12px padding, a 48px row, 12px padding) so what
-   follows it does not move when you switch. */
-.ww-contacts__empty {
-  display: flex;
-  align-items: center;
-  min-height: 72px;
 }
 /* Create-sheet modal content: icon badge over a centered title, then the step's fields. */
 .ww-create-modal__body {
@@ -3867,132 +3813,83 @@
   justify-content: center;
   gap: 12px;
   padding: 24px 40px;
+  color: var(--text-secondary);
   text-align: center;
 }
 .ww-empty img {
-  margin-bottom: 12px;
+  margin-bottom: 0;
 }
 .ww-empty > span {
   max-width: 222px;
-  font-size: 14px;
-  line-height: 1.3;
-  color: var(--text-secondary);
 }
 
-/* Requests from non-contacts: the Contacts entry and the inbox page. */
-.ww-shell .ww-noncontacts-entry {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  text-align: left;
-}
-/* Above the empty state, which has no scroll container to inset it. */
-.ww-shell .ww-noncontacts-entry.ww-contacts__requests-entry {
-  width: auto;
-  margin: 24px 40px 0;
-}
-.ww-noncontacts-entry__avatars {
-  display: flex;
-  flex: none;
-}
-.ww-noncontacts-entry__avatars > * {
-  flex: none;
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.1);
-}
-.ww-noncontacts-entry__avatars > * + * {
-  margin-left: -12px;
-}
-.ww-noncontacts-entry__text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  line-height: 1.3;
-}
-.ww-noncontacts-entry__title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-noncontacts-entry__summary {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-.ww-noncontacts-entry__count {
+.ww-request-count {
   flex: none;
   padding: 2px 10px;
-  border-radius: 9999px;
+  border-radius: var(--radius-full);
   background: var(--gradient-brand);
   font-size: 13px;
   font-weight: 600;
   line-height: 1.3;
   color: var(--text-primary);
 }
-.ww-noncontacts-entry > svg {
-  flex: none;
-}
-.ww-noncontacts__head {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 24px 40px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-}
-.ww-noncontacts__head > :first-child {
-  flex: none;
-}
-.ww-noncontacts__title {
-  flex: 1;
-  min-width: 0;
-}
-.ww-shell .ww-noncontacts__decline-all {
-  flex: none;
-  padding: 8px 24px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.1);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.3;
-  color: var(--text-primary);
-}
-.ww-noncontacts__decline-all:disabled {
-  opacity: 0.5;
-}
-.ww-noncontacts__explainer,
-.ww-shell .ww-noncontacts__settings {
-  display: flex;
-  gap: 12px;
+.ww-requests__empty {
   margin: 0;
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px var(--border-hairline);
-  font-size: 14px;
-  line-height: 1.3;
+  padding: 12px;
+  border: 1px dashed var(--border-hairline);
+  border-radius: var(--radius-12);
   color: var(--text-secondary);
+  text-align: center;
 }
-.ww-noncontacts__explainer {
-  align-items: flex-start;
+.ww-panel .ww-requests__head {
+  position: relative;
+  padding-inline: 88px;
 }
-.ww-noncontacts__explainer > svg {
-  flex: none;
-  margin-top: 2px;
-}
-.ww-shell .ww-noncontacts__settings {
+.ww-requests__back {
+  position: absolute;
+  top: var(--ww-panel-head-pad-top);
+  bottom: 24px;
+  left: 40px;
+  display: flex;
   align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  font-weight: 500;
-  text-align: left;
 }
-.ww-noncontacts__settings > svg {
-  flex: none;
+.ww-request-row.zkm-activity-row--split,
+.ww-request-row.zkm-activity-row--split .zkm-activity-row__top {
+  min-height: 76px;
 }
+.ww-request-row.zkm-activity-row--split .zkm-activity-row__top {
+  gap: 10px;
+  padding: 10px 52px 10px 12px;
+}
+.ww-request-row.zkm-activity-row--split .zkm-activity-row__time {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.ww-request-row.zkm-activity-row--split .zkm-activity-row__end {
+  width: 48px;
+}
+.ww-request-row .zkm-activity-row__more {
+  width: 44px;
+  height: 44px;
+}
+@media (max-width: 640px) {
+  .ww-panel .ww-requests__head {
+    padding-inline: 64px;
+  }
+  .ww-requests__back {
+    left: 16px;
+  }
+  .ww-request-row.zkm-activity-row--split .zkm-activity-row__name,
+  .ww-request-row.zkm-activity-row--split .zkm-activity-row__amount {
+    font-size: 14px;
+  }
+}
+
 .ww-requests-unavailable {
   display: flex;
   align-items: flex-start;
@@ -4009,89 +3906,6 @@
 .ww-requests-unavailable > svg {
   flex: none;
   margin-top: 2px;
-}
-.ww-noncontacts__empty {
-  margin: 0;
-  padding: 24px 0;
-  font-size: 14px;
-  text-align: center;
-  color: var(--text-secondary);
-}
-/* The 560 panel has no room for the actions beside the amount, so they go on a second line. */
-.ww-noncontacts__row {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
-  grid-template-areas:
-    "avatar who amount"
-    ". actions actions";
-  column-gap: 14px;
-  row-gap: 12px;
-  align-items: center;
-}
-.ww-noncontacts__row > :first-child {
-  grid-area: avatar;
-}
-.ww-noncontacts__who {
-  grid-area: who;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  line-height: 1.3;
-}
-.ww-noncontacts__name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  min-width: 0;
-}
-.ww-noncontacts__tag {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-noncontacts__pill {
-  flex: none;
-  padding: 2px 8px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.08);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-.ww-noncontacts__meta {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-.ww-noncontacts__amount {
-  grid-area: amount;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text-primary);
-}
-.ww-noncontacts__actions {
-  grid-area: actions;
-  justify-self: end;
-  display: flex;
-  gap: 12px;
-}
-.ww-shell .ww-noncontacts__action {
-  padding: 8px 24px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.08);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text-primary);
-}
-.ww-shell .ww-noncontacts__action--primary {
-  background: var(--gradient-brand);
 }
 
 /* Contact chat panel: header / scrolling bubbles / action footer. */
@@ -4165,16 +3979,13 @@
   color: var(--text-secondary);
 }
 .ww-chat__body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
   gap: 24px;
-  padding: 24px 40px;
 }
 .ww-chat__body > :first-child {
   margin-top: auto;
+}
+.ww-chat__body--empty > :first-child {
+  margin-top: 0;
 }
 .ww-chat__date {
   font-size: 12px;
@@ -4301,8 +4112,19 @@
   padding: 24px 40px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
+.ww-panel .ww-chat__foot {
+  width: min(100%, calc(var(--ww-panel-inner-max) + 2 * var(--ww-panel-pad-x)));
+  padding-inline: var(--ww-panel-pad-x);
+  align-self: center;
+  box-sizing: border-box;
+}
 .ww-chat__foot:empty {
   display: none;
+}
+@media (max-width: 640px) {
+  .ww-shell--tabbar .ww-chat__foot {
+    scroll-margin-bottom: var(--ww-tabbar-clearance);
+  }
 }
 .ww-shell .ww-chat__glassbtn {
   flex: 1;
@@ -4323,29 +4145,21 @@
   cursor: default;
 }
 
-/* Deposit: stealth-address card over the shared panel. */
-.ww-deposit {
-  gap: 16px;
-  padding: 40px;
+/* Deposit: address content inside the shared panel. */
+.ww-deposit__body {
+  align-items: center;
 }
 .ww-deposit__stealth {
-  flex: 1;
+  flex: none;
   min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* "safe": content taller than the card top-aligns and scrolls instead of spilling out both
-     ways — over the header above and the connect row below. Plain center is the fallback. */
   justify-content: center;
   justify-content: safe center;
-  overflow-y: auto;
   gap: 24px;
   padding: 24px;
   border-radius: 12px;
-}
-/* A list that reads top-down, however short. */
-.ww-deposit__stealth--top {
-  justify-content: flex-start;
 }
 .ww-deposit__fields {
   width: 100%;
@@ -4490,17 +4304,13 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 48px;
+  min-height: 44px;
   padding: 12px 16px;
   overflow: hidden;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.1);
   color: #fff;
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1;
   white-space: nowrap;
 }
 .ww-deposit__btn svg {
@@ -4528,8 +4338,6 @@
   display: flex;
   align-items: center;
   gap: 24px;
-  font-size: 14px;
-  font-weight: 500;
   color: var(--text-secondary);
 }
 .zkm-btn-reset.ww-deposit__connect {
@@ -4566,11 +4374,12 @@
 .ww-deposit__connect-text b {
   font-size: 16px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.25;
   color: var(--text-primary);
 }
 .ww-deposit__connect-text > span {
   font-size: 12px;
+  line-height: 1.35;
   color: var(--text-secondary);
 }
 .zkm-btn-reset.ww-deposit__disconnect {
@@ -4626,11 +4435,12 @@
 .ww-deposit-warning {
   position: relative;
   width: min(500px, calc(100vw - 32px));
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 40px;
-  padding: 40px 64px;
+  --sheet-align: center;
+  --sheet-gap: 40px;
+  --ww-sheet-pad-top: 40px;
+  --ww-sheet-pad-right: 64px;
+  --sheet-pad-bottom: 40px;
+  --ww-sheet-pad-left: 64px;
   text-align: center;
   background: #212121;
   box-shadow: inset 0 0 0 1px #303030, 0 0 40px 33px rgba(0, 0, 0, 0.15);
@@ -4725,7 +4535,7 @@
   outline-offset: 2px;
 }
 
-/* Deposit screen: the coin list, the network row and the information points. */
+/* Deposit screen: the token grid, the network row and the information points. */
 .ww-deposit__label {
   align-self: flex-start;
   margin: 0;
@@ -4748,26 +4558,32 @@
   text-align: center;
 }
 .ww-deposit__coins {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
   width: 100%;
-  box-sizing: border-box;
-  padding: 8px;
-  border-radius: 12px;
-  background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 .zkm-btn-reset.ww-deposit__coin {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 8px;
-  text-align: left;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 120px;
+  padding: 12px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: var(--surface-card);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  text-align: center;
 }
 .ww-deposit__coin:hover,
 .ww-deposit__coin:focus-visible {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
 }
 .ww-deposit__coin:disabled {
   opacity: 0.5;
@@ -4785,6 +4601,19 @@
   font-size: 12px;
   font-weight: 400;
   color: var(--text-secondary);
+}
+@media (max-width: 640px) {
+  .zkm-btn-reset.ww-deposit__coin {
+    gap: 8px;
+    min-height: 112px;
+    padding: 10px 6px;
+  }
+  .ww-deposit__coin .ww-deposit__coin-name {
+    font-size: 15px;
+  }
+  .ww-deposit__coin .ww-deposit__coin-name small {
+    font-size: 11px;
+  }
 }
 .ww-deposit__tag {
   display: flex;
@@ -4861,6 +4690,7 @@
 /* Beats `.zkm-btn-reset { padding }`. */
 .zkm-btn-reset.ww-choose-name__route {
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -4988,7 +4818,8 @@
 
 /* Deposit address sheet: coin header, address card, actions and the limits drawer. */
 .ww-deposit-warning.ww-deposit-sheet {
-  gap: 24px;
+  --sheet-pad-bottom: 32px;
+  --sheet-gap: 24px;
   border-radius: 24px;
 }
 .ww-deposit-sheet .ww-deposit-warning__icon {
@@ -5198,7 +5029,6 @@
 .zkm-btn-reset.ww-deposit-sheet__ghost {
   flex: none;
   padding: 12px 58px;
-  font-size: 16px;
 }
 .zkm-btn-reset.ww-deposit-sheet__ghost--wide {
   width: 220px;
@@ -5434,7 +5264,10 @@
 }
 @media (max-width: 640px) {
   .ww-deposit-warning.ww-deposit-sheet {
-    padding: 32px 24px;
+    --ww-sheet-pad-top: 32px;
+    --ww-sheet-pad-right: 24px;
+    --sheet-pad-bottom: 32px;
+    --ww-sheet-pad-left: 24px;
   }
   /* The address fits one line: the card spans the sheet and the hex scales with the screen. */
   .ww-deposit-sheet__card {
@@ -5529,23 +5362,20 @@
   transform: rotate(45deg);
 }
 
-/* Pay sheet: the deposit sheet's stack, tightened. The sheet scrolls, so nothing in it may be
-   shrunk to fit, and the cards the deposit screen stretches have to be widened here. */
+/* The payment stack uses the shared sheet body. */
 .ww-deposit-warning.ww-reqpay {
   width: min(440px, calc(100vw - 32px));
-  gap: 16px;
-  padding: 32px 24px 24px;
+  --sheet-gap: 16px;
+  --ww-sheet-pad-top: 32px;
+  --ww-sheet-pad-right: 24px;
+  --sheet-pad-bottom: 24px;
+  --ww-sheet-pad-left: 24px;
   border-radius: var(--radius-32);
-}
-/* Keep the sheet's scrollbar clear of its rounded corners. */
-.ww-reqpay::-webkit-scrollbar-track {
-  margin-block: var(--radius-32);
 }
 .ww-reqpay .ww-deposit-warning__close {
   top: 16px;
   right: 16px;
 }
-/* Clear of the close button. */
 .ww-reqpay__title {
   padding-inline: 40px;
 }
@@ -5555,13 +5385,12 @@
 .ww-reqpay .ww-paylink-summary__amount {
   font-size: 32px;
 }
-/* The sheet is the one scroller; the stack inside it does not scroll or inset again. */
 .ww-reqpay .ww-deposit__stealth {
   overflow: visible;
   padding: 0;
   gap: 16px;
 }
-.ww-reqpay > * {
+.ww-reqpay__content > * {
   flex: none;
 }
 .ww-reqpay .ww-deposit__stealth,
@@ -5587,7 +5416,6 @@
   align-self: center;
   flex: 0 0 auto;
   padding: 12px 58px;
-  font-size: 16px;
 }
 .ww-paylink-info__intro {
   display: flex;
@@ -5618,13 +5446,11 @@
   color: #fff;
 }
 .ww-sheet {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  --sheet-align: center;
   text-align: center;
 }
 .ww-sheet--detail {
-  gap: 24px;
+  --sheet-gap: 24px;
 }
 .ww-sheet__icon {
   width: 64px;
@@ -5725,8 +5551,11 @@
 }
 
 .ww-fund {
-  gap: 24px;
-  padding: 32px 40px;
+  --sheet-gap: 24px;
+  --ww-sheet-pad-top: 32px;
+  --ww-sheet-pad-right: 40px;
+  --sheet-pad-bottom: 32px;
+  --ww-sheet-pad-left: 40px;
   width: min(420px, calc(100vw - 32px));
 }
 .ww-fund__addr {
@@ -5969,8 +5798,6 @@
   flex-direction: column;
   gap: 4px;
   width: 100%;
-  font-size: 12px;
-  font-weight: 500;
   color: var(--text-secondary);
 }
 .ww-withdraw__box {
@@ -5989,8 +5816,6 @@
   border: 0;
   outline: 0;
   background: none;
-  font: inherit;
-  font-size: 12px;
   color: var(--text-primary);
   /* The Paste pill shares the row; a placeholder that outgrows the input must ellipsize, not clip. */
   text-overflow: ellipsis;
@@ -6008,8 +5833,6 @@
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
-  font-size: 11px;
-  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
 }
@@ -6041,8 +5864,11 @@
   gap: 4px;
 }
 .ww-withdraw__head.ww-modal__head {
-  width: 100%;
   margin-bottom: 0;
+}
+.ww-withdraw__title {
+  margin: 0;
+  font: inherit;
 }
 .ww-withdraw__warning {
   --tone-rgb: 255, 176, 32;
@@ -6193,28 +6019,13 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-withdraw__saved-row span {
   color: var(--text-secondary);
 }
-/* Send and Receive pin their heading to the top of the card. The withdraw form is tall enough that
-   centring floats its heading down the panel, so it top-aligns too — against `.ww-deposit`'s own
-   40px, which is what `ww-panel__head` uses. */
-.ww-withdraw .ww-deposit__stealth {
-  justify-content: flex-start;
-  padding-top: 0;
-}
-/* Phone widths: the content is taller than the panel, so the document scrolls; the panel itself must
-   not become a second scroll container. */
 @media (max-width: 640px) {
-  .ww-withdraw .ww-deposit__stealth {
-    flex: none;
-  }
   .ww-withdraw .ww-deposit__or,
   .ww-withdraw .ww-deposit__connect,
   .ww-withdraw .ww-deposit__disconnect {
     flex-shrink: 0;
   }
-  .ww-withdraw .ww-deposit-warning {
-    padding-left: 24px;
-    padding-right: 24px;
-  }
+
 }
 .ww-withdraw__tags {
   display: flex;
@@ -6270,11 +6081,12 @@ details[open] .ww-withdraw__warning-chevron {
   word-break: break-all;
 }
 .ww-logout {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 24px;
-  padding: var(--modal-pad-y) var(--modal-pad-x);
+  --sheet-align: center;
+  --sheet-gap: 24px;
+  --ww-sheet-pad-top: var(--modal-pad-y);
+  --ww-sheet-pad-right: var(--modal-pad-x);
+  --sheet-pad-bottom: var(--modal-pad-y);
+  --ww-sheet-pad-left: var(--modal-pad-x);
 }
 .ww-logout__icon {
   width: 64px;
@@ -6799,69 +6611,92 @@ details[open] .ww-withdraw__warning-chevron {
 
 /* Activity panel: filter chips over day-grouped rows. */
 .ww-chip-row .ww-activity__chip {
-  padding: 10px 32px;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 10px 24px;
+  font-size: clamp(12px, 4vw, 14px);
   border-radius: var(--radius-full);
-  font-family: var(--font-display);
-  font-size: 16px;
-  line-height: 1.3;
   color: var(--text-secondary);
   background: rgba(255, 255, 255, 0.03);
   box-shadow: 0 0 10.9px 3px rgba(0, 0, 0, 0.1);
 }
 .ww-chip-row .ww-activity__chip[data-active] {
-  font-weight: 700;
   color: var(--text-primary);
   background: var(--gradient-brand);
+}
+.ww-activity__filters {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ww-activity__options {
+  margin-left: auto;
+}
+@media (max-width: 720px) {
+  .ww-activity__filters {
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .ww-chip-row .ww-activity__chip {
+    padding-inline: 14px;
+  }
+}
+@media (max-width: 375px) {
+  .ww-activity__filters {
+    gap: 4px;
+  }
+  .ww-chip-row .ww-activity__chip {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 300px) {
+  .ww-chip-row .ww-activity__chip {
+    padding-inline: 6px;
+  }
 }
 .ww-activity__list {
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  padding: 16px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
-}
-/* Phone widths: the 40px panel padding plus the list's own 16px leaves feed rows ~88px of title
-   room, which ellipsizes addresses to "0..". Reclaim the horizontal padding for the rows. */
-@media (max-width: 640px) {
-  .ww-panel__scroll {
-    padding-left: 16px;
-    padding-right: 16px;
-  }
-  .ww-activity__list {
-    padding-left: 8px;
-    padding-right: 8px;
-  }
+  gap: 26px;
 }
 .ww-activity__group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
 }
-.ww-activity__foot {
-  display: flex;
-  justify-content: flex-end;
-  padding: 16px 40px 24px;
-}
-@media (max-width: 640px) {
-  .ww-activity__foot {
-    padding-inline: 16px;
-  }
-}
-.ww-activity__export {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--text-secondary);
-  opacity: 0.8;
-  transition: opacity 120ms ease;
-}
-.ww-activity__export:is(:hover, :focus-visible) {
-  opacity: 1;
+.ww-activity__group > .zkm-activity-row + .zkm-activity-row {
+  border-top: 1px solid var(--border-hairline);
 }
 
-/* Send panel: paylink option row + "or select a contact" divider. */
+.zkm-btn-reset.ww-entry-option {
+  padding: 12px;
+  background: transparent;
+}
+.ww-entry-option__chevron {
+  display: flex;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.ww-withdraw__method {
+  position: relative;
+}
+.ww-withdraw__method .ww-deposit__connect-icon {
+  align-self: flex-start;
+}
+@media (max-width: 640px) {
+  .zkm-btn-reset.ww-entry-option {
+    padding: 12px;
+    border-radius: var(--radius-12);
+    background: var(--surface-card);
+  }
+  .ww-entry-option__chevron {
+    display: none;
+  }
+}
+/* Payment method rows and request summaries. */
 .ww-send-option {
   display: flex;
   align-items: center;
@@ -6896,18 +6731,12 @@ details[open] .ww-withdraw__warning-chevron {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 2px;
+  gap: 4px;
 }
 .ww-send-option__text > span:first-child {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
   color: var(--text-primary);
 }
 .ww-send-option__text > span + span {
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 14px;
   color: var(--text-secondary);
 }
 .ww-send-paylink {
@@ -6915,50 +6744,48 @@ details[open] .ww-withdraw__warning-chevron {
   flex-direction: column;
   gap: 12px;
 }
-.zkm-btn-reset.ww-send-howto {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  border: 1px dashed rgba(255, 255, 255, 0.15);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.05);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.3;
-}
-.ww-send-howto__cta {
-  padding: 2px 12px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--text-primary);
-}
 .ww-send-or {
   display: flex;
   align-items: center;
   gap: 24px;
-  font-size: 14px;
-  font-weight: 500;
   color: var(--text-secondary);
   white-space: nowrap;
 }
-.ww-send-all {
-  padding: 4px;
+.ww-shell .ww-request-summary {
+  padding: 10px 12px;
+  background: var(--surface-faint);
+}
+.ww-request-summary .ww-send-option__body {
+  padding: 0;
+}
+.ww-request-summary .ww-send-option__icon {
+  width: 36px;
+  height: 36px;
+  background: var(--surface-card);
+  box-shadow: none;
+  color: var(--text-secondary);
+}
+.ww-request-summary .ww-send-option__text > :first-child {
   font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary);
-  text-align: center;
+  color: var(--text-secondary);
+}
+.ww-request-summary .ww-request-count {
+  padding: 2px 8px;
+  background: var(--surface-card);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.ww-payment-methods-separator {
+  padding-block: 8px;
 }
 
-/* Contact pay modal: amount / confirm / working over the Send page. */
+/* Payment sheet: amount / confirm / working. */
 .ww-pay {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  padding: 32px;
+  --sheet-gap: 24px;
+  --ww-sheet-pad-top: 32px;
+  --ww-sheet-pad-right: 32px;
+  --ww-sheet-pad-left: 32px;
   --sheet-pad-bottom: 32px;
 }
 .ww-pay__close,
@@ -6992,6 +6819,12 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 12px;
   color: var(--text-secondary);
   text-align: center;
+}
+.ww-pay__note {
+  max-width: 100%;
+  text-align: center;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 .ww-pay__form {
   display: flex;
@@ -7108,10 +6941,10 @@ details[open] .ww-withdraw__warning-chevron {
 /* Transaction detail modal. */
 .ww-txd {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  padding: 32px;
+  --sheet-gap: 24px;
+  --ww-sheet-pad-top: 32px;
+  --ww-sheet-pad-right: 32px;
+  --ww-sheet-pad-left: 32px;
   --sheet-pad-bottom: 32px;
 }
 .ww-txd__notice {
@@ -7184,15 +7017,17 @@ details[open] .ww-withdraw__warning-chevron {
   font-weight: 500;
   color: var(--text-primary);
 }
-/* Settings: same 560 panel as contacts; head carries a hairline under the title. */
-.ww-panel--settings .ww-panel__head {
-  padding: 24px 40px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-}
-.ww-panel--settings .ww-panel__scroll {
+.ww-settings__inner {
   gap: 32px;
-  padding: 24px 40px 12px;
   align-items: center;
+}
+@media (max-width: 640px) {
+  .ww-panel--settings .ww-panel__head {
+    padding: 24px 40px;
+  }
+  .ww-panel--settings .ww-panel__surface {
+    --ww-panel-pad-x: 40px;
+  }
 }
 .ww-panel--settings .ww-contacts__section {
   width: 100%;
@@ -7202,6 +7037,11 @@ details[open] .ww-withdraw__warning-chevron {
   flex-direction: column;
   align-items: center;
   gap: 8px;
+}
+@media (min-width: 641px) {
+  .ww-settings__user {
+    display: none;
+  }
 }
 .ww-settings__user > :last-child {
   margin-top: -8px;
@@ -7361,6 +7201,8 @@ details[open] .ww-withdraw__warning-chevron {
   color: #fff;
 }
 :is(.ww-shell, .ww-invite) .ww-notifications__list {
+  min-height: 0;
+  flex-shrink: 1;
   overflow-y: auto;
   padding: 8px;
 }
@@ -7669,7 +7511,7 @@ details[open] .ww-withdraw__warning-chevron {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  scrollbar-color: var(--ww-scrollbar-thumb) transparent;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: 12px/18px monospace;
@@ -7706,15 +7548,15 @@ details[open] .ww-withdraw__warning-chevron {
   align-items: center;
 }
 .ww-modal.ww-config-profile__errors-modal {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  --sheet-gap: 16px;
   width: min(440px, calc(100vw - 32px));
   max-height: 80dvh;
   min-height: 0;
-  overflow: hidden;
   border-radius: var(--radius-32);
-  padding: 24px;
+  --ww-sheet-pad-top: 24px;
+  --ww-sheet-pad-right: 24px;
+  --sheet-pad-bottom: 24px;
+  --ww-sheet-pad-left: 24px;
   animation: ww-modal-in 0.22s ease;
 }
 .ww-config-profile__errors-header {
@@ -7725,29 +7567,12 @@ details[open] .ww-withdraw__warning-chevron {
   flex: none;
 }
 .ww-config-profile__errors-surface {
-  display: flex;
-  min-height: 0;
-  overflow: hidden;
+  box-sizing: border-box;
+  width: 100%;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 16px;
-  padding: 16px 2px 16px 16px;
+  padding: 16px;
   background: rgba(255, 255, 255, 0.04);
-}
-.ww-config-profile__errors-scroll {
-  min-height: 0;
-  max-height: min(400px, calc(80dvh - 148px));
-  overflow-y: auto;
-  padding-right: 8px;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
-}
-.ww-config-profile__errors-scroll::-webkit-scrollbar {
-  width: 6px;
-}
-.ww-config-profile__errors-scroll::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.28);
 }
 .ww-config-profile__issue-list {
   color: var(--text-secondary);
@@ -7793,10 +7618,8 @@ details[open] .ww-withdraw__warning-chevron {
 }
 /* Feedback / bug report sheets. */
 .ww-feedback {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 40px;
+  --sheet-align: center;
+  --sheet-gap: 40px;
 }
 @media (max-width: 640px) {
   /* Reserve the Close button width on both sides of the centered title. */
@@ -7817,8 +7640,6 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 4px;
   width: 100%;
   color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
 }
 .ww-feedback__textarea {
   width: 100%;
@@ -7831,7 +7652,6 @@ details[open] .ww-withdraw__warning-chevron {
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
   color: var(--text-primary);
-  font: 500 14px/1.5 var(--font-body);
 }
 .ww-feedback__textarea::placeholder {
   color: var(--text-secondary);
@@ -7845,7 +7665,6 @@ details[open] .ww-withdraw__warning-chevron {
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
   color: var(--text-primary);
-  font: 500 14px/1.5 var(--font-body);
 }
 .ww-endpoints__input::placeholder {
   color: var(--text-secondary);
@@ -7859,12 +7678,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-endpoints__input--secret:not(:placeholder-shown) {
   -webkit-text-security: disc;
 }
-/* The iOS 16px focus floor, after the shorthand above so it is not undone. */
-@media (max-width: 640px) {
-  .ww-endpoints__input {
-    font-size: 16px;
-  }
-}
 .ww-endpoints__intro {
   margin: -8px 0 0;
   text-align: center;
@@ -7874,7 +7687,7 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-endpoints__field {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
   width: 100%;
 }
 .ww-endpoints__label-row {
@@ -7885,12 +7698,9 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-endpoints__label-row label {
   color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 600;
 }
 .ww-endpoints__use-default {
   color: var(--text-secondary);
-  font-size: 13px;
   text-decoration: underline;
 }
 .ww-endpoints__error {
@@ -8000,8 +7810,6 @@ details[open] .ww-withdraw__warning-chevron {
   flex-direction: column;
   gap: 24px;
   width: 100%;
-  max-height: 60dvh;
-  overflow-y: auto;
 }
 .ww-addresses__group {
   gap: 4px;
@@ -8079,12 +7887,6 @@ details[open] .ww-withdraw__warning-chevron {
   }
   .ww-contacts__search .ww-search > .ww-search__suffix {
     display: none;
-  }
-  .ww-contacts__search .ww-search__results {
-    position: relative;
-    top: auto;
-    grid-column: 1 / -1;
-    margin-top: 8px;
   }
   .ww-shell .ww-search input {
     width: 100%;
@@ -8234,8 +8036,7 @@ details[open] .ww-withdraw__warning-chevron {
   }
   /* WalletGate and UnlockGate render fragments, keeping Contacts a direct content child. */
   .ww-content:has(> .ww-contacts) {
-    padding: var(--ww-safe-area-top) calc(24px + var(--ww-safe-area-right))
-      calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
+    --ww-content-pad-top: var(--ww-safe-area-top);
   }
   .ww-panel.ww-contacts .ww-contacts__head {
     display: grid;
@@ -8261,12 +8062,17 @@ details[open] .ww-withdraw__warning-chevron {
     width: 40px;
     height: 40px;
   }
+  /* Results span the search row, scan button included, like the topbar. */
   .ww-contacts__search {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 8px;
     min-width: 0;
+  }
+  .ww-shell .ww-contacts__search .ww-search {
+    position: static;
   }
   .ww-contacts__search:has(> .ww-contacts__search-action) {
     grid-template-columns: minmax(0, 1fr) 44px;
@@ -8302,9 +8108,10 @@ details[open] .ww-withdraw__warning-chevron {
   .ww-contacts__group .zkm-contact-row__subtitle {
     line-height: 1.35;
   }
-  .ww-contacts > .ww-panel__scroll {
-    flex: none;
-    overflow: visible;
+  .ww-contacts .ww-panel__surface {
+    --ww-panel-pad-x: 0px;
+  }
+  .ww-contacts .ww-panel__inner {
     padding: 0;
     gap: 8px;
   }
@@ -8314,6 +8121,15 @@ details[open] .ww-withdraw__warning-chevron {
   .ww-contacts .zkm-contact-row__text {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 375px) {
+  .ww-contacts__search .ww-search {
+    padding-inline: 8px;
+  }
+  .ww-contacts__search .ww-search input::placeholder {
+    font-size: 12px;
   }
 }
 
@@ -8815,8 +8631,7 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--accent-pink);
 }
 
-/* The Savings slide in the Home rail. */
-.ww-shell /* The account pill on Home and its menu. */
+/* The account pill on Home and its menu. */
 .ww-account-switcher {
   position: relative;
 }
@@ -8842,6 +8657,7 @@ details[open] .ww-withdraw__warning-chevron {
   left: 0;
   z-index: 20;
   width: min(374px, calc(100vw - 64px));
+  max-width: 100%;
   padding: 12px;
   box-sizing: border-box;
   border-radius: var(--radius-12);
@@ -8936,88 +8752,10 @@ details[open] .ww-withdraw__warning-chevron {
   background: currentColor;
 }
 
-/* Home on the Savings account: the card over its own cards, in the card's place beside the rail. */
-.ww-savings__main {
-  flex: 1 1 434px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-@media (max-width: 1180px) {
-  .ww-savings__main {
-    flex: 1;
-    width: 100%;
-  }
-}
-.ww-savings__card {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 24px;
-  box-sizing: border-box;
-  border-radius: var(--radius-16);
-  background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-}
-.ww-savings__card h3 {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-/* The calculator as a card of its own under the token card: a row, pressable as one. */
-.ww-shell .ww-savings__calc {
-  width: 100%;
-  padding: 20px 24px;
-  background: var(--surface-faint);
-  text-align: left;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.ww-savings__glyph--calc {
-  background: var(--surface-strong);
-  color: var(--text-primary);
-}
 /* "From Main Account" wraps rather than clipping to "From Main A…" beside a wide status pill. */
 .ww-shell .ww-savings-move-row .zkm-activity-row__name {
   white-space: normal;
   overflow-wrap: anywhere;
-}
-.ww-savings__glyph {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: rgba(238, 208, 78, 0.14);
-  color: var(--accent-gold);
-  font-size: 18px;
-  font-weight: 600;
-}
-.ww-savings__token {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 13px;
-}
-.ww-savings__token > span:nth-child(2) {
-  flex: 1;
-  display: grid;
-  gap: 2px;
-}
-.ww-savings__token b {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-savings__token small {
-  color: var(--text-secondary);
-  font-size: 13px;
 }
 
 /* The calculator sheet. */
@@ -9168,33 +8906,15 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--accent-green);
 }
 
-/* The calculator sheet. Phones keep the wallet's sheet shape; only the content alignment
-   is its own. On desktop the body scrolls inside the padding so the scrollbar clears the rounded edge. */
+/* The calculator uses the shared sheet scroller. */
 .ww-modal.ww-savings-sheet {
-  align-items: stretch;
+  --sheet-align: stretch;
+  --sheet-gap: 20px;
   text-align: left;
-}
-.ww-savings-sheet__body {
-  display: contents;
 }
 @media (min-width: 641px) {
   .ww-modal.ww-savings-sheet {
-    width: min(640px, calc(100vw - 32px));
     max-height: calc(100dvh - 48px);
-    overflow: hidden;
-    padding: 32px 0 32px 32px;
-  }
-  .ww-savings-sheet__body {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    min-height: 0;
-    padding-right: 20px;
-    margin-right: 12px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
   }
 }
 
@@ -9249,36 +8969,46 @@ details[open] .ww-withdraw__warning-chevron {
   outline: none;
 }
 
-/* New request: no panel around it, one column the header and button share. */
-.ww-panel.ww-receive {
-  width: 480px;
-  max-width: 100%;
-  max-height: none;
-  background: transparent;
-  box-shadow: none;
-}
-.ww-receive .ww-panel__head {
-  padding: 0 0 var(--space-16);
-  text-align: left;
-}
-/* Desktop: back and title sit over the card's left edge. */
 .ww-receive .ww-panel__head.ww-modal__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
   margin-bottom: 0;
 }
-.ww-receive > .ww-panel__head .ww-modal__head-slot:empty {
-  display: none;
+.ww-panel__inner.ww-receive__body {
+  gap: var(--space-24);
 }
-/* One column: the code, then requesting from a contact. */
-.ww-panel__scroll.ww-receive__body {
+.ww-request-link__result {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
+  gap: var(--space-24);
+}
+.ww-request-code {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: var(--space-16);
-  padding: 0;
-  overflow: visible;
+  min-width: 0;
+  text-align: center;
+}
+.ww-request-code__qr {
+  display: flex;
+  box-sizing: border-box;
+  width: min(100%, 288px);
+  aspect-ratio: 1;
+  padding: 16px;
+  border-radius: 16px;
+  background: #fff;
+  line-height: 0;
+}
+.ww-request-code__qr svg {
+  width: 100%;
+  height: auto;
+}
+.ww-request-code__copy {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.ww-send-or.ww-request-share__qr-hint {
+  display: flex;
+  gap: var(--space-12);
 }
 .ww-receive__code {
   display: flex;
@@ -9392,157 +9122,6 @@ details[open] .ww-withdraw__warning-chevron {
   flex-direction: column;
   gap: 10px;
 }
-.ww-receive__who {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
-}
-/* New request: the amount and note, then who from. */
-.ww-request-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding-top: var(--space-8);
-}
-.zkm-field__box.ww-request-form__amount {
-  height: 60px;
-}
-.ww-request-form__amount .zkm-field__input,
-.ww-request-form__currency {
-  font-size: 26px;
-  font-weight: 700;
-}
-.ww-request-form__currency {
-  color: var(--text-secondary);
-}
-.ww-request-form__unit {
-  padding: 4px 10px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.06);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-.ww-request-form__label {
-  display: flex;
-  justify-content: space-between;
-}
-.ww-request-form__label i {
-  font-style: normal;
-  color: var(--text-secondary);
-}
-/* A contact request with no amount shakes the amount. */
-.ww-request-form__amount[data-shake] {
-  animation: ww-request-shake 0.4s ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .ww-request-form__amount[data-shake] {
-    animation: none;
-  }
-}
-@keyframes ww-request-shake {
-  20%,
-  60% {
-    transform: translateX(-8px);
-  }
-  40%,
-  80% {
-    transform: translateX(8px);
-  }
-}
-/* Who from: two tabs over a thumb that slides to the chosen one. */
-.ww-request-who {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding: 4px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-}
-.ww-request-who::before {
-  content: "";
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
-  width: calc(50% - 4px);
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.12);
-  transition: transform 0.2s ease;
-  will-change: transform;
-}
-.ww-request-who[data-who="anyone"]::before,
-.ww-request-who[data-who="received"]::before {
-  transform: translateX(100%);
-}
-.zkm-btn-reset.ww-request-who__tab {
-  position: relative;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: 9999px;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  transition: color 0.2s ease;
-}
-.ww-request-who__tab[aria-selected="true"] {
-  color: var(--text-primary);
-}
-@media (prefers-reduced-motion: reduce) {
-  .ww-request-who::before,
-  .zkm-btn-reset.ww-request-who__tab {
-    transition: none;
-  }
-}
-.ww-request-anyone,
-.ww-request-pick {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-12);
-}
-.ww-request-anyone__code {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 14px;
-  border-radius: 22px;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-}
-.zkm-btn-reset.ww-request-anyone__qr {
-  flex: none;
-  width: 176px;
-  height: 176px;
-  box-sizing: border-box;
-  padding: 10px;
-  border-radius: 14px;
-  background: #fff;
-  line-height: 0;
-}
-.ww-request-anyone__qr svg {
-  width: 100%;
-  height: 100%;
-}
-.ww-request-anyone__text {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--text-secondary);
-}
-.ww-request-anyone__text b {
-  font-size: 17px;
-  color: var(--text-primary);
-}
 .ww-request-pick .zkm-contact-row {
   box-sizing: border-box;
   padding: 6px 8px;
@@ -9627,220 +9206,70 @@ details[open] .ww-withdraw__warning-chevron {
     width: 200px;
   }
 }
-.ww-receive-full {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  box-sizing: border-box;
-  height: 100dvh;
-  overflow: hidden;
-  overscroll-behavior: none;
+.ww-panel__inner.ww-receive__body--expanded {
+  height: 100%;
+}
+.ww-receive-expanded {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: var(--space-16);
-  padding: var(--space-16);
-  background: radial-gradient(60% 45% at 50% 0%, rgba(120, 40, 200, 0.45), transparent 70%),
-    radial-gradient(40% 35% at 0% 30%, rgba(6, 147, 255, 0.18), transparent 70%), #070707;
+  min-height: 0;
+  width: 100%;
 }
-.ww-receive-full__bar {
-  position: absolute;
-  top: calc(var(--space-16) + var(--ww-safe-area-top));
-  right: var(--space-16);
-  left: var(--space-16);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-/* Save and Print: under the code when wide, along the foot on a phone. */
-.ww-receive-full__print {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-8);
-}
-.ww-receive-full__print .ww-receive__actions {
-  grid-template-columns: auto auto;
-}
-.ww-receive-full__note {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-@media (max-width: 640px) {
-  .ww-receive-full__print {
-    position: absolute;
-    right: var(--space-16);
-    bottom: calc(var(--space-24) + env(safe-area-inset-bottom, 0px));
-    left: var(--space-16);
-    align-items: stretch;
-    text-align: center;
-  }
-  .ww-receive-full__print .ww-receive__actions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-.ww-receive-full .ww-receive__card {
-  width: auto;
-}
-/* The card's text and the bars take about 400px; the code gets the rest, so nothing scrolls. */
-.ww-receive-full .ww-receive__qr {
-  width: min(360px, calc(100dvh - 400px - var(--ww-safe-area-top)), calc(100vw - 72px));
-  cursor: default;
-}
-@media (max-width: 640px) {
-  .ww-panel.ww-receive {
-    width: 100%;
-  }
-  .ww-receive .ww-panel__head.ww-modal__head {
-    display: grid;
-  }
-  .ww-receive > .ww-panel__head .ww-modal__head-slot:empty {
-    display: flex;
-  }
-  .ww-panel__scroll.ww-receive__body {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-16);
-  }
-  .ww-receive__paid {
-    padding-top: var(--space-8);
-    background: transparent;
-  }
-  /* The rows sit at the foot of the screen, above the tab bar. */
-  .ww-receive__rows {
-    margin-top: auto;
-  }
-}
-
-/* Requests: a row for your code, the Sent and Received chips, then the unpaid requests. */
-@media (min-width: 641px) {
-  .ww-panel.ww-receive.ww-requests {
-    width: 600px;
-  }
-}
-.ww-panel__scroll.ww-requests__body {
-  gap: var(--space-24);
-  padding: 0;
-  overflow: visible;
-}
-.ww-requests .ww-chip-row {
-  margin-bottom: 0;
-}
-.ww-requests .ww-chip-row .ww-activity__chip {
-  padding: 8px 20px;
-  font-size: 15px;
-}
-.ww-requests__code {
-  display: flex;
-  align-items: center;
-  gap: var(--space-16);
-  padding: 14px 16px;
-  border-radius: 16px;
-  background: var(--surface-card);
-}
-.ww-requests__qr {
+.ww-receive-expanded__code {
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
-  flex: none;
-  border-radius: 10px;
+  flex: 1;
+  min-height: 160px;
+  width: 100%;
+  container-type: size;
+}
+.ww-receive-expanded__qr {
+  display: flex;
+  box-sizing: border-box;
+  width: min(100cqw, 100cqh, 480px);
+  aspect-ratio: 1;
+  padding: 16px;
+  border-radius: 16px;
   background: #fff;
 }
-.ww-requests__code-text {
-  flex: 1;
-  min-width: 0;
+.ww-receive-expanded__qr svg {
+  width: 100%;
+  height: auto;
+}
+.ww-receive-expanded__print {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  font-size: 16px;
-}
-.ww-requests__code-text span {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-.ww-chip-row.ww-requests__code-actions {
-  flex: none;
-}
-@media (max-width: 640px) {
-  .ww-requests__code {
-    flex-wrap: wrap;
-  }
-  .ww-chip-row.ww-requests__code-actions {
-    width: 100%;
-  }
-  .ww-requests__code-actions .ww-activity__chip {
-    flex: 1;
-    text-align: center;
-  }
-}
-.ww-requests__list {
-  display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: var(--space-8);
+  width: 100%;
 }
-/* Desktop: a row's buttons show on hover or focus, left of the amount, which keeps its place. */
-.ww-requests__list--hover .zkm-activity-row {
-  position: relative;
+.ww-receive-expanded__print .ww-receive__actions {
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.ww-requests__list--hover .zkm-activity-row__right {
-  min-width: 136px;
-}
-.ww-requests__list--hover .zkm-activity-row__actions {
-  position: absolute;
-  top: 50%;
-  right: 160px;
-  flex-wrap: nowrap;
-  gap: 8px;
-  transform: translateY(-50%);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
-}
-.ww-requests__list--hover .zkm-activity-row:hover .zkm-activity-row__actions,
-.ww-requests__list--hover .zkm-activity-row:focus-within .zkm-activity-row__actions {
-  opacity: 1;
-  pointer-events: auto;
-}
-/* The name gives the buttons their room, and ellipsizes rather than sitting under them. */
-.ww-requests__list--hover .zkm-activity-row:hover .zkm-activity-row__who,
-.ww-requests__list--hover .zkm-activity-row:focus-within .zkm-activity-row__who {
-  padding-right: 176px;
-}
-.ww-requests__list--hover .zkm-activity-action {
-  flex: none;
-  height: 32px;
-  padding: 0 14px;
-  font-size: 13px;
-}
-.ww-requests__empty {
-  padding: var(--space-8);
-  font-size: 14px;
+.ww-receive-expanded__note {
+  font-size: 12px;
   text-align: center;
   color: var(--text-secondary);
 }
-
-/* Activity's Pending: the outside-contacts entry and the way to the full contacts list. */
-.zkm-btn-reset.ww-activity__contacts {
-  align-self: flex-start;
-  padding: 4px 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: #47b3ff;
+@media (max-width: 640px) {
+  .ww-panel__inner.ww-receive__body--expanded {
+    height: auto;
+  }
+  .ww-receive-expanded__code {
+    flex: none;
+    aspect-ratio: 1;
+    min-height: 0;
+    max-width: 480px;
+  }
 }
 @media (max-width: 640px) {
-  /* The summary takes its own full-width line under the avatars and count. */
-  .ww-shell .ww-noncontacts-entry.ww-activity__requests-entry {
-    flex-wrap: wrap;
-  }
-  .ww-activity__requests-entry .ww-noncontacts-entry__count {
-    margin-left: auto;
-  }
-  .ww-activity__requests-entry .ww-noncontacts-entry__text {
-    order: 1;
-    flex-basis: 100%;
+  .ww-receive__paid {
+    padding-top: var(--space-8);
+    background: transparent;
   }
 }
 

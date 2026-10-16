@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ActivityListRow } from "@obsidion/web-ds"
+import { ActivityListRow, ActivityRowVariantContext } from "@obsidion/web-ds"
 
 const meta = {
   title: "Rows & Lists/ActivityListRow",
@@ -38,10 +38,10 @@ export const UnclaimedPaylink: Story = {
 
 export const UnpaidRequestLink: Story = {
   args: {
-    counterparty: "Requested via paylink",
+    counterparty: "Requested via link",
     avatarIcon: "link",
     timestamp: "Today, 18:00",
-    amount: "+$10.00",
+    amount: "$10.00",
     statusLabel: "Unpaid",
     actions: [
       { title: "Cancel", actionStyle: "neutral" },
@@ -64,6 +64,28 @@ export const RequestYouOwe: Story = {
   },
 }
 
+export const SplitActions: Story = {
+  args: {
+    variant: "split",
+    counterparty: "Deposit",
+    avatarIcon: "arrow-down-circle",
+    timestamp: "Today, 19:46",
+    amount: "+$74.65",
+    statusLabel: "Receiving",
+    actions: [{ title: "Sweep manually", icon: "broom", actionStyle: "gradient" }],
+  },
+}
+
+export const SplitCompleted: Story = {
+  args: {
+    variant: "split",
+    counterparty: "Received from Ada",
+    timestamp: "Today, 15:07",
+    amount: "+$120.00",
+    completed: true,
+  },
+}
+
 export const Failed: Story = {
   args: {
     counterparty: "@dana",
@@ -71,4 +93,21 @@ export const Failed: Story = {
     amount: "-$4.20",
     statusLabel: "Failed",
   },
+}
+
+export const CompactRequest: Story = {
+  args: {
+    counterparty: "@ada",
+    avatar: { name: "Ada", colors: ["#9907FF", "#2E6DFE"] },
+    timestamp: "Today, 11:15",
+    amount: "$25.00",
+    statusLabel: "You owe",
+    onClick: () => {},
+    actions: [{ title: "Send", icon: "send", actionStyle: "gradient" }],
+  },
+  render: (args) => (
+    <ActivityRowVariantContext.Provider value="compact">
+      <ActivityListRow {...args} />
+    </ActivityRowVariantContext.Provider>
+  ),
 }

@@ -44,14 +44,14 @@ export function TextField({
       style={style}
     >
       {label && (
-        <label className="zkm-field__label" htmlFor={id}>
+        <label className="zkm-field__label zkm-type-body-med" htmlFor={id}>
           {label}
         </label>
       )}
       <div className="zkm-field__box">
         <input
           id={id}
-          className="zkm-field__input"
+          className="zkm-field__input zkm-type-input"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
@@ -65,7 +65,7 @@ export function TextField({
         />
         {trailing}
       </div>
-      {error && <span className="zkm-field__error">{error}</span>}
+      {error && <span className="zkm-field__error zkm-type-caption">{error}</span>}
     </div>
   )
 }

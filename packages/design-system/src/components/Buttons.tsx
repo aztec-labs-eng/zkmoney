@@ -47,7 +47,10 @@ export function PrimaryGradientButton({
 }: PrimaryGradientButtonProps) {
   const disabled = isLoading || isDisabled
   const label = (
-    <span className="zkm-primary-btn__label" style={isLoading ? { opacity: 0 } : undefined}>
+    <span
+      className="zkm-primary-btn__label zkm-type-button-primary"
+      style={isLoading ? { opacity: 0 } : undefined}
+    >
       {leadingIcon && <Icon name={leadingIcon} size={24} />}
       {title}
       {trailingIcon && <Icon name={trailingIcon} size={18} />}
@@ -158,6 +161,7 @@ export function GradientToggle({ isOn, onChange, className }: GradientToggleProp
 
 export interface HomeQuickAction {
   title: string
+  highlighted?: boolean
   /** Icon name (canonical or SF Symbol alias). */
   icon: string
   /** Grayed out and inert — for actions not yet available. */
@@ -182,7 +186,10 @@ export function HomeQuickActionsRow({ actions, className }: HomeQuickActionsRowP
           className={[
             "zkm-btn-reset zkm-quick-action",
             a.disabled ? "zkm-quick-action--disabled" : "zkm-pressable",
-          ].join(" ")}
+            a.highlighted ? "zkm-quick-action--highlighted" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
           onClick={a.disabled ? undefined : a.onClick}
         >
           <span className="zkm-quick-action__tile">
