@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
-import { decimalInput } from "../../ui/format"
+import { amountError, decimalInput } from "../../ui/format"
 import type { CodeForm, ReceiveCode } from "./receiveCode"
-import { parseRequestAmount, requestAmountError } from "./receiveView"
+import { parseRequestAmount } from "./receiveView"
 
 /** Typing settles for this long before the code is minted again. */
 const SETTLE_MS = 800
@@ -61,7 +61,7 @@ export function useCodeForm(
     setAmount: (value) => setAmount(decimalInput(value)),
     setNote,
     error:
-      requestAmountError(amount) ??
+      amountError(amount.trim()) ??
       (failed ? "The code didn't update. Edit it to try again." : undefined),
   }
 }
