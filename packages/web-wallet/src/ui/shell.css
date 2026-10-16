@@ -1082,7 +1082,6 @@
   }
 }
 .ww-activation {
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -1103,11 +1102,6 @@
     opacity: 0;
     transform: translateY(8px);
   }
-}
-.ww-activation__back {
-  position: absolute;
-  top: 16px;
-  right: 16px;
 }
 .ww-activation__head {
   display: flex;

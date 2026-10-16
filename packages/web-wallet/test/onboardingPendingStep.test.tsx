@@ -3617,17 +3617,8 @@ describe("the wallet owns signup", () => {
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(sessionStorage.getItem("obsidion.name-grant")).toBe("draw-token")
       expect(sessionStorage.getItem("obsidion.drawn-offer")).toBe("brisk-otter")
-      expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    })
-  })
-
-  it("Back from Home drops the drawn tag, so the gate returns to the landing", async () => {
-    sessionStorage.setItem("obsidion.drawn-offer", "brisk-otter")
-    await withStubbedAssign(async () => {
-      await render("/claim", DraftHome)
-      await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click())
-      expect(sessionStorage.getItem("obsidion.drawn-offer")).toBeNull()
-      expect(h.createAccount).not.toHaveBeenCalled()
+      // A push, so browser Back returns to the landing.
+      expect(h.navigate).toHaveBeenCalledWith("/")
     })
   })
 
