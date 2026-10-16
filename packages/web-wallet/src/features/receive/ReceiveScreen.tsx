@@ -139,7 +139,7 @@ export function ReceiveScreen() {
   ) : (
     <>
       <section className="ww-request-form">
-        <label className="zkm-field">
+        <label className={`zkm-field${form.amountError ? " zkm-field--error" : ""}`}>
           <span className="zkm-field__label">Amount</span>
           <span
             className="zkm-field__box ww-request-form__amount"
@@ -158,6 +158,7 @@ export function ReceiveScreen() {
             />
             <span className="ww-request-form__unit">USD</span>
           </span>
+          {form.amountError && <span className="zkm-field__error">{form.amountError}</span>}
         </label>
         <label className="zkm-field">
           <span className="zkm-field__label ww-request-form__label">

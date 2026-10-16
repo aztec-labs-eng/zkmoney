@@ -13,6 +13,7 @@ export interface CodeFormState {
   note: string
   setAmount: (value: string) => void
   setNote: (value: string) => void
+  amountError?: string
   error?: string
 }
 
@@ -60,8 +61,7 @@ export function useCodeForm(
     note,
     setAmount: (value) => setAmount(decimalInput(value)),
     setNote,
-    error:
-      amountError(amount.trim()) ??
-      (failed ? "The code didn't update. Edit it to try again." : undefined),
+    amountError: amountError(amount.trim()),
+    error: failed ? "The code didn't update. Edit it to try again." : undefined,
   }
 }
