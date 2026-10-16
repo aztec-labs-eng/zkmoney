@@ -2223,7 +2223,7 @@
     background: rgba(255, 255, 255, 0.2);
   }
   /* Pinned. Margins cancel padding, so the pill keeps its place until it sticks. Once stuck, the
-     glass fades in and the row shrinks by transform and opacity alone, so nothing re-lays out. */
+     glass shows and the row shrinks by transform and opacity alone, so nothing re-lays out. */
   .ww-shell-header {
     position: sticky;
     top: 0;
@@ -2249,9 +2249,30 @@
   .ww-shell-header :is(.ww-search, .ww-brand, .ww-topbar__actions) {
     transition: transform 200ms ease;
   }
+  /* The glass shows at once: a fast flick carries content under the header before a fade ends. */
   .ww-shell-header[data-stuck]::before {
     opacity: 1;
     transform: translateY(-10px);
+    transition-duration: 0ms, 200ms;
+  }
+  /* Where supported the scroll position drives the glass. The stuck flag waits on scroll events,
+     which trail a fast flick by several frames. */
+  @supports (animation-timeline: scroll()) {
+    .ww-shell-header::before {
+      animation: ww-shell-glass linear both;
+      animation-timeline: scroll(nearest block);
+      animation-range: 0 8px;
+    }
+    @keyframes ww-shell-glass {
+      from {
+        opacity: 0;
+        transform: none;
+      }
+      to {
+        opacity: 1;
+        transform: translateY(-10px);
+      }
+    }
   }
   /* Full size while the search, the bell's panel or a toast is open, so none is scaled. */
   .ww-shell-header[data-stuck]:not(:focus-within, :has(.ww-notifications__toast))
