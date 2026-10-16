@@ -10,6 +10,7 @@ import {
 import { formatUnits, type Address, type PublicClient } from "viem"
 import { Warning } from "../../ui/Warning"
 import { getConfig } from "../../config/env"
+import { pauseWhenHidden } from "../../platform/visibilityScheduler"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { currentFpcFundingCut, fpcFundingCut } from "../fees/fpcFundingCut"
 import { tokenAmount, usdFigure } from "../../ui/format"
@@ -195,6 +196,7 @@ export function useSwapSimulation({
   amountAtomic,
   recipient,
   network,
+  enabled = true,
   sourceKey = "active",
   simulate = simulateSwap,
   readCut = currentFpcFundingCut,
@@ -208,6 +210,7 @@ export function useSwapSimulation({
   amountAtomic?: bigint
   recipient?: Address
   network: Network
+  enabled?: boolean
   sourceKey?: string
   simulate?: SimulateSwap
   /** The direct route's one live pricing input. */
@@ -245,6 +248,10 @@ export function useSwapSimulation({
       setSnapshot({ key: requestKey, scope, route, state })
     const carriedFee = (current: { scope: string; route: string; state: WithdrawalQuoteState }) =>
       current.scope === scope && current.route === route ? current.state.fee : undefined
+    if (!enabled) {
+      setState({ status: "idle" })
+      return
+    }
     const amount = amountAtomic !== undefined && amountAtomic > 0n ? amountAtomic : undefined
     if (direct) {
       let live = true
@@ -304,17 +311,18 @@ export function useSwapSimulation({
       }
     }
     const timer = window.setTimeout(() => void run(), debounceMs)
-    const interval = window.setInterval(() => void run(), refreshMs)
+    const interval = pauseWhenHidden.setInterval(() => void run(), refreshMs)
     return () => {
       active = false
       window.clearTimeout(timer)
-      window.clearInterval(interval)
+      pauseWhenHidden.clearInterval(interval)
     }
   }, [
     amountAtomic,
     daiForGas,
     debounceMs,
     direct,
+    enabled,
     network,
     proverTip,
     readCut,
@@ -330,6 +338,7 @@ export function useSwapSimulation({
   // Effects in consumers run before this hook's state reset is rendered. Never expose a ready
   // quote from the previous inputs during that render, even if its simulation already finished.
   // The direct route's estimate is the new amount itself, so it answers without waiting.
+  if (!enabled) return { status: "idle" }
   if (snapshot.key === requestKey) return snapshot.state
   const fee = snapshot.scope === scope && snapshot.route === route ? snapshot.state.fee : undefined
   return direct

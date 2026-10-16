@@ -252,9 +252,11 @@ describe("phone shell", () => {
     it("opens the Savings account from the navigation list", () => {
       state.phone = phone
       render()
+      const page = host.querySelector('[data-testid="route"]')
       if (phone) click("Open menu")
       click("Savings")
       expect(host.querySelector('[data-testid="route"]')?.textContent).toBe("/?account=savings")
+      expect(host.querySelector('[data-testid="route"]')).toBe(page)
       if (phone) click("Open menu")
       expect(host.querySelector('.ww-sidebar__menu [aria-current="page"]')?.textContent).toBe("Savings")
     })

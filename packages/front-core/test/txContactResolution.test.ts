@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { resolveContactByCounterparty, resolveContactForTx, type ContactRow } from "../src/index.js"
 
 // Characterization tests for the counterparty→contact resolution.
@@ -87,4 +87,15 @@ describe("resolveContactForTx", () => {
   it("returns undefined when nothing matches", () => {
     expect(resolveContactForTx("bob", "0x" + "ee".repeat(32), directory([alice]))).toBeUndefined()
   })
+})
+
+it("uses the directory address index for matches and misses without scanning every contact", () => {
+  const contacts = [alice, coldWallet]
+  const scan = vi.spyOn(contacts, "find")
+  const lookupByAnyAddress = vi.fn((address: string) => address === L1_ADDR ? coldWallet : undefined)
+  const dir = { contacts, lookup: () => undefined, lookupByAnyAddress }
+  expect(resolveContactForTx("wallet", L1_ADDR, dir)).toBe(coldWallet)
+  expect(resolveContactForTx("missing", L2_ADDR, dir)).toBeUndefined()
+  expect(lookupByAnyAddress).toHaveBeenCalledTimes(2)
+  expect(scan).not.toHaveBeenCalled()
 })

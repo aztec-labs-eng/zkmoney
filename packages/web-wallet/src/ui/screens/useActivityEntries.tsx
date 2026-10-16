@@ -22,16 +22,14 @@ import {
   isFundsLegUnsent,
   WITHDRAWAL_FUNDS_UNSENT,
   ActivityFeed,
-  SIPADepositStore,
   TransactionStorage,
   UpgradeActivity,
-  RequestStorage,
+  SIPADepositStore,
   approvedContactTags,
   buildPaidLinkRows,
   buildRequestRows,
   canSelfFinalizeWithdrawal,
   canSelfRunSkyEscrow,
-  globalEventEmitter,
   isFromNonContact,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
@@ -45,6 +43,7 @@ import {
   useAssetContext,
   useAztecContext,
   useCachedRecords,
+  useTransactionRecords,
   useContactsDirectory,
   withdrawalGroupAmount,
   withdrawalGroupTime,
@@ -58,10 +57,10 @@ import {
   type ActivityItem,
   type BridgeActivityItem,
   type PaymentRequest,
+  type Transaction,
   type RequestRowView,
   type SIPADepositRecord,
   type SipaProcessingState,
-  type Transaction,
   type WithdrawalRecord,
   useSyncCatchingUp,
   WITHDRAWAL_PHASE_COPY,
@@ -77,6 +76,7 @@ import {
 import { ensClient } from "../../lib/ens"
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
+import { useRequestRecords } from "../../features/requests/useRequestRecords"
 import { unlistedCodeRequestIds } from "../../features/receive/receiveCode"
 import { DepositExitModal } from "../../features/deposit/DepositExitModal"
 import {
@@ -538,7 +538,8 @@ export interface ActivityEntry {
   incomingRequest?: boolean
   /** Unpaid requests stay in All until funds move. */
   unpaidRequest?: boolean
-  node: ReactNode
+  /** Builds the row after the consumer applies its filters and preview limit. */
+  render: () => ReactNode
 }
 
 export interface ActivityEntriesState {
@@ -553,7 +554,7 @@ export interface ActivityEntriesState {
   arriving: ArrivingFunds
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
-  /** The contacts could not be read, so incoming requests are hidden. The directory retries. */
+  /** A request, transaction, or contact read failed; incoming requests stay hidden until recovery. */
   requestsUnavailable: boolean
   detailModals: ReactNode
   /** The stored records behind the feed, for the accounting export. */
@@ -647,6 +648,9 @@ function tagPriceOf(record: { registrationFee?: string }): bigint {
   return fee > sweepFee ? fee - sweepFee : 0n
 }
 
+const EMPTY_TRANSACTIONS: Transaction[] = []
+const EMPTY_REQUESTS: PaymentRequest[] = []
+
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
@@ -685,11 +689,15 @@ export function useActivityEntries(): ActivityEntriesState {
     () => upgrades.loaded(),
   )
   const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
-  const [transactions, setTransactions] = useState<Transaction[]>([])
-  const [transactionsHydrated, setTransactionsHydrated] = useState(false)
+  const { records: transactionRecords, unavailable: transactionsFailed } = useTransactionRecords(
+    useMemo(() => TransactionStorage.get(webStorage), []),
+  )
+  const transactions = transactionRecords ?? EMPTY_TRANSACTIONS
+  const transactionsHydrated = transactionRecords !== null || transactionsFailed
   const catchingUp = useSyncCatchingUp()
-  const [requests, setRequests] = useState<PaymentRequest[]>([])
-  const [requestsHydrated, setRequestsHydrated] = useState(false)
+  const { records: requestRecords, unavailable: requestsFailed, clock: requestClock } = useRequestRecords()
+  const requests = requestRecords ?? EMPTY_REQUESTS
+  const requestsHydrated = requestRecords !== null || requestsFailed
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
   const [detail, setDetail] = useState<ActivityRowView | null>(null)
   // A record's localId or a group's id (disjoint: `wdraw_...` against 0x hex). Held by id, not by
@@ -754,32 +762,6 @@ export function useActivityEntries(): ActivityEntriesState {
   const openPaylink = routerState?.openPaylink
   const openWithdrawalId = routerState?.openWithdrawalId
   const openDepositAddress = routerState?.openDepositAddress
-
-  useEffect(() => {
-    const storage = webStorage
-    const load = () =>
-      TransactionStorage.get(storage)
-        .getTransactions()
-        .then(setTransactions)
-        .catch(() => setTransactions([]))
-        .finally(() => setTransactionsHydrated(true))
-    void load()
-    const onUpdate = () => void load()
-    globalEventEmitter.onTransactionsUpdated(onUpdate)
-    return () => globalEventEmitter.offTransactionsUpdated(onUpdate)
-  }, [])
-
-  useEffect(() => {
-    const store = RequestStorage.get()
-    const load = () =>
-      store
-        .list()
-        .then(setRequests)
-        .catch(() => setRequests([]))
-        .finally(() => setRequestsHydrated(true))
-    void load()
-    return store.subscribe(() => void load())
-  }, [])
 
   const onDecline = useCallback((id: string) => void declineRequestById(id).catch(console.warn), [])
   // Every cancel goes through the shared confirm sheet (RequestDetailModal at its confirm step).
@@ -863,7 +845,8 @@ export function useActivityEntries(): ActivityEntriesState {
   )
   // Requests from non-contacts are listed under Others in Payments. Without a
   // current read of the contacts, no incoming request can be shown as from a contact.
-  const contactsCurrent = directory.hydrated && !directory.failed
+  const contactsCurrent =
+    directory.hydrated && !directory.failed && !transactionsFailed && !requestsFailed
   const requestRows = useMemo(() => {
     const contactTags = approvedContactTags(directory.contacts)
     const unlisted = unlistedCodeRequestIds()
@@ -881,7 +864,7 @@ export function useActivityEntries(): ActivityEntriesState {
     })
     // directory is a fresh object each render; contacts is the state that actually feeds lookup.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requests, transactions, sipaRecords, directory.contacts, contactsCurrent])
+  }, [requests, transactions, sipaRecords, directory.contacts, contactsCurrent, requestClock])
   // The sheet closes when its row is hidden, so it offers no Send, and stays closed if the row returns.
   const incomingDetailRow = incomingDetailId
     ? requestRows.find((r) => r.kind === "incoming" && r.id === incomingDetailId)
@@ -1068,7 +1051,7 @@ export function useActivityEntries(): ActivityEntriesState {
       pending: true,
       unpaidRequest: row.statusLabel !== "Payment detected",
       incomingRequest: row.kind === "incoming",
-      node: requestRowNode(row),
+      render: () => requestRowNode(row),
     })),
     ...paidLinkRows.map((row) => ({
       id: row.id,
@@ -1076,7 +1059,7 @@ export function useActivityEntries(): ActivityEntriesState {
       category: "payment" as const,
       direction: "in" as const,
       pending: false,
-      node: (
+      render: () => (
         <ActivityListRow
           key={row.id}
           completed
@@ -1096,7 +1079,7 @@ export function useActivityEntries(): ActivityEntriesState {
       category: "payment" as const,
       direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
       pending: isPendingActivityRow(row),
-      node: (
+      render: () => (
         <ActivityListRow
           key={row.id}
           completed={row.status === "success" && !isPendingActivityRow(row)}
@@ -1156,9 +1139,10 @@ export function useActivityEntries(): ActivityEntriesState {
       (run): ActivityEntry => ({
         id: `upgrade-run:${run.run}`,
         ts: run.time,
+        category: "other",
         direction: "in",
         pending: !run.settled,
-        node: (
+        render: () => (
           <UpgradeRunRow
             key={run.run}
             run={run}
@@ -1185,7 +1169,7 @@ export function useActivityEntries(): ActivityEntriesState {
         category: "withdrawal",
         direction: "out",
         pending: !isWithdrawalGroupTerminal(group),
-        node: (
+        render: () => (
           <ActivityListRow
             key={group.groupId}
             completed={
@@ -1239,7 +1223,7 @@ export function useActivityEntries(): ActivityEntriesState {
               category: move.direction === "in" ? "withdrawal" : "deposit",
               direction: move.direction === "in" ? "out" : "in",
               pending: !isSavingsMoveSettled(move, item.record),
-              node: (
+              render: () => (
                 <SavingsMoveRow
                   key={item.record.localId}
                   move={move}
@@ -1263,7 +1247,7 @@ export function useActivityEntries(): ActivityEntriesState {
             category: "withdrawal",
             direction: "out",
             pending: !WITHDRAWAL_TERMINAL_PHASES.has(item.record.phase),
-            node: (
+            render: () => (
               <WithdrawalRow
                 key={item.record.localId}
                 record={item.record}
@@ -1312,7 +1296,7 @@ export function useActivityEntries(): ActivityEntriesState {
                   category: "other" as const,
                   direction: "out" as const,
                   pending: false,
-                  node: (
+                  render: () => (
                     <ActivityListRow
                       key={`${item.record.sipaAddress}:tag`}
                       counterparty="Tag purchase"
@@ -1338,7 +1322,7 @@ export function useActivityEntries(): ActivityEntriesState {
             category: "deposit",
             direction: "in",
             pending: !isSettledSipaPhase(item.record.phase),
-            node: (
+            render: () => (
               <DepositRow
                 key={item.record.sipaAddress}
                 row={sipaDepositIntentRow(item.record, tag, !!burn)}
@@ -1369,7 +1353,7 @@ export function useActivityEntries(): ActivityEntriesState {
             category: "deposit" as const,
             direction: "in" as const,
             pending: true,
-            node: registrationDeposit.node,
+            render: () => registrationDeposit.node,
           },
         ]
       : []),
@@ -1448,7 +1432,7 @@ export function useActivityEntries(): ActivityEntriesState {
       requestsHydrated &&
       (directory.hydrated || directory.failed) &&
       !catchingUp,
-    requestsUnavailable: directory.failed,
+    requestsUnavailable: directory.failed || requestsFailed || transactionsFailed,
     csvSources: { transactions, items, requests },
     savingsCsvSources: { moves: savingsMoves, burns },
     detailModals: (

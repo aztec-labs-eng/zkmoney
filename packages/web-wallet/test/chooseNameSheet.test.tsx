@@ -213,7 +213,7 @@ describe("ChooseNameSheet", () => {
     )
     // The address check waits out typing before it runs.
     await settle(400)
-    expect(h.lookup).toHaveBeenCalledWith(OLD)
+    expect(h.lookup).toHaveBeenCalledWith(OLD, expect.any(AbortSignal))
     expect(text()).toContain("Eligible past zk.money user")
     expect(h.sign).not.toHaveBeenCalled()
     await act(async () => button("Sign to verify").click())

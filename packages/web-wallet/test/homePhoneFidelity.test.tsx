@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
   endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
   savings: { available: false, position: null as unknown, hydrated: false, moves: [] as unknown[] },
   activityReads: 0,
-  savingsEntries: [] as { id: string; ts: number; node: ReactNode }[],
+  savingsEntries: [] as { id: string; ts: number; render: () => ReactNode }[],
   savingsHydrated: true,
   growing: false,
   arriving: { main: 0n, savings: 0n },
@@ -230,7 +230,7 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
     state.activityReads++
     return {
       entries: [
-        { id: "request", incomingRequest: true, node: (<div>Incoming request</div>) as ReactNode },
+        { id: "request", incomingRequest: true, render: () => (<div>Incoming request</div>) as ReactNode },
       ],
       savingsEntries: state.savingsEntries,
       savingsHydrated: state.savingsHydrated,
@@ -305,7 +305,7 @@ describe("Home account page", () => {
       expect(state.balanceReads).toBe(0)
       const frame = host.querySelector("[data-testid='home-page']")!
       expect(frame.classList.contains("ww-panel")).toBe(true)
-      expect(frame.querySelector(".ww-panel__head")?.textContent).toBe("Explore Accounts")
+      expect(frame.querySelector(".ww-panel__head")?.textContent).toBe("Home")
 
       await renderHome(phone)
       expect(host.textContent).toContain("Activation home")
@@ -473,7 +473,7 @@ describe("Savings Home", () => {
       expect(host.querySelector(".zkm-quick-action--highlighted")?.textContent).toBe(
         "Add to Savings",
       )
-      state.savingsEntries = [{ id: "m1", ts: 1, node: <div key="m1">Moved</div> }]
+      state.savingsEntries = [{ id: "m1", ts: 1, render: () => <div key="m1">Moved</div> }]
       await renderHome(phone, "/?account=savings")
       expect(host.querySelector(".zkm-quick-action--highlighted")).toBeNull()
       expect(host.querySelector(".ww-savings-empty")).toBeNull()
@@ -544,7 +544,7 @@ describe("Savings earnings", () => {
 
   it("opens the Savings account's full history from its View all", async () => {
     state.savings = funded
-    state.savingsEntries = [{ id: "m1", ts: 1, node: <div key="m1">Moved</div> }]
+    state.savingsEntries = [{ id: "m1", ts: 1, render: () => <div key="m1">Moved</div> }]
     await renderHome(true, "/?account=savings")
     click("View all")
     expect(state.navigate).toHaveBeenCalledWith("/activity?account=savings")

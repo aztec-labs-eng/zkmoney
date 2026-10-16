@@ -14,6 +14,7 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { demoScenario } from "../../dev/demoFlag"
+import { pauseWhenHidden } from "../../platform/visibilityScheduler"
 import { createSavingsSource, getSavingsTuple } from "./savingsGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
@@ -116,5 +117,9 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
     const timer = setInterval(pass, SAVINGS_SETTLE_INTERVAL_MS)
     return () => clearInterval(timer)
   }, [source, pending, unadopted])
-  return <SavingsProvider source={source}>{children}</SavingsProvider>
+  return (
+    <SavingsProvider source={source} scheduler={pauseWhenHidden}>
+      {children}
+    </SavingsProvider>
+  )
 }

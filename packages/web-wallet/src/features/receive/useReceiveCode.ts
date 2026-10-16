@@ -16,6 +16,7 @@ import { formatUnits } from "viem"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { pauseWhenHidden } from "../../platform/visibilityScheduler"
 import { readL1TokenBalance } from "../deposit/l1DepositTokenBalance"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
@@ -135,7 +136,22 @@ export function useReceiveCode(enabled: boolean, { manual = false }: { manual?: 
       setPayment(demoPayment(location.search))
     })
   }, [enabled, tag, manual])
-  const deps = demoDeps ?? walletDeps
+  const deps = enabled ? demoDeps ?? walletDeps : null
+  const session = useRef<{
+    deps: CodeDeps | null
+    revision: number
+    loading: boolean
+    paidRequest?: string
+    retry?: ReturnType<typeof setTimeout>
+  }>(undefined)
+  useEffect(() => {
+    const current: NonNullable<typeof session.current> = { deps, revision: 0, loading: false }
+    session.current = current
+    return () => {
+      session.current = undefined
+      clearTimeout(current.retry)
+    }
+  }, [deps])
 
   // One write at a time: two mints would show one code and leave the other's request behind.
   const queue = useRef<Promise<unknown>>(Promise.resolve())
@@ -147,15 +163,24 @@ export function useReceiveCode(enabled: boolean, { manual = false }: { manual?: 
 
   const load = useCallback(
     (read: (deps: CodeDeps) => Promise<ReceiveCode>) => {
-      if (!deps) return
-      void run(() => read(deps))
+      const current = session.current
+      if (!deps || current?.deps !== deps || current.loading) return
+      current.loading = true
+      const revision = current.revision
+      const live = () => session.current === current && current.revision === revision
+      void run(async () => (live() ? read(deps) : undefined))
         .then((c) => {
+          if (!live() || !c) return
           setFailed(false)
           setCode(c)
         })
         .catch((err) => {
+          if (!live()) return
           console.warn("[receive] code not minted:", err)
           setFailed(true)
+        })
+        .finally(() => {
+          current.loading = false
         })
     },
     [deps, run],
@@ -173,20 +198,25 @@ export function useReceiveCode(enabled: boolean, { manual = false }: { manual?: 
   }, [failed, code, load, manual])
 
   // A paid code never shows again: it is dropped at once and its replacement retried until minted.
-  const retry = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(retry.current), [])
   const paid = useCallback(
     (paidCode: ReceiveCode, found: Omit<CodePayment, "hadAddress">) => {
-      if (!deps) return
+      const current = session.current
+      if (!deps || current?.deps !== deps || current.paidRequest === paidCode.requestId) return
+      current.paidRequest = paidCode.requestId
+      const revision = ++current.revision
+      const live = () => session.current === current && current.revision === revision
       setPayment({ ...found, hadAddress: !!paidCode.address })
       setCode(undefined)
       if (paidCode.address) void getSipaDepositGateway().wakeDeposit(paidCode.address)
       const replace = () =>
-        void run(() => nextCode(deps, paidCode))
-          .then(setCode)
+        void run(async () => (live() ? nextCode(deps, paidCode) : undefined))
+          .then((next) => {
+            if (live() && next) setCode(next)
+          })
           .catch((err) => {
+            if (!live()) return
             console.warn("[receive] next code not minted, retrying:", err)
-            retry.current = setTimeout(replace, POLL_MS)
+            current.retry = setTimeout(replace, POLL_MS)
           })
       replace()
     },
@@ -196,73 +226,106 @@ export function useReceiveCode(enabled: boolean, { manual = false }: { manual?: 
   // Ethereum: the address's balance. A code waiting for an address takes one when ready, and a
   // stale one is replaced.
   useEffect(() => {
-    if (!code || payment) return
+    if (!deps || !code || payment) return
     if (import.meta.env.DEV && isDemoMode()) return
     let cancelled = false
+    let reading = false
     const tick = async () => {
+      if (cancelled || reading) return
       if (!code.address) return refresh()
-      const meta = await getSipaDepositGateway().tokenMeta()
-      for (const token of sipaFundingTokens(getConfig().network, meta)) {
-        const balance = await readL1TokenBalance(token.address, code.address)
-        if (cancelled) return
-        if (balance > 0n) {
-          return paid(code, {
-            via: "ethereum",
-            amount: Number(formatUnits(balance, token.decimals)),
-          })
+      reading = true
+      try {
+        const meta = await getSipaDepositGateway().tokenMeta()
+        for (const token of sipaFundingTokens(getConfig().network, meta)) {
+          if (cancelled) return
+          const balance = await readL1TokenBalance(token.address, code.address)
+          if (cancelled) return
+          if (balance > 0n) {
+            return paid(code, {
+              via: "ethereum",
+              amount: Number(formatUnits(balance, token.decimals)),
+            })
+          }
         }
+        if (codeIsStale(code, Date.now())) refresh()
+      } finally {
+        reading = false
       }
-      if (codeIsStale(code, Date.now())) refresh()
     }
-    const timer = setInterval(() => {
+    const timer = pauseWhenHidden.setInterval(() => {
       tick().catch((err) => console.warn("[receive] address read failed:", err))
     }, POLL_MS)
     return () => {
       cancelled = true
-      clearInterval(timer)
+      pauseWhenHidden.clearInterval(timer)
     }
-  }, [code, payment, paid, refresh])
+  }, [deps, code, payment, paid, refresh])
 
   // Private: the fulfillment reconciler marks the code's request paid.
   useEffect(() => {
-    if (!code || payment) return
+    if (!deps || !code || payment) return
     const store = RequestStorage.get()
-    let done = false
+    let active = true
+    let checking = false
+    let again = false
     const check = async () => {
-      const row = await store.findById(code.requestId)
-      if (done || row?.status !== "fulfilled") return
-      done = true
-      const hash = row.fulfillmentTxHash?.toLowerCase()
-      const receives = await TransactionStorage.get(webStorage).findReceivesByRequestId(
-        code.requestId,
-      )
-      const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
-      if (!tx) return paid(code, { via: "ethereum", amount: await sweptAmount(code, row.amount) })
-      const payer = payerForPaidLink(row, receives, directory.current)
-      paid(code, {
-        via: "private",
-        amount: tx.token.amount * (tx.token.price || 1),
-        payer: payer?.displayName,
-        added: payerAddedToContacts(payer),
-      })
+      if (!active) return
+      if (checking) {
+        again = true
+        return
+      }
+      checking = true
+      try {
+        const row = await store.findById(code.requestId)
+        if (!active || row?.status !== "fulfilled") return
+        const hash = row.fulfillmentTxHash?.toLowerCase()
+        const receives = await TransactionStorage.get(webStorage).findReceivesByRequestId(
+          code.requestId,
+        )
+        if (!active) return
+        const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
+        if (!tx) {
+          const amount = await sweptAmount(code, row.amount)
+          if (active) paid(code, { via: "ethereum", amount })
+          return
+        }
+        const payer = payerForPaidLink(row, receives, directory.current)
+        paid(code, {
+          via: "private",
+          amount: tx.token.amount * (tx.token.price || 1),
+          payer: payer?.displayName,
+          added: payerAddedToContacts(payer),
+        })
+      } finally {
+        checking = false
+        if (active && again) {
+          again = false
+          onChange()
+        }
+      }
     }
     const onChange = () =>
       void check().catch((err) => console.warn("[receive] payment read failed:", err))
     onChange()
     const unsubscribe = store.subscribe(onChange)
     return () => {
-      done = true
+      active = false
       unsubscribe()
     }
-  }, [code, payment, paid])
+  }, [deps, code, payment, paid])
 
   const generate = useCallback(
     async (form: CodeForm) => {
-      if (!deps) throw new Error("wallet not ready")
+      const current = session.current
+      if (!deps || current?.deps !== deps) throw new Error("wallet not ready")
+      const revision = ++current.revision
+      clearTimeout(current.retry)
       const generated = await run(() => generateRequestCode(deps, form))
-      setCode(generated)
-      setPayment(undefined)
-      setFailed(false)
+      if (session.current === current && current.revision === revision) {
+        setCode(generated)
+        setPayment(undefined)
+        setFailed(false)
+      }
       return generated
     },
     [deps, run],

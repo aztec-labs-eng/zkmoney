@@ -127,7 +127,7 @@ describe("useSavings", () => {
     expect(result.current.position?.value).toBe(7n * ONE)
   })
 
-  it("keeps the latest of two overlapping reads", async () => {
+  it("coalesces refreshes into one follow-up without overlapping reads", async () => {
     await holdShares(ONE)
     const { source } = fakeSource()
     const answers: ((sharePrice: bigint) => void)[] = []
@@ -137,9 +137,48 @@ describe("useSavings", () => {
     )
     const { result } = renderHook(() => useSavings(), { wrapper: wrap(source) })
     await waitFor(() => expect(answers).toHaveLength(1))
-    act(() => void result.current.refresh())
-    await act(async () => answers[1](2n * ONE))
+    act(() => {
+      void result.current.refresh()
+      void result.current.refresh()
+    })
+    expect(answers).toHaveLength(1)
     await act(async () => answers[0](ONE))
+    expect(result.current.position).toBeNull()
+    expect(answers).toHaveLength(2)
+    await act(async () => answers[1](2n * ONE))
     expect(result.current.position?.value).toBe(2n * ONE)
+    expect(answers).toHaveLength(2)
   })
+})
+
+it("cleans up the supplied scheduler and does not read again after unmount", async () => {
+  const { source } = fakeSource()
+  const answers: ((price: SavingsPrice) => void)[] = []
+  vi.mocked(source.readPrice).mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+  let tick!: () => void
+  const handle = {}
+  const scheduler = {
+    setInterval: vi.fn((callback: () => void) => {
+      tick = callback
+      return handle
+    }),
+    clearInterval: vi.fn(),
+  }
+  const { unmount } = renderHook(() => useSavings(), {
+    wrapper: ({ children }) => (
+      <SavingsProvider source={source} scheduler={scheduler}>
+        {children}
+      </SavingsProvider>
+    ),
+  })
+  act(() => {
+    tick()
+    tick()
+    tick()
+  })
+  expect(answers).toHaveLength(1)
+  unmount()
+  await act(async () => answers[0]({ sharePrice: ONE, readAt: 0 }))
+  expect(answers).toHaveLength(1)
+  expect(scheduler.clearInterval).toHaveBeenCalledWith(handle)
 })

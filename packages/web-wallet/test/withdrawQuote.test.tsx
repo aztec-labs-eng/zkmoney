@@ -54,6 +54,7 @@ function Harness({
   simulate,
   readCut = readPortalCut,
   proverTip,
+  enabled,
   onState,
 }: {
   receiveAsset: WithdrawalReceiveAsset
@@ -63,6 +64,7 @@ function Harness({
   simulate: SimulateSwap
   readCut?: () => Promise<bigint>
   proverTip?: bigint
+  enabled?: boolean
   /** Every render's status, so a one-frame flash the DOM no longer holds is still catchable. */
   onState?: (state: WithdrawalQuoteState) => void
 }) {
@@ -75,6 +77,7 @@ function Harness({
     simulate,
     readCut,
     proverTip,
+    enabled,
     debounceMs: 300,
   })
   onState?.(state)
@@ -121,6 +124,24 @@ describe("useSwapSimulation", () => {
   const state = () =>
     container.querySelector("[data-quote-state]")?.getAttribute("data-quote-state")
   const floor = () => BigInt(container.querySelector("[data-testid=floor]")!.textContent!)
+
+  it("does not price or poll a disabled form, and drops an answer disabled in flight", async () => {
+    const pending = deferred<SwapQuote>()
+    const simulate = vi.fn<SimulateSwap>().mockReturnValueOnce(pending.promise)
+    const props = { receiveAsset: "USDC" as const, amountAtomic: parseUnits("2", 18), simulate }
+    await render({ ...props, enabled: false })
+    await tick(SWAP_QUOTE_REFRESH_MS * 3)
+    expect(simulate).not.toHaveBeenCalled()
+    expect(state()).toBe("idle")
+    await render({ ...props, enabled: true })
+    await tick(300)
+    expect(simulate).toHaveBeenCalledTimes(1)
+    await render({ ...props, enabled: false })
+    await act(async () => pending.resolve(usdc(12n)))
+    await tick(SWAP_QUOTE_REFRESH_MS * 3)
+    expect(state()).toBe("idle")
+    expect(simulate).toHaveBeenCalledTimes(1)
+  })
 
   it("does not carry a fee to another source deployment", async () => {
     const simulate = vi.fn<SimulateSwap>().mockResolvedValue(usdc(12n))

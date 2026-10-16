@@ -14,17 +14,12 @@ const inbox = vi.hoisted(() => ({
 vi.mock("../src/features/requests/useIncomingRequests", () => ({
   useIncomingRequests: () => ({
     ...inbox,
+    lookupContact: (tag: string) => (tag === "mina" ? { name: "Mina" } : undefined),
     requests: [...inbox.contactRequests, ...inbox.otherRequests],
   }),
 }))
 vi.mock("../src/features/requests/useNonContactRequests", () => ({
   useNonContactRequests: () => ({ requests: inbox.otherRequests }),
-}))
-vi.mock("@obsidion/front-core", async (original) => ({
-  ...(await original<typeof import("@obsidion/front-core")>()),
-  useContactsDirectory: () => ({
-    lookup: (tag: string) => (tag === "mina" ? { name: "Mina" } : undefined),
-  }),
 }))
 const declineRequestById = vi.hoisted(() => vi.fn(async (_id: string) => true))
 vi.mock("../src/features/contacts/requestActions", () => ({ declineRequestById }))

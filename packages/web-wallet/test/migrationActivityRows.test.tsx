@@ -108,7 +108,7 @@ function Feed() {
   return (
     <>
       {entries.map((e) => (
-        <React.Fragment key={e.id}>{e.node}</React.Fragment>
+        <React.Fragment key={e.id}>{e.render()}</React.Fragment>
       ))}
     </>
   )

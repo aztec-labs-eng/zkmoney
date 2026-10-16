@@ -72,11 +72,11 @@ export function ShellRoot({ children }: { children: ReactNode }) {
   )
 }
 
-type NavItem = { label: string; icon: PhoneIconName; path: string }
+type NavItem = { label: string; icon: PhoneIconName; path: string; to?: string }
 
 const NAV_MAIN: NavItem[] = [
   { label: "Home", icon: "home", path: "/" },
-  { label: "Savings", icon: "earn", path: "/savings" },
+  { label: "Savings", icon: "earn", path: "/savings", to: "/?account=savings" },
   { label: "Deposit", icon: "coins", path: "/deposit" },
   { label: "Payments", icon: "payments-arrows", path: PAYMENTS_PATH },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
@@ -252,7 +252,7 @@ export function SidebarLayout({
   }, [phone])
   const go = (item: NavItem) => {
     setOpen(false)
-    navigate(awaitingActivation && ACTIVATION_GATED.has(item.path) ? "/deposit" : item.path)
+    navigate(awaitingActivation && ACTIVATION_GATED.has(item.path) ? "/deposit" : item.to ?? item.path)
   }
 
   const navButton = (item: NavItem) => (

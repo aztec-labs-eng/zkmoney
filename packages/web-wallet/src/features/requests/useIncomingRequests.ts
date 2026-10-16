@@ -1,19 +1,16 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo } from "react"
 import {
   TransactionStorage,
   approvedContactTags,
-  globalEventEmitter,
   isFromNonContact,
   withoutAnsweredRequests,
   useConfigValue,
   useContactsDirectory,
+  useTransactionRecords,
   type PaymentRequest,
-  type Transaction,
 } from "@obsidion/front-core"
 import { useRequestRecords } from "./useRequestRecords"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-
-const RETRY_MS = 5_000
 
 /** Pending incoming requests, grouped by whether the requester is an approved contact. */
 export function useIncomingRequests(): {
@@ -25,46 +22,19 @@ export function useIncomingRequests(): {
   unavailable: boolean
   allowed: boolean
   setAllowed: (allowed: boolean) => Promise<void>
+  lookupContact: ReturnType<typeof useContactsDirectory>["lookup"]
 } {
   const { value: allowed, setValue: setAllowed } = useConfigValue("allowNonContactRequests")
-  const { contacts, hydrated: contactsHydrated, failed: contactsFailed } = useContactsDirectory()
+  const {
+    contacts,
+    hydrated: contactsHydrated,
+    failed: contactsFailed,
+    lookup: lookupContact,
+  } = useContactsDirectory()
   const { records: all, unavailable: requestsFailed, clock } = useRequestRecords()
-  /** The last good read. A failed read keeps it, so its sends still hide the requests they answered. */
-  const [transactions, setTransactions] = useState<Transaction[] | null>(null)
-  const [transactionsFailed, setTransactionsFailed] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    let reads = 0
-    let retry: ReturnType<typeof setTimeout> | undefined
-    const load = () => {
-      clearTimeout(retry)
-      const read = ++reads
-      const current = () => active && read === reads
-      TransactionStorage.get(webStorage)
-        .getTransactions()
-        .then(
-          (rows) => {
-            if (!current()) return
-            setTransactions(rows)
-            setTransactionsFailed(false)
-          },
-          (error) => {
-            if (!current()) return
-            console.warn(error)
-            setTransactionsFailed(true)
-            retry = setTimeout(load, RETRY_MS)
-          },
-        )
-    }
-    load()
-    globalEventEmitter.onTransactionsUpdated(load)
-    return () => {
-      active = false
-      clearTimeout(retry)
-      globalEventEmitter.offTransactionsUpdated(load)
-    }
-  }, [])
+  const { records: transactions, unavailable: transactionsFailed } = useTransactionRecords(
+    useMemo(() => TransactionStorage.get(webStorage), []),
+  )
 
   // Without a current read of the contacts a requester can be classified wrongly.
   const contactsCurrent = contactsHydrated && !contactsFailed
@@ -96,5 +66,6 @@ export function useIncomingRequests(): {
     unavailable,
     allowed,
     setAllowed,
+    lookupContact,
   }
 }

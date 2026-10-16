@@ -456,7 +456,7 @@ function AccountHome() {
 
   return (
     <>
-      <HomePage resetKey={account}>
+      <HomePage title={onSavings ? "Savings Account" : "Home"} resetKey={account}>
         <HighL2FeeNotice />
         <HighGasNotice />
         <LostRegistrationNoticeCard />

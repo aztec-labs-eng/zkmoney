@@ -21,6 +21,8 @@ function bareTagFromCounterparty(counterparty: string): string {
 export interface TxContactDirectory {
   contacts: ContactRow[]
   lookup: (idOrTag: string) => ContactRow | undefined
+  /** Shared address index, including L1 contacts. */
+  lookupByAnyAddress?: (address: string) => ContactRow | undefined
 }
 
 /**
@@ -53,7 +55,9 @@ export function resolveContactForTx(
 ): ContactRow | undefined {
   if (counterpartyAddress) {
     const needle = counterpartyAddress.toLowerCase()
-    const byAddr = directory.contacts.find((c) => c.address.toLowerCase() === needle)
+    const byAddr = directory.lookupByAnyAddress
+      ? directory.lookupByAnyAddress(needle)
+      : directory.contacts.find((c) => c.address.toLowerCase() === needle)
     if (byAddr) return byAddr
   }
   const bare = bareTagFromCounterparty(counterparty)

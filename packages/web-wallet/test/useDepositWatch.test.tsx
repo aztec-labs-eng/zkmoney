@@ -126,3 +126,39 @@ it("stamps when each read landed, and keeps the last stamp through a failed one"
     warn.mockRestore()
   }
 })
+
+it("does not add automatic balance reads while the current one is stalled", async () => {
+  vi.useFakeTimers()
+  const el = document.createElement("div")
+  const root = createRoot(el)
+  const config = {} as WebWalletConfig
+  const token = "0x0000000000000000000000000000000000000001" as Address
+  const address = "0x0000000000000000000000000000000000000002" as Address
+  let answer!: (balance: bigint) => void
+  function View() {
+    useDepositWatch(config, { token, address })
+    return null
+  }
+  try {
+    readContract.mockReset().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+    )
+    await act(async () => root.render(<View />))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(readContract).toHaveBeenCalledTimes(1)
+    await act(async () => answer(0n))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000)
+    })
+    expect(readContract).toHaveBeenCalledTimes(2)
+  } finally {
+    await act(async () => root.unmount())
+    vi.clearAllTimers()
+    vi.useRealTimers()
+  }
+})

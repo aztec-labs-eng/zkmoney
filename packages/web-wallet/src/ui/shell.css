@@ -181,12 +181,28 @@
   line-height: 1.4;
   white-space: nowrap;
 }
-.ww-shell .ww-nav-item:hover {
+.ww-shell .ww-nav-item:not(.ww-nav-item--active):is(:hover, :focus-visible) {
   background: rgba(255, 255, 255, 0.03);
 }
 .ww-shell .ww-nav-item--active {
   background: rgba(255, 255, 255, 0.05);
   color: var(--text-primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ww-shell .ww-nav-item {
+    transition: background-color 0.3s ease-out, color 0.3s ease-out;
+  }
+  .ww-tabbar__item {
+    transition: background-color 0.3s ease-out, opacity 0.3s ease-out;
+  }
+  .ww-content > .ww-panel > :not(dialog, .ww-panel__head, .ww-chat__head) {
+    animation: ww-fade-in 0.3s ease-out;
+  }
+  /* Restart the fade when accounts change on the mounted Home page. */
+  .ww-content > .ww-home[data-view="savings"] > :not(dialog, .ww-panel__head, .ww-chat__head) {
+    animation-name: ww-savings-in;
+  }
 }
 
 :is(.ww-shell, .ww-invite) .ww-iconbtn {
@@ -1860,10 +1876,12 @@ button.ww-activation__action {
     opacity: 1;
   }
 }
-/* Each route's page fades in as it mounts. Opacity only: a transform would trap its fixed overlays. */
-@media (prefers-reduced-motion: no-preference) {
-  .ww-content > :not(.ww-shell-header) {
-    animation: ww-fade-in 0.18s ease;
+@keyframes ww-savings-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 @keyframes ww-sheet-in {
@@ -2066,6 +2084,7 @@ button.ww-activation__action {
     height: 55px;
     padding: 4px 0;
     border-radius: 999px;
+    background: transparent;
     color: var(--text-primary);
     opacity: 0.8;
     font-family: var(--font-display);

@@ -2,9 +2,10 @@
  * Dev-only Savings for `?demo=savings`: a fixed position and a few settled moves, so the Savings
  * account renders with no sUSDS deployment. Moving funds is refused.
  */
+import { BalanceStorage } from "@obsidion/front-core"
 import type {
   SavingsMoveRecord,
-  SavingsPosition,
+  SavingsPrice,
   SavingsSource,
   WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -16,6 +17,8 @@ import { getWithdrawalStore } from "../features/withdraw/withdrawGateway"
 const DAI = 10n ** 18n
 const DAY = 86_400_000
 const SHARE_PRICE = (1_045n * DAI) / 1_000n
+const SHARES = (650n * DAI * DAI) / SHARE_PRICE + 4n * DAI
+const BALANCE = { scope: "demo:savings", tokenAddress: "demo-susds" }
 const ZERO = `0x${"0".repeat(64)}` as const
 
 function settledMove(
@@ -78,6 +81,7 @@ function burnOf(move: SavingsMoveRecord): WithdrawalRecord {
 }
 
 export async function seedDemoSavings(now: number): Promise<void> {
+  await BalanceStorage.get().updateBalance(BALANCE.scope, BALANCE.tokenAddress, SHARES)
   const moves = getSavingsMoveStore()
   const burns = getWithdrawalStore()
   for (const move of demoMoves(now)) {
@@ -87,13 +91,11 @@ export async function seedDemoSavings(now: number): Promise<void> {
 }
 
 export function demoSavingsSource(): SavingsSource {
-  const shares = (650n * DAI * DAI) / SHARE_PRICE + 4n * DAI
   const refuse = () => Promise.reject(new Error("Moving funds is disabled in demo mode"))
   return {
     moves: getSavingsMoveStore(),
-    read: async (): Promise<SavingsPosition> => ({
-      shares,
-      value: (shares * SHARE_PRICE) / DAI,
+    balance: BALANCE,
+    readPrice: async (): Promise<SavingsPrice> => ({
       sharePrice: SHARE_PRICE,
       apy: 0.0475,
       readAt: Date.now(),

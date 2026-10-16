@@ -85,6 +85,15 @@ export function ActionMenu({
   const ready = isOpen && position !== null
   useEffect(() => {
     if (!ready) return
+    let frame = 0
+    const schedulePlace = (event?: Event) => {
+      if (event?.target instanceof Element && !event.target.contains(triggerRef.current)) return
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        place()
+      })
+    }
     const items = menuRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")
     items?.[focusLast.current ? items.length - 1 : 0]?.focus({ preventScroll: true })
     const dismiss = (event: PointerEvent) => {
@@ -98,15 +107,19 @@ export function ActionMenu({
         : new IntersectionObserver((entries) => {
             if (!entries[0]?.isIntersecting) setOpen(false)
           })
+    const sizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => schedulePlace())
     if (triggerRef.current) observer?.observe(triggerRef.current)
+    if (menuRef.current) sizeObserver?.observe(menuRef.current)
     document.addEventListener("pointerdown", dismiss)
-    window.addEventListener("scroll", place, true)
-    window.addEventListener("resize", place)
+    window.addEventListener("scroll", schedulePlace, { capture: true, passive: true })
+    window.addEventListener("resize", schedulePlace)
     return () => {
+      cancelAnimationFrame(frame)
       observer?.disconnect()
+      sizeObserver?.disconnect()
       document.removeEventListener("pointerdown", dismiss)
-      window.removeEventListener("scroll", place, true)
-      window.removeEventListener("resize", place)
+      window.removeEventListener("scroll", schedulePlace, true)
+      window.removeEventListener("resize", schedulePlace)
     }
   }, [ready, place])
 

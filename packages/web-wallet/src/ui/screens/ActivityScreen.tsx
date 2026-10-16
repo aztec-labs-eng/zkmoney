@@ -38,7 +38,9 @@ function groupByDay(entries: ActivityEntry[]): [string, ActivityEntry[]][] {
   const groups = new Map<string, ActivityEntry[]>()
   for (const entry of entries) {
     const label = formatDateLabel(entry.ts)
-    groups.set(label, [...(groups.get(label) ?? []), entry])
+    const group = groups.get(label)
+    if (group) group.push(entry)
+    else groups.set(label, [entry])
   }
   return [...groups]
 }
@@ -141,7 +143,7 @@ export function ActivityScreen() {
                 </div>
                 {groups[0] && (
                   <div className="ww-activity__group">
-                    {groups[0][1].map((entry) => entry.node)}
+                    {groups[0][1].map((entry) => entry.render())}
                   </div>
                 )}
               </div>
@@ -150,7 +152,7 @@ export function ActivityScreen() {
                   <div className="ww-contacts__section-head">
                     <span className="ww-contacts__label zkm-type-caption-med">{label}</span>
                   </div>
-                  <div className="ww-activity__group">{group.map((entry) => entry.node)}</div>
+                  <div className="ww-activity__group">{group.map((entry) => entry.render())}</div>
                 </div>
               ))}
               {visible.length === 0 && (

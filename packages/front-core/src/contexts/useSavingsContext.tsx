@@ -17,6 +17,17 @@ export const SAVINGS_PRICE_INTERVAL_MS = 60_000
 
 const NO_BALANCES = { load: async () => {}, list: () => [], onListChanged: () => () => {} }
 
+const defaultScheduler = {
+  setInterval: (callback: () => void, ms: number): unknown => setInterval(callback, ms),
+  clearInterval: (handle: unknown) => clearInterval(handle as ReturnType<typeof setInterval>),
+}
+
+interface PriceRead {
+  source: SavingsSource | null
+  pending?: Promise<void>
+  again: boolean
+}
+
 interface SavingsContextValue {
   /** Null where the profile lists no savings asset; `useSavings` then reports `available: false`. */
   source: SavingsSource | null
@@ -40,9 +51,14 @@ const SavingsContext = createContext<SavingsContextValue>({
 export function SavingsProvider({
   source,
   children,
+  scheduler = defaultScheduler,
 }: {
   source: SavingsSource | null
   children: ReactNode
+  scheduler?: {
+    setInterval(callback: () => void, ms: number): unknown
+    clearInterval(handle: unknown): void
+  }
 }) {
   const { records: balances } = useCachedRecords(
     useMemo(() => (source ? BalanceStorage.get() : NO_BALANCES), [source]),
@@ -60,30 +76,52 @@ export function SavingsProvider({
     }
   }, [record])
 
-  // Tagged with its source, so a new source starts unread; only the latest read lands.
+  // A new source starts unread; repeated refreshes share one read and one follow-up.
   const [read, setRead] = useState<{ source: SavingsSource; price: SavingsPrice | null }>()
-  const latest = useRef(0)
-  const refresh = useCallback(async () => {
-    if (!source) return
-    const id = ++latest.current
-    let price: SavingsPrice | undefined
-    try {
-      price = await source.readPrice()
-    } catch (err) {
-      console.warn("[useSavings] price read failed:", err)
+  const session = useRef<PriceRead>(undefined)
+  useEffect(() => {
+    session.current = { source, again: false }
+    return () => {
+      session.current = undefined
     }
-    if (id !== latest.current) return
-    setRead((prev) => ({
-      source,
-      price: price ?? (prev?.source === source ? prev.price : null),
-    }))
+  }, [source])
+  const refresh = useCallback((followUp = true): Promise<void> => {
+    const current = session.current
+    if (!source || current?.source !== source) return Promise.resolve()
+    if (current.pending) {
+      if (followUp) current.again = true
+      return current.pending
+    }
+    const run = async () => {
+      do {
+        current.again = false
+        let price: SavingsPrice | undefined
+        try {
+          price = await source.readPrice()
+        } catch (err) {
+          console.warn("[useSavings] price read failed:", err)
+        }
+        if (session.current !== current) return
+        if (!current.again) {
+          setRead((prev) => ({
+            source,
+            price: price ?? (prev?.source === source ? prev.price : null),
+          }))
+        }
+      } while (current.again)
+    }
+    const pending = run().finally(() => {
+      current.pending = undefined
+    })
+    current.pending = pending
+    return pending
   }, [source])
   useEffect(() => {
     if (!source) return
     void refresh()
-    const timer = setInterval(() => void refresh(), SAVINGS_PRICE_INTERVAL_MS)
-    return () => clearInterval(timer)
-  }, [source, refresh])
+    const timer = scheduler.setInterval(() => void refresh(false), SAVINGS_PRICE_INTERVAL_MS)
+    return () => scheduler.clearInterval(timer)
+  }, [source, refresh, scheduler])
 
   const price = read?.source === source ? read.price : undefined
   const hydrated = price !== undefined && shares !== undefined

@@ -9,6 +9,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { ContactRow, PaymentRequest } from "@obsidion/front-core"
 
 const directory = vi.hoisted(() => ({ hydrated: true, failed: false }))
+const reads = vi.hoisted(() => ({
+  requestsFailed: false,
+  transactionsFailed: false,
+  expiresAt: undefined as number | undefined,
+  requestListeners: new Set<() => void>(),
+}))
 
 const ada: ContactRow = {
   id: "ada",
@@ -54,14 +60,28 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     }
   },
   useSyncCatchingUp: () => false,
+  TransactionStorage: {
+    get: () => ({
+      getTransactions: async () => {
+        if (reads.transactionsFailed) throw new Error("Transaction storage unavailable")
+        return []
+      },
+    }),
+  },
   RequestStorage: {
     get: () => ({
-      list: async () => [
-        request("from-contact", "ada"),
-        request("from-stranger", "mina"),
-        request("from-auto-added", "jo"),
-      ],
-      subscribe: () => () => {},
+      list: async () => {
+        if (reads.requestsFailed) throw new Error("Request storage unavailable")
+        return [
+          { ...request("from-contact", "ada"), expiresAt: reads.expiresAt },
+          request("from-stranger", "mina"),
+          request("from-auto-added", "jo"),
+        ]
+      },
+      subscribe: (listener: () => void) => {
+        reads.requestListeners.add(listener)
+        return () => reads.requestListeners.delete(listener)
+      },
     }),
   },
 }))
@@ -82,6 +102,7 @@ vi.mock("../src/features/onboarding/useRegistrationDepositEntry", () => ({
   useRegistrationDepositEntry: () => null,
 }))
 
+const { globalEventEmitter } = await import("@obsidion/front-core")
 const { useActivityEntries } = await import("../src/ui/screens/useActivityEntries")
 
 function Feed() {
@@ -93,7 +114,7 @@ function Feed() {
       <var>{useLocation().pathname}</var>
       {detailModals}
       {entries.map((e) => (
-        <div key={e.id}>{e.node}</div>
+        <div key={e.id}>{e.render()}</div>
       ))}
     </>
   )
@@ -129,6 +150,8 @@ beforeEach(() => {
     },
   )
   Object.assign(directory, { hydrated: true, failed: false })
+  Object.assign(reads, { requestsFailed: false, transactionsFailed: false, expiresAt: undefined })
+  reads.requestListeners.clear()
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -137,6 +160,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 it("lists a contact's request and leaves a non-contact's, or an auto-added sender's, to its inbox", async () => {
@@ -209,4 +233,46 @@ it("closes an open request sheet when a failed contacts read hides its row, and 
   await openAdaRequest()
   await send()
   expect([path(), sheet()]).toEqual(["/contacts/ada/send", null])
+})
+
+const updateRecords = (source: "requestsFailed" | "transactionsFailed") =>
+  act(async () => {
+    if (source === "requestsFailed") for (const listener of reads.requestListeners) listener()
+    else globalEventEmitter.emitTransactionsUpdated()
+  })
+
+it.each(["requestsFailed", "transactionsFailed"] as const)(
+  "shows unavailable instead of an endless placeholder when the first %s read fails, then retries",
+  async (source) => {
+    vi.useFakeTimers()
+    reads[source] = true
+    await render()
+    expect([hydrated(), unavailable(), rows()]).toEqual(["true", "true", []])
+    reads[source] = false
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    expect([hydrated(), unavailable(), rows()]).toEqual(["true", "false", ["Ada"]])
+  },
+)
+
+it.each(["requestsFailed", "transactionsFailed"] as const)(
+  "hides actionable incoming requests while a %s refresh is unavailable",
+  async (source) => {
+    await render()
+    expect(rows()).toEqual(["Ada"])
+    reads[source] = true
+    await updateRecords(source)
+    expect([unavailable(), rows()]).toEqual(["true", []])
+    reads[source] = false
+    await updateRecords(source)
+    expect([unavailable(), rows()]).toEqual(["false", ["Ada"]])
+  },
+)
+
+it("removes an expiring request from Home and Activity without waiting for a storage event", async () => {
+  vi.useFakeTimers()
+  reads.expiresAt = Date.now() + 1_000
+  await render()
+  expect(rows()).toEqual(["Ada"])
+  await act(() => vi.advanceTimersByTimeAsync(1_001))
+  expect(rows()).toEqual([])
 })

@@ -16,14 +16,16 @@ const BOB = person("bob", "cc")
 
 const m = vi.hoisted(() => ({
   entries: [] as unknown[],
+  records: [],
   lookUp: vi.fn(),
+  readEntries: vi.fn(),
   save: vi.fn(),
   phone: false,
 }))
 vi.mock("@obsidion/front-core", async () => ({
   ...(await import("../../front-core/src/utils/validate")),
   ...(await import("../../front-core/src/utils/amountInput")),
-  ContactStorage: { get: () => ({ getEntries: async () => m.entries, onChange: () => () => {} }) },
+  ContactStorage: { get: () => ({ getEntries: m.readEntries, onChange: () => () => {} }) },
   TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
   RequestStorage: { get: () => ({ list: async () => [], subscribe: () => () => {} }) },
   getActiveNetworkId: () => "net",
@@ -35,6 +37,8 @@ vi.mock("@obsidion/front-core", async () => ({
   shortenAddressSm: (a: string) => a.slice(0, 6),
   resolveAssetConstants: () => ({ DAI: { decimals: 18, symbol: "DAI" } }),
   updateSavedL1WalletContact: vi.fn(),
+  usePaymentRequestRecords: () => ({ records: m.records, unavailable: false }),
+  useTransactionRecords: () => ({ records: m.records, unavailable: false }),
   useAssetContext: () => ({ tokenService: undefined }),
   useContactsDirectory: () => ({ contacts: [], refresh: async () => {} }),
 }))
@@ -175,6 +179,7 @@ beforeEach(async () => {
   m.phone = false
   vi.spyOn(console, "warn").mockImplementation(() => {})
   m.entries = [ADA]
+  m.readEntries.mockImplementation(async () => m.entries)
   m.lookUp.mockImplementation(async (idOrTag: string) => unsaved.get(idOrTag) ?? null)
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -354,4 +359,15 @@ describe("Inline request card", () => {
     await typeAmount("1.235")
     expect(scrollIntoView).toHaveBeenCalledTimes(2)
   })
+})
+
+it("does not start a registry lookup for a route whose storage read finished after leaving", async () => {
+  const oldRead = deferred<unknown[]>()
+  m.readEntries.mockReturnValueOnce(oldRead.promise)
+  await goTo("leaving")
+  await goTo("bob")
+  expect(title()).toBe("@bob")
+  await act(async () => oldRead.resolve([]))
+  expect(m.lookUp).not.toHaveBeenCalledWith("leaving")
+  expect(title()).toBe("@bob")
 })

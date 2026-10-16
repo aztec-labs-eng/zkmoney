@@ -40,7 +40,7 @@ export function HomeActivitySection({
           {loading ? (
             <ActivityListSkeleton rows={3} />
           ) : (
-            entries.map((entry) => <Fragment key={entry.id}>{entry.node}</Fragment>)
+            entries.map((entry) => <Fragment key={entry.id}>{entry.render()}</Fragment>)
           )}
         </div>
       </ActivityRowVariantContext.Provider>

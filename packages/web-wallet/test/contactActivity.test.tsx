@@ -17,17 +17,11 @@ const subscribe = (name: string, listener: () => void) => {
     mocks.off(name)
   }
 }
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (original) => ({
+  ...(await original<typeof import("@obsidion/front-core")>()),
   TransactionStorage: { get: () => ({ getTransactions: mocks.transactions }) },
   RequestStorage: {
     get: () => ({ list: mocks.requests, subscribe: (fn: () => void) => subscribe("requests", fn) }),
-  },
-  globalEventEmitter: {
-    onTransactionsUpdated: (fn: () => void) => mocks.listeners.set("transactions", fn),
-    offTransactionsUpdated: () => {
-      mocks.listeners.delete("transactions")
-      mocks.off("transactions")
-    },
   },
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
@@ -44,6 +38,7 @@ vi.mock("../src/features/withdraw/withdrawGateway", () => ({
     onListChanged: (fn: () => void) => subscribe("withdrawals", fn),
   }),
 }))
+import { globalEventEmitter } from "@obsidion/front-core"
 import { useContactActivity } from "../src/features/contacts/useContactActivity"
 
 let current: ReturnType<typeof useContactActivity>
@@ -55,6 +50,13 @@ let host: HTMLDivElement, root: Root
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.listeners.clear()
+  vi.spyOn(globalEventEmitter, "onTransactionsUpdated").mockImplementation((fn) => {
+    mocks.listeners.set("transactions", fn)
+  })
+  vi.spyOn(globalEventEmitter, "offTransactionsUpdated").mockImplementation(() => {
+    mocks.listeners.delete("transactions")
+    mocks.off("transactions")
+  })
   mocks.transactions.mockResolvedValue([])
   mocks.requests.mockResolvedValue([])
   mocks.deposits.mockReturnValue([])
@@ -62,16 +64,23 @@ beforeEach(() => {
   host = document.createElement("div")
   root = createRoot(host)
 })
-afterEach(() => act(() => root.unmount()))
+afterEach(() => {
+  act(() => root.unmount())
+  vi.restoreAllMocks()
+})
 
 describe("Contacts activity subscription", () => {
   it("hydrates all sources, responds to each source, and unsubscribes on unmount", async () => {
     await act(async () => root.render(<Probe />))
     expect(mocks.listeners.size).toBe(4)
     for (const name of ["transactions", "requests", "deposits", "withdrawals"]) {
-      const before = mocks.transactions.mock.calls.length
+      const transactionsBefore = mocks.transactions.mock.calls.length
+      const requestsBefore = mocks.requests.mock.calls.length
       await act(async () => mocks.listeners.get(name)!())
-      expect(mocks.transactions.mock.calls.length).toBe(before + 1)
+      expect(mocks.transactions.mock.calls.length).toBe(
+        transactionsBefore + Number(name === "transactions"),
+      )
+      expect(mocks.requests.mock.calls.length).toBe(requestsBefore + Number(name === "requests"))
     }
     expect(current).toEqual({ transactions: [], requests: [], sipaDeposits: [], withdrawals: [] })
     await act(async () => root.render(null))

@@ -1,12 +1,10 @@
 import { amountError, decimalInput, parseAmount } from "../../ui/format"
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
   ContactStorage,
-  TransactionStorage,
   RequestStorage,
   getActiveNetworkId,
-  globalEventEmitter,
   contactRowFromEntry,
   isPaymentContactEntry,
   resolveAssetConstants,
@@ -36,10 +34,7 @@ import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { useBack } from "../../ui/hooks"
 import { PanelScrollArea } from "../../ui/PanelScrollArea"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
-import { getSipaDepositGateway } from "../deposit/sipaGateway"
-import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import {
   getRequestBroadcaster,
@@ -48,6 +43,7 @@ import {
 } from "../../platform/xmtp/xmtpLifecycle"
 import emptyArt from "../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "./ChatBubble"
+import { useContactActivity } from "./useContactActivity"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import { TxDetailModal } from "../../ui/screens/TxDetailModal"
 import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
@@ -56,7 +52,6 @@ import {
   buildContactChat,
   chatMessageSource,
   selectedContactOf,
-  type ContactChatSources,
 } from "./contactChat"
 import {
   addressKindLabel,
@@ -99,8 +94,8 @@ export function ContactDetailScreen() {
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
-  const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [sources, setSources] = useState<ContactChatSources>({})
+  const sources = useContactActivity(Boolean(entry))
+  const messages = useMemo(() => (entry ? buildContactChat(entry, sources) : []), [entry, sources])
   const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
   const [depositDetail, setDepositDetail] = useState<{
     record: SIPADepositRecord
@@ -143,11 +138,10 @@ export function ContactDetailScreen() {
     setRequestDraft(undefined)
     ;(async () => {
       const found = findContactEntry(await ContactStorage.get().getEntries(), idOrTag ?? "")
+      if (cancelled) return
       if (found) {
-        if (!cancelled) {
-          setSaved(true)
-          setEntry(found)
-        }
+        setSaved(true)
+        setEntry(found)
         return
       }
       setLookingUp(true)
@@ -180,47 +174,10 @@ export function ContactDetailScreen() {
     })
     return () => {
       cancelled = true
+      routeVisit.current += 1
       unsubscribe()
     }
   }, [idOrTag])
-
-  // Assemble the chat from the live web sources; rebuild on any source change. No paylink store
-  // exists on web — paylink rows persisted in TransactionStorage flow through `transactions`.
-  useEffect(() => {
-    if (!entry) return
-    let cancelled = false
-    const storage = webStorage
-    const rebuild = async () => {
-      const [transactions, requests] = await Promise.all([
-        TransactionStorage.get(storage)
-          .getTransactions()
-          .catch(() => []),
-        RequestStorage.get()
-          .list()
-          .catch(() => []),
-      ])
-      const sipaDeposits = getSipaDepositGateway().records()
-      const withdrawalStore = getWithdrawalStore()
-      await withdrawalStore.load().catch(() => {})
-      if (cancelled) return
-      const next = { transactions, requests, sipaDeposits, withdrawals: withdrawalStore.list() }
-      setSources(next)
-      setMessages(buildContactChat(entry, next))
-    }
-    void rebuild()
-    const onUpdate = () => void rebuild()
-    globalEventEmitter.onTransactionsUpdated(onUpdate)
-    const unsubRequests = RequestStorage.get().subscribe(onUpdate)
-    const unsubSipa = getSipaDepositGateway().subscribe(onUpdate)
-    const unsubWithdrawals = getWithdrawalStore().onListChanged(onUpdate)
-    return () => {
-      cancelled = true
-      globalEventEmitter.offTransactionsUpdated(onUpdate)
-      unsubRequests()
-      unsubSipa()
-      unsubWithdrawals()
-    }
-  }, [entry])
 
   const addToContacts = async () => {
     if (!entry || saved || adding) return

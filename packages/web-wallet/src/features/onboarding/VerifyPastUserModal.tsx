@@ -85,16 +85,21 @@ export function VerifyPastUserModal(props: {
       return
     }
     const seq = ++lookupSeq.current
+    const controller = new AbortController()
     setLookup({ kind: "loading" })
     const timer = setTimeout(async () => {
       try {
-        const eligible = await lookupPastUser(address as Hex)
+        const eligible = await lookupPastUser(address as Hex, controller.signal)
         if (seq === lookupSeq.current) setLookup({ kind: eligible ? "found" : "not-found" })
       } catch {
         if (seq === lookupSeq.current) setLookup({ kind: "error" })
       }
     }, 350)
-    return () => clearTimeout(timer)
+    return () => {
+      lookupSeq.current++
+      clearTimeout(timer)
+      controller.abort()
+    }
   }, [address, attempt])
 
   const same = (account: string | null) => account?.toLowerCase() === address.toLowerCase()

@@ -129,7 +129,7 @@ export function savingsMoveEntries(
       category: move.direction === "in" ? "deposit" : "withdrawal",
       direction: move.direction,
       pending: !isSavingsMoveSettled(move, burn),
-      node: (
+      render: () => (
         <SavingsMoveRow
           key={move.withdrawalLocalId}
           move={move}
