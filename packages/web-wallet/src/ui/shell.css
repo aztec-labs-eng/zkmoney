@@ -8263,17 +8263,22 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 12px;
 }
 
-/* On a phone a sheet's main action stays in reach while its content fades under it, with the
-   sheet's bottom padding above it so it sits centered in its band. */
+/* On a phone a sheet's main action stays in reach while its content fades under it. The fade
+   ends above a clear gap as tall as the sheet's bottom padding, so the group sits centered. */
 @media (max-width: 640px) {
   .ww-sheet__actions {
+    --sheet-actions-fade: 16px;
     --sheet-actions-pad: var(--sheet-pad-bottom, var(--space-24));
     position: sticky;
     bottom: 0;
     z-index: 1;
-    margin-top: -16px;
-    padding-top: var(--sheet-actions-pad);
-    background: linear-gradient(to bottom, transparent, var(--surface-sheet) var(--sheet-actions-pad));
+    margin-top: calc(-1 * var(--sheet-actions-fade));
+    padding-top: calc(var(--sheet-actions-fade) + var(--sheet-actions-pad));
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      var(--surface-sheet) var(--sheet-actions-fade)
+    );
   }
 }
 
