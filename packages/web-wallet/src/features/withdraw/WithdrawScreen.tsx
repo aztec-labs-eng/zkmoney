@@ -10,6 +10,7 @@ import {
 import { Card, GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
+import { useEnsAddress } from "../../lib/ens"
 import { shortAddr } from "../../ui/format"
 import { useBack } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
@@ -113,7 +114,10 @@ export function WithdrawScreen() {
   const connected = l1.account
 
   const search = query.trim()
-  const raw = search || (picked === "connected" ? connected : picked) || ""
+  const ens = useEnsAddress(search)
+  const raw = ens.name
+    ? ens.address ?? ""
+    : search || (picked === "connected" ? connected : picked) || ""
   const target = isAddress(raw) ? getAddress(raw) : null
   const same = (address?: string | null) =>
     !!target && address?.toLowerCase() === target.toLowerCase()
@@ -123,6 +127,7 @@ export function WithdrawScreen() {
     (match && match.name !== L1_PLACEHOLDER_NAME && match.name) ||
     (same(connected) && l1.walletName) ||
     (same(prefill.recipient) && prefill.alias) ||
+    ens.name ||
     undefined
 
   const contacts = saved.map((w) => w.entry)
@@ -218,7 +223,7 @@ export function WithdrawScreen() {
               <Icon name="search" size={16} color="var(--text-secondary)" />
               <input
                 aria-label="Address"
-                placeholder="Search or paste an address"
+                placeholder="Search, or paste an address or ENS name"
                 spellCheck={false}
                 data-autofocus
                 value={query}
@@ -239,6 +244,15 @@ export function WithdrawScreen() {
                 </button>
               )}
             </span>
+            {ens.name && ens.state !== "found" && (
+              <span className="ww-fund__label">
+                {ens.state === "resolving"
+                  ? `Looking up ${ens.name}…`
+                  : ens.state === "missing"
+                  ? `${ens.name} doesn't point to an address`
+                  : `Couldn't look up ${ens.name}. Check your connection and try again.`}
+              </span>
+            )}
             {target && !screened.cleared ? (
               <ScreeningNotice
                 verdict={screened.verdict}
