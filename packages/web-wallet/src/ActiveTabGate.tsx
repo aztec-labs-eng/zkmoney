@@ -22,6 +22,7 @@ import { discardIncompatiblePasskeyState } from "./platform/auth/discardIncompat
 import { activateTab, revokeTab, sendOnlyWhileActive } from "./platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "./platform/storage/activeTabLifecycle"
 import { createPxeStore, opfsAvailable } from "./platform/storage/createPxeStore"
+import { originWasFresh } from "./platform/storage/freshOrigin"
 import { activeRollup, removeOldWalletKeys } from "./platform/storage/rollupStorage"
 import {
   closeWalletStore,
@@ -112,6 +113,8 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       // Whether the PXE boot waits needs the wallet database; only a pay page can wait.
       const payPage = isPayPath(location.pathname)
       if (!payPage) warmPxe()
+      // The fresh-origin check must not see this page's own database.
+      await originWasFresh()
       await openWalletStore(activeRollup(), { persistent: await opfsAvailable() })
       if (payPage && !bootWaitsForDemand()) warmPxe()
       try {

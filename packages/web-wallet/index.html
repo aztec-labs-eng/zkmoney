@@ -96,6 +96,10 @@
       body[data-boot-leaving] #boot-splash {
         opacity: 0;
       }
+      /* A visitor's first screen, drawn while the wallet starts (PreBootLayer), replaces it. */
+      #pre-boot:not(:empty) ~ #boot-splash {
+        display: none;
+      }
       /* The box turns, not the svg, as the design system's Spinner does. */
       #boot-splash-spinner {
         animation: boot-splash-spin 1.4s linear infinite;
@@ -113,6 +117,7 @@
   </head>
   <body>
     <div id="tint" aria-hidden="true"></div>
+    <div id="pre-boot"></div>
     <div id="root"></div>
     <div id="boot-splash" aria-hidden="true">
       <span id="boot-splash-spinner">

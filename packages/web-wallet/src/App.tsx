@@ -1,7 +1,7 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { ContractService, Network, setPerfLogFlag } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react"
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import {
   AccountProvider,
   AssetProvider,
@@ -88,6 +88,7 @@ import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
 import { BootErrorScreen } from "./ui/BootErrorScreen"
+import { applyPreBootNavigation, PreBootRouterBridge } from "./ui/preBootTaps"
 import {
   BootDemand,
   BootSplash,
@@ -410,6 +411,17 @@ function ContactRoute() {
   )
 }
 
+/** The wallet's router, opening on any route the pre-boot screen went to. */
+function AppRouter({ children }: { children: ReactNode }) {
+  useState(applyPreBootNavigation)
+  return (
+    <BrowserRouter>
+      <PreBootRouterBridge />
+      {children}
+    </BrowserRouter>
+  )
+}
+
 export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: ActiveTabBoot }) {
   const [services] = useState(() => createAppServices(activeTab.node))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
@@ -459,7 +471,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                 <PxeBootProvider node={services.node} pxeBoot={activeTab.pxeBoot}>
                   <OperationsMount node={services.node} activeSince={activeTab.activeSince} />
                   <BroadcastsMount />
-                  <BrowserRouter>
+                  <AppRouter>
                     <BootDemand />
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                     <ScanNavigationProvider>
@@ -611,7 +623,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                         </Routes>
                       </ScreeningProvider>
                     </ScanNavigationProvider>
-                  </BrowserRouter>
+                  </AppRouter>
                   {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
                   <ErrorModalHost />
                 </PxeBootProvider>
