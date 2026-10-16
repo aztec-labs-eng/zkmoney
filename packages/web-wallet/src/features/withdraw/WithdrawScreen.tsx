@@ -161,12 +161,12 @@ export function WithdrawScreen() {
     setStep(kind === "fresh" ? "amount" : "privacy")
   }, [going, target, screened.cleared, kind, name])
 
-  // A resolved ENS name won't match a saved wallet's text, so the one it points at stays listed.
-  const rows = search
-    ? saved.filter(
-        (w) =>
-          same(w.address) || `${w.name} ${w.address}`.toLowerCase().includes(search.toLowerCase()),
-      )
+  // An ENS name lists only the wallet it resolves to: a saved wallet of the same name may hold an
+  // address the name has moved off (stealth names hand out a fresh one per lookup).
+  const rows = ens.name
+    ? saved.filter((w) => same(w.address))
+    : search
+    ? saved.filter((w) => `${w.name} ${w.address}`.toLowerCase().includes(search.toLowerCase()))
     : saved.filter((w, i) => i < 3 || same(w.address))
 
   // An address in the field that no saved wallet answers to gets a row of its own.
@@ -373,7 +373,7 @@ export function WithdrawScreen() {
                             paddingRight: 0,
                             background: "none",
                           }}
-                          onClick={() => pick(w.address)}
+                          onClick={() => (ens.name ? setGoing(true) : pick(w.address))}
                         >
                           <span
                             className="ww-deposit__connect-icon"
