@@ -557,6 +557,7 @@ describe("RequestLandingScreen accountless landing", () => {
     ])("tells %s when nobody holds the tag", async (_who, id) => {
       identity.value = id
       await render("", false, undefined, "/pay/nobody")
+      expect(container.textContent).toContain("Pay @nobody")
       expect(container.textContent).toContain("no zk.money account with this name")
       expect(container.textContent).not.toContain("send-sheet")
       expect(container.textContent).not.toContain("Pay with an Ethereum wallet")
