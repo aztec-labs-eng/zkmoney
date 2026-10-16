@@ -3,7 +3,8 @@ description: >-
   packages/generation-v5/dist holding the bundle that pin.json names. A deploy downloads the
   published bundle, and builds it only when the release has none yet. The bundle CI always builds
   it from the pinned v5 wallet commit with the Aztec 5.2.0 toolchain. Runs after setup-aztec,
-  which installs aztec-up and Foundry.
+  which installs aztec-up and Foundry, and before anvil starts: the 5.2.0 install runs foundryup,
+  which refuses to run while anvil is running.
 
 inputs:
   mode:
