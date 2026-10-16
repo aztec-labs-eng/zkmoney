@@ -23,7 +23,7 @@ These captures show the production components, route guards, navigation, packet 
 | `limits-clock-ahead.json` | A device clock ahead of the chain head: the capacity read looks old, so capacity is unknown; nothing is said and Deposit funds stays available. |
 | `limits-keyboard-retry-recover.json` | Enter on About limits' Check again after a failed original-portal lookup, and Enter on a recoverable deposit's Recover. |
 | `limits-registration-origin.json` | An earned registration held by its original portal's empty bucket while the active bucket has room; the funding panel and the wait's details name the original bucket. |
-| `receive.json` | Create a request link from Receive, persist its real request row, and inspect share/details and final controls. |
+| `receive.json` | Optional request details and Generate link in a sheet, the any-amount and specified-amount share/QR steps, and the generic menu QR with Save and Print. |
 | `request-contact.json` | Contact request confirmation, simulated delivery, and real navigation to the conversation. |
 | `paylinks.json` | Amount, note, options, voucher check, confirmation and simulated link creation. The prepared hashless link opens pending details before signing finishes; the same public-store row later supplies the illustrative funding hash and settled URL. The cancel-link recovery sheet remains reachable. |
 | `paylink-claim.json` | Real signed-in `/link` to Home handoff, claim prompt, simulated signing, the hand-off to the bell, the Received notification and terminal transaction details using the stored claim hash. |

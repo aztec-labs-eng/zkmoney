@@ -7,6 +7,12 @@
     "canary": true
   },
   {
+    "id": "onboarding-home-activation",
+    "runner": "playwright",
+    "path": "onboarding/homeActivation.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "onboarding-recovery",
     "runner": "playwright",
     "path": "onboarding/recovery.spec.ts",

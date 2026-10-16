@@ -109,7 +109,7 @@ export function ScannerModal(props: ScannerModalProps) {
       : "Point your camera at a wallet QR code.")
 
   return (
-    <Modal variant="bare" className="ww-scan" label="Scan QR code" onClose={close}>
+    <Modal bodyScroll={false} variant="bare" className="ww-scan" label="Scan QR code" onClose={close}>
       <div className="ww-scan__toolbar">
         <button ref={closeButton} type="button" className="ww-scan__icon-button" aria-label="Close scanner" onClick={close}>
           <PhoneIcon name="x" size={24} color="rgba(255, 255, 255, 0.6)" />

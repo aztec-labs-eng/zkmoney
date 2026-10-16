@@ -6,7 +6,7 @@ import {
 } from "@obsidion/front-core"
 
 /**
- * Who the Send screen offers first: whoever the user last paid, asked or was paid by, saved or not,
+ * Who Payments offers first: whoever the user last paid, asked or was paid by, saved or not,
  * then saved contacts to fill the list. An unsaved person is a row keyed by their tag.
  */
 export function recentPeople(

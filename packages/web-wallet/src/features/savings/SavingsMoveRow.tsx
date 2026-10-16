@@ -100,6 +100,7 @@ export function SavingsMoveRow({
   const route = move.direction === "in" ? "Main Account → Savings" : "Savings → Main Account"
   return (
     <ActivityListRow
+      completed={!!move.deposit?.claimed || !!move.recovered}
       counterparty={LABEL[perspective][move.direction]}
       timestamp={`${note ?? route} · ${rowTimestamp(move.startTime)}`}
       amount={figure === undefined ? "—" : `${credit ? "+" : "-"}${usdAtomicFloor(figure)}`}
@@ -125,6 +126,7 @@ export function savingsMoveEntries(
     return {
       id: move.withdrawalLocalId,
       ts: move.startTime,
+      category: move.direction === "in" ? "deposit" : "withdrawal",
       direction: move.direction,
       pending: !isSavingsMoveSettled(move, burn),
       node: (

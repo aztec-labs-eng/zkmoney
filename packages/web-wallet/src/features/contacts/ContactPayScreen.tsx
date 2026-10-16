@@ -36,6 +36,7 @@ import { lookUpUnsavedContact } from "./unsavedContact"
 import { PayAmountForm } from "./PayAmountForm"
 import { PayConfirmForm } from "./PayConfirmForm"
 import { PayWorking } from "./PayWorking"
+import { PAYMENTS_PATH } from "../payments/paths"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
  *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
@@ -150,7 +151,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // paying their request.
   const savesPayee = (routerState?.contact ? !routerState.saved : !entry) || !!entry?.autoAdded
   // Abandoning the flow: pop history so the close returns wherever the user came from.
-  const back = useBack(entry ? `/contacts/${idOrTag}` : "/send")
+  const back = useBack(entry ? `/contacts/${idOrTag}` : PAYMENTS_PATH)
   // Finishing the flow: replace so the next back reaches the true origin, not the finished flow.
   const finish = useCallback(() => {
     if (routerState?.from === "detail") navigate(-1)

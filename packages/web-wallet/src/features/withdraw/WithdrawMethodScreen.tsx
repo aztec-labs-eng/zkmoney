@@ -6,6 +6,7 @@ import spyIcon from "../../assets/withdraw/spy-line.svg"
 import { fireEvent } from "../../lib/analytics"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import { ETHERFI_ASSETS_COPY, useEtherfiAvailable } from "./etherfi"
+import { PanelScrollArea } from "../../ui/PanelScrollArea"
 
 /** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [
@@ -55,23 +56,23 @@ function MethodOption({
     <button
       type="button"
       className={
-        "zkm-btn-reset zkm-pressable ww-deposit__connect" +
+        "zkm-btn-reset zkm-pressable ww-deposit__connect ww-entry-option ww-withdraw__method" +
         (recommended ? " ww-paymethod--best" : "")
       }
-      style={{ position: "relative" }}
       onClick={onOpen}
     >
-      <span className="ww-deposit__connect-icon" style={{ alignSelf: "flex-start" }}>
-        {icon}
-      </span>
+      <span className="ww-deposit__connect-icon">{icon}</span>
       <span className="ww-deposit__connect-text">
-        <b>{title}</b>
-        <span style={{ lineHeight: 1.4 }}>{body}</span>
+        <b className="zkm-type-card-title">{title}</b>
+        <span className="zkm-type-caption">{body}</span>
         {children}
       </span>
-      <span style={{ marginLeft: "auto", flexShrink: 0, display: "flex" }}>
-        <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-      </span>
+      <Icon
+        className="ww-entry-option__chevron"
+        name="chevron-right"
+        size={16}
+        color="var(--text-secondary)"
+      />
     </button>
   )
 }
@@ -128,11 +129,15 @@ function FreshAddressHowTo() {
   )
 }
 
+export interface WithdrawalOutlet {
+  railReady: boolean
+}
+
 /**
- * The method step of `/withdraw`, and the panel the existing-address and ether.fi sheets open over.
+ * The method step of `/withdraw`, and the panel its withdrawal sheets open over.
  * Each card opens its branch. A deployment without the swap stack offers the existing address alone.
  */
-export function WithdrawMethodScreen() {
+export function WithdrawMethodScreen({ railReady = true }: { railReady?: boolean }) {
   const available = useFreshAddressAvailable()
   const etherfi = useEtherfiAvailable()
   const navigate = useNavigate()
@@ -147,59 +152,57 @@ export function WithdrawMethodScreen() {
 
   return (
     <div className="ww-panel ww-withdraw">
-      <h2 className="ww-chat__head ww-invite-modal-title">
-        <GradientText weight={700}>Select withdrawal method</GradientText>
+      <h2 className="ww-panel__head ww-withdraw__title">
+        <GradientText className="zkm-type-page-title">Select withdrawal method</GradientText>
       </h2>
-      {available !== undefined && etherfi !== undefined && (
-        <div className="ww-panel__scroll">
-          <div className="ww-paymethods" style={{ gap: 24 }}>
-            {available && (
-              <div className="ww-contacts__section">
-                <MethodOption
-                  icon={<img src={spyIcon} alt="" width={24} height={24} />}
-                  title="Withdraw to a fresh address"
-                  body="Withdraw to a new address and add gas simultaneously. No onchain history connects it back to you."
-                  recommended
-                  onOpen={() => navigate("/withdraw/fresh")}
-                >
-                  <span className="ww-withdraw__tags">
-                    <span className="ww-withdraw__tag ww-withdraw__tag--private">
-                      Fully private
-                    </span>
-                    <span className="ww-withdraw__tag ww-withdraw__tag--recommended">
-                      <GradientText gradient="brand" size={11} weight={600}>
-                        Recommended
-                      </GradientText>
-                    </span>
-                  </span>
-                </MethodOption>
-                <FreshAddressHowTo />
-              </div>
-            )}
-            <MethodOption
-              icon={<img src={walletIcon} alt="" width={19} height={17} />}
-              title="Withdraw to an existing address"
-              body="The destination address may have transaction history on the blockchain."
-              onOpen={() => navigate("/withdraw/existing")}
-            />
-            {etherfi && (
+      <PanelScrollArea>
+        <div className="ww-paymethods" style={{ gap: 24 }}>
+          {available && (
+            <div className="ww-contacts__section">
               <MethodOption
-                icon={<Icon name="bank" size={22} color="#fff" />}
-                title="Withdraw to ether.fi"
-                body="Fund your ether.fi Cash balance from the address it gives you."
-                onOpen={() => navigate("/withdraw/etherfi")}
+                icon={<img src={spyIcon} alt="" width={24} height={24} />}
+                title="Withdraw to a fresh address"
+                body="Withdraw to a new address and add gas simultaneously. No onchain history connects it back to you."
+                recommended
+                onOpen={() => navigate("/withdraw/fresh")}
               >
                 <span className="ww-withdraw__tags">
-                  <span className="ww-withdraw__tag" data-tone="warning">
-                    {ETHERFI_ASSETS_COPY}
+                  <span className="ww-withdraw__tag ww-withdraw__tag--private">
+                    Fully private
+                  </span>
+                  <span className="ww-withdraw__tag ww-withdraw__tag--recommended">
+                    <GradientText gradient="brand" className="zkm-type-badge">
+                      Recommended
+                    </GradientText>
                   </span>
                 </span>
               </MethodOption>
-            )}
-          </div>
+              <FreshAddressHowTo />
+            </div>
+          )}
+          <MethodOption
+            icon={<img src={walletIcon} alt="" width={19} height={17} />}
+            title="Withdraw to an existing address"
+            body="The destination address may have transaction history on the blockchain."
+            onOpen={() => navigate("/withdraw/existing")}
+          />
+          {etherfi && (
+            <MethodOption
+              icon={<Icon name="bank" size={22} color="#fff" />}
+              title="Withdraw to ether.fi"
+              body="Fund your ether.fi Cash balance from the address it gives you."
+              onOpen={() => navigate("/withdraw/etherfi")}
+            >
+              <span className="ww-withdraw__tags">
+                <span className="ww-withdraw__tag" data-tone="warning">
+                  {ETHERFI_ASSETS_COPY}
+                </span>
+              </span>
+            </MethodOption>
+          )}
         </div>
-      )}
-      <Outlet />
+      </PanelScrollArea>
+      <Outlet context={{ railReady } satisfies WithdrawalOutlet} />
     </div>
   )
 }

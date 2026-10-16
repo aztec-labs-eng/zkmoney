@@ -1,5 +1,5 @@
 /** The fresh-address sheet: chips, one priced burn, MAX, review, speed, the hand-off. */
-import { act } from "react"
+import { act, type ComponentProps } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseGwei, parseUnits } from "viem"
@@ -16,6 +16,11 @@ type Asset = "USDC" | "USDT" | "ETH" | "DAI"
 /** DAI with a gas share rides an escrow on the DAI route, priced apart from direct DAI. */
 type Route = Asset | "DAI_GAS"
 const submit = vi.fn()
+const rail = vi.hoisted(() => ({ railReady: true }))
+vi.mock("react-router-dom", async (original) => ({
+  ...(await original<typeof import("react-router-dom")>()),
+  useOutletContext: () => rail,
+}))
 const cfg = { network: "sandbox" }
 const walletAsset = { balance: 100, balanceAtomic: parseUnits("100", 18) }
 const priced = (floor: string, tip: string) => ({
@@ -129,7 +134,7 @@ describe("WithdrawFreshModal", () => {
   let root: Root
   const onDone = vi.fn()
 
-  const input = () => container.querySelector("input") as HTMLInputElement
+  const input = () => container.querySelector('input[aria-label="Amount"]') as HTMLInputElement
   const buttons = () => Array.from(container.querySelectorAll("button"))
   const button = (text: string) =>
     buttons().find((b) => (b.getAttribute("aria-label") ?? b.textContent) === text)!
@@ -153,8 +158,17 @@ describe("WithdrawFreshModal", () => {
     vi.mocked(fireEvent).mock.calls.filter(([name]) => name === event).length
   const sentQuote = () => submit.mock.calls[0]![1].quote
   // The recipient is screened before the CTA can enable.
-  const mount = async (screener: AddressScreener = passThroughScreener) => {
-    const props = { recipient: RECIPIENT, walletName: "Cold", onClose: vi.fn(), onDone }
+  const mount = async (
+    screener: AddressScreener = passThroughScreener,
+    overrides: Partial<ComponentProps<typeof sheet.WithdrawFreshModal>> = {},
+  ) => {
+    const props = {
+      recipient: RECIPIENT,
+      walletName: "Cold",
+      onClose: vi.fn(),
+      onDone,
+      ...overrides,
+    }
     await act(async () => root.render(null))
     await act(async () =>
       root.render(
@@ -172,6 +186,7 @@ describe("WithdrawFreshModal", () => {
   }
 
   beforeEach(async () => {
+    rail.railReady = true
     vi.mocked(fireEvent).mockClear()
     vi.mocked(showReportableError).mockClear()
     vi.mocked(recordBurnDuration).mockClear()
@@ -190,6 +205,85 @@ describe("WithdrawFreshModal", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
+  })
+
+  it("keeps the review visible with confirmation disabled until the route check clears", async () => {
+    rail.railReady = false
+    await type("20")
+    await click("Review")
+    const review = container.querySelector(".ww-modal")!
+    expect(button("Connecting…").disabled).toBe(true)
+    await click("Connecting…")
+    expect(submit).not.toHaveBeenCalled()
+    rail.railReady = true
+    await act(async () => root.render(
+      <ScreeningProvider screener={passThroughScreener}>
+        <sheet.WithdrawFreshModal recipient={RECIPIENT} walletName="Cold" onClose={() => {}} onDone={onDone} />
+      </ScreeningProvider>,
+    ))
+    expect(review.isConnected).toBe(true)
+    expect(button("Withdraw privately").disabled).toBe(false)
+  })
+
+  it("starts with destination fields alone and holds Continue without a valid address", async () => {
+    await mount(passThroughScreener, { recipient: null, entryFields: <p>Destination fields</p> })
+    expect(input()).toBeNull()
+    expect(container.textContent).toContain("Destination fields")
+    expect(container.textContent).not.toContain("Gas for the address")
+    expect(button("Continue").disabled).toBe(true)
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it("takes destination, amount and review in order and preserves inputs through Back", async () => {
+    await mount(passThroughScreener, {
+      entryFields: (
+        <input aria-label="Fresh address" value={RECIPIENT} readOnly data-entry-fields />
+      ),
+    })
+    expect(input()).toBeNull()
+    expect(button("Continue").disabled).toBe(false)
+    await click("Continue")
+    expect(container.querySelector("[data-entry-fields]")).toBeNull()
+    expect(button("Review").disabled).toBe(true)
+    await type("20")
+    await pick("USDC")
+    await click("$10")
+    expect(button("Review").disabled).toBe(false)
+    await click("Review")
+    expect(container.querySelector("[data-entry-fields]")).toBeNull()
+    expect(row("Send")).toBe("$20 ≈ 20 USDC")
+    expect(row("Arrives as gas")).toBe("$10 ≈ 0.00333 ETH")
+    expect(container.textContent).toContain("Cold")
+    await click("Back")
+    expect(container.querySelector("[data-entry-fields]")).toBeNull()
+    expect(input().value).toBe("20")
+    expect(picker().textContent).toContain("USDC")
+    expect(button("$10").getAttribute("aria-pressed")).toBe("true")
+    await click("Back")
+    expect(input()).toBeNull()
+    expect(container.querySelector("[data-entry-fields]")).not.toBeNull()
+    await click("Continue")
+    expect(input().value).toBe("20")
+    expect(picker().textContent).toContain("USDC")
+    expect(button("$10").getAttribute("aria-pressed")).toBe("true")
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it("keeps screening as a gate on the destination sheet's Continue", async () => {
+    await mount(
+      {
+        screen: async () => ({
+          compliant: false,
+          reason: { code: "blocked", message: "Blocked address" },
+        }),
+      },
+      {
+        entryFields: <p>Destination fields</p>,
+      },
+    )
+    expect(input()).toBeNull()
+    expect(container.textContent).toContain("Blocked address")
+    expect(button("Continue").disabled).toBe(true)
   })
 
   it("offers gas shares one escrow can swap, defaulting to $5", async () => {

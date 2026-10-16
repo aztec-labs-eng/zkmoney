@@ -43,7 +43,7 @@ vi.mock("../src/features/withdraw/withdrawGateway", () => ({
   submitSponsoredWithdrawal: submit,
 }))
 vi.mock("../src/config/env", () => ({
-  getConfig: () => ({ network: "sandbox" }),
+  getConfig: () => ({ network: "sandbox", oxideProfile: { manifestUrl: "manifest", portal: "portal" } }),
   l1Transport: () => ({}),
 }))
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({

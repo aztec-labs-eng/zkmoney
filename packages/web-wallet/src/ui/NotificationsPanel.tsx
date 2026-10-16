@@ -300,7 +300,7 @@ export function NotificationsPanel({
     </>
   )
   return phone ? (
-    <Modal variant="bare" label="Notifications" className="ww-notifications" onClose={onClose}>
+    <Modal bodyScroll={false} variant="bare" label="Notifications" className="ww-notifications" onClose={onClose}>
       {content}
     </Modal>
   ) : (

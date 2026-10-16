@@ -67,8 +67,12 @@ function EndpointsDialog({
   }
 
   return (
-    <Modal variant="create" label="Endpoints" onClose={onClose} className="ww-feedback">
-      <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+    <Modal variant="create" desktopSize="medium" label="Endpoints" onClose={onClose} className="ww-feedback">
+      <GradientText
+        gradient="title"
+        className="zkm-type-sheet-title"
+        style={{ textAlign: "center" }}
+      >
         Endpoints
       </GradientText>
       <p className="ww-endpoints__intro">Leave a field empty to use the default.</p>

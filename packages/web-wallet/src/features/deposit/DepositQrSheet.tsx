@@ -33,9 +33,7 @@ export function DepositQrSheet({
       <span className="ww-deposit__connect-icon ww-deposit-warning__icon">
         <img src={walletLineIcon} alt="" width={32} height={29} />
       </span>
-      <GradientText size={24} weight={700}>
-        {title}
-      </GradientText>
+      <GradientText className="zkm-type-sheet-title">{title}</GradientText>
       <GradientQrCard
         payload={paymentUri}
         label={shortL1Addr(address)}

@@ -154,9 +154,7 @@ export function RequestDetailModal({
         <div className="ww-create-modal__head">
           <GradientInitialAvatar name={handle ?? "Request"} size={64} />
           <div className="ww-share-modal__title">
-            <GradientText size={24} weight={700}>
-              Request
-            </GradientText>
+            <GradientText className="zkm-type-sheet-title">Request</GradientText>
             <span className="ww-request-contact__handle">
               {handle ? `${handle}.zk.money` : "Via paylink"}
             </span>

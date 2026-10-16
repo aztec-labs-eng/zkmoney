@@ -4,6 +4,7 @@ import type { PaymentRequest } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@obsidion/web-ds", () => ({
+  useActivityRowVariant: () => "card",
   ActivityListRow: ({
     counterparty,
     actions = [],
@@ -316,7 +317,7 @@ describe("SharePaylinkModal", () => {
       )
     })
 
-    expect(container.textContent).toContain("Requested via paylink")
+    expect(container.textContent).toContain("Requested via link")
 
     await act(async () => {
       container.querySelector<HTMLElement>("[data-testid='activity-row']")?.click()

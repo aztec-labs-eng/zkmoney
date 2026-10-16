@@ -1,10 +1,9 @@
 import { act, StrictMode, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
+import { MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const state = vi.hoisted(() => ({
-  savings: false,
   unlocked: true,
   handle: "alice" as string | undefined,
   pending: false,
@@ -13,13 +12,10 @@ const state = vi.hoisted(() => ({
   onboarded: true,
   launcher: false,
   phone: true,
+  savingsAvailable: true,
   listeners: new Set<() => void>(),
   markAllRead: vi.fn(),
   logout: vi.fn(),
-}))
-// Savings reads the booted profile, which this suite never boots.
-vi.mock("../src/features/savings/savingsGateway", () => ({
-  useSavingsAvailable: () => state.savings,
 }))
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
@@ -61,6 +57,9 @@ vi.mock("@obsidion/web-ds", () => ({
   ZkMoneyRoot: ({ children }: { children: ReactNode }) => children,
 }))
 vi.mock("../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
+vi.mock("../src/features/savings/savingsGateway", () => ({
+  useSavingsAvailable: () => state.savingsAvailable,
+}))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: state.handle, address: "0x123", pending: state.pending }),
   loadOnboardedIdentity: () =>
@@ -124,9 +123,11 @@ let host: HTMLDivElement
 let root: Root
 function Page() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { openMenu, openReceive, openScanner, scannerAvailable } = useShellActions()
   return (
     <>
+      <output data-testid="route">{location.pathname + location.search}</output>
       <button onClick={() => navigate("/contacts")}>Go to contacts</button>
       <button onClick={openMenu}>Page menu</button>
       <button onClick={openReceive}>Page Receive</button>
@@ -181,6 +182,7 @@ const render = (
               }
             />
             <Route path="receive" element={<p>Receive page</p>} />
+            <Route path="savings" element={<Navigate to="/?account=savings" replace />} />
             <Route path="*" element={<Page />} />
           </Route>
         </Routes>
@@ -188,8 +190,8 @@ const render = (
     )
   })
 beforeEach(() => {
-  state.savings = false
   state.phone = true
+  state.savingsAvailable = true
   state.unlocked = true
   state.handle = "alice"
   state.pending = false
@@ -228,42 +230,62 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe("phone shell", () => {
-  it.each([
-    [true, false],
-    [false, false],
-    [true, true],
-    [false, true],
-  ])("keeps the primary action order when phone=%s savings=%s", (phone, savings) => {
+  it.each([true, false])("keeps the primary action order with phone=%s", (phone) => {
     state.phone = phone
-    state.savings = savings
     render()
     if (phone) click("Open menu")
-    // Savings sits second, right after Home, wherever a deployment offers it.
     expect(
       [...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item")].map((b) => b.textContent),
-    ).toEqual([
-      "Home",
-      ...(savings ? ["Savings"] : []),
-      "Deposit",
-      ...(phone ? ["Requests", "Send"] : ["Send", "Requests"]),
-      "Withdraw",
-      "Activity",
-      "Settings",
-    ])
+    ).toEqual(["Home", "Savings", "Deposit", "Payments", "Withdraw", "Activity", "Settings"])
   })
-  it.each([true, false])("highlights Savings, not Home, on /savings with phone=%s", (phone) => {
-    state.phone = phone
-    state.savings = true
-    render("/savings")
-    if (phone) click("Open menu")
-    const active = [...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item--active")]
-    expect(active.map((b) => b.textContent)).toEqual(["Savings"])
-    expect(active[0].getAttribute("aria-current")).toBe("page")
-    if (phone) expect(host.querySelector('.ww-tabbar [aria-current="page"]')).toBeNull()
+  describe.each([true, false])("Savings navigation with phone=%s", (phone) => {
+    it.each(["/savings", "/?account=savings"])("keeps Savings active on %s", (path) => {
+      state.phone = phone
+      render(path)
+      if (phone) click("Open menu")
+      const active = [...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item--active")]
+      expect(active.map((b) => b.textContent)).toEqual(["Savings"])
+      expect(active[0].getAttribute("aria-current")).toBe("page")
+      if (phone)
+        expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Home")
+    })
+    it("opens the Savings account from the navigation list", () => {
+      state.phone = phone
+      render()
+      if (phone) click("Open menu")
+      click("Savings")
+      expect(host.querySelector('[data-testid="route"]')?.textContent).toBe("/?account=savings")
+      if (phone) click("Open menu")
+      expect(host.querySelector('.ww-sidebar__menu [aria-current="page"]')?.textContent).toBe("Savings")
+    })
+    it("omits Savings when the deployment is unavailable", () => {
+      state.phone = phone
+      state.savingsAvailable = false
+      render()
+      if (phone) click("Open menu")
+      expect(button("Savings")).toBeUndefined()
+    })
   })
   it("scopes the new Home composition to the exact phone Home route", () => {
-    render("/send")
+    render("/payments")
     expect(host.querySelector(".ww-shell--home")).toBeNull()
+  })
+  it.each([
+    "/payments",
+    "/send",
+    "/requests",
+    "/requests/new",
+    "/links/new",
+    "/contacts/ada",
+    "/contacts/ada/send",
+    "/receive",
+  ])("keeps Payments active on %s", (path) => {
+    render(path)
+    expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Payments")
+    click("Open menu")
+    expect(host.querySelector('.ww-sidebar__menu [aria-current="page"]')?.textContent).toBe(
+      "Payments",
+    )
   })
   it("mounts the inline search field in the phone header", () => {
     render()
@@ -272,26 +294,47 @@ describe("phone shell", () => {
     expect(input.placeholder).toBe("tag")
     expect(button("Open search")).toBeUndefined()
   })
+  it("publishes the header height and clears it when a page owns the header", () => {
+    let notify: ResizeObserverCallback | undefined
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          notify = callback
+        }
+        observe = observe
+        disconnect = disconnect
+      },
+    )
+    render("/", ["/contacts"])
+    const shell = host.querySelector<HTMLElement>(".ww-shell")!
+    expect(observe).toHaveBeenCalledWith(host.querySelector(".ww-shell-header"))
+    notify!(
+      [{ borderBoxSize: [{ blockSize: 84.25 }] } as unknown as ResizeObserverEntry],
+      {} as ResizeObserver,
+    )
+    expect(shell.style.getPropertyValue("--ww-shell-header-h")).toBe("84.25px")
+    click("Go to contacts")
+    expect(host.querySelector(".ww-shell-header")).toBeNull()
+    expect(disconnect).toHaveBeenCalledOnce()
+    expect(shell.style.getPropertyValue("--ww-shell-header-h")).toBe("")
+  })
   it("shows the tab bar on phone Home and navigates through it", () => {
     render()
     const tabs = [...host.querySelectorAll<HTMLButtonElement>(".ww-tabbar button")]
-    expect(tabs.map((b) => b.textContent)).toEqual([
-      "Home",
-      "Deposit",
-      "Requests",
-      "Send",
-      "Withdraw",
-    ])
+    expect(tabs.map((b) => b.textContent)).toEqual(["Home", "Deposit", "Payments", "Withdraw"])
     expect(tabs[0].getAttribute("aria-current")).toBe("page")
     expect(host.querySelector(".ww-shell--tabbar")).not.toBeNull()
-    act(() => tabs[3].click())
-    expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Send")
+    act(() => tabs[2].click())
+    expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Payments")
   })
-  it("sends a money route to Deposit while the name waits for its deposit", () => {
+  it("sends a funds route to Deposit while the name waits for its deposit", () => {
     state.owed = true
     render()
     const tabs = [...host.querySelectorAll<HTMLButtonElement>(".ww-tabbar button")]
-    act(() => tabs[3].click())
+    act(() => tabs[2].click())
     expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Deposit")
   })
   it("keeps the tab bar off desktop", () => {

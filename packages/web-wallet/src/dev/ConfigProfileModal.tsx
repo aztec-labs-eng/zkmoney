@@ -371,20 +371,20 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
             label="JSON errors"
             onClose={() => setShowErrors(false)}
             className="ww-error-modal ww-config-profile__errors-modal"
+            chrome={
+              <div className="ww-config-profile__errors-header">
+                <span className="zkm-type-title-sm">JSON errors</span>
+                <TopNavIconButton icon="x" ariaLabel="Close" onClick={() => setShowErrors(false)} />
+              </div>
+            }
           >
-            <div className="ww-config-profile__errors-header">
-              <span className="zkm-type-title-sm">JSON errors</span>
-              <TopNavIconButton icon="x" ariaLabel="Close" onClick={() => setShowErrors(false)} />
-            </div>
             <div className="ww-config-profile__errors-surface">
-              <div className="ww-config-profile__errors-scroll">
-                <div className="ww-config-profile__issue-list">
-                  {issues.map((issue, index) => (
-                    <p key={`${index}-${issue}`} className="ww-config-profile__issue">
-                      {issue}
-                    </p>
-                  ))}
-                </div>
+              <div className="ww-config-profile__issue-list">
+                {issues.map((issue, index) => (
+                  <p key={`${index}-${issue}`} className="ww-config-profile__issue">
+                    {issue}
+                  </p>
+                ))}
               </div>
             </div>
           </Modal>,

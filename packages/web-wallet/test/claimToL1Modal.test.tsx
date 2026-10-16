@@ -49,6 +49,7 @@ vi.mock("../src/features/paylink/paylinkSource", () => ({
   paylinkTuple: async () => ({ plainWithdrawalExecutor: m.executor }),
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => m.config }))
+vi.mock("../src/features/withdraw/useOxideTuple", () => ({ useOxideTuple: () => undefined }))
 vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => m.screening,
   ScreeningNotice: () => <p>Screening</p>,

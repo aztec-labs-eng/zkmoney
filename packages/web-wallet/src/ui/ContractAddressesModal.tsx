@@ -175,8 +175,18 @@ export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
   }, [contractService, node])
 
   return (
-    <Modal variant="create" label="Contract addresses" onClose={onClose} className="ww-feedback">
-      <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+    <Modal
+      variant="create"
+      desktopSize="medium"
+      label="Contract addresses"
+      onClose={onClose}
+      className="ww-feedback"
+    >
+      <GradientText
+        gradient="title"
+        className="zkm-type-sheet-title"
+        style={{ textAlign: "center" }}
+      >
         Contract addresses
       </GradientText>
       <div className="ww-addresses">
@@ -186,7 +196,7 @@ export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
         )}
         {groups?.map((group) => (
           <section key={group.title} className="ww-contacts__section">
-            <span className="ww-contacts__label">{group.title}</span>
+            <span className="ww-contacts__label zkm-type-caption-med">{group.title}</span>
             <div className="ww-contacts__group ww-addresses__group">
               {group.rows.map((row) => (
                 <AddressRow key={row.label} row={row} />

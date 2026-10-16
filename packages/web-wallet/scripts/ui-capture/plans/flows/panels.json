@@ -1,14 +1,14 @@
 {
   "scenario": "activity",
-  "path": "/send",
+  "path": "/payments",
   "ready": {
-    "selector": ".ww-panel--send"
+    "selector": ".ww-panel--entry"
   },
   "steps": [
     {
       "action": "screenshot",
-      "file": "send.png",
-      "state": "Send recipients"
+      "file": "payments.png",
+      "state": "Payments with link actions and recent contacts"
     },
     {
       "action": "goto",
@@ -50,22 +50,27 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-receive-card"
+      "role": "img",
+      "name": "Your pay code",
+      "exact": true
     },
     {
       "action": "screenshot",
       "file": "receive.png",
-      "state": "Receive entry"
+      "state": "Generic payment code with Save and Print"
     },
     {
-      "action": "click",
-      "role": "button",
-      "name": "Request via paylink"
+      "action": "goto",
+      "path": "/payments"
+    },
+    {
+      "action": "waitFor",
+      "text": "Request via link"
     },
     {
       "action": "screenshot",
-      "file": "request-link.png",
-      "state": "Request link form"
+      "file": "request-contact.png",
+      "state": "Payments with recent contacts"
     },
     {
       "action": "goto",
@@ -131,7 +136,7 @@
     },
     {
       "action": "scroll",
-      "selector": ".ww-reg-sheet__card",
+      "selector": ".ww-reg-sheet .ww-modal__body",
       "top": "end"
     },
     {

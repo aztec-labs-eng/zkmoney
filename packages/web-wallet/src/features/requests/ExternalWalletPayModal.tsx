@@ -223,12 +223,13 @@ export function ExternalWalletPayModal({
         variant="bare"
         label="Pay with an Ethereum wallet"
         className="ww-deposit-warning ww-reqpay"
+        contentClassName="ww-reqpay__content"
         onClose={onClose}
       >
         <div className="ww-deposit-warning__close">
           <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
         </div>
-        <GradientText size={24} weight={700} className="ww-reqpay__title">
+        <GradientText className="zkm-type-sheet-title ww-reqpay__title">
           Pay with Ethereum
         </GradientText>
 
@@ -315,7 +316,7 @@ export function ExternalWalletPayModal({
             <div className="ww-deposit__actions">
               <button
                 type="button"
-                className={`zkm-btn-reset ww-deposit__btn${over ? "" : " zkm-pressable"}`}
+                className={`zkm-btn-reset zkm-type-button-secondary ww-deposit__btn${over ? "" : " zkm-pressable"}`}
                 disabled={!!over}
                 onClick={showQr}
               >
@@ -323,7 +324,7 @@ export function ExternalWalletPayModal({
               </button>
               <button
                 type="button"
-                className={`zkm-btn-reset ww-deposit__btn${over ? "" : " zkm-pressable"}`}
+                className={`zkm-btn-reset zkm-type-button-secondary ww-deposit__btn${over ? "" : " zkm-pressable"}`}
                 disabled={!!over}
                 onClick={copyAddress}
               >

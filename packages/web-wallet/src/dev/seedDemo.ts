@@ -26,6 +26,7 @@ import {
 import { getConfig } from "../config/env"
 import { primeOxideTuple } from "../config/oxideTuple"
 import { getWithdrawalStore } from "../features/withdraw/withdrawGateway"
+import { seedDemoSavings } from "./demoSavings"
 import { loadWalletIdentity, saveWalletIdentity } from "../features/identity/walletIdentity"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
@@ -233,7 +234,11 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
     await seedDeposits(recoveryDeposits(now))
     await seedTransactions(demoTransactions(now).slice(0, 2))
   }
-  if (["activity", "contacts", "contact-search", "share-retry", "share-long"].includes(scenario)) {
+  if (
+    ["activity", "savings", "contacts", "contact-search", "share-retry", "share-long"].includes(
+      scenario,
+    )
+  ) {
     await seedContactsAndRequests(
       now,
       config.network,
@@ -247,5 +252,6 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
       `[demo] claimable paylinks:\n  direct: /link#${claims.direct}\n  email:  /link#${claims.email}`,
     )
   }
+  if (scenario === "savings") await seedDemoSavings(now)
   return true
 }

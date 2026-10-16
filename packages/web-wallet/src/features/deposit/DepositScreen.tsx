@@ -27,6 +27,8 @@ import {
   lapTimer,
 } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
+import { PanelScrollArea } from "../../ui/PanelScrollArea"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { usdFigure, shortL1Addr } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
@@ -164,6 +166,7 @@ function coinOrder(tokens: DepositTokenOption[]): DepositTokenOption[] {
  */
 export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
   const navigate = useNavigate()
+  const phoneLayout = usePhoneLayout()
   const handle = loadWalletIdentity()?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
   // publishing a deposit address for a name that may be lost must not happen at all.
@@ -1100,11 +1103,10 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
   return (
     <div className="ww-panel ww-deposit">
       {registration && <OweRegistrationBroadcast record={registration} />}
-      <div className="ww-deposit__stealth ww-deposit__stealth--top">
-        <GradientText size={24} weight={700}>
-          Deposit funds
-        </GradientText>
-
+      <div className="ww-panel__head">
+        <GradientText className="zkm-type-page-title">Deposit funds</GradientText>
+      </div>
+      <PanelScrollArea innerClassName="ww-deposit__body">
         {claimingBlock || holdBlock || (
           <>
             <div className="ww-deposit__fields">
@@ -1151,7 +1153,7 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
                         disabled={busy && !shown}
                         onClick={() => openSheet(t)}
                       >
-                        <CoinIcon token={t} />
+                        <CoinIcon token={t} size={phoneLayout ? 40 : 44} />
                         <span className="ww-deposit__coin-name">
                           {t.symbol}
                           <small>{coinName(t)}</small>
@@ -1184,7 +1186,7 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
             {connectLink}
           </>
         )}
-      </div>
+      </PanelScrollArea>
 
       {sheets}
       {choosingName && handle && (

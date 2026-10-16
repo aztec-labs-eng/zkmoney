@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const env = vi.hoisted(() => ({
   network: "sandbox" as string,
   tuple: undefined as (() => Promise<object>) | undefined,
+  cached: undefined as object | undefined,
 }))
 /** Every contract a fresh-address quote or burn reads. */
 const STACK = {
@@ -19,9 +20,12 @@ const STACK = {
 
 const fireEvent = vi.hoisted(() => vi.fn())
 vi.mock("../src/lib/analytics", () => ({ fireEvent }))
-vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: env.network }) }))
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ network: env.network, oxideProfile: { manifestUrl: "manifest", portal: "portal" } }),
+}))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: () => env.tuple?.() ?? new Promise(() => {}),
+  getCachedOxideTuple: () => env.cached,
 }))
 
 const { WithdrawMethodScreen } = await import("../src/features/withdraw/WithdrawMethodScreen")
@@ -48,6 +52,7 @@ describe("WithdrawMethodScreen", () => {
           <Routes>
             <Route path="/withdraw" element={<WithdrawMethodScreen />}>
               <Route path="existing" element={<p data-sheet />} />
+              <Route path="fresh" element={<p data-sheet />} />
             </Route>
             <Route path="*" element={null} />
           </Routes>
@@ -58,6 +63,7 @@ describe("WithdrawMethodScreen", () => {
   beforeEach(() => {
     env.network = Network.SANDBOX
     env.tuple = () => Promise.resolve(STACK)
+    env.cached = undefined
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -115,8 +121,8 @@ describe("WithdrawMethodScreen", () => {
     expect(titles()).toEqual(["Withdraw to an existing address", "Withdraw to ether.fi"])
   })
 
-  it("keeps the cards under the sheet on /withdraw/existing", async () => {
-    await render("/withdraw/existing")
+  it.each(["existing", "fresh"])("keeps the cards under the %s sheet", async (method) => {
+    await render(`/withdraw/${method}`)
     expect(titles()).toHaveLength(3)
     expect(container.querySelector("[data-sheet]")).not.toBeNull()
   })
@@ -133,11 +139,20 @@ describe("WithdrawMethodScreen", () => {
     expect(fireEvent.mock.calls).toEqual([["withdraw_opened", { method: "picker" }]])
   })
 
-  it("shows the frame with no options while the tuple is pending", async () => {
+  it("shows the existing-address method immediately while deployment availability is pending", async () => {
     env.tuple = undefined
     await render()
     expect(text()).toContain("Select withdrawal method")
-    expect(options()).toHaveLength(0)
+    expect(titles()).toEqual(["Withdraw to an existing address"])
+  })
+
+  it("renders cached deployment methods in the first commit", () => {
+    env.cached = STACK
+    env.tuple = undefined
+    act(() => {
+      root.render(<MemoryRouter><WithdrawMethodScreen /></MemoryRouter>)
+    })
+    expect(titles()).toHaveLength(3)
   })
 
   it.each([

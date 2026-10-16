@@ -4,6 +4,7 @@ import type { MintedRequestLink } from "@obsidion/front-core"
 import {
   CODE_LIFETIME_MS,
   currentCode,
+  generateRequestCode,
   nextCode,
   openCode,
   readReceiveCode,
@@ -44,6 +45,27 @@ function harness(ready: Array<ReadyAddress | null> = []) {
 }
 
 describe("receive code", () => {
+  it("generates independent requests without cancelling earlier links", async () => {
+    const { deps, cancelled } = harness([
+      { address: addr(10), day: TODAY },
+      { address: addr(11), day: TODAY },
+    ])
+    const first = await generateRequestCode(deps, { amountInput: "12.5", noteInput: "Lunch" }, NOW)
+    const second = await generateRequestCode(deps, { amountInput: "25", noteInput: "Dinner" }, NOW)
+    expect(first).toMatchObject({ address: addr(10), amount: 12.5, note: "Lunch" })
+    expect(second).toMatchObject({ address: addr(11), amount: 25, note: "Dinner" })
+    expect(second.requestId).not.toBe(first.requestId)
+    expect(cancelled).toEqual([])
+    expect(readReceiveCode(deps.key)).toEqual(second)
+  })
+
+  it("generates an any-amount code when the amount is blank", async () => {
+    const { deps } = harness([{ address: addr(12), day: TODAY }])
+    const code = await generateRequestCode(deps, { amountInput: "", noteInput: "Lunch" }, NOW)
+    expect(code).toMatchObject({ amount: 0, note: "Lunch" })
+    expect(unlistedCodeRequestIds().has(code.requestId.toLowerCase())).toBe(true)
+  })
+
   it("shows the same code again until it is paid", async () => {
     const { deps, minted } = harness([{ address: addr(1), day: TODAY }])
     const first = await currentCode(deps, NOW)

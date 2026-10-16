@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
-import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { Icon } from "@obsidion/web-ds"
 import { fireEvent } from "../../lib/analytics"
 import { l1AddressUrl } from "../../ui/detailRows"
 import { useBack } from "../../ui/hooks"
-import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { Warning } from "../../ui/Warning"
 import { FRESH_ADDRESS_VERDICT_COPY, useFreshAddressVerdict } from "./freshAddressCheck"
 import { WithdrawFreshModal } from "./WithdrawFreshModal"
@@ -31,25 +30,15 @@ export function VerdictCard({ kind, address }: { kind: VerdictKind; address: Add
   )
 }
 
-/**
- * Fresh-address withdrawal: paste a fresh L1 address, read its verdict, name it if wanted, then
- * fund it and add gas in two burns through `WithdrawFreshModal`. There is no connected-wallet
- * pick here: a connected wallet has history.
- */
+/** Destination fields for the fresh-address withdrawal sheet. */
 export function WithdrawFreshScreen() {
   const [recipient, setRecipient] = useState("")
   const [walletName, setWalletName] = useState("")
-  const [amountOpen, setAmountOpen] = useState(false)
   const navigate = useNavigate()
   const back = useBack("/withdraw")
 
   const parsed = isAddress(recipient) ? getAddress(recipient) : null
   const verdict = useFreshAddressVerdict(parsed)
-  const {
-    verdict: screening,
-    cleared: recipientCleared,
-    rescreen,
-  } = useScreenedAddress(parsed, "withdraw", { debounceMs: 300 })
 
   useEffect(() => {
     fireEvent("withdraw_opened", { method: "fresh" })
@@ -62,26 +51,21 @@ export function WithdrawFreshScreen() {
       .catch(() => {})
 
   return (
-    <div className="ww-panel ww-deposit ww-withdraw">
-      <div className="ww-deposit__stealth">
-        <div className="ww-withdraw__head ww-modal__head">
-          <span className="ww-modal__head-slot">
-            <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={back} />
-          </span>
-          <span className="ww-modal__head-title">
-            <GradientText size={24} weight={700}>
-              Withdraw
-            </GradientText>
-          </span>
-        </div>
-
+    <WithdrawFreshModal
+      recipient={parsed}
+      walletName={walletName.trim() || undefined}
+      onClose={back}
+      onDone={() => navigate("/")}
+      entryFields={
         <div className="ww-deposit__fields">
-          <label className="ww-withdraw__field">
+          <label className="ww-withdraw__field zkm-type-body-med">
             <span>Paste your fresh address</span>
             <span className="ww-withdraw__box">
               <input
+                className="zkm-type-input"
                 placeholder="0x"
                 spellCheck={false}
+                data-autofocus
                 value={recipient}
                 onChange={(e) => setRecipient(e.target.value)}
               />
@@ -95,7 +79,11 @@ export function WithdrawFreshScreen() {
                   <Icon name="x" size={12} />
                 </button>
               ) : (
-                <button type="button" className="zkm-btn-reset ww-withdraw__paste" onClick={paste}>
+                <button
+                  type="button"
+                  className="zkm-btn-reset zkm-type-button-secondary ww-withdraw__paste"
+                  onClick={paste}
+                >
                   Paste <Icon name="copy" size={12} />
                 </button>
               )}
@@ -105,42 +93,19 @@ export function WithdrawFreshScreen() {
           {parsed && verdict.kind !== "idle" && verdict.kind !== "checking" && (
             <VerdictCard kind={verdict.kind} address={parsed} />
           )}
-          {parsed && !recipientCleared && (
-            <ScreeningNotice
-              verdict={screening}
-              checkingCopy="Checking address…"
-              blockedFallback="This address can't receive withdrawals."
-              errorCopy="Couldn't verify this address. Check your internet connection or try another address."
-              onRetry={rescreen}
-            />
-          )}
-          <label className="ww-withdraw__field">
+          <label className="ww-withdraw__field zkm-type-body-med">
             <span>Name this address (optional)</span>
             <span className="ww-withdraw__box">
               <input
+                className="zkm-type-input"
                 placeholder="e.g. Ghost in mempool"
                 value={walletName}
                 onChange={(e) => setWalletName(e.target.value)}
               />
             </span>
           </label>
-          <PrimaryGradientButton
-            title="Continue"
-            isDisabled={!parsed || !recipientCleared}
-            onClick={() => setAmountOpen(true)}
-            style={{ width: "100%", height: 48 }}
-          />
         </div>
-      </div>
-
-      {amountOpen && parsed && (
-        <WithdrawFreshModal
-          recipient={parsed}
-          walletName={walletName.trim() || undefined}
-          onClose={() => setAmountOpen(false)}
-          onDone={() => navigate("/")}
-        />
-      )}
-    </div>
+      }
+    />
   )
 }

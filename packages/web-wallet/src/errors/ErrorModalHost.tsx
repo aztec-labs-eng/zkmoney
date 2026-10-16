@@ -88,7 +88,13 @@ export function ErrorModalHost() {
   }
 
   return (
-    <Modal variant="bare" role="alertdialog" label={payload.title} className="ww-error-modal" onClose={dismiss}>
+    <Modal
+      variant="bare"
+      role="alertdialog"
+      label={payload.title}
+      className="ww-error-modal"
+      onClose={dismiss}
+      chrome={
         <div
           style={{
             display: "flex",
@@ -105,6 +111,8 @@ export function ErrorModalHost() {
           </span>
           <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
         </div>
+      }
+    >
         <span
           style={{
             color: "var(--text-secondary)",
@@ -135,8 +143,6 @@ export function ErrorModalHost() {
               fontSize: 12,
               whiteSpace: "pre-wrap",
               wordBreak: "break-word",
-              maxHeight: 120,
-              overflowY: "auto",
             }}
           >
             {payload.detail}

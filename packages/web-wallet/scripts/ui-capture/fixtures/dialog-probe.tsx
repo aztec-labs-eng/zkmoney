@@ -23,6 +23,7 @@ function Probe() {
 }
 export function mountDialogProbe() {
   const host = document.createElement("div")
+  Object.assign(host.style, { position: "fixed", top: "50%", left: "16px", zIndex: "100" })
   document.body.append(host)
   createRoot(host).render(<Probe />)
 }

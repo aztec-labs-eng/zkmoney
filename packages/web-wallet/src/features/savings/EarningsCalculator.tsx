@@ -356,19 +356,20 @@ export function EarningsCalculatorSheet({
   return (
     <Modal
       variant="bare"
+      desktopSize="medium"
       label="Earnings calculator"
       className="ww-deposit-warning ww-sheet--detail ww-savings-sheet"
       onClose={onClose}
+      chrome={
+        <div className="ww-deposit-warning__close">
+          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        </div>
+      }
     >
-      <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-      </div>
-      <div className="ww-savings-sheet__body">
-        <GradientText size={24} weight={700}>
-          Earnings calculator
-        </GradientText>
-        <EarningsCalculator apy={apy} balances={balances} onMove={onMove} />
-      </div>
+      <GradientText size={24} weight={700}>
+        Earnings calculator
+      </GradientText>
+      <EarningsCalculator apy={apy} balances={balances} onMove={onMove} />
     </Modal>
   )
 }
