@@ -7068,10 +7068,6 @@ details[open] .ww-withdraw__warning-chevron {
   box-shadow: inset 0 0 0 1px var(--border-hairline);
   color: var(--text-secondary);
 }
-.ww-txd__add-contact[data-added] {
-  color: var(--accent-green);
-  box-shadow: inset 0 0 0 1px rgba(86, 231, 157, 0.35);
-}
 .ww-txd__add-contact-text {
   display: flex;
   flex: 1;
@@ -7087,9 +7083,6 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
-}
-.ww-txd__add-contact[data-added] .ww-txd__add-contact-text strong {
-  color: inherit;
 }
 .zkm-btn-reset.ww-txd__add-contact-btn {
   flex-shrink: 0;

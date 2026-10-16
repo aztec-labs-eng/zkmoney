@@ -12,7 +12,7 @@ import { requestAmountLabel } from "../../ui/format"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { lookUpUnsavedContact, saveUnsavedContact } from "../contacts/unsavedContact"
 
-type AddState = "idle" | "adding" | "added" | "changed" | "failed"
+type AddState = "idle" | "adding" | "changed" | "failed"
 
 const ADD_ERROR: Partial<Record<AddState, string>> = {
   changed: "This tag's details changed. Search for it to add it.",
@@ -47,8 +47,8 @@ export function IncomingRequestDetailModal({
     try {
       const contact = await lookUpUnsavedContact(request.contactTag)
       const result = contact ? await saveUnsavedContact(contact) : "failed"
-      setAdd(result)
       if (result === "added") onAdded?.()
+      else setAdd(result)
     } catch (e) {
       console.warn(e)
       setAdd("failed")
@@ -68,24 +68,20 @@ export function IncomingRequestDetailModal({
         onClose={onClose}
       />
       {fromNonContact && (
-        <div className="ww-txd__add-contact" data-added={add === "added" || undefined}>
-          <Icon name={add === "added" ? "check-circle" : "user-follow"} size={20} />
+        <div className="ww-txd__add-contact">
+          <Icon name="user-follow" size={20} />
           <span className="ww-txd__add-contact-text">
-            <strong>
-              {add === "added" ? "Added to your contacts" : `Add ${request.contactTag}?`}
-            </strong>
-            {add !== "added" && <span>{handle} is not in your contacts yet.</span>}
+            <strong>Add {request.contactTag}?</strong>
+            <span>{handle} is not in your contacts yet.</span>
           </span>
-          {add !== "added" && (
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-txd__add-contact-btn"
-              disabled={add === "adding"}
-              onClick={() => void addContact()}
-            >
-              {add === "adding" ? "Adding…" : "Add contact"}
-            </button>
-          )}
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-txd__add-contact-btn"
+            disabled={add === "adding"}
+            onClick={() => void addContact()}
+          >
+            {add === "adding" ? "Adding…" : "Add contact"}
+          </button>
         </div>
       )}
       {ADD_ERROR[add] && (

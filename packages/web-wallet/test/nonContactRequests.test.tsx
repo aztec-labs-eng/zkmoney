@@ -121,16 +121,12 @@ describe("NonContactRequestsScreen", () => {
     )
   })
 
-  it("adds the requester from the detail sheet and keeps it open", async () => {
+  it("adds the requester from the detail sheet and opens their page", async () => {
     await mount("/requests/non-contacts", <NonContactRequestsScreen />)
     await act(async () => buttons("View")[0].click())
     await act(async () => buttons("Add contact")[0].click())
     expect(saveUnsavedContact).toHaveBeenCalledWith({ name: "mina", tag: "mina", address: "0x1" })
-
-    inbox.requests = [request("r2", "paul_c")]
-    await mount("/requests/non-contacts", <NonContactRequestsScreen />)
-    expect(document.querySelector("dialog")?.textContent).toContain("Added to your contacts")
-    expect(buttons("Send")).toHaveLength(1)
+    expect(where()).toBe("/contacts/mina null")
   })
 
   it("closes the detail sheet once its request leaves the list", async () => {
