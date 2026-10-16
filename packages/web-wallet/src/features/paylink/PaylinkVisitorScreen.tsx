@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { canSelfFinalizeWithdrawal, useAztecContext, withdrawalAmounts } from "@obsidion/front-core"
-import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { shortAddr, usdFigure } from "../../ui/format"
+import { BalanceSkeleton } from "../../ui/Skeletons"
 import type { EntryOpener, NotificationScope } from "../../ui/NotificationsPanel"
 import { NotificationsBell } from "../../ui/NotificationsBell"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
@@ -209,8 +210,11 @@ export function PaylinkVisitorScreen({
           <span className="ww-paylink-summary__amount">
             {usdFigure(withdrawalAmounts(withdrawal).grossDisplay)}
           </span>
+        ) : link.amount ? (
+          <span className="ww-paylink-summary__amount">${link.amount}</span>
         ) : (
-          link.amount && <span className="ww-paylink-summary__amount">${link.amount}</span>
+          // The amount's line (40px/1.3), held while the note is read.
+          !closed && !statusSettled && <BalanceSkeleton width={120} height={40} />
         )}
         {link.memo && <span className="ww-paylink-summary__note">{link.memo}</span>}
       </div>
@@ -235,7 +239,7 @@ export function PaylinkVisitorScreen({
   if (tracking) {
     page = (
       <InvitationChrome actions={bell}>
-        <div className="ww-invite__content ww-invite__content--landing">
+        <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
           {summary}
           <p className="ww-invite-modal-foot">
             <TabLine operationId={withdrawal.operationId} place="page" />
@@ -270,7 +274,9 @@ export function PaylinkVisitorScreen({
     // cashing out reads as claimed once the burn lands, so that sheet stays up until it resolves.
     page = (
       <InvitationChrome actions={bell}>
-        <div className="ww-invite__content ww-invite__content--landing">{summary}</div>
+        <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
+          {summary}
+        </div>
       </InvitationChrome>
     )
   } else if (choosing) {
@@ -286,9 +292,10 @@ export function PaylinkVisitorScreen({
       : !deps
       ? "Connecting…"
       : "Slower. Public onchain payment."
+    const externalPending = !error && (checking || (!unreadable && !countdown && !deps))
     page = (
       <InvitationChrome actions={bell}>
-        <div className="ww-invite__content ww-invite__content--landing">
+        <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
           {summary}
           <p className="ww-paylink-summary__caption">Choose how to receive payment</p>
           <div className="ww-paymethods">
@@ -311,7 +318,7 @@ export function PaylinkVisitorScreen({
               </span>
               <span className="ww-deposit__connect-text">
                 <b>Receive to zk.money</b>
-                <span>
+                <OptionNote pending={accountChecking}>
                   {accountRetry
                     ? "Couldn't check what this link pays for. Tap to try again."
                     : accountChecking
@@ -321,13 +328,9 @@ export function PaylinkVisitorScreen({
                     : offer === null
                     ? "Create an account to receive it. Your balance stays private."
                     : "Instant. Your balance stays private."}
-                </span>
+                </OptionNote>
               </span>
-              {accountChecking ? (
-                <Spinner size={16} />
-              ) : (
-                <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-              )}
+              <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
             </button>
             <button
               type="button"
@@ -350,13 +353,9 @@ export function PaylinkVisitorScreen({
               </span>
               <span className="ww-deposit__connect-text">
                 <b>Claim to an Ethereum wallet</b>
-                <span>{externalCaption}</span>
+                <OptionNote pending={externalPending}>{externalCaption}</OptionNote>
               </span>
-              {checking && !error ? (
-                <Spinner size={16} />
-              ) : (
-                <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-              )}
+              <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
             </button>
           </div>
           {error && (
@@ -450,4 +449,9 @@ export function PaylinkVisitorScreen({
       )}
     </>
   )
+}
+
+/** An option's second line, which pulses like the app's loading shimmer while its answer is pending. */
+function OptionNote({ pending, children }: { pending: boolean; children: ReactNode }) {
+  return <span aria-busy={pending || undefined}>{children}</span>
 }

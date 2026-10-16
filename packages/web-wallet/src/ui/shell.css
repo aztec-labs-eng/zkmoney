@@ -479,8 +479,10 @@
   font-size: 0.85em;
 }
 /* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
-   is real but may still rise as replayed deposits land. */
-.ww-home__balance-value--syncing {
+   is real but may still rise as replayed deposits land. A pay method's line waiting on its answer
+   pulses the same way. */
+.ww-home__balance-value--syncing,
+.ww-deposit__connect-text > [aria-busy="true"] {
   width: fit-content;
   color: transparent;
   background-image: linear-gradient(
@@ -497,7 +499,8 @@
   animation: zkm-shimmer-sweep 1.4s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .ww-home__balance-value--syncing {
+  .ww-home__balance-value--syncing,
+  .ww-deposit__connect-text > [aria-busy="true"] {
     animation: none;
   }
 }
@@ -3327,10 +3330,26 @@
   line-height: 1.4;
   text-align: center;
 }
+/* The visitor page: badge, payment, choice and options on the 16px rhythm of the onboarding
+   cards. The centered canvas pads the page, so the stack adds no padding above or below. */
+.ww-invite__content--visitor {
+  gap: var(--space-16);
+  padding-block: 0;
+}
+.ww-invite__content--visitor .ww-paylink-summary {
+  padding: var(--space-24);
+}
+.ww-invite__content--landing.ww-invite__content--visitor .ww-paylink-summary__pill {
+  margin-top: calc(-1 * var(--space-8));
+}
 
 @media (max-width: 640px) {
   .ww-invite__topbar {
     padding: 20px 16px;
+  }
+  /* On a phone the visitor page starts under the header instead of floating mid-screen. */
+  .ww-invite__content--visitor {
+    margin-bottom: auto;
   }
   .ww-invite__title {
     font-size: 34px;
