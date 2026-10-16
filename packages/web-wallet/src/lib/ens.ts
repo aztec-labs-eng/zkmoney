@@ -68,17 +68,25 @@ export type EnsLookup =
   | { name: string; state: "resolving" | "missing" | "invalid" | "error"; address?: undefined }
   | { name: string; state: "found"; address: Address }
 
-/** Resolves `text` when it is an ENS name, 300 ms after it stops changing. */
+/**
+ * Resolves `text` when it is an ENS name, 300 ms after it stops changing. Every new entry of a name
+ * looks it up afresh and reads as resolving until then, so a stealth name never reuses an address.
+ */
 export function useEnsAddress(text: string): EnsLookup {
   const name = ensNameOf(text)
-  const [result, setResult] = useState<{ name: string; address: Address | null | "error" }>()
+  const [result, setResult] = useState<Address | null | "error">()
+  const [lookedUp, setLookedUp] = useState(name)
+  if (lookedUp !== name) {
+    setLookedUp(name)
+    setResult(undefined)
+  }
   useEffect(() => {
     if (!name) return
     let live = true
     const timer = setTimeout(() => {
       lookupEnsAddress(name).then(
-        (address) => live && setResult({ name, address }),
-        () => live && setResult({ name, address: "error" }),
+        (address) => live && setResult(address),
+        () => live && setResult("error"),
       )
     }, 300)
     return () => {
@@ -87,9 +95,8 @@ export function useEnsAddress(text: string): EnsLookup {
     }
   }, [name])
   if (!name) return looksLikeName(text) ? { name: text, state: "invalid" } : {}
-  const address = result?.name === name ? result.address : undefined
-  if (address === undefined) return { name, state: "resolving" }
-  if (address === null) return { name, state: "missing" }
-  if (address === "error") return { name, state: "error" }
-  return { name, state: "found", address }
+  if (result === undefined) return { name, state: "resolving" }
+  if (result === null) return { name, state: "missing" }
+  if (result === "error") return { name, state: "error" }
+  return { name, state: "found", address: result }
 }

@@ -160,8 +160,12 @@ export function WithdrawScreen() {
     setStep(kind === "fresh" ? "amount" : "privacy")
   }, [going, target, screened.cleared, kind, name])
 
+  // A resolved ENS name won't match a saved wallet's text, so the one it points at stays listed.
   const rows = search
-    ? saved.filter((w) => `${w.name} ${w.address}`.toLowerCase().includes(search.toLowerCase()))
+    ? saved.filter(
+        (w) =>
+          same(w.address) || `${w.name} ${w.address}`.toLowerCase().includes(search.toLowerCase()),
+      )
     : saved.filter((w, i) => i < 3 || same(w.address))
 
   // An address in the field that no saved wallet answers to gets a row of its own.
