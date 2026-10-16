@@ -72,7 +72,6 @@ import {
   useSavingsSource,
   useEnsName,
   type SavingsMoveRecord,
-  type UpgradeBatchItem,
 } from "@obsidion/front-core"
 import { ensClient } from "../../lib/ens"
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
@@ -105,6 +104,8 @@ import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
 import { CancelRequestLinkModal } from "../../features/requests/CancelRequestLinkModal"
 import { SavingsMoveDetailModal } from "../../features/savings/SavingsMoveDetailModal"
 import { UpgradeBatchDetailModal } from "./UpgradeBatchDetailModal"
+import { UpgradeRunDetailModal } from "./UpgradeRunDetailModal"
+import { upgradeRecipients, upgradeRunsOf, type UpgradeRun } from "./upgradeRuns"
 import { savingsFinalizeDeployment } from "../../features/savings/savingsGateway"
 import {
   SavingsMoveRow,
@@ -273,18 +274,21 @@ function WithdrawalRow({
   )
 }
 
-/** An upgrade's refund batch leaving the old version; its arrival is the deposit row above it. */
-function UpgradeBatchRow({ batch, onOpen }: { batch: UpgradeBatchItem; onOpen: () => void }) {
+/** One upgrade: its batches and the deposits they bring, as one row until every one has arrived. */
+function UpgradeRunRow({ run, onOpen }: { run: UpgradeRun; onOpen: () => void }) {
+  const transfers = run.legs.length === 1 ? "1 transfer" : `${run.legs.length} transfers`
   return (
     <ActivityListRow
       counterparty="Upgrade"
-      counterpartyBadge={batch.state === "sent" ? "Leaving old version" : "Left old version"}
-      timestamp={rowTimestamp(batch.startTime)}
-      amount={`-${usdFigure(formatUnits(BigInt(batch.amount), DEFAULT_DECIMALS))}`}
-      statusLabel={batch.state === "sent" ? "Pending" : undefined}
+      counterpartyBadge={
+        run.complete ? transfers : `${run.arrived} of ${run.legs.length} arrived`
+      }
+      timestamp={rowTimestamp(run.time)}
+      amount={`+${usdFigure(formatUnits(run.total, DEFAULT_DECIMALS))}`}
+      statusLabel={run.settled ? undefined : "Pending"}
       avatarIcon="wallet"
       onClick={onOpen}
-      ariaLabel="Open upgrade transfer details"
+      ariaLabel="Open upgrade details"
     />
   )
 }
@@ -632,6 +636,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // value: the tracker advances the record while the sheet is open and the ladder has to follow it.
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
   const [upgradeDetailId, setUpgradeDetailId] = useState<string | null>(null)
+  const [upgradeRunId, setUpgradeRunId] = useState<string | null>(null)
   const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
   const [tagDetailId, setTagDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
@@ -662,6 +667,8 @@ export function useActivityEntries(): ActivityEntriesState {
     openPaylink?: string
     openWithdrawalId?: string
     openDepositAddress?: string
+    /** An upgrade's run key: its row's sheet. */
+    openUpgradeRun?: string
     /** Full text of the notification that opened the detail. */
     notice?: string
     /** The row status that makes the notice stale. */
@@ -925,14 +932,17 @@ export function useActivityEntries(): ActivityEntriesState {
       .filter((r) => r.intent === "migration")
       .map((r) => [r.recipient.toLowerCase(), r] as const),
   )
-  // An upgrade's refund batch, by the SIPA it pays: its arrival shows from the send on.
-  const upgradeExits = new Map(
-    items.flatMap((item) =>
-      item.kind === "upgrade.batch" && item.batch.state !== "planned"
-        ? [[item.batch.recipient.toLowerCase(), item.batch] as const]
-        : [],
-    ),
-  )
+  // An upgrade is one row over its batches; their deposits are its legs, not rows of their own.
+  const upgradeRuns = upgradeRunsOf(items)
+  const upgradeArrivals = upgradeRecipients(items)
+  const upgradeRunDetail = upgradeRuns.find((run) => run.run === upgradeRunId) ?? null
+  const openUpgradeRun = routerState?.openUpgradeRun
+  useEffect(() => {
+    if (!openUpgradeRun || !upgradeRuns.some((run) => run.run === openUpgradeRun)) return
+    setUpgradeRunId(openUpgradeRun)
+    setNotice(routerNotice ? { text: routerNotice } : undefined)
+    navigate(".", { replace: true, state: null })
+  }, [openUpgradeRun, upgradeRuns, routerNotice, navigate])
   // Registration addresses a burn from this wallet paid (a payment link's signup): the burn row is
   // the registration's, what left the balance; the feed keeps the deposit leg behind it.
   const burnFundedRegistrations = new Set(
@@ -1072,6 +1082,24 @@ export function useActivityEntries(): ActivityEntriesState {
         />
       ),
     })),
+    ...upgradeRuns.map(
+      (run): ActivityEntry => ({
+        id: `upgrade-run:${run.run}`,
+        ts: run.time,
+        direction: "in",
+        pending: !run.settled,
+        node: (
+          <UpgradeRunRow
+            key={run.run}
+            run={run}
+            onOpen={() => {
+              setNotice(undefined)
+              setUpgradeRunId(run.run)
+            }}
+          />
+        ),
+      }),
+    ),
     // One row for the two burns of a legacy fresh-address withdrawal: worst leg's status, total burned.
     ...withdrawalGroups.map((group): ActivityEntry => {
       const head = group.legs.gas ?? group.records[0]
@@ -1170,42 +1198,19 @@ export function useActivityEntries(): ActivityEntriesState {
           },
         ]
       }
-      if (item.kind === "upgrade.batch") {
-        const { batch } = item
-        if (batch.state === "planned") return []
-        const id = `${batch.run}/${batch.id}`
-        return [
-          {
-            id,
-            ts: batch.startTime,
-            direction: "out",
-            pending: batch.state === "sent",
-            node: (
-              <UpgradeBatchRow
-                key={id}
-                batch={batch}
-                onOpen={() => {
-                  setNotice(undefined)
-                  setUpgradeDetailId(id)
-                }}
-              />
-            ),
-          },
-        ]
-      }
       if (item.kind === "bridge.sipaDeposit") {
+        if (upgradeArrivals.has(item.record.sipaAddress.toLowerCase())) return []
         const burn = migrationBurns.get(item.record.sipaAddress.toLowerCase())
-        const upgrade = upgradeExits.get(item.record.sipaAddress.toLowerCase())
-        const exitTime = burn ? burn.endTime ?? burn.startTime : upgrade?.startTime
+        const exitTime = burn ? burn.endTime ?? burn.startTime : undefined
         // A migration's arrival shows from its exit on, funded or not; unfunded behind a failed
         // burn, it never receives anything.
         if (
-          ((!burn || burn.phase === "failed") && !upgrade && isUnfundedSipaDeposit(item.record)) ||
+          ((!burn || burn.phase === "failed") && isUnfundedSipaDeposit(item.record)) ||
           linkedSipas.has(item.record.sipaAddress.toLowerCase())
         ) {
           return []
         }
-        const pending = (!!burn || !!upgrade) && isUnfundedSipaDeposit(item.record)
+        const pending = !!burn && isUnfundedSipaDeposit(item.record)
         // A migration's arrival sits directly above its exit, pending or funded.
         const ts =
           exitTime !== undefined
@@ -1254,7 +1259,7 @@ export function useActivityEntries(): ActivityEntriesState {
             node: (
               <DepositRow
                 key={item.record.sipaAddress}
-                row={sipaDepositIntentRow(item.record, tag, !!burn || !!upgrade)}
+                row={sipaDepositIntentRow(item.record, tag, !!burn)}
                 processing={item.processing}
                 arriving={
                   pending
@@ -1388,6 +1393,17 @@ export function useActivityEntries(): ActivityEntriesState {
         )}
         {upgradeDetail && (
           <UpgradeBatchDetailModal batch={upgradeDetail} onClose={() => setUpgradeDetailId(null)} />
+        )}
+        {upgradeRunDetail && (
+          <UpgradeRunDetailModal
+            run={upgradeRunDetail}
+            onViewLeg={(leg) => {
+              setUpgradeRunId(null)
+              if (leg.arrival) setDepositDetailId(leg.arrival.sipaAddress)
+              else setUpgradeDetailId(`${leg.batch.run}/${leg.batch.id}`)
+            }}
+            onClose={() => setUpgradeRunId(null)}
+          />
         )}
         {groupDetail && (
           <FreshWithdrawalDetailModal

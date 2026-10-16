@@ -66,6 +66,7 @@ export interface NotificationRoute {
 export function notificationRoute(entry: AppNotificationEntry): NotificationRoute | null {
   const t = entry.target as {
     type: string
+    run?: string
     txHash?: string
     bridgeKind?: string
     sourceId?: string
@@ -89,6 +90,9 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
     t.type === "reorg.txDetail" || (t.bridgeKind === "withdrawal" && /:failed(:|$)/.test(entry.id))
   const noticeStale: Record<string, string> =
     failure && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
+  if (t.type === "upgrade.run" && t.run) {
+    return { to: "/activity", state: { openUpgradeRun: t.run, notice } }
+  }
   if (t.type === "bridge.txDetail" && t.sourceId) {
     return {
       to: "/activity",

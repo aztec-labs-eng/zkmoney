@@ -7,7 +7,14 @@ import { execSync, spawn, type ChildProcess } from "node:child_process"
 import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { devices, expect, test, type BrowserContext, type Page } from "@playwright/test"
+import {
+  devices,
+  expect,
+  test,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from "@playwright/test"
 import {
   createPublicClient,
   formatUnits,
@@ -182,7 +189,12 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     // The user comes back to the wallet, which now boots rollup 2 with no session there. Its wallet
     // database asks about analytics again once the account signs in.
     stops.push(declineAnalytics(page))
-    await page.addInitScript(approvalGate, process.env.QA_REFUSE_SECOND === "1" ? 2 : 0)
+    await page.addInitScript(approvalGate, {
+      refuseNth: process.env.QA_REFUSE_SECOND === "1" ? 2 : 0,
+      // Closes the dialog as the last approval is given, while its proof is still building.
+      closeAfterNth: process.env.QA_CLOSE_PREPARING === "1" ? 6 : 0,
+      holdAfterNth: process.env.QA_RELOAD_PREPARING === "1" ? 2 : 0,
+    })
     await page.goto("/")
     const modal = page.getByTestId("migration-detected-modal")
     const logIn = page.getByRole("button", { name: "Log in" })
@@ -217,7 +229,30 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     expect(Math.abs(amount - expected)).toBeLessThan(0.02)
     const tinyLine = `$${dai(tinySweep!.args.amount!).toFixed(2)} too small to move`
     expect(shown).toContain(`Also there: ${tinyLine}`)
+    // OX-2138: the sheet names the approvals: the consent, the notes and each of the four deposits.
+    const approvalsShown = Number(shown.match(/Approvals\s*(\d+)/)?.[1])
+    expect(approvalsShown).toBe(6)
 
+    // The leave guard: leaving asks first only while the run binds the tab.
+    const leavePrompts: string[] = []
+    page.on("dialog", (dialog) => {
+      if (dialog.type() !== "beforeunload") return
+      leavePrompts.push(lastPhase)
+      void dialog.accept()
+    })
+    // A reload's unlock asks the passkey too; it is not one of the upgrade's approvals.
+    let unlockPrompts = 0
+    // Returns how many leave prompts the reload raised.
+    const reload = async (until: Locator) => {
+      Object.assign(carried, await approvals())
+      const guarded = leavePrompts.length
+      const before = await assertionCount(authenticator)
+      await page.reload()
+      await unlockIfLocked(page, until, 240_000)
+      await expect(until).toBeVisible({ timeout: 240_000 })
+      unlockPrompts += (await assertionCount(authenticator)) - before
+      return leavePrompts.length - guarded
+    }
     const migrateStart = Date.now()
     const promptsBefore = await assertionCount(authenticator)
     // OX-2136: the browser answers a passkey request only while the run is preparing, as Chrome
@@ -238,12 +273,38 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       )
       return record ? (JSON.parse(record[1]) as { phase?: string }).phase ?? "running" : "running"
     }
-    const approvals = () =>
-      page.evaluate(() => {
+    // A reload starts a new gate: what the one before it counted is carried.
+    const carried = { granted: 0, refused: 0 }
+    const approvals = async () => {
+      const gate = await page.evaluate(() => {
         const { granted, refused } = (window as unknown as QaWindow).__approvalGate
         return { granted, refused }
       })
+      return { granted: carried.granted + gate.granted, refused: carried.refused + gate.refused }
+    }
+    const record = async () => {
+      const [entry] = Object.entries(await walletEntries(page)).filter(
+        ([key]) =>
+          key.includes(".metadata-migration/") &&
+          !key.includes("/source/") &&
+          !key.includes("/approvals/"),
+      )
+      return (
+        entry &&
+        (JSON.parse(entry[1]) as {
+          phase?: string
+          bootstrapTx?: string
+          approvals?: { approved: number }
+        })
+      )
+    }
     let continued = false
+    // What each checkpoint saw, asserted once the run is done.
+    const checks: {
+      preparingReload?: { leave: number; label: string | null }
+      closed?: { phase?: string; bootstrapTx?: string }
+      arrivingReload?: { leave: number }
+    } = {}
     await expect
       .poll(
         async () => {
@@ -256,6 +317,45 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
             await page.evaluate(
               () => ((window as unknown as QaWindow).__approvalGate.closed = true),
             )
+          // A reload while approving asks before leaving, and asks again only for what is left.
+          // The gate holds the third prompt, so the run waits at two saved approvals.
+          if (
+            process.env.QA_RELOAD_PREPARING === "1" &&
+            !checks.preparingReload &&
+            now === "preparing" &&
+            ((await record())?.approvals?.approved ?? 0) >= 2
+          ) {
+            const leave = await reload(modal)
+            await page.evaluate(() => ((window as unknown as QaWindow).__approvalGate.armed = true))
+            const resume = modal.getByRole("button", { name: /^Continue approving/ })
+            const label = await resume.textContent()
+            await resume.click()
+            checks.preparingReload = { leave, label }
+            stamp(`reloaded while approving: ${label}`)
+            return now
+          }
+          // Closed during the last proof: nothing is published, and the next press asks nothing.
+          if (
+            process.env.QA_CLOSE_PREPARING === "1" &&
+            !checks.closed &&
+            (await approvals()).granted >= 6
+          ) {
+            await expect(modal).toBeHidden({ timeout: 60_000 })
+            await page.waitForTimeout(15_000)
+            const stopped = await record()
+            await page.getByTestId("upgrade-banner").click()
+            await modal.getByRole("button", { name: "Continue upgrade" }).click()
+            checks.closed = { phase: stopped?.phase, bootstrapTx: stopped?.bootstrapTx }
+            stamp(`closed during the last proof: ${stopped?.phase}`)
+            return now
+          }
+          // Every batch is sent: the tab is free, and the run finishes on its own after a reload.
+          if (now === "arriving" && !checks.arrivingReload) {
+            const leave = await reload(page.getByRole("button", { name: "Notifications" }))
+            checks.arrivingReload = { leave }
+            stamp("reloaded at arriving")
+            return now
+          }
           if (await modal.isVisible()) {
             const alert = modal.getByRole("alert")
             // The refused second approval: one press continues, asking only for what is left.
@@ -290,8 +390,14 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
         (Date.now() - migrateStart) / 1000,
       )}s with ${prompts} passkey prompt(s)`,
     )
-    // The consent, the notes and each of the four deposits, each asked for once, all while preparing.
-    expect(prompts).toBe(6)
+    // Each approval the sheet named, asked for once, all while preparing.
+    expect(prompts - unlockPrompts).toBe(approvalsShown)
+    // The tab is bound until every batch is sent, and free after.
+    expect(checks.arrivingReload).toEqual({ leave: 0 })
+    if (process.env.QA_RELOAD_PREPARING === "1")
+      expect(checks.preparingReload).toEqual({ leave: 1, label: "Continue approving (3 of 6)" })
+    if (process.env.QA_CLOSE_PREPARING === "1")
+      expect(checks.closed).toEqual({ phase: "preparing", bootstrapTx: undefined })
     expect(await approvals()).toEqual({
       granted: 6,
       refused: process.env.QA_REFUSE_SECOND === "1" ? 1 : 0,
@@ -327,6 +433,17 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     // The portal refunds each deposit's credited amount, which its sweep logged.
     for (const amount of frozenAmounts) expect(frozenRefunds).toContain(amount)
     expect(unprocessedRefunds).toEqual([unprocessedSweep.args.amount])
+
+    // OX-2142: one Upgrade row lists every batch, complete once each has arrived.
+    await navigateTo(page, "Activity")
+    const upgradeRow = page.getByRole("button", { name: "Open upgrade details" })
+    await expect(upgradeRow).toHaveCount(1)
+    await expect(upgradeRow).toContainText("5 transfers", { timeout: 600_000 })
+    await upgradeRow.click()
+    await expect(page.getByTestId("upgrade-legs").getByRole("button")).toHaveCount(5)
+    await page.screenshot({ path: logPath("upgrade-legs.png") })
+    await page.keyboard.press("Escape")
+    stamp("one Upgrade row with its five batches")
 
     await page.reload()
     const bell = page.getByRole("button", { name: "Notifications" })
@@ -481,11 +598,25 @@ interface QaWindow {
  * refuses the `refuseNth` request once armed. A refusal is the `NotAllowedError` Chrome gives a
  * request with no user activation.
  */
-function approvalGate(refuseNth: number) {
+function approvalGate({
+  refuseNth,
+  closeAfterNth,
+  holdAfterNth,
+}: {
+  refuseNth: number
+  closeAfterNth: number
+  /** Leaves the prompt after this many unanswered, once per tab, until the page reloads. */
+  holdAfterNth: number
+}) {
   const gate = { armed: false, closed: false, refuseNth, granted: 0, refused: 0, asked: 0 }
   ;(window as unknown as QaWindow).__approvalGate = gate
+  const held = sessionStorage.getItem("qa-approval-held") === "1"
   const get = navigator.credentials.get.bind(navigator.credentials)
   navigator.credentials.get = async (options) => {
+    if (gate.armed && !held && holdAfterNth && gate.granted >= holdAfterNth) {
+      sessionStorage.setItem("qa-approval-held", "1")
+      return new Promise<never>(() => {})
+    }
     if (gate.armed && (gate.closed || ++gate.asked === gate.refuseNth)) {
       gate.refused++
       throw new DOMException(
@@ -495,6 +626,12 @@ function approvalGate(refuseNth: number) {
     }
     const credential = await get(options)
     if (gate.armed) gate.granted++
+    if (gate.armed && gate.granted === closeAfterNth) {
+      setTimeout(() => {
+        const dialog = document.querySelector('[data-testid="migration-detected-modal"]')
+        dialog?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+      }, 0)
+    }
     return credential
   }
 }

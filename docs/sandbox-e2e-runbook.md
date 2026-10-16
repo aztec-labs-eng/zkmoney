@@ -226,6 +226,12 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
 
 Expect steps 3–5 to take under three minutes, the upgrade to settle about 220 s after **Upgrade now**, and the funds to reach rollup 2 about two minutes later.
 
+Manual acceptance, in a real Chrome with a real passkey (the automated run's virtual authenticator needs no focus or user activation):
+- **Cancel** the second prompt: **Continue approving (2 of N)** finishes, and no approval is asked twice.
+- Close the dialog during the last proof: nothing is published. The Home banner reopens it, and **Continue upgrade** asks for nothing.
+- Once every batch is sent, the bell's running row ends and the tab may close; a reload finishes the upgrade on its own.
+- Activity shows one Upgrade row listing every batch, the first included, complete once each has arrived.
+
 Verify the payout: §6b's **Verify the payout independently**, unchanged — A and B's L1 state lives on the one anvil both rollups share.
 
 To stop: Ctrl-C [D] and [C], then [A] `pnpm sandbox:down`, which stops both networks. A later `sandbox:up` writes a one-version profile again.
@@ -236,6 +242,7 @@ Automated:
   pnpm sandbox:down --wipe && pnpm sandbox:up --no-ticker
   pnpm --filter @obsidion/web-wallet test:e2e:qa:two-rollup
   ```
+  `QA_REFUSE_SECOND=1` refuses the second prompt, `QA_RELOAD_PREPARING=1` reloads while approving, and `QA_CLOSE_PREPARING=1` closes the dialog during the last proof; each run checks that no approval is asked twice.
 - The SDK-level equivalent is `test:e2e:metadata-settlement` in `packages/front-core`, with `METADATA_SOURCE_NODE_URL` set to rollup 1 and `AZTEC_NODE_URL` / `AZTEC_NODE_ADMIN_URL` to rollup 2.
 
 ## 6d. Email paylink withdrawals

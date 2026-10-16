@@ -1,5 +1,7 @@
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
+import { depositAmounts } from "../services/deposits/depositAmounts"
+import { isSettledSipaPhase, type SIPADepositRecord } from "../services/deposits/SIPADepositStore"
 import type { MetadataMigrationRecord } from "./metadataMigrationFlow"
 import { logger } from "src/utils/logger"
 
@@ -19,6 +21,36 @@ export interface UpgradeBatchItem {
   state: "planned" | "sent" | "refunded" | "received"
   tx?: string
   startTime: number
+}
+
+/** A batch has arrived once its deposit is credited; a recovery to Ethereum or a failure is not. */
+export function upgradeBatchArrived(arrival?: Pick<SIPADepositRecord, "phase">): boolean {
+  return arrival?.phase === "claimed"
+}
+
+/** A batch's figure: its credit once its deposit has one, what left the old version until then. */
+export function upgradeBatchFigure(
+  batch: Pick<UpgradeBatchItem, "amount" | "exitFee">,
+  arrival?: SIPADepositRecord,
+): bigint {
+  const credited = upgradeBatchArrived(arrival) && depositAmounts(arrival!).netAtomic
+  return credited || BigInt(batch.amount) - BigInt(batch.exitFee)
+}
+
+/** What a run's batches bring to the balance: one whose deposit settled uncredited brings nothing. */
+export function upgradeRunTotal(
+  legs: readonly {
+    batch: Pick<UpgradeBatchItem, "amount" | "exitFee">
+    arrival?: SIPADepositRecord
+  }[],
+): bigint {
+  return legs.reduce(
+    (sum, { batch, arrival }) =>
+      arrival && isSettledSipaPhase(arrival.phase) && !upgradeBatchArrived(arrival)
+        ? sum
+        : sum + upgradeBatchFigure(batch, arrival),
+    0n,
+  )
 }
 
 const RUNS_KEY = "metadata-migration/runs"
