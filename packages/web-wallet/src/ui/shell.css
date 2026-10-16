@@ -8263,14 +8263,18 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 12px;
 }
 
-/* A sheet's main action stays in reach while its content scrolls under it. */
-.ww-sheet__actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  margin-top: -16px;
-  padding-top: 16px;
-  background: linear-gradient(to bottom, transparent, var(--surface-sheet) 16px);
+/* On a phone a sheet's main action stays in reach while its content fades under it, with the
+   sheet's bottom padding above it so it sits centered in its band. */
+@media (max-width: 640px) {
+  .ww-sheet__actions {
+    --sheet-actions-pad: var(--sheet-pad-bottom, var(--space-24));
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin-top: -16px;
+    padding-top: var(--sheet-actions-pad);
+    background: linear-gradient(to bottom, transparent, var(--surface-sheet) var(--sheet-actions-pad));
+  }
 }
 
 /* Paylink-funded signup: the three-step modal (Figma 11118:53472 / 53767 / 54014). */

@@ -152,13 +152,13 @@ export function ChooseTagStep({
                 Cancel
               </button>
             )}
+            <p className="ww-invite-modal-foot">
+              Already have an account?{" "}
+              <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+                Show passkeys
+              </button>
+            </p>
           </div>
-          <p className="ww-invite-modal-foot">
-            Already have an account?{" "}
-            <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
-              Show passkeys
-            </button>
-          </p>
         </div>
         <GoldenTicketArt {...ticket} tag={valid ? typed : ""} />
       </form>
