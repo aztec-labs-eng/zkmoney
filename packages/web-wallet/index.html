@@ -96,9 +96,16 @@
       body[data-boot-leaving] #boot-splash {
         opacity: 0;
       }
-      /* A visitor's first screen, drawn while the wallet starts (PreBootLayer), replaces it. */
+      /* A visitor's first screen, drawn while the wallet starts (PreBootLayer), replaces it. It
+         covers the app's root, which mounts its shell beneath before taking over. */
       #pre-boot:not(:empty) ~ #boot-splash {
         display: none;
+      }
+      #pre-boot:not(:empty) {
+        position: fixed;
+        inset: 0;
+        overflow-y: auto;
+        z-index: 1;
       }
       /* The box turns, not the svg, as the design system's Spinner does. */
       #boot-splash-spinner {
