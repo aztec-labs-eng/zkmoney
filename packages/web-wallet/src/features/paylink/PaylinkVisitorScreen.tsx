@@ -376,7 +376,8 @@ export function PaylinkVisitorScreen({
             <button
               type="button"
               className="zkm-btn-reset ww-invite__link"
-              onClick={() => navigate("/enter")}
+              // The passkey prompt, not the key this browser last held: that may be this link's own signup.
+              onClick={() => navigate("/enter?choose=1")}
             >
               Log in
             </button>

@@ -113,6 +113,7 @@ vi.mock("../src/features/onboarding/webRegistration", () => ({
   getPendingStore: () => ({ list: () => [] }),
 }))
 vi.mock("../src/features/paylink/claimStash", () => ({ peekClaimStash: () => h.claimStash }))
+vi.mock("../src/features/paylink/linkIdentity", () => ({ linkIdentity: (f: string) => `id:${f}` }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../src/lib/analytics", () => ({
@@ -507,6 +508,37 @@ describe("EnterAppScreen refusals", () => {
     await act(async () => byTestId("enter-continue")!.click())
     await flush()
     expect(h.navigate).toHaveBeenCalledWith("/claim?resume=1", { replace: true })
+  })
+
+  it("a nameless account that is a stashed link's unfinished signup goes back to that link", async () => {
+    const { saveTicketSignupAccount } = await import("../src/features/paylink/ticketSignupAccount")
+    h.claimStash = "paylink-frag"
+    saveTicketSignupAccount("localhost", "id:paylink-frag", {
+      credentialId: "cred",
+      l2Address: L2,
+      tag: "river",
+    })
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    await render()
+    expect(h.navigate).toHaveBeenCalledWith("/link#paylink-frag", { replace: true })
+    expect(h.reservedNameHashes).not.toHaveBeenCalled()
+    expect(refused()).toBeNull()
+    localStorage.clear()
+  })
+
+  it("a stashed link's signup for another account leaves the nameless card", async () => {
+    const { saveTicketSignupAccount } = await import("../src/features/paylink/ticketSignupAccount")
+    h.claimStash = "paylink-frag"
+    saveTicketSignupAccount("localhost", "id:paylink-frag", {
+      credentialId: "cred",
+      l2Address: `0x${"bd".repeat(32)}`,
+      tag: "river",
+    })
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    await render()
+    expect(h.navigate).not.toHaveBeenCalledWith("/link#paylink-frag", { replace: true })
+    expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
+    localStorage.clear()
   })
 
   it("a nameless account's card offers another passkey, which opens the chooser again", async () => {
