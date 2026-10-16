@@ -48,5 +48,11 @@ export function L1AddressLabel({ address }: { address: string }) {
       live = false
     }
   }, [address])
-  return name ? <span title={address}>{name}</span> : <>{shortAddr(address)}</>
+  return name ? (
+    <span className="ww-ens-name" title={`${name}\n${address}`}>
+      {name}
+    </span>
+  ) : (
+    <>{shortAddr(address)}</>
+  )
 }

@@ -141,7 +141,7 @@ export function DepositDetailModal({
         <DepositFact label="From">
           <b>
             {title}
-            {address && " · "}
+            {title && address && " · "}
             {address &&
               (funderUrl ? (
                 <a href={funderUrl} target="_blank" rel="noreferrer">
@@ -150,6 +150,7 @@ export function DepositDetailModal({
               ) : (
                 <L1AddressLabel address={address} />
               ))}
+            {!title && !address && "--"}
           </b>
         </DepositFact>
         {fundingTxHash ? (
