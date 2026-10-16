@@ -34,8 +34,8 @@ import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailabili
 import { fireEvent } from "../lib/analytics"
 import { createExternalState } from "../lib/externalState"
 import { provingDevice } from "../lib/provingDevice"
+import { barretenbergWasm } from "../platform/bbWasmPath"
 import { isActiveTab } from "../platform/storage/activeTab"
-import { barretenbergWasm } from "../platform/bbWasm"
 import { reloadPage } from "../platform/storage/walletStorage"
 
 /** `idle`: the boot waits for a screen that needs it (`bootWaitsForDemand`). */

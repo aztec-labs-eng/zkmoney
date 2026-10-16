@@ -42,9 +42,8 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   getConfig: () => h.config,
 }))
 vi.mock("../src/config/oxideTuple", () => ({ l1PublicClient: () => "l1-client" }))
-vi.mock("../src/platform/bbWasm", () => ({
+vi.mock("../src/platform/bbWasmPath", () => ({
   barretenbergWasm: () => ({ wasmPath: "/assets/bb-threads.wasm.gz" }),
-  warmBarretenberg: async () => {},
 }))
 vi.mock("../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
 vi.mock("../src/errors/errorModal", async (importOriginal) => ({

@@ -3,7 +3,7 @@ import initACVM, { compressWitness, executeCircuit } from "@aztec/noir-acvm_js/w
 import initABI, { abiEncode } from "@aztec/noir-noirc_abi/web/noirc_abi_wasm.js"
 import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
 import { createLogger } from "@aztec/foundation/log"
-import { barretenbergWasm } from "./bbWasm"
+import { barretenbergWasm } from "./bbWasmPath"
 
 export interface NoirCircuit {
   bytecode: string
