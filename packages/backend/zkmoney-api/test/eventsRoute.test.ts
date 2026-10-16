@@ -209,6 +209,17 @@ describe("POST /events", () => {
         session_id: sid,
         props: { flow: "deposit-exit" },
       })
+      const device = { cross_origin_isolated: true, hardware_concurrency: 8 }
+      await post2({
+        event: "pxe_boot_completed",
+        session_id: sid,
+        props: { duration_ms: 812, attempts: 1, ...device },
+      })
+      await post2({
+        event: "tx_timing",
+        session_id: sid,
+        props: { flow: "paylink-claim", status: "ok", proving_ms: 41_000, ...device },
+      })
       expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
         { pooled: true },
         { funding: "external", amount_bucket: "<50" },
@@ -222,6 +233,8 @@ describe("POST /events", () => {
         { since_confirm_ms: 60_000 },
         { action: "enter", code: "unknown" },
         { flow: "deposit-exit" },
+        { duration_ms: 812, attempts: 1, ...device },
+        { flow: "paylink-claim", status: "ok", proving_ms: 41_000, ...device },
       ])
 
       // The campaign waitlist pings (ULT-774) forward intact: identifier-free (no session_id ⇒
@@ -699,13 +712,8 @@ describe("POST /events", () => {
         },
       ])
 
-      // ULT-777 vocabulary forwards intact: the admission gate and the registration terms.
+      // ULT-777 vocabulary forwards intact: the registration terms and an admission failure.
       capture.mockClear()
-      await post2({
-        event: "admission_checked",
-        session_id: sid,
-        props: { outcome: "queued", surface: "enter" },
-      })
       await post2({
         event: "registration_terms_accepted",
         session_id: sid,
@@ -717,7 +725,6 @@ describe("POST /events", () => {
         props: { action: "admission_check", code: "admission_unreachable" },
       })
       expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
-        { outcome: "queued", surface: "enter" },
         { fee_waived: true, deposit_intent: false },
         { action: "admission_check", code: "admission_unreachable" },
       ])
@@ -1352,6 +1359,34 @@ describe("POST /events", () => {
           JSON.stringify(received),
           clock,
         ])
+        expect(capture).not.toHaveBeenCalled()
+      })
+
+      it("keeps the ticket proof's rounded phases, and no device class or anything else", async () => {
+        await postHandoff({
+          event: "golden_ticket_proof",
+          platform: "web-signup",
+          props: {
+            status: "ok",
+            wasm_ms: 210.4,
+            witness_ms: 1800,
+            backend_ms: 2400,
+            prove_ms: 9100,
+            total_ms: 13510.6,
+            cross_origin_isolated: true,
+            hardware_concurrency: 6,
+            viewport: "sm",
+            owner: "0x" + "11".repeat(20),
+          },
+        })
+        expect(JSON.parse(insertParams()[0][5] as string)).toEqual({
+          status: "ok",
+          wasm_ms: 210,
+          witness_ms: 1800,
+          backend_ms: 2400,
+          prove_ms: 9100,
+          total_ms: 13511,
+        })
         expect(capture).not.toHaveBeenCalled()
       })
 

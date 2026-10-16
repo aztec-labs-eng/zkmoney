@@ -34,14 +34,14 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { RemoveRequestLinkModal } = await import("../src/features/requests/RemoveRequestLinkModal")
+const { CancelRequestLinkModal } = await import("../src/features/requests/CancelRequestLinkModal")
 
 declare global {
   // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
-describe("RemoveRequestLinkModal", () => {
+describe("CancelRequestLinkModal", () => {
   let container: HTMLDivElement
   let root: Root
   const onClose = vi.fn()
@@ -67,7 +67,7 @@ describe("RemoveRequestLinkModal", () => {
   }
   const show = async () => {
     await act(async () =>
-      root.render(<RemoveRequestLinkModal requestId="req-1" onClose={onClose} />),
+      root.render(<CancelRequestLinkModal requestId="req-1" onClose={onClose} />),
     )
   }
 
@@ -76,36 +76,36 @@ describe("RemoveRequestLinkModal", () => {
     cancelRequestById.mockReturnValue(new Promise<boolean>((r) => (settle = r)))
     await show()
 
-    await click("Remove")
+    await click("Cancel request")
     expect(cancelRequestById).toHaveBeenCalledWith("req-1")
     expect(onClose).not.toHaveBeenCalled()
-    expect(button("Removing…").disabled).toBe(true)
+    expect(button("Cancelling…").disabled).toBe(true)
     expect(button("Keep").disabled).toBe(true)
 
     await act(async () => settle(true))
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it("says so when the row already settled instead of pretending it was removed", async () => {
+  it("says so when the row already settled instead of pretending it was cancelled", async () => {
     cancelRequestById.mockResolvedValue(false)
     await show()
 
-    await click("Remove")
+    await click("Cancel request")
     expect(onClose).not.toHaveBeenCalled()
-    expect(container.textContent).toContain("no longer on your list")
-    expect(button("Remove")).toBeUndefined()
+    expect(container.textContent).toContain("already paid or cancelled")
+    expect(button("Cancel request")).toBeUndefined()
 
     await click("Close")
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it("reports a failed removal and stays open for another try", async () => {
+  it("reports a failed cancel and stays open for another try", async () => {
     cancelRequestById.mockRejectedValueOnce(new Error("storage down"))
     await show()
 
-    await click("Remove")
+    await click("Cancel request")
     expect(showReportableError).toHaveBeenCalledWith(expect.any(Error), "request-link:remove")
     expect(onClose).not.toHaveBeenCalled()
-    expect(button("Remove").disabled).toBe(false)
+    expect(button("Cancel request").disabled).toBe(false)
   })
 })

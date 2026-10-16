@@ -17,9 +17,20 @@ import {
   extensionAnswersPasskeys,
   isWedgedTabError,
   onPasskeyRequest,
+  passkeyExtensionFor,
   passkeysSupported,
   requestHeldMs,
 } from "../src/ceremony/passkeyCeremony.js"
+import {
+  BITWARDEN_CREATE,
+  LASTPASS_CREATE,
+  NATIVE_CREATE,
+  NATIVE_GET,
+  ONEPASSWORD_CREATE,
+  PROTON_PASS_CREATE,
+  installCredentials,
+  wrapperFrom,
+} from "./support/extensionWrappers.js"
 import {
   UNKNOWN_PROVENANCE,
   type UserHandleProvenance,
@@ -88,45 +99,185 @@ describe("passkeysSupported", () => {
   })
 })
 
-describe("extensionAnswersPasskeys", () => {
-  const native = () => Promise.resolve.bind(Promise)
+describe("passkeyExtensionFor and extensionAnswersPasskeys", () => {
   const script = () => async () => null
-  const install = (value: unknown) =>
-    Object.defineProperty(navigator, "credentials", { value, configurable: true })
+  let restore = () => {}
+  const install = (value: unknown) => {
+    restore()
+    restore = installCredentials(value)
+  }
+  afterEach(() => {
+    restore()
+    restore = () => {}
+  })
 
-  it("reads a native get and create as the browser's own prompt", () => {
-    install({ get: native(), create: native() })
+  it("reads the browser's own methods as none", () => {
+    install({ get: NATIVE_GET, create: NATIVE_CREATE })
+    expect(passkeyExtensionFor()).toBe("none")
     expect(extensionAnswersPasskeys()).toBe(false)
     expect(extensionAnswersPasskeys("create")).toBe(false)
   })
 
-  it("reads a script get as an extension's, for a sign-in only", () => {
-    install({ get: script(), create: native() })
+  it("names 1Password and Bitwarden by the markers in their captured wrappers", () => {
+    install({ get: NATIVE_GET, create: wrapperFrom(ONEPASSWORD_CREATE) })
+    expect(passkeyExtensionFor()).toBe("1password")
+    expect(extensionAnswersPasskeys("create")).toBe(true)
+    expect(extensionAnswersPasskeys()).toBe(false)
+    install({ get: NATIVE_GET, create: wrapperFrom(BITWARDEN_CREATE) })
+    expect(passkeyExtensionFor()).toBe("bitwarden")
+  })
+
+  it("reads LastPass, Proton Pass and a plain script as other", () => {
+    for (const source of [LASTPASS_CREATE, PROTON_PASS_CREATE]) {
+      install({ get: NATIVE_GET, create: wrapperFrom(source) })
+      expect(passkeyExtensionFor()).toBe("other")
+    }
+    install({ get: NATIVE_GET, create: script() })
+    expect(passkeyExtensionFor()).toBe("other")
+  })
+
+  it("pins each capture's markers", () => {
+    expect(ONEPASSWORD_CREATE).toMatch(/\bhints\b/)
+    expect(ONEPASSWORD_CREATE).not.toMatch(/\bfallbackRequested\b/)
+    expect(BITWARDEN_CREATE).toMatch(/\bfallbackRequested\b/)
+    expect(BITWARDEN_CREATE).not.toMatch(/\bhints\b/)
+    for (const source of [LASTPASS_CREATE, PROTON_PASS_CREATE]) {
+      expect(source).not.toMatch(/\bhints\b|\bfallbackRequested\b|\[native code\]/)
+    }
+  })
+
+  it("checks Bitwarden's marker first and holds both markers to whole words", () => {
+    install({ create: wrapperFrom("function create(e){ return e.hints && e.fallbackRequested }") })
+    expect(passkeyExtensionFor()).toBe("bitwarden")
+    install({
+      create: wrapperFrom("function create(e){ return hintsFor(e) || e.fallbackRequestedAt }"),
+    })
+    expect(passkeyExtensionFor()).toBe("other")
+  })
+
+  it("reads a native print without the method's own name as a script", () => {
+    install({ get: NATIVE_GET, create: Object.create.bind(Object) })
+    expect(passkeyExtensionFor()).toBe("other")
+    expect(extensionAnswersPasskeys("create")).toBe(true)
+    expect(extensionAnswersPasskeys()).toBe(false)
+    install({ get: NATIVE_GET, create: new Proxy(Object.create, {}) })
+    expect(passkeyExtensionFor()).toBe("other")
+    install({ get: NATIVE_GET, create: Reflect.get })
+    expect(passkeyExtensionFor()).toBe("other")
+  })
+
+  /** A function whose print is `text`, as another engine would give it. */
+  const printing = (text: string) => {
+    const fn = () => null
+    const original = Function.prototype.toString
+    Function.prototype.toString = function (this: unknown) {
+      return this === fn ? text : original.call(this)
+    }
+    return { fn, restore: () => void (Function.prototype.toString = original) }
+  }
+
+  it("reads the browser's print whatever the engine's whitespace, and any other native print as a script", () => {
+    const prints = [
+      ["function create() {\n    [native code]\n}", "none"],
+      ["function create() { [native code] }", "none"],
+      ["function () { [native code] }", "other"],
+      ["function() {\n    [native code]\n}", "other"],
+      ["function ProxyObject() {\n    [native code]\n}", "other"],
+    ] as const
+    for (const [text, expected] of prints) {
+      const { fn, restore } = printing(text)
+      try {
+        install({ get: NATIVE_GET, create: fn })
+        expect(passkeyExtensionFor()).toBe(expected)
+        expect(extensionAnswersPasskeys("create")).toBe(expected !== "none")
+      } finally {
+        restore()
+      }
+    }
+  })
+
+  it("reads a script named create that only mentions the native print as a script", () => {
+    install({
+      create: wrapperFrom("function create(e){ /* [native code] */ return e.publicKey?.hints }"),
+    })
+    expect(passkeyExtensionFor()).toBe("1password")
+    expect(extensionAnswersPasskeys("create")).toBe(true)
+    install({
+      create: wrapperFrom('function create(){ return "function create() { [native code] }" }'),
+    })
+    expect(passkeyExtensionFor()).toBe("other")
+  })
+
+  it("stringifies create once, for presence and vendor together", () => {
+    const wrapper = wrapperFrom(ONEPASSWORD_CREATE)
+    const original = Function.prototype.toString
+    let prints = 0
+    Function.prototype.toString = function (this: unknown) {
+      if (this === wrapper) prints += 1
+      return original.call(this)
+    }
+    try {
+      install({ create: wrapper })
+      expect(passkeyExtensionFor()).toBe("1password")
+      expect(prints).toBe(1)
+    } finally {
+      Function.prototype.toString = original
+    }
+  })
+
+  it("never reads get for the class, while the boolean reads each call on its own", () => {
+    const reads: string[] = []
+    install({
+      get get() {
+        reads.push("get")
+        return script()
+      },
+      create: NATIVE_CREATE,
+    })
+    expect(passkeyExtensionFor()).toBe("none")
+    expect(reads).toEqual([])
     expect(extensionAnswersPasskeys()).toBe(true)
     expect(extensionAnswersPasskeys("create")).toBe(false)
   })
 
-  it("reads a script create as an extension's, for a creation only", () => {
-    install({ get: native(), create: script() })
-    expect(extensionAnswersPasskeys("create")).toBe(true)
-    expect(extensionAnswersPasskeys()).toBe(false)
+  it("reads create once, for presence and vendor together", () => {
+    let reads = 0
+    const wrapper = wrapperFrom(ONEPASSWORD_CREATE)
+    install({
+      get create() {
+        reads += 1
+        if (reads > 1) throw new Error("read twice")
+        return wrapper
+      },
+    })
+    expect(passkeyExtensionFor()).toBe("1password")
+    expect(reads).toBe(1)
   })
 
-  it("reads no WebAuthn as no extension", () => {
+  it("reads no WebAuthn, or a lookup that throws, as none", () => {
     install(undefined)
+    expect(passkeyExtensionFor()).toBe("none")
     expect(extensionAnswersPasskeys()).toBe(false)
     install({})
-    expect(extensionAnswersPasskeys()).toBe(false)
+    expect(passkeyExtensionFor()).toBe("none")
     expect(extensionAnswersPasskeys("create")).toBe(false)
-  })
-
-  it("reads a lookup that throws as no extension", () => {
     install({
+      get create(): never {
+        throw new Error("blocked")
+      },
       get get(): never {
         throw new Error("blocked")
       },
     })
+    expect(passkeyExtensionFor()).toBe("none")
     expect(extensionAnswersPasskeys()).toBe(false)
+    expect(extensionAnswersPasskeys("create")).toBe(false)
+  })
+
+  it("keeps the boolean true for a scripted create with no get at all", () => {
+    install({ create: script() })
+    expect(extensionAnswersPasskeys("create")).toBe(true)
+    expect(passkeyExtensionFor()).toBe("other")
   })
 })
 
@@ -1147,7 +1298,9 @@ describe("extension refusals", () => {
     async (operation) => {
       const error = await rejection(operation, "auth.zk.money", bitwardenRefusal())
       expect(error).toBeInstanceOf(RelatedOriginPasskeyError)
-      expect((error as Error).name).toBe("RelatedOriginPasskeyError")
+      expect(error).toMatchObject({ name: "RelatedOriginPasskeyError", bitwarden: true })
+      const other = new DOMException("RP not authorized", "SecurityError")
+      expect(await rejection(operation, "auth.zk.money", other)).toMatchObject({ bitwarden: false })
     },
   )
 
