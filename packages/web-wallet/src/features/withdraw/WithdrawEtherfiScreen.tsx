@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import {
@@ -9,6 +9,7 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
+import { fireEvent } from "../../lib/analytics"
 import { shortAddr } from "../../ui/format"
 import { useBack } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
@@ -49,6 +50,10 @@ export function WithdrawEtherfiScreen() {
   const [replacing, setReplacing] = useState(false)
   const [keep, setKeep] = useState(true)
   const [chosen, setChosen] = useState<Address>()
+
+  useEffect(() => {
+    fireEvent("withdraw_opened", { method: "etherfi" })
+  }, [])
 
   const usingSaved = !!saved && !replacing
   const raw = usingSaved ? saved : query.trim()
