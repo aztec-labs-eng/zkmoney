@@ -8317,11 +8317,16 @@ details[open] .ww-withdraw__warning-chevron {
   .ww-sheet__actions {
     --sheet-actions-fade: 16px;
     --sheet-actions-pad: var(--sheet-pad-bottom, var(--space-24));
+    /* The sheet's bottom padding, home indicator included: the bar covers it to the sheet's edge,
+       so nothing scrolls into view below the action. */
+    --sheet-actions-below: calc(var(--sheet-actions-pad) + var(--ww-safe-area-bottom, 0px));
     position: sticky;
-    bottom: 0;
+    bottom: calc(-1 * var(--sheet-actions-below));
     z-index: 1;
     margin-top: calc(-1 * var(--sheet-actions-fade));
+    margin-bottom: calc(-1 * var(--sheet-actions-below));
     padding-top: calc(var(--sheet-actions-fade) + var(--sheet-actions-pad));
+    padding-bottom: var(--sheet-actions-below);
     background: linear-gradient(
       to bottom,
       transparent,
