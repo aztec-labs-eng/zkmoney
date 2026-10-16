@@ -60,7 +60,7 @@ import {
   NoPrfError,
   currentDevicePosture,
   currentOpenInBrowserHref,
-  extensionAnswersPasskeys,
+  passkeyExtensionFor,
   inAppBrowserRefusal,
   isPasskeyCancelled,
   isPasskeyPolicyError,
@@ -292,7 +292,7 @@ const chromeAdviceFor = (err: { name: string }, attempted: CreateAttempt | undef
 /**
  * A Windows sign-up on this computer that 1Password answered without key material gets the
  * 1Password advice: its Windows app returns none, its browser extension does. The wording follows
- * whether an extension answers the page's creations.
+ * whether the script answering the page's creation is 1Password's.
  */
 function extensionAdviceFor(
   err: unknown,
@@ -302,7 +302,7 @@ function extensionAdviceFor(
   const { os, managers } = attempted.creation
   if (os !== "windows" || !managers.includes("1password")) return undefined
   if (!(err instanceof NoPrfError) || err.manager !== "1password") return undefined
-  return extensionAnswersPasskeys("create") ? "use" : "install"
+  return passkeyExtensionFor() === "1password" ? "use" : "install"
 }
 
 /** The pop-up a refusal points at answers only the 1Password option, so its retry opens there. */
@@ -533,6 +533,8 @@ export function OnboardingScreen({
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
   const [modalBusy, setModalBusy] = useState(mock?.busy ?? false)
   const [createBusyPhase, setCreateBusyPhase] = useState<"passkey" | "claim" | "paylink">("passkey")
+  // The sheet's warning for the creation its pick starts, set in the same click as the pick.
+  const [creationWarning, setCreationWarning] = useState<string>()
   const [modalError, setModalError] = useState<string>()
   // A refusal renders as its own state, with a retry where it has one; anything else is
   // `modalError` text.
@@ -985,6 +987,8 @@ export function OnboardingScreen({
     const previousStorageId = getActiveStorageId()
     lastAttempt.current = undefined
     setCreateBusyPhase("passkey")
+    // A pick the screen's own sheet took carries its warning in; every other run starts clean.
+    if (!unheldGate.current) setCreationWarning(undefined)
     setModalBusy(true)
     try {
       const elapsed = lapTimer()
@@ -1131,6 +1135,9 @@ export function OnboardingScreen({
         const prior = loadTicketSignupAccount(config.rpId, ticketId)
         if (prior) {
           if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
+          // A bound ticket signs in: the sheet's pick and its warning were for a creation.
+          unheldGate.current = undefined
+          setCreationWarning(undefined)
           const keys = await passkeyAttempt(REUSE_PASSKEY, gen, (own) =>
             reusePasskeyAccount(
               obsidionWallet,
@@ -2684,22 +2691,35 @@ export function OnboardingScreen({
       : "Creating your passkey…"
   // A drawn tag's passkey sheet stays up, its button spinning, until Home opens on the account.
   const draftBusy = !!draftTag && termsBusy && gateState.kind !== "awaiting-action"
+  // Only while the passkey creation itself runs: not the browser check, a ticket's sign-in or
+  // the claim work after the passkey exists.
+  const runningWarning =
+    createBusyPhase === "passkey" && gateState.kind === "idle" && !resumingTicket
+      ? creationWarning
+      : undefined
   // Cancel closes the sheet; a link's signup keeps its own way back.
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
-      <GateStep state={gateState} details={ticketSplit} tag={handle} />
+      <GateStep state={gateState} details={ticketSplit} tag={handle} onPick={setCreationWarning} />
     ) : draftBusy ? (
-      <PhoneSteps reach="unknown" busy={busyLabel} tag={handle} onChoose={() => {}} />
+      <PhoneSteps
+        reach="unknown"
+        busy={busyLabel}
+        warning={runningWarning}
+        tag={handle}
+        onChoose={() => {}}
+      />
     ) : termsBusy || inAppWait ? (
-      <OnboardingSpinnerBody label={busyLabel} />
+      <OnboardingSpinnerBody label={busyLabel} warning={runningWarning} />
     ) : (refusalRow && !refusalKeepsActions) || inAppCard ? null : ticketSheet ? (
       // A refusal or the in-app card leaves only what the card itself offers.
       <TicketSheet
         details={ticketSplit}
         tag={handle}
         disabled={!passkeysSupported() || ticketHeld}
-        onChoose={(choice, supported) => {
+        onChoose={(choice, supported, warning) => {
           unheldGate.current = { choice, supported }
+          setCreationWarning(warning)
           leaveTerms(false)
         }}
       />
@@ -2935,6 +2955,7 @@ export function OnboardingScreen({
               {gateState.kind === "awaiting-action" && (
                 <GateStep
                   state={gateState}
+                  onPick={setCreationWarning}
                   onCancel={() => {
                     markAttempts("userCancelled", true)
                     cancelGate()

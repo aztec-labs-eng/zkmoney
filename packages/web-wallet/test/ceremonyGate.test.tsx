@@ -8,6 +8,12 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  nativeCreate,
+  nativeGet,
+  onePasswordCreate,
+  otherCreate,
+} from "./support/passkeyExtensionStubs"
 import type {
   CeremonyGate,
   GateResult,
@@ -40,11 +46,10 @@ const PICKS = {
   key: { choice: "key", supported: ["YubiKey 5 security key"] },
   onePassword: { choice: "1password", supported: ["1Password"] },
 } satisfies Record<string, UnheldPick>
-/** Whether a script answers the page's passkey creation, as a password manager's extension does. */
+/** Whether 1Password's script answers the page's passkey creation, or the browser's own method. */
 const extension = (answers: boolean) => {
-  const native = Promise.resolve.bind(Promise)
   Object.defineProperty(navigator, "credentials", {
-    value: { get: native, create: answers ? async () => null : native },
+    value: { get: nativeGet, create: answers ? onePasswordCreate() : nativeCreate },
     configurable: true,
   })
 }
@@ -269,6 +274,17 @@ describe("useCeremonyGate", () => {
     const result = await act(() => handle.gate({ purpose: "create", unheld: PICKS.onePassword }))
     expect(result).toMatchObject({ choice: "1password", route: "this-device" })
     expect(container.textContent).toBe("idle")
+  })
+
+  it("holds the sheet on This Mac for a 1Password pick when the script answering is not 1Password's", async () => {
+    Object.defineProperty(navigator, "credentials", {
+      value: { get: nativeGet, create: otherCreate() },
+      configurable: true,
+    })
+    h.probeLaptopCreation.mockResolvedValue({ ...MAC, managers: ["apple", "gpm", "1password"] })
+    await mount("laptop")
+    const { state } = await heldFor(PICKS.onePassword)
+    expect(state.openOn).toBe("computer")
   })
 
   /** The sheet the gate holds for `unheld`, or the result if it held none. */

@@ -4,8 +4,8 @@ import {
   type SignUpChoice,
   type SignUpOptions,
   currentUserAgentInfoSync,
-  extensionAnswersPasskeys,
   ignoresHintsFor,
+  passkeyExtensionFor,
   signUpOptionsFor,
 } from "@obsidion/passkey-web"
 import type { IconName } from "@obsidion/web-ds"
@@ -21,12 +21,12 @@ export function signUpSheetOptions(input: {
   preferred?: SignUpChoice
   unfinished?: boolean
 }): SignUpOptions {
-  const extension = extensionAnswersPasskeys("create")
+  const extension = passkeyExtensionFor()
   const ua = currentUserAgentInfoSync()
   return signUpOptionsFor({
     ...input,
     extension,
-    refusedOften: localRefusalsOverLimit(extension),
+    refusedOften: localRefusalsOverLimit(extension !== "none"),
     ignoresHints: ignoresHintsFor(ua),
     os: ua.osFamily,
   })

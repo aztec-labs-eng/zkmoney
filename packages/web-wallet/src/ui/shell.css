@@ -6282,6 +6282,20 @@ details[open] .ww-withdraw__warning-chevron {
   line-height: 1.4;
   color: var(--text-primary);
 }
+/* While a creation runs with an extension zk.money cannot use: close its pop-up. */
+.ww-phone-steps__warning {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(254, 112, 139, 0.45);
+  border-radius: 12px;
+  background: var(--surface-pink);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  color: var(--accent-pink);
+}
 /* Footnotes over the legal line, at its size. */
 .ww-phone-steps > .ww-phone-steps__facts {
   justify-content: center;
