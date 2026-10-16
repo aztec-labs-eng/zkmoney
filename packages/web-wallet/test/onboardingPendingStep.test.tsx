@@ -1761,6 +1761,25 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(enteredWallet()).toBe(true)
   })
 
+  it("an ordinary signup never adopts a cached key a payment link's signup bound", async () => {
+    const { saveTicketSignupAccount } = await import("../src/features/paylink/ticketSignupAccount")
+    saveTicketSignupAccount("localhost", "some-link", {
+      credentialId: "cred-held",
+      l2Address: L2_ADDRESS,
+      tag: "taglink",
+    })
+    h.getAuthService.mockReturnValue({
+      recoverFromCache: async () => ({ credentialId: "cred-held", expectedAddress: L2_ADDRESS }),
+      clear: vi.fn(),
+      lockOut: vi.fn(),
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
+    expect(h.createAccount).toHaveBeenCalled()
+  })
+
   it("a nameless identity reuses the session's passkey, not the newest root on the browser", async () => {
     const { setActiveCredentialId, setActiveStorageId } = await import(
       "../src/platform/storage/activeStorage"
@@ -3638,7 +3657,9 @@ describe("the wallet owns signup", () => {
     sessionStorage.setItem("obsidion.drawn-offer", "brisk-otter")
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click())
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click(),
+      )
       expect(sessionStorage.getItem("obsidion.drawn-offer")).toBeNull()
       expect(h.createAccount).not.toHaveBeenCalled()
     })

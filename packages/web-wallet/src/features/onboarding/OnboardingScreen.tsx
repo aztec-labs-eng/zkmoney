@@ -94,6 +94,7 @@ import { endClaim, startClaim } from "../paylink/runningClaims"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import {
   beginTicketSignupAccount,
+  boundToTicketSignup,
   completeTicketSignupAccount,
   isTicketSignupCreating,
   loadTicketSignupAccount,
@@ -1180,6 +1181,8 @@ export function OnboardingScreen({
       const fromCache = async () => {
         const cached = await getAuthService()?.recoverFromCache?.()
         if (!cached?.expectedAddress) return undefined
+        // A key a payment link's signup made belongs to that link's signup, named for its tag.
+        if (!fromPaylink && boundToTicketSignup(config.rpId, cached.credentialId)) return undefined
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         const expectedAddress = cached.expectedAddress
         const keys = await passkeyAttempt(REUSE_PASSKEY, gen, (own) =>
