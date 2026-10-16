@@ -19,6 +19,7 @@ import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { stashInboundNameGrant } from "./features/onboarding/oxideOnboarding"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { discardIncompatiblePasskeyState } from "./platform/auth/discardIncompatiblePasskeyState"
+import { barretenbergWasm } from "./platform/bbWasm"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "./platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "./platform/storage/activeTabLifecycle"
 import { createPxeStore, opfsAvailable } from "./platform/storage/createPxeStore"
@@ -108,7 +109,7 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       const warmPxe = () => {
         void node.getBlock(BlockNumber.ZERO)
         // A failure resurfaces where the PXE first hashes.
-        BarretenbergSync.initSingleton().catch(() => {})
+        BarretenbergSync.initSingleton(barretenbergWasm()).catch(() => {})
       }
       // Whether the PXE boot waits needs the wallet database; only a pay page can wait.
       const payPage = isPayPath(location.pathname)

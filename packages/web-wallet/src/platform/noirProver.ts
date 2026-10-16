@@ -3,6 +3,7 @@ import initACVM, { compressWitness, executeCircuit } from "@aztec/noir-acvm_js/w
 import initABI, { abiEncode } from "@aztec/noir-noirc_abi/web/noirc_abi_wasm.js"
 import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
 import { createLogger } from "@aztec/foundation/log"
+import { barretenbergWasm } from "./bbWasm"
 
 export interface NoirCircuit {
   bytecode: string
@@ -31,7 +32,10 @@ export type NoirProofLap = "wasm" | "witness" | "backend" | "proof"
  * the PXE's prover would pass, so its thread-count line still prints.
  */
 export function proverBackend(): Promise<Barretenberg> {
-  return Barretenberg.initSingleton({ logger: createLogger("pxe:prover").verbose })
+  return Barretenberg.initSingleton({
+    logger: createLogger("pxe:prover").verbose,
+    ...barretenbergWasm(),
+  })
 }
 
 /** Starts the witness wasm and the proving backend, so a later proof finds both ready. */

@@ -7,6 +7,7 @@ import { defineConfig, loadEnv, type Connect, type Plugin, type ProxyOptions } f
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, gateBasicAuth, isPublicPath } from "./basicAuth.js"
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
+import { bbWasmAsset } from "./bbWasmAsset.js"
 import { resolveBuildCommit } from "./buildCommit.js"
 import { desktopSettingsGuard } from "./desktopSettingsGuard.js"
 import { l1RpcCapability } from "./l1RpcCapability.js"
@@ -203,6 +204,7 @@ export default defineConfig(({ mode }) => {
       nodePolyfills({ include: ["buffer", "assert", "util"] }),
       shimResolveFix,
       sqliteRuntimeAssets,
+      bbWasmAsset(),
       slimArtifacts(),
       wasmContentType,
       basicAuthGate,
