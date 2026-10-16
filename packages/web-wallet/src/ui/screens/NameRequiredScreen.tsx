@@ -26,7 +26,7 @@ export function NameRequiredScreen({ pending }: { pending?: boolean }) {
               title="Upgrade to send"
               lead="Upgrade to send and receive faster. Your balance stays safe."
             />
-            <PrimaryGradientButton title="Upgrade now" onClick={openMigrationDialog} />
+            <PrimaryGradientButton title="Upgrade now" onClick={() => openMigrationDialog()} />
             <button
               type="button"
               className="zkm-btn-reset ww-migration__later"

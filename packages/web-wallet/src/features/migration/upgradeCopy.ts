@@ -1,4 +1,5 @@
 import type { MetadataMigrationPhase, MetadataMigrationRecord } from "@obsidion/front-core"
+import type { UpgradeStatus } from "./migrationDialog"
 
 /** Where a run stands, as the upgrade dialog says it. */
 export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
@@ -45,3 +46,32 @@ export function continueLabel(record: MetadataMigrationRecord): string {
 /** Something was sent: a stale plan is kept, not prepared again. */
 const published = (record: MetadataMigrationRecord) =>
   !!record.bootstrapTx || !!record.subscriptionTx
+
+/** The dialog for an account whose registration is current here but not active yet. */
+export const finishingCopy = {
+  title: "Finish your upgrade",
+  lead: "Your account is being set up on the new version. Sending and withdrawing open once it's ready, in a few minutes.",
+}
+
+/** The dialog over a run the wallet follows to the end by itself. */
+export const followingLead = "Your funds are on their way. Nothing more is needed from you."
+
+/** Home's banner for where the upgrade stands (Figma 12709:35478); none while there is nothing to say. */
+export function upgradeBannerCopy(status: UpgradeStatus): { title: string; body?: string } | null {
+  switch (status.state) {
+    case "offered":
+      return {
+        title: "Faster zk.money available",
+        body: "Same wallet, but quicker transactions. Tap to upgrade.",
+      }
+    case "finishing":
+      return { title: finishingCopy.title }
+    case "running":
+    case "stopped":
+      return { title: status.phase ? upgradePhaseLabel[status.phase] : "Upgrading…" }
+    case "failed":
+      return { title: "Couldn't check your old funds", body: "Tap to try again." }
+    default:
+      return null
+  }
+}

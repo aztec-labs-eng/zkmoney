@@ -1,6 +1,7 @@
 import { GradientText } from "@obsidion/web-ds"
 import badge from "../../assets/migration/upgrade-badge.webp"
-import { openMigrationDialog, useUpgradeOffered } from "./migrationDialog"
+import { openMigrationDialog, useUpgradeStatus } from "./migrationDialog"
+import { upgradeBannerCopy } from "./upgradeCopy"
 import "./migration.css"
 
 /** How each sheet that offers the upgrade opens (Figma 12709:36185). */
@@ -16,22 +17,21 @@ export function UpgradeIntro({ title, lead }: { title: string; lead: string }) {
   )
 }
 
-/** Home's offer of the upgrade while the account has one to make (Figma 12709:35478). */
+/** Home's banner while the account has an upgrade to make, finish or follow; it opens the dialog. */
 export function UpgradeBanner() {
-  if (!useUpgradeOffered()) return null
+  const copy = upgradeBannerCopy(useUpgradeStatus())
+  if (!copy) return null
   return (
     <button
       type="button"
       className="zkm-btn-reset ww-banner ww-banner--upgrade"
       data-testid="upgrade-banner"
-      onClick={openMigrationDialog}
+      onClick={() => openMigrationDialog()}
     >
       <img src={badge} alt="" />
       <span className="ww-banner__text">
-        <span className="ww-banner__title">Faster zk.money available</span>
-        <span className="ww-banner__body">
-          Same wallet, but quicker transactions. Tap to upgrade.
-        </span>
+        <span className="ww-banner__title">{copy.title}</span>
+        {copy.body && <span className="ww-banner__body">{copy.body}</span>}
       </span>
     </button>
   )

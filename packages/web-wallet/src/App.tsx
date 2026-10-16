@@ -45,7 +45,10 @@ import {
   watchRegistrationRail,
 } from "./features/onboarding/webRegistration"
 import { walletResumeExtras } from "./features/onboarding/registrationResume"
-import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
+import {
+  SponsoredRailReadinessMount,
+  useSponsoredRailPending,
+} from "./features/onboarding/sponsoredRailReadiness"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import {
@@ -329,6 +332,7 @@ function WalletGate() {
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
       <NotificationsMount />
+      {!isDemoMode() && <SponsoredRailReadinessMount />}
       {!isDemoMode() && <PaylinkClaimMount />}
       {/* Chain-native incoming-transfer ingest — independent of XMTP and the leader lock. */}
       {!isDemoMode() && <TransferScannerMount />}
@@ -337,8 +341,8 @@ function WalletGate() {
       <WebSavingsProvider>
         <Outlet />
       </WebSavingsProvider>
-      {/* Funds-gated: pops the upgrade dialog when a retired deployment still holds value.
-          Last so it stacks above any route-level sheet (same z-index, later in DOM). */}
+      {/* Where the account's upgrade stands, and its dialog on request. Last so the dialog stacks
+          above any route-level sheet (same z-index, later in DOM). */}
       <MigrationDetectionMount />
     </UnlockGate>
   )
