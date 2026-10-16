@@ -156,10 +156,10 @@ The wallet refunds its notes and deposits from frozen portal A and settles them 
    pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal
    ```
    `--unprocessed-after <L1 tx hash>` instead leaves that transaction's portal deposit unprocessed: it closes the deposit's Inbox tree, freezes before a checkpoint absorbs it, mines L1 past its finality, and prints whether it froze unprocessed. It refuses once a checkpoint has absorbed the deposit. On one rollup, step 5's deploys are L2 activity after any earlier deposit, so §6c is where to leave one unprocessed.
-7. Browser: reload → **Move funds** → approve the passkey once for the metadata update and once per refund batch (three here: the metadata update, the notes, the deposit).
+7. Browser: reload → **Upgrade now** → approve the passkey once for the metadata update and once per refund batch (three here: the metadata update, the notes, the deposit).
 8. Browser: reload. There is no migration prompt.
 
-Expect the migration to settle about two and a half minutes after **Move funds**, and the funds to reach B about two minutes later. B receives the notes and the deposit less one relayer tip per refund batch, the metadata fee and a deposit fee per remainder. The open link stays on A; the dialog lists it under "Also there".
+Expect the upgrade to settle about two and a half minutes after **Upgrade now**, and the funds to reach B about two minutes later. B receives the notes and the deposit less one relayer tip per refund batch, the metadata fee and a deposit fee per remainder. The open link stays on A; the dialog lists it under "Also there".
 
 **Verify the payout independently:** [A]
 ```shell
@@ -220,11 +220,11 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
    ```shell
    curl -s localhost:8083/profiles/sandbox.json | jq '.current, (.versions | map_values(.nodeUrl))'
    ```
-8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. The migration dialog opens.
-9. Browser: **Move funds** → approve each passkey prompt as the dialog counts it (**Approve k of N**): the metadata update, the notes, and each deposit. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left. Once the last approval is proven, the dialog closes into the bell; keep the tab open until the bell's running row ends, when every batch is sent.
+8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. The upgrade dialog opens, with the Home banner behind it.
+9. Browser: **Upgrade now** → approve each passkey prompt as the dialog counts it (**Approve k of N**): the metadata update, the notes, and each deposit. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left. Once the last approval is proven, the dialog closes into the bell; keep the tab open until the bell's running row ends, when every batch is sent.
 10. Browser: reload. There is no migration prompt, and activity lists each batch leaving the old version beside its arrival.
 
-Expect steps 3–5 to take under three minutes, the migration to settle about 220 s after **Move funds**, and the funds to reach rollup 2 about two minutes later.
+Expect steps 3–5 to take under three minutes, the upgrade to settle about 220 s after **Upgrade now**, and the funds to reach rollup 2 about two minutes later.
 
 Verify the payout: §6b's **Verify the payout independently**, unchanged — A and B's L1 state lives on the one anvil both rollups share.
 

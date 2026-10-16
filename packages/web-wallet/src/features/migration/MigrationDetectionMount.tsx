@@ -1,7 +1,7 @@
 import { reloadPage } from "../../platform/storage/walletStorage"
 import { Modal } from "../../ui/Modal"
 /**
- * Boot-time migration detection: pop the "Migration detected" modal when the signed-in account
+ * Boot-time migration detection: pop the upgrade dialog when the signed-in account
  * still holds residual funds on a retired oxide deployment (`probeAccountResiduals`). Mounted
  * inside WalletGate (post-PXE, post-unlock) because the probes need the wallet + account.
  *
@@ -9,13 +9,13 @@ import { Modal } from "../../ui/Modal"
  * them to `PendingPaylinkMigrationService`, which waits out the window and mints a reclaim
  * notification once chain time passes it.
  *
- * "Later" is a SESSION dismiss only — funds on a retired deployment stay detectable, so the modal
- * returns next boot until they are moved. Detection failures are swallowed: this must never break
- * the wallet's boot. "Move funds" runs the exit half of the migration (`runIntraRollupMigration`)
- * under `OperationHandOff`: the modal shows the working beat, labeled "Publishing your new address"
- * while the arrival publishes, until the passkey signs the burn; then it closes into the bell and
- * the exit and the arrival ride the withdrawal and deposit rails. Residuals with nothing to do
- * right now become a notification instead of a modal.
+ * "Maybe later" is a SESSION dismiss only — funds on a retired deployment stay detectable, so the
+ * modal returns next boot until they are moved. Detection failures are swallowed: this must never
+ * break the wallet's boot. On an intra-rollup migration "Upgrade now" runs its exit half
+ * (`runIntraRollupMigration`) under `OperationHandOff`: the modal shows the working beat, labeled
+ * "Publishing your new address" while the arrival publishes, until the passkey signs the burn; then
+ * it closes into the bell and the exit and the arrival ride the withdrawal and deposit rails.
+ * Residuals with nothing to do right now become a notification instead of a modal.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -27,7 +27,6 @@ import {
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
-  metadataMigrationPhaseLabel,
   runMetadataMigration,
   type MetadataMigrationRecord,
 } from "@obsidion/front-core"
@@ -63,9 +62,15 @@ import {
 import { runUserFlow, useUserFlowActive } from "../provingGate"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { PayWorking } from "../contacts/PayWorking"
+import { UpgradeIntro } from "./UpgradeIntro"
+import { upgradePhaseLabel, upgradeStopText } from "./upgradeCopy"
 import "./migration.css"
 import { createWebMetadataMigration, webMetadataMigrationKey } from "./createWebMetadataMigration"
-import { setRegistrationMigrationNeeded, useMigrationDialogRequest } from "./migrationDialog"
+import {
+  setRegistrationMigrationNeeded,
+  setUpgradeOffered,
+  useMigrationDialogRequest,
+} from "./migrationDialog"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 
@@ -401,6 +406,11 @@ export function MigrationDetectionMount() {
   const registrationUpdate = metadataFlow && !!source
   useEffect(() => setRegistrationMigrationNeeded(registrationUpdate), [registrationUpdate])
   useEffect(() => () => setRegistrationMigrationNeeded(false), [])
+  useEffect(
+    () => setUpgradeOffered(registrationUpdate && !runActive),
+    [registrationUpdate, runActive],
+  )
+  useEffect(() => () => setUpgradeOffered(false), [])
   const request = useMigrationDialogRequest()
   const seenRequest = useRef(request)
   useEffect(() => {
@@ -416,6 +426,8 @@ export function MigrationDetectionMount() {
   const moving = (executing && (metadataFlow ? quoteOf(executing)?.movable : migratable?.balance)) ?? 0n
   // A frozen source's run goes to the bell once approved. A live source withdraws each later batch
   // when it reaches it, and an externally funded run waits on the user's transfer: both stay here.
+  // With nothing to move from, the user funds the upgrade themselves.
+  const external = !!source && source.portal.toLowerCase() === current?.portal.toLowerCase()
   const handsOff =
     metadataFlow && (!!executing?.frozen || planSourceState(metadataRecord) === "frozen")
   // What a fresh run's batches pay, and the approvals they ask for. A resumed run keeps the
@@ -588,8 +600,10 @@ export function MigrationDetectionMount() {
                     onPrepared: () => setPrepared(true),
                   })
                   if (run.signal.aborted) throw new Error("Cancelled")
-                  if (record?.phase === "needsAttention" || record?.phase === "needsApproval")
+                  if (record?.phase === "needsAttention" || record?.phase === "needsApproval") {
+                    console.warn("[migration] stopped:", record.error)
                     throw new UpgradeStopped(record.error)
+                  }
                   return record
                 },
               )
@@ -660,7 +674,7 @@ export function MigrationDetectionMount() {
           <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
             A new version of zk.money is live
           </GradientText>
-          <p className="ww-logout__body">Reload to move your funds to it.</p>
+          <p className="ww-logout__body">Reload to upgrade to it.</p>
           <div className="ww-logout__actions">
             <PrimaryGradientButton
               title="Later"
@@ -723,13 +737,13 @@ export function MigrationDetectionMount() {
       </Modal>
     )
   }
-  const phase = metadataRecord ? metadataMigrationPhaseLabel[metadataRecord.phase] : undefined
+  const phase = metadataRecord ? upgradePhaseLabel[metadataRecord.phase] : undefined
   const working = runActive && !handedOff && (handsOff || !metadataFlow)
   const approvals = metadataRecord?.approvals
   return (
     <Modal
       variant="bare"
-      label="Move your funds"
+      label="Upgrade zk.money"
       className="ww-modal--create"
       onClose={working && !metadataFlow ? undefined : close}
     >
@@ -757,24 +771,31 @@ export function MigrationDetectionMount() {
             <div className="ww-modal__close">
               <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
             </div>
-            <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-              {migratable
-                ? "Move your funds"
-                : source
-                  ? "Update your wallet registration"
-                  : "Couldn't check your old funds"}
-            </GradientText>
-            <p className="ww-migration__lead">
-              {migratable
-                ? (amount
-                    ? `${amount} sits on a retired version of the network. Move it now. `
-                    : "Your funds sit on a retired version of the network. Move them now. ") +
-                  (handsOff ? "Your keys stay the same." : "One tap, your keys stay the same.")
-                : source
-                  ? "Update your wallet registration for this version. With no old funds, you " +
-                    "will need to fund the migration address."
-                  : "Some funds on a retired version could not be checked. Try again to see them."}
-            </p>
+            {source ? (
+              <UpgradeIntro
+                title="Upgrade to a faster zk.money"
+                lead={
+                  external
+                    ? "Upgrade to send and receive faster. With nothing on the old version that " +
+                      "can move, you fund the upgrade yourself."
+                    : "Upgrade to send and receive faster. Your balance stays safe."
+                }
+              />
+            ) : (
+              <>
+                <GradientText
+                  gradient="title"
+                  size={24}
+                  weight={700}
+                  style={{ textAlign: "center" }}
+                >
+                  Couldn't check your old funds
+                </GradientText>
+                <p className="ww-migration__lead">
+                  Some funds on an old version could not be checked. Try again to see them.
+                </p>
+              </>
+            )}
             {migratable && (
               <div className="ww-pay__summary">
                 {amount && <ConfirmationSheetDetailRow label="Amount" value={amount} />}
@@ -820,24 +841,24 @@ export function MigrationDetectionMount() {
             {phase && <p className="ww-migration__note">{phase}</p>}
             {metadataRecord?.error && (
               <p className="ww-migration__note" role="alert">
-                {metadataRecord.error}
+                {upgradeStopText(metadataRecord)}
               </p>
             )}
             {funding && metadataRecord?.phase !== "done" && (
               <p className="ww-migration__note">
-                {funding.external ? "Fund" : "Your source funds will arrive at"} your prepared
-                migration address <code>{funding.address}</code>.
-                {funding.external && (
+                {funding.external ? (
                   <>
-                    {" "}
                     Send at least {formatUnits(funding.minimumAmount, funding.decimals)}{" "}
-                    {funding.symbol} (token <code>{funding.token}</code>) on L1 to cover the fee and
-                    a positive deposit.
+                    {funding.symbol} (token <code>{funding.token}</code>) on Ethereum to your
+                    upgrade address <code>{funding.address}</code>.
+                  </>
+                ) : (
+                  <>
+                    Your old funds go to your upgrade address <code>{funding.address}</code>.
                   </>
                 )}{" "}
-                The settlement fee is {formatUnits(funding.fee, funding.decimals)} {funding.symbol};
-                the remainder is deposited into your wallet. The metadata update and deposit are
-                visible together on L1.
+                {formatUnits(funding.fee, funding.decimals)} {funding.symbol} pays for the upgrade;
+                the rest reaches your balance.
               </p>
             )}
             {migratable && notes.length > 0 && (
@@ -852,14 +873,12 @@ export function MigrationDetectionMount() {
               <PrimaryGradientButton
                 title={
                   runActive
-                    ? "Migrating…"
+                    ? "Upgrading…"
                     : busy
                       ? busyLabel
-                      : metadataRecord
+                      : resumeSource && metadataRecord
                         ? continueLabel(metadataRecord)
-                        : migratable
-                          ? "Move funds"
-                          : "Migrate"
+                        : "Upgrade now"
                 }
                 isDisabled={busy || runActive}
                 onClick={() => void onMigrate()}
@@ -872,7 +891,7 @@ export function MigrationDetectionMount() {
               />
             )}
             <button type="button" className="zkm-btn-reset ww-migration__later" onClick={close}>
-              {runActive ? "Close" : "Later"}
+              {runActive ? "Close" : "Maybe later"}
             </button>
           </>
         )}
@@ -912,7 +931,7 @@ function continueLabel(record: MetadataMigrationRecord): string {
   const approvals = record.approvals
   if (approvals && approvals.approved < approvals.total)
     return `Continue approving (${approvals.approved + 1} of ${approvals.total})`
-  return "Continue migration"
+  return "Continue upgrade"
 }
 
 /** Funds a source's first batch could move: a balance, or a frozen source's unclaimed deposits. */

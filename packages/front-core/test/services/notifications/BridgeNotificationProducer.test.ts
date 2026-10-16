@@ -377,7 +377,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       feed.emit([exit("awaiting_proven")])
       await producer.flush()
       expect(notifications.list()).toMatchObject([
-        { title: "Moving funds", description: "$4 · Leaving old network", pending: true },
+        { title: "Upgrading", description: "$4 · Leaving old version", pending: true },
       ])
     })
 
@@ -399,7 +399,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       feed.emit([exit("done"), sipaDeposit({ phase: "claimed", endTime: 1_200 })])
       await producer.flush()
       const titles = notifications.list().map((e) => e.title)
-      expect(titles).toContain("Migration complete")
+      expect(titles).toContain("Upgrade complete")
       expect(notifications.list().map((e) => e.description)).toContain("$10 arrived")
       expect(titles).not.toContain("Withdrawal complete")
       expect(titles).not.toContain("Deposit complete")
@@ -425,7 +425,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       ])
       await producer.flush()
       const titles = notifications.list().map((e) => e.title)
-      expect(titles).toContain("Migration complete")
+      expect(titles).toContain("Upgrade complete")
       expect(titles).not.toContain("Deposit complete")
     })
 
@@ -434,7 +434,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       feed.emit([sipaDeposit({ phase: "claimed", intent: "metadata", endTime: 1_200 })])
       await producer.flush()
       const titles = notifications.list().map((e) => e.title)
-      expect(titles).toContain("Migration complete")
+      expect(titles).toContain("Upgrade complete")
       expect(titles).not.toContain("Deposit complete")
     })
 
@@ -469,22 +469,22 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         await withdrawals.create(exit("awaiting_proven").record as WithdrawalRecord)
         await sipa.upsert(deposit.sipaAddress, { phase: "resolved" }, fallback)
         await real.flush()
-        expect(pending()).toEqual(["$4 · Leaving old network"])
+        expect(pending()).toEqual(["$4 · Leaving old version"])
 
         // Published and discovered, still unfunded: the exit's row alone says where the funds are.
         await sipa.upsert(deposit.sipaAddress, { phase: "broadcast", amount: "0" }, fallback)
         await real.flush()
-        expect(pending()).toEqual(["$4 · Leaving old network"])
+        expect(pending()).toEqual(["$4 · Leaving old version"])
 
         await withdrawals.patch("withdraw-local-id", { phase: "done", endTime: 1_100 })
         await sipa.upsert(deposit.sipaAddress, { phase: "sweeping", amount: "4" }, fallback)
         await real.flush()
-        expect(pending()).toEqual(["$4 · Arriving on new network"])
+        expect(pending()).toEqual(["$4 · Arriving on new version"])
 
         await sipa.upsert(deposit.sipaAddress, { phase: "claimed", endTime: 1_200 }, fallback)
         await real.flush()
         expect(pending()).toEqual([])
-        expect(notifications.list().map((e) => e.title)).toContain("Migration complete")
+        expect(notifications.list().map((e) => e.title)).toContain("Upgrade complete")
       } finally {
         real.stop()
       }

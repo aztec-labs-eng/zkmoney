@@ -223,8 +223,8 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     // OX-2136: the browser answers a passkey request only while the run is preparing, as Chrome
     // refuses one with no user activation; the click opens that window.
     await page.evaluate(() => ((window as unknown as QaWindow).__approvalGate.armed = true))
-    await modal.getByRole("button", { name: "Move funds" }).click()
-    stamp("clicked Move funds")
+    await modal.getByRole("button", { name: "Upgrade now" }).click()
+    stamp("clicked Upgrade now")
     let lastNote = ""
     let lastPhase = ""
     // The durable record settles, whatever the modal shows.
@@ -373,14 +373,14 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     if (await emptyLogIn.isVisible()) await emptyLogIn.click()
     await signInAsListed(emptyPage, emptyHandle)
     await approveAgainIfAsked(emptyPage, emptyModal, stamp)
-    await expect(emptyModal).toContainText("Update your wallet registration", { timeout: 600_000 })
+    await expect(emptyModal).toContainText("you fund the upgrade yourself", { timeout: 600_000 })
     await emptyPage.screenshot({ path: logPath("empty-registration.png") })
-    await emptyModal.getByRole("button", { name: "Later" }).click()
+    await emptyModal.getByRole("button", { name: "Maybe later" }).click()
     await navigateTo(emptyPage, "Send")
     const gate = emptyPage.getByTestId("registration-update")
     await expect(gate).toBeVisible({ timeout: 300_000 })
-    await gate.getByRole("button", { name: "Update registration" }).click()
-    await expect(emptyModal).toContainText("Update your wallet registration")
+    await gate.getByRole("button", { name: "Upgrade now" }).click()
+    await expect(emptyModal).toContainText("you fund the upgrade yourself")
     stamp("the empty account is asked to update its registration, from the gate too")
 
     if (process.env.QA_PAUSE) await page.pause()

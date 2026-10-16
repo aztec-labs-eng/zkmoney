@@ -333,7 +333,7 @@ function WalletGate() {
       <WebSavingsProvider>
         <Outlet />
       </WebSavingsProvider>
-      {/* Funds-gated: pops "Migration detected" when a retired deployment still holds value.
+      {/* Funds-gated: pops the upgrade dialog when a retired deployment still holds value.
           Last so it stacks above any route-level sheet (same z-index, later in DOM). */}
       <MigrationDetectionMount />
     </UnlockGate>

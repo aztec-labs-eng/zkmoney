@@ -47,8 +47,8 @@ export type ActivityCsvType =
   | "Deposit"
   | "Withdrawal"
   | "Name registration"
-  | "Migration out"
-  | "Migration in"
+  | "Upgrade out"
+  | "Upgrade in"
   | "Savings deposit"
   | "Savings withdrawal"
 
@@ -188,7 +188,7 @@ const WITHDRAWAL_TYPE: Record<WithdrawalKind, ActivityCsvType> = {
   "balance": "Withdrawal",
   "paylink": "Payment link paid to Ethereum",
   "registration": "Name registration",
-  "migration": "Migration out",
+  "migration": "Upgrade out",
   "savings-in": "Savings deposit",
   "savings-out": "Savings withdrawal",
 }
@@ -205,8 +205,8 @@ const DEPOSIT_TYPE: Record<DepositKind, ActivityCsvType> = {
   deposit: "Deposit",
   request: "Payment request paid",
   registration: "Name registration",
-  migration: "Migration in",
-  metadata: "Migration in",
+  migration: "Upgrade in",
+  metadata: "Upgrade in",
 }
 
 type ItemRows = (item: ActivityItem, ctx: ItemContext) => ActivityCsvRow[]
@@ -417,7 +417,7 @@ function upgradeRow(batch: UpgradeBatchItem): ActivityCsvRow {
   const fee = BigInt(batch.exitFee)
   return {
     timestampMs: batch.startTime,
-    type: "Migration out",
+    type: "Upgrade out",
     sent: money(gross - fee, DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL),
     fee: money(fee, DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL),
     counterparty: { address: batch.recipient, network: "Ethereum" },

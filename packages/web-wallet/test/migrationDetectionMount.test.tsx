@@ -47,7 +47,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     checkSpentViaPaylinkService: () => async () => new Map(),
     AppNotificationStore: { get: () => notes.store },
     runMetadataMigration: h.runMetadata,
-    metadataMigrationPhaseLabel: { awaitingMessages: "Waiting for your deposit and sponsorship" },
   }
 })
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about the sheet's content.
@@ -110,7 +109,7 @@ const residualsRow = () => notes.store.get("migration:residuals")
 const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
   "../src/features/migration/MigrationDetectionMount"
 )
-const { openMigrationDialog, useRegistrationMigrationNeeded } = await import(
+const { openMigrationDialog, useRegistrationMigrationNeeded, useUpgradeOffered } = await import(
   "../src/features/migration/migrationDialog"
 )
 
@@ -231,11 +230,11 @@ describe("MigrationDetectionMount — metadata external funding", () => {
     expect(h.runMetadata).not.toHaveBeenCalled()
     await act(async () => {
       ;[...container.querySelectorAll("button")]
-        .find((button) => button.textContent === "Migrate")!
+        .find((button) => button.textContent === "Upgrade now")!
         .click()
     })
     expect(container.textContent).toContain("0.500000000000000001 DAI")
-    expect(container.textContent).toContain("settlement fee is 0.5 DAI")
+    expect(container.textContent).toContain("0.5 DAI pays for the upgrade")
     expect(container.textContent).toContain("0x" + "12".repeat(20))
     expect(container.textContent).toContain("0x" + "34".repeat(20))
     expect(h.runMetadata).toHaveBeenCalledTimes(1)
@@ -275,10 +274,10 @@ describe("MigrationDetectionMount — frozen sources", () => {
     session({ movable: 20n * 10n ** 18n })
     probe(frozen({ sweptDeposits: 2 }))
     await render()
-    expect(detectedModal()?.textContent).toContain("$20.00 sits on a retired version")
+    expect(detectedModal()?.textContent).toContain("Amount $20.00")
     expect(detectedModal()?.textContent).toContain("Amount $20.00")
     expect(detectedModal()?.textContent).not.toContain("Also there")
-    expect(button("Move funds")).toBeDefined()
+    expect(button("Upgrade now")).toBeDefined()
   })
 
   it("sums up what the upgrade moves, what it pays and the approvals it asks for", async () => {
@@ -432,7 +431,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
       // The run's first refund executes before it stops.
       quotes.b = 20n
       h.runMetadata.mockResolvedValue({ ...record, phase: "needsAttention", error: "x" })
-      await act(async () => button("Continue migration")!.click())
+      await act(async () => button("Continue upgrade")!.click())
       expect(detectedModal()?.textContent).toContain("Amount $20.00")
     })
   })
@@ -546,7 +545,7 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
     probe({ sweptDeposits: 1 })
     await remount()
     expect(residualsRow()).toBeNull()
-    expect(button("Move funds")).toBeDefined()
+    expect(button("Upgrade now")).toBeDefined()
   })
 })
 
@@ -592,7 +591,7 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
       pendingWithdrawals: 0,
     })
   const registrationPrompt = () =>
-    detectedModal()?.textContent?.includes("Update your wallet registration")
+    detectedModal()?.textContent?.includes("you fund the upgrade yourself")
   let flag: () => boolean
   function Flag() {
     const needed = useRegistrationMigrationNeeded()
@@ -614,7 +613,7 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     probe()
     await renderWithFlag()
     expect(registrationPrompt()).toBe(true)
-    expect(button("Migrate")).toBeDefined()
+    expect(button("Upgrade now")).toBeDefined()
     expect(sessionFor).toHaveBeenCalledWith(current.portal)
     expect(flag()).toBe(true)
   })
@@ -650,7 +649,7 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     expect(needsMigration).not.toHaveBeenCalled()
     expect(registrationPrompt()).toBeFalsy()
     await act(async () => settle(true))
-    expect(detectedModal()?.textContent).toContain("Move your funds")
+    expect(detectedModal()?.textContent).toContain("Your balance stays safe.")
   })
 
   it("asks once a retry completes the inventory", async () => {
@@ -671,7 +670,7 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     // The deposit arrives before the run stops.
     probe(live({ balance: 95n * 10n ** 18n }))
     h.runMetadata.mockResolvedValue({ plan: "signed-plan", phase: "needsAttention", error: "x" })
-    await act(async () => button("Move funds")!.click())
+    await act(async () => button("Upgrade now")!.click())
     expect(detectedModal()?.textContent).not.toContain("in transit")
   })
 
@@ -679,8 +678,8 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     movable.mockResolvedValue(true)
     probe(live({ balance: 85n * 10n ** 18n }))
     await render()
-    expect(detectedModal()?.textContent).toContain("Move your funds")
-    await act(async () => button("Move funds")!.click())
+    expect(detectedModal()?.textContent).toContain("Your balance stays safe.")
+    await act(async () => button("Upgrade now")!.click())
     expect(needsMigration).not.toHaveBeenCalled()
     expect(sessionFor).not.toHaveBeenCalledWith(current.portal)
     expect(h.runMetadata).toHaveBeenCalledTimes(1)
@@ -689,7 +688,7 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
   it("reopens on request after Later", async () => {
     probe()
     await render()
-    await act(async () => button("Later")!.click())
+    await act(async () => button("Maybe later")!.click())
     expect(detectedModal()).toBeNull()
     await act(async () => openMigrationDialog())
     expect(registrationPrompt()).toBe(true)
@@ -741,7 +740,7 @@ describe("MigrationDetectionMount — metadata resume", () => {
     await render()
     expect(h.runMetadata).not.toHaveBeenCalled()
     const button = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Migrate",
+      (b) => b.textContent === "Upgrade now",
     )!
     await act(async () => {
       button.click()
@@ -753,13 +752,13 @@ describe("MigrationDetectionMount — metadata resume", () => {
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
     expect(button.disabled).toBe(true)
-    expect(container.textContent).toContain("Waiting for your deposit and sponsorship")
+    expect(container.textContent).toContain("Waiting for your first transfer to arrive")
     await act(async () => finish())
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      "Destination registry changed",
+      "Your upgrade stopped before it finished. Continue to try again.",
     )
     expect(button.disabled).toBe(false)
-    expect(button.textContent).toBe("Continue migration")
+    expect(button.textContent).toBe("Continue upgrade")
     await act(async () => button.click())
     expect(h.runMetadata).toHaveBeenCalledTimes(2)
     await act(async () => finish())
@@ -796,9 +795,9 @@ describe("MigrationDetectionMount — metadata resume", () => {
         pendingWithdrawals: 0,
       })
       await render()
-      expect(button("Continue migration")).toBeDefined()
+      expect(button("Continue upgrade")).toBeDefined()
       expect(h.runMetadata).not.toHaveBeenCalled()
-      await act(async () => button("Continue migration")!.click())
+      await act(async () => button("Continue upgrade")!.click())
       expect(h.runMetadata).toHaveBeenCalledTimes(1)
     } finally {
       saved.mockRestore()
@@ -864,7 +863,7 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
   it("opens the dialog once the run needs the user", async () => {
     h.runMetadata.mockResolvedValue({ ...record, phase: "recovering" })
     await render()
-    expect(button("Continue migration")).toBeDefined()
+    expect(button("Continue upgrade")).toBeDefined()
   })
 })
 
@@ -941,7 +940,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   })
   const move = async () => {
     await render()
-    await act(async () => button("Move funds")!.click())
+    await act(async () => button("Upgrade now")!.click())
   }
 
   it("holds the dialog through every approval, and a cancel sends nothing", async () => {
@@ -998,7 +997,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(showReportableError).not.toHaveBeenCalled()
     runTo(null, false)
     await act(async () => openMigrationDialog())
-    await act(async () => button("Continue migration")!.click())
+    await act(async () => button("Continue upgrade")!.click())
     expect(runRow()).toBeNull()
   })
 
@@ -1031,7 +1030,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     runTo({ phase: "needsAttention", plan: "p", error: "The relayer is down" })
     await render()
     h.probe.mockImplementation(() => new Promise(() => {}))
-    await act(async () => button("Move funds")!.click())
+    await act(async () => button("Upgrade now")!.click())
     expect(runRow()).toMatchObject({ title: "Your upgrade needs you" })
   })
 
@@ -1042,8 +1041,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     )
     await render()
     h.probe.mockImplementation(() => new Promise(() => {}))
-    await act(async () => button("Move funds")!.click())
-    expect(detectedModal()?.textContent).toContain("Not allowed")
+    await act(async () => button("Upgrade now")!.click())
+    expect(detectedModal()?.textContent).toContain("The passkey request was cancelled")
     expect(button("Continue approving (2 of 6)")?.disabled).toBe(false)
   })
 
@@ -1057,7 +1056,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     })
     runTo(null)
     await render()
-    await act(async () => button("Continue migration")!.click())
+    await act(async () => button("Continue upgrade")!.click())
     expect(detectedModal()).toBeNull()
     expect(operation()?.handedOffAt).toBeDefined()
   })
@@ -1068,9 +1067,9 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     const scans: ((found: unknown) => void)[] = []
     h.probe.mockImplementation(() => new Promise((resolve) => scans.push(resolve)))
     runTo({ phase: "needsAttention", plan: "p", error: "first" }, false)
-    await act(async () => button("Move funds")!.click())
+    await act(async () => button("Upgrade now")!.click())
     runTo({ phase: "needsAttention", plan: "p", error: "second" }, false)
-    await act(async () => button("Continue migration")!.click())
+    await act(async () => button("Continue upgrade")!.click())
     const quotes = quote.mock.calls.length
     await act(async () => scans[0]!(inventory))
     expect(quote.mock.calls.length).toBe(quotes)
@@ -1093,6 +1092,57 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await act(async () => openMigrationDialog())
     expect(detectedModal()?.textContent).toContain("Fees $1.00")
     expect(detectedModal()?.textContent).toContain("Approvals 3")
+  })
+
+  it("offers the upgrade on Home only while no run is going", async () => {
+    let offered = () => false
+    function Offer() {
+      const shown = useUpgradeOffered()
+      offered = () => shown
+      return null
+    }
+    h.runMetadata.mockImplementationOnce(
+      (_c: unknown, o: { onPrepared(): void; signal: AbortSignal }) => {
+        o.onPrepared()
+        return untilAborted(o.signal)
+      },
+    )
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <MigrationDetectionMount />
+          <Offer />
+        </QueryClientProvider>,
+      )
+    })
+    expect(offered()).toBe(true)
+    await act(async () => button("Upgrade now")!.click())
+    expect(offered()).toBe(false)
+  })
+
+  it("never asks a saved run to fund its own upgrade", async () => {
+    boot({ phase: "needsAttention", plan: "p", error: "x" })
+    h.probe.mockResolvedValue({
+      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      historic: [source],
+      residuals: [],
+      pendingWithdrawals: 0,
+    })
+    await render()
+    expect(detectedModal()?.textContent).toContain("Your balance stays safe.")
+    expect(detectedModal()?.textContent).not.toContain("fund the upgrade yourself")
+  })
+
+  it("says what stopped a run in the user's terms", async () => {
+    boot({
+      phase: "needsAttention",
+      plan: "p",
+      error: "Metadata state changed; prepare migration again",
+    })
+    await render()
+    const alert = detectedModal()?.querySelector('[role="alert"]')?.textContent
+    expect(alert).toBeDefined()
+    expect(alert).not.toMatch(/migration|metadata/i)
   })
 
   // A live source still withdraws its later batches when it reaches them, inside the dialog.
@@ -1163,11 +1213,11 @@ describe("MigrationDetectionMount — moving funds", () => {
 
   it("asks to move the balance, names the rest, and lets the user decide later", async () => {
     await render()
-    expect(detectedModal()?.textContent).toContain("Move your funds")
+    expect(detectedModal()?.textContent).toContain("Your balance stays safe.")
     expect(detectedModal()?.textContent).toContain("About an hour, hands-off")
     expect(detectedModal()?.textContent).toContain("$85.00")
     expect(detectedModal()?.textContent).toContain("1 deposit(s) in transit")
-    await act(async () => button("Later")!.click())
+    await act(async () => button("Maybe later")!.click())
     expect(detectedModal()).toBeNull()
   })
 
@@ -1196,7 +1246,7 @@ describe("MigrationDetectionMount — moving funds", () => {
     await settle()
     expect(detectedModal()?.textContent).not.toContain("fee")
     expect(detectedModal()?.textContent).not.toContain("You'll receive")
-    expect(button("Move funds")?.disabled).toBe(false)
+    expect(button("Upgrade now")?.disabled).toBe(false)
   })
 
   it("shows the working beat until the passkey signs, then closes as the burn runs", async () => {
@@ -1205,7 +1255,7 @@ describe("MigrationDetectionMount — moving funds", () => {
       asOperation(() => new Promise((resolve) => (finish = resolve)), "migration"),
     )
     await render()
-    await act(async () => button("Move funds")!.click())
+    await act(async () => button("Upgrade now")!.click())
     // Before the passkey the modal says what it is doing, not a disabled button.
     expect(detectedModal()?.textContent).toContain("Preparing transaction…")
     await act(async () => provingProgress.emitSigningStart())
@@ -1242,7 +1292,7 @@ describe("MigrationDetectionMount — moving funds", () => {
       }, "migration"),
     )
     await render()
-    await act(async () => button("Move funds")!.click())
+    await act(async () => button("Upgrade now")!.click())
     expect(detectedModal()?.textContent).toContain("Publishing your new address")
     await act(async () => published())
     expect(detectedModal()?.textContent).toContain("Preparing transaction…")
@@ -1252,16 +1302,16 @@ describe("MigrationDetectionMount — moving funds", () => {
   it("reports a failure on the prompt, but not a closed passkey prompt", async () => {
     h.migrate.mockRejectedValueOnce(new Error("fee floor moved"))
     await render()
-    await act(async () => button("Move funds")!.click())
+    await act(async () => button("Upgrade now")!.click())
     expect(showReportableError).toHaveBeenCalledWith(
       expect.objectContaining({ message: "fee floor moved" }),
       "migration:intra-rollup",
     )
-    expect(button("Move funds")).toBeDefined()
+    expect(button("Upgrade now")).toBeDefined()
 
     vi.mocked(showReportableError).mockClear()
     h.migrate.mockRejectedValueOnce(Object.assign(new Error("closed"), { name: "NotAllowedError" }))
-    await act(async () => button("Move funds")!.click())
+    await act(async () => button("Upgrade now")!.click())
     expect(showReportableError).not.toHaveBeenCalled()
   })
 
@@ -1271,7 +1321,7 @@ describe("MigrationDetectionMount — moving funds", () => {
       asOperation(() => new Promise((_, reject) => (fail = reject)), "migration"),
     )
     await render()
-    await act(async () => button("Move funds")!.click())
+    await act(async () => button("Upgrade now")!.click())
     await endSigningAndHandOff()
     expect(detectedModal()).toBeNull()
     await act(async () => fail(new Error("burn reverted")))
