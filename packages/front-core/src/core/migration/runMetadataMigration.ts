@@ -36,16 +36,26 @@ export async function runMetadataMigration(
   const pollMs = options.pollMs ?? 5_000
   const retries = observeOnly || options.retry ? RETRIES : 0
   let start = !observeOnly
+  let prepared = false
   let failures = 0
   while (!options.signal.aborted) {
     const record = await controller.advance(start, options.signal, {
       observeOnly,
-      ...(start && options.onPrepared ? { onPrepared: options.onPrepared } : {}),
+      ...(start
+        ? {
+            // A start tried again rebuilds from saved approvals and never asks for another.
+            ...(failures ? { prompts: false } : {}),
+            onPrepared: () => {
+              prepared = true
+              options.onPrepared?.()
+            },
+          }
+        : {}),
     })
-    start = false
     await options.onProgress?.()
     const retry = retryable(record) && failures < retries
     failures = retry ? failures + 1 : 0
+    start = start && retry && !prepared
     if (!retry) {
       if (observeOnly && record?.phase !== "arriving") return record
       if (options.untilArriving && record?.phase === "arriving") return record
