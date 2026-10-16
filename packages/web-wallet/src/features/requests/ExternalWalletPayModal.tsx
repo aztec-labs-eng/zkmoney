@@ -72,12 +72,15 @@ export function ExternalWalletPayModal({
   result,
   onClose,
   onFeeChanged,
+  onPaid,
 }: {
   packet: RequestInlinePacket
   result: AccountlessResolveResult
   onClose: () => void
   /** The deposit fee moved under a send; the caller quotes again. */
   onFeeChanged: () => void
+  /** The payment confirmed on Ethereum. */
+  onPaid?: () => void
 }) {
   const config = getConfig()
   const { copied, copy } = useCopy()
@@ -400,6 +403,7 @@ export function ExternalWalletPayModal({
           onApproving={async (submission) => holdPayment(config.network, payee, submission)}
           onNotApproved={(submission) => clearPayment(config.network, payee, submission)}
           onFeeChanged={onFeeChanged}
+          onConfirmed={onPaid}
         />
       )}
 

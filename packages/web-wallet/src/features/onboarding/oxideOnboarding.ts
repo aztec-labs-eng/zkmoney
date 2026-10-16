@@ -680,15 +680,13 @@ export async function reusePasskeyAccount(
 }
 
 /**
- * `custody` means onboarding may complete: the registration is confirmed on-chain, or the
- * optimistic session proved the bundler holds the op (`confirmed` distinguishes the two — the
- * confirmation event and the claim cache both key on it). The deferred setup recovers the
- * claim witness from the Registry's `NameClaimed` log, never from this session. `pending` is
- * resumable, never a failure — the durable record carries the state, and the UI shows
+ * `custody` means onboarding may complete: the registration is confirmed on-chain. The deferred
+ * setup recovers the claim witness from the Registry's `NameClaimed` log, never from this session.
+ * `pending` is resumable, never a failure — the durable record carries the state, and the UI shows
  * in-progress copy.
  */
 export type ClaimTagOutcome =
-  | { kind: "custody"; confirmed: boolean; oxideAccount: string }
+  | { kind: "custody"; confirmed: true; oxideAccount: string }
   /** `claim` is the fresh NameClaim (+ optional fee waiver) the deposit screen renders — in memory
    *  only, same as the session result it comes from; a resumed record has no claim to show. */
   | {

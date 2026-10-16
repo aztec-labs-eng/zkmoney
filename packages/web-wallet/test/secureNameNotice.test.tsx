@@ -25,6 +25,7 @@ import {
 
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
+  fire: vi.fn(),
   config: { network: "testnet", l1Chain: { name: "Sepolia" }, rpId: "localhost" },
   amounts: { min: 0n, fee: 0n },
   /** How many times the controller's schedule was actually read. */
@@ -45,6 +46,10 @@ vi.mock("../src/features/deposit/sipaProcessing", async (importOriginal) => ({
   sipaProcessingObserver: () => h.observer,
 }))
 
+vi.mock("../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/analytics")>()),
+  fireOnboardingEvent: h.fire,
+}))
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => h.navigate,
@@ -634,6 +639,13 @@ describe("SecureNameNoticeCard — a quote past its deadline", () => {
       await getPendingStore().upsert(ACCOUNT, {}, record())
     })
     await render()
+    // One lapse per registration, however often Home shows it.
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await render()
+    expect(h.fire.mock.calls.filter(([name]) => name === "registration_lapsed")).toEqual([
+      ["registration_lapsed", { phase: record().phase }],
+    ])
     // The deadline is the claim signature's, never the 7-day hold, so nothing here says the tag
     // was given up.
     expect(container.textContent).not.toContain("free again")

@@ -135,7 +135,7 @@ export function WithdrawScreen() {
   const screened = useScreenedAddress(target, "withdraw", { debounceMs: 300 })
 
   useEffect(() => {
-    fireEvent("withdraw_opened")
+    fireEvent("withdraw_opened", { method: "existing" })
   }, [])
 
   // Connecting is a pick, and only while nothing else is chosen.

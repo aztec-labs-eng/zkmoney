@@ -99,6 +99,7 @@ export function DepositFromWalletModal({
   onApproving,
   onNotApproved,
   onFeeChanged,
+  onConfirmed,
   payee,
   fixedAmount,
 }: {
@@ -132,6 +133,8 @@ export function DepositFromWalletModal({
   onNotApproved: (submission: string) => void
   /** The fee read for a send differed from `fee`; the caller reloads it. */
   onFeeChanged?: () => void
+  /** The transfer confirmed on Ethereum. */
+  onConfirmed?: () => void
   /** Set when paying someone else's address: names them, and nothing is recorded on this device. */
   payee?: string
   /** What the payee receives, display units: prefilled and fixed. */
@@ -278,10 +281,12 @@ export function DepositFromWalletModal({
           })
         },
       })
+      onConfirmed?.()
       fireEvent("deposit_funded", {
         duration_ms: elapsed(),
         funding: "wallet",
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+        ...(registration && { registration: true }),
       })
     } catch (e) {
       if (e instanceof WalletPromptOpenError) {
