@@ -410,6 +410,7 @@ export function SidebarLayout({
               <div className="ww-shell-header" data-stuck={(phone && stuck && !notificationsOpen) || undefined}>
                 <div className="ww-topbar">
                   {(!phone || unlocked) && <TagSearchBar placeholder={phone ? "tag" : undefined} />}
+                  {phone && !unlocked && <BrandLockup />}
                   <div className="ww-topbar__actions">
                     {unlocked && <NotificationsBell />}
                     {!phone && !unpicked && (
@@ -423,7 +424,6 @@ export function SidebarLayout({
                       </button>
                     )}
                     {!phone && account}
-                    {phone && !unlocked && <BrandLockup />}
                     {phone && (
                       <button
                         type="button"
