@@ -480,9 +480,10 @@
 }
 /* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
    is real but may still rise as replayed deposits land. A pay method's line waiting on its answer
-   pulses the same way. */
+   pulses the same way, over its own color: its disabled row already dims it. */
 .ww-home__balance-value--syncing,
 .ww-deposit__connect-text > [aria-busy="true"] {
+  --glyph-shimmer-base: rgba(253, 253, 253, 0.55);
   width: fit-content;
   color: transparent;
   background-image: linear-gradient(
@@ -491,12 +492,15 @@
       var(--text-primary) 50%,
       transparent 100%
     ),
-    linear-gradient(rgba(253, 253, 253, 0.55), rgba(253, 253, 253, 0.55));
+    linear-gradient(var(--glyph-shimmer-base), var(--glyph-shimmer-base));
   background-size: 55% 100%, 100% 100%;
   background-repeat: no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
   animation: zkm-shimmer-sweep 1.4s linear infinite;
+}
+.ww-deposit__connect-text > [aria-busy="true"] {
+  --glyph-shimmer-base: var(--text-secondary);
 }
 @media (prefers-reduced-motion: reduce) {
   .ww-home__balance-value--syncing,
@@ -3330,8 +3334,9 @@
   line-height: 1.4;
   text-align: center;
 }
-/* The visitor page: badge, payment, choice and options on the 16px rhythm of the onboarding
-   cards. The centered canvas pads the page, so the stack adds no padding above or below. */
+/* The paylink visitor page and its tag step: badge, payment and what follows on the 16px rhythm
+   of the onboarding cards, so the header holds still between them. The centered canvas pads the
+   page, so the stack adds no padding above or below. */
 .ww-invite__content--visitor {
   gap: var(--space-16);
   padding-block: 0;
