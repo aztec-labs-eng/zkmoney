@@ -326,7 +326,7 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
         store,
         node: makeNode(TxStatus.PROVEN),
         finalizationReader: reader,
-        portalContext: PORTAL_CONTEXT,
+        deployment: DEPLOYMENT,
         scheduler: NOOP_SCHEDULER,
         l1BlockAt,
       })
@@ -353,7 +353,7 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
         store,
         node: makeNode(TxStatus.PROVEN),
         finalizationReader: reader,
-        portalContext: PORTAL_CONTEXT,
+        deployment: DEPLOYMENT,
         scheduler: NOOP_SCHEDULER,
         l1BlockAt,
       })

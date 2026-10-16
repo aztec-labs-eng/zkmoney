@@ -40,7 +40,7 @@ export interface FrozenRefundCandidates {
   /** The portal's per-refund amount cap. */
   maxBatchAmount: bigint
   candidates: FrozenRefundCandidate[]
-  /** What deposits the portal refunds once their L1 block is final hold. */
+  /** Raw amount in deposits the portal refunds once their L1 block is final. */
   waiting?: bigint
 }
 
