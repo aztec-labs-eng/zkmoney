@@ -8333,6 +8333,10 @@ details[open] .ww-withdraw__warning-chevron {
       var(--surface-sheet) var(--sheet-actions-fade)
     );
   }
+  /* While the keyboard is up the field it scrolled to stays clear: the action waits in place. */
+  .ww-modal:has(input:focus, textarea:focus) .ww-sheet__actions {
+    position: static;
+  }
 }
 
 /* Paylink-funded signup: the three-step modal (Figma 11118:53472 / 53767 / 54014). */
