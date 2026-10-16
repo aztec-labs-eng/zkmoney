@@ -198,12 +198,17 @@ describe("probeAccountResiduals — another Aztec generation", () => {
 
   it("reads a frozen source's refundable funds through the generation's session", async () => {
     h.detect.mockResolvedValue({ current, historic: [tuple] })
-    session.frozenSummary.mockResolvedValue({ notes: "9", deposits: 1, waiting: 2 })
+    session.frozenSummary.mockResolvedValue({
+      notes: "9",
+      deposits: 1,
+      waiting: 2,
+      waitingAmount: "7",
+    })
     await probeAccountResiduals(wallet, account)
     const depositDescriptors = async () => []
     await expect(
       h.probe.mock.calls[0]![0].frozenSource(tuple, depositDescriptors),
-    ).resolves.toEqual({ notes: 9n, deposits: 1, waiting: 2 })
+    ).resolves.toEqual({ notes: 9n, deposits: 1, waiting: 2, waitingAmount: 7n })
     expect(session.frozenSummary).toHaveBeenCalledWith({ tuple, depositDescriptors })
     expect(h.frozenSourceSummary).not.toHaveBeenCalled()
   })
