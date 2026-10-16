@@ -1451,7 +1451,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
   it("custody completes the signup: identity first, then All set! and the wallet", async () => {
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
@@ -1480,7 +1480,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
   it("a custody completion whose identity save fails offers a retry that finishes the signup", async () => {
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
@@ -1511,7 +1511,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     h.asked = false
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
@@ -1526,17 +1526,15 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
-  it("reports the start and the exit of a signup in a browser that answered before it", async () => {
+  it("reports the exit of a signup in a browser that answered before it", async () => {
     h.asked = true
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
     await render("/claim/taga")
-    const started = h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")
-    expect(started).toEqual([["onboarding_started", { entry: "link", source: "direct" }]])
     await click("landing-signin")
     await clickDeposit()
     await act(async () => {
@@ -1571,7 +1569,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
 
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
@@ -1590,7 +1588,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     h.getAuthService.mockReturnValue({ recoverFromCache, clear: vi.fn(), lockOut: vi.fn() })
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
@@ -1623,7 +1621,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     h.getAuthService.mockReturnValue({ recoverFromCache, clear: vi.fn(), lockOut: vi.fn() })
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
@@ -1654,7 +1652,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
@@ -1686,7 +1684,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
@@ -1743,7 +1741,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
@@ -1796,7 +1794,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
@@ -1829,7 +1827,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
@@ -1880,7 +1878,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
 
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
@@ -1969,7 +1967,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
 
     // The op has no client-side abort — a submission that lands anyway surfaces the true outcome.
     await act(async () =>
-      release({ kind: "custody", confirmed: false, oxideAccount: ACCOUNT, claim: CLAIM }),
+      release({ kind: "custody", confirmed: true, oxideAccount: ACCOUNT, claim: CLAIM }),
     )
     expect(enteredWallet()).toBe(true)
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
@@ -2144,7 +2142,7 @@ describe("signup in an app's built-in browser", () => {
     h.fireEvent.mockClear()
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
@@ -2314,7 +2312,7 @@ describe("modal overlay — one node for the whole step sequence (ULT-803)", () 
     expect(node).not.toBeNull()
 
     await act(async () =>
-      release({ kind: "custody", confirmed: false, oxideAccount: ACCOUNT, claim: CLAIM }),
+      release({ kind: "custody", confirmed: true, oxideAccount: ACCOUNT, claim: CLAIM }),
     )
     expect(enteredWallet()).toBe(true)
     expect(overlayCount()).toBe(1)
@@ -3954,7 +3952,7 @@ describe("the wallet owns signup", () => {
     })
     h.claimTag.mockResolvedValue({
       kind: "custody",
-      confirmed: false,
+      confirmed: true,
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
@@ -6644,5 +6642,22 @@ describe("no loss line on an ordinary sign-up", () => {
     await click("landing-signin")
     expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
     expect(notices()).toBe(0)
+  })
+})
+
+// Last in the file: the fresh page load replaces the modules every test above shares.
+describe("onboarding_started", () => {
+  it("is reported once per page load, however often the wizard mounts", async () => {
+    vi.resetModules()
+    const { OnboardingScreen: Screen } = await import("../src/features/onboarding/OnboardingScreen")
+    await (await import("../src/features/onboarding/webRegistration")).getPendingStore().load()
+    await render("/claim/taga", Screen)
+    // Home's draft mounts the wizard again after /claim.
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await render("/claim/taga", Screen)
+    expect(h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")).toEqual([
+      ["onboarding_started", { entry: "link", source: "direct" }],
+    ])
   })
 })

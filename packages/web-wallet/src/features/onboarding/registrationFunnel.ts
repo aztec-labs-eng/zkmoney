@@ -93,3 +93,9 @@ export function reportRegistrationDepositSwept(account: string, sinceFundedMs: n
   if (!latch(`swept:${account}`)) return
   fireOnboardingEvent("registration_deposit_swept", { duration_ms: lap(sinceFundedMs) })
 }
+
+/** The signed quote ran out with the deposit still owed (pending step or Home). */
+export function reportRegistrationLapsed(account: string, phase: string): void {
+  if (!latch(`lapsed:${account}`)) return
+  fireOnboardingEvent("registration_lapsed", { phase })
+}

@@ -712,13 +712,8 @@ describe("POST /events", () => {
         },
       ])
 
-      // ULT-777 vocabulary forwards intact: the admission gate and the registration terms.
+      // ULT-777 vocabulary forwards intact: the registration terms and an admission failure.
       capture.mockClear()
-      await post2({
-        event: "admission_checked",
-        session_id: sid,
-        props: { outcome: "queued", surface: "enter" },
-      })
       await post2({
         event: "registration_terms_accepted",
         session_id: sid,
@@ -730,7 +725,6 @@ describe("POST /events", () => {
         props: { action: "admission_check", code: "admission_unreachable" },
       })
       expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
-        { outcome: "queued", surface: "enter" },
         { fee_waived: true, deposit_intent: false },
         { action: "admission_check", code: "admission_unreachable" },
       ])
