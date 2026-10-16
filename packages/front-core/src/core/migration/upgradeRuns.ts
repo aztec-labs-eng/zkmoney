@@ -1,11 +1,7 @@
-import {
-  isSettledSipaPhase,
-  upgradeBatchArrived,
-  upgradeRunTotal,
-  type ActivityItem,
-  type SIPADepositRecord,
-  type UpgradeBatchItem,
-} from "@obsidion/front-core"
+import type { ActivityItem } from "../services/bridge/BridgeActivityFeed"
+import { DEPOSIT_PHASE_COPY, depositPhaseCopy } from "../services/deposits/depositCopy"
+import { isSettledSipaPhase, type SIPADepositRecord } from "../services/deposits/SIPADepositStore"
+import { upgradeBatchArrived, upgradeRunTotal, type UpgradeBatchItem } from "./upgradeActivity"
 
 /** One batch of an upgrade, with the deposit that brings it once one is seen. */
 export interface UpgradeLeg {
@@ -13,7 +9,7 @@ export interface UpgradeLeg {
   arrival?: SIPADepositRecord
 }
 
-/** One upgrade run, shown as a single activity row over its batches. */
+/** One upgrade run over its batches, as Activity's row and the bell's entry show it. */
 export interface UpgradeRun {
   run: string
   legs: UpgradeLeg[]
@@ -76,4 +72,46 @@ export function upgradeRecipients(items: readonly ActivityItem[]): ReadonlySet<s
       item.kind === "upgrade.batch" ? [item.batch.recipient.toLowerCase()] : [],
     ),
   )
+}
+
+/** The deposit that speaks for a leg: seen, and funded or swept. */
+export function legDeposit(leg: UpgradeLeg): SIPADepositRecord | undefined {
+  const arrival = leg.arrival
+  return arrival && (arrival.sweepTxHash || Number(arrival.amount) > 0) ? arrival : undefined
+}
+
+/** Where a batch stands until its deposit speaks for it. */
+export function upgradeBatchStatus(batch: Pick<UpgradeBatchItem, "state" | "approved">): string {
+  switch (batch.state) {
+    case "planned":
+      return batch.approved ? "Approved" : "Waiting for approval"
+    case "sent":
+    case "refunded":
+      return "Releasing"
+    // On the destination but not yet credited: its deposit still has to be claimed.
+    case "received":
+      return DEPOSIT_PHASE_COPY.funded.status
+  }
+}
+
+/** Where a leg stands: its deposit's status once that speaks for it, its batch's until then. */
+export function upgradeLegStatus(leg: UpgradeLeg): string {
+  const deposit = legDeposit(leg)
+  return deposit ? depositPhaseCopy(deposit).status : upgradeBatchStatus(leg.batch)
+}
+
+/** A leg's steps before it settles, earliest first. */
+const STEPS = ["Waiting for approval", "Approved", "Releasing", "Receiving", "Crediting"]
+
+/**
+ * A run's row status: the least advanced step among legs still to settle, a stop such as Needs
+ * recovery first. None once nothing more arrives.
+ */
+export function upgradeRunStatus(run: UpgradeRun): string | undefined {
+  if (run.settled) return undefined
+  const rank = (status: string) => STEPS.indexOf(status)
+  return run.legs
+    .filter((leg) => !leg.arrival || !isSettledSipaPhase(leg.arrival.phase))
+    .map(upgradeLegStatus)
+    .sort((a, b) => rank(a) - rank(b))[0]
 }

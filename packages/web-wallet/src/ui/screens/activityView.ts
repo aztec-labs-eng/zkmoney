@@ -34,6 +34,8 @@ import {
   type Transaction,
   type TransactionStatus,
   type TxContactDirectory,
+  type UpgradeRun,
+  upgradeRunStatus,
   DETECTING_AMOUNT,
   isRefundInFlight,
   failureReason,
@@ -170,6 +172,11 @@ export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): 
  */
 export function depositRowStatusLabel(record: SIPADepositRecord): StatusLabel | undefined {
   return depositPhaseCopy(record).pill as StatusLabel | undefined
+}
+
+/** An upgrade's row status (`upgradeRunStatus`), which the row draws a badge for. */
+export function upgradeRowStatusLabel(run: UpgradeRun): StatusLabel | undefined {
+  return upgradeRunStatus(run) as StatusLabel | undefined
 }
 
 /**
