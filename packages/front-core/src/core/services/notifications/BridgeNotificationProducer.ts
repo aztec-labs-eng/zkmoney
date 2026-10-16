@@ -99,10 +99,10 @@ function inflightLabel(item: BridgeActivityItem, migration: boolean): string | u
       const phase = item.record.phase
       return phase === "submitting" || !WITHDRAWAL_PHASE_COPY[phase].live
         ? undefined
-        : "Leaving old network"
+        : "Leaving old version"
     }
     // Funded and on its way in; before that the exit's row says where the funds are.
-    return sipaDepositInflightLabel(item.record) ? "Arriving on new network" : undefined
+    return sipaDepositInflightLabel(item.record) ? "Arriving on new version" : undefined
   }
   if (item.kind === "bridge.withdrawal") {
     return item.record.phase === "submitting"
@@ -193,7 +193,7 @@ function inflightInput(
     domain: "bridge",
     sourceId: id,
     title: migration
-      ? "Moving funds"
+      ? "Upgrading"
       : savings
       ? savingsMoveLabel(savings.direction)
       : withdrawal
@@ -278,7 +278,7 @@ function titleForItem(
   phase: TerminalBridgePhase,
   migration: boolean,
 ): string {
-  if (migration) return phase === "done" ? "Migration complete" : "Migration failed"
+  if (migration) return phase === "done" ? "Upgrade complete" : "Upgrade failed"
   const savings = savingsMoveOf(item)
   if (savings) return phase === "done" ? savingsMoveLabel(savings.direction) : "Move failed"
   if (item.kind === "bridge.withdrawal") {

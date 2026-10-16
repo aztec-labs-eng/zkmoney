@@ -162,7 +162,7 @@ const WITHDRAWAL_KINDS: Record<string, [Partial<WithdrawalRecord>, ActivityCsvRo
   "balance": [{}, "Withdrawal"],
   "paylink": [{ source: "paylink" }, "Payment link paid to Ethereum"],
   "registration": [{ intent: "registration", source: "paylink" }, "Name registration"],
-  "migration": [{ intent: "migration" }, "Migration out"],
+  "migration": [{ intent: "migration" }, "Upgrade out"],
   "savings-in": [
     { skyMove: { direction: "in" } as WithdrawalRecord["skyMove"] },
     "Savings deposit",
@@ -193,7 +193,7 @@ const DEPOSIT_KINDS: Record<
 > = {
   deposit: [{}, {}, "Deposit"],
   registration: [{}, { intent: "registration" }, "Name registration"],
-  metadata: [{}, { intent: "metadata" }, "Migration in"],
+  metadata: [{}, { intent: "metadata" }, "Upgrade in"],
   request: [{ requests: [{ sipaAddress: SIPA } as never] }, {}, "Payment request paid"],
   migration: [
     {
@@ -202,7 +202,7 @@ const DEPOSIT_KINDS: Record<
       ],
     },
     {},
-    "Migration in",
+    "Upgrade in",
   ],
 }
 
@@ -321,8 +321,8 @@ describe("upgrade batches", () => {
       requests: [],
       items: [upgradeBatch("received"), deposit({ sipaAddress: SIPA })],
     })
-    expect(rows.map((r) => r.type).sort()).toEqual(["Migration in", "Migration out"])
-    expect(rows.find((r) => r.type === "Migration out")).toMatchObject({
+    expect(rows.map((r) => r.type).sort()).toEqual(["Upgrade in", "Upgrade out"])
+    expect(rows.find((r) => r.type === "Upgrade out")).toMatchObject({
       sent: { amount: "9.9", currency: "DAI" },
       fee: { amount: "0.1", currency: "DAI" },
       aztecTxHash: "0xcarrier",

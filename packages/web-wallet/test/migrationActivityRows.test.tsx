@@ -190,8 +190,8 @@ describe("migration activity rows", () => {
     // The arrival sits directly above its exit and reads as what it brings. Nothing has reached the
     // address yet, so it offers no exit and never reads as stuck, however long the burn takes.
     expect(shown).toEqual([
-      "Migration | Arriving on new network | +$84.55 | Pending",
-      expect.stringMatching(/^Migration \| Leaving old network/),
+      "Upgrade | Arriving on new version | +$84.55 | Pending",
+      expect.stringMatching(/^Upgrade \| Leaving old version/),
     ])
     const [arrivalStamp, exitStamp] = stamps()
     expect(exitStamp).toBe(STUCK_SUBLINE)
@@ -202,7 +202,7 @@ describe("migration activity rows", () => {
     await withdrawals.create({ ...burn("l2_mined"), arrivalFee: undefined })
     await arrival()
     const shown = await rows()
-    expect(shown[0]).toBe("Migration | Arriving on new network | Pending")
+    expect(shown[0]).toBe("Upgrade | Arriving on new version | Pending")
   })
 
   it("keeps the released exit as a finished leg below the claimed arrival", async () => {
@@ -210,8 +210,8 @@ describe("migration activity rows", () => {
     await arrival({ phase: "claimed", amount: "84.5" })
     const shown = await rows()
     expect(shown).toEqual([
-      expect.stringMatching(/^Migration \| Arrived/),
-      "Migration | Left old network | -$85",
+      expect.stringMatching(/^Upgrade \| Arrived/),
+      "Upgrade | Left old version | -$85",
     ])
     const [arrivalStamp, exitStamp] = stamps()
     expect(arrivalStamp).toBe(exitStamp)
@@ -227,7 +227,7 @@ describe("migration activity rows", () => {
   // An upgrade's first refund rides its bootstrap, not a burn, to the update-metadata SIPA.
   it("shows an upgrade's first refund as an arrival with no exit", async () => {
     await arrival({ phase: "claimed", amount: "9.5", intent: "metadata" })
-    expect(await rows()).toEqual(["Migration | Arrived | $9.50"])
+    expect(await rows()).toEqual(["Upgrade | Arrived | $9.50"])
   })
 
   // A burn failed locally after a lost hash stamp may still release on chain.
@@ -235,7 +235,7 @@ describe("migration activity rows", () => {
     await withdrawals.create(burn("failed"))
     await arrival({ phase: "recoverable", amount: "84.5" })
     const shown = await rows()
-    expect(shown).toContainEqual(expect.stringMatching(/^Migration \| Arriving on new network/))
+    expect(shown).toContainEqual(expect.stringMatching(/^Upgrade \| Arriving on new version/))
   })
 })
 
@@ -275,8 +275,8 @@ describe("upgrade batch rows", () => {
     await batch({ broadcastTx: "0xa", sentAt: 1_500 })
     await arrival()
     expect(await rows()).toEqual([
-      "Migration | Arriving on new network | Pending",
-      "Migration | Leaving old network | -$10 | Pending",
+      "Upgrade | Arriving on new version | Pending",
+      "Upgrade | Leaving old version | -$10 | Pending",
     ])
   })
 
@@ -284,8 +284,8 @@ describe("upgrade batch rows", () => {
     await batch({ broadcastTx: "0xa", sentAt: 1_500, refunded: true, received: true })
     await arrival({ phase: "claimed", amount: "9.9" })
     expect(await rows()).toEqual([
-      expect.stringMatching(/^Migration \| Arrived/),
-      "Migration | Left old network | -$10",
+      expect.stringMatching(/^Upgrade \| Arrived/),
+      "Upgrade | Left old version | -$10",
     ])
   })
 })

@@ -241,7 +241,7 @@ function WithdrawalRow({
     <ActivityListRow
       counterparty={
         migration
-          ? "Migration"
+          ? "Upgrade"
           : registrationTag
           ? `@${registrationTag}`
           : record.recipientAlias ?? ensName ?? shortL1Addr(record.recipient)
@@ -249,8 +249,8 @@ function WithdrawalRow({
       counterpartyBadge={
         migration
           ? record.phase === "done"
-            ? "Left old network"
-            : "Leaving old network"
+            ? "Left old version"
+            : "Leaving old version"
           : registrationTag
           ? "Registration"
           : record.source === "paylink"
@@ -277,8 +277,8 @@ function WithdrawalRow({
 function UpgradeBatchRow({ batch, onOpen }: { batch: UpgradeBatchItem; onOpen: () => void }) {
   return (
     <ActivityListRow
-      counterparty="Migration"
-      counterpartyBadge={batch.state === "sent" ? "Leaving old network" : "Left old network"}
+      counterparty="Upgrade"
+      counterpartyBadge={batch.state === "sent" ? "Leaving old version" : "Left old version"}
       timestamp={rowTimestamp(batch.startTime)}
       amount={`-${usdFigure(formatUnits(BigInt(batch.amount), DEFAULT_DECIMALS))}`}
       statusLabel={batch.state === "sent" ? "Pending" : undefined}
@@ -319,14 +319,14 @@ function DepositRow({
   const migration = row.intent === "migration"
   return (
     <ActivityListRow
-      counterparty={registration ? `@${registration.name}` : migration ? "Migration" : "Deposit"}
+      counterparty={registration ? `@${registration.name}` : migration ? "Upgrade" : "Deposit"}
       counterpartyBadge={
         registration
           ? "Registration"
           : migration
           ? isSettledSipaPhase(record.phase)
             ? "Arrived"
-            : "Arriving on new network"
+            : "Arriving on new version"
           : undefined
       }
       timestamp={subline ?? rowTimestamp(time ?? record.startTime)}

@@ -99,10 +99,10 @@ export async function createWebMetadataMigration(params: {
           identity: "no-source-deployment",
           state: async () => "empty" as const,
           prepare: async () => {
-            throw new Error("This migration requires external funding")
+            throw new Error("This upgrade requires external funding")
           },
           restore: async () => {
-            throw new Error("This migration has no source refund")
+            throw new Error("This upgrade has no source refund")
           },
           fund: async () => {},
           recoverRemaining: async () => {},

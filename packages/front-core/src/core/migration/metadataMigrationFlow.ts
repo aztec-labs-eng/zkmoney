@@ -101,19 +101,6 @@ export function newMetadataMigration(id: string, binding: string): MetadataMigra
   return { id, binding, phase: "preparing", allowance: "unknown" }
 }
 
-export const metadataMigrationPhaseLabel: Record<MetadataMigrationPhase, string> = {
-  preparing: "Preparing your migration",
-  broadcasting: "Publishing your migration",
-  funding: "Waiting for migration funding",
-  awaitingMessages: "Waiting for your deposit and sponsorship",
-  subscribing: "Activating recurring sponsorship",
-  recovering: "Sending your remaining funds",
-  arriving: "Your funds are on their way",
-  done: "Migration complete",
-  needsAttention: "Migration needs attention",
-  needsApproval: "Your upgrade needs your approval",
-}
-
 /** Matched by name too: the error may come from another copy of the sdk module. */
 function isStalePlan(error: unknown): boolean {
   return error instanceof StalePlanError || (error as Error | undefined)?.name === "StalePlanError"
@@ -175,7 +162,7 @@ export async function advanceMetadataMigration(
     if ((await steps.binding()) !== record.binding) {
       throw new MigrationHaltedError(
         "account",
-        "Switch back to the account and deployments used to start this migration",
+        "Switch back to the account and deployments used to start this upgrade",
       )
     }
     // No hash means this driver never authorized RPC submission. A stale plan is prepared again,
@@ -239,7 +226,7 @@ export async function advanceMetadataMigration(
       if (observed.bootstrapStatus === "reverted") {
         throw new MigrationHaltedError(
           "reverted",
-          "The migration transaction was included but its public execution reverted. The initial sponsored allowance may be spent; a free retry is unavailable",
+          "The upgrade transaction was included but its public execution reverted. The initial sponsored allowance may be spent; a free retry is unavailable",
         )
       }
       if (
