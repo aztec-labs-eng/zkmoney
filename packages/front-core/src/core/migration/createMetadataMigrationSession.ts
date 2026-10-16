@@ -95,16 +95,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   }
   const bindingWitness = (nameHash: Hex) =>
     metadataMigrationBinding(o.secretKey, o.account.getAddress().toString() as Hex, nameHash)
-  // Activity reads this run's record and batches; each write tells it, and the record's registers the run.
-  const storage: Pick<IStorageAdapter, "getItem" | "setItem"> = o.activity
-    ? {
-        getItem: (key) => o.storage.getItem(key),
-        setItem: async (key, value) => {
-          await o.storage.setItem(key, value)
-          await (key === o.key ? o.activity!.addRun(o.key, o.storage) : o.activity!.changed())
-        },
-      }
-    : o.storage
+  const storage = o.activity ? o.activity.reporting(o.key, o.storage) : o.storage
   const approvals = `${o.key}/approvals`
   const gate = new ApprovalGate()
   const source = await o.source(
