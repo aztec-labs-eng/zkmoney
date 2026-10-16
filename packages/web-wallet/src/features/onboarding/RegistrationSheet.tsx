@@ -103,12 +103,7 @@ export interface RegistrationSheetProps {
   onBack?: () => void
 }
 
-/**
- * The one registration sheet (Figma 10788:26927 / 10788:27111). Every surface that shows a
- * reservation opens this: the terms step before the address exists and the pending step after it
- * does. A fixed sheet whose card scrolls, so the close button always sits in
- * the same corner.
- */
+/** Terms and pending reservation states share one sheet with fixed chrome and a bounded scroll body. */
 export function RegistrationSheet({
   tag,
   title,
@@ -129,7 +124,9 @@ export function RegistrationSheet({
             <span className="ww-invite-modal-badge ww-invite-modal-badge--brand">
               <Icon name="wallet" size={32} color="#fff" />
             </span>
-            <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">{title}</h2>
+            <h2 className="ww-invite-modal-title ww-invite-modal-title--lg zkm-type-sheet-title">
+              {title}
+            </h2>
             <span className="ww-tag-pill">
               <strong>@{tag}</strong>
               <span>.zk.money</span>

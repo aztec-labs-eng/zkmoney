@@ -1,4 +1,4 @@
-export type ActivationStepId = "passkey" | "deposit"
+export type ActivationStepId = "tag" | "passkey" | "deposit"
 
 export interface ActivationStep {
   id: ActivationStepId
@@ -7,19 +7,18 @@ export interface ActivationStep {
   busy?: boolean
 }
 
-const ORDER: ActivationStepId[] = ["passkey", "deposit"]
+const ORDER: ActivationStepId[] = ["tag", "passkey", "deposit"]
 export const ACTIVATION_STEP_COUNT = ORDER.length
 export const activationStepNumber = (id: ActivationStepId) => ORDER.indexOf(id) + 1
 
-/**
- * The activation steps Home lists. The tag is settled in the card's header before the passkey, which
- * is named after it.
- */
+/** The tag is chosen before its passkey; funding finishes activation. */
 export function activationSteps({
+  tagChosen,
   account,
   deposited,
   ticket = false,
 }: {
+  tagChosen: boolean
   /** The passkey exists. */
   account: boolean
   deposited: boolean
@@ -27,6 +26,7 @@ export function activationSteps({
   ticket?: boolean
 }): ActivationStep[] {
   return [
+    { id: "tag", done: tagChosen || account },
     { id: "passkey", done: account },
     { id: "deposit", done: false, busy: ticket || deposited },
   ]

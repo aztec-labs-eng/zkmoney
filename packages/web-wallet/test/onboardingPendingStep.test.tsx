@@ -1,4 +1,4 @@
-import React, { act } from "react"
+import React, { act, useSyncExternalStore } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
@@ -319,6 +319,9 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   GradientSpinner: () => <span>spinner</span>,
+  StatusPill: ({ label, className }: { label: string; className?: string }) => (
+    <span className={className}>{label}</span>
+  ),
   ConfirmationSheetDetailRow: ({
     label,
     value,
@@ -537,7 +540,7 @@ const realOxideOnboarding = await vi.importActual<
 const { loadWalletIdentity, saveWalletIdentity } = await import(
   "../src/features/identity/walletIdentity"
 )
-const { clearNameGrant } = await import("../src/features/onboarding/nameGrant")
+const { clearNameGrant, drawnOfferTag, subscribeDrawnOffer } = await import("../src/features/onboarding/nameGrant")
 const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
@@ -3660,9 +3663,13 @@ describe("the wallet owns signup", () => {
     })
   })
 
-  const DraftHome = (props: Parameters<typeof OnboardingScreen>[0]) => (
-    <OnboardingScreen {...props} embedded draftTag="brisk-otter" />
-  )
+  const clickActivation = (id: string) =>
+    act(async () => document.querySelector<HTMLButtonElement>(`button[data-testid="${id}"]`)!.click())
+
+  const DraftHome = (props: Parameters<typeof OnboardingScreen>[0]) => {
+    const drawn = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag) ?? "brisk-otter"
+    return <OnboardingScreen {...props} embedded draftTag={drawn} />
+  }
 
   it("a bare visit draws a tag and hands it to Home without making a passkey", async () => {
     await withStubbedAssign(async (assign) => {
@@ -3698,9 +3705,18 @@ describe("the wallet owns signup", () => {
     })
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      expect(container.textContent).toContain("Hi, you’re@brisk-otter")
+      expect(container.textContent).toContain("Hi, you’re @brisk-otter")
       expect(h.createAccount).not.toHaveBeenCalled()
-      await click("Add passkey")
+      expect(container.querySelector('[aria-current="step"]')?.getAttribute("data-step")).toBe("tag")
+      expect(container.querySelectorAll(".ww-activation__choice")).toHaveLength(3)
+      expect(container.querySelector('[data-testid="activation-keep-tag"]')?.getAttribute("aria-pressed")).toBe("false")
+      expect(container.querySelectorAll('.ww-activation__choice[data-selected="true"]')).toHaveLength(0)
+      expect(container.querySelectorAll(".ww-activation__choice-mark")).toHaveLength(3)
+      expect(container.querySelector('button[data-testid="activation-create-passkey"]')).toBeNull()
+      await clickActivation("activation-keep-tag")
+      expect(h.createAccount).not.toHaveBeenCalled()
+      expect(container.querySelector('[aria-current="step"]')?.getAttribute("data-step")).toBe("passkey")
+      await clickActivation("activation-create-passkey")
       await settleReads()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
       expect(h.claimTag.mock.calls[0][0]).toBe("brisk-otter")
@@ -3718,58 +3734,38 @@ describe("the wallet owns signup", () => {
     })
   })
 
-  it("ignores a draw that lands after the tag is kept", async () => {
-    sessionStorage.setItem("obsidion.drawn-offer", "brisk-otter")
-    sessionStorage.setItem("obsidion.name-grant", "draw-token")
-    let land!: (draw: Awaited<ReturnType<typeof h.drawTag>>) => void
-    h.drawTag.mockImplementationOnce(() => new Promise((resolve) => (land = resolve)))
+  it("reopens the tag choices without drawing a different tag", async () => {
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      await act(async () =>
-        document.querySelector<HTMLButtonElement>('[data-testid="activation-reroll-tag"]')!.click(),
-      )
-      await click("Add passkey")
-      await act(async () =>
-        land({
-          tag: "late-lynx",
-          nameHash: `0x${"e1".repeat(32)}`,
-          grantToken: "late-token",
-          expiresAt: 0,
-        }),
-      )
+      await clickActivation("activation-keep-tag")
+      expect(container.querySelectorAll(".ww-activation__choice")).toHaveLength(0)
+      await clickActivation("activation-edit-tag")
+      expect(container.querySelector('[aria-current="step"]')?.getAttribute("data-step")).toBe("tag")
+      expect(container.querySelectorAll(".ww-activation__choice")).toHaveLength(3)
+      expect(container.querySelector('[data-testid="activation-reroll-tag"]')).toBeNull()
+      expect(container.querySelector('button[data-testid="activation-create-passkey"]')).toBeNull()
+      expect(h.drawTag).not.toHaveBeenCalled()
+      await clickActivation("activation-keep-tag")
+      await clickActivation("activation-create-passkey")
       await settleReads()
-      expect(sessionStorage.getItem("obsidion.drawn-offer")).not.toBe("late-lynx")
-      expect(sessionStorage.getItem("obsidion.name-grant")).not.toBe("late-token")
       expect(h.claimTag.mock.calls[0]?.[0]).toBe("brisk-otter")
+      expect(h.claimTag.mock.calls[0]?.[5]).toBe(true)
     })
   })
 
-  it("ignores a shuffle that lands after a retried passkey on the kept tag", async () => {
-    sessionStorage.setItem("obsidion.drawn-offer", "brisk-otter")
-    sessionStorage.setItem("obsidion.name-grant", "draw-token")
+  it("keeps the collapsed tag summary after a canceled passkey and retries it", async () => {
     h.createAccount.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
-    let land!: (draw: Awaited<ReturnType<typeof h.drawTag>>) => void
-    h.drawTag.mockImplementationOnce(() => new Promise((resolve) => (land = resolve)))
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      await click("Add passkey")
+      await clickActivation("activation-keep-tag")
+      await clickActivation("activation-create-passkey")
       await settleReads()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
-      await act(async () =>
-        document.querySelector<HTMLButtonElement>('[data-testid="activation-reroll-tag"]')!.click(),
-      )
-      await click("Add passkey")
-      await act(async () =>
-        land({
-          tag: "late-lynx",
-          nameHash: `0x${"e1".repeat(32)}`,
-          grantToken: "late-token",
-          expiresAt: 0,
-        }),
-      )
+      expect(container.querySelectorAll(".ww-activation__choice")).toHaveLength(0)
+      expect(container.querySelector('[aria-current="step"]')?.getAttribute("data-step")).toBe("passkey")
+      await clickActivation("activation-create-passkey")
       await settleReads()
-      expect(sessionStorage.getItem("obsidion.drawn-offer")).not.toBe("late-lynx")
-      expect(sessionStorage.getItem("obsidion.name-grant")).not.toBe("late-token")
+      expect(h.createAccount).toHaveBeenCalledTimes(2)
       expect(h.claimTag.mock.calls[0]?.[0]).toBe("brisk-otter")
     })
   })
@@ -3778,7 +3774,7 @@ describe("the wallet owns signup", () => {
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
       expect(document.body.textContent).toContain("Used zk.money before?")
-      expect(button(`Choose your own · ${PAY_PRICE}`)).toBeDefined()
+      expect(container.querySelector("button[data-testid=activation-choose-own]")?.textContent).toContain(PAY_PRICE)
     })
     act(() => root.unmount())
     root = createRoot(container)
@@ -3788,8 +3784,8 @@ describe("the wallet owns signup", () => {
     )
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      expect(document.body.textContent).toContain("Verified as past zk.money user")
-      await click("Choose your own for free")
+      expect(document.body.textContent).toContain("Verified for a free custom tag")
+      await clickActivation("past-user-verify")
       await settleReads()
       expect(
         document.querySelector("dialog[aria-label='Choose your zk.money @tag']"),
@@ -3805,7 +3801,7 @@ describe("the wallet owns signup", () => {
     })
     await withStubbedAssign(async () => {
       await render("/claim", DraftHome)
-      await click(`Choose your own · ${PAY_PRICE}`)
+      await clickActivation("activation-choose-own")
       await settleReads()
       expect(
         document.querySelector("dialog[aria-label='Choose your zk.money @tag']"),
@@ -3828,12 +3824,11 @@ describe("the wallet owns signup", () => {
       act(() => root.unmount())
       root = createRoot(container)
       await render("/claim", DraftHome)
-      expect(container.textContent).toContain("Hi, you’re@river")
-      // Every choice stays open until the passkey exists.
-      expect(button("Shuffle tag")).toBeDefined()
-      expect(button(`Choose your own · ${PAY_PRICE}`)).toBeDefined()
-      expect(document.body.textContent).toContain("Used zk.money before?")
-      await click("Add passkey")
+      expect(container.textContent).toContain("Hi, you’re @river")
+      expect(container.querySelectorAll(".ww-activation__choice")).toHaveLength(0)
+      expect(container.querySelector('[data-step="tag"]')?.textContent).toContain("@river")
+      expect(container.querySelector('[data-step="tag"]')?.textContent).toContain("Completed")
+      await clickActivation("activation-create-passkey")
       await settleReads()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
       expect(h.claimTag.mock.calls[0][0]).toBe("river")

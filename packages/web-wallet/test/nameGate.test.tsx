@@ -1,6 +1,6 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Outlet, Route, Routes, useNavigate, useOutletContext } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { resetDemoFlagForTests } from "../src/dev/demoFlag"
 
@@ -27,7 +27,30 @@ const sponsoredRailReadiness = await vi.importActual<
   typeof import("../src/features/onboarding/sponsoredRailReadiness")
 >("../src/features/onboarding/sponsoredRailReadiness")
 
-const { NameGate, SponsoredRailGate } = await import("../src/App")
+vi.mock("../src/features/payments/PaymentsScreen", () => ({
+  PaymentsScreen: () => {
+    const navigate = useNavigate()
+    return (
+      <div data-testid="payments-page">
+        <button onClick={() => navigate("/links/new")}>Open paylink</button>
+      </div>
+    )
+  },
+}))
+
+vi.mock("../src/features/withdraw/WithdrawMethodScreen", () => ({
+  WithdrawMethodScreen: ({ railReady }: { railReady: boolean }) => {
+    const navigate = useNavigate()
+    return (
+      <div data-testid="withdraw-picker">
+        <button onClick={() => navigate("/withdraw/fresh")}>Open withdrawal</button>
+        <Outlet context={{ railReady }} />
+      </div>
+    )
+  },
+}))
+
+const { NameGate, SponsoredRailGate, PaymentsRoute, WithdrawalRoute } = await import("../src/App")
 const { setRegistrationMigrationNeeded, useMigrationDialogRequest } = await import(
   "../src/features/migration/migrationDialog"
 )
@@ -110,6 +133,82 @@ describe("gates on the wallet's flows", () => {
       mount("deposit", NameGate)
       expect(host.textContent).toContain("deposit screen")
       expect(host.querySelector('[data-testid="registration-pending"]')).toBeNull()
+    })
+  })
+
+  describe("paylink entry over Payments", () => {
+    function PaylinkEntry() {
+      const { railReady } = useOutletContext<{ railReady: boolean }>()
+      const navigate = useNavigate()
+      return (
+        <div data-testid="paylink-entry">
+          <button disabled={!railReady}>Create paylink</button>
+          <button onClick={() => navigate("/payments")}>Close</button>
+        </div>
+      )
+    }
+    const payments = (path = "/payments") =>
+      act(() =>
+        root.render(
+          <MemoryRouter initialEntries={[path]}>
+            <Routes>
+              <Route element={<PaymentsRoute />}>
+                <Route path="payments" element={null} />
+                <Route path="links/new" element={<PaylinkEntry />} />
+              </Route>
+            </Routes>
+          </MemoryRouter>,
+        ),
+      )
+
+    it("checks before the click and keeps the page and form mounted through the answer and close", async () => {
+      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
+      useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
+      let resolveCheck!: (value: unknown) => void
+      claimSponsorContext.mockReturnValue(
+        new Promise((resolve) => {
+          resolveCheck = resolve
+        }),
+      )
+      payments()
+      const page = host.querySelector('[data-testid="payments-page"]')!
+      expect(claimSponsorContext).toHaveBeenCalledOnce()
+      act(() => host.querySelector<HTMLButtonElement>("button")!.click())
+      const entry = host.querySelector('[data-testid="paylink-entry"]')!
+      expect(entry).not.toBeNull()
+      expect(page.isConnected).toBe(true)
+      expect(entry.querySelector("button")!.disabled).toBe(true)
+      expect(host.textContent).not.toContain("Loading zk.money")
+      expect(claimSponsorContext).toHaveBeenCalledOnce()
+      await act(async () => resolveCheck({}))
+      expect(page.isConnected).toBe(true)
+      expect(entry.isConnected).toBe(true)
+      expect(entry.querySelector("button")!.disabled).toBe(false)
+      act(() => entry.querySelectorAll<HTMLButtonElement>("button")[1].click())
+      expect(page.isConnected).toBe(true)
+      expect(entry.isConnected).toBe(false)
+    })
+
+    it("opens a direct paylink entry during checking with creation disabled", () => {
+      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
+      useSponsoredRailPending.mockReturnValue(undefined)
+      payments("/links/new")
+      expect(host.querySelector('[data-testid="payments-page"]')).not.toBeNull()
+      expect(host.querySelector('[data-testid="paylink-entry"] button:disabled')).not.toBeNull()
+      expect(host.textContent).not.toContain("Loading zk.money")
+    })
+
+    it.each([true, "nameless"])("still blocks an unavailable sponsored rail (%s)", (state) => {
+      loadWalletIdentity.mockReturnValue({
+        address: "0xabc",
+        handle: state === "nameless" ? undefined : "taga",
+      })
+      useSponsoredRailPending.mockReturnValue(state === true)
+      payments("/links/new")
+      expect(host.querySelector('[data-testid="paylink-entry"]')).toBeNull()
+      expect(host.textContent).toContain(
+        state === true ? "Finishing your registration" : "Register a name first",
+      )
     })
   })
 
@@ -256,6 +355,64 @@ describe("gates on the wallet's flows", () => {
       expect(host.textContent).not.toContain("Finishing your registration")
       expect(host.textContent).not.toContain("withdraw screen")
       expect(claimSponsorContext).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("withdrawal entry", () => {
+    function Entry() {
+      const { railReady } = useOutletContext<{ railReady: boolean }>()
+      return <button data-testid="withdraw-confirm" disabled={!railReady}>Confirm withdrawal</button>
+    }
+    const withdraw = (path = "/withdraw") => act(() => {
+      root.render(
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="withdraw" element={<WithdrawalRoute />}>
+              <Route index element={null} />
+              <Route path="fresh" element={<Entry />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+
+    it("opens the picker immediately and preserves the sheet while eligibility resolves", async () => {
+      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
+      useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
+      let resolve!: (value: unknown) => void
+      claimSponsorContext.mockReturnValue(new Promise((done) => { resolve = done }))
+      withdraw()
+      const picker = host.querySelector('[data-testid="withdraw-picker"]')!
+      expect(picker).not.toBeNull()
+      expect(host.textContent).not.toContain("Loading zk.money")
+      act(() => picker.querySelector<HTMLButtonElement>("button")!.click())
+      const confirm = host.querySelector<HTMLButtonElement>('[data-testid="withdraw-confirm"]')!
+      expect(confirm.disabled).toBe(true)
+      expect(picker.isConnected).toBe(true)
+      await act(async () => resolve({}))
+      expect(picker.isConnected).toBe(true)
+      expect(confirm.isConnected).toBe(true)
+      expect(confirm.disabled).toBe(false)
+      expect(claimSponsorContext).toHaveBeenCalledOnce()
+    })
+
+    it("opens a direct sheet while checking and prevents confirmation", () => {
+      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
+      useSponsoredRailPending.mockReturnValue(undefined)
+      withdraw("/withdraw/fresh")
+      expect(host.querySelector('[data-testid="withdraw-picker"]')).not.toBeNull()
+      expect(host.querySelector<HTMLButtonElement>('[data-testid="withdraw-confirm"]')!.disabled).toBe(true)
+      expect(host.textContent).not.toContain("Loading zk.money")
+    })
+
+    it("lets a pending account view methods before attempting a withdrawal", () => {
+      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
+      useSponsoredRailPending.mockReturnValue(true)
+      withdraw()
+      expect(host.querySelector('[data-testid="withdraw-picker"]')).not.toBeNull()
+      act(() => host.querySelector<HTMLButtonElement>("button")!.click())
+      expect(host.querySelector('[data-testid="withdraw-confirm"]')).toBeNull()
+      expect(host.textContent).toContain("Finishing your registration")
     })
   })
 })

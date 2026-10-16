@@ -464,7 +464,7 @@ function ConnectedWalletPay({
   )
   return (
     <>
-      <div className="ww-deposit__or">
+      <div className="ww-deposit__or zkm-type-body-med">
         <hr className="ww-divider" />
         <span>or</span>
         <hr className="ww-divider" />
@@ -744,7 +744,6 @@ function PayConfirmModal({
         isLoading={busy}
         isDisabled={!busy && !canStart}
         onClick={onConfirm}
-        style={{ width: "100%", height: 48 }}
       />
       {note}
     </Modal>

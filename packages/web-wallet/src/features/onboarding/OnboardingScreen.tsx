@@ -521,10 +521,7 @@ export function OnboardingScreen({
   const [pickingName, setPickingName] = useState(false)
   // The tag the visitor settled on; Home's passkey step creates the account under it.
   const [chosenTag, setChosenTagState] = useState(restored?.tag)
-  // Bumped by every draw and every settled choice, so a draw that lands late changes nothing.
-  const drawGen = useRef(0)
   const setChosenTag = (chosen: ChosenTag | undefined) => {
-    drawGen.current++
     saveChosenTag(chosen)
     setChosenTagState(chosen?.tag)
   }
@@ -863,7 +860,7 @@ export function OnboardingScreen({
     setInviteBusy(false)
   }
 
-  /** "Open account": the claim server draws the tag, and the passkey and claim run at once. */
+  /** Draws the tag offered on Home. */
   const createDrawnWallet = async () => {
     setInviteNotice(undefined)
     setInviteBusy(true)
@@ -893,23 +890,6 @@ export function OnboardingScreen({
     if (startedBeforeBoot && takePreBootCreate()) void createDrawnWallet()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the tap taken before boot
   }, [])
-  /**
-   * Swaps the shown tag for another draw, dropping any kept or picked one; the shown tag stays if the
-   * draw fails.
-   */
-  const rerollDrawnTag = async () => {
-    const gen = ++drawGen.current
-    try {
-      const { tag, grantToken } = await drawTag()
-      if (gen !== drawGen.current) return
-      fireOnboardingEvent("onboarding_tag_drawn", { shuffle: true })
-      stashDrawnGrant(tag, grantToken)
-      setDrawnOfferTag(tag)
-      setChosenTag(undefined)
-    } catch (err) {
-      fireEvent("action_failed", { action: "draw_tag", code: failureCode(err) })
-    }
-  }
   /** Keeps the drawn tag: the passkey and the claim run under it. */
   const keepDrawnTag = () => {
     // Back from the terms sheet can return here after an own pick.
@@ -924,8 +904,6 @@ export function OnboardingScreen({
 
   /** Home's passkey step: the passkey and the claim run under the chosen tag. */
   const createChosenAccount = () => {
-    // A shuffle still in flight would replace the grant the claim spends.
-    drawGen.current++
     // An in-app browser holds at the terms sheet, which explains why no passkey can start.
     if (inAppHold) setStep("terms")
     else {
@@ -3206,10 +3184,8 @@ export function OnboardingScreen({
           onKeep={keepDrawnTag}
           onChooseOwn={() => setPickingName(true)}
           onCreate={createChosenAccount}
-          onReroll={rerollDrawnTag}
           onBack={() => {
             setChosenTag(undefined)
-            // WalletEntryGate sends a visitor with no drawn tag and no identity to the landing.
             setDrawnOfferTag(undefined)
           }}
         />

@@ -3,6 +3,7 @@ import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 
 export interface HomeAction {
   title: string
+  highlighted?: boolean
   icon: string
   /** The phone glyph where one exists; the desktop icon stands in otherwise. */
   phoneIcon?: PhoneIconName
@@ -14,7 +15,12 @@ export function HomeActions({ actions, phone }: { actions: HomeAction[]; phone: 
   if (!phone) {
     return (
       <HomeQuickActionsRow
-        actions={actions.map(({ title, icon, run }) => ({ title, icon, onClick: run }))}
+        actions={actions.map(({ title, icon, highlighted, run }) => ({
+          title,
+          icon,
+          highlighted,
+          onClick: run,
+        }))}
       />
     )
   }
@@ -24,7 +30,12 @@ export function HomeActions({ actions, phone }: { actions: HomeAction[]; phone: 
         <button
           key={action.title}
           type="button"
-          className="zkm-btn-reset zkm-quick-action zkm-pressable"
+          className={[
+            "zkm-btn-reset zkm-quick-action zkm-pressable",
+            action.highlighted && "zkm-quick-action--highlighted",
+          ]
+            .filter(Boolean)
+            .join(" ")}
           onClick={action.run}
         >
           <span className="zkm-quick-action__tile">

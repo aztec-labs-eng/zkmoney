@@ -56,15 +56,21 @@ import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
 import { drawnOfferTag, subscribeDrawnOffer } from "./features/onboarding/nameGrant"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
-import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
+import { NewLinkScreen, type PaylinkCreateOutlet } from "./features/paylink/NewLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
-import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
-import { RequestsScreen } from "./features/requests/RequestsScreen"
+import { IncomingRequestsScreen } from "./features/requests/IncomingRequestsScreen"
+import { OutgoingRequestsScreen } from "./features/requests/OutgoingRequestsScreen"
+import { PaymentsScreen } from "./features/payments/PaymentsScreen"
+import {
+  INCOMING_REQUESTS_PATH,
+  OUTGOING_REQUESTS_PATH,
+  PAYMENTS_PATH,
+} from "./features/payments/paths"
+import { RequestLinkScreen } from "./features/requests/RequestLinkScreen"
 import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
-import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
 import { ContactPayScreen, type ContactPayOutlet } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
@@ -116,6 +122,7 @@ const ProfilePanel =
 import { WebSavingsProvider } from "./features/savings/SavingsProvider"
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
+import { HomePage } from "./ui/screens/HomePage"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
@@ -314,7 +321,11 @@ export function WalletEntryGate() {
 function DraftHome({ tag }: { tag: string }) {
   const location = useLocation()
   if (location.pathname !== "/") return <Navigate to="/" replace />
-  return <OnboardingScreen embedded draftTag={tag} />
+  return (
+    <HomePage>
+      <OnboardingScreen embedded draftTag={tag} />
+    </HomePage>
+  )
 }
 
 function WalletGate() {
@@ -387,6 +398,16 @@ export function SponsoredRailGate() {
   return <Outlet />
 }
 
+/** The picker and entry sheets stay mounted while transaction eligibility is checked. */
+export function WithdrawalRoute() {
+  const gate = useSponsoredRailGate()
+  const atPicker = useLocation().pathname === "/withdraw"
+  if (!atPicker && (gate === "pending" || gate === "required")) {
+    return <NameRequiredScreen pending={gate === "pending"} />
+  }
+  return <WithdrawMethodScreen railReady={gate === "open"} />
+}
+
 function useSponsoredRailGate(): "open" | "checking" | "pending" | "required" {
   const identity = loadWalletIdentity()
   const registrationPending = useSponsoredRailPending()
@@ -396,6 +417,22 @@ function useSponsoredRailGate(): "open" | "checking" | "pending" | "required" {
   // Not yet known: the services are booting or the first L1 read is in flight.
   if (registrationPending === undefined) return "checking"
   return registrationPending ? "pending" : "open"
+}
+
+/** Payments stays mounted while the paylink sheet checks whether its sponsored rail is ready. */
+export function PaymentsRoute() {
+  const creatingLink = useLocation().pathname === "/links/new"
+  const gate = useSponsoredRailGate()
+  const sheet = useOutlet({ railReady: gate === "open" } satisfies PaylinkCreateOutlet)
+  if (creatingLink && (gate === "pending" || gate === "required")) {
+    return <NameRequiredScreen pending={gate === "pending"} />
+  }
+  return (
+    <>
+      <PaymentsScreen />
+      {sheet}
+    </>
+  )
 }
 
 /**
@@ -412,7 +449,7 @@ function ContactRoute() {
   }
   return (
     <>
-      {pay && from !== "detail" ? <SendScreen /> : <ContactDetailScreen />}
+      {pay && from !== "detail" ? <PaymentsScreen /> : <ContactDetailScreen />}
       {pay}
     </>
   )
@@ -559,23 +596,47 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                     >
                                       <Route element={<WalletGate />}>
                                         <Route index element={<HomeScreen />} />
-                                        <Route path="savings" element={<HomeScreen />} />
+                                        <Route
+                                          path="savings"
+                                          element={<Navigate to="/?account=savings" replace />}
+                                        />
                                         <Route path="settings" element={<SettingsScreen />} />
                                         <Route path="activity" element={<ActivityScreen />} />
                                         <Route element={<ClaimPendingGate />}>
                                           <Route path="receive" element={<ReceiveScreen />} />
-                                          <Route path="contacts" element={<ContactsScreen />} />
                                           <Route
-                                            path={REQUESTS_PATH}
-                                            element={<RequestsScreen />}
+                                            path="requests/new"
+                                            element={<RequestLinkScreen />}
                                           />
+                                          <Route
+                                            path={INCOMING_REQUESTS_PATH}
+                                            element={<IncomingRequestsScreen />}
+                                          />
+                                          <Route
+                                            path={OUTGOING_REQUESTS_PATH}
+                                            element={<OutgoingRequestsScreen />}
+                                          />
+                                          <Route path="contacts" element={<ContactsScreen />} />
+                                          <Route element={<PaymentsRoute />}>
+                                            <Route path={PAYMENTS_PATH} element={null} />
+                                            <Route path="links/new" element={<NewLinkScreen />} />
+                                          </Route>
+                                          {["/send", REQUESTS_PATH].map((path) => (
+                                            <Route
+                                              key={path}
+                                              path={path}
+                                              element={<Navigate to={PAYMENTS_PATH} replace />}
+                                            />
+                                          ))}
                                           <Route
                                             path="connect"
                                             element={<ConnectReceiveScreen />}
                                           />
                                           <Route
                                             path={NON_CONTACT_REQUESTS_PATH}
-                                            element={<NonContactRequestsScreen />}
+                                            element={
+                                              <Navigate to={INCOMING_REQUESTS_PATH} replace />
+                                            }
                                           />
                                           <Route
                                             path="contacts/:idOrTag"
@@ -592,26 +653,20 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                             <Route path="deposit" element={<DepositScreen />} />
                                           </Route>
                                           <Route element={<ClaimPendingGate />}>
-                                            <Route element={<SponsoredRailGate />}>
-                                              <Route path="links/new" element={<NewLinkScreen />} />
-                                              <Route path="send" element={<SendScreen />} />
-                                              <Route path="withdraw">
-                                                <Route element={<WithdrawMethodScreen />}>
-                                                  <Route index element={null} />
-                                                  <Route
-                                                    path="existing"
-                                                    element={<WithdrawScreen />}
-                                                  />
-                                                  <Route
-                                                    path="etherfi"
-                                                    element={<WithdrawEtherfiScreen />}
-                                                  />
-                                                </Route>
-                                                <Route
-                                                  path="fresh"
-                                                  element={<WithdrawFreshScreen />}
-                                                />
-                                              </Route>
+                                            <Route path="withdraw" element={<WithdrawalRoute />}>
+                                              <Route index element={null} />
+                                              <Route
+                                                path="fresh"
+                                                element={<WithdrawFreshScreen />}
+                                              />
+                                              <Route
+                                                path="existing"
+                                                element={<WithdrawScreen />}
+                                              />
+                                              <Route
+                                                path="etherfi"
+                                                element={<WithdrawEtherfiScreen />}
+                                              />
                                             </Route>
                                           </Route>
                                         </Route>

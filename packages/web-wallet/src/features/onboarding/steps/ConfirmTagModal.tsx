@@ -141,7 +141,7 @@ export function ConfirmTagModal({
           <span className="ww-invite-modal-badge">
             <Icon name="user-search" size={28} color="#fff" />
           </span>
-          <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">
+          <h2 className="ww-invite-modal-title ww-invite-modal-title--lg zkm-type-sheet-title">
             {start ? (
               "Type your @tag"
             ) : (

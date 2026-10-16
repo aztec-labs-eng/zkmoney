@@ -126,9 +126,6 @@ export async function onboard(
     .toBe(true)
   const depositAddress = (await pendingRegistrationRecord(page))!.sipaAddress
   await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
-  // Once the deposit is seen the deposit screen hands back to Home — before the relayer's sweep.
-  // Home's balance label: the word, or the account pill where the profile lists a savings asset.
-  await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: 180_000 })
   const address = (
     JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as { address: string }
   ).address
@@ -142,6 +139,8 @@ export async function onboard(
       return isIdentitySettled(page)
     }, CHAIN_POLL)
     .toBe(true)
+  await expect(page.getByTestId("activation-home")).toHaveCount(0)
+  await expect(page.getByTestId("wallet-balance")).toBeVisible({ timeout: 180_000 })
   // The settled identity's passkey-name hint lands a moment later, behind the identity map's
   // lock. A reload before it would ask for the name on the next plain /enter.
   await expect.poll(() => passkeyNameHint(page), { timeout: 30_000 }).toBe(handle)

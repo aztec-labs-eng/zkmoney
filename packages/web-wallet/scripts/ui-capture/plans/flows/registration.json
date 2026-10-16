@@ -20,7 +20,7 @@
     },
     {
       "action": "scroll",
-      "selector": ".ww-reg-sheet__card",
+      "selector": ".ww-reg-sheet .ww-modal__body",
       "top": "end"
     },
     {
@@ -47,7 +47,7 @@
     },
     {
       "action": "scroll",
-      "selector": ".ww-reg-sheet__card",
+      "selector": ".ww-reg-sheet .ww-modal__body",
       "top": "end"
     },
     {
@@ -74,7 +74,7 @@
     },
     {
       "action": "scroll",
-      "selector": ".ww-reg-sheet__card",
+      "selector": ".ww-reg-sheet .ww-modal__body",
       "top": "end"
     },
     {
@@ -101,7 +101,7 @@
     },
     {
       "action": "scroll",
-      "selector": ".ww-reg-sheet__card",
+      "selector": ".ww-reg-sheet .ww-modal__body",
       "top": "end"
     },
     {
@@ -128,7 +128,7 @@
     },
     {
       "action": "scroll",
-      "selector": ".ww-reg-sheet__card",
+      "selector": ".ww-reg-sheet .ww-modal__body",
       "top": "end"
     },
     {
@@ -179,7 +179,7 @@
     },
     {
       "action": "scroll",
-      "selector": ".ww-reg-sheet__card",
+      "selector": ".ww-reg-sheet .ww-modal__body",
       "top": "end"
     },
     {
@@ -206,7 +206,7 @@
     },
     {
       "action": "scroll",
-      "selector": ".ww-reg-sheet__card",
+      "selector": ".ww-reg-sheet .ww-modal__body",
       "top": "end"
     },
     {
@@ -248,7 +248,7 @@
     },
     {
       "action": "scroll",
-      "selector": ".ww-reg-sheet__card",
+      "selector": ".ww-reg-sheet .ww-modal__body",
       "top": "end"
     },
     {

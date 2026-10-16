@@ -1,13 +1,21 @@
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
-import { type PendingRegistrationRecord } from "@obsidion/front-core"
+import { SIPADepositStore, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { getConfig } from "../../../src/config/env"
 import { getPendingStore } from "../../../src/features/onboarding/webRegistration"
 import { saveRegistrationTerms } from "../../../src/features/onboarding/registrationTerms"
 import { DEMO_L2_ADDRESS, DEMO_L1_TOKEN, DEMO_L1_FUNDER } from "../../../src/dev/demoFixtures"
+import { setDrawnOfferTag, stashDrawnGrant } from "../../../src/features/onboarding/nameGrant"
+import { rememberRegistrationRoute } from "../../../src/features/onboarding/registrationFunnel"
 import { SIPA, field } from "./data"
+import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 
 export async function seedRegistration(kind: string) {
-  const kinds = ["awaiting", "free", "expired", "wrong-network", "retry", "short", "passkey-mismatch", "passkey-unavailable", "funded", "swept"]
+  if (kind === "draft") {
+    stashDrawnGrant("demo", "ui-capture-drawn-grant")
+    setDrawnOfferTag("demo")
+    return
+  }
+  const kinds = ["awaiting", "free", "expired", "wrong-network", "retry", "short", "passkey-mismatch", "passkey-unavailable", "funded", "swept", "crediting"]
   if (!kinds.includes(kind)) throw new Error(`Unknown registration fixture: ${kind}`)
   const fee = kind === "free" ? "0" : String(REGISTRATION_SCHEDULE_DEFAULTS.standard.fee)
   const record: PendingRegistrationRecord = {
@@ -19,9 +27,26 @@ export async function seedRegistration(kind: string) {
     phase: kind === "funded" ? "funded" : "awaiting_deposit", retries: kind === "retry" ? 3 : 0,
     startTime: Date.now() - 6 * 60_000,
     ...(kind === "funded" ? { fundedAt: Date.now() - 60_000 } : {}),
-    ...(kind === "swept" ? { sweptAt: Date.now() - 30_000 } : {}),
+    ...(["swept", "crediting"].includes(kind) ? { sweptAt: Date.now() - 30_000 } : {}),
   }
+  rememberRegistrationRoute(record.tag, kind === "free" ? "random" : "paid")
   await getPendingStore().upsert(record.account, record, record)
+  if (kind === "crediting") {
+    const deposits = SIPADepositStore.get(webStorage)
+    await deposits.load()
+    await deposits.upsert(SIPA, { phase: "pendingClaim" }, {
+      recipientL2Address: record.l2Address,
+      tokenAddress: record.depositToken,
+      tokenSymbol: "TEST",
+      l1ChainId: record.l1ChainId,
+      messageSecret: record.nameHash,
+      recoveryAddress: record.account,
+      recipientHash: record.nameHash,
+      amount: "99.5",
+      startTime: record.startTime,
+      intent: "registration",
+    })
+  }
   saveRegistrationTerms({
     account: record.account, tag: record.tag,
     // The reservation's end: the claim server's seven-day hold.

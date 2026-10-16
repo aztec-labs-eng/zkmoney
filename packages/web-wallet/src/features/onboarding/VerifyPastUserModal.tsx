@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { Hex } from "viem"
 import { useAccountContext, useAztecContext } from "@obsidion/front-core"
-import {
-  GradientSpinner,
-  GradientText,
-  Icon,
-  PrimaryGradientButton,
-  TopNavIconButton,
-} from "@obsidion/web-ds"
+import { GradientSpinner, GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import coinsArt from "../../assets/onboarding/past-user-coins.webp"
 import badgeArt from "../../assets/onboarding/past-user-badge.webp"
 import { fireOnboardingEvent } from "../../lib/analytics"
@@ -27,14 +21,6 @@ const SIGN_NOTE =
   "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds. " +
   "The signature is checked in ZK, so your address is never linked to your tag and we never see it."
 
-function Close({ onClick }: { onClick: () => void }) {
-  return (
-    <div className="ww-verify__close">
-      <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClick} />
-    </div>
-  )
-}
-
 function Result(props: {
   label: string
   art: ReactNode
@@ -45,12 +31,12 @@ function Result(props: {
 }) {
   return (
     <Modal
-      variant="bare"
+      variant={props.closeButton ? "create" : "bare"}
       className="ww-verify ww-verify--result"
+      contentClassName="ww-verify__content"
       label={props.label}
       onClose={props.onClose}
     >
-      {props.closeButton && <Close onClick={props.onClose} />}
       {props.art}
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
         {props.label}
@@ -252,21 +238,23 @@ export function VerifyPastUserModal(props: {
   const signing = state.step === "sign" && !state.error
   return (
     <Modal
-      variant="bare"
+      variant="create"
       className="ww-verify"
+      contentClassName="ww-verify__content"
       label="Verify your old wallet"
       onClose={signing ? () => setVerifyOpen(false) : close}
+      chrome={
+        <div className="ww-verify__privacy">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="var(--accent-green)" aria-hidden>
+            <path d="M12 1l8.22 1.83a1 1 0 0 1 .78.97v9.99a6 6 0 0 1-2.67 4.99L12 23l-6.33-4.22A6 6 0 0 1 3 13.79V3.8a1 1 0 0 1 .78-.97L12 1Zm4.45 7.4-5.36 5.36-2.83-2.83-1.41 1.41 4.24 4.25 6.78-6.78-1.42-1.41Z" />
+          </svg>
+          <p>
+            Your wallet address stays on your device. It is never sent to zk.money and never linked to
+            your tag.
+          </p>
+        </div>
+      }
     >
-      <div className="ww-verify__privacy">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="var(--accent-green)" aria-hidden>
-          <path d="M12 1l8.22 1.83a1 1 0 0 1 .78.97v9.99a6 6 0 0 1-2.67 4.99L12 23l-6.33-4.22A6 6 0 0 1 3 13.79V3.8a1 1 0 0 1 .78-.97L12 1Zm4.45 7.4-5.36 5.36-2.83-2.83-1.41 1.41 4.24 4.25 6.78-6.78-1.42-1.41Z" />
-        </svg>
-        <p>
-          Your wallet address stays on your device. It is never sent to zk.money and never linked to
-          your tag.
-        </p>
-      </div>
-      <Close onClick={signing ? () => setVerifyOpen(false) : close} />
       <img className="ww-verify__art" src={coinsArt} alt="" />
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
         Verify your old wallet
