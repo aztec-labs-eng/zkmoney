@@ -55,9 +55,9 @@ export function usePrefetchedGoldenTicketOffer(): GoldenTicketOffer | null | und
 }
 
 export function useGoldenTicketOffer(): GoldenTicketOfferRead {
-  // A prefetch that already landed shows from the first frame.
-  const [offer, setOffer] = useState<GoldenTicketOffer | null | undefined>(
-    () => prefetchedOffer.get()?.offer,
+  // A prefetch that already landed shows from the first frame, for the read that takes it.
+  const [offer, setOffer] = useState<GoldenTicketOffer | null | undefined>(() =>
+    prefetched ? prefetchedOffer.get()?.offer : undefined,
   )
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)

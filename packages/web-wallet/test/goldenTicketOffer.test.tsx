@@ -115,4 +115,23 @@ describe("useGoldenTicketOffer", () => {
     expect(state()).toBe("offer:3")
     expect(fetchMock).toHaveBeenCalledOnce()
   })
+
+  it("starts a later read on the page from scratch, never from the early read another took", async () => {
+    fetchMock.mockResolvedValueOnce(response({ goldenTicket: OFFER }))
+    await act(async () => prefetchGoldenTicketOffer())
+    await mount()
+    act(() => root.unmount())
+    root = createRoot(container)
+
+    const seen: string[] = []
+    function Later() {
+      const { offer } = useGoldenTicketOffer()
+      const shown = offer ? `offer:${offer.threshold}` : "loading"
+      if (seen.at(-1) !== shown) seen.push(shown)
+      return null
+    }
+    fetchMock.mockResolvedValueOnce(response({ goldenTicket: { ...OFFER, threshold: "4" } }))
+    await act(async () => root.render(<Later />))
+    expect(seen).toEqual(["loading", "offer:4"])
+  })
 })
