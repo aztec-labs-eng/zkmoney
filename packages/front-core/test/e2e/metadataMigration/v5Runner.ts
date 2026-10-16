@@ -3,12 +3,15 @@
  * portals on the sandbox's anvil, and a mock enclave from the same artifact signs its refunds. The sandbox rollup is
  * the destination. Only L1 addresses, chain data and public keys cross from the runner, as in production.
  */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process"
-import { existsSync } from "node:fs"
-import { copyFile, mkdir, mkdtemp } from "node:fs/promises"
+import { spawn, type ChildProcess } from "node:child_process"
+import { createWriteStream, existsSync } from "node:fs"
+import { copyFile, mkdir, mkdtemp, rename } from "node:fs/promises"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { Readable } from "node:stream"
+import { pipeline } from "node:stream/promises"
+import type { ReadableStream } from "node:stream/web"
 import { createInterface } from "node:readline"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
@@ -64,26 +67,55 @@ async function pinnedSource(): Promise<PinnedSource> {
   return source
 }
 
+const RELEASE_REPO = "aztec-labs-eng/oxide"
+const RELEASE_TAG = "migration-sources"
+
+/** Downloads `file` from the private Oxide release through the GitHub REST API into `dir`. */
+async function downloadReleaseAsset(file: string, dir: string) {
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN
+  if (!token)
+    throw new Error(`Set GH_TOKEN or GITHUB_TOKEN to download ${file} from ${RELEASE_REPO}`)
+  const get = async (url: string, accept = "application/vnd.github+json") => {
+    const response = await fetch(url, {
+      headers: {
+        "Accept": accept,
+        "Authorization": `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+    })
+    if (!response.ok) throw new Error(`GET ${url}: ${response.status} ${await response.text()}`)
+    return response
+  }
+  const api = `https://api.github.com/repos/${RELEASE_REPO}/releases`
+  const { id } = (await (await get(`${api}/tags/${RELEASE_TAG}`)).json()) as { id: number }
+  let asset: { name: string; url: string } | undefined
+  for (let page = 1; !asset; page++) {
+    const assets = (await (await get(`${api}/${id}/assets?per_page=100&page=${page}`)).json()) as {
+      name: string
+      url: string
+    }[]
+    if (assets.length === 0)
+      throw new Error(`The ${RELEASE_TAG} release of ${RELEASE_REPO} has no ${file}`)
+    asset = assets.find((entry) => entry.name === file)
+  }
+  const download = await get(asset.url, "application/octet-stream")
+  await mkdir(dir, { recursive: true })
+  const partial = join(dir, `${file}.partial`)
+  await pipeline(Readable.fromWeb(download.body as ReadableStream), createWriteStream(partial))
+  await rename(partial, join(dir, file))
+}
+
 /**
  * The artifact archive. `MIGRATION_SOURCE_ARTIFACTS` names a copy of the release (an http(s) or file URL). Without it,
- * `gh` downloads the asset from the private Oxide release, with the caller's `GH_TOKEN` or login.
+ * the asset comes from the private Oxide release through the GitHub REST API, with the caller's `GH_TOKEN` or
+ * `GITHUB_TOKEN`. `fetchArtifact` checks the archive against the pinned sha256.
  */
 async function artifactArchive(source: PinnedSource, cacheDir: string) {
   let baseUrl = process.env.MIGRATION_SOURCE_ARTIFACTS
   if (!baseUrl) {
     const dir = join(cacheDir, "download")
     if (!existsSync(join(dir, source.artifact.file)))
-      execFileSync("gh", [
-        "release",
-        "download",
-        "migration-sources",
-        "--repo",
-        "aztec-labs-eng/oxide",
-        "--pattern",
-        source.artifact.file,
-        "--dir",
-        dir,
-      ])
+      await downloadReleaseAsset(source.artifact.file, dir)
     baseUrl = pathToFileURL(`${dir}/`).href
   }
   return fetchArtifact(source, { baseUrl, cacheDir })
