@@ -1,6 +1,7 @@
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
 import type { MetadataMigrationRecord } from "./metadataMigrationFlow"
+import { logger } from "src/utils/logger"
 
 /** One refund batch of an upgrade, as activity shows it. */
 export interface UpgradeBatchItem {
@@ -39,6 +40,7 @@ export class UpgradeActivity {
   private listeners = new Set<() => void>()
   private cached: UpgradeBatchItem[] = []
   private loads = 0
+  private read = false
   private registering = Promise.resolve()
 
   static get(storage: Pick<IStorageAdapter, "getItem" | "setItem">): UpgradeActivity {
@@ -65,18 +67,47 @@ export class UpgradeActivity {
     await this.changed()
   }
 
+  /**
+   * `storage` with each of run `key`'s writes reported here; the record's registers the run. A
+   * failed report never fails the write, which a send may be waiting on.
+   */
+  reporting(
+    key: string,
+    storage: Pick<IStorageAdapter, "getItem" | "setItem">,
+  ): Pick<IStorageAdapter, "getItem" | "setItem"> {
+    return {
+      getItem: (k) => storage.getItem(k),
+      setItem: async (k, value) => {
+        await storage.setItem(k, value)
+        void (k === key ? this.addRun(key, storage) : this.changed()).catch((error) =>
+          logger.warn("[upgrade] activity refresh failed:", error),
+        )
+      },
+    }
+  }
+
   /** The last loaded batches, oldest run first. */
   items(): readonly UpgradeBatchItem[] {
     return this.cached
   }
 
+  /** A load has finished, so `items` is what storage held rather than nothing yet. */
+  loaded(): boolean {
+    return this.read
+  }
+
   /** Reload the batches and tell listeners. Only the latest load publishes. */
   async changed(): Promise<void> {
     const load = ++this.loads
-    const items = await this.load()
-    if (load !== this.loads) return
-    this.cached = items
-    this.listeners.forEach((listener) => listener())
+    try {
+      const items = await this.load()
+      if (load === this.loads) this.cached = items
+    } finally {
+      if (load === this.loads) {
+        this.read = true
+        this.listeners.forEach((listener) => listener())
+      }
+    }
   }
 
   onChanged(listener: () => void): () => void {
