@@ -319,50 +319,71 @@ describe("MigrationDetectionMount — frozen sources", () => {
       pendingWithdrawals: 0,
     })
 
-  it("quotes a source holding only deposits at what its refunds move", async () => {
+  it("offers a source holding only deposits once its refunds can move them", async () => {
     withTokenService()
     session({ movable: 20n * 10n ** 18n })
     probe(frozen({ sweptDeposits: 2 }))
     await render()
-    expect(detectedModal()?.textContent).toContain("Amount $20.00")
-    expect(detectedModal()?.textContent).toContain("Amount $20.00")
     expect(detectedModal()?.textContent).not.toContain("Also there")
     expect(button("Upgrade now")).toBeDefined()
   })
 
-  it("sums up what the upgrade moves, what it pays and the approvals it asks for", async () => {
+  // Home's balances show what moves; the sheet shows what it costs (Figma 12709:36185).
+  it("sums up what the upgrade pays and the approvals it asks for, not what it moves", async () => {
     withTokenService()
     session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4, fees: 15n * 10n ** 17n })
     probe(frozen({ balance: 10n * 10n ** 18n, sweptDeposits: 2 }))
     await render()
     const text = detectedModal()?.textContent
-    expect(text).toContain("Amount $30.00")
-    expect(text).toContain("Fees $1.50")
-    expect(text).toContain("You'll receive $28.50")
+    expect(text).toContain("It takes about 40 minutes, and your balance stays safe.")
+    expect(text).toContain("Costs $1.50 in network fees")
     expect(text).toContain("Approvals 4")
-    expect(text).toContain("Keep this tab open until your funds are sent, usually a few minutes.")
-    expect(text).not.toContain("About an hour")
+    for (const dropped of ["Amount", "Fees $", "You'll receive", "About an hour", "Keep this tab"])
+      expect(text).not.toContain(dropped)
   })
 
-  // Its saved batches keep their selections, which the quote can't see.
-  it("shows no fees or approvals for a resumed run", async () => {
+  it("says why the fee is charged behind its pill, only on a press", async () => {
     withTokenService()
     session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4, fees: 15n * 10n ** 17n })
     probe(frozen({ balance: 10n * 10n ** 18n, sweptDeposits: 2 }))
+    await render()
+    const fee = document.querySelector<HTMLElement>('[data-testid="upgrade-fee"]')!
+    const pill = fee.querySelector("button")!
+    const tip = fee.querySelector('[role="tooltip"]')!
+    expect(pill.getAttribute("aria-describedby")).toBe(tip.id)
+    expect(tip.textContent).toBe(
+      "Moving your funds onto the new version works as a deposit, and every deposit pays a small network fee that comes out of your balance.",
+    )
+    expect(fee.dataset.open).toBeUndefined()
+    await act(async () => pill.click())
+    expect(fee.dataset.open).toBeDefined()
+    expect(pill.getAttribute("aria-expanded")).toBe("true")
+  })
+
+  // Its saved batches keep their selections, which the quote can't see.
+  it("shows a resumed run what its start was quoted, not a fresh quote", async () => {
+    withTokenService()
+    session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4, fees: 15n * 10n ** 17n })
+    probe(frozen({ balance: 10n * 10n ** 18n, sweptDeposits: 2 }))
+    const record = { phase: "needsAttention", plan: "p", error: "x" }
     const read = webStorage.getItem.bind(webStorage)
     const saved = vi
       .spyOn(webStorage, "getItem")
       .mockImplementation(async (key) =>
-        key === "migration-test"
-          ? JSON.stringify({ phase: "needsAttention", plan: "p", error: "x" })
-          : read(key),
+        key === "migration-test" ? JSON.stringify(record) : read(key),
       )
     try {
       await render()
-      const text = detectedModal()?.textContent
-      expect(text).toContain("Amount $30.00")
-      expect(text).not.toContain("Fees")
+      let text = detectedModal()?.textContent
+      expect(text).not.toContain("network fees")
       expect(text).not.toContain("Approvals")
+      act(() => root.unmount())
+      root = createRoot(container)
+      Object.assign(record, { summary: { fees: (2n * 10n ** 18n).toString(), approvals: 6 } })
+      await render()
+      text = detectedModal()?.textContent
+      expect(text).toContain("Costs $2.00 in network fees")
+      expect(text).toContain("Approvals 6")
     } finally {
       saved.mockRestore()
     }
@@ -373,7 +394,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
     session({ movable: 30n * 10n ** 18n, stranded: 3n * 10n ** 17n })
     probe(frozen({ balance: 10n * 10n ** 18n, sweptDeposits: 2 }))
     await render()
-    expect(detectedModal()?.textContent).toContain("Amount $30.00")
     expect(detectedModal()?.textContent).toContain("Also there: $0.30 too small to move.")
     expect(residualsRow()).toMatchObject({ description: "$0.30 too small to move" })
   })
@@ -425,7 +445,11 @@ describe("MigrationDetectionMount — frozen sources", () => {
     let restore = () => {}
     afterEach(() => restore())
     /** `b`'s run is saved; `a` comes first among the residuals, so it would be the first movable. */
-    async function resume(phase: string, quotes: { a: bigint; b: bigint }) {
+    async function resume(
+      phase: string,
+      quotes: { a: bigint; b: bigint },
+      stranded: { a?: bigint; b?: bigint } = {},
+    ) {
       withTokenService()
       const calls: Array<[string, boolean | undefined]> = []
       h.metadataSession.mockImplementation(async ({ historic }) => ({
@@ -434,7 +458,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
           quote: async (opts: { firstBatchSettled?: boolean }) => {
             const which = historic.portal === a.portal ? "a" : "b"
             calls.push([which, opts.firstBatchSettled])
-            return { movable: quotes[which] * DAI, stranded: 0n, waiting: 0n }
+            return { movable: quotes[which] * DAI, stranded: stranded[which] ?? 0n, waiting: 0n }
           },
           needsMigration: async () => false,
         },
@@ -462,7 +486,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
 
     it("quotes the resumed source, past its first refund, and lists the other", async () => {
       const { calls } = await resume("recovering", { a: 30n, b: 50n })
-      expect(detectedModal()?.textContent).toContain("Amount $50.00")
       expect(detectedModal()?.textContent).toContain("Also there: $30.00 on another old version.")
       expect(calls).toContainEqual(["b", true])
       expect(calls.filter(([which]) => which === "a").every(([, settled]) => !settled)).toBe(true)
@@ -475,14 +498,14 @@ describe("MigrationDetectionMount — frozen sources", () => {
     })
 
     it("quotes again once a run stops, not from before it", async () => {
-      const quotes = { a: 30n, b: 50n }
-      const { record } = await resume("recovering", quotes)
-      expect(detectedModal()?.textContent).toContain("Amount $50.00")
-      // The run's first refund executes before it stops.
-      quotes.b = 20n
+      const stranded: { b?: bigint } = {}
+      const { record } = await resume("recovering", { a: 30n, b: 50n }, stranded)
+      expect(detectedModal()?.textContent).not.toContain("too small to move")
+      // The run's first refund executes before it stops, and leaves dust no batch affords.
+      stranded.b = 3n * 10n ** 17n
       h.runMetadata.mockResolvedValue({ ...record, phase: "needsAttention", error: "x" })
       await act(async () => button("Continue upgrade")!.click())
-      expect(detectedModal()?.textContent).toContain("Amount $20.00")
+      expect(detectedModal()?.textContent).toContain("$0.30 too small to move")
     })
   })
 
@@ -493,7 +516,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
       frozen({ balance: 30n * 10n ** 18n, waitingDeposits: 1, waitingAmount: 10n * 10n ** 18n }),
     )
     await render()
-    expect(detectedModal()?.textContent).toContain("Amount $40.00")
+    expect(button("Upgrade now")).toBeDefined()
     expect(detectedModal()?.textContent).not.toContain("waiting")
   })
 
@@ -722,7 +745,9 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     expect(needsMigration).not.toHaveBeenCalled()
     expect(registrationPrompt()).toBeFalsy()
     await act(async () => settle(true))
-    expect(detectedModal()?.textContent).toContain("Your balance stays safe.")
+    expect(detectedModal()?.textContent).toContain(
+      "It takes about 40 minutes, and your balance stays safe.",
+    )
   })
 
   it("asks once a retry completes the inventory", async () => {
@@ -751,7 +776,9 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     movable.mockResolvedValue(true)
     probe(frozen({ balance: 85n * 10n ** 18n }))
     await render()
-    expect(detectedModal()?.textContent).toContain("Your balance stays safe.")
+    expect(detectedModal()?.textContent).toContain(
+      "It takes about 40 minutes, and your balance stays safe.",
+    )
     await act(async () => button("Upgrade now")!.click())
     expect(needsMigration).not.toHaveBeenCalled()
     expect(sessionFor).not.toHaveBeenCalledWith(current.portal)
@@ -1044,6 +1071,43 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await act(async () => button("Upgrade now")!.click())
   }
 
+  it("asks to keep the tab open once a run starts, and saves what the start was quoted", async () => {
+    quote.mockResolvedValue({
+      movable: 20n * 10n ** 18n,
+      stranded: 0n,
+      waiting: 0n,
+      batches: 2,
+      approvals: 3,
+      fees: 10n ** 18n,
+    })
+    const keep = "Keep this tab open until your funds are sent, usually a few minutes."
+    runTo(null, false)
+    await render()
+    expect(detectedModal()?.textContent).not.toContain(keep)
+    await act(async () => button("Upgrade now")!.click())
+    expect(detectedModal()?.textContent).toContain(keep)
+    expect(h.runMetadata.mock.calls[0]![1]).toMatchObject({
+      summary: { fees: (10n ** 18n).toString(), approvals: 3 },
+    })
+  })
+
+  it("stops asking to keep the tab open once every batch is sent", async () => {
+    runTo({ phase: "arriving", plan: "p" })
+    runTo(null, false)
+    await move()
+    await act(async () => openMigrationDialog())
+    expect(detectedModal()?.textContent).toContain("Your funds are on their way")
+    expect(detectedModal()?.textContent).not.toContain("Keep this tab open")
+  })
+
+  it("continues a saved run on the quote its start saved", async () => {
+    boot({ phase: "needsAttention", plan: "p", error: "x" })
+    runTo(null, false)
+    await render()
+    await act(async () => button("Continue upgrade")!.click())
+    expect(h.runMetadata.mock.calls[0]![1].summary).toBeUndefined()
+  })
+
   it("holds the dialog through every approval, and a cancel sends nothing", async () => {
     let signal!: AbortSignal
     h.runMetadata.mockImplementationOnce((_c: unknown, o: { signal: AbortSignal }) => {
@@ -1196,7 +1260,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     runTo({ phase: "done", plan: "p" }, false)
     await move()
     await act(async () => openMigrationDialog())
-    expect(detectedModal()?.textContent).toContain("Fees $1.00")
+    expect(detectedModal()?.textContent).toContain("Costs $1.00 in network fees")
     expect(detectedModal()?.textContent).toContain("Approvals 3")
   })
 
@@ -1236,7 +1300,9 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       pendingWithdrawals: 0,
     })
     await render()
-    expect(detectedModal()?.textContent).toContain("Your balance stays safe.")
+    expect(detectedModal()?.textContent).toContain(
+      "It takes about 40 minutes, and your balance stays safe.",
+    )
     expect(detectedModal()?.textContent).not.toContain("fund the upgrade yourself")
   })
 

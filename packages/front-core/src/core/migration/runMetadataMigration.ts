@@ -1,5 +1,5 @@
 import type { MetadataMigrationController } from "./MetadataMigrationController"
-import type { MetadataMigrationRecord } from "./metadataMigrationFlow"
+import type { MetadataMigrationRecord, MetadataMigrationSummary } from "./metadataMigrationFlow"
 
 /** Failed passes in a row the run tries again, with growing waits, before it stops for the user. */
 const RETRIES = 5
@@ -30,6 +30,8 @@ export async function runMetadataMigration(
      * a frozen source's cannot; an observe-only run always does.
      */
     retry?: boolean
+    /** What the user's start was quoted, saved with the run. */
+    summary?: MetadataMigrationSummary
   },
 ) {
   const observeOnly = options.observeOnly ?? false
@@ -49,6 +51,7 @@ export async function runMetadataMigration(
               prepared = true
               options.onPrepared?.()
             },
+            summary: options.summary,
           }
         : {}),
     })

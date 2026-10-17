@@ -32,6 +32,7 @@ import {
   useContractServiceContext,
   runMetadataMigration,
   type MetadataMigrationRecord,
+  type MetadataMigrationSummary,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -50,6 +51,7 @@ import { formatUnits, parseUnits } from "viem"
 import { fetchLiveProfilePortal, getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { usd } from "../../ui/format"
+import { TipRow } from "../../ui/TipRow"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { HistoricResidualSummary } from "./historicResiduals"
 import { probeAccountResiduals, reconcilePendingPaylinks } from "./probeAccountResiduals"
@@ -70,6 +72,10 @@ import {
   continueLabel,
   finishingCopy,
   followingLead,
+  keepTabOpen,
+  offerCopy,
+  upgradeFeeLabel,
+  upgradeFeeTip,
   upgradePhaseLabel,
   upgradeStopText,
 } from "./upgradeCopy"
@@ -578,12 +584,13 @@ export function MigrationDetectionMount() {
   const handsOff =
     metadataFlow && (!!executing?.frozen || planSourceState(metadataRecord) === "frozen")
   // What a fresh run's batches pay, and the approvals they ask for. A resumed run keeps the
-  // selections it saved, which the quote can't see.
+  // selections it saved, which the quote can't see, so it shows what its start was quoted.
   const sourceQuote = !(resumeSource && metadataRecord) && executing && quoteOf(executing)
-  const summary =
+  const quotedSummary: MetadataMigrationSummary | undefined =
     sourceQuote && sourceQuote.fees !== undefined && sourceQuote.approvals !== undefined
-      ? { movable: sourceQuote.movable, fees: sourceQuote.fees, approvals: sourceQuote.approvals }
+      ? { fees: sourceQuote.fees.toString(), approvals: sourceQuote.approvals }
       : undefined
+  const summary = resumeSource && metadataRecord ? metadataRecord.summary : quotedSummary
   // Main from an upgrade's start until it is done: what will land, less the quoted fees, the dust
   // and the deposits still waiting on the old network.
   const lost = residuals.reduce((sum, r) => {
@@ -807,6 +814,7 @@ export function MigrationDetectionMount() {
           let shownPlan: string | undefined
           const progress = {
             signal: run.signal,
+            summary: quotedSummary,
             // Display only: a failed read never stops the run, and the next pass reads again.
             onProgress: async () => {
               const plan = session.controller.getSnapshot()?.plan
@@ -1005,6 +1013,7 @@ export function MigrationDetectionMount() {
                     Approve {approvals.approved + 1} of {approvals.total}
                   </p>
                 )}
+                <p className="ww-migration__note">{keepTabOpen}</p>
               </>
             )}
           />
@@ -1017,18 +1026,19 @@ export function MigrationDetectionMount() {
             </div>
             {offer ? (
               <UpgradeIntro
-                title="Upgrade to a faster zk.money"
+                title={offerCopy.title}
                 lead={
                   external
-                    ? "Upgrade to send and receive faster. With nothing on the old version that " +
-                      "can move, you fund the upgrade yourself."
-                    : "Upgrade to send and receive faster. Your balance stays safe."
+                    ? offerCopy.externalLead
+                    : metadataFlow
+                      ? offerCopy.lead
+                      : offerCopy.liveLead
                 }
               />
             ) : state === "finishing" ? (
               <UpgradeIntro title={finishingCopy.title} lead={finishingCopy.lead} />
             ) : state === "running" ? (
-              <UpgradeIntro title="Upgrade to a faster zk.money" lead={followingLead} />
+              <UpgradeIntro title={offerCopy.title} lead={followingLead} />
             ) : (
               <>
                 <GradientText
@@ -1044,10 +1054,30 @@ export function MigrationDetectionMount() {
                 </p>
               </>
             )}
-            {offer && migratable && (
+            {offer && metadataFlow && summary && (
+              <>
+                <TipRow
+                  className="ww-migration__fee"
+                  testId="upgrade-fee"
+                  mark={
+                    <span className="ww-migration__fee-mark" aria-hidden>
+                      ?
+                    </span>
+                  }
+                  label={upgradeFeeLabel(usd(dollars(BigInt(summary.fees))))}
+                >
+                  {upgradeFeeTip}
+                </TipRow>
+                {/* Each batch the frozen portal refunds asks its own passkey approval. */}
+                <div className="ww-pay__summary">
+                  <ConfirmationSheetDetailRow label="Approvals" value={String(summary.approvals)} />
+                </div>
+              </>
+            )}
+            {offer && migratable && !metadataFlow && (
               <div className="ww-pay__summary">
                 {amount && <ConfirmationSheetDetailRow label="Amount" value={amount} />}
-                {!metadataFlow && !fee.isError && (
+                {!fee.isError && (
                   <>
                     <ConfirmationSheetDetailRow
                       label="Old version fee"
@@ -1063,28 +1093,11 @@ export function MigrationDetectionMount() {
                     />
                   </>
                 )}
-                {summary && (
-                  <>
-                    <ConfirmationSheetDetailRow label="Fees" value={usd(dollars(summary.fees))} />
-                    <ConfirmationSheetDetailRow
-                      label="You'll receive"
-                      value={usd(dollars(summary.movable - summary.fees))}
-                    />
-                    <ConfirmationSheetDetailRow
-                      label="Approvals"
-                      value={String(summary.approvals)}
-                    />
-                  </>
-                )}
-                {!handsOff && (
-                  <ConfirmationSheetDetailRow label="Takes" value="About an hour, hands-off" />
-                )}
+                <ConfirmationSheetDetailRow label="Takes" value="About an hour, hands-off" />
               </div>
             )}
-            {offer && handsOff && migratable && (
-              <p className="ww-migration__note">
-                Keep this tab open until your funds are sent, usually a few minutes.
-              </p>
+            {metadataFlow && runActive && !SENT.has(metadataRecord?.phase ?? "") && (
+              <p className="ww-migration__note">{keepTabOpen}</p>
             )}
             {phase && <p className="ww-migration__note">{phase}</p>}
             {metadataRecord?.error && !retrying && (

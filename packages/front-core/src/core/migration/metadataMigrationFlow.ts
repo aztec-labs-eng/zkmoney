@@ -43,6 +43,14 @@ export interface MetadataMigrationRecord {
   refused?: boolean
   /** Batch approvals given so far in this run's preparation, of how many. */
   approvals?: { approved: number; total: number }
+  /** What the run was quoted at its start, kept for a resumed run's sheet. */
+  summary?: MetadataMigrationSummary
+}
+
+/** A run's network fees, in the token's base units, and the approvals it asks for. */
+export interface MetadataMigrationSummary {
+  fees: string
+  approvals: number
 }
 
 export interface MetadataMigrationObservation {
@@ -136,7 +144,7 @@ function needsApproval(error: unknown): boolean {
  * `start` is the user's own action: before anything is published it first rebuilds the saved plan,
  * so `signal` can still stop it. A cancel leaves the record as last saved. `onPrepared` fires once
  * that pass has nothing left to approve or prove. `observeOnly` reconciles what was sent and saves
- * what it sees, but never prepares, signs or sends.
+ * what it sees, but never prepares, signs or sends. A start saves its `summary` with the record.
  */
 export async function advanceMetadataMigration(
   initial: MetadataMigrationRecord,
@@ -147,11 +155,13 @@ export async function advanceMetadataMigration(
     signal,
     observeOnly = false,
     onPrepared,
+    summary,
   }: {
     start?: boolean
     signal?: AbortSignal
     observeOnly?: boolean
     onPrepared?: () => void
+    summary?: MetadataMigrationSummary
   } = {},
 ): Promise<MetadataMigrationRecord> {
   let record = { ...initial }
@@ -167,6 +177,7 @@ export async function advanceMetadataMigration(
         "Switch back to the account and deployments used to start this upgrade",
       )
     }
+    if (start && !observeOnly && summary) await save({ summary })
     // No hash means this driver never authorized RPC submission. A stale plan is prepared again,
     // with fresh consent; any other stop keeps it and its saved approvals. Submitted plans stay intact.
     const unpublished = !record.bootstrapTx && !record.subscriptionTx

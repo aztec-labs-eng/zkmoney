@@ -47,6 +47,25 @@ export function continueLabel(record: MetadataMigrationRecord): string {
 const published = (record: MetadataMigrationRecord) =>
   !!record.bootstrapTx || !!record.subscriptionTx
 
+/** The sheet that offers the upgrade (Figma 12709:36185). */
+export const offerCopy = {
+  title: "Upgrade to a faster zk.money",
+  lead: "Upgrade to send and receive faster. It takes about 40 minutes, and your balance stays safe.",
+  /** Nothing on the old version can move. */
+  externalLead:
+    "Upgrade to send and receive faster. With nothing on the old version that can move, you fund the upgrade yourself.",
+  /** A destination without the metadata flow moves a live balance whole. */
+  liveLead: "Upgrade to send and receive faster. Your balance stays safe.",
+}
+
+/** Under a running upgrade, until it no longer needs the tab. */
+export const keepTabOpen = "Keep this tab open until your funds are sent, usually a few minutes."
+
+/** The sheet's fee, and why it is charged behind its "?" (Figma 12725:37307). */
+export const upgradeFeeLabel = (fees: string) => `Costs ${fees} in network fees`
+export const upgradeFeeTip =
+  "Moving your funds onto the new version works as a deposit, and every deposit pays a small network fee that comes out of your balance."
+
 /** The dialog for an account whose registration is current here but not active yet. */
 export const finishingCopy = {
   title: "Finish your upgrade",

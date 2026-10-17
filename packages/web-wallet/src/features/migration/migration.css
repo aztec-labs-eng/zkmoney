@@ -41,6 +41,50 @@
 .ww-migration__later:disabled {
   opacity: 0.4;
 }
+/* The upgrade's fee: a pill whose tip, centered over it, says why it is charged. */
+.ww-tiprow.ww-migration__fee {
+  align-self: center;
+  margin-top: -8px;
+}
+.ww-tiprow.ww-migration__fee .ww-tiprow__label {
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(253, 253, 253, 0.06);
+  font-size: 12px;
+}
+.ww-migration__fee-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  color: #1e1e1e;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+.ww-migration__fee .ww-tiprow__label:hover .ww-migration__fee-mark,
+.ww-migration__fee .ww-tiprow__label[aria-expanded="true"] .ww-migration__fee-mark {
+  background: var(--text-primary);
+}
+.ww-tiprow.ww-migration__fee .ww-tiprow__tip {
+  left: 50%;
+  width: 240px;
+  max-width: calc(100vw - 48px);
+  translate: -50% 0;
+  text-align: center;
+}
+.ww-tiprow.ww-migration__fee .ww-tiprow__tip::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50% 0;
+  border: 6px solid transparent;
+  border-top-color: #3a3a3a;
+}
 .ww-upgrade__badge {
   align-self: center;
   width: 110px;

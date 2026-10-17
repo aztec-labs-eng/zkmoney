@@ -219,18 +219,23 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     const shown = (await modal.textContent())?.replace(/\s+/g, " ") ?? ""
     console.log(`[qa] modal: ${shown.slice(0, 600)}`)
     await page.screenshot({ path: logPath("modal-before.png") })
-    // OX-2000: the amount is the notes and both deposits; the tiny deposit is named apart.
+    // OX-2000, OX-2159: Home counts the notes and every deposit on A; the sheet names the tiny
+    // deposit apart and shows the fee, not the amount.
     const [sweep] = await sweeps(l1, fundedSipa)
     const moreSweeps = await Promise.all(
       moreSipas.map(async (sipa) => (await sweeps(l1, sipa))[0]!),
     )
     const [tinySweep] = await sweeps(l1, tinySipa)
     const dai = (amount: bigint) => Number(formatUnits(amount, 18))
-    const frozenAmounts = [sweep!, ...moreSweeps].map((s) => s.args.amount!)
-    const expected =
-      notesOnA + dai(frozenAmounts.reduce((a, b) => a + b, 0n) + unprocessedSweep.args.amount!)
-    const amount = Number(shown.match(/Amount\s*\$([0-9.,]+)/)?.[1]?.replace(/,/g, ""))
-    expect(Math.abs(amount - expected)).toBeLessThan(0.02)
+    const frozenAmounts = [sweep!, ...moreSweeps, unprocessedSweep, tinySweep!].map(
+      (s) => s.args.amount!,
+    )
+    const onA = notesOnA + dai(frozenAmounts.reduce((a, b) => a + b, 0n))
+    await expect
+      .poll(async () => Math.abs((await walletBalance(page)) - onA), { timeout: 60_000 })
+      .toBeLessThan(0.02)
+    expect(shown).not.toMatch(/Amount\s*\$/)
+    expect(shown).toMatch(/Costs \$\d+\.\d{2} in network fees/)
     const tinyLine = `$${dai(tinySweep!.args.amount!).toFixed(2)} too small to move`
     expect(shown).toContain(`Also there: ${tinyLine}`)
     // OX-2138: the sheet names the approvals: the consent, the notes and each of the four deposits.
