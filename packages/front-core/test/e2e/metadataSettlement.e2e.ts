@@ -245,7 +245,7 @@ describe("funded metadata migration through the real relayer", () => {
       tokenService: sandbox.tokenService,
       broadcaster,
       registered,
-      received: sandboxDepositRail(sandbox, {
+      ...sandboxDepositRail(sandbox, {
         wallet,
         recipient: user.getAddress(),
         recoveryAccount: owner,

@@ -51,11 +51,28 @@ const published = (record: MetadataMigrationRecord) =>
 export const offerCopy = {
   title: "Upgrade to a faster zk.money",
   lead: "Upgrade to send and receive faster. It takes about 40 minutes, and your balance stays safe.",
-  /** Nothing on the old version can move. */
-  externalLead:
-    "Upgrade to send and receive faster. With nothing on the old version that can move, you fund the upgrade yourself.",
   /** A destination without the metadata flow moves a live balance whole. */
   liveLead: "Upgrade to send and receive faster. Your balance stays safe.",
+}
+
+/**
+ * The sheet when nothing on an old version can pay for the upgrade, so a deposit funds it (Figma
+ * 12725:50430). `minimum` is the least to send, once read.
+ */
+export const depositToUpgradeCopy = {
+  banner: {
+    title: "Upgrade to keep your tag",
+    body: "A better wallet with quicker transactions. Tap to upgrade.",
+  },
+  title: "Deposit to keep your tag",
+  lead: (minimum?: string) =>
+    `Your balance is too low to cover the network fee. ${
+      minimum ? `Deposit at least ${minimum}` : "Deposit funds"
+    } and the upgrade runs on its own.`,
+  fees: "Network fees",
+  tip: "The upgrade works as a deposit, and every deposit pays a small network fee that comes out of what you send.",
+  button: "Deposit funds & upgrade",
+  depositTitle: "Deposit to upgrade",
 }
 
 /** Under a running upgrade, until it no longer needs the tab. */
@@ -79,10 +96,12 @@ export const followingLead = "Your funds are on their way. Nothing more is neede
 export function upgradeBannerCopy(status: UpgradeStatus): { title: string; body?: string } | null {
   switch (status.state) {
     case "offered":
-      return {
-        title: "Faster zk.money available",
-        body: "A better wallet with quicker transactions. Tap to upgrade.",
-      }
+      return status.external
+        ? depositToUpgradeCopy.banner
+        : {
+            title: "Faster zk.money available",
+            body: "A better wallet with quicker transactions. Tap to upgrade.",
+          }
     case "finishing":
       return { title: finishingCopy.title }
     case "running":

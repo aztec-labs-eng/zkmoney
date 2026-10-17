@@ -46,6 +46,8 @@ export interface MetadataMigrationRecord {
   approvals?: { approved: number; total: number }
   /** What the run was quoted at its start, kept for a resumed run's sheet. */
   summary?: MetadataMigrationSummary
+  /** The plan's address was swept: it takes nothing more. */
+  swept?: boolean
 }
 
 /** A run's network fees, in the token's base units, and the approvals it asks for. */
@@ -63,6 +65,8 @@ export interface MetadataMigrationObservation {
   messagesReady: boolean
   /** A synced recurring-rail subscription with executable allowance. */
   recurringSponsorship: boolean
+  /** The plan's address was swept. */
+  swept?: boolean
   /** Every planned later batch has been sent: what is left needs no tab. */
   sent: boolean
   /** Destination deposit receipt verified, including all selected source batches. */
@@ -229,6 +233,7 @@ export async function advanceMetadataMigration(
     const plan = record.plan!
     const observed = await steps.observe(record)
     await save({
+      ...(observed.swept ? { swept: true } : {}),
       bootstrapStatus: observed.bootstrapStatus,
       subscriptionStatus: observed.subscriptionStatus,
       allowance: observed.recurringSponsorship

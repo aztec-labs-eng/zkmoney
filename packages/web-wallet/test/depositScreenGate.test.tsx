@@ -724,3 +724,127 @@ describe("DepositScreen — claiming gate", () => {
     expect(fundSheet()).not.toBeNull()
   })
 })
+
+/**
+ * A target the caller passes, such as an upgrade's, takes the place of a fresh deposit address: it
+ * names the fee and the least to send, makes the address itself, and hears when funds land.
+ */
+describe("DepositScreen — an explicit target", () => {
+  beforeAll(seedBootConfig)
+
+  let container: HTMLDivElement
+  let root: Root
+  const create = vi.fn()
+  const onFunded = vi.fn()
+  const fee = 5n * 10n ** 17n
+  const target = (
+    over: Partial<import("../src/features/deposit/depositTarget").DepositTarget> = {},
+  ): import("../src/features/deposit/depositTarget").DepositTarget => ({
+    kind: "upgrade",
+    create,
+    fee,
+    floor: fee + 1n,
+    ask: 10n ** 18n,
+    onFunded,
+    onShown: () => {},
+    ...over,
+  })
+  const screen = (shown: ReturnType<typeof target>) => (
+    <MemoryRouter initialEntries={["/"]}>
+      <ScreeningProvider screener={passThroughScreener}>
+        <DepositScreen onClose={() => {}} target={shown} title="Deposit to upgrade" />
+      </ScreeningProvider>
+    </MemoryRouter>
+  )
+  const render = (shown: ReturnType<typeof target>) => act(async () => root.render(screen(shown)))
+  const text = () => document.body.textContent ?? ""
+  const row = (id: string) => document.querySelector(`[data-testid='${id}']`)?.textContent ?? ""
+  const press = (title: string) =>
+    act(async () =>
+      [...document.querySelectorAll("button")].find((b) => b.textContent === title)!.click(),
+    )
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetBroadcastsForTests()
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  it("prices the deposit from the target, derives nothing, and has the target make the address", async () => {
+    // As an upgrade's run does, the target reads as creating from the press that starts it.
+    create.mockImplementation(() => root.render(screen(target({ creating: true }))))
+    await render(target())
+    expect(text()).toContain("Deposit to upgrade")
+    expect(row("deposit-fee")).toContain("$0.50")
+    expect(row("deposit-minimum")).toContain("$1")
+    await press("Continue")
+    expect(create).toHaveBeenCalledOnce()
+    expect(text()).toContain(CREATING)
+    await render(target({ address: { address: "0xfeedbeef", name: "alice", publishing: true } }))
+    expect(document.body.innerHTML).toContain("0xfeedbeef")
+    expect(depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("rounds the floor up in a coin with fewer decimals, so a fee-only balance still waits", async () => {
+    extraCoins.push({ symbol: "USDC", decimals: 6, icon: "" })
+    vi.useFakeTimers()
+    try {
+      await render(target({ address: { address: "0xfeedbeef", name: "alice" } }))
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-select']")!.click(),
+      )
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-USDC']")!.click(),
+      )
+      await press("Continue")
+      readL1TokenBalance.mockResolvedValue(500_000n)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(onFunded).not.toHaveBeenCalled()
+    } finally {
+      extraCoins.length = 0
+      readL1TokenBalance.mockResolvedValue(0n)
+      vi.useRealTimers()
+    }
+  })
+
+  it("quotes the target's fee in the address sheet's limits too", async () => {
+    await render(target({ address: { address: "0xfeedbeef", name: "alice" } }))
+    await press("Continue")
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
+    )
+    expect(row("deposit-fee")).toContain("$0.50")
+  })
+
+  it("spots funds only at the target's floor, and tells the target", async () => {
+    vi.useFakeTimers()
+    try {
+      await render(target({ address: { address: "0xfeedbeef", name: "alice" } }))
+      await press("Continue")
+      readL1TokenBalance.mockResolvedValue(fee)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(onFunded).not.toHaveBeenCalled()
+      readL1TokenBalance.mockResolvedValue(fee + 1n)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(onFunded).toHaveBeenCalledWith(fee + 1n, 18)
+      expect(fireEvent).toHaveBeenCalledWith("deposit_funded", {
+        funding: "external",
+        amount_bucket: expect.anything(),
+      })
+      expect(gateway.wakeDeposit).not.toHaveBeenCalled()
+    } finally {
+      readL1TokenBalance.mockResolvedValue(0n)
+      vi.useRealTimers()
+    }
+  })
+})

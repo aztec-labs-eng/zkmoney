@@ -165,6 +165,7 @@ type Options = Pick<
   | "owner"
   | "batches"
   | "received"
+  | "swept"
 > & {
   runtime: FrozenMigrationRuntime
   destinationAsset: Address

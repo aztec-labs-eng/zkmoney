@@ -20,6 +20,7 @@ import {
   formatUnits,
   http,
   parseAbiItem,
+  parseUnits,
   type Address,
   type PublicClient,
 } from "viem"
@@ -494,7 +495,8 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       .toEqual({ description: tinyLine, dismissed: false })
     stamp("the tiny deposit's row opens the list and survives a reload")
 
-    // OX-2061: the empty account signs in on rollup 2 and is asked to update its registration.
+    // OX-2061, OX-2162: the empty account signs in on rollup 2, is asked to deposit to keep its tag,
+    // funds the upgrade through the deposit screen, and the upgrade finishes with no further click.
     stops.push(declineAnalytics(emptyPage))
     await emptyPage.goto("/")
     const emptyModal = emptyPage.getByTestId("migration-detected-modal")
@@ -506,16 +508,46 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     if (await emptyLogIn.isVisible()) await emptyLogIn.click()
     await signInAsListed(emptyPage, emptyHandle)
     await approveAgainIfAsked(emptyPage, emptyBanner, stamp)
+    await expect(emptyBanner).toContainText("Upgrade to keep your tag", { timeout: 600_000 })
     await openUpgrade(emptyPage)
-    await expect(emptyModal).toContainText("you fund the upgrade yourself", { timeout: 600_000 })
+    await expect(emptyModal).toContainText("Deposit to keep your tag", { timeout: 600_000 })
+    await expect(emptyModal).toContainText("Deposit at least $1 and the upgrade runs on its own")
     await emptyPage.screenshot({ path: logPath("empty-registration.png") })
     await emptyModal.getByRole("button", { name: "Maybe later" }).click()
     await navigateTo(emptyPage, "Send")
     const gate = emptyPage.getByTestId("registration-update")
     await expect(gate).toBeVisible({ timeout: 300_000 })
     await gate.getByRole("button", { name: "Upgrade now" }).click()
-    await expect(emptyModal).toContainText("you fund the upgrade yourself")
-    stamp("the empty account is asked to update its registration, from the gate too")
+    await expect(emptyModal).toContainText("Deposit to keep your tag")
+    stamp("the empty account is asked to deposit to keep its tag, from the gate too")
+    await emptyModal.getByRole("button", { name: "Deposit funds & upgrade" }).click()
+    const depositSheet = emptyPage.getByRole("dialog", { name: "Deposit to upgrade" })
+    await depositSheet.getByRole("button", { name: "Continue" }).click()
+    // The consent is signed and the bootstrap proven before the address shows.
+    const upgradeAddress = emptyPage.getByTestId("deposit-address")
+    await expect(upgradeAddress).toBeVisible({ timeout: 900_000 })
+    await fundSipaAddress((await upgradeAddress.getAttribute("title"))!, parseUnits("2", 18))
+    stamp("funded the upgrade's address")
+    const emptyPhase = async () => {
+      const [record] = Object.entries(await walletEntries(emptyPage)).filter(
+        ([key]) =>
+          key.includes(".metadata-migration/") &&
+          !key.includes("/source/") &&
+          !key.includes("/approvals/"),
+      )
+      return record ? (JSON.parse(record[1]) as { phase?: string }).phase : undefined
+    }
+    const mineEmpty = pacedMiner()
+    await expect
+      .poll(
+        async () => {
+          await mineEmpty()
+          return emptyPhase()
+        },
+        { timeout: 1_800_000, intervals: CHAIN_READ_POLL.intervals },
+      )
+      .toBe("done")
+    stamp("the empty account's upgrade finished with no further click")
 
     if (process.env.QA_PAUSE) await page.pause()
   } finally {

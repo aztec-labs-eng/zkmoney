@@ -28,6 +28,8 @@ export interface UpgradeStatus {
   phase?: MetadataMigrationPhase
   /** The upgrade also updates the account's registration for this version. */
   registration: boolean
+  /** Nothing on an old version can pay for it: a deposit funds it. */
+  external?: boolean
 }
 
 const requests = createExternalState(0)
@@ -58,7 +60,8 @@ export function setUpgradeStatus(next: UpgradeStatus): void {
   if (
     now.state !== next.state ||
     now.phase !== next.phase ||
-    now.registration !== next.registration
+    now.registration !== next.registration ||
+    now.external !== next.external
   ) {
     status.set(next)
   }
