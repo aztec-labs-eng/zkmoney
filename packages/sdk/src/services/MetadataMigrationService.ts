@@ -104,6 +104,13 @@ export interface MetadataMigrationSource {
    * `first` after the source's exit, each later one at least `later`.
    */
   quote?(minimums: { first: bigint; later: bigint }): Promise<MigrationSourceQuote>
+  /** Everything the source holds; `first` is the first batch once its carrier is sent. */
+  holdings?(sentFirst?: () => Promise<string | undefined>): Promise<bigint>
+  /**
+   * The first batch's deposit is imported: it stops counting on the source once the balance shows
+   * it. Whether it is marked received.
+   */
+  received?(id: string): Promise<boolean>
 }
 
 /** Funds still on the source, read from chain. A refund counts until it executes on L1. */
@@ -498,6 +505,20 @@ export class MetadataMigrationService {
 
   async movable(): Promise<boolean> {
     return (await this.quote()).movable > 0n
+  }
+
+  /** What the source holds for the account, or undefined when it can't say. */
+  async holdings(
+    run: () => Promise<{ plan?: string; bootstrapTx?: string; phase?: string } | undefined>,
+  ): Promise<bigint | undefined> {
+    const source = this.options.source
+    if (!source.holdings) return undefined
+    return source.holdings(async () => {
+      const record = await run()
+      const plan = record?.plan ? (JSON.parse(record.plan) as Plan) : undefined
+      // A done run's first deposit is in the balance, stamped or, on an older run, not.
+      return record?.bootstrapTx && record.phase !== "done" ? plan?.sourceBatch : undefined
+    })
   }
 
   private async recurring(): Promise<boolean> {

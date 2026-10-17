@@ -183,11 +183,11 @@ export interface SipaDepositSyncDeps {
    */
   observeOnly?: boolean
   /**
-   * Reads the balance after a claim lands in the PXE. The claim is recorded once this settles, so
-   * the balance holds the deposit before its record reads `claimed`. A failed read is logged and the
-   * claim recorded anyway.
+   * Reads the balance after a claim lands in the PXE: true once a read begun after it is stored. The
+   * claim is recorded only then, so its record never reads `claimed` before the balance holds the
+   * deposit; otherwise the next pass claims it again. Absent: the claim is recorded at once.
    */
-  refreshBalance?: () => Promise<void>
+  refreshBalance?: () => Promise<boolean>
   /** Items the pass has checked, once its events are read and the total is known. */
   onProgress?: (done: number, total: number) => void
   /** Without the cursor methods every SIPA re-reads its whole history each pass. */
@@ -379,7 +379,7 @@ export async function syncSipaDeposits(
       logger.warn("[sipaClaims] history start read failed, using the default look-back:", err)
       return undefined
     }))
-  const recordWrites: (() => Promise<void>)[] = []
+  const recordWrites: ((held: boolean) => Promise<void>)[] = []
   let claims = 0
   let writesFailed = false
   const ready = new Map<string, Promise<boolean>>()
@@ -552,17 +552,11 @@ export async function syncSipaDeposits(
         stepProgress()
       }
     }
-    // One balance read covers every claim this pass made; each still reads `claimed` only after it.
-    if (claims > 0) {
-      try {
-        await deps.refreshBalance?.()
-      } catch (err) {
-        logger.warn("[sipaClaims] balance refresh failed:", err)
-      }
-    }
+    // One balance read covers every claim this pass made; each reads `claimed` only if it holds them.
+    const held = claims === 0 || (await balanceHolds(deps))
     for (const write of recordWrites) {
       try {
-        await write()
+        await write(held)
       } catch (err) {
         writesFailed = true
         result.failed += 1
@@ -817,14 +811,25 @@ interface SyncRunContext {
    * claim reads `claimed` only once the balance holds it and never overwrites a later sweep's state.
    */
   record: (write: () => Promise<void>) => void
-  /** `record`, for a write that marks a claim: the balance is read before the queue runs. */
-  claimed: (write: () => Promise<void>) => void
+  /** `record`, for a claim: its write learns whether the balance read holds the pass's claims. */
+  claimed: (write: (held: boolean) => Promise<void>) => void
   /** Sweeps whose deposits were already spent, by `consumedKey`. */
   consumed: Set<string>
   /** Blocks SIPAs must re-read from on a later pass, by lowercased address: a stray they lost. */
   retryFrom: Map<string, bigint>
   /** Whether the L1→L2 message `messageKey` is ready to claim, read at most once per run. */
   messageReady: (messageKey: Hex) => Promise<boolean>
+}
+
+/** Whether a balance read begun after the pass's claims is stored (`deps.refreshBalance`). */
+async function balanceHolds(deps: SipaDepositSyncDeps): Promise<boolean> {
+  if (!deps.refreshBalance) return true
+  try {
+    return await deps.refreshBalance()
+  } catch (err) {
+    logger.warn("[sipaClaims] balance refresh failed:", err)
+    return false
+  }
 }
 
 /** The pass's L1 client: a block is read once however many steps need it. A failed read is dropped. */
@@ -1451,14 +1456,16 @@ async function scanOne(due: DueScan): Promise<void> {
   const claimedIndexes = new Set(record?.claimedInboxIndexes ?? [])
   // Whether every write this SIPA queued landed; the cursor only moves past sweeps that did.
   let writesLanded = true
-  const landing = (write: () => Promise<void>) => async () => {
-    try {
-      await write()
-    } catch (err) {
-      writesLanded = false
-      throw err
+  const landing =
+    <A extends unknown[]>(write: (...args: A) => Promise<void>) =>
+    async (...args: A) => {
+      try {
+        await write(...args)
+      } catch (err) {
+        writesLanded = false
+        throw err
+      }
     }
-  }
 
   for (const sweep of sweeps) {
     const indexKey = sweep.index.toString()
@@ -1527,14 +1534,41 @@ async function scanOne(due: DueScan): Promise<void> {
       continue
     }
 
-    const markClaimed = async () => {
-      claimedIndexes.add(indexKey)
+    // Swept and credited at its net, but not yet in the balance: Home counts it as arriving.
+    const pendingClaim = (
+      fees: Partial<SIPADepositRecord>,
+    ): Partial<SIPADepositRecord> & Pick<SIPADepositRecord, "phase"> => ({
+      phase: "pendingClaim",
+      inboxIndex: indexKey,
+      netAmount: sweep.amount.toString(),
+      amount: formatUnits(sweep.amount, deps.token.decimals),
+      tokenAddress: deps.token.address,
+      tokenSymbol: deps.token.symbol,
+      tokenDecimals: deps.token.decimals,
+      sweepTxHash: sweep.txHash,
+      ...fees,
+      ...(swept ? { fundingTokenSymbol: swept.token.symbol } : {}),
+    })
+
+    /**
+     * Records the claim once the pass's balance read holds it. Otherwise the sweep stays pending and
+     * its block is left for retry, which the cursor write queued after this one saves.
+     */
+    const markClaimed = async (count: "claimed" | "reconciled") => {
       const fees = await feeBreakdown()
       const entry = ledgerEntry()
+      const pending = pendingClaim(fees)
       const fundingTokenSymbol = swept?.token.symbol
       run.claimed(
-        landing(async () => {
+        landing(async (held: boolean) => {
           const stored = deps.store.get(sipaAddress)
+          if (!held) {
+            leaveForRetry(sweep.blockNumber)
+            await deps.store.upsert(sipaAddress, pending)
+            result.failed += 1
+            return
+          }
+          claimedIndexes.add(indexKey)
           await deps.store.upsert(sipaAddress, {
             phase: "claimed",
             ...(settledAt === undefined ? {} : { endTime: settledAt }),
@@ -1554,6 +1588,7 @@ async function scanOne(due: DueScan): Promise<void> {
             // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
             reorgEpoch: stored?.reorgEpoch,
           })
+          result[count] += 1
         }),
       )
     }
@@ -1577,20 +1612,10 @@ async function scanOne(due: DueScan): Promise<void> {
             10,
           )}… not yet settled on L2 — will retry`,
         )
-        const pending: Partial<SIPADepositRecord> = {
-          inboxIndex: indexKey,
-          netAmount: sweep.amount.toString(),
-          amount: formatUnits(sweep.amount, deps.token.decimals),
-          tokenAddress: deps.token.address,
-          tokenSymbol: deps.token.symbol,
-          tokenDecimals: deps.token.decimals,
-          sweepTxHash: sweep.txHash,
-          ...(await feeBreakdown()),
-          ...(swept ? { fundingTokenSymbol: swept.token.symbol } : {}),
-        }
+        const pending = pendingClaim(await feeBreakdown())
         run.record(
           landing(async () => {
-            await deps.store.upsert(sipaAddress, { phase: "pendingClaim", ...pending })
+            await deps.store.upsert(sipaAddress, pending)
           }),
         )
         result.pendingSettlement += 1
@@ -1605,8 +1630,7 @@ async function scanOne(due: DueScan): Promise<void> {
         recipient: deps.recipient,
         sharedSecretSalt,
       })
-      await markClaimed()
-      result.claimed += 1
+      await markClaimed("claimed")
       logger.log(
         `[sipaClaims] sweep ${indexKey}: CLAIMED ${formatUnits(
           sweep.amount,
@@ -1615,8 +1639,7 @@ async function scanOne(due: DueScan): Promise<void> {
       )
     } catch (err) {
       if (isAlreadyClaimedDepositError(err)) {
-        await markClaimed()
-        result.reconciled += 1
+        await markClaimed("reconciled")
         continue
       }
       result.failed += 1

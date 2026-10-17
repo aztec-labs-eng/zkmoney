@@ -9,6 +9,7 @@ import { asOperation, endSigningAndHandOff } from "./support/handOff"
 import { startTabBoundOperation } from "./support/operations"
 
 const BOOTED_PORTAL = "0x" + "AA".repeat(20)
+const ACCOUNT = { getAddress: () => ({ toString: () => "0xabc" }) }
 
 const h = vi.hoisted(() => ({
   probe: vi.fn(),
@@ -17,7 +18,7 @@ const h = vi.hoisted(() => ({
   metadataSession: vi.fn(),
   runMetadata: vi.fn(),
   aztec: { obsidionWallet: {} },
-  account: { obsidionAccount: {} },
+  account: { obsidionAccount: {} as unknown },
   asset: { current: { tokenService: undefined as unknown, loadAssets: async () => {} } },
   contracts: { contractService: {} },
   migrate: vi.fn(),
@@ -25,6 +26,7 @@ const h = vi.hoisted(() => ({
   railPending: undefined as boolean | undefined,
   railReadFailed: false,
   registrations: [] as { l2Address: string }[],
+  demo: false,
 }))
 
 // A real notification store on memory, so a dismiss and the next scan's upsert meet as they would.
@@ -91,7 +93,10 @@ vi.mock("../src/features/migration/probeAccountResiduals", () => ({
   reconcilePendingPaylinks: h.reconcile,
 }))
 vi.mock("../src/features/migration/createWebMetadataMigration", () => ({
-  createWebMetadataMigration: h.metadataSession,
+  createWebMetadataMigration: async (...args: unknown[]) => ({
+    holdings: async () => true,
+    ...(await h.metadataSession(...args)),
+  }),
   webMetadataMigrationKey: () => "migration-test",
 }))
 vi.mock("../src/features/onboarding/sponsoredRailReadiness", () => ({
@@ -101,6 +106,10 @@ vi.mock("../src/features/onboarding/sponsoredRailReadiness", () => ({
 vi.mock("../src/features/onboarding/webRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/webRegistration")>()),
   getPendingStore: () => ({ load: async () => {}, list: () => h.registrations }),
+}))
+vi.mock("../src/dev/demoFlag", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/dev/demoFlag")>()),
+  isDemoMode: () => h.demo,
 }))
 vi.mock("../src/features/migration/runIntraRollupMigration", () => ({
   runIntraRollupMigration: h.migrate,
@@ -129,6 +138,10 @@ const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
 const { openMigrationDialog, useRegistrationMigrationNeeded, useUpgradeStatus } = await import(
   "../src/features/migration/migrationDialog"
 )
+const { oldVersionScope, useOldVersionHoldings } = await import(
+  "../src/features/migration/oldVersionBalance"
+)
+const { BalanceStorage } = await import("@obsidion/front-core")
 
 const incomplete: HistoricResidualSummary = {
   tuple: { portal: "0x" + "01".repeat(20), l2Token: "0x" + "01".repeat(32) } as never,
@@ -156,6 +169,8 @@ beforeEach(() => {
   h.railPending = undefined
   h.railReadFailed = false
   h.registrations = []
+  h.demo = false
+  h.account.obsidionAccount = ACCOUNT
   h.probe.mockResolvedValue(null)
   // 0.1 tip, 0.05 old-portal cut, 0.3 arrival fee.
   h.fee.mockResolvedValue({
@@ -1393,15 +1408,10 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
 
   it("is never finishing for an account with no name", async () => {
     h.railPending = true
-    h.account.obsidionAccount = { getAddress: () => ({ toString: () => "0xabc" }) }
     walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
-    try {
-      probe()
-      await render({ request: false })
-      expect(upgradeStatus()).toEqual({ state: "none", registration: false })
-    } finally {
-      h.account.obsidionAccount = {}
-    }
+    probe()
+    await render({ request: false })
+    expect(upgradeStatus()).toEqual({ state: "none", registration: false })
   })
 
   it("is finishing while the current registration waits to reach the rollup", async () => {
@@ -1410,16 +1420,11 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
       "webwallet.identity",
       JSON.stringify({ address: "0xabc", handle: "taga", claimedAt: 0 }),
     )
-    h.account.obsidionAccount = { getAddress: () => ({ toString: () => "0xabc" }) }
-    try {
-      probe()
-      await render()
-      expect(upgradeStatus()).toEqual({ state: "finishing", registration: true })
-      expect(detectedModal()?.textContent).toContain("Finish your upgrade")
-      expect(button("Upgrade now")).toBeUndefined()
-    } finally {
-      h.account.obsidionAccount = {}
-    }
+    probe()
+    await render()
+    expect(upgradeStatus()).toEqual({ state: "finishing", registration: true })
+    expect(detectedModal()?.textContent).toContain("Finish your upgrade")
+    expect(button("Upgrade now")).toBeUndefined()
   })
 
   it("keeps checking, not finishing, while the readiness read fails", async () => {
@@ -1446,14 +1451,246 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
       JSON.stringify({ address: "0xabc", handle: "taga", claimedAt: 0 }),
     )
     h.registrations = [{ l2Address: "0xABC" }]
-    h.account.obsidionAccount = { getAddress: () => ({ toString: () => "0xabc" }) }
+    probe()
+    await render({ request: false })
+    expect(upgradeStatus()).toEqual({ state: "none", registration: false })
+  })
+})
+
+describe("MigrationDetectionMount — old-version holdings", () => {
+  // Home keys old versions by the profile's portal, which the probe pins as current.
+  const current = {
+    ...incomplete.tuple,
+    portal: BOOTED_PORTAL,
+    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+  }
+  const funded: HistoricResidualSummary = {
+    ...incomplete,
+    tuple: { ...incomplete.tuple, portal: "0x" + "03".repeat(20) } as never,
+    frozen: true,
+    incomplete: false,
+    balance: 10n ** 18n,
+  }
+  const drained = { ...incomplete.tuple, portal: "0x" + "04".repeat(20), l2Token: "0x04" }
+  const holdings = vi.fn(async () => true)
+  const quote = vi.fn(async () => ({ movable: 10n ** 18n, stranded: 0n, waiting: 0n }))
+  const session = () =>
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: { quote, needsMigration: async () => false },
+      holdings,
+    })
+  const recorded = (tuple: { portal: string; l2Token: string }) =>
+    BalanceStorage.get(webStorage).getBalance(oldVersionScope(tuple.portal, "0xabc"), tuple.l2Token)
+  let pending = () => false
+  function Waiting() {
+    const { pending: now } = useOldVersionHoldings()
+    pending = () => now
+    return null
+  }
+  async function renderWithHome() {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <MigrationDetectionMount />
+          <Status />
+          <Waiting />
+        </QueryClientProvider>,
+      )
+    })
+  }
+
+  beforeEach(() => {
+    holdings.mockClear()
+    quote.mockClear()
+    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    walletStorage.removeItem(`webwallet.oldHoldingsRead/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
+  })
+
+  it("reads what a source holds, and records nothing for one a complete scan found empty", async () => {
+    withTokenService()
+    session()
+    h.probe.mockResolvedValue({
+      current,
+      historic: [funded.tuple, drained],
+      residuals: [funded],
+      pendingWithdrawals: 0,
+    })
+
+    await render({ request: false })
+
+    expect(h.metadataSession).toHaveBeenCalledWith(
+      expect.objectContaining({ historic: funded.tuple }),
+    )
+    expect(holdings).toHaveBeenCalledTimes(1)
+    expect(await recorded(drained)).toBe(0n)
+  })
+
+  it("reads a source that holds only waiting deposits, without offering to move them", async () => {
+    withTokenService()
+    session()
+    const waiting = { ...funded, balance: 0n, waitingDeposits: 1, waitingAmount: 5n }
+    h.probe.mockResolvedValue({
+      current,
+      historic: [waiting.tuple],
+      residuals: [waiting],
+      pendingWithdrawals: 0,
+    })
+
+    await render({ request: false })
+
+    expect(holdings).toHaveBeenCalledTimes(1)
+    expect(quote).not.toHaveBeenCalled()
+    expect(upgradeStatus().state).not.toBe("offered")
+  })
+
+  it("says the check failed when a source's holdings can't be read", async () => {
+    withTokenService()
+    session()
+    holdings.mockResolvedValueOnce(false)
+    const waiting = { ...funded, balance: 0n, waitingDeposits: 1, waitingAmount: 5n }
+    h.probe.mockResolvedValue({
+      current,
+      historic: [waiting.tuple],
+      residuals: [waiting],
+      pendingWithdrawals: 0,
+    })
+
+    await render({ request: false })
+
+    expect(upgradeStatus().state).toBe("failed")
+  })
+
+  it("says the check failed while a source's holdings are unread, even with an upgrade to offer", async () => {
+    withTokenService()
+    session()
+    holdings.mockResolvedValueOnce(false)
+    h.probe.mockResolvedValue({
+      current,
+      historic: [funded.tuple],
+      residuals: [funded],
+      pendingWithdrawals: 0,
+    })
+
+    await renderWithHome()
+
+    expect(upgradeStatus().state).toBe("failed")
+    expect(pending()).toBe(true)
+  })
+
+  it("keeps Home waiting until a check reads every old version, across checks", async () => {
+    withTokenService()
+    session()
+    holdings.mockResolvedValueOnce(false)
+    h.probe.mockResolvedValue({
+      current,
+      historic: [drained, funded.tuple],
+      residuals: [funded],
+      pendingWithdrawals: 0,
+    })
+
+    await renderWithHome()
+    expect(await recorded(drained)).toBe(0n)
+    expect(pending()).toBe(true)
+
+    act(() => root.unmount())
+    root = createRoot(container)
+    await renderWithHome()
+    expect(pending()).toBe(false)
+  })
+
+  it("says the check failed when storage refuses a source's record", async () => {
+    withTokenService()
+    session()
+    const write = vi.spyOn(webStorage, "setItem").mockRejectedValueOnce(new Error("QuotaExceeded"))
+    h.probe.mockResolvedValue({
+      current,
+      historic: [drained],
+      residuals: [],
+      pendingWithdrawals: 0,
+    })
+
     try {
-      probe()
-      await render({ request: false })
-      expect(upgradeStatus()).toEqual({ state: "none", registration: false })
+      await renderWithHome()
     } finally {
-      h.account.obsidionAccount = {}
+      write.mockRestore()
     }
+
+    expect(upgradeStatus().state).toBe("failed")
+    expect(pending()).toBe(true)
+  })
+
+  it("has Home wait until every old version is read, not just the first recorded", async () => {
+    withTokenService()
+    session()
+    let read = () => {}
+    holdings.mockImplementationOnce(() => new Promise((resolve) => (read = () => resolve(true))))
+    h.probe.mockResolvedValue({
+      current,
+      historic: [drained, funded.tuple],
+      residuals: [funded],
+      pendingWithdrawals: 0,
+    })
+
+    await renderWithHome()
+    expect(await recorded(drained)).toBe(0n)
+    await act(async () => {})
+    expect(pending()).toBe(true)
+
+    await act(async () => read())
+    expect(pending()).toBe(false)
+  })
+
+  it("leaves what an incomplete scan could not read as it was", async () => {
+    withTokenService()
+    session()
+    const unread = { ...incomplete, tuple: { ...incomplete.tuple, portal: "0x" + "05".repeat(20) } }
+    h.probe.mockResolvedValue({
+      current,
+      historic: [unread.tuple],
+      residuals: [unread],
+      pendingWithdrawals: 0,
+    })
+
+    await render({ request: false })
+
+    expect(holdings).not.toHaveBeenCalled()
+    expect(await recorded(unread.tuple as never)).toBeUndefined()
+  })
+
+  it("has Home wait for the first read of old holdings with nothing recorded", async () => {
+    withTokenService()
+    session()
+    let answer = (_: unknown) => {}
+    h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+
+    await renderWithHome()
+    expect(pending()).toBe(true)
+
+    await act(async () =>
+      answer({ current, historic: [funded.tuple], residuals: [funded], pendingWithdrawals: 0 }),
+    )
+    expect(pending()).toBe(false)
+  })
+
+  // Its registration record names no deployment, so it can't vouch for this one's old versions.
+  it("has Home wait for an account this browser registered until its first check", async () => {
+    withTokenService()
+    h.registrations = [{ l2Address: "0xABC" }]
+    h.probe.mockReturnValue(new Promise(() => {}))
+
+    await renderWithHome()
+
+    expect(pending()).toBe(true)
+  })
+
+  it("never has Home wait in the demo, which has nothing to check", async () => {
+    h.demo = true
+    h.account.obsidionAccount = undefined
+
+    await renderWithHome()
+
+    expect(pending()).toBe(false)
   })
 })
 

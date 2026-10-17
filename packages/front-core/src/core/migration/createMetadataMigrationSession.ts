@@ -29,9 +29,11 @@ import { readResolverOperatorRecords } from "../../oxide/resolverOperatorRecords
 import type { IStorageAdapter, StorageLock } from "../storages/adapter"
 import { sipaSweepsReceived, type SIPADepositStore } from "../services/deposits/SIPADepositStore"
 import { MetadataMigrationController } from "./MetadataMigrationController"
+import type { MetadataMigrationRecord } from "./metadataMigrationFlow"
 import { MigrationFundingStore } from "./MigrationFundingStore"
 import { ApprovalGate, savedChallengeSigner, webAuthnAssertionCodec } from "./savedApprovals"
 import type { UpgradeActivity } from "./upgradeActivity"
+import { logger } from "src/utils/logger"
 
 export interface MetadataMigrationSessionOptions {
   wallet: ObsidionWallet
@@ -50,6 +52,10 @@ export interface MetadataMigrationSessionOptions {
   activity?: UpgradeActivity
   /** The deposit rail's records: the rail observes and claims the migration's SIPAs. */
   deposits: Pick<SIPADepositStore, "load" | "get">
+  /** Whether a balance read begun after an import shows it, stored durably. */
+  confirmBalance?(): Promise<boolean>
+  /** Stores what the source holds; `anchor` is the L1 block its read began at, so no older read lands last. */
+  holdings?(amount: bigint, anchor: number): Promise<void>
   source(
     context: Pick<
       MetadataMigrationServiceOptions,
@@ -61,7 +67,12 @@ export interface MetadataMigrationSessionOptions {
       | "owner"
       | "destination"
       | "received"
-    > & { tokenService: TokenService },
+    > & {
+      tokenService: TokenService
+      confirmBalance?(): Promise<boolean>
+      /** Reads and stores what the source holds again; false when that failed. Never throws. */
+      holdingsChanged(): Promise<boolean>
+    },
     batches: MigrationFundingStore,
     /** Wraps the source's refund signer so each approval is asked for once. */
     savedRefundSigner: (sign: RefundChallengeSigner) => RefundChallengeSigner,
@@ -108,8 +119,24 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const storage = o.activity ? o.activity.reporting(o.key, o.storage) : o.storage
   const approvals = `${o.key}/approvals`
   const gate = new ApprovalGate()
+  // A failed read leaves the last stored figure until a read succeeds.
+  const holdings = async (): Promise<boolean> => {
+    if (!o.holdings) return true
+    try {
+      const anchor = Number(await o.client.getBlockNumber({ cacheTime: 0 }))
+      const amount = await service.holdings(async () => {
+        const raw = await o.storage.getItem(o.key)
+        return raw ? (JSON.parse(raw) as MetadataMigrationRecord) : undefined
+      })
+      if (amount !== undefined) await o.holdings(amount, anchor)
+      return true
+    } catch (error) {
+      logger.warn("[upgrade] holdings read failed:", error)
+      return false
+    }
+  }
   const source = await o.source(
-    context,
+    { ...context, confirmBalance: o.confirmBalance, holdingsChanged: holdings },
     new MigrationFundingStore(storage, `${o.key}/source`),
     (sign) => savedChallengeSigner(sign, o.storage, approvals, webAuthnAssertionCodec, gate),
   )
@@ -155,5 +182,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   return {
     service,
     controller: new MetadataMigrationController(storage, service, o.key, o.lock, gate),
+    /** Reads and stores what the source holds; false when that failed. Never throws. */
+    holdings,
   }
 }

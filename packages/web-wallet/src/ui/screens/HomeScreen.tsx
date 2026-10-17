@@ -53,6 +53,7 @@ import { useActivityEntries } from "./useActivityEntries"
 import earnCoin from "../../assets/home/earn-coin.webp"
 import gift from "../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../features/migration/UpgradeIntro"
+import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import iosApp from "../../assets/home/ios-app.webp"
 import quickFresh from "../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../assets/home/quick-paylink.webp"
@@ -246,6 +247,9 @@ export function HomeScreen() {
   const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, "Invite friends")
 
   const { walletBalance, balanceKnown, balanceSyncing, balanceSyncProgress } = useBalance()
+  // A first look at what old versions hold, with nothing recorded yet, could only show too little.
+  const oldHoldings = useOldVersionHoldings()
+  const mainKnown = balanceKnown && !oldHoldings.pending
   const [hideBal, setHideBal] = useHideBalances()
   const savings = useSavings()
   const { pathname } = useLocation()
@@ -277,8 +281,7 @@ export function HomeScreen() {
   const estimate = useSavingsEstimate(savings.position, false)
   const savingsShown = estimate.value === undefined ? undefined : estimate.value + arriving.savings
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
-  const totalValue =
-    savingsShown !== undefined && balanceKnown ? mainShown + savingsShown : undefined
+  const totalValue = savingsShown !== undefined && mainKnown ? mainShown + savingsShown : undefined
   const savingsText = hideBal ? HIDDEN : savingsValueText ?? "—"
   // What the shares held now have earned: their value (ticking when it ticks) less what they cost.
   // Shown once the position's value is read, while there is a position or a counted move.
@@ -333,7 +336,7 @@ export function HomeScreen() {
   }, [hiddenKey])
   const totalText = hideBal ? HIDDEN : totalValue === undefined ? "—" : usdAtomicFloor(totalValue)
   const balanceText = onSavings ? savingsText : mainText
-  const balanceShown = onSavings ? savings.hydrated : balanceKnown
+  const balanceShown = onSavings ? savings.hydrated : mainKnown
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
   const syncing = balanceShown && balanceSyncing
   const openDeposit = () => navigate("/deposit")
@@ -411,7 +414,7 @@ export function HomeScreen() {
             <AccountSwitcher
               selected={account}
               onSelect={setAccount}
-              mainBalance={balanceKnown ? mainText : "—"}
+              mainBalance={mainKnown ? mainText : "—"}
               savingsBalance={savingsText}
               total={totalText}
               apyLabel={apyLabel}
@@ -538,7 +541,8 @@ export function HomeScreen() {
                 {e.node}
               </div>
             ))}
-          {hydrated && feedEntries.length === 0 ? (
+          {/* Funds an upgrade still moves are the account's: no invitation to deposit over them. */}
+          {hydrated && feedEntries.length === 0 && !oldHoldings.pending && !arriving.upgrading ? (
             <div className="ww-home__cta">
               <DepositArt />
               <PrimaryGradientButton title="Deposit funds" onClick={openDeposit} />

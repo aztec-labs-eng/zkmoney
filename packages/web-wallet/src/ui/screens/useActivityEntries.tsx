@@ -127,6 +127,7 @@ import { rowTimestamp, usdFigure, shortL1Addr } from "../format"
 import { writeClipboard } from "../hooks"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { arrivingFunds, type ArrivingFunds } from "./arrivingFunds"
+import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { contactDisplayName } from "../../features/contacts/contactsView"
 import {
   buildActivityRows,
@@ -622,6 +623,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const { records: depositRecords, hydrated: depositsHydrated } = useCachedRecords(
     useMemo(() => SIPADepositStore.get(webStorage), []),
   )
+  const oldHoldings = useOldVersionHoldings()
   const upgrades = UpgradeActivity.get(webStorage)
   const upgradesHydrated = useSyncExternalStore(
     useCallback((listener: () => void) => upgrades.onChanged(listener), [upgrades]),
@@ -1353,6 +1355,8 @@ export function useActivityEntries(): ActivityEntriesState {
         main: activeTokenAddress ? balanceReadAt[activeTokenAddress.toLowerCase()] : undefined,
         savings: savingsPosition?.sharesReadAt,
       },
+      upgrades: upgradeRuns,
+      oldVersions: oldHoldings.total,
     }),
     hydrated:
       depositsHydrated &&

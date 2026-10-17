@@ -74,6 +74,20 @@ export function upgradeRecipients(items: readonly ActivityItem[]): ReadonlySet<s
   )
 }
 
+/**
+ * What a leg adds to the balance while on its way: from its refund on L1 until the balance holds
+ * it (its batch received, or its deposit credited), at its sweep's net once known. A deposit that
+ * won't credit adds nothing. Before its refund the source's holdings count it.
+ */
+export function legOnItsWay(leg: UpgradeLeg): bigint {
+  const { batch, arrival } = leg
+  if (batch.state !== "refunded" || legArrived(leg)) return 0n
+  if (arrival && (isSettledSipaPhase(arrival.phase) || arrival.phase === "recoverable")) return 0n
+  return arrival?.phase === "pendingClaim" && arrival.netAmount != null
+    ? BigInt(arrival.netAmount)
+    : BigInt(batch.amount) - BigInt(batch.exitFee)
+}
+
 /** The deposit that speaks for a leg: seen, and funded or swept. */
 export function legDeposit(leg: UpgradeLeg): SIPADepositRecord | undefined {
   const arrival = leg.arrival

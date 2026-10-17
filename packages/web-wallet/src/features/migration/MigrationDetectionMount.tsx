@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
   AppNotificationStore,
+  BalanceStorage,
   bootPriority,
   checkSpentViaPaylinkService,
   useAccountContext,
@@ -85,6 +86,12 @@ import {
   useSponsoredRailReadFailed,
 } from "../onboarding/sponsoredRailReadiness"
 import { getPendingStore } from "../onboarding/webRegistration"
+import {
+  markOldHoldingsRead,
+  oldHoldingsRead,
+  oldVersionScope,
+  releaseOldHoldingsWait,
+} from "./oldVersionBalance"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 
@@ -327,12 +334,14 @@ export function MigrationDetectionMount() {
   // Past the saved run's first refund, its source's rest pays only ordinary deposit fees.
   const settledPortal =
     resumeSource && firstRefundSettled(metadataRecord) ? resumeSource.portal.toLowerCase() : ""
+  // The last scan left an old version's holdings unread.
+  const [holdingsUnread, setHoldingsUnread] = useState(false)
   useEffect(() => {
     // A running migration moves the funds it would quote; it quotes them again once it stops.
     if (migrating) return
-    const sources = residuals.filter(holdsFunds)
     if (
-      !sources.length ||
+      !scanned ||
+      !historic ||
       !metadataFlow ||
       !obsidionWallet ||
       !obsidionAccount ||
@@ -347,34 +356,69 @@ export function MigrationDetectionMount() {
     void (async () => {
       const next = new Map<string, MigrationSourceQuote>()
       let failed = false
-      for (const r of sources) {
+      let unread = false
+      for (const tuple of historic) {
+        const portal = tuple.portal.toLowerCase()
+        const r = residuals.find((x) => x.tuple.portal.toLowerCase() === portal)
+        const quoting = !!r && holdsFunds(r)
+        // A source with a run counts its sent batches until they are refunded, so it is read too.
+        const run = await webStorage.getItem(
+          webMetadataMigrationKey(current, tuple, obsidionAccount),
+        )
+        if (cancelled) return
+        if (!quoting && !(r && holdsBalance(r)) && !run) {
+          // Only a complete scan says a source holds nothing.
+          if (r?.incomplete) {
+            unread = true
+            continue
+          }
+          await BalanceStorage.get(webStorage)
+            .updateBalance(
+              oldVersionScope(tuple.portal, obsidionAccount.getAddress().toString()),
+              tuple.l2Token,
+              0n,
+              undefined,
+              { strict: true },
+            )
+            .catch((error) => {
+              unread = true
+              console.warn("[migration] holdings write failed:", error)
+            })
+          continue
+        }
         try {
           const session = await createWebMetadataMigration({
             wallet: obsidionWallet,
             account: obsidionAccount,
             contractService,
             toTokenService: tokenService,
-            historic: r.tuple,
+            historic: tuple,
             current,
           })
-          const portal = r.tuple.portal.toLowerCase()
-          next.set(
-            portal,
-            await session.service.quote({ firstBatchSettled: portal === settledPortal }),
-          )
+          if (!(await session.holdings())) unread = true
+          if (quoting)
+            next.set(
+              portal,
+              await session.service.quote({ firstBatchSettled: portal === settledPortal }),
+            )
         } catch (error) {
-          failed = true
-          console.warn(`[migration] quote failed for ${r.tuple.portal}:`, error)
+          unread = true
+          if (quoting) failed = true
+          console.warn(`[migration] old version read failed for ${tuple.portal}:`, error)
         }
       }
       if (cancelled) return
       setChecked({ residuals, quotes: next, failed })
+      setHoldingsUnread(unread)
+      if (!unread) markOldHoldingsRead(obsidionAccount.getAddress().toString())
     })()
     return () => {
       cancelled = true
     }
   }, [
     residuals,
+    historic,
+    scanned,
     metadataFlow,
     settledPortal,
     migrating,
@@ -471,6 +515,18 @@ export function MigrationDetectionMount() {
       cancelled = true
     }
   }, [obsidionAccount, askRegisteredHere])
+  // Home waits until a check reads every old version, unless the deployment counts none. With the
+  // wallet locked nothing can be read in this page.
+  useEffect(() => {
+    if (!obsidionAccount) return
+    if (probed && scanned && !metadataFlow)
+      markOldHoldingsRead(obsidionAccount.getAddress().toString())
+    releaseOldHoldingsWait(probed && !scanned)
+  }, [obsidionAccount, probed, scanned, metadataFlow])
+  useEffect(() => () => releaseOldHoldingsWait(false), [])
+  // No check has read every old version yet, and the last one left one unread.
+  const holdingsMissing =
+    holdingsUnread && !!obsidionAccount && !oldHoldingsRead(obsidionAccount.getAddress().toString())
   const source = resumeSource ?? migratable?.tuple ?? (registrationOnly ? current : undefined)
   const request = useMigrationDialogRequest()
   const seenRequest = useRef(request)
@@ -578,8 +634,8 @@ export function MigrationDetectionMount() {
       ? "running"
       : waiting
         ? "stopped"
-        : // An unread run or registration is never offered over; an unread residual can wait.
-          checkFailed
+        : // An unread run, registration or holdings is never offered over; an unread residual can wait.
+          checkFailed || holdingsMissing
           ? "failed"
           : // A movable source waits until the saved runs are read, so no run is started over one.
             source && (recordChecked || resumeSource)
@@ -1058,6 +1114,11 @@ function planSourceState(record: MetadataMigrationRecord | null): string | undef
 /** Funds a source's first batch could move: a balance, or a frozen source's unclaimed deposits. */
 function holdsFunds(r: HistoricResidualSummary): boolean {
   return r.balance > 0n || (r.frozen && r.sweptDeposits > 0)
+}
+
+/** Funds Home counts on a source: what a batch could move, and deposits still waiting to. */
+function holdsBalance(r: HistoricResidualSummary): boolean {
+  return holdsFunds(r) || (r.frozen && r.waitingDeposits > 0)
 }
 
 /** One kind of fund left on a retired version; `amount` in dollars when known. */

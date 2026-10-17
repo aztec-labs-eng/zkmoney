@@ -1,8 +1,10 @@
 import {
+  BalanceStorage,
   createMetadataMigrationSession,
   pubkeyToR1KeyArg,
   UpgradeActivity,
   SIPADepositStore,
+  WalletSyncCoordinator,
 } from "@obsidion/front-core"
 import {
   createLocalMetadataMigrationSource,
@@ -23,6 +25,7 @@ import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { historicChain, historicTokenContext } from "./historicTokenContext"
 import { sourceSweptDeposits } from "./sourceSipaSources"
+import { oldVersionScope } from "./oldVersionBalance"
 
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
@@ -73,6 +76,17 @@ export async function createWebMetadataMigration(params: {
     key,
     activity: UpgradeActivity.get(webStorage),
     deposits: SIPADepositStore.get(webStorage),
+    confirmBalance: () => WalletSyncCoordinator.refreshBalance(),
+    holdings: async (amount, anchor) => {
+      checkSession()
+      await BalanceStorage.get(webStorage).updateBalance(
+        oldVersionScope(params.historic.portal, params.account.getAddress().toString()),
+        params.historic.l2Token,
+        amount,
+        anchor,
+        { strict: true },
+      )
+    },
     storage: {
       getItem: async (key) => {
         checkSession()

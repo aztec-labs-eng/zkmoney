@@ -18,7 +18,9 @@ const state = vi.hoisted(() => ({
   activityReads: 0,
   savingsEntries: [] as { id: string; ts: number; node: ReactNode }[],
   growing: false,
-  arriving: { main: 0n, savings: 0n },
+  arriving: { main: 0n, savings: 0n, upgrading: 0n },
+  walletBalance: "0",
+  oldHoldings: { total: 0n, pending: false },
   savingsLedger: undefined as
     | {
         basis: bigint
@@ -37,7 +39,7 @@ vi.mock("react-router-dom", async (original) => ({
 }))
 vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => state.phone }))
 vi.mock("@obsidion/front-core", () => ({
-  useBalance: () => ({ walletBalance: "0", balanceKnown: true }),
+  useBalance: () => ({ walletBalance: state.walletBalance, balanceKnown: true }),
   useSavings: () => state.savings,
   useSavingsPosition: () => ({
     position: state.savings.position,
@@ -219,6 +221,9 @@ vi.mock("../src/ui/hooks", async (original) => ({
   ...(await original<typeof import("../src/ui/hooks")>()),
   writeClipboard: vi.fn(),
 }))
+vi.mock("../src/features/migration/oldVersionBalance", () => ({
+  useOldVersionHoldings: () => state.oldHoldings,
+}))
 vi.mock("../src/ui/screens/useActivityEntries", () => ({
   useActivityEntries: () => {
     state.activityReads++
@@ -251,6 +256,9 @@ beforeEach(() => {
   state.savings = { available: false, position: null, hydrated: false, moves: [] }
   state.savingsLedger = undefined
   state.savingsEntries = []
+  state.arriving = { main: 0n, savings: 0n, upgrading: 0n }
+  state.walletBalance = "0"
+  state.oldHoldings = { total: 0n, pending: false }
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
   resetRunningClaimsForTests()
 })
@@ -532,7 +540,7 @@ describe("Savings earnings", () => {
   it("counts funds on their way where they land, and keeps them out of the earnings", async () => {
     state.savings = funded
     state.savingsLedger = ledger(950n * WAD, 2)
-    state.arriving = { main: 25n * WAD, savings: (79_937n * WAD) / 100n }
+    state.arriving = { main: 25n * WAD, savings: (79_937n * WAD) / 100n, upgrading: 0n }
     try {
       await renderHome(true, "/savings")
       act(() => host.querySelector<HTMLButtonElement>('[aria-label="Select account"]')!.click())
@@ -541,7 +549,7 @@ describe("Savings earnings", () => {
       expect(host.querySelector(".ww-account-switcher__total b")?.textContent).toBe("$1,824.37")
       expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$50.00 earned")
     } finally {
-      state.arriving = { main: 0n, savings: 0n }
+      state.arriving = { main: 0n, savings: 0n, upgrading: 0n }
     }
   })
 
@@ -775,5 +783,58 @@ describe("custom endpoints pill", () => {
     expect(host.querySelector('a[href="/desktop-settings"]')).toBeNull()
     click("Custom node, enclave")
     expect(state.navigate).toHaveBeenLastCalledWith("/settings")
+  })
+})
+
+describe("Home over an upgrade", () => {
+  const WAD = 10n ** 18n
+  const balance = () => host.querySelector('[data-testid="wallet-balance"]')?.textContent
+
+  it("shows what the old version holds before the upgrade, with no invitation to deposit", async () => {
+    state.oldHoldings = { total: 100n * WAD, pending: false }
+    state.arriving = { main: 100n * WAD, savings: 0n, upgrading: 100n * WAD }
+
+    await renderHome(false)
+
+    expect(balance()).toBe("$100.00")
+    expect(host.textContent).not.toContain("Deposit funds")
+    expect(host.querySelector(".ww-home-txns")).not.toBeNull()
+  })
+
+  it("waits for the first look at old versions while nothing is recorded", async () => {
+    state.oldHoldings = { total: 0n, pending: true }
+
+    await renderHome(false)
+
+    expect(balance()).toBeUndefined()
+    expect(host.querySelector('[data-testid="shimmer"]')).not.toBeNull()
+    expect(host.textContent).not.toContain("Deposit funds")
+  })
+
+  it("adds a batch on its way to the balance", async () => {
+    state.walletBalance = "40"
+    state.oldHoldings = { total: 2n * WAD, pending: false }
+    state.arriving = { main: 61n * WAD, savings: 0n, upgrading: 61n * WAD }
+
+    await renderHome(false)
+
+    expect(balance()).toBe("$101.00")
+  })
+
+  it("shows the balance and the dust left once the upgrade is done", async () => {
+    state.walletBalance = "99.6"
+    state.oldHoldings = { total: 2n * WAD, pending: false }
+    state.arriving = { main: 2n * WAD, savings: 0n, upgrading: 2n * WAD }
+
+    await renderHome(false)
+
+    expect(balance()).toBe("$101.60")
+  })
+
+  it("invites a deposit once nothing is left to move", async () => {
+    await renderHome(false)
+
+    expect(balance()).toBe("$0.00")
+    expect(host.textContent).toContain("Deposit funds")
   })
 })

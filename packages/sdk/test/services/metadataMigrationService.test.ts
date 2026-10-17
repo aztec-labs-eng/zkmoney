@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 
-const chain = vi.hoisted(() => ({ recordCurrent: false }))
+const chain = vi.hoisted(() => ({ recordCurrent: false, imported: true }))
 vi.mock("../../src/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../src/services/metadataMigration.js")>()),
   readMetadataUpdateFee: async () => 5n,
@@ -14,6 +14,24 @@ vi.mock("@oxide/l1-contracts", async (original) => ({
 vi.mock("../../src/services/claimSponsor.js", () => ({
   claimFpcSubscriptionUses: async () => 1,
   hasClaimFpcSubscription: async () => true,
+}))
+vi.mock("../../src/services/migrationDeposit.js", async (original) => ({
+  ...(await original<typeof import("../../src/services/migrationDeposit.js")>()),
+  receiveMigrationSweeps: async () => chain.imported,
+}))
+vi.mock("../../src/services/sipaClaim.js", async (original) => ({
+  ...(await original<typeof import("../../src/services/sipaClaim.js")>()),
+  readSweepEvents: async () => [{ txHash: "0xsweep", index: 1n }],
+  readDepositMessageKey: async () => "0xkey",
+}))
+vi.mock("@aztec/aztec.js/messaging", () => ({ isL1ToL2MessageReady: async () => true }))
+vi.mock("../../src/services/registrationMessage.js", async (original) => ({
+  ...(await original<typeof import("../../src/services/registrationMessage.js")>()),
+  findRegistrationMessage: async () => undefined,
+}))
+vi.mock("../../src/services/migrationBootstrap.js", async (original) => ({
+  ...(await original<typeof import("../../src/services/migrationBootstrap.js")>()),
+  claimFpcIdentitySubscribed: async () => true,
 }))
 
 import {
@@ -62,5 +80,104 @@ describe("the first batch a source must fund", () => {
     expect(await f.service.movable()).toBe(true)
     f.quote.mockResolvedValue({ movable: 0n, stranded: 4n, waiting: 0n })
     expect(await f.service.movable()).toBe(false)
+  })
+})
+
+// Existing sponsorship and a current record: the run never subscribes, so observing and recovery
+// are what import the first deposit.
+describe("receiving the first batch", () => {
+  const BOOT = `0x${"1".repeat(64)}`
+  const plan = JSON.stringify({ fromBlock: "1", sourceBatch: "first" })
+
+  function claiming() {
+    chain.recordCurrent = true
+    chain.imported = true
+    const received = vi.fn(async (_id: string) => true)
+    const source = {
+      received,
+      remainingComplete: async () => true,
+      recoverRemaining: async () => {},
+    } as unknown as MetadataMigrationSource
+    const service = new MetadataMigrationService({
+      source,
+      registered: {},
+      bootstrap: {},
+      client: {},
+      destination: {},
+      wallet: {
+        node: {
+          getNodeInfo: async () => ({ l1ContractAddresses: {}, rollupVersion: 5 }),
+          getTxReceipt: async () => ({}),
+        },
+      },
+    } as never)
+    vi.spyOn(service as never, "restore").mockResolvedValue({
+      plan: JSON.parse(plan),
+      sipa: "0xsipa",
+      resolution: { messageSecret: {} },
+    } as never)
+    vi.spyOn(service as never, "attestation").mockResolvedValue({ message: undefined } as never)
+    return { service, received }
+  }
+
+  it("hands the first batch to the balance from an observation", async () => {
+    const f = claiming()
+
+    await f.service.observe({ plan, bootstrapTx: undefined })
+    expect(f.received).not.toHaveBeenCalled()
+    const observed = await f.service.observe({ plan, bootstrapTx: BOOT })
+
+    expect(observed.complete).toBe(true)
+    expect(f.received).toHaveBeenCalledWith("first")
+  })
+
+  it("is not complete while the balance does not show the first deposit", async () => {
+    const f = claiming()
+    f.received.mockResolvedValue(false)
+
+    expect((await f.service.observe({ plan, bootstrapTx: BOOT })).complete).toBe(false)
+  })
+
+  it("hands the first batch to the balance from recovery", async () => {
+    const f = claiming()
+
+    await f.service.recoverRemaining(plan, true)
+
+    expect(f.received).toHaveBeenCalledWith("first")
+  })
+
+  it("hands nothing over while the first deposit is not imported", async () => {
+    const f = claiming()
+    chain.imported = false
+
+    await f.service.observe({ plan, bootstrapTx: BOOT })
+
+    expect(f.received).not.toHaveBeenCalled()
+  })
+})
+
+describe("what the source holds", () => {
+  const plan = JSON.stringify({ sourceBatch: "first" })
+
+  async function held(record: { plan?: string; bootstrapTx?: string; phase?: string }) {
+    let first: string | undefined
+    const source = {
+      holdings: vi.fn(async (sent?: () => Promise<string | undefined>) => {
+        first = await sent?.()
+        return 1n
+      }),
+    } as unknown as MetadataMigrationSource
+    await new MetadataMigrationService({ source } as never).holdings(async () => record)
+    return first
+  }
+
+  it("counts the first batch once its carrier is sent", async () => {
+    expect(await held({ plan })).toBeUndefined()
+    expect(await held({ plan, bootstrapTx: "0xboot", phase: "arriving" })).toBe("first")
+  })
+
+  // A run done before first batches were stamped has long had its deposit in the balance.
+  it("never counts a done run's first batch", async () => {
+    expect(await held({ plan, bootstrapTx: "0xboot", phase: "done" })).toBeUndefined()
   })
 })
