@@ -586,7 +586,11 @@ export class MetadataMigrationService {
     })
   }
 
-  async broadcast(raw: string, onTxHash: (txHash: string) => Promise<void>): Promise<void> {
+  async broadcast(
+    raw: string,
+    onTxHash: (txHash: string) => Promise<void>,
+    operationId?: string,
+  ): Promise<void> {
     const o = this.options
     const { plan, resolution, metadata, sipa } = await this.restore(raw, true)
     if ((await o.source.state()) !== plan.sourceState)
@@ -604,6 +608,7 @@ export class MetadataMigrationService {
         : await this.bootstrap(metadata!, resolution.messageSecret, batch?.operation)
     await o.wallet.sendTx(prepared.payload, {
       ...prepared.sendOptions,
+      operationId,
       onTxHash: async (hash) => {
         await assertMetadataUpdateFresh(o.client, metadata!)
         await onTxHash(hash)
@@ -696,7 +701,11 @@ export class MetadataMigrationService {
     return "unknown"
   }
 
-  async subscribe(raw: string, onTxHash: (txHash: string) => Promise<void>): Promise<void> {
+  async subscribe(
+    raw: string,
+    onTxHash: (txHash: string) => Promise<void>,
+    operationId?: string,
+  ): Promise<void> {
     const o = this.options
     const { plan } = await this.restore(raw)
     if (
@@ -727,6 +736,7 @@ export class MetadataMigrationService {
       sendMessagesAs: o.registered.user,
       additionalScopes: [o.registered.user],
       fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
+      operationId,
       onTxHash,
     })
   }
