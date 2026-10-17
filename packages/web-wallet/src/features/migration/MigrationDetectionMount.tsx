@@ -52,6 +52,7 @@ import { fetchLiveProfilePortal, getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { usd } from "../../ui/format"
 import { TipRow } from "../../ui/TipRow"
+import questionMark from "../../assets/migration/question-mark-circle.svg"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { HistoricResidualSummary } from "./historicResiduals"
 import { probeAccountResiduals, reconcilePendingPaylinks } from "./probeAccountResiduals"
@@ -1060,9 +1061,13 @@ export function MigrationDetectionMount() {
                   className="ww-migration__fee"
                   testId="upgrade-fee"
                   mark={
-                    <span className="ww-migration__fee-mark" aria-hidden>
-                      ?
-                    </span>
+                    <img
+                      className="ww-migration__fee-mark"
+                      src={questionMark}
+                      alt=""
+                      width={12}
+                      height={12}
+                    />
                   }
                   label={upgradeFeeLabel(usd(dollars(BigInt(summary.fees))))}
                 >

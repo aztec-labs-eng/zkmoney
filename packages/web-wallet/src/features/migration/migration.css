@@ -41,49 +41,67 @@
 .ww-migration__later:disabled {
   opacity: 0.4;
 }
-/* The upgrade's fee: a pill whose tip, centered over it, says why it is charged. */
+/* The upgrade's fee: a pill whose tip says why it is charged (Figma 12725:37307). */
 .ww-tiprow.ww-migration__fee {
   align-self: center;
   margin-top: -8px;
 }
 .ww-tiprow.ww-migration__fee .ww-tiprow__label {
-  gap: 6px;
-  padding: 4px 10px;
+  padding: 0 4px;
   border-radius: 999px;
-  background: rgba(253, 253, 253, 0.06);
-  font-size: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--text-secondary);
 }
 .ww-migration__fee-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--text-secondary);
-  color: #1e1e1e;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
+  flex: none;
 }
-.ww-migration__fee .ww-tiprow__label:hover .ww-migration__fee-mark,
-.ww-migration__fee .ww-tiprow__label[aria-expanded="true"] .ww-migration__fee-mark {
-  background: var(--text-primary);
-}
+/* Centered on the pill, so a phone's sheet never clips it; its arrow points at the mark. */
 .ww-tiprow.ww-migration__fee .ww-tiprow__tip {
   left: 50%;
-  width: 240px;
+  width: 202px;
   max-width: calc(100vw - 48px);
   translate: -50% 0;
+  padding: 4px 8px;
+  border-radius: 2px;
+  background: #373737;
+  box-shadow: 0 0 16px rgba(0, 0, 0, 0.25);
+  font-size: 11px;
+  line-height: normal;
   text-align: center;
+  color: #fff;
 }
-.ww-tiprow.ww-migration__fee .ww-tiprow__tip::after {
+.ww-tiprow.ww-migration__fee::after {
   content: "";
   position: absolute;
-  top: 100%;
-  left: 50%;
+  bottom: calc(100% + 1px);
+  /* The pill's padding plus half the mark. */
+  left: 10px;
+  z-index: 1;
+  width: 13.8564px;
+  height: 8.25px;
   translate: -50% 0;
-  border: 6px solid transparent;
-  border-top-color: #3a3a3a;
+  rotate: 180deg;
+  background: url("../../assets/migration/tooltip-arrow.svg") no-repeat;
+  visibility: hidden;
+}
+.ww-tiprow.ww-migration__fee[data-open]::after {
+  visibility: visible;
+  animation: ww-migration-fee-arrow-in 140ms ease-out;
+}
+/* The tip's entrance on `translate`: after the flip, a `transform` offset would move the arrow up. */
+@keyframes ww-migration-fee-arrow-in {
+  from {
+    opacity: 0;
+    translate: -50% 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-tiprow.ww-migration__fee[data-open]::after {
+    animation: none;
+  }
 }
 .ww-upgrade__badge {
   align-self: center;
