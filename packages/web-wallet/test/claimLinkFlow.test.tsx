@@ -10,6 +10,15 @@ import { asOperation, endSigningAndHandOff } from "./support/handOff"
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
 )
+/** Whether a claim must wait for the upgrade, and every action a press asked for. */
+const gate = vi.hoisted(() => ({ upgrade: false, asked: [] as string[] }))
+vi.mock("../src/features/actionGate", () => ({
+  useActionGuard: () => (action: string, run: () => void) => {
+    gate.asked.push(action)
+    if (!gate.upgrade) run()
+  },
+  useActionVerdict: () => (gate.upgrade ? "upgrade" : "open"),
+}))
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
@@ -73,7 +82,10 @@ vi.mock("@obsidion/front-core", async () => {
     formatDateLabel: () => "Today",
     formatTimeLabel: () => "14:32",
     TxInFlightError: class TxInFlightError extends Error {
-      constructor(readonly txHash: string, cause?: unknown) {
+      constructor(
+        readonly txHash: string,
+        cause?: unknown,
+      ) {
         super(cause instanceof Error ? cause.message : String(cause))
       }
     },
@@ -419,6 +431,8 @@ describe("useClaimLinkFlow", () => {
     setLinkFunding(null)
     fireEvent.mockClear()
     resetRunningClaimsForTests()
+    gate.upgrade = false
+    gate.asked = []
   })
 
   afterEach(() => {
@@ -699,6 +713,18 @@ describe("useClaimLinkFlow", () => {
     await act(async () => new Promise((r) => setTimeout(r)))
     expect(onDone).toHaveBeenCalledOnce()
     expect(clearClaimStash).toHaveBeenCalledOnce()
+  })
+
+  it("asks to upgrade before a claim, to this wallet or to Ethereum", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    l1Modal.props = undefined
+    gate.upgrade = true
+    await render()
+    await act(async () => button("Accept")!.click())
+    await act(async () => button("Claim to an Ethereum wallet instead")!.click())
+    expect(gate.asked).toEqual(["claim", "claim"])
+    expect(claimSponsoredLink).not.toHaveBeenCalled()
+    expect(l1Modal.props).toBeUndefined()
   })
 
   it("a second Accept in the same batch does not start a second claim", async () => {
@@ -1134,6 +1160,30 @@ describe("useClaimLinkFlow", () => {
       expect(takeClaimPromptRequest()).toBeNull()
       // No review, no fresh quote: the burn carries the tip the signup committed.
       expect(commitTip).not.toHaveBeenCalled()
+    })
+
+    it("asks to upgrade before the review's own Claim", async () => {
+      entered()
+      claimSponsoredLink.mockRejectedValueOnce(cancelled())
+      await render()
+      await settle()
+      await remount()
+      expect(review()).not.toBeNull()
+      gate.upgrade = true
+      await act(async () => button("Claim")!.click())
+      expect(gate.asked).toEqual(["claim"])
+      expect(claimSponsoredLink).toHaveBeenCalledOnce()
+    })
+
+    it("holds its own claim while the account must upgrade first", async () => {
+      entered()
+      gate.upgrade = true
+      await render()
+      await settle()
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+      gate.upgrade = false
+      await render()
+      expect(claimSponsoredLink).toHaveBeenCalledOnce()
     })
 
     it("opens the review on request whatever the claim's state, working while a claim runs", async () => {

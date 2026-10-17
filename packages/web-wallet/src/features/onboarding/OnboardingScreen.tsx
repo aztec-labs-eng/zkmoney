@@ -86,6 +86,7 @@ import {
   loadWalletIdentity,
   saveWalletIdentity,
 } from "../identity/walletIdentity"
+import { markCurrentVersion } from "../identity/accountVersion"
 import {
   clearClaimStash,
   clearTicketSignup,
@@ -708,6 +709,8 @@ export function OnboardingScreen({
   // Keys recovered via the pending step's passkey reuse end at the identity write, never the
   // all-set funnel — that funnel belongs to live signup sessions.
   const recoveredRef = useRef(false)
+  // The account this tab's passkey ceremony created, as against one it signed back in to.
+  const createdRef = useRef<string | undefined>(undefined)
   const retryInFlight = useRef(false)
   // A forced tick whose re-sign quoted a schedule the paylink cannot pay: the resume machine
   // treats that claim as ordinary and reports nothing, so the wrapper leaves the refusal here
@@ -1374,6 +1377,7 @@ export function OnboardingScreen({
             : {}),
         })
       })
+      createdRef.current = account.getAddress().toString()
       return collectOnboardingKeys(account)
     })
   }
@@ -1449,6 +1453,8 @@ export function OnboardingScreen({
       return
     }
     setIdentityRetry(undefined)
+    // An account created here is new on this version: nothing older to upgrade.
+    if (createdRef.current === addressRef.current) markCurrentVersion(addressRef.current!)
     if (rec?.phase === "confirmed") clearNameGrant(effectiveHandle)
     // Home shows what the account still owes, the deposit included.
     enterWallet()

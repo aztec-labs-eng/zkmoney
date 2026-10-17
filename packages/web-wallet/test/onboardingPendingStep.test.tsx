@@ -128,6 +128,7 @@ const h = vi.hoisted(() => ({
     rpId: "localhost",
     rpName: "zk.money",
     l1Chain: { name: "Sepolia" },
+    oxideProfile: { portal: "0x" + "11".repeat(20) },
   },
   /** What the fake registry answers for REGISTRATION_MIN / REGISTRATION_FEE. */
   amounts: { min: 0n, fee: 0n },
@@ -541,6 +542,7 @@ const {
 const realOxideOnboarding = await vi.importActual<
   typeof import("../src/features/onboarding/oxideOnboarding")
 >("../src/features/onboarding/oxideOnboarding")
+const { onCurrentVersion } = await import("../src/features/identity/accountVersion")
 const { loadWalletIdentity, saveWalletIdentity } = await import(
   "../src/features/identity/walletIdentity"
 )
@@ -1109,6 +1111,8 @@ describe("pending step — a resumed signup's wallet entry", () => {
     await click("Retry")
 
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
+    // A record names no deployment, so it never vouches that the account is current here.
+    expect(onCurrentVersion(L2_ADDRESS)).toBe(false)
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
   })
@@ -1479,6 +1483,8 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
 
     // Identity saved BEFORE "All set!": closing the tab on it loses nothing.
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
+    // Created here, so no upgrade check ever holds its actions on this version.
+    expect(onCurrentVersion(L2_ADDRESS)).toBe(true)
     // `named` mirrors the identity write: a handle was saved, so this is a named completion.
     expect(h.fireEvent).toHaveBeenCalledWith(
       "onboarding_completed",
@@ -1596,6 +1602,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     // The device entered account A and still holds its named identity; the session pointers and
     // the proved cache belong to the unfinished account B whose signup is being picked back up.
     saveWalletIdentity({ handle: "alice", address: `0x${"aa".repeat(32)}`, claimedAt: 1 })
+    walletStorage.removeItem(`webwallet.version/${L2_ADDRESS.toLowerCase()}`)
     const recoverFromCache = vi.fn(async () => ({
       credentialId: "cred-B",
       expectedAddress: L2_ADDRESS,
@@ -1621,6 +1628,8 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       expect.any(Function),
     )
     expect(h.createAccount).not.toHaveBeenCalled()
+    // An account signed back in to may hold funds on an old version: no check skipped for it.
+    expect(onCurrentVersion(L2_ADDRESS)).toBe(false)
     // No bounce back to sign-in: that is the loop this closes.
     expect(h.navigate).not.toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
   })
@@ -1801,6 +1810,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
     setActiveStorageId("s")
     setActiveCredentialId("cred-bound")
+    walletStorage.removeItem(`webwallet.version/${L2_ADDRESS.toLowerCase()}`)
     h.getAuthService.mockReturnValue({
       rootCredentialId: async () => "cred-newer",
       recoverFromCache: async () => undefined,
@@ -1817,6 +1827,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await click("landing-signin")
     await clickDeposit()
     expect(h.createAccount).not.toHaveBeenCalled()
+    expect(onCurrentVersion(L2_ADDRESS)).toBe(false)
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
       L2_ADDRESS,
