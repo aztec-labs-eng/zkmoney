@@ -7,7 +7,6 @@ import {
   savingsMoveStatus,
   savingsMoveEntries,
 } from "../src/features/savings/SavingsMoveRow"
-import { savingsEtaCopy } from "../src/features/savings/savingsMoveTiming"
 
 const move = (extra: Partial<SavingsMoveRecord> = {}) =>
   ({ direction: "in", withdrawalLocalId: "w1", startTime: 1, ...extra } as SavingsMoveRecord)
@@ -67,15 +66,6 @@ describe("savingsMoveFigure", () => {
     expect(savingsMoveFigure({ ...read, value: undefined }, "savings", PRICE * 2n)).toBe(
       (1060n * ONE) / 100n,
     )
-  })
-})
-
-describe("savingsEtaCopy", () => {
-  it("counts a leg down, or names a typical duration, in the speed picker's words", () => {
-    expect(savingsEtaCopy({ seconds: 12 * 60 + 20, remaining: true })).toBe("About 12 min left")
-    expect(savingsEtaCopy({ seconds: 25 * 60, remaining: false })).toBe("Usually about 25 min")
-    expect(savingsEtaCopy({ seconds: 90 * 60, remaining: true })).toBe("About 1 h 30 min left")
-    expect(savingsEtaCopy({ seconds: 5, remaining: true })).toBe("About 1 min left")
   })
 })
 

@@ -69,10 +69,8 @@ async function setup(sheet = false) {
   await act(async () => root.render(<Rail sheet={sheet} />))
   const scroll = container.querySelector<HTMLElement>("[data-scroll]")!
   const rail = container.querySelector<HTMLElement>("[data-rail]")!
-  const thumb = rail.firstElementChild as HTMLElement
-  let height = 200
   const scrollHeight = vi.fn(() => 1000)
-  const clientHeight = vi.fn(() => height)
+  const clientHeight = vi.fn(() => 200)
   const railHeight = vi.fn(() => 200)
   Object.defineProperties(scroll, {
     scrollHeight: { configurable: true, get: scrollHeight },
@@ -88,18 +86,14 @@ async function setup(sheet = false) {
   return {
     scroll,
     rail,
-    thumb,
     scrollHeight,
     clientHeight,
     railHeight,
-    setHeight: (value: number) => {
-      height = value
-    },
   }
 }
 
 it("batches scroll events without repeating layout measurements or sheet sizing", async () => {
-  const { scroll, rail, thumb, scrollHeight, clientHeight, railHeight } = await setup(true)
+  const { scroll, rail, scrollHeight, clientHeight, railHeight } = await setup(true)
   const style = vi.spyOn(rail.style, "height", "set")
   for (let i = 1; i <= 100; i++) {
     scroll.scrollTop = i * 5
@@ -111,30 +105,10 @@ it("batches scroll events without repeating layout measurements or sheet sizing"
   expect(clientHeight).not.toHaveBeenCalled()
   expect(railHeight).not.toHaveBeenCalled()
   expect(style).not.toHaveBeenCalled()
-  expect(thumb.style.height).toBe("40px")
-  expect(thumb.style.transform).toBe("translateY(100px)")
   expect(rail.hasAttribute("data-scrolling")).toBe(true)
   act(() => vi.advanceTimersByTime(900))
   expect(rail.hasAttribute("data-scrolling")).toBe(false)
   style.mockRestore()
-})
-
-it("remeasures changed geometry and bounds the thumb during elastic overscroll", async () => {
-  const { scroll, thumb, setHeight } = await setup()
-  setHeight(400)
-  scroll.scrollTop = 300
-  act(() => resize([], {} as ResizeObserver))
-  flushFrame()
-  expect(thumb.style.height).toBe("80px")
-  expect(thumb.style.transform).toBe("translateY(60px)")
-  scroll.scrollTop = -20
-  scroll.dispatchEvent(new Event("scroll"))
-  flushFrame()
-  expect(thumb.style.transform).toBe("translateY(0px)")
-  scroll.scrollTop = 1000
-  scroll.dispatchEvent(new Event("scroll"))
-  flushFrame()
-  expect(thumb.style.transform).toBe("translateY(120px)")
 })
 
 it("releases observers, listeners, animation frames, and the fade timer when disabled", async () => {

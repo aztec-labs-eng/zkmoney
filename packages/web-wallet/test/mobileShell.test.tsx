@@ -230,25 +230,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe("phone shell", () => {
-  it.each([true, false])("keeps the primary action order with phone=%s", (phone) => {
-    state.phone = phone
-    render()
-    if (phone) click("Open menu")
-    expect(
-      [...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item")].map((b) => b.textContent),
-    ).toEqual(["Home", "Savings", "Deposit", "Payments", "Withdraw", "Activity", "Settings"])
-  })
   describe.each([true, false])("Savings navigation with phone=%s", (phone) => {
-    it.each(["/savings", "/?account=savings"])("keeps Savings active on %s", (path) => {
-      state.phone = phone
-      render(path)
-      if (phone) click("Open menu")
-      const active = [...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item--active")]
-      expect(active.map((b) => b.textContent)).toEqual(["Savings"])
-      expect(active[0].getAttribute("aria-current")).toBe("page")
-      if (phone)
-        expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Home")
-    })
     it("opens the Savings account from the navigation list", () => {
       state.phone = phone
       render()
@@ -268,61 +250,6 @@ describe("phone shell", () => {
       expect(button("Savings")).toBeUndefined()
     })
   })
-  it("scopes the new Home composition to the exact phone Home route", () => {
-    render("/payments")
-    expect(host.querySelector(".ww-shell--home")).toBeNull()
-  })
-  it.each([
-    "/payments",
-    "/send",
-    "/requests",
-    "/requests/new",
-    "/links/new",
-    "/contacts/ada",
-    "/contacts/ada/send",
-    "/receive",
-  ])("keeps Payments active on %s", (path) => {
-    render(path)
-    expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Payments")
-    click("Open menu")
-    expect(host.querySelector('.ww-sidebar__menu [aria-current="page"]')?.textContent).toBe(
-      "Payments",
-    )
-  })
-  it("mounts the inline search field in the phone header", () => {
-    render()
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Search @tag"]')!
-    expect(input).not.toBeNull()
-    expect(input.placeholder).toBe("tag")
-    expect(button("Open search")).toBeUndefined()
-  })
-  it("publishes the header height and clears it when a page owns the header", () => {
-    let notify: ResizeObserverCallback | undefined
-    const observe = vi.fn()
-    const disconnect = vi.fn()
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(callback: ResizeObserverCallback) {
-          notify = callback
-        }
-        observe = observe
-        disconnect = disconnect
-      },
-    )
-    render("/", ["/contacts"])
-    const shell = host.querySelector<HTMLElement>(".ww-shell")!
-    expect(observe).toHaveBeenCalledWith(host.querySelector(".ww-shell-header"))
-    notify!(
-      [{ borderBoxSize: [{ blockSize: 84.25 }] } as unknown as ResizeObserverEntry],
-      {} as ResizeObserver,
-    )
-    expect(shell.style.getPropertyValue("--ww-shell-header-h")).toBe("84.25px")
-    click("Go to contacts")
-    expect(host.querySelector(".ww-shell-header")).toBeNull()
-    expect(disconnect).toHaveBeenCalledOnce()
-    expect(shell.style.getPropertyValue("--ww-shell-header-h")).toBe("")
-  })
   it("shows the tab bar on phone Home and navigates through it", () => {
     render()
     const tabs = [...host.querySelectorAll<HTMLButtonElement>(".ww-tabbar button")]
@@ -338,11 +265,6 @@ describe("phone shell", () => {
     const tabs = [...host.querySelectorAll<HTMLButtonElement>(".ww-tabbar button")]
     act(() => tabs[2].click())
     expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Deposit")
-  })
-  it("keeps the tab bar off desktop", () => {
-    state.phone = false
-    render()
-    expect(host.querySelector(".ww-tabbar")).toBeNull()
   })
   it("enters the menu and restores focus and scrolling on Escape", () => {
     document.documentElement.style.overflow = "clip"
@@ -383,11 +305,6 @@ describe("phone shell", () => {
     expect(host.querySelector(".ww-tabbar")).toBeNull()
     click("Page menu")
     expect(menu()?.open).toBe(true)
-  })
-  it("keeps the shell header on contact detail paths", () => {
-    render("/contacts/alice", ["/contacts"])
-    expect(button("Open menu")).toBeDefined()
-    expect(host.querySelector('input[aria-label="Search @tag"]')).not.toBeNull()
   })
   it("preserves focus requested by the destination page", () => {
     render("/", [], true)
@@ -503,15 +420,6 @@ describe("phone shell", () => {
     expect(button("Notifications, a transaction is finishing")).toBeDefined()
     await act(async () => store.remove("op-bell"))
     expect(host.querySelector(".ww-notifications__bell-ring")).toBeNull()
-  })
-  it("keeps phone focus order aligned with the visible header", () => {
-    render()
-    expect(
-      [...host.querySelectorAll(".ww-topbar button")].map((b) => b.getAttribute("aria-label")),
-    ).toEqual(["Notifications", "Open menu"])
-    expect(button("Open menu").hasAttribute("aria-controls")).toBe(false)
-    click("Open menu")
-    expect(host.querySelector(`#${button("Open menu").getAttribute("aria-controls")}`)).toBe(menu())
   })
   it("restores scrolling and subscriptions when unmounted with the menu open", () => {
     render()

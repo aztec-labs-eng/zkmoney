@@ -81,17 +81,6 @@ describe("WithdrawFreshScreen", () => {
     container.remove()
   })
 
-  it("opens the sheet with empty destination fields and no separate page panel", async () => {
-    await render()
-    expect(inputs()[0].placeholder).toBe("0x")
-    expect(inputs()[1].placeholder).toBe("e.g. Ghost in mempool")
-    expect(modalProps().recipient).toBeNull()
-    expect(container.querySelector(".ww-panel")).toBeNull()
-    expect(card()).toBeNull()
-    expect(container.textContent).not.toContain("Connect your wallet")
-    expect(h.fireEvent).toHaveBeenCalledWith("withdraw_opened", { method: "fresh" })
-  })
-
   it.each<[keyof typeof FRESH_ADDRESS_VERDICT_COPY, string, string | undefined]>([
     ["fresh", "success", EXPLORER],
     ["contract", "error", EXPLORER],

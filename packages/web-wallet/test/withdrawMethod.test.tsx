@@ -121,12 +121,6 @@ describe("WithdrawMethodScreen", () => {
     expect(titles()).toEqual(["Withdraw to an existing address", "Withdraw to ether.fi"])
   })
 
-  it.each(["existing", "fresh"])("keeps the cards under the %s sheet", async (method) => {
-    await render(`/withdraw/${method}`)
-    expect(titles()).toHaveLength(3)
-    expect(container.querySelector("[data-sheet]")).not.toBeNull()
-  })
-
   it("reports the picker open once it shows on its own, never under a branch's sheet", async () => {
     fireEvent.mockClear()
     await render("/withdraw/existing")

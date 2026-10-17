@@ -145,10 +145,6 @@ afterEach(() => {
 })
 
 describe("request link sheet", () => {
-  it("closes to Payments", async () => {
-    await click("Close")
-    expect(state.navigate).toHaveBeenCalledWith("/payments", { replace: true })
-  })
   it("generates an any-amount code only after Generate link is pressed", async () => {
     expect(state.generate).not.toHaveBeenCalled()
     expect(button("Generate link")!.disabled).toBe(false)

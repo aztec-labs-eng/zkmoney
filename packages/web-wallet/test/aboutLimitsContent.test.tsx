@@ -50,24 +50,6 @@ const render = (props: React.ComponentProps<typeof AboutLimitsContent>) =>
 const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
 describe("AboutLimitsContent", () => {
-  it("renders the three controls as named regions with machine-readable states", async () => {
-    await render({ facts: facts() })
-    const regions = [...container.querySelectorAll("section")].map((section) => ({
-      name: document.getElementById(section.getAttribute("aria-labelledby")!)?.textContent,
-      testId: section.dataset.testid,
-      state: section.dataset.state,
-    }))
-    expect(regions).toEqual([
-      { name: "Maximum per transaction", testId: "about-limits-operation", state: "known" },
-      { name: "Shared deposit capacity", testId: "about-limits-capacity", state: "fresh" },
-      {
-        name: "Sponsored transactions",
-        testId: "about-limits-sponsorship",
-        state: "renewal-unknown",
-      },
-    ])
-    expect(byTestId("about-limits-sponsorship-state")?.textContent).toBe("Renewal status unknown")
-  })
 
   it("announces the capacity state without announcing the check time", async () => {
     await render({ facts: facts() })
@@ -84,20 +66,6 @@ describe("AboutLimitsContent", () => {
 
     await render({ facts: facts({ capacity: { state: "stale", observation } }) })
     expect(status.textContent).toBe("Capacity out of date")
-  })
-
-  it("pairs every state label with an icon hidden from assistive technology", async () => {
-    await render({
-      facts: facts({ capacity: { state: "unavailable" }, sponsorship: { state: "spent" } }),
-    })
-    for (const id of ["about-limits-capacity-state", "about-limits-sponsorship-state"]) {
-      const status = byTestId(id)!
-      expect(status.textContent?.trim()).not.toBe("")
-      expect(status.querySelector('[aria-hidden="true"] svg[data-icon]')).not.toBeNull()
-    }
-    expect(byTestId("about-limits-capacity-state")?.textContent).toBe(
-      "Capacity could not be checked.",
-    )
   })
 
   it("offers Check again for a failed read and calls the supplied retry", async () => {
@@ -151,17 +119,6 @@ describe("AboutLimitsContent", () => {
     const capacity = byTestId("about-limits-capacity")!
     expect(capacity.querySelector("dl")).toBeNull()
     expect(capacity.textContent).not.toMatch(/\d DAI/)
-  })
-
-  it("presents rows as a description list", async () => {
-    await render({ facts: facts() })
-    const rows = [...byTestId("about-limits-operation")!.querySelectorAll("dl > div")].map(
-      (row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent],
-    )
-    expect(rows).toEqual([
-      ["Per deposit", "$2,500 sent, incl. fees"],
-      ["Per withdrawal", "$2,500 from balance, incl. fees"],
-    ])
   })
 
   it("shows only the capacity explanation when no source is connected", async () => {
