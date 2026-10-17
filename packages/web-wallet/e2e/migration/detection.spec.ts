@@ -22,6 +22,7 @@ import {
   continueToAmount,
   startExistingWithdrawal,
   navigateTo,
+  openPaylinkCreation,
   pollBalance,
   waitForDepositAddress,
   waitForDepositPool,
@@ -92,7 +93,7 @@ test("portal roll A → B → C: residuals on A pop the dialog, Upgrade now move
     // link create follows.
     await fundWalletBalance(page, address, FUND_AMOUNT)
 
-    await page.getByRole("button", { name: "Create payment link" }).click()
+    await openPaylinkCreation(page)
     await page.getByLabel("Amount", { exact: true }).fill("5")
     await page.getByRole("button", { name: "Next" }).click()
     await page.getByRole("button", { name: "Confirm" }).click()

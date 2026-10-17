@@ -36,7 +36,7 @@ import {
 import { CHAIN_READ_POLL, mineBlocks, pacedMiner } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance, signedRegistrationFloor } from "../support/l1"
 import { onboard, storedRegistrationTerms } from "../support/onboarding"
-import { navigateTo, pollBalance, walletBalance } from "../support/wallet"
+import { navigateTo, openPaylinkCreation, pollBalance, walletBalance } from "../support/wallet"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 const SANDBOX_ENV_DIR = resolve(REPO_ROOT, "packages/tooling/sandbox-env")
@@ -518,7 +518,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
 
 /** Creates a payment link for `amount` dollars from Home and waits for it to land on chain. */
 async function createPaylink(page: Page, amount: string): Promise<void> {
-  await page.getByRole("button", { name: "Create payment link" }).click()
+  await openPaylinkCreation(page)
   await page.getByLabel("Amount", { exact: true }).fill(amount)
   await page.getByRole("button", { name: "Next" }).click()
   await page.getByRole("button", { name: "Confirm" }).click()

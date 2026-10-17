@@ -28,6 +28,18 @@ export async function navigateTo(page: Page, label: string) {
   await page.getByRole("navigation").getByRole("button", { name: label, exact: true }).click()
 }
 
+/** Opens the paylink amount sheet through Payments and its optional introduction. */
+export async function openPaylinkCreation(page: Page): Promise<void> {
+  await navigateTo(page, "Payments")
+  await page.getByRole("button", { name: /^Send via Paylink/ }).click()
+  const intro = page.getByRole("dialog", { name: "Send funds via paylink", exact: true })
+  const amount = page.getByRole("textbox", { name: "Amount", exact: true })
+  await expect(intro.or(amount)).toBeVisible()
+  if (await intro.isVisible())
+    await intro.getByRole("button", { name: "Got it!", exact: true }).click()
+  await expect(amount).toBeVisible()
+}
+
 /**
  * Wait through the registration gate, dismiss the optional first-deposit introduction, then open
  * the address sheet for the one coin the sandbox lists. Returns the address element with the

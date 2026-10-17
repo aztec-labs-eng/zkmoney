@@ -9,6 +9,7 @@ import {
 } from "../support/browser"
 import { fundWalletBalance } from "../support/l1"
 import { hasCachedNameClaim, onboard } from "../support/onboarding"
+import { openPaylinkCreation } from "../support/wallet"
 
 // The paylink rail on the REAL (oxide/asserted) token, end to end, between two onboarded
 // browsers: the creator onboards (the broadcast rail's subscribe alone) → funds via the bridge's
@@ -52,11 +53,11 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
 
   await fundWalletBalance(page, address, FUND_AMOUNT)
 
-  // Create: payment-link card → amount → confirm → sponsored deposit (one
+  // Create: Payments → paylink amount → confirm → sponsored deposit (one
   // passkey signature covers the escrow's funding pull; the proof runs
   // in-browser). First batch on the sponsored rail, so it carries that rail's
   // subscribe and the account setup beside the deposit.
-  await page.getByRole("button", { name: "Create payment link" }).click()
+  await openPaylinkCreation(page)
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
   await page.getByRole("button", { name: "Confirm" }).click()
@@ -101,7 +102,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // ── A second direct link, this time claimed by someone else. /link hands every signed-in
   // browser to Home's claim modal, the creator included: both see a countdown during grace and
   // Accept once the chain clock crosses `from_claimable`.
-  await page.getByRole("button", { name: "Create payment link" }).click()
+  await openPaylinkCreation(page)
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
   await page.getByRole("button", { name: "Confirm" }).click()
@@ -152,7 +153,7 @@ async function goHome(page: Page) {
     history.pushState(null, "", "/")
     dispatchEvent(new PopStateEvent("popstate"))
   })
-  await expect(page.getByRole("button", { name: "Create payment link" })).toBeVisible({
+  await expect(page.getByTestId("wallet-balance")).toBeVisible({
     timeout: 30_000,
   })
 }

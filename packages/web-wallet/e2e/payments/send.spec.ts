@@ -115,7 +115,8 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
   page.on("console", onConsole)
   const home = page.getByText(/^(Balance|Main account)$/i)
   try {
-    await page.goto("/enter")
+    await page.getByTestId("have-wallet").click()
+    await expect(page).toHaveURL(/\/enter$/)
     await continueSignIn(page, 180_000)
     await afterApprovingAgain(page, home, 180_000)
   } finally {

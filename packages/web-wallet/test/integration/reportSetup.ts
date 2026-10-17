@@ -2,7 +2,10 @@ import { JSDOM } from "jsdom"
 import { afterAll, vi } from "vitest"
 
 // Keep Node's fetch and AbortSignal for the backend worker in this combined integration test.
-const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost" })
+const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+  url: "http://localhost",
+  pretendToBeVisual: true,
+})
 for (const name of [
   "window",
   "document",
@@ -12,6 +15,9 @@ for (const name of [
   "HTMLDialogElement",
 ] as const) {
   vi.stubGlobal(name, dom.window[name])
+}
+for (const name of ["requestAnimationFrame", "cancelAnimationFrame"] as const) {
+  vi.stubGlobal(name, dom.window[name].bind(dom.window))
 }
 await import("../setup")
 afterAll(() => {
