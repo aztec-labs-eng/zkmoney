@@ -166,7 +166,6 @@ const oxideCommon = [
   "yarn-project/.gitignore",
 ]
 for (const path of oxideFiles) {
-  if (path === "l1-contracts/lib/nitro-validator") continue
   if (under(path, oxideRoots) || oxideCommon.includes(path)) copyFile(oxide, path, `vendor/oxide/${path}`)
 }
 
@@ -234,15 +233,13 @@ execFileSync("pnpm", ["install", "--lockfile-only", "--ignore-scripts"], { cwd: 
 
 assertCommittedSources()
 assertTrackedOverlay()
-const nitro = execFileSync("git", ["rev-parse", "HEAD:l1-contracts/lib/nitro-validator"], { cwd: oxide }).toString().trim()
 const report = {
   source: sourceCommit,
   oxidePin,
-  nitroPin: nitro,
   walletPackages: [...wallet].sort(),
   oxidePackages: [...oxidePackages].sort(),
   oxideSourceRoots: manifest.oxideSourceRoots,
 }
 writeFileSync(join(output, "EXPORT-MANIFEST.json"), `${JSON.stringify(report, null, 2)}\n`)
 console.log(`Exported ${privateFiles.filter((path) => (under(path, walletRoots) || projectFiles.includes(path)) && !omitPrivateTest(path)).length} private files and ${oxideFiles.filter((path) => under(path, oxideRoots) || oxideCommon.includes(path)).length} Oxide files to ${relative(repo, output)}`)
-console.log(`Oxide ${oxidePin}; nitro-validator ${nitro}`)
+console.log(`Oxide ${oxidePin}`)

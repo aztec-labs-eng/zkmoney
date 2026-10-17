@@ -54,7 +54,6 @@
     "@oxide/watcher-lib"
   ],
   "oxideSourceRoots": [
-    "enclave/systemd",
     "l1-contracts",
     "noir-projects/broadcaster_contract",
     "noir-projects/frozen_deposit_refund",
