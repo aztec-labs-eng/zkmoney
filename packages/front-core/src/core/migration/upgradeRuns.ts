@@ -30,6 +30,10 @@ const legOrder = (leg: UpgradeLeg) =>
 
 export const legArrived = (leg: UpgradeLeg) => upgradeBatchArrived(leg.arrival)
 
+/** Nothing more arrives for a leg: its deposit settled, credited or not. */
+export const legSettled = (leg: Pick<UpgradeLeg, "arrival">) =>
+  !!leg.arrival && isSettledSipaPhase(leg.arrival.phase)
+
 /** The feed's upgrade batches by run, each with its deposit; a run shows once a batch is sent. */
 export function upgradeRunsOf(items: readonly ActivityItem[]): UpgradeRun[] {
   const deposits = new Map(
@@ -56,7 +60,7 @@ export function upgradeRunsOf(items: readonly ActivityItem[]): UpgradeRun[] {
         legs,
         arrived,
         complete: arrived === legs.length,
-        settled: legs.every((leg) => !!leg.arrival && isSettledSipaPhase(leg.arrival.phase)),
+        settled: legs.every(legSettled),
         total: upgradeRunTotal(legs),
         time: Math.max(
           ...legs.map((leg) => Math.max(leg.batch.startTime, leg.arrival?.endTime ?? 0)),
@@ -111,7 +115,7 @@ export function upgradeRunStatus(run: UpgradeRun): string | undefined {
   if (run.settled) return undefined
   const rank = (status: string) => STEPS.indexOf(status)
   return run.legs
-    .filter((leg) => !leg.arrival || !isSettledSipaPhase(leg.arrival.phase))
+    .filter((leg) => !legSettled(leg))
     .map(upgradeLegStatus)
     .sort((a, b) => rank(a) - rank(b))[0]
 }

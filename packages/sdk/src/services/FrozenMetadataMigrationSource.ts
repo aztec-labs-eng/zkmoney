@@ -169,6 +169,8 @@ type Options = Pick<
 > & {
   runtime: FrozenMigrationRuntime
   destinationAsset: Address
+  /** Nothing more arrives at deposit address `recipient`: its deposit settled, credited or not. */
+  depositSettled?(recipient: Address): Promise<boolean>
 }
 
 /** Frozen funds are released only by broadcasts on the destination; no old-L2 transaction. */
@@ -218,6 +220,17 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   async holdings(): Promise<bigint> {
     const { candidates, waiting = 0n } = await this.inventory(true)
     return candidates.reduce((sum, c) => sum + BigInt(c.amount), waiting)
+  }
+
+  /** Nothing more arrives for a batch: it is received, or its refund's deposit settled. */
+  private async settled(batch: MigrationFundingBatch): Promise<boolean> {
+    if (batch.received) return true
+    return !!batch.refunded && !!(await this.o.depositSettled?.(batch.recipient as Address))
+  }
+
+  private async allSettled(): Promise<boolean> {
+    for (const { batch } of await this.remaining()) if (!(await this.settled(batch))) return false
+    return true
   }
 
   /** Every batch a run takes, chosen as `prepare` and recovery choose them. */
@@ -519,7 +532,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   /**
    * Bring every sent batch up to date from chain evidence. It never signs and never sends. A spent
    * refund nullifier on L1 is the refund, whatever its carrier's receipt says. Funds that reach the
-   * source once every batch arrived wait for the user's approval.
+   * source once every batch settled wait for the user's approval.
    */
   async reconcileRemaining(): Promise<void> {
     const o = this.o
@@ -537,14 +550,12 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         }
         await o.batches.set(id, { ...batch, refunded: true })
       }
+      if (await this.settled({ ...batch, refunded: true })) continue
       const resolved = await this.resolve(batch)
       if (await this.deposits.received(resolved.sipaAddress))
         await o.batches.set(id, { ...batch, refunded: true, received: true })
     }
-    if (
-      (await this.remaining()).every(({ batch }) => batch.received) &&
-      (await this.movable((await this.ordinaryFee()) + 1n, true))
-    )
+    if ((await this.allSettled()) && (await this.movable((await this.ordinaryFee()) + 1n, true)))
       throw new ApprovalNeededError("More funds reached the old version; approve moving them")
   }
 
@@ -559,9 +570,9 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return resolveMigrationDeposit(this.deposits, batch.day, batch.nonce)
   }
 
-  /** Complete once every planned batch arrived and a fresh scan finds no affordable remainder. */
+  /** Complete once every planned batch settled and a fresh scan finds no affordable remainder. */
   async remainingComplete(): Promise<boolean> {
-    if (!(await this.remaining()).every(({ batch }) => batch.received)) return false
+    if (!(await this.allSettled())) return false
     return !(await this.movable((await this.ordinaryFee()) + 1n, true))
   }
 }

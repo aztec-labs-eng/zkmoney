@@ -48,6 +48,7 @@ function fixture(
     deposit("b"),
     deposit("c"),
   ],
+  hooks: { depositSettled?(recipient: string): Promise<boolean> } = {},
 ) {
   const saved = new Map<string, MigrationFundingBatch>()
   const order: string[] = []
@@ -82,6 +83,7 @@ function fixture(
   }
   const options = {
     received: chain.received,
+    ...hooks,
     runtime,
     destinationAsset: "0x0000000000000000000000000000000000000001",
     destination: { portal: "0x01", factory: "0x01", rollupVersion: 5n },
@@ -379,5 +381,71 @@ describe("counting what the source holds", () => {
     const f = fixture([deposit("a"), deposit("dust", TIP)])
 
     expect(await f.make().holdings()).toBe(21n * TIP + 7n)
+  })
+})
+
+describe("settling a batch whose deposit is not credited", () => {
+  function recovering(candidates = [deposit("a")]) {
+    const recovered = new Set<string>()
+    const f = fixture(candidates, { depositSettled: async (r) => recovered.has(r) })
+    const recover = (id: string) => recovered.add(f.saved.get(id)!.recipient)
+    return { ...f, recover }
+  }
+
+  it("completes once a refunded batch's deposit was recovered to Ethereum", async () => {
+    const f = recovering()
+    const source = f.make()
+    await source.prepareRemaining(3n)
+    await source.recoverRemaining()
+    f.spent.add("a")
+    f.recover("remaining-0")
+
+    await source.reconcileRemaining()
+
+    expect(await source.remainingComplete()).toBe(true)
+    expect(chain.received).not.toHaveBeenCalled()
+    expect(f.saved.get("remaining-0")!.received).toBeUndefined()
+  })
+
+  it("asks for the user's approval when funds reach the source after a recovered batch", async () => {
+    const f = recovering()
+    const source = f.make()
+    await source.prepareRemaining(3n)
+    await source.recoverRemaining()
+    f.spent.add("a")
+    f.recover("remaining-0")
+    f.candidates.push(deposit("late"))
+    const sends = f.sendTx.mock.calls.length
+
+    await expect(f.make().recoverRemaining()).rejects.toBeInstanceOf(ApprovalNeededError)
+
+    expect(f.sendTx).toHaveBeenCalledTimes(sends)
+  })
+
+  it("completes on a deposit settled only after its refund was seen", async () => {
+    const f = recovering()
+    const source = f.make()
+    await source.prepareRemaining(3n)
+    await source.recoverRemaining()
+    f.spent.add("a")
+
+    await source.reconcileRemaining()
+    expect(await source.remainingComplete()).toBe(false)
+
+    f.recover("remaining-0")
+    await source.reconcileRemaining()
+    expect(await source.remainingComplete()).toBe(true)
+  })
+
+  it("never takes a settled deposit for a batch whose refund has not executed", async () => {
+    const f = recovering()
+    const source = f.make()
+    await source.prepareRemaining(3n)
+    await source.recoverRemaining()
+    f.recover("remaining-0")
+
+    await source.reconcileRemaining()
+
+    expect(await source.remainingComplete()).toBe(false)
   })
 })

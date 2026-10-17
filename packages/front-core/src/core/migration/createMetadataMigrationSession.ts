@@ -32,6 +32,8 @@ import { MetadataMigrationController } from "./MetadataMigrationController"
 import { MigrationFundingStore } from "./MigrationFundingStore"
 import { ApprovalGate, savedChallengeSigner, webAuthnAssertionCodec } from "./savedApprovals"
 import type { UpgradeActivity } from "./upgradeActivity"
+import { legSettled } from "./upgradeRuns"
+import type { SIPADepositRecord } from "../services/deposits/SIPADepositStore"
 import { logger } from "src/utils/logger"
 
 export interface MetadataMigrationSessionOptions {
@@ -57,6 +59,8 @@ export interface MetadataMigrationSessionOptions {
   holdings?(amount: bigint, anchor: number): Promise<void>
   /** A funding address is shown for the first time: seed it on the rail, as a registration address is. */
   seedFunding?(sipa: Address, resolution: { messageSecret: Fr; recipientHash: Fr }): Promise<void>
+  /** The wallet's record of the deposit at a SIPA address, if it has one. */
+  deposit?(sipa: Address): Promise<SIPADepositRecord | null | undefined>
   source(
     context: Pick<
       MetadataMigrationServiceOptions,
@@ -69,7 +73,7 @@ export interface MetadataMigrationSessionOptions {
       | "destination"
       | "received"
       | "swept"
-    > & { tokenService: TokenService },
+    > & { tokenService: TokenService; depositSettled(recipient: Address): Promise<boolean> },
     batches: MigrationFundingStore,
     /** Wraps the source's refund signer so each approval is asked for once. */
     savedRefundSigner: (sign: RefundChallengeSigner) => RefundChallengeSigner,
@@ -133,8 +137,10 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
       return false
     }
   }
+  const depositSettled = async (recipient: Address) =>
+    legSettled({ arrival: (await o.deposit?.(recipient)) ?? undefined })
   const source = await o.source(
-    context,
+    { ...context, depositSettled },
     new MigrationFundingStore(storage, `${o.key}/source`),
     (sign) => savedChallengeSigner(sign, o.storage, approvals, webAuthnAssertionCodec, gate),
   )
