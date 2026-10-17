@@ -2751,6 +2751,17 @@
   }
 }
 
+/* The landing headline carries a subtitle, with the design's gaps around it. */
+.ww-landing__form .ww-invite__title {
+  margin-bottom: 12px;
+  line-height: 1.12;
+}
+.ww-landing__form .ww-invite__subtitle {
+  margin-bottom: 32px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
 /* Pinned to the page bottom, centered under the form. */
 .ww-landing__legal {
   position: absolute;

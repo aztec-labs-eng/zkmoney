@@ -19,7 +19,7 @@ test("a fresh visitor enters on a drawn tag after one passkey prompt", async ({
   forwardBrowserProblems(page)
 
   await page.goto("/claim")
-  await expect(page.getByRole("heading", { name: "Your money, private by default" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "Money that moves privately" })).toBeVisible({
     timeout: 15_000,
   })
   await page.getByTestId("create-wallet").click()

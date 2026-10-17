@@ -142,14 +142,14 @@ const button = (label: string, within: ParentNode = host) =>
 describe("the landing before the wallet is up", () => {
   it("shows on a fresh origin, ahead of the PXE", async () => {
     await mountAt("/")
-    expect(host.textContent).toContain("Your money, private by default")
+    expect(host.textContent).toContain("Money that moves privately")
     expect(host.querySelector('[data-testid="create-wallet"]')).not.toBeNull()
     expect(container.textContent).toBe("")
   })
 
   it("is the /claim landing too, but not a resumed or recovery visit", async () => {
     await mountAt("/claim")
-    expect(host.textContent).toContain("Get started")
+    expect(host.textContent).toContain("Open account")
     act(() => root.unmount())
     root = createRoot(container)
     await mountAt("/claim?resume=1")
@@ -185,15 +185,15 @@ describe("the landing before the wallet is up", () => {
 
   it("gives way once the wallet draws its first screen", async () => {
     await mountAt("/")
-    expect(host.textContent).toContain("Get started")
+    expect(host.textContent).toContain("Open account")
     h.shown = true
     await act(async () => root.render(<PreBootLayer key="again" />))
     expect(host.childNodes.length).toBe(0)
   })
 
-  it("holds Get started busy for the wallet, and Cancel lets it go", async () => {
+  it("holds Open account busy for the wallet, and Cancel lets it go", async () => {
     await mountAt("/")
-    await act(async () => button("Get started")!.click())
+    await act(async () => button("Open account")!.click())
     expect(peekPreBootCreate()).toBe(true)
     expect(button("Cancel")).toBeDefined()
     expect(host.textContent).not.toContain("I already have an account")
@@ -215,7 +215,7 @@ describe("the landing before the wallet is up", () => {
   it("stays up when its wordmark links to the landing it already is", async () => {
     await mountAt("/claim")
     await act(async () => host.querySelector<HTMLAnchorElement>("a.ww-brand")!.click())
-    expect(host.textContent).toContain("Get started")
+    expect(host.textContent).toContain("Open account")
     applyPreBootNavigation()
     expect(window.location.pathname).toBe("/")
   })
