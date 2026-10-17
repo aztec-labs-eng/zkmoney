@@ -191,13 +191,13 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .ww-shell .ww-nav-item {
-    transition: background-color 0.3s ease-out, color 0.3s ease-out;
+    transition: background-color 0.15s ease, color 0.15s ease;
   }
   .ww-tabbar__item {
-    transition: background-color 0.3s ease-out, opacity 0.3s ease-out;
+    transition: background-color 0.15s ease, opacity 0.15s ease;
   }
   .ww-content > .ww-panel > :not(dialog, .ww-panel__head, .ww-chat__head) {
-    animation: ww-fade-in 0.3s ease-out;
+    animation: ww-fade-in 0.15s ease;
   }
   /* Restart the fade when accounts change on the mounted Home page. */
   .ww-content > .ww-home[data-view="savings"] > :not(dialog, .ww-panel__head, .ww-chat__head) {
