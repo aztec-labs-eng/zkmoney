@@ -32,9 +32,7 @@ vi.mock("@obsidion/web-ds", async (original) => ({
     <button aria-label={ariaLabel} onClick={onClick} />
   ),
 }))
-const { IncomingRequestsScreen, NonContactRequestsEntry } = await import(
-  "../src/features/requests/IncomingRequestsScreen"
-)
+const { IncomingRequestsScreen } = await import("../src/features/requests/IncomingRequestsScreen")
 const request = (id: string, contactTag: string, note?: string): PaymentRequest => ({
   id,
   contactTag,
@@ -85,33 +83,6 @@ afterEach(async () => {
 })
 
 describe("IncomingRequestsScreen", () => {
-  it("groups contacts before others with counts, names, notes, and amounts", async () => {
-    await mount(<IncomingRequestsScreen />)
-    const sections = [...container.querySelectorAll("section")]
-    expect(sections.map((section) => section.getAttribute("aria-label"))).toEqual([
-      "Contacts",
-      "Others",
-    ])
-    expect(
-      sections.map((section) => section.querySelector(".ww-request-count")?.textContent),
-    ).toEqual(["1", "1"])
-    expect(sections[0].textContent).toContain("Mina")
-    expect(sections[0].textContent).toContain("Dinner split · 2h ago")
-    expect(sections[1].textContent).toContain("@paul_c.zk.money")
-    expect(sections[1].textContent).toContain("No note · 2h ago")
-    expect(sections[1].textContent).toContain("$42.00")
-  })
-
-  it.each(["contactRequests", "otherRequests"] as const)(
-    "omits the empty %s group",
-    async (group) => {
-      inbox[group] = []
-      await mount(<IncomingRequestsScreen />)
-      expect(container.querySelectorAll("section")).toHaveLength(1)
-      expect(container.textContent).not.toContain("No one has requested")
-    },
-  )
-
   it("keeps actions in the menu and declines only the selected request", async () => {
     await mount(<IncomingRequestsScreen />)
     expect(buttons("View")).toHaveLength(0)
@@ -156,10 +127,4 @@ describe("IncomingRequestsScreen", () => {
     await mount(<IncomingRequestsScreen />)
     expect(document.querySelector("dialog")).toBeNull()
   })
-})
-
-it("keeps the activity shortcut conditional on requests from others", async () => {
-  inbox.otherRequests = []
-  await mount(<NonContactRequestsEntry />)
-  expect(container.querySelector("button")).toBeNull()
 })

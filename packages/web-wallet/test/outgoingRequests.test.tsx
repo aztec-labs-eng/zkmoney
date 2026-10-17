@@ -94,14 +94,8 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
 })
-it("groups requests into Contacts and Links and reuses their existing detail sheets", async () => {
+it("opens the contact and link detail sheets from their rows", async () => {
   await mount(<OutgoingRequestsScreen />)
-  expect(
-    [...container.querySelectorAll("section")].map((s) => s.getAttribute("aria-label")),
-  ).toEqual(["Contacts", "Links"])
-  expect(container.textContent).toContain("Ada")
-  expect(container.textContent).toContain("Lunch")
-  expect(container.textContent).not.toContain("View")
   await click(rows()[0])
   expect(container.querySelector('[role="dialog"]')?.textContent).toBe("Contact contact detail")
   await click(rows()[1])

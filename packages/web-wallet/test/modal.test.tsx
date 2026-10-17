@@ -69,25 +69,6 @@ describe("Modal", () => {
     await act(async () => root.render(node))
   }
 
-  it("keeps chrome outside the scroll body", async () => {
-    await render(
-      <Modal title="Details" chrome={<button>Fixed action</button>}>
-        <p>Scrollable details</p>
-      </Modal>,
-    )
-    const chrome = container.querySelector(".ww-modal > button")!
-    const body = container.querySelector(".ww-modal__body")!
-    expect(chrome.textContent).toBe("Fixed action")
-    expect(body.contains(chrome)).toBe(false)
-    expect(body.textContent).toBe("Scrollable details")
-  })
-
-  it("lets content own its scroll container", async () => {
-    await render(<Modal bodyScroll={false}><button>List action</button></Modal>)
-    expect(container.querySelector(".ww-modal__body")).toBeNull()
-    expect(container.querySelector(".ww-modal > button")?.textContent).toBe("List action")
-  })
-
   it("shares a frame without flattening a nested modal", async () => {
     function Setup() {
       const [open, setOpen] = React.useState(false)

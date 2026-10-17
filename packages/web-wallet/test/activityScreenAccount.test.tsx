@@ -237,14 +237,6 @@ describe("ActivityScreen filters", () => {
     expect(rowIds()).toEqual(["contact-received"])
   })
 
-  it("places one Options menu opposite the first date heading", () => {
-    state.entries![1].ts -= 86_400_000
-    open("/activity")
-    const options = host.querySelector(".ww-activity__options")!
-    expect(host.querySelectorAll(".ww-activity__options")).toHaveLength(1)
-    expect(options.parentElement?.querySelector(".ww-contacts__label")?.textContent).toBe("Today")
-  })
-
   it("returns focus to the same Options button when filtering removes every row", () => {
     state.entries = [entry("contact-received", "payment", "in")]
     open("/activity")

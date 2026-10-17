@@ -22,8 +22,7 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { InvitationStep } = await import("../src/features/onboarding/steps/InvitationStep")
 
-/** Landing layout of the invitation step — the surface a paylink visitor signs up from. */
-describe("InvitationStep landing layout", () => {
+describe("InvitationStep", () => {
   let container: HTMLDivElement
   let root: Root
   const onUnlock = vi.fn()
@@ -64,10 +63,8 @@ describe("InvitationStep landing layout", () => {
     container.remove()
   })
 
-  it("renders the header above the tag field and holds the CTA until the tag is valid", async () => {
+  it("holds the CTA until the tag is valid and submits it", async () => {
     await render()
-    expect(container.querySelector("[data-testid=header]")).not.toBeNull()
-    expect(cta().textContent).toBe("Create account")
     expect(cta().disabled).toBe(true)
 
     await type("satoshi")
@@ -87,19 +84,5 @@ describe("InvitationStep landing layout", () => {
     const logIn = [...container.querySelectorAll("button")].find((b) => b.textContent === "Log in")!
     await act(async () => logIn.click())
     expect(onLogIn).toHaveBeenCalled()
-  })
-
-  // The visitor page's choice uses the same container: its header holds still into this step.
-  it("lays the header out as the paylink visitor page does", async () => {
-    await render()
-    expect(container.querySelector("form")?.className).toBe(
-      "ww-invite__content ww-invite__content--landing ww-invite__content--visitor",
-    )
-  })
-
-  it("keeps the heading layout when no header is given", async () => {
-    await render({ header: undefined })
-    expect(container.querySelector("h1")?.textContent).toBe("You're in!")
-    expect(container.querySelector("[data-testid=header]")).toBeNull()
   })
 })

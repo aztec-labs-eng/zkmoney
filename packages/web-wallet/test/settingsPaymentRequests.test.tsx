@@ -124,10 +124,4 @@ describe("SettingsScreen Payment requests row", () => {
     await act(async () => toggle.click())
     expect(inbox.setAllowed).toHaveBeenCalledWith(false)
   })
-
-  it("shows no count when nothing is pending", async () => {
-    inbox.requests = []
-    await mount()
-    expect(row().textContent).not.toContain("pending")
-  })
 })

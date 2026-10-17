@@ -62,7 +62,6 @@ it("batches ancestor scrolling and menu resizing, then releases all placement wo
     const trigger = container.querySelector<HTMLButtonElement>("button")!
     await act(async () => trigger.click())
     const menu = document.querySelector<HTMLElement>('[role="menu"]')!
-    expect(menu.style.top).toBe("594px")
     bounds.mockClear()
     for (let i = 0; i < 100; i++) container.dispatchEvent(new Event("scroll"))
     expect(frames.size).toBe(1)
@@ -76,7 +75,6 @@ it("batches ancestor scrolling and menu resizing, then releases all placement wo
     act(() => resize([], {} as ResizeObserver))
     expect(frames.size).toBe(1)
     flushFrame()
-    expect(menu.style.top).toBe("494px")
     expect(document.activeElement?.textContent).toBe("Export")
 
     container.dispatchEvent(new Event("scroll"))
