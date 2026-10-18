@@ -211,6 +211,13 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     // OX-2160: Home offers the upgrade on its banner; nothing opens by itself.
     await expect(banner).toContainText("Faster zk.money available", { timeout: 600_000 })
     await expect(modal).toHaveCount(0)
+    // OX-2170: every action asks to upgrade first, titled for it (Figma 12709:37036).
+    await navigateTo(page, "Send")
+    await expect(modal).toContainText("Upgrade to send", { timeout: 300_000 })
+    await expect(page).not.toHaveURL(/\/send$/)
+    await modal.getByRole("button", { name: "Maybe later" }).click()
+    await expect(modal).toHaveCount(0)
+    stamp("Send asked to upgrade first")
     await openUpgrade(page)
     stamp(
       `signed in with ${
@@ -429,6 +436,13 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     // The notes, about $80, and the four $10 deposits, less the tips and fees.
     await pollBalance(page, 1_200_000).toBeGreaterThan(99)
     stamp("balance on B")
+    // With the upgrade done, and the wallet past its last check, Send opens.
+    await expect(page.getByTestId("upgrade-banner")).toHaveCount(0, { timeout: 600_000 })
+    await navigateTo(page, "Send")
+    await expect(page).toHaveURL(/\/send$/, { timeout: 300_000 })
+    await expect(modal).toHaveCount(0)
+    await navigateTo(page, "Home")
+    stamp("Send opens once the upgrade is done")
     const portalA = JSON.parse(readFileSync(HISTORIC_MANIFEST, "utf8")).deployments[0]
       .portal as Address
     const refunds = async (flow: number) =>
