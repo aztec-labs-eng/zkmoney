@@ -227,10 +227,15 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     )
     const [tinySweep] = await sweeps(l1, tinySipa)
     const dai = (amount: bigint) => Number(formatUnits(amount, 18))
-    const frozenAmounts = [sweep!, ...moreSweeps, unprocessedSweep, tinySweep!].map(
-      (s) => s.args.amount!,
-    )
-    const onA = notesOnA + dai(frozenAmounts.reduce((a, b) => a + b, 0n))
+    const frozenAmounts = [sweep!, ...moreSweeps].map((s) => s.args.amount!)
+    const onA =
+      notesOnA +
+      dai(
+        [...frozenAmounts, unprocessedSweep.args.amount!, tinySweep!.args.amount!].reduce(
+          (a, b) => a + b,
+          0n,
+        ),
+      )
     await expect
       .poll(async () => Math.abs((await walletBalance(page)) - onA), { timeout: 60_000 })
       .toBeLessThan(0.02)
