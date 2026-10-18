@@ -14,6 +14,7 @@ import { onboard } from "../support/onboarding"
 import {
   depositRecords,
   navigateTo,
+  openDepositSheet,
   SIPA_POOL_TARGET,
   waitForDepositAddress,
   waitForDepositPool,
@@ -129,12 +130,7 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   // Open the address sheet straight away, while B's background refill is most likely mid-proof: a
   // user flow waits that proof out instead of dying on the proving single-flight.
   await navigateTo(page, "Deposit")
-  await page
-    .getByRole("button", { name: "Got it!" })
-    .click({ timeout: 15_000 })
-    .catch(() => {})
-  await page.locator(".ww-deposit__coin").first().click({ timeout: 15_000 })
-  await expect(page.getByTestId("deposit-address")).toBeVisible({ timeout: 300_000 })
+  await openDepositSheet(page, 300_000)
   await expect(page.getByRole("alertdialog")).toHaveCount(0)
 
   // B's background refill derives through the chain floor as well.
