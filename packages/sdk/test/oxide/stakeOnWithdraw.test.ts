@@ -22,8 +22,10 @@ import { Fr } from "@aztec/foundation/curves/bn254"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import { ETH_USD_FEED_DECIMALS, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import {
-  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
+  GAS_COST_ARGS_CALLDATA_GAS,
+  WEI_PER_ETH,
   estimateL1OperationFeeValues,
+  gasCostAtQuotePrice,
 } from "@oxide/oxide-client/l1_operation_quote.js"
 import { MULTICALL3_ADDRESS } from "../../src/services/sipaClaim.js"
 import {
@@ -127,9 +129,11 @@ describe("quoteStake", () => {
 
     const result = await quote(client, funding)
 
-    const minPayout = weiToUSD(
-      (GAS_USED + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * FEES.maxFeePerGas,
-      ETH_USD,
+    const minPayout = gasCostAtQuotePrice(
+      GAS_USED + GAS_COST_ARGS_CALLDATA_GAS,
+      { number: 7n, baseFeePerGas: BASE_FEE },
+      FEES,
+      weiToUSD(WEI_PER_ETH, ETH_USD),
     )
     expect(result.minPayout).toBe(minPayout)
     expect(result.relayerTip).toBe((minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n)

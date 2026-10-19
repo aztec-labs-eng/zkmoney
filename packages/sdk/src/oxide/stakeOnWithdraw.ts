@@ -11,7 +11,6 @@ import {
   type StakeEscrowArgs,
 } from "@oxide/experiments/stake/stake_escrow.js"
 import { WithdrawalSubsidyAbi, encodeEscrowRecoverERC20 } from "@oxide/l1-contracts"
-import { quoteL1Operation } from "@oxide/oxide-client/l1_operation_quote.js"
 import {
   decodeAbiParameters,
   decodeFunctionResult,
@@ -28,6 +27,7 @@ import {
 } from "viem"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
+import { quoteEitherExecutor } from "./l1OperationQuote.js"
 import type { SwapEscrowCall, SwapRecovery } from "./swapOnWithdraw.js"
 import {
   findBalanceOfSlot,
@@ -108,7 +108,7 @@ export async function quoteStake(
     }),
   ])
   const simulated = simulationArgs(args.receiver, SIMULATION_TIP)
-  const quote = await quoteL1Operation(client, {
+  const quote = await quoteEitherExecutor(client, {
     executor: deployment.operationExecutor,
     sender: args.sender,
     ethUsdFeed,
