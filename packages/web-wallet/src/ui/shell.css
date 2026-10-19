@@ -2079,19 +2079,20 @@
     transform: none;
   }
 }
-/* The phone menu slides in from the menu button's side and back out. */
+/* The phone menu slides in from the menu button's side and back out, on its own layer. */
 @media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
   .ww-menu-dialog .ww-sidebar {
-    animation: ww-menu-in 0.26s ease;
+    will-change: transform;
+    animation: ww-menu-in 0.36s cubic-bezier(0.32, 0.72, 0, 1);
   }
   .ww-menu-dialog::backdrop {
-    animation: ww-fade-in 0.26s ease;
+    animation: ww-fade-in 0.36s ease-out;
   }
   .ww-menu-dialog[data-closing] .ww-sidebar {
-    animation: ww-menu-out 0.26s ease forwards;
+    animation: ww-menu-out 0.24s cubic-bezier(0.4, 0, 1, 1) forwards;
   }
   .ww-menu-dialog[data-closing]::backdrop {
-    animation: ww-fade-out 0.26s ease forwards;
+    animation: ww-fade-out 0.24s ease-in forwards;
   }
 }
 @keyframes ww-menu-in {
@@ -2154,6 +2155,12 @@
   }
   .ww-menu-dialog {
     overflow: hidden;
+  }
+  /* The panel covers the screen, so a blur would only show while it slides, at a full repaint a frame. */
+  .ww-menu-dialog::backdrop {
+    background: rgba(7, 7, 7, 0.5);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
   .ww-menu-dialog .ww-sidebar {
     position: static;
@@ -2281,15 +2288,15 @@
     opacity: 1;
     background: rgba(255, 255, 255, 0.2);
   }
-  /* Pinned. Margins cancel padding, so the pill keeps its place. Once stuck only the glass fades in;
-     the row never moves or resizes. */
+  /* Pinned from the first pixel: margins cancel the content's top padding, so the row never moves.
+     Once scrolled, only the glass fades in. */
   .ww-shell-header {
     position: sticky;
     top: 0;
     z-index: 10;
-    margin: calc(-6px - var(--ww-safe-area-top)) calc(-24px - var(--ww-safe-area-right)) -6px
+    margin: calc(-15px - var(--ww-safe-area-top)) calc(-24px - var(--ww-safe-area-right)) -6px
       calc(-24px - var(--ww-safe-area-left));
-    padding: calc(6px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right)) 6px
+    padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right)) 6px
       calc(24px + var(--ww-safe-area-left));
   }
   .ww-shell-header::before {
@@ -2303,27 +2310,8 @@
     opacity: 0;
     transition: opacity 200ms ease;
   }
-  /* The glass shows at once: a fast flick carries content under the header before a fade ends. */
   .ww-shell-header[data-stuck]::before {
     opacity: 1;
-    transition-duration: 0ms;
-  }
-  /* Where supported the scroll position drives the glass. The stuck flag waits on scroll events,
-     which trail a fast flick by several frames. */
-  @supports (animation-timeline: scroll()) {
-    .ww-shell-header::before {
-      animation: ww-shell-glass linear both;
-      animation-timeline: scroll(nearest block);
-      animation-range: 0 8px;
-    }
-    @keyframes ww-shell-glass {
-      from {
-        opacity: 0;
-      }
-      to {
-        opacity: 1;
-      }
-    }
   }
   .ww-topbar {
     position: relative;
