@@ -771,6 +771,47 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(store.get("w1")?.phase).toBe("done")
       expect(store.get("w2")?.phase).toBe("done")
     })
+
+    it("steps four records at once, and a failed read frees its slot", async () => {
+      const store = await seedStore()
+      const ids: Hex[] = []
+      for (let i = 1; i <= 5; i++) {
+        const l2TxHash = ("0x" + String(i).padStart(2, "0").repeat(32)) as Hex
+        const withdrawalId = ("0x" + String(i + 50).repeat(32)) as Hex
+        await store.create(submittingRecord(`w${i}`))
+        await store.markMined(`w${i}`, l2TxHash, 100 + i, "1000000")
+        await store.patch(`w${i}`, { phase: "finalizing_l1", withdrawalId })
+        ids.push(withdrawalId)
+      }
+
+      const reads = new Map<
+        Hex,
+        { resolve: (spent: boolean) => void; reject: (err: Error) => void }
+      >()
+      const isSpent = vi.fn(
+        (id: Hex) => new Promise<boolean>((resolve, reject) => reads.set(id, { resolve, reject })),
+      )
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: makeReader({ isSpent }),
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+      })
+      const pass = tracker.syncOnce()
+
+      await vi.waitFor(() => expect(reads.size).toBe(4))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(reads.has(ids[4])).toBe(false)
+
+      reads.get(ids[0])!.reject(new Error("rpc down"))
+      await vi.waitFor(() => expect(reads.has(ids[4])).toBe(true))
+
+      for (const id of ids.slice(1)) reads.get(id)!.resolve(true)
+      await pass
+      expect(store.get("w1")?.phase).toBe("finalizing_l1")
+      for (let i = 2; i <= 5; i++) expect(store.get(`w${i}`)?.phase).toBe("done")
+    })
   })
 
   describe("retry (post-mine re-poll)", () => {
