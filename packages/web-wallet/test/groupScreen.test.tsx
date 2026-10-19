@@ -104,6 +104,8 @@ vi.mock("../src/config/env", () => ({
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: reportError }))
 vi.mock("../src/ui/hooks", () => ({ useBack: () => () => {} }))
+const layout = { phone: true }
+vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => layout.phone }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "me", address: "0xme" }),
 }))
@@ -289,6 +291,7 @@ beforeEach(() => {
   groupPots.byGroup = new Map()
   roundState.value = undefined
   requests.rows = []
+  layout.phone = true
   seed()
 })
 
@@ -378,11 +381,46 @@ describe("group home", () => {
     expect(addExpense).toHaveBeenCalledOnce()
   })
 
+  it("fills every split in and carries it across modes", async () => {
+    await home()
+    await act(async () => button("Add a cost").click())
+    await type(container.querySelector<HTMLInputElement>('input[aria-label="Amount"]')!, "60")
+    expect(container.textContent).toContain("You$20@alice$20@bob$20")
+    await act(async () => button("Amounts").click())
+    const amounts = () =>
+      [...container.querySelectorAll<HTMLInputElement>('input[aria-label="0.00"]')].map(
+        (i) => i.value,
+      )
+    expect(amounts()).toEqual(["20.00", "20.00", "20.00"])
+    await type(container.querySelector<HTMLInputElement>('input[aria-label="0.00"]')!, "30")
+    expect(amounts()).toEqual(["30", "15.00", "15.00"])
+    await act(async () => button("Shares").click())
+    const shares = [...container.querySelectorAll<HTMLInputElement>('input[aria-label="1"]')]
+    expect(shares.map((i) => i.value)).toEqual(["2", "1", "1"])
+    expect(container.textContent).toContain("You$30@alice$15@bob$15")
+  })
+
   it("lists every member's balance under Members", async () => {
     ledgerState.view = ledger({ expenses: [expense()] })
     await home()
     await act(async () => button("Members").click())
     expect(container.textContent).toContain("is owed $40")
+  })
+
+  it("lays the tab and the balances side by side on a wide screen", async () => {
+    layout.phone = false
+    ledgerState.view = ledger({ expenses: [expense()] })
+    await home()
+    expect(container.querySelector("h1")?.textContent).toBe("Ski trip")
+    expect(container.textContent).toContain("3 members · 1 cost")
+    expect(container.textContent).toContain("to @alice for Dinner")
+    expect(container.textContent).toContain("Paid $60")
+    expect(container.textContent).toContain("is owed $40")
+    expect(button("Members")).toBeUndefined()
+    await act(async () => button("Settle up").click())
+    expect(navigate).toHaveBeenCalledWith(`/groups/settle#${GROUP_ID}`)
+    await act(async () => button("Add a cost").click())
+    expect(container.querySelector('[role="dialog"]')).toBeTruthy()
   })
 
   it("holds no invite controls", async () => {
@@ -579,7 +617,8 @@ describe("group chat", () => {
     })
     await open()
     expect(container.textContent).toContain("Today")
-    expect(container.textContent).toContain("@alice paid $60 for Dinner")
+    expect(container.textContent).toContain("$60 · Dinner")
+    expect(container.textContent).toContain("you owe $20")
     expect(container.textContent).toContain("@alice nudged you")
     const sides = [...container.querySelectorAll(".ww-bubble")].map((b) =>
       b.getAttribute("data-side"),
@@ -660,7 +699,7 @@ describe("group chat", () => {
     const text = container.textContent ?? ""
     expect(text.indexOf("Dinner was great")).toBeLessThan(text.indexOf("@alice started Flights"))
     expect(text.indexOf("@alice started Flights")).toBeLessThan(text.indexOf("Pay @bob $5.00"))
-    expect(text).toContain("@alice · 1 of 2")
+    expect(text).toContain("1 of 2")
     await act(async () => button("Approve").click())
     expect(navigate).toHaveBeenCalledWith("/pots/pot#frag", { state: { proposal: "0xpay" } })
     await act(async () => button("@alice started Flights").click())

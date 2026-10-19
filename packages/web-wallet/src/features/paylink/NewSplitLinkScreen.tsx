@@ -5,6 +5,7 @@ import type { Point } from "@aztec/foundation/curves/grumpkin"
 import type { SplitPayoutMode } from "@obsidion/core/types"
 import {
   getActiveNetworkId,
+  money,
   POT_NAME_MAX_BYTES,
   resolveAssetConstants,
   sanitizePotName,
@@ -19,7 +20,6 @@ import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   ConfirmationSheetDetailRow,
   CopyableLinkRow,
-  DoubleCheckIcon,
   GradientToggle,
   Icon,
   PrimaryGradientButton,
@@ -57,7 +57,6 @@ import { PotsScreen } from "../../ui/screens/PotsScreen"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { StageProgress } from "../../ui/StageProgress"
 import { useBack, useCopy } from "../../ui/hooks"
-import { usdAtomic } from "../../ui/format"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 /** Remember a member's pot-signing key on their contact row; never throws. */
@@ -91,8 +90,8 @@ const stages: { key: CreateStage; label: string }[] = [
   { key: "submitting", label: "Submitting to the network" },
 ]
 
-const phaseSubtitle = (phase: Exclude<Phase, "success">): string => {
-  if (phase === "details") return "Collect money up front to save as you spend."
+const phaseSubtitle = (phase: Exclude<Phase, "success">): string | undefined => {
+  if (phase === "details") return undefined
   if (phase === "waiting") return "The pot starts as soon as everyone is in"
   if (phase === "confirm") return "Review and create"
   return "Creating the pot"
@@ -392,6 +391,7 @@ export function NewSplitLinkScreen() {
   const create = async (draftNow: PotDraft | null = draft) => {
     const draft = draftNow
     if (!draft || !creator || !creatorTag) return
+    const potName = sanitizePotName(draft.name)
     setPhase("proving")
     try {
       // Roster: creator first, then contact invitees, then link joiners (address from the
@@ -430,7 +430,7 @@ export function NewSplitLinkScreen() {
         targets.push({ tag: row.contactTag, name: row.contactTag, address: identity.l2Address })
       }
       if (members.length < 2) throw new Error("two members have to join before you can start")
-      const roster = { members, signerPubkeys, memberTags, name: draftName }
+      const roster = { members, signerPubkeys, memberTags, name: potName }
       const threshold = Math.min(draft.threshold, members.length)
       const created = await createSplitLink(
         deps!,
@@ -444,7 +444,7 @@ export function NewSplitLinkScreen() {
         flavor: "split",
         role: "created",
         detail: `${members.length} members`,
-        name: draftName,
+        name: potName,
       })
       clearPotDraft(accountLocalStorage)
       setSelected(targets)
@@ -459,7 +459,7 @@ export function NewSplitLinkScreen() {
           created.url,
           members.length,
           xmtp,
-          draftName,
+          potName,
         ).then(setShareOutcomes)
       } else {
         setShareOutcomes(targets.map((m) => ({ ...m, delivered: false })))
@@ -582,13 +582,21 @@ export function NewSplitLinkScreen() {
             </>
           ) : phase === "success" && link ? (
             <>
-              <PayModalChrome
-                title={draftName ?? "Pot created"}
-                subtitle="It's on its way to each member's chat."
-                onClose={back}
-                avatar={<DoubleCheckIcon size={40} />}
-              />
+              <PayModalChrome title="Pot created" subtitle={draftName} onClose={back} />
               <div className="ww-pay__form">
+                <CopyableLinkRow url={link.url} copied={copied} onCopy={() => copy(link.url)} />
+                <PrimaryGradientButton
+                  title="Share link"
+                  buttonStyle="dark"
+                  onClick={() =>
+                    navigator.share
+                      ? void navigator.share({ title: draftName, url: link.url }).catch(() => {})
+                      : copy(link.url)
+                  }
+                />
+                <span className="ww-pot-hint" style={{ textAlign: "center" }}>
+                  This link is the pot's key. Share it only with members.
+                </span>
                 <div className="ww-pay__summary">
                   {(shareOutcomes ?? selected.map((o) => ({ ...o, delivered: undefined }))).map(
                     (o) =>
@@ -607,15 +615,11 @@ export function NewSplitLinkScreen() {
                 </div>
                 {shareOutcomes?.some((o) => !o.delivered) && (
                   <span className="ww-pot-hint">
-                    Some members couldn't be reached. Send them the link below.
+                    Some members couldn't be reached. Send them the link above.
                   </span>
                 )}
-                <CopyableLinkRow url={link.url} copied={copied} onCopy={() => copy(link.url)} />
-                <span className="ww-pot-hint">
-                  This link is the pot's key. Share it only with members.
-                </span>
                 <PrimaryGradientButton
-                  title="View pot"
+                  title="Go to the pot"
                   onClick={() => navigate(`/pots/pot#${link.fragment}`, { replace: true })}
                 />
               </div>
@@ -626,7 +630,7 @@ export function NewSplitLinkScreen() {
                 title="New pot"
                 subtitle={phaseSubtitle(phase as Exclude<Phase, "success">)}
                 onClose={back}
-                avatar={potAvatar}
+                avatar={phase === "details" ? undefined : potAvatar}
               />
 
               {phase === "details" && (
@@ -839,7 +843,7 @@ export function NewSplitLinkScreen() {
                       label="Goal"
                       value={
                         draft.settings?.goal
-                          ? usdAtomic(BigInt(draft.settings.goal), decimals) +
+                          ? money(BigInt(draft.settings.goal), decimals) +
                             (draft.settings.date ? ` by ${potDateLabel(draft.settings.date)}` : "")
                           : "No goal"
                       }

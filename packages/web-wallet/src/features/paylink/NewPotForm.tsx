@@ -3,7 +3,7 @@
  * goal and date, and the settings rows. The roster is the caller's; it renders as `children`.
  */
 import { useEffect, useState, type ReactNode } from "react"
-import { parseEscrowAmount, POT_NAME_MAX_BYTES, sanitizePotName } from "@obsidion/front-core"
+import { money, parseEscrowAmount, POT_NAME_MAX_BYTES, sanitizePotName } from "@obsidion/front-core"
 import {
   ComingSoonPill,
   PrimaryGradientButton,
@@ -11,12 +11,12 @@ import {
   SettingsRow,
   TextField,
 } from "@obsidion/web-ds"
+import { decimalInput } from "../../ui/format"
 import { clampPotName, potNameBytes } from "./potDraft"
 import { potSavingsToken, type PotSettings } from "./splitLink"
 import { useLiveSavingsApy } from "../savings/savingsGateway"
 
-type GoalChip = "date" | "no-date" | "no-goal"
-type Row = "decides" | "needs" | "savings" | "missed"
+type Row = "needs" | "savings" | "missed"
 
 /** End of the picked day, local time, in unix seconds. */
 export function potDateSeconds(day: string): number | undefined {
@@ -31,6 +31,46 @@ export function potDateLabel(seconds: number): string {
 /** "4.5% a year", or undefined while the rate is unknown. */
 export function savingsRate(apy: number | undefined): string | undefined {
   return apy === undefined ? undefined : `${(apy * 100).toFixed(1)}% a year`
+}
+
+/** Typed amount text as base units, or undefined while it is empty or not a number. */
+export function parseAtomic(text: string, decimals: number): bigint | undefined {
+  if (text.trim() === "") return undefined
+  try {
+    return parseEscrowAmount(text, decimals).atomic
+  } catch {
+    return undefined
+  }
+}
+
+/** A headline amount the user types: plain while focused, formatted once they leave it. */
+export function HeroAmountInput({
+  label,
+  value,
+  decimals,
+  placeholder = "$0",
+  onChange,
+}: {
+  label: string
+  value: string
+  decimals: number
+  placeholder?: string
+  onChange: (next: string) => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const atomic = parseAtomic(value, decimals)
+  return (
+    <input
+      className="ww-pot-hero__amount ww-pot-hero__input"
+      aria-label={label}
+      placeholder={placeholder}
+      inputMode="decimal"
+      value={editing || atomic === undefined ? value && `$${value}` : money(atomic, decimals)}
+      onFocus={() => setEditing(true)}
+      onBlur={() => setEditing(false)}
+      onChange={(e) => onChange(decimalInput(e.target.value.replace(/[$,\s]/g, "")))}
+    />
+  )
 }
 
 export interface NewPotFormProps {
@@ -60,7 +100,6 @@ export function NewPotForm({
 }: NewPotFormProps) {
   const [name, setName] = useState("")
   const [goal, setGoal] = useState("")
-  const [chip, setChip] = useState<GoalChip>("no-date")
   const [day, setDay] = useState("")
   const [creatorOnly, setCreatorOnly] = useState(false)
   const [threshold, setThreshold] = useState(2)
@@ -78,31 +117,31 @@ export function NewPotForm({
   }, [])
 
   const k = Math.min(Math.max(1, threshold), memberCount)
-  const noGoal = chip === "no-goal"
   let goalAtomic: bigint | undefined
   let goalError: string | undefined
-  if (!noGoal && goal.trim() !== "") {
+  if (goal.trim() !== "") {
     try {
       goalAtomic = parseEscrowAmount(goal, decimals).atomic
     } catch {
       goalError = "Enter a valid amount"
     }
   }
-  const date = chip === "date" && day ? potDateSeconds(day) : undefined
+  const hasGoal = goalAtomic !== undefined && goalAtomic > 0n
+  const date = day ? potDateSeconds(day) : undefined
   const pastDate = date !== undefined && date <= Date.now() / 1000
-  const refundOn = refund && !noGoal && date !== undefined
+  const refundOn = refund && hasGoal && date !== undefined
   const toggle = (row: Row) => setOpen((o) => (o === row ? undefined : row))
 
   const value = (text: string) => (
     <span className="ww-pot-row__status">
-      {text}
+      <b>{text}</b>
       <RowChevron />
     </span>
   )
   const seg = (
     options: { label: string; selected: boolean; disabled?: boolean; pick: () => void }[],
   ) => (
-    <div className="ww-seg ww-seg--wrap" role="group">
+    <div className="ww-seg ww-seg--wrap" role="group" style={{ marginBottom: 12 }}>
       {options.map((o) => (
         <button
           key={o.label}
@@ -126,7 +165,7 @@ export function NewPotForm({
     onSubmit(sanitizePotName(name), {
       mode: creatorOnly ? "creator-only" : "multisig",
       threshold: creatorOnly ? 1 : k,
-      ...(goalAtomic !== undefined && goalAtomic > 0n ? { goal: goalAtomic } : {}),
+      ...(hasGoal ? { goal: goalAtomic } : {}),
       ...(date !== undefined ? { date } : {}),
       refundIfMissed: refundOn,
       savings: !!savingsReady && savings,
@@ -151,60 +190,54 @@ export function NewPotForm({
         }
       />
       {children}
-      <div>
-        <TextField
+      <div className="ww-pot-hero" style={{ padding: "8px 0" }}>
+        <span className="ww-pot-hero__label">Goal</span>
+        <HeroAmountInput
           label="Goal"
-          placeholder={noGoal ? "Any amount" : "0.00"}
-          inputMode="decimal"
-          disabled={noGoal}
-          value={noGoal ? "" : goal}
+          placeholder="No goal"
+          value={goal}
+          decimals={decimals}
           onChange={setGoal}
-          error={goalError}
         />
-        <div style={{ marginTop: 8 }}>
-          {seg([
-            {
-              label: date !== undefined ? `By ${potDateLabel(date)}` : "By a date",
-              selected: chip === "date",
-              pick: () => setChip("date"),
-            },
-            { label: "No date", selected: chip === "no-date", pick: () => setChip("no-date") },
-            { label: "No goal", selected: noGoal, pick: () => setChip("no-goal") },
-          ])}
-        </div>
-        {chip === "date" && (
-          <div style={{ marginTop: 8 }}>
-            <TextField
-              label="Date"
+        {goalError && (
+          <span className="ww-pot-hint" data-tone="pink">
+            {goalError}
+          </span>
+        )}
+        <div className="zkm-amount-chips ww-pot-chips">
+          <label className="zkm-amount-chip zkm-amount-chip--flat" data-on={!!date || undefined}>
+            {date !== undefined ? `By ${potDateLabel(date)}` : "Add a date"}
+            <input
               type="date"
+              aria-label="Date"
               value={day}
-              onChange={setDay}
-              error={pastDate ? "Pick a day after today" : undefined}
+              onClick={(e) => {
+                try {
+                  e.currentTarget.showPicker?.()
+                } catch {
+                  // the picker opens on its own where showPicker is refused
+                }
+              }}
+              onChange={(e) => setDay(e.target.value)}
             />
-          </div>
+          </label>
+        </div>
+        {pastDate && (
+          <span className="ww-pot-hint" data-tone="pink">
+            Pick a day after today
+          </span>
         )}
       </div>
 
-      <div className="ww-pay__summary">
-        <SettingsRow
-          label="Who decides"
-          labelSize={14}
-          onClick={() => toggle("decides")}
-          trailing={value(creatorOnly ? "Just me" : `Everyone · ${memberCount}`)}
-        />
-        {open === "decides" &&
-          seg([
-            {
-              label: `Everyone · ${memberCount}`,
-              selected: !creatorOnly,
-              pick: () => setCreatorOnly(false),
-            },
-            { label: "Just me", selected: creatorOnly, pick: () => setCreatorOnly(true) },
-          ])}
+      <div className="ww-pay__summary" style={{ gap: 0, padding: "0 14px" }}>
         <SettingsRow
           label="Who can add"
           labelSize={14}
-          trailing={<span className="ww-pot-row__status">Members</span>}
+          trailing={
+            <span className="ww-pot-row__status">
+              <b>Members</b>
+            </span>
+          }
         />
         <SettingsRow
           label="Moving money needs"
@@ -247,7 +280,7 @@ export function NewPotForm({
               ])}
           </>
         )}
-        {!noGoal && (
+        {hasGoal && (
           <>
             <SettingsRow
               label="If the goal is missed"

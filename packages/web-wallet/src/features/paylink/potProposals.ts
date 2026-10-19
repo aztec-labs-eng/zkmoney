@@ -94,6 +94,23 @@ export function defaultPotShares(split: PotSplit, added: bigint[], payable: bigi
   return largestRemainder(split === "equal" ? added.map(() => 1n) : added, payable)
 }
 
+/**
+ * `shares` moved onto whole cents, same total, so every share reads exactly as it is paid. Cents go
+ * by largest remainder; dust under a cent stays on the largest share.
+ */
+export function centShares(shares: bigint[], decimals: number): bigint[] {
+  const step = 10n ** BigInt(Math.max(0, decimals - 2))
+  const total = shares.reduce((a, b) => a + b, 0n)
+  if (shares.length === 0 || total <= 0n) return shares
+  const out = largestRemainder(shares, total / step).map((c) => c * step)
+  const dust = total - out.reduce((a, b) => a + b, 0n)
+  if (dust > 0n) {
+    const top = out.reduce((best, v, i) => (v > out[best]! ? i : best), 0)
+    out[top]! += dust
+  }
+  return out
+}
+
 /** Each member's money in the pot: their slot plus deposits by address matched to them. */
 export function potAddedByMember(slots: bigint[], byAddress: bigint[]): bigint[] {
   return slots.map((slot, i) => slot + (byAddress[i] ?? 0n))

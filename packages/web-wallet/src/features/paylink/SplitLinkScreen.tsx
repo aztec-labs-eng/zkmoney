@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import {
-  newPotProposal,
-  type PaylinkParams,
-  type PotMemberSignature,
-  type PotProposal,
-} from "@obsidion/sdk"
+import { type PaylinkParams, type PotMemberSignature, type PotProposal } from "@obsidion/sdk"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SplitLinkStatus } from "@obsidion/core/types"
 import {
+  money,
   PotSignatureStore,
   sanitizePotName,
   useContactsDirectory,
@@ -23,6 +19,7 @@ import {
   RowChevron,
   ScreenNavBar,
   SettingsRow,
+  TopNavIconButton,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
@@ -60,7 +57,7 @@ import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 import { ProgressBar, usePotGroupTab, type PotRouteState } from "../group/groupPot"
 import { potDateLabel, savingsRate } from "./NewPotForm"
 import { useLiveSavingsApy } from "../savings/savingsGateway"
-import { usdAtomic } from "../../ui/format"
+import { groupRoute } from "../group/groupManifest"
 import {
   approvalsNeeded,
   describePotProposal,
@@ -68,19 +65,20 @@ import {
   groupPotProposals,
   isApproved,
   livePotSavings,
-  nextSavingsSeq,
   payoutAmounts,
   potAddedByMember,
   type PotFunds,
   type PotProposalGroup,
 } from "./potProposals"
 import {
+  MemberRow,
   PotAddView,
   PotCloseView,
   PotPayView,
   PotProposalView,
   PotProposeView,
   PotRefundView,
+  potLabel,
   Row,
   type PotComposer,
   type PotGroupTab,
@@ -100,10 +98,9 @@ const REPORT_CONTEXT: Record<Exclude<Busy, undefined>, string> = {
 
 type Screen = "home" | "add" | "propose" | PotComposer | { proposal: string }
 
-const SCREEN_TITLE: Record<Exclude<Screen, "home" | { proposal: string }>, string> = {
+const SCREEN_TITLE: Record<Exclude<Screen, "home" | "propose" | { proposal: string }>, string> = {
   add: "Add to the pot",
-  propose: "Propose",
-  pay: "Pay someone",
+  pay: "Pay from the pot",
   close: "Pay out and close",
   refund: "Refund everyone",
 }
@@ -416,7 +413,9 @@ export function SplitLinkScreen({
     const idx = members.findIndex((m) => m.toString().toLowerCase() === address.toLowerCase())
     return idx >= 0 ? who(idx) : `${address.slice(0, 6)}…${address.slice(-4)}`
   }
-  const fmt = (v: bigint) => usdAtomic(v, decimals)
+  const fmt = (v: bigint) => money(v, decimals)
+  const figure = (v: bigint) => money(v, decimals, { cents: true })
+  const seed = (idx: number) => params.memberTags?.[idx] ?? who(idx)
   const creatorOnly = status.mode === "creator-only"
   const need = approvalsNeeded(status.mode, status.threshold)
 
@@ -465,10 +464,13 @@ export function SplitLinkScreen({
     meIdx,
     memberCount: members.length,
     who,
+    seed,
     whoAddress,
     fmt,
+    figure,
     decimals,
     funds,
+    ...(params.potGoal ? { goal: params.potGoal } : {}),
     contributed: potAddedByMember(contributed, byAddress),
     added: potAddedByMember(status.slots, byAddress),
     byAddress,
@@ -553,18 +555,13 @@ export function SplitLinkScreen({
     void act("sign", () => nudgePotProposal(deps, fragment, mine))
   }
 
-  const toggleSavings = (on: boolean) =>
-    propose([
-      newPotProposal("savings-setting", members.length, {
-        setting: { on, seq: nextSavingsSeq(groups) },
-      }),
-    ])
-
-  const subtitle = groupTab
-    ? `In ${groupTab.name}`
-    : creatorOnly
-    ? `${meIdx === 0 ? "You decide" : `${who(0)} decides`}`
-    : `${need} of ${members.length} to move money`
+  const held = status.held + (savings?.value ?? 0n)
+  const goal = params.potGoal
+  const goalLine = goal
+    ? `${held >= goal ? "Goal reached · " : ""}${fmt(held)} of ${fmt(goal)}${
+        params.potDate ? ` by ${potDateLabel(params.potDate)}` : ""
+      }`
+    : undefined
 
   // ── Sub-screens ──
   if (screen !== "home") {
@@ -573,10 +570,26 @@ export function SplitLinkScreen({
     return (
       <Shell
         host={host}
-        title={proposalHash ? "Proposal" : SCREEN_TITLE[screen as keyof typeof SCREEN_TITLE]}
-        subtitle={title}
+        title={
+          proposalHash
+            ? "Proposal"
+            : screen === "propose"
+            ? potLabel(view)
+            : SCREEN_TITLE[screen as keyof typeof SCREEN_TITLE]
+        }
         onBack={back}
       >
+        {screen === "add" && (
+          <span className="ww-pot-hint" style={{ textAlign: "center", fontSize: 13 }}>
+            {[
+              title,
+              goal ? `${fmt(held)} of ${fmt(goal)}` : `${fmt(held)} in the pot`,
+              savingsOn ? "goes straight into savings" : undefined,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        )}
         {locked && screen !== "add" && !group ? (
           <span className="ww-pot-hint" style={{ marginTop: 24 }}>
             {locked}
@@ -602,7 +615,7 @@ export function SplitLinkScreen({
             />
           )
         ) : screen === "propose" ? (
-          <PotProposeView view={view} onPick={setScreen} onSavings={toggleSavings} />
+          <PotProposeView view={view} onPick={setScreen} />
         ) : screen === "pay" ? (
           <PotPayView view={view} onPropose={(p) => void propose([p])} />
         ) : screen === "close" ? (
@@ -641,15 +654,24 @@ export function SplitLinkScreen({
     const late = status.held > pending ? status.held - pending : 0n
     const mine = amounts[meIdx] ?? 0n
     const paidTotal = amounts.reduce((a, b) => a + b, 0n)
+    const groupId = params.potGroupId
+    // Everyone else first, then "you".
+    const approvers = ending
+      ? [
+          ...ending.signers.filter((i) => i !== meIdx).map(who),
+          ...(ending.signers.includes(meIdx) ? ["you"] : []),
+        ]
+      : []
     return (
-      <Shell host={host} title={title} subtitle={subtitle} onBack={leave}>
-        <div className="ww-pot-hero">
+      <Shell host={host} title={potLabel(view)} onBack={leave}>
+        <div className="ww-pot-hero" style={{ alignItems: "center" }}>
           <DoubleCheckIcon size={40} />
-          <span className="ww-pot-hero__label">
-            {status.ended === "closed" ? "Paid out" : "Refunded"}
+          <span className="ww-pot-hero__sub" style={{ fontSize: 13 }}>
+            The {params.name ? potLabel(view) : "pot"}{" "}
+            {status.ended === "closed" ? "paid out" : "refunded everyone"}
           </span>
-          <span className="ww-pot-hero__amount">{fmt(mine > 0n ? mine : paidTotal)}</span>
-          <span className="ww-pot-hero__sub">
+          <span className="ww-pot-hero__amount">{figure(mine > 0n ? mine : paidTotal)}</span>
+          <span className="ww-pot-hero__sub" style={{ fontSize: 13 }}>
             {mine === 0n
               ? "went to members"
               : stillPending(meIdx)
@@ -659,56 +681,88 @@ export function SplitLinkScreen({
         </div>
         <div className="ww-pay__summary" style={{ marginTop: 16 }}>
           {members.map((_, i) => (
-            <Row
+            <MemberRow
               key={i}
+              seed={seed(i)}
               label={who(i)}
-              value={stillPending(i) ? `${fmt(amounts[i] ?? 0n)} · sending` : fmt(amounts[i] ?? 0n)}
-              tone={stillPending(i) ? undefined : "green"}
+              trailing={
+                <span className="ww-pot-row__amount">
+                  {figure(amounts[i] ?? 0n)}
+                  {stillPending(i) ? " · sending" : ""}
+                </span>
+              }
             />
           ))}
-          {ending && <Row label="Approved by" value={ending.signers.map(who).join(", ")} />}
+          {ending && (
+            <div style={{ borderTop: "1px solid var(--border-hairline)", paddingTop: 12 }}>
+              <Row label="Approved by" value={approvers.join(", ")} />
+              {ending.proposal.settles && (
+                <Row label="Group tab" value="Settled in the payout" tone="green" />
+              )}
+            </div>
+          )}
         </div>
         {late > 0n && (
           <span className="ww-pot-hint" style={{ display: "block", marginTop: 12 }}>
             {fmt(late)} arrived after the pot closed.
           </span>
         )}
-        <div style={{ marginTop: "auto", padding: "24px 0" }}>
-          <PrimaryGradientButton title="Done" buttonStyle="dark" onClick={leave} />
+        <div style={{ marginTop: "auto", padding: "24px 0 0" }}>
+          <PrimaryGradientButton
+            title={groupId ? "Back to the group" : "Done"}
+            onClick={() => (groupId ? navigate(groupRoute(groupId)) : leave())}
+          />
         </div>
       </Shell>
     )
   }
 
   // ── Open ──
-  const held = status.held + (savings?.value ?? 0n)
-  const goal = params.potGoal
   const percent = goal && goal > 0n ? Number((held * 100n) / goal) : 0
   const pastRefundDate =
     status.expiresAt > 0n &&
     BigInt(Math.floor(nowSec)) > status.expiresAt &&
     !(goal && status.held >= goal)
-  const goalLine = goal
-    ? `${held >= goal ? "Goal reached · " : ""}${fmt(held)} of ${fmt(goal)}${
-        params.potDate ? ` by ${potDateLabel(params.potDate)}` : ""
-      }`
-    : undefined
   const savedIn = groups
     .filter((g) => g.proposal.action === "savings-in" && executed.has(g.hash))
     .reduce((a, g) => a + (g.proposal.savings?.amount ?? 0n), 0n)
   const earned = savings && savedIn > 0n && savings.value > savedIn ? savings.value - savedIn : 0n
   const rate = savingsRate(savings?.apy ?? (liveApy.settled ? liveApy.apy : undefined))
+  const addedBy = members.map((_, i) => contributed[i]! + byAddress[i]!)
+  const adders = addedBy.filter((a) => a > 0n).length
+  const decides = creatorOnly
+    ? meIdx === 0
+      ? "Only you need to approve."
+      : `Only ${who(0)} needs to approve.`
+    : `${need} of ${members.length} need to approve.`
+  const share = () => {
+    const url = `${location.origin}/link#${fragment}`
+    if (navigator.share) void navigator.share({ title, url }).catch(() => undefined)
+    else void copy(url)
+  }
 
   return (
-    <Shell host={host} title={title} subtitle={subtitle} onBack={leave}>
-      <div className="ww-pot-hero">
+    <Shell
+      host={host}
+      title={title}
+      onBack={leave}
+      trailing={<TopNavIconButton icon="share" ariaLabel="Share pot link" onClick={share} />}
+    >
+      <div className="ww-pot-hero" style={{ paddingTop: 8 }}>
         <span className="ww-pot-hero__label">In the pot</span>
-        <span className="ww-pot-hero__amount">{fmt(held)}</span>
-        {goalLine && <span className="ww-pot-hero__sub">{goalLine}</span>}
+        <span className="ww-pot-hero__amount">{figure(held)}</span>
+        {goalLine && (
+          <span className="ww-pot-hero__sub" data-tone={goal && held >= goal ? "green" : undefined}>
+            {goalLine}
+          </span>
+        )}
         {savingsOn && (
           <span className="ww-pot-hero__sub">
-            {rate ? `Earning ${rate}` : "Savings on"}
-            {earned > 0n ? ` · +${fmt(earned)} so far` : ""}
+            {earned > 0n
+              ? `Earned +${fmt(earned)} in savings`
+              : rate
+              ? `Earning ${rate}`
+              : "Savings on"}
           </span>
         )}
         {pastRefundDate && (
@@ -718,6 +772,11 @@ export function SplitLinkScreen({
         )}
       </div>
       {goal && <ProgressBar percent={percent} />}
+      {copied && (
+        <span className="ww-pot-hint" style={{ textAlign: "center", marginTop: 8 }}>
+          Link copied. Share it only with members.
+        </span>
+      )}
 
       {locked && (
         <span
@@ -753,7 +812,7 @@ export function SplitLinkScreen({
       {openGroups.length > 0 && (
         <div style={{ marginTop: 16 }}>
           <div className="ww-pot-label">
-            <span className="zkm-field__label">Waiting for approval</span>
+            <span className="ww-pot-hero__label">Waiting for approval</span>
           </div>
           {openGroups.map((g) => {
             const counted = creatorOnly ? (g.signers.includes(0) ? 1 : 0) : g.signers.length
@@ -778,30 +837,41 @@ export function SplitLinkScreen({
 
       <div style={{ marginTop: 16 }}>
         <div className="ww-pot-label">
-          <span className="zkm-field__label">Who added</span>
-          <span className="ww-pot-label__count">{members.length} members</span>
+          <span className="ww-pot-hero__label">
+            Who added{adders > 0 ? ` · ${adders} ${adders === 1 ? "person" : "people"}` : ""}
+          </span>
         </div>
         <div className="ww-pay__summary">
           {members.map((_, i) => {
-            const amount = contributed[i]! + byAddress[i]!
+            const amount = addedBy[i]!
             const onTheWay = tally.inFlight[i]
             const value = !joined.includes(i)
               ? "Waiting to join"
               : amount > 0n
-              ? fmt(amount) + (onTheWay ? ` · ${fmt(onTheWay)} on the way` : "")
+              ? figure(amount) + (onTheWay ? ` · ${fmt(onTheWay)} on the way` : "")
               : onTheWay
               ? `${fmt(onTheWay)} on the way`
               : "Nothing yet"
             return (
-              <Row
+              <MemberRow
                 key={i}
-                label={i === 0 ? `${who(i)} · Creator` : who(i)}
-                value={value}
-                tone={amount > 0n ? "green" : undefined}
+                seed={seed(i)}
+                label={who(i)}
+                trailing={
+                  <span className={amount > 0n ? "ww-pot-row__amount" : "ww-pot-row__status"}>
+                    {value}
+                  </span>
+                }
               />
             )
           })}
-          {unmatched > 0n && <Row label="Not matched to a member" value={fmt(unmatched)} />}
+          {unmatched > 0n && (
+            <MemberRow
+              seed="?"
+              label="Not matched to a member"
+              trailing={<span className="ww-pot-row__amount">{figure(unmatched)}</span>}
+            />
+          )}
         </div>
       </div>
 
@@ -815,6 +885,9 @@ export function SplitLinkScreen({
           />
         </div>
       )}
+      <span className="ww-pot-hint" style={{ textAlign: "center", marginTop: 24 }}>
+        {decides} Pay out, pay someone or refund from Propose.
+      </span>
     </Shell>
   )
 }
@@ -823,18 +896,26 @@ function Shell({
   host,
   title,
   subtitle,
+  trailing,
   onBack,
   children,
 }: {
   host: Host
   title: string
   subtitle?: string
+  trailing?: React.ReactNode
   onBack: () => void
   children: React.ReactNode
 }) {
   const inner = (
     <>
-      <ScreenNavBar title={title} subtitle={subtitle} leadingIcon="back" onLeading={onBack} />
+      <ScreenNavBar
+        title={title}
+        subtitle={subtitle}
+        leadingIcon="back"
+        onLeading={onBack}
+        trailing={trailing}
+      />
       {children}
     </>
   )

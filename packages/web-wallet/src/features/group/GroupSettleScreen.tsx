@@ -1,15 +1,16 @@
 import { useState } from "react"
 import { formatUnits } from "viem"
 import { buildSettlementPlan, settlementRoundView, type Settlement } from "@obsidion/front-core"
-import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { useBack } from "../../ui/hooks"
 import { sendToContact } from "../contacts/contactPay"
 import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
-import { money, owedFor, settlementRows, type SettlementRow } from "./balanceRows"
+import { money, oweLine, owedFor, settlementRows, type SettlementRow } from "./balanceRows"
 import { announceSettledEdge, liveRound, proposeSettlement, sendNudge } from "./groupActions"
+import { Avatar } from "./GroupFeedItem"
 import { groupRoute } from "./groupManifest"
-import { ProgressBar } from "./groupPot"
+import { potTitle, ProgressBar, useGroupPots } from "./groupPot"
 import { GroupShell } from "./GroupScreen"
 import { rosterTags } from "./groupStore"
 import { useGroup } from "./useGroup"
@@ -23,9 +24,10 @@ const sum = (rows: SettlementRow[]) => rows.reduce((total, r) => total + r.amoun
  */
 export function GroupSettleScreen() {
   const g = useGroup()
-  const { group, groupId, ledger, myTag, decimals, label } = g
+  const { group, groupId, ledger, nets, myTag, decimals, label } = g
   const back = useBack(groupRoute(groupId))
   const deps = usePaylinkDeps()
+  const pot = useGroupPots([groupId]).get(groupId)
   const [busy, setBusy] = useState<string>()
   const [nudged, setNudged] = useState<Set<string>>(new Set())
 
@@ -39,24 +41,30 @@ export function GroupSettleScreen() {
     )
   }
 
+  const roster = rosterTags(group)
   const live = liveRound(group, myTag, ledger)
   const round = live && !live.refusal ? settlementRoundView(live.round, ledger.settled) : undefined
   let planEdges: Settlement[] = []
   try {
     planEdges = buildSettlementPlan({
       groupId,
-      roster: rosterTags(group),
+      roster,
       expenses: ledger.expenses,
       settled: ledger.settled,
     }).edges
   } catch {
     planEdges = []
   }
-  const rows = settlementRows(round?.edges ?? planEdges, decimals, myTag, label)
+  const order = (tag: string) => (tag === myTag ? -1 : roster.indexOf(tag))
+  const rows = settlementRows(round?.edges ?? planEdges, decimals, myTag, label).sort(
+    (a, b) => order(a.fromTag) - order(b.fromTag),
+  )
   const toPay = rows.filter((r) => r.direction === "owe" && !r.paid)
+  const paidByMe = rows.filter((r) => r.direction === "owe" && r.paid)
   const toReceive = rows.filter((r) => r.direction === "owed" && !r.paid)
   const paidCount = rows.filter((r) => r.paid).length
-  const who = (tag: string) => (tag === myTag ? "you" : label(tag))
+  const others = rows.filter((r) => r.direction !== "owe" && !r.paid)
+  const owedToOthers = (nets ?? []).filter((n) => n.tag !== myTag && n.net > 0n)
 
   const run = async (key: string, context: string, fn: () => Promise<unknown>) => {
     setBusy(key)
@@ -102,30 +110,78 @@ export function GroupSettleScreen() {
       setNudged((prev) => new Set([...prev, ...rowsToNudge.map((r) => r.fromTag)]))
     })
 
+  const roundCard = round && paidCount > 0 && (
+    <div className="ww-group-card" style={{ marginTop: 16 }}>
+      <div className="ww-pot-row">
+        <b style={{ fontSize: 15 }}>This round</b>
+        <b style={{ fontSize: 13 }}>
+          {paidCount} of {rows.length} paid
+        </b>
+      </div>
+      <ProgressBar percent={(paidCount * 100) / rows.length} />
+      {rows.map((r) => (
+        <div key={`${r.fromTag}-${r.toTag}`} className="ww-pot-row">
+          <span className="ww-pot-row__lead">
+            <Avatar tag={r.fromTag} />
+            <span className="ww-pot-row__who">{r.line}</span>
+          </span>
+          <span className="ww-pot-row__status">
+            <b
+              data-tone={r.paid ? "green" : undefined}
+              style={r.paid ? undefined : { color: "var(--text-secondary)" }}
+            >
+              {r.paid ? "Paid" : "Waiting"}
+            </b>
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+
+  // The viewer has paid their side of a round: say so, and show who the round still waits on.
+  if (paidByMe.length > 0 && toPay.length === 0) {
+    return (
+      <GroupShell title="Settle up" onBack={back} className="ww-group-fill">
+        <span className="ww-group-done">
+          <Icon name="check" size={32} color="var(--accent-green)" />
+        </span>
+        <h2>
+          {paidByMe.length === 1
+            ? `You paid ${label(paidByMe[0]!.toTag)} ${money(paidByMe[0]!.amount, decimals, {
+                cents: true,
+              })}`
+            : `You paid ${money(sum(paidByMe), decimals, { cents: true })}`}
+        </h2>
+        <span className="ww-pot-hint" style={{ textAlign: "center", fontSize: 13, marginTop: 8 }}>
+          Your side of the {group.name ?? "group"} tab is clear.
+        </span>
+        {roundCard}
+        <div style={{ marginTop: "auto", paddingTop: 24 }}>
+          <PrimaryGradientButton title="Back to the group" onClick={back} />
+        </div>
+      </GroupShell>
+    )
+  }
+
   return (
     <GroupShell title="Settle up" onBack={back}>
-      <Card radius={16} padding={16} style={{ marginTop: 16 }}>
-        <div className="ww-pot-hero" style={{ paddingTop: 0 }}>
+      <div className="ww-group-card" style={{ marginTop: 16 }}>
+        <div className="ww-pot-hero ww-group-hero">
           {toPay.length > 0 ? (
             <>
               <span className="ww-pot-hero__label">You owe</span>
               <span className="ww-pot-hero__amount" data-tone="warn">
-                {money(sum(toPay), decimals)}
+                {money(sum(toPay), decimals, { cents: true })}
               </span>
               <span className="ww-pot-hero__sub">
-                {toPay
-                  .map((r) => {
-                    const what = owedFor(ledger.expenses, r.toTag, myTag)
-                    return `to ${who(r.toTag)}${what ? ` for ${what}` : ""}`
-                  })
-                  .join(" · ")}
+                {oweLine(toPay, ledger.expenses, myTag, label)}
               </span>
             </>
           ) : toReceive.length > 0 ? (
             <>
               <span className="ww-pot-hero__label">You're owed</span>
               <span className="ww-pot-hero__amount" data-tone="green">
-                {money(sum(toReceive), decimals)}
+                {money(sum(toReceive), decimals, { cents: true })}
               </span>
             </>
           ) : (
@@ -134,28 +190,26 @@ export function GroupSettleScreen() {
             </span>
           )}
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {toPay.map((r) => (
-            <PrimaryGradientButton
-              key={r.toTag}
-              title={
-                busy === `pay:${r.toTag}`
-                  ? "Paying…"
-                  : `Pay ${label(r.toTag)} ${money(r.amount, decimals)}`
-              }
-              isDisabled={!!busy || !deps}
-              onClick={() => pay(r)}
-            />
-          ))}
-          {toPay.length === 0 && toReceive.length > 0 && (
-            <PrimaryGradientButton
-              title={toReceive.every((r) => nudged.has(r.fromTag)) ? "Nudged" : "Nudge everyone"}
-              isDisabled={!!busy || toReceive.every((r) => nudged.has(r.fromTag))}
-              onClick={() => nudge(toReceive.filter((r) => !nudged.has(r.fromTag)))}
-            />
-          )}
-        </div>
-      </Card>
+        {toPay.map((r) => (
+          <PrimaryGradientButton
+            key={r.toTag}
+            title={
+              busy === `pay:${r.toTag}`
+                ? "Paying…"
+                : `Pay ${label(r.toTag)} ${money(r.amount, decimals)}`
+            }
+            isDisabled={!!busy || !deps}
+            onClick={() => pay(r)}
+          />
+        ))}
+        {toPay.length === 0 && toReceive.length > 0 && (
+          <PrimaryGradientButton
+            title={toReceive.every((r) => nudged.has(r.fromTag)) ? "Nudged" : "Nudge everyone"}
+            isDisabled={!!busy || toReceive.every((r) => nudged.has(r.fromTag))}
+            onClick={() => nudge(toReceive.filter((r) => !nudged.has(r.fromTag)))}
+          />
+        )}
+      </div>
 
       {live?.refusal !== undefined && (
         <span className="ww-pot-hint" data-tone="pink" style={{ display: "block", marginTop: 16 }}>
@@ -164,55 +218,67 @@ export function GroupSettleScreen() {
         </span>
       )}
 
-      {round && paidCount > 0 && (
-        <Card radius={16} padding={16} style={{ marginTop: 16 }}>
-          <div className="ww-pot-label">
-            <span className="zkm-field__label">This round</span>
-            <span className="ww-pot-label__count">
-              {paidCount} of {rows.length} paid
-            </span>
-          </div>
-          <ProgressBar percent={(paidCount * 100) / rows.length} />
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
-            {rows.map((r) => (
-              <div key={`${r.fromTag}-${r.toTag}`} className="ww-pot-row">
-                <span className="ww-pot-row__who">{r.line}</span>
-                <span className="ww-pot-row__status">
-                  <span data-tone={r.paid ? "green" : undefined}>
-                    {r.paid ? "Paid" : "Waiting"}
-                  </span>
-                </span>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
+      {roundCard}
 
       {rows.length > 0 && (
         <>
-          <div className="ww-pot-label" style={{ marginTop: 24 }}>
-            <span className="zkm-field__label">Everyone</span>
-            <span className="ww-bubble__pill">Fewest payments</span>
+          <div className="ww-group-head">
+            <span className="ww-pot-eyebrow">Everyone</span>
+            <span className="zkm-btn-reset ww-pot-member" style={{ color: "var(--text-primary)" }}>
+              Fewest payments
+            </span>
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {rows
-              .filter((r) => !r.paid)
-              .map((r) => (
-                <div key={`${r.fromTag}-${r.toTag}`} className="ww-pot-row">
-                  <span className="ww-pot-row__who">{r.text}</span>
-                  {r.direction !== "owe" && (
-                    <button
-                      type="button"
-                      className="zkm-btn-reset zkm-pressable ww-pot-row__action"
-                      disabled={!!busy || nudged.has(r.fromTag)}
-                      onClick={() => nudge([r])}
-                    >
-                      {nudged.has(r.fromTag) ? "Nudged" : "Nudge"}
-                    </button>
-                  )}
+          <div className="ww-group-stack">
+            {others.map((r) => {
+              const what = owedFor(ledger.expenses, r.toTag, r.fromTag)
+              return (
+                <div key={`${r.fromTag}-${r.toTag}`} className="ww-group-row">
+                  <Avatar tag={r.fromTag} />
+                  <span className="ww-links__text">
+                    <span>
+                      {label(r.fromTag)} owes {r.toTag === myTag ? "you" : label(r.toTag)}{" "}
+                      <b>{money(r.amount, decimals)}</b>
+                    </span>
+                    {what && <span className="ww-links__sub">{what}</span>}
+                  </span>
+                  <button
+                    type="button"
+                    className="zkm-btn-reset zkm-pressable ww-pot-pill"
+                    disabled={!!busy || nudged.has(r.fromTag)}
+                    onClick={() => nudge([r])}
+                  >
+                    {nudged.has(r.fromTag) ? "Nudged" : "Nudge"}
+                  </button>
                 </div>
-              ))}
+              )
+            })}
+            {owedToOthers.map((n) => {
+              const paid = ledger.expenses
+                .filter((e) => e.payerTag === n.tag)
+                .map((e) => e.description)
+              return (
+                <div key={n.tag} className="ww-group-row">
+                  <Avatar tag={n.tag} />
+                  <span className="ww-links__text">
+                    <span>
+                      {label(n.tag)} is owed <b data-tone="green">{money(n.net, decimals)}</b>
+                    </span>
+                    {paid.length > 0 && (
+                      <span className="ww-links__sub">
+                        Paid for {paid.slice(0, 2).join(" and ")}
+                      </span>
+                    )}
+                  </span>
+                </div>
+              )
+            })}
           </div>
+          {pot && !pot.ended && (
+            <div className="ww-group-card ww-group-note" style={{ marginTop: 16 }}>
+              <b>Waiting for the {potTitle(pot.name)}?</b>
+              <p>Leave it open. When the pot pays out, debts come off everyone's share first.</p>
+            </div>
+          )}
         </>
       )}
     </GroupShell>

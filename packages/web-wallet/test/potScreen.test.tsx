@@ -175,6 +175,8 @@ vi.mock("@obsidion/web-ds", () => {
       />
     ),
     AmountChipRow: () => null,
+    GradientInitialAvatar: () => null,
+    TopNavIconButton: () => null,
   }
 })
 
@@ -258,7 +260,7 @@ describe("pot screen", () => {
   it("shows what is in the pot, the goal and who added it", async () => {
     await render()
     expect(container.textContent).toContain("In the pot")
-    expect(container.textContent).toContain("$90.00 of $2,000.00")
+    expect(container.textContent).toContain("$90 of $2,000")
     expect(container.textContent).toContain("@maya")
     expect(button("Add to the pot")!.disabled).toBe(false)
   })
@@ -295,7 +297,7 @@ describe("pot screen", () => {
     await click(button("Pay out and close"))
     await click(buttonByText("Custom"))
     const inputs = container.querySelectorAll<HTMLInputElement>('input[aria-label="0.00"]')
-    expect(inputs).toHaveLength(3)
+    expect([...inputs].map((i) => i.value)).toEqual(["30", "30", "30"])
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
         inputs[0],
@@ -332,7 +334,7 @@ describe("pot screen", () => {
     s.rows = [signed(pay, 1, "0xpay")]
     await render()
     expect(container.textContent).toContain("Waiting for approval")
-    await click(button("Pay @maya $20.00"))
+    await click(button("Pay @maya $20"))
     expect(container.textContent).toContain("@maya asks the pot to")
     expect(container.textContent).toContain('"Booking flights"')
     await click(button("Approve"))
@@ -358,7 +360,7 @@ describe("pot screen", () => {
       pendingPayouts: [{ memberIndex: 1, amount: usd(50) }],
     })
     await render()
-    expect(container.textContent).toContain("Paid out")
+    expect(container.textContent).toContain("The Flights pot paid out")
     expect(container.textContent).toContain("$40.00")
     expect(container.textContent).toContain("$50.00 · sending")
     expect(container.textContent).not.toMatch(/claim/i)
@@ -414,7 +416,7 @@ describe("pot in a group", () => {
     await click(button("Pay out and close"))
     await click(buttonByText("Equal"))
     expect(container.textContent).toContain(
-      "@maya owes $40.00 on the tab, more than their $30.00. Settle up first, or turn off settling.",
+      "@maya owes $40 on the tab, more than their $30. Settle up first, or turn off settling.",
     )
     expect(button("Propose payout")!.disabled).toBe(true)
 
@@ -434,7 +436,7 @@ describe("pot in a group", () => {
     })
     s.rows = [signed(close, 1, "0xclose")]
     await render(tab([], { payoutProblem: () => "This payout doesn't match the group's tab." }))
-    await click(button("Pay out $90.00 and close"))
+    await click(button("Pay out $90 and close"))
     expect(container.textContent).toContain("This payout doesn't match the group's tab.")
     expect(button("Approve")!.disabled).toBe(true)
   })

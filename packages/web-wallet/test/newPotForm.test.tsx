@@ -98,19 +98,28 @@ describe("NewPotForm", () => {
     expect(control("Start the pot")).not.toBeNull()
   })
 
-  it("defaults to everyone deciding, 2 of n, savings on, and decide then", async () => {
+  it("defaults to 2 of n, savings on, and decide then once there is a goal", async () => {
     await render()
-    expect(container.textContent).toContain("Everyone · 4")
     expect(container.textContent).toContain("2 of 4")
     expect(container.textContent).toContain("On · 4.5% a year")
+    expect(control("If the goal is missed")).toBeNull()
+    await type("Goal", "2000")
     expect(container.textContent).toContain("Decide then")
   })
 
-  it("drops the goal and the missed-goal setting for No goal", async () => {
+  it("reads an empty goal as no goal", async () => {
     await render()
-    await click(option("No goal"))
-    expect((control("Goal") as HTMLInputElement).placeholder).toBe("Any amount")
-    expect(control("If the goal is missed")).toBeNull()
+    expect((control("Goal") as HTMLInputElement).placeholder).toBe("No goal")
+    await click(control("Create pot"))
+    expect(onSubmit.mock.calls[0]![1].goal).toBeUndefined()
+  })
+
+  it("shows the goal as dollars once the field is left", async () => {
+    await render()
+    await type("Goal", "2000")
+    const goal = control("Goal") as HTMLInputElement
+    await act(async () => goal.blur())
+    expect(goal.value).toBe("$2,000")
   })
 
   it("refunds a missed goal only with a date, and commits to it", async () => {
@@ -120,9 +129,8 @@ describe("NewPotForm", () => {
     await click(control("If the goal is missed"))
     expect(option("Refund everyone")!.disabled).toBe(true)
 
-    await click(option("By a date"))
     await type("Date", "2099-12-01")
-    await click(control("If the goal is missed"))
+    expect(container.textContent).toContain("By 1 Dec")
     await click(option("Refund everyone"))
     await click(control("Create pot"))
 
@@ -148,7 +156,7 @@ describe("NewPotForm", () => {
 
   it("lets the creator alone decide", async () => {
     await render()
-    await click(control("Who decides"))
+    await click(control("Moving money needs"))
     await click(option("Just me"))
     await click(control("Create pot"))
     expect(onSubmit.mock.calls[0]![1]).toMatchObject({ mode: "creator-only", threshold: 1 })

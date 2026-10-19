@@ -295,6 +295,13 @@ describe("phone shell", () => {
     act(() => tabs[3].click())
     expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Deposit")
   })
+  it("keeps the header but drops the tab bar on group and pot screens", () => {
+    for (const path of ["/pots", "/pots/pot", "/groups", "/groups/chat", "/join"]) {
+      render(path)
+      expect(host.querySelector('input[aria-label="Search @tag"]')).not.toBeNull()
+      expect(host.querySelector(".ww-tabbar")).toBeNull()
+    }
+  })
   it("keeps the tab bar off desktop", () => {
     state.phone = false
     render()

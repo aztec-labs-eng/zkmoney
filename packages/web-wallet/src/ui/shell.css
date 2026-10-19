@@ -7335,9 +7335,12 @@ details[open] .ww-withdraw__warning-chevron {
   background: var(--surface-faint);
   border: 1px solid var(--border-hairline);
 }
+/* A phone shows the screen bare: the card's own chrome would only narrow it. */
 @media (max-width: 640px) {
   .ww-pot-card {
-    padding: 24px 16px;
+    padding: 0 0 24px;
+    background: none;
+    border: 0;
   }
 }
 
@@ -7349,7 +7352,10 @@ details[open] .ww-withdraw__warning-chevron {
   text-align: center;
 }
 .ww-pot-hero__label {
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--text-secondary);
 }
 .ww-pot-hero__amount {
@@ -7367,6 +7373,74 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-pot-hero__sub {
   font-size: 12px;
   color: var(--text-secondary);
+}
+.ww-pot-hero__sub[data-tone="green"] {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-green);
+}
+/* A headline amount that is typed. */
+.ww-pot-hero__input {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font-family: inherit;
+  text-align: center;
+}
+.ww-pot-hero__input::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.5;
+}
+/* Quick-fill chips sized to their text; a chip holding a date input opens the picker. */
+.ww-pot-chips {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.ww-pot-chips .zkm-amount-chip {
+  position: relative;
+  flex: none;
+  padding: 8px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ww-pot-chips .zkm-amount-chip[data-on] {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.12);
+}
+.ww-pot-chips .zkm-amount-chip input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+/* A member row led by their avatar, with an optional second line. */
+.ww-pot-row__lead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.ww-pot-row__lead > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ww-pot-row__lead small {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ww-pot-row__amount,
+.ww-pot-row__status b {
+  flex: none;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
 }
 
 /* Member / payout rows shared by the create modal and the pot view. */
@@ -7595,6 +7669,66 @@ details[open] .ww-withdraw__warning-chevron {
   color: #fff;
   background: var(--gradient-brand);
 }
+/* Groups list: a group's pot under its row. */
+.ww-pot-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(160, 0, 255, 0.14);
+}
+.ww-pot-strip .ww-pot-row {
+  font-size: 13px;
+}
+.ww-pot-eyebrow,
+.ww-pot-field .zkm-field__label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.ww-pot-field .zkm-field__input {
+  font-weight: 500;
+}
+/* Member chips: who is in a new group. */
+.ww-pot-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.zkm-btn-reset.ww-pot-member {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.zkm-btn-reset.ww-pot-member[data-selected] {
+  padding-left: 6px;
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.14);
+}
+.zkm-btn-reset.ww-pot-pill {
+  flex: none;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.1);
+}
+.zkm-btn-reset.ww-pot-pill:disabled {
+  opacity: 0.5;
+}
 /* A row whose control the row above it has taken over. */
 .ww-pot-row[data-disabled] {
   opacity: 0.45;
@@ -7647,6 +7781,296 @@ details[open] .ww-withdraw__warning-chevron {
   background: rgba(255, 255, 255, 0.06);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   color: var(--text-primary);
+}
+
+/* Group screens: home, chat, add a cost, settle up. */
+.ww-group-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ww-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 20px 0 10px;
+}
+.zkm-btn-reset.ww-group-link {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--blue-400);
+}
+.ww-group-actions {
+  margin-top: 16px;
+}
+.ww-group-actions .zkm-quick-action__tile {
+  width: 52px;
+  height: 52px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.ww-group-actions .zkm-quick-action__caption {
+  font-size: 12px;
+  font-weight: 600;
+}
+/* A feed item as a card: avatar, a sentence, a second line, a time. */
+.ww-group-row,
+.zkm-btn-reset.ww-group-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 14px;
+  color: var(--text-primary);
+  text-align: left;
+}
+.ww-group-row[data-accent] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  background: rgba(160, 0, 255, 0.12);
+  box-shadow: inset 0 0 0 1.5px rgba(160, 0, 255, 0.6);
+}
+.ww-group-row > .ww-links__text {
+  font-size: 14px;
+}
+.ww-group-row b {
+  font-weight: 700;
+}
+.ww-group-row [data-tone="green"],
+.ww-group-card [data-tone="green"] {
+  color: var(--accent-green);
+}
+.ww-group-card [data-tone="warn"] {
+  color: var(--accent-amber);
+}
+.ww-group-row__time {
+  flex: none;
+  align-self: flex-start;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-group-row__progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ww-group-row__progress > .ww-pot-bar {
+  flex: 1;
+  height: 8px;
+}
+.zkm-btn-reset.ww-pot-pill[data-primary] {
+  background: var(--gradient-brand);
+}
+/* The group's pot: tinted like the brand gradient. */
+.ww-group-pot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, rgba(160, 0, 255, 0.26), rgba(0, 153, 255, 0.16));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.ww-group-pot__line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ww-group-pot__line > b {
+  font-size: 15px;
+  color: var(--text-primary);
+}
+.ww-group-pot__line > b[data-size="lg"] {
+  font-size: 26px;
+  letter-spacing: -0.5px;
+}
+.ww-group-pot .ww-pot-bar {
+  height: 8px;
+}
+.ww-group-pot__buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.ww-group-pot__buttons .zkm-primary-btn {
+  height: 40px;
+}
+.ww-group-card .zkm-primary-btn {
+  height: 44px;
+}
+.ww-group-pot__buttons .zkm-primary-btn__label,
+.ww-group-card .zkm-primary-btn__label {
+  font-size: 15px;
+}
+.ww-group-hero .ww-pot-hero__amount {
+  font-size: 44px;
+  letter-spacing: -1px;
+}
+.ww-group-hero .ww-pot-hero__sub {
+  font-size: 13px;
+}
+/* A rounded card for settle up's hero, the round and the notes. */
+.ww-group-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.ww-group-card .ww-pot-hero {
+  padding: 4px 0 0;
+}
+.ww-group-note b {
+  font-size: 15px;
+}
+.ww-group-note p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.ww-group-done {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin: 24px auto 16px;
+  border-radius: 9999px;
+  background: rgba(86, 231, 157, 0.12);
+}
+.ww-group-done + h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--text-primary);
+}
+/* Chat: an author's run of items ends in their avatar and the last item's reactions. */
+.ww-group-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ww-group-feed > .ww-chat__date {
+  margin-top: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.ww-group-feed .ww-bubble {
+  max-width: 280px;
+  font-size: 14px;
+  border-radius: 16px;
+}
+.ww-group-feed .ww-bubble__memo {
+  font-size: 14px;
+}
+.ww-group-indent {
+  margin-left: 36px;
+  max-width: 280px;
+}
+.ww-group-cluster {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ww-group-sys {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ww-group-sys b {
+  color: var(--text-primary);
+}
+.ww-pot-card.ww-group-fill {
+  align-self: stretch;
+}
+.ww-group-feed .ww-bubble[data-side="right"] {
+  background: var(--gradient-brand);
+}
+.ww-group-composer {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+}
+/* Add a cost: labels as eyebrows, the payer as a select. */
+.ww-group-form .zkm-field__label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.ww-group-form .ww-pot-hero__input {
+  font-size: 52px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ww-group-form select.zkm-field__input {
+  appearance: none;
+  cursor: pointer;
+}
+.ww-group-form select.zkm-field__input option {
+  background: var(--surface-sheet);
+}
+.ww-group-form .ww-group-row .zkm-field__box {
+  height: 36px;
+}
+.ww-group-shares {
+  flex: none;
+  width: 64px;
+}
+/* Group home on a wide screen: the tab and its activity, then the pot and the balances beside. */
+.ww-group-desk {
+  display: grid;
+  gap: 24px;
+  width: min(904px, 100%);
+  align-self: flex-start;
+  margin: 0 auto;
+}
+@media (min-width: 1180px) {
+  .ww-group-desk {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 32px;
+  }
+}
+.ww-group-desk h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ww-group-desk .ww-group-pot {
+  margin-top: 0;
+}
+@media (max-width: 640px) {
+  .ww-group-composer {
+    background: var(--surface-dark);
+  }
+  .ww-shell--tabbar .ww-group-composer {
+    bottom: calc(67px + var(--ww-safe-area-bottom));
+  }
 }
 
 /* Notifications: bell unread dot + dropdown panel anchored under the bell. */

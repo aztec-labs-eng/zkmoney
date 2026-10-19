@@ -6,6 +6,8 @@ export interface GradientInitialAvatarProps {
   /** Gradient pair; omit to derive deterministically from `name`. */
   colors?: readonly [string, string]
   size?: number
+  /** Text in place of the derived initial, e.g. two letters for a group. */
+  initials?: string
   /** White "story" ring (current user). */
   ringed?: boolean
   className?: string
@@ -20,6 +22,7 @@ export function GradientInitialAvatar({
   name,
   colors,
   size = 44,
+  initials,
   ringed = false,
   className,
   style,
@@ -28,7 +31,7 @@ export function GradientInitialAvatar({
   const ringWidth = size * 0.039
   const ringInset = ringed ? Math.max(2, size * 0.05) : 0
   const fontSize = (size - ringInset * 2) * 0.42
-  const initial = (name.trim().replace(/^@/, "")[0] ?? "?").toUpperCase()
+  const initial = (initials ?? name.trim().replace(/^@/, "")[0] ?? "?").toUpperCase()
   return (
     <div
       className={["zkm-avatar", "zkm-avatar__disc", className].filter(Boolean).join(" ")}

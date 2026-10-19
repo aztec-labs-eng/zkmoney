@@ -254,7 +254,6 @@ describe("NewSplitLinkScreen", () => {
   it("heads the pot surface, with no flavor to choose", async () => {
     await render()
     expect(container.querySelector("h1")?.textContent).toBe("New pot")
-    expect(container.textContent).toContain("Collect money up front to save as you spend.")
     expect(container.textContent).not.toContain("Group")
   })
 

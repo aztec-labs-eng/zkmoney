@@ -577,7 +577,14 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                     <Route
                                       element={
                                         <SidebarLayout
-                                          mobilePageHeaderPaths={["/contacts", "/connect"]}
+                                          mobilePageHeaderPaths={[
+                                            "/contacts",
+                                            "/connect",
+                                            "/pots",
+                                            "/pots/new-group",
+                                            "/pots/invite",
+                                            "/groups/setup",
+                                          ]}
                                           enablePhoneScan
                                         />
                                       }

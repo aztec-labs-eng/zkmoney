@@ -114,6 +114,10 @@ function activePath(pathname: string): string {
   return "/"
 }
 
+/** Groups and pots keep the shell header but give the phone screen to their own actions. */
+const hidesTabBar = (pathname: string) =>
+  /^\/(pots|groups)(\/|$)/.test(pathname) || pathname === "/join"
+
 type ShellAction = (event?: { currentTarget: HTMLElement }) => void
 type ShellActions = {
   openMenu: ShellAction
@@ -385,7 +389,7 @@ export function SidebarLayout({
     </button>
   )
 
-  const tabBar = phone && unlocked && !pageHeader && (
+  const tabBar = phone && unlocked && !pageHeader && !hidesTabBar(location.pathname) && (
     <nav className="ww-tabbar" aria-label="Quick navigation">
       {NAV_TABS.map((item) => (
         <button
@@ -425,7 +429,10 @@ export function SidebarLayout({
         <main ref={main} className="ww-main">
           <div className="ww-content">
             {!pageHeader && (
-              <div className="ww-shell-header" data-stuck={(phone && stuck && !notificationsOpen) || undefined}>
+              <div
+                className="ww-shell-header"
+                data-stuck={(phone && stuck && !notificationsOpen) || undefined}
+              >
                 <div className="ww-topbar">
                   {(!phone || unlocked) && <TagSearchBar placeholder={phone ? "tag" : undefined} />}
                   {phone && !unlocked && <BrandLockup />}

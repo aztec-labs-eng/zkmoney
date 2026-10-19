@@ -54,11 +54,15 @@ vi.mock("@obsidion/core/constants", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/core/constants")>()),
   tokenDecimalsForNetwork: () => 6,
 }))
+vi.mock("../src/features/savings/savingsGateway", () => ({
+  useLiveSavingsApy: () => ({ settled: true, apy: 0.045 }),
+}))
 vi.mock("@obsidion/web-ds", () => {
   type P = Record<string, unknown> & { children?: React.ReactNode }
   return {
     Card: ({ children }: P) => <div>{children}</div>,
     RowChevron: () => null,
+    GradientInitialAvatar: () => null,
     PrimaryGradientButton: ({ title, onClick }: P) => (
       <button aria-label={title as string} onClick={onClick as () => void}>
         {title as string}
@@ -124,15 +128,14 @@ describe("group pot", () => {
     expect(navigate).toHaveBeenCalledWith(`/groups/pot#${group.groupId}`)
   })
 
-  it("shows the pot with its approval rule, goal line and savings line", async () => {
+  it("shows the pot with its approval rule and what it holds", async () => {
     s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
     s.held = "120000000"
     await render()
-    expect(container.textContent).toContain("Flights")
+    expect(container.textContent).toContain("Flights pot")
     expect(container.textContent).toContain("2 of 3 approve")
-    expect(container.textContent).toContain("$120")
-    expect(container.textContent).toContain("No goal")
-    expect(container.textContent).toContain("Savings · coming soon")
+    expect(container.textContent).toContain("$120.00")
+    expect(container.textContent).not.toContain("Savings")
     await act(async () => button("Add to the pot")!.click())
     expect(navigate).toHaveBeenCalledWith("/pots/pot#frag", { state: { potScreen: "add" } })
   })
@@ -150,8 +153,9 @@ describe("group pot", () => {
     }
     s.rows = [row]
     await render()
-    const entry = button("Pay @ada $5.00")!
-    expect(entry.textContent).toContain("@maya · 1 of 2")
+    const entry = button("Pay @ada $5")!
+    expect(entry.textContent).toContain("@maya wants to pay @ada $5")
+    expect(container.textContent).toContain("1 of 2")
     const approve = [...container.querySelectorAll("button")].find(
       (b) => b.textContent === "Approve",
     )!

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { getActiveNetworkId, RequestStorage, resolveAssetConstants } from "@obsidion/front-core"
-import { Card, CopyableLinkRow, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Card, GradientInitialAvatar, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
@@ -11,11 +11,11 @@ import { resolveXmtpAddress } from "../contacts/requestActions"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { inviteRowState, useInviteResend, type InviteDelivery } from "../paylink/inviteResend"
 import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
-import { GroupShell } from "./GroupScreen"
+import { GroupAvatar, GroupPage } from "./GroupListRows"
 import { groupXmtpDeps, sendGroupInvites } from "./groupInvites"
 import { groupManifestUrl, groupRoute } from "./groupManifest"
 import { ProgressBar } from "./groupPot"
-import { memberJoinStates, needsSetup } from "./groupSetup"
+import { countWord, memberJoinStates, needsSetup } from "./groupSetup"
 import { openGroup } from "./groupStore"
 import { useGroup } from "./useGroup"
 
@@ -51,15 +51,14 @@ export function GroupSetupScreen() {
 
   if (!group) {
     return (
-      <GroupShell title="Set up" onBack={back}>
-        <span className="ww-pot-hint" style={{ marginTop: 24 }}>
-          This group isn't on this device.
-        </span>
-      </GroupShell>
+      <GroupPage title="Set up" onBack={back}>
+        <span className="ww-pot-hint">This group isn't on this device.</span>
+      </GroupPage>
     )
   }
 
   const joined = states?.filter((s) => s.joined).length ?? 1
+  const title = group.name ?? "Group"
   const link = groupManifestUrl(location.origin, {
     groupId,
     ...(group.name ? { name: group.name } : {}),
@@ -98,18 +97,19 @@ export function GroupSetupScreen() {
   }
 
   return (
-    <GroupShell title="Set up" onBack={back}>
-      <div className="ww-pot-hero">
+    <GroupPage title="Set up" onBack={back}>
+      <div className="ww-pot-hero" style={{ alignItems: "center", gap: 8, padding: 0 }}>
+        <GroupAvatar name={title} size={64} />
         <span className="ww-pot-hero__amount" style={{ fontSize: 24 }}>
-          {group.name ?? "Group"}
+          {title}
         </span>
-        <span className="ww-pot-hero__sub">
+        <span className="ww-pot-hint" style={{ fontSize: 14 }}>
           {joined} of {group.members.length} have joined
         </span>
       </div>
       <ProgressBar percent={(joined * 100) / group.members.length} />
 
-      <Card radius={16} padding={16} style={{ marginTop: 16 }}>
+      <Card radius={20} padding={14}>
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           {(states ?? []).map((s) => {
             const mine = s.tag === myTag
@@ -120,31 +120,32 @@ export function GroupSetupScreen() {
               resend: resend.stateFor(s.tag),
             })
             return (
-              <div key={s.tag} className="ww-links__row">
-                <span className="ww-links__text">
-                  <span className="ww-links__title">{mine ? "You" : label(s.tag)}</span>
-                  <span className="ww-links__sub">
-                    {mine
-                      ? "Created the group"
-                      : s.joined
-                      ? "Joined"
-                      : row.tone
-                      ? row.label
-                      : s.sentAt !== undefined
-                      ? `Invite sent ${sentLabel(s.sentAt)}`
-                      : "Not invited yet"}
+              <div key={s.tag} className="ww-pot-row">
+                <span className="ww-pot-row__lead">
+                  <GradientInitialAvatar name={s.tag} size={28} />
+                  <span>
+                    {mine ? "You" : label(s.tag)}
+                    <small>
+                      {mine
+                        ? "Created the group"
+                        : s.joined
+                        ? "Joined"
+                        : row.tone
+                        ? row.label
+                        : s.sentAt !== undefined
+                        ? `Invite sent ${sentLabel(s.sentAt)}`
+                        : "Not invited yet"}
+                    </small>
                   </span>
                 </span>
                 {s.joined ? (
-                  <span className="ww-pot-row__status">
-                    <span className="ww-links__title" data-tone="green">
-                      Joined
-                    </span>
+                  <span data-tone="green" style={{ fontSize: 13, fontWeight: 600 }}>
+                    Joined
                   </span>
                 ) : (
                   <button
                     type="button"
-                    className="zkm-btn-reset zkm-pressable ww-pot-row__action"
+                    className="zkm-btn-reset zkm-pressable ww-pot-pill"
                     disabled={row.resendDisabled}
                     onClick={() => void resend.run(s.tag, () => resendInvite(s.tag))}
                   >
@@ -157,25 +158,44 @@ export function GroupSetupScreen() {
         </div>
       </Card>
 
-      <div style={{ marginTop: 16 }}>
-        <CopyableLinkRow url={link} copied={copied} onCopy={copy} ariaLabel="Copy" />
+      <div className="zkm-field__box" style={{ paddingRight: 8, borderRadius: 14 }}>
+        <span
+          className="zkm-field__input"
+          style={{
+            lineHeight: "48px",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {link.replace(/^https?:\/\//, "")}
+        </span>
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-pot-pill"
+          data-primary
+          style={{ height: 32 }}
+          onClick={copy}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
       </div>
-      <span className="ww-pot-hint" style={{ display: "block", marginTop: 8, textAlign: "center" }}>
-        The link only works for the people above. Members can't be added once the group opens.
+      <span className="ww-pot-hint" style={{ textAlign: "center" }}>
+        The link only works for the {countWord(group.members.length)} people above. Members can't be
+        added once the group opens.
       </span>
 
-      <div style={{ marginTop: 24 }}>
-        <PrimaryGradientButton
-          title="Open the group"
-          onClick={() => {
-            openGroup(accountLocalStorage, groupId)
-            navigate(groupRoute(groupId), { replace: true })
-          }}
-        />
-      </div>
-      <span className="ww-pot-hint" style={{ display: "block", marginTop: 8, textAlign: "center" }}>
+      <div style={{ flex: 1 }} />
+      <PrimaryGradientButton
+        title="Open the group"
+        onClick={() => {
+          openGroup(accountLocalStorage, groupId)
+          navigate(groupRoute(groupId), { replace: true })
+        }}
+      />
+      <span className="ww-pot-hint" style={{ textAlign: "center" }}>
         Opens on its own when everyone has joined.
       </span>
-    </GroupShell>
+    </GroupPage>
   )
 }
