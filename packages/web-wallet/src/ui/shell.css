@@ -2063,6 +2063,12 @@
     opacity: 1;
   }
 }
+/* Each route's page fades in as it mounts. Opacity only: a transform would trap its fixed overlays. */
+@media (prefers-reduced-motion: no-preference) {
+  .ww-content > :not(.ww-shell-header) {
+    animation: ww-fade-in 0.18s ease;
+  }
+}
 @keyframes ww-sheet-in {
   from {
     opacity: 0;
