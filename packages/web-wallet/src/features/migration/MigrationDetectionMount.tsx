@@ -1012,6 +1012,7 @@ export function MigrationDetectionMount() {
       address: upgradeAddress,
       create: () => void onMigrateRef.current(),
       creating: runActive && !upgradeAddress,
+      creatingNote: depositToUpgradeCopy.creating,
       fee: depositTerms?.fee,
       floor,
       ask:

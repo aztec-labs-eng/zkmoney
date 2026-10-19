@@ -795,6 +795,27 @@ describe("DepositScreen — an explicit target", () => {
     expect(depositAddress).not.toHaveBeenCalled()
   })
 
+  it("shows the target's line while its address is made", async () => {
+    const note = "Just a moment, we're making your address private."
+    create.mockImplementation(() =>
+      root.render(screen(target({ creating: true, creatingNote: note }))),
+    )
+    await render(target({ creatingNote: note }))
+    await press("Continue")
+    expect(text()).toContain(CREATING)
+    expect(text()).toContain(note)
+  })
+
+  it("keeps the usual line for a target that names none", async () => {
+    create.mockImplementation(() =>
+      root.render(screen(target({ kind: "registration", creating: true }))),
+    )
+    await render(target({ kind: "registration" }))
+    await press("Continue")
+    expect(text()).toContain(CREATING)
+    expect(text()).toContain("You'll copy it into your exchange or wallet next.")
+  })
+
   it("rounds the floor up in a coin with fewer decimals, so a fee-only balance still waits", async () => {
     extraCoins.push({ symbol: "USDC", decimals: 6, icon: "" })
     vi.useFakeTimers()

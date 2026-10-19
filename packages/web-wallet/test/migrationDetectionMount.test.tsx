@@ -311,6 +311,7 @@ describe("MigrationDetectionMount — metadata external funding", () => {
       fee: terms.fee,
       floor: terms.minimumAmount,
       ask: 10n ** 18n,
+      creatingNote: "Just a moment, we're making your address private.",
     })
     expect(h.runMetadata).not.toHaveBeenCalled()
     await act(async () => target().create!())

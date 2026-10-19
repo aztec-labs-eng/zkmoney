@@ -917,7 +917,7 @@ export function DepositScreen({
           address={shown?.address}
           paymentUri={paymentUri}
           publishing={!!shown?.publishing}
-          creatingNote={capped ? new AddressesPublishingError().message : undefined}
+          creatingNote={capped ? new AddressesPublishingError().message : target?.creatingNote}
           canCopy={ready}
           copied={copied}
           onCopy={copyAddress}

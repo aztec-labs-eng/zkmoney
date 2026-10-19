@@ -73,6 +73,7 @@ export const depositToUpgradeCopy = {
   tip: "The upgrade works as a deposit, and every deposit pays a small network fee that comes out of what you send.",
   button: "Deposit funds & upgrade",
   depositTitle: "Deposit to upgrade",
+  creating: "Just a moment, we're making your address private.",
 }
 
 /** Under a running upgrade, until it no longer needs the tab. */

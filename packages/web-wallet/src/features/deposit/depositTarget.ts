@@ -18,6 +18,8 @@ export interface DepositTarget {
   /** Starts making the address; `creating` until it appears. */
   create?(): void
   creating?: boolean
+  /** The line under "Creating your address..." while it is made. */
+  creatingNote?: string
   /** What the sweep takes. Fixed by the target, so the funding sheet never reads it again. */
   fee?: bigint
   /** The least the address must hold for its sweep; less waits there. */
