@@ -67,7 +67,8 @@ const NEEDS: Record<WalletAction, { name?: true; claim?: true; rail?: true }> = 
 export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdict {
   const needs = NEEDS[action]
   if (needs.name && !s.named) return "name"
-  if (needs.claim && s.claimPending && !(action === "deposit" && s.depositOwed)) return "home"
+  if (action === "deposit" && s.depositOwed) return "open"
+  if (needs.claim && s.claimPending) return "home"
   const upgrade = s.demo ? undefined : upgradeVerdict(s)
   if (upgrade) return upgrade
   if (!needs.rail || s.demo) return "open"

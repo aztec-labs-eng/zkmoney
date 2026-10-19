@@ -75,6 +75,13 @@ describe("whether an action may start", () => {
     expect(actionVerdict("savings", claiming)).toBe("open")
   })
 
+  it("keeps a deposit the registration owes open, whatever the upgrade's state", () => {
+    for (const upgrade of ["checking", "failed", "offered"] as const) {
+      expect(actionVerdict("deposit", { ...ready, depositOwed: true, upgrade })).toBe("open")
+      expect(actionVerdict("send", { ...ready, depositOwed: true, upgrade })).not.toBe("open")
+    }
+  })
+
   it("waits on the sponsored rail only for the actions it carries", () => {
     for (const action of ["send", "withdraw", "link"] as const) {
       expect(actionVerdict(action, { ...ready, railPending: undefined })).toBe("checking")
