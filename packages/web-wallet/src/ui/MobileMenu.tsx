@@ -40,7 +40,12 @@ function MenuDialog({
     document.documentElement.style.overflow = "hidden"
     dialog.showModal()
     dialog.querySelector<HTMLElement>('[aria-label="Close menu"]')?.focus()
+    // The slide starts from a painted frame, so the work of opening cannot swallow it.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => dialog.setAttribute("data-shown", ""))
+    })
     return () => {
+      cancelAnimationFrame(frame)
       dialog.close()
       document.documentElement.style.overflow = previousOverflow
       if (document.activeElement && document.activeElement !== document.body) return
