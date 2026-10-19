@@ -7556,6 +7556,45 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-pot-hint[data-tone="pink"] {
   color: var(--accent-pink);
 }
+/* Owing is a warning, not an error. */
+.ww-pot-hero__amount[data-tone="warn"],
+.ww-pot-row [data-tone="warn"],
+.ww-links__row [data-tone="warn"] {
+  color: var(--accent-amber);
+}
+.ww-links__row [data-tone="green"] {
+  color: var(--accent-green);
+}
+.ww-links__row [data-tone="pink"] {
+  color: var(--accent-pink);
+}
+.ww-pot-bar {
+  display: block;
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.ww-pot-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--gradient-brand);
+}
+.ww-pot-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--gradient-brand);
+}
 /* A row whose control the row above it has taken over. */
 .ww-pot-row[data-disabled] {
   opacity: 0.45;

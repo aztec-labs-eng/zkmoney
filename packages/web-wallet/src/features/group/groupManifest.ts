@@ -22,6 +22,12 @@ const VERSION = "g1"
 /** In-app path a group manifest resolves to. */
 export const GROUP_PATH = "/groups"
 
+export type GroupView = "setup" | "chat" | "settle" | "pot"
+
+/** In-app route to one group screen. The fragment is the group id. */
+export const groupRoute = (groupId: string, view?: GroupView): string =>
+  `${GROUP_PATH}${view ? `/${view}` : ""}#${groupId}`
+
 const TAG = /^[a-z0-9_-]{1,64}$/
 const PUBKEY = /^[0-9a-f]{128}$/
 const ADDRESS = /^[0-9a-f]{64}$/

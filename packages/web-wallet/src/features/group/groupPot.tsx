@@ -1,0 +1,427 @@
+/**
+ * The seam between a group and the pots started inside it. A pot's link reaches the group as a
+ * signed `group-pot` entry; from there the group screens summarise it and the pot screen reads the
+ * group's tab to settle it in a payout.
+ */
+import { useEffect, useState } from "react"
+import { useNavigate } from "react-router-dom"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import {
+  checkPotPayout,
+  groupNets,
+  PotSignatureStore,
+  PotStatusStore,
+  sanitizePotName,
+  type GroupLedgerView,
+  type GroupPotPayoutResolver,
+  type PotPayoutEvidence,
+} from "@obsidion/front-core"
+import type { PaylinkParams, PotProposal } from "@obsidion/sdk"
+import { Card, PrimaryGradientButton, RowChevron, SettingsRow } from "@obsidion/web-ds"
+import { getConfig } from "../../config/env"
+import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { usdAtomic } from "../../ui/format"
+import { loadWalletIdentity } from "../identity/walletIdentity"
+import { rememberLink, type DraftStorage } from "../paylink/linkRecords"
+import type { PotGroupTab } from "../paylink/PotComposers"
+import {
+  approvalsNeeded,
+  describePotProposal,
+  groupPotProposals,
+  isApproved,
+  livePotSavings,
+} from "../paylink/potProposals"
+import { paylinkEscrowAddress } from "../paylink/potRoster"
+import { decodeSplitFragment } from "../paylink/splitLink"
+import { money } from "./balanceRows"
+import { announcePayoutSettlement, ledgerStore, pendingRoundId } from "./groupActions"
+import { groupRoute } from "./groupManifest"
+import { listGroups, loadGroup, normalizeTag, rosterTags, type GroupRecord } from "./groupStore"
+
+/** One proposal waiting on approvals, as a group screen lists it. */
+export interface GroupPotProposalRow {
+  hash: string
+  /** "Pay @maya $600". */
+  label: string
+  /** Who asked, as the pot names them. */
+  by: string
+  approvals: number
+  /** Whether this wallet has approved it. */
+  mine: boolean
+}
+
+export interface GroupPotSummary {
+  fragment: string
+  name: string
+  raised: bigint
+  goal?: bigint
+  /** Savings is on for the pot. */
+  earning: boolean
+  /** The profile has no savings deployment. */
+  savingsUnavailable: boolean
+  memberCount: number
+  need: number
+  creatorOnly: boolean
+  ended: boolean
+  proposals: GroupPotProposalRow[]
+  /** Proposals waiting on the viewer's approval. */
+  pendingApprovals: number
+  /** Where the pot opens. */
+  path: string
+}
+
+const potPath = (fragment: string) => `/pots/pot#${fragment}`
+
+function myPotTag(): string {
+  return normalizeTag(loadWalletIdentity()?.handle ?? "")
+}
+
+/** Remember every group pot this wallet is in, so its signatures and status are tracked. */
+export async function attachGroupPots(storage: DraftStorage = accountLocalStorage): Promise<void> {
+  const me = myPotTag()
+  if (!me) return
+  for (const group of listGroups(storage)) {
+    for (const pot of await ledgerStore()
+      .listPots(group.groupId)
+      .catch(() => [])) {
+      try {
+        const params = decodeSplitFragment(pot.potFragment)
+        if (!(params.memberTags ?? []).map(normalizeTag).includes(me)) continue
+        rememberLink(storage, {
+          fragment: pot.potFragment,
+          flavor: "split",
+          role: normalizeTag(pot.by) === me ? "created" : "opened",
+          detail: `${params.members?.length ?? 0} members`,
+          name: sanitizePotName(params.name),
+        })
+      } catch {
+        // A pot link this build cannot read is skipped.
+      }
+    }
+  }
+}
+
+async function summarise(fragment: string, name?: string): Promise<GroupPotSummary | undefined> {
+  let params: PaylinkParams
+  try {
+    params = decodeSplitFragment(fragment)
+  } catch {
+    return undefined
+  }
+  const memberCount = params.members?.length ?? 0
+  const mode = params.potMode ?? "multisig"
+  const threshold = params.potThreshold ?? memberCount
+  const tags = (params.memberTags ?? []).map(normalizeTag)
+  const meIdx = tags.indexOf(myPotTag())
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const address = await paylinkEscrowAddress(fragment, params)
+    .then((a) => a.toString())
+    .catch(() => undefined)
+  const snapshot = address ? await PotStatusStore.get(webStorage).get(address) : null
+  const rows = address ? await PotSignatureStore.get(webStorage).list(address) : []
+  const groups = groupPotProposals(rows, memberCount)
+  const now = Date.now() / 1000
+  const who = (address: string) => {
+    const idx = (params.members ?? []).findIndex(
+      (m) => m.toString().toLowerCase() === address.toLowerCase(),
+    )
+    return idx === meIdx ? "You" : tags[idx] ? `@${tags[idx]}` : "someone"
+  }
+  const proposals = groups
+    .filter(
+      (g) =>
+        g.proposal.action !== "savings-setting" &&
+        Number(g.proposal.validUntil) > now &&
+        !isApproved(g.signers, mode, threshold),
+    )
+    .map((g) => ({
+      hash: g.hash,
+      label: describePotProposal(g.proposal, who, (v) => usdAtomic(v, decimals)),
+      by: g.proposer === meIdx ? "You" : tags[g.proposer] ? `@${tags[g.proposer]}` : "someone",
+      approvals: mode === "creator-only" ? (g.signers.includes(0) ? 1 : 0) : g.signers.length,
+      mine: g.signers.includes(meIdx),
+    }))
+  const savingsUnavailable = !params.potSavingsToken || params.potSavingsToken.isZero()
+  return {
+    fragment,
+    name: sanitizePotName(params.name) ?? name ?? "Pot",
+    raised: BigInt(snapshot?.held ?? "0"),
+    ...(params.potGoal ? { goal: params.potGoal } : {}),
+    earning:
+      !savingsUnavailable && livePotSavings(params.potSavings ?? true, groups, mode, threshold),
+    savingsUnavailable,
+    memberCount,
+    need: approvalsNeeded(mode, threshold),
+    creatorOnly: mode === "creator-only",
+    ended: !!snapshot?.ended,
+    proposals,
+    pendingApprovals: proposals.filter((p) => !p.mine).length,
+    path: potPath(fragment),
+  }
+}
+
+/** The pot to show per group id: the newest one still open, else the newest. */
+export function useGroupPots(groupIds: string[]): Map<string, GroupPotSummary> {
+  const [pots, setPots] = useState<Map<string, GroupPotSummary>>(() => new Map())
+  const key = groupIds.join("|")
+  useEffect(() => {
+    let live = true
+    const read = async () => {
+      const next = new Map<string, GroupPotSummary>()
+      for (const groupId of groupIds) {
+        const entries = await ledgerStore()
+          .listPots(groupId)
+          .catch(() => [])
+        const summaries: GroupPotSummary[] = []
+        for (const entry of [...entries].reverse()) {
+          const summary = await summarise(entry.potFragment, entry.name).catch(() => undefined)
+          if (summary) summaries.push(summary)
+        }
+        const pick = summaries.find((s) => !s.ended) ?? summaries[0]
+        if (pick) next.set(groupId, pick)
+      }
+      if (live) setPots(next)
+    }
+    void read()
+    const refresh = () => void read()
+    const stops = [
+      ledgerStore().subscribe(refresh),
+      PotStatusStore.get(webStorage).subscribe(refresh),
+      PotSignatureStore.get(webStorage).subscribe(refresh),
+    ]
+    return () => {
+      live = false
+      stops.forEach((stop) => stop())
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return pots
+}
+
+/** Opens the pot screen on one of its sub-screens. */
+export interface PotRouteState {
+  potScreen?: "add" | "propose"
+  proposal?: string
+}
+
+/** The pot card on the group home, or the way to start one. */
+export function GroupPotCard({ group }: { group: GroupRecord }) {
+  const navigate = useNavigate()
+  const pot = useGroupPots([group.groupId]).get(group.groupId)
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  if (!pot || pot.ended) {
+    return (
+      <div style={{ marginTop: 16 }}>
+        <SettingsRow
+          label="Start a pot"
+          labelSize={15}
+          description="Collect money up front to save as you spend."
+          onClick={() => navigate(groupRoute(group.groupId, "pot"))}
+          trailing={<RowChevron />}
+        />
+      </div>
+    )
+  }
+  const open = (state: PotRouteState) => navigate(pot.path, { state })
+  const percent = pot.goal && pot.goal > 0n ? Number((pot.raised * 100n) / pot.goal) : 0
+  return (
+    <Card radius={16} padding={16} style={{ marginTop: 16 }}>
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-pressable ww-pot-label"
+        style={{ width: "100%" }}
+        onClick={() => open({})}
+      >
+        <span className="zkm-field__label">{pot.name}</span>
+        <span className="ww-pot-label__count">
+          {pot.creatorOnly ? "Creator approves" : `${pot.need} of ${pot.memberCount} approve`}
+        </span>
+      </button>
+      <span className="ww-pot-hero__amount" style={{ fontSize: 28 }}>
+        {money(pot.raised, decimals)}
+      </span>
+      <span className="ww-pot-hint" style={{ display: "block" }}>
+        {pot.goal ? `${money(pot.raised, decimals)} of ${money(pot.goal, decimals)}` : "No goal"}
+      </span>
+      {pot.goal && <ProgressBar percent={percent} />}
+      <span className="ww-pot-hint" style={{ display: "block", marginTop: 4 }}>
+        {pot.savingsUnavailable
+          ? "Savings · coming soon"
+          : pot.earning
+          ? "Savings on"
+          : "Savings off"}
+      </span>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 12 }}>
+        <PrimaryGradientButton title="Add to the pot" onClick={() => open({ potScreen: "add" })} />
+        <PrimaryGradientButton
+          title="Propose"
+          buttonStyle="dark"
+          onClick={() => open({ potScreen: "propose" })}
+        />
+      </div>
+    </Card>
+  )
+}
+
+/** The group pot's proposals still waiting on approvals, for the group's activity. */
+export function GroupPotProposals({ group }: { group: GroupRecord }) {
+  const navigate = useNavigate()
+  const pot = useGroupPots([group.groupId]).get(group.groupId)
+  if (!pot || pot.ended || pot.proposals.length === 0) return null
+  return (
+    <>
+      {pot.proposals.map((p) => (
+        <SettingsRow
+          key={p.hash}
+          label={p.label}
+          labelSize={14}
+          description={`${p.by} · ${p.approvals} of ${pot.need}`}
+          onClick={() => navigate(pot.path, { state: { proposal: p.hash } })}
+          trailing={
+            <span className="ww-pot-row__status">
+              {p.mine ? "Approved" : <span className="ww-pot-row__action">Approve</span>}
+              <RowChevron />
+            </span>
+          }
+        />
+      ))}
+    </>
+  )
+}
+
+/**
+ * The group a pot was started in, as the pot screen needs it: the tab to settle in a payout, the
+ * check an approver runs on a payout that settles it, and what to record once it has run.
+ */
+export function usePotGroupTab(params: PaylinkParams | null): PotGroupTab | undefined {
+  const navigate = useNavigate()
+  const groupId = params?.potGroupId
+  const [ledger, setLedger] = useState<GroupLedgerView>()
+  useEffect(() => {
+    if (!groupId) return
+    const read = () =>
+      void ledgerStore()
+        .list(groupId)
+        .then(setLedger)
+        .catch(() => undefined)
+    read()
+    return ledgerStore().subscribe((id) => {
+      if (id === groupId.toLowerCase()) read()
+    })
+  }, [groupId])
+  const group = groupId ? loadGroup(accountLocalStorage, groupId) : null
+  if (!group || !params) return undefined
+  const tab: PotGroupTab = {
+    name: group.name ?? "the group",
+    onOpenChat: () => navigate(groupRoute(group.groupId, "chat")),
+  }
+  if (!ledger) return tab
+  let nets
+  try {
+    nets = groupNets(ledger.expenses, rosterTags(group), ledger.settled)
+  } catch {
+    return tab
+  }
+  const settles = { groupId: group.groupId, round: pendingRoundId(group, ledger) }
+  const evidence = (p: PotProposal): PotPayoutEvidence | undefined =>
+    p.action === "close" && p.settles?.groupId === group.groupId
+      ? {
+          round: p.settles.round,
+          memberTags: params.memberTags ?? [],
+          shares: p.shares.slice(0, params.members?.length ?? 0),
+        }
+      : undefined
+  return {
+    ...tab,
+    settle: { nets, settles },
+    payoutProblem: (p) => {
+      const payout = evidence(p)
+      if (!payout) return null
+      const checked = checkPotPayout(payout, {
+        groupId: group.groupId,
+        roster: rosterTags(group),
+        expenses: ledger.expenses,
+        settled: ledger.settled.filter((edge) => edge.round !== payout.round),
+      })
+      return checked.ok ? null : "This payout doesn't match the group's tab on this device."
+    },
+    onPayout: (p, txHash) => {
+      const payout = evidence(p)
+      if (!payout) return
+      void announcePayoutSettlement(group, myPotTag(), payout, txHash).catch((e) =>
+        console.warn("[groups] payout settlement not recorded", e),
+      )
+    },
+  }
+}
+
+/** The approved payouts of a group's pots that settle `round`, for the ledger ingest. */
+export function createGroupPotPayoutResolver(): GroupPotPayoutResolver {
+  return {
+    async resolvePotPayouts(groupId: string, round: string): Promise<PotPayoutEvidence[]> {
+      const out: PotPayoutEvidence[] = []
+      for (const pot of await ledgerStore().listPots(groupId)) {
+        try {
+          const params = decodeSplitFragment(pot.potFragment)
+          const n = params.members?.length ?? 0
+          const address = await paylinkEscrowAddress(pot.potFragment, params)
+          const rows = await PotSignatureStore.get(webStorage).list(address.toString())
+          for (const g of groupPotProposals(rows, n)) {
+            const p = g.proposal
+            if (p.action !== "close" || p.settles?.groupId !== groupId) continue
+            if (p.settles.round !== round) continue
+            if (!isApproved(g.signers, params.potMode ?? "multisig", params.potThreshold ?? n)) {
+              continue
+            }
+            out.push({ round, memberTags: params.memberTags ?? [], shares: p.shares.slice(0, n) })
+          }
+        } catch {
+          // A pot this device cannot read settles nothing.
+        }
+      }
+      return out
+    },
+  }
+}
+
+/** `"Flights pot · earning"` over `"$1,240 of $2,000"` and a progress bar, as a group row shows it. */
+export function GroupPotStrip({ pot, decimals }: { pot: GroupPotSummary; decimals: number }) {
+  const percent =
+    pot.goal && pot.goal > 0n ? Number((pot.raised * 100n) / pot.goal) : pot.raised > 0n ? 100 : 0
+  return (
+    <span className="ww-links__text">
+      <span className="ww-pot-row">
+        <span className="ww-pot-row__who">
+          {pot.name}
+          {pot.earning ? " · earning" : ""}
+        </span>
+        <span className="ww-pot-row__status">
+          {money(pot.raised, decimals)}
+          {pot.goal ? ` of ${money(pot.goal, decimals)}` : ""}
+          {pot.pendingApprovals > 0 && (
+            <span className="ww-pot-badge" aria-label={`${pot.pendingApprovals} waiting`}>
+              {pot.pendingApprovals}
+            </span>
+          )}
+        </span>
+      </span>
+      <ProgressBar percent={percent} />
+    </span>
+  )
+}
+
+export function ProgressBar({ percent }: { percent: number }) {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)))
+  return (
+    <span
+      className="ww-pot-bar"
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={clamped}
+    >
+      <i style={{ width: `${clamped}%` }} />
+    </span>
+  )
+}

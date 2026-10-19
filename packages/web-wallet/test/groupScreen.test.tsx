@@ -1,7 +1,6 @@
-/** The group screen: costs, balances and the one settle-up that moves money. The refusal path is
- *  the load-bearing one — a round that does not match this device's own ledger is shown as a
- *  refusal, never as a demand for money, because that is what stops a member proposing a
- *  settlement in their own favour. */
+/** The group screens: the home, the creator's setup step, settle up and the chat. The refusal path
+ *  is the load-bearing one on settle up: a round that does not match this device's own ledger is
+ *  shown as a refusal, never as a demand for money. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -14,17 +13,21 @@ const usd = (n: number) => BigInt(Math.round(n * 10 ** DECIMALS))
 const GROUP_ID = "1700000000-ab12cd"
 const ROSTER = ["me", "alice", "bob"]
 const PUBKEY = `0x${"11".repeat(64)}`
+const NOW = Date.now()
 
 const navigate = vi.fn()
-const ledgerState: { view: unknown } = { view: undefined }
+const ledgerState: { view: unknown; chat: unknown } = { view: undefined, chat: undefined }
 const roundState: { value: unknown } = { value: undefined }
+const requests: { rows: unknown[] } = { rows: [] }
 const addExpense = vi.fn(async () => ({}))
 const voidExpense = vi.fn(async () => ({}))
-const proposeSettlement = vi.fn(async () => ({}))
+const proposeSettlement = vi.fn(async () => ({ round: { round: "0xproposed" } }))
 const announceSettledEdge = vi.fn(async (..._args: unknown[]) => ({}))
+const sendMessage = vi.fn(async (..._args: unknown[]) => ({}))
+const setReaction = vi.fn(async (..._args: unknown[]) => ({}))
+const sendNudge = vi.fn(async (..._args: unknown[]) => ({}))
 const sendToContact = vi.fn(async (..._args: unknown[]) => ({ txHash: "0xtx" }))
 const reportError = vi.fn()
-const groups: { rows: unknown[] } = { rows: [] }
 
 const expense = (over: Record<string, unknown> = {}) => ({
   id: "e1",
@@ -34,7 +37,7 @@ const expense = (over: Record<string, unknown> = {}) => ({
   amount: usd(60),
   between: ROSTER,
   splitKind: "equal",
-  recordedAt: 1,
+  recordedAt: NOW - 1000,
   recordedBy: "alice",
   signature: "0x",
   ...over,
@@ -50,6 +53,14 @@ const ledger = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
+const chat = (over: Record<string, unknown> = {}) => ({
+  messages: [],
+  reactions: [],
+  nudges: [],
+  malformed: 0,
+  ...over,
+})
+
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
@@ -58,10 +69,8 @@ vi.mock("@obsidion/core/constants", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/core/constants")>()),
   tokenDecimalsForNetwork: () => DECIMALS,
 }))
-// The arithmetic is front-core's and covered there; the screen only has to read it back.
 /** The XMTP announce a resend goes through, and the bindings it resolves against. */
 const announce = vi.fn(async (..._args: unknown[]) => ({ status: "sent" }))
-const broadcaster: { value: { announce: typeof announce } | null } = { value: { announce } }
 const xmtpAddresses: { byTag: Record<string, string> } = { byTag: {} }
 const addIfAbsent = vi.fn(async (..._args: unknown[]) => ({ inserted: false }))
 
@@ -70,20 +79,9 @@ vi.mock("@obsidion/front-core", async () => {
     "@obsidion/front-core",
   )
   return {
-    expenseProblem: actual.expenseProblem,
-    expenseShares: actual.expenseShares,
-    groupNets: actual.groupNets,
-    parseEscrowAmount: actual.parseEscrowAmount,
-    sanitizeExpenseDescription: actual.sanitizeExpenseDescription,
-    sanitizePotName: actual.sanitizePotName,
-    POT_NAME_MAX_BYTES: actual.POT_NAME_MAX_BYTES,
-    money: actual.money,
-    parsePotInviteRequestId: actual.parsePotInviteRequestId,
-    parsePotLinkRequestId: actual.parsePotLinkRequestId,
-    potInviteRequestId: actual.potInviteRequestId,
-    potLinkRequestId: actual.potLinkRequestId,
+    ...actual,
     RequestStorage: {
-      get: () => ({ list: async () => [], subscribe: () => () => {}, addIfAbsent }),
+      get: () => ({ list: async () => requests.rows, subscribe: () => () => {}, addIfAbsent }),
     },
     useContactsDirectory: () => ({ contacts: [] }),
     getActiveNetworkId: () => "net",
@@ -91,7 +89,7 @@ vi.mock("@obsidion/front-core", async () => {
   }
 })
 vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({
-  getRequestBroadcaster: () => broadcaster.value,
+  getRequestBroadcaster: () => ({ announce }),
 }))
 vi.mock("../src/features/contacts/requestActions", () => ({
   resolveXmtpAddress: async (tag: string) => xmtpAddresses.byTag[tag] ?? null,
@@ -113,10 +111,17 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
     tokenService: { tokenAddress: { toString: () => "0xtoken" } },
   }),
 }))
-vi.mock("../src/features/group/groupSync", () => ({ syncGroupsFromRequests: () => groups.rows }))
+// Group pots have their own suite.
+vi.mock("../src/features/group/groupPot", () => ({
+  useGroupPots: () => new Map(),
+  GroupPotCard: () => null,
+  GroupPotProposals: () => null,
+  ProgressBar: () => null,
+}))
 vi.mock("../src/features/group/groupActions", () => ({
   ledgerStore: () => ({
     list: async () => ledgerState.view,
+    listChat: async () => ledgerState.chat,
     subscribe: () => () => {},
   }),
   liveRound: () => roundState.value,
@@ -124,16 +129,12 @@ vi.mock("../src/features/group/groupActions", () => ({
   voidExpense: (...args: unknown[]) => voidExpense(...(args as [])),
   proposeSettlement: (...args: unknown[]) => proposeSettlement(...(args as [])),
   announceSettledEdge: (...args: unknown[]) => announceSettledEdge(...(args as [])),
+  sendMessage: (...args: unknown[]) => sendMessage(...(args as [])),
+  setReaction: (...args: unknown[]) => setReaction(...(args as [])),
+  sendNudge: (...args: unknown[]) => sendNudge(...(args as [])),
 }))
-vi.mock("@obsidion/web-ds", () => ({
-  Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  ScreenNavBar: ({ title, subtitle }: { title: string; subtitle?: string }) => (
-    <header>
-      <h1>{title}</h1>
-      <p>{subtitle}</p>
-    </header>
-  ),
-  PrimaryGradientButton: ({
+vi.mock("@obsidion/web-ds", () => {
+  const Button = ({
     title,
     onClick,
     isDisabled,
@@ -145,364 +146,472 @@ vi.mock("@obsidion/web-ds", () => ({
     <button disabled={isDisabled} onClick={onClick}>
       {title}
     </button>
-  ),
-  TextField: ({
-    label,
-    value,
-    onChange,
-  }: {
-    label?: string
-    value?: string
-    onChange?: (v: string) => void
-  }) => (
-    <input aria-label={label} value={value ?? ""} onChange={(e) => onChange?.(e.target.value)} />
-  ),
-  Icon: () => null,
-  GradientInitialAvatar: () => null,
-  avatarColors: () => [],
-  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel?: string; onClick?: () => void }) => (
-    <button aria-label={ariaLabel} onClick={onClick} />
-  ),
-}))
+  )
+  return {
+    Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+    ScreenNavBar: ({ title, subtitle }: { title: string; subtitle?: string }) => (
+      <header>
+        <h1>{title}</h1>
+        <p>{subtitle}</p>
+      </header>
+    ),
+    PrimaryGradientButton: Button,
+    HomeQuickActionsRow: ({
+      actions,
+    }: {
+      actions: { title: string; onClick?: () => void; disabled?: boolean }[]
+    }) => (
+      <div>
+        {actions.map((a) => (
+          <Button key={a.title} title={a.title} onClick={a.onClick} isDisabled={a.disabled} />
+        ))}
+      </div>
+    ),
+    CopyableLinkRow: ({ url, onCopy }: { url: string; onCopy?: () => void }) => (
+      <button aria-label="Copy" onClick={onCopy}>
+        {url}
+      </button>
+    ),
+    GlassCircleButton: ({
+      ariaLabel,
+      onClick,
+      disabled,
+    }: {
+      ariaLabel?: string
+      onClick?: () => void
+      disabled?: boolean
+    }) => <button aria-label={ariaLabel} disabled={disabled} onClick={onClick} />,
+    TextField: ({
+      label,
+      placeholder,
+      value,
+      onChange,
+    }: {
+      label?: string
+      placeholder?: string
+      value?: string
+      onChange?: (v: string) => void
+    }) => (
+      <input
+        aria-label={label ?? placeholder}
+        value={value ?? ""}
+        onChange={(e) => onChange?.(e.target.value)}
+      />
+    ),
+    Icon: () => null,
+    GradientInitialAvatar: () => null,
+    avatarColors: () => [],
+    GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+    TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel?: string; onClick?: () => void }) => (
+      <button aria-label={ariaLabel} onClick={onClick} />
+    ),
+  }
+})
 
 const { GroupScreen } = await import("../src/features/group/GroupScreen")
-const { rememberGroup } = await import("../src/features/group/groupStore")
+const { GroupSetupScreen } = await import("../src/features/group/GroupSetupScreen")
+const { GroupSettleScreen } = await import("../src/features/group/GroupSettleScreen")
+const { GroupChatScreen } = await import("../src/features/group/GroupChatScreen")
+const { loadGroup, rememberGroup } = await import("../src/features/group/groupStore")
 
-describe("GroupScreen", () => {
-  let container: HTMLDivElement
-  let root: Root
+let container: HTMLDivElement
+let root: Root
 
-  const render = async (fragment = GROUP_ID) => {
-    await act(async () => {
-      root.render(
-        <MemoryRouter initialEntries={[`/groups#${fragment}`]}>
-          <GroupScreen />
-        </MemoryRouter>,
-      )
-    })
-  }
-
-  const button = (label: string) =>
-    [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!
-
-  /** The waiting-roster row for one member, addressed by the label it leads with. */
-  const rowFor = (who: string) =>
-    [...container.querySelectorAll(".ww-pot-row")].find((row) =>
-      row.querySelector(".ww-pot-row__who")?.textContent?.includes(who),
-    )
-
-  const resendFor = (who: string) => rowFor(who)?.querySelector("button") ?? undefined
-
-  /** A group where only the viewer has delivered a signing key. */
-  const waitingOn = async (tags: string[]) => {
-    for (const key of walletStorage.keys()) walletStorage.removeItem(key)
-    rememberGroup(accountLocalStorage, {
-      groupId: GROUP_ID,
-      name: "Ski trip",
-      members: [{ tag: "me", signerPubkey: PUBKEY }, ...tags.map((tag) => ({ tag }))],
-      role: "created",
-    })
-    await render()
-  }
-
-  beforeEach(() => {
-    container = document.createElement("div")
-    document.body.appendChild(container)
-    root = createRoot(container)
-    for (const key of walletStorage.keys()) walletStorage.removeItem(key)
-    navigate.mockClear()
-    reportError.mockClear()
-    addExpense.mockClear()
-    voidExpense.mockClear()
-    proposeSettlement.mockClear()
-    announceSettledEdge.mockClear()
-    sendToContact.mockClear()
-    announce.mockClear()
-    addIfAbsent.mockClear()
-    broadcaster.value = { announce }
-    xmtpAddresses.byTag = {}
-    ledgerState.view = ledger()
-    roundState.value = undefined
-    groups.rows = []
-    rememberGroup(accountLocalStorage, {
-      groupId: GROUP_ID,
-      name: "Ski trip",
-      members: ROSTER.map((tag) => ({ tag, signerPubkey: PUBKEY })),
-      role: "created",
-    })
+const render = async (element: React.ReactElement, path: string, fragment = GROUP_ID) => {
+  await act(async () => {
+    root.render(<MemoryRouter initialEntries={[`${path}#${fragment}`]}>{element}</MemoryRouter>)
   })
+}
 
-  afterEach(async () => {
-    await act(async () => root.unmount())
-    container.remove()
+const button = (label: string) =>
+  [...container.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label,
+  )!
+
+const type = async (input: HTMLInputElement, value: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
   })
+}
+
+const seed = (over: Record<string, unknown> = {}) => {
+  for (const key of walletStorage.keys()) walletStorage.removeItem(key)
+  rememberGroup(accountLocalStorage, {
+    groupId: GROUP_ID,
+    name: "Ski trip",
+    members: ROSTER.map((tag) => ({ tag, signerPubkey: PUBKEY })),
+    role: "created",
+    openedAt: 1,
+    ...over,
+  })
+}
+
+const inviteRow = (tag: string, status: string, createdAt = NOW - 5 * 60_000) => ({
+  id: `pot-invite-${GROUP_ID}-${tag}`,
+  contactTag: tag,
+  direction: "outgoing",
+  status,
+  createdAt,
+  invite: "split-pot",
+  potKind: "group",
+})
+
+beforeEach(() => {
+  container = document.createElement("div")
+  document.body.appendChild(container)
+  root = createRoot(container)
+  for (const fn of [
+    navigate,
+    reportError,
+    addExpense,
+    voidExpense,
+    proposeSettlement,
+    announceSettledEdge,
+    sendMessage,
+    setReaction,
+    sendNudge,
+    sendToContact,
+    announce,
+    addIfAbsent,
+  ])
+    fn.mockClear()
+  xmtpAddresses.byTag = {}
+  ledgerState.view = ledger()
+  ledgerState.chat = chat()
+  roundState.value = undefined
+  requests.rows = []
+  seed()
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+})
+
+describe("group home", () => {
+  const home = () => render(<GroupScreen />, "/groups")
 
   it("turns away a group this device does not hold", async () => {
-    for (const key of walletStorage.keys()) walletStorage.removeItem(key)
-    await render("1700000000-ffffff")
+    await render(<GroupScreen />, "/groups", "1700000000-ffffff")
     expect(container.textContent).toContain("This group isn't on this device")
   })
 
-  it("leads with the viewer's own balance, over the group's own state", async () => {
+  it("leads with the viewer's own position and who the group owes", async () => {
     ledgerState.view = ledger({ expenses: [expense()] })
-    await render()
+    await home()
     expect(container.querySelector("h1")?.textContent).toBe("Ski trip")
-    expect(container.querySelector("p")?.textContent).toBe("3 members")
     const hero = container.querySelector(".ww-pot-hero")!
     expect(hero.textContent).toContain("You owe")
     expect(hero.textContent).toContain("$20")
-    expect(hero.textContent).toContain("$60 across 1 cost")
+    expect(hero.textContent).toContain("@alice is owed $40 · 1 cost")
   })
 
   it("names a settled-up viewer rather than showing them a zero", async () => {
-    await render()
+    await home()
     expect(container.querySelector(".ww-pot-hero")!.textContent).toContain("Settled up")
   })
 
-  it("lists each cost with its payer and the viewer's own share", async () => {
+  it("shows the latest costs with the viewer's own share", async () => {
     ledgerState.view = ledger({ expenses: [expense()] })
-    await render()
-    expect(container.textContent).toContain("Dinner")
-    expect(container.textContent).toContain("@alice paid")
+    await home()
+    expect(container.textContent).toContain("@alice paid $60 for Dinner")
     expect(container.textContent).toContain("your share $20")
   })
 
-  it("keeps the history and what it nets out to on separate tabs", async () => {
+  it("offers no Remove on somebody else's cost", async () => {
     ledgerState.view = ledger({ expenses: [expense()] })
-    await render()
-    expect(container.textContent).toContain("Dinner")
-    expect(container.textContent).not.toContain("is owed $40")
-    await act(async () => button("Balances").click())
-    expect(container.textContent).toContain("is owed $40")
-    expect(container.textContent).not.toContain("Dinner")
+    await home()
+    expect(button("Remove Dinner")).toBeUndefined()
   })
 
-  it("offers no Remove on somebody else's entry", async () => {
-    ledgerState.view = ledger({ expenses: [expense()] })
-    await render()
-    expect(button("Remove")).toBeUndefined()
-  })
-
-  it("retracts the viewer's own entry", async () => {
+  it("retracts the viewer's own cost", async () => {
     ledgerState.view = ledger({ expenses: [expense({ recordedBy: "me" })] })
-    await render()
-    await act(async () => button("Remove").click())
+    await home()
+    await act(async () => button("Remove Dinner").click())
     expect(voidExpense).toHaveBeenCalledOnce()
   })
 
   it("says the balances do not add up rather than rendering nonsense", async () => {
-    // An entry naming somebody outside the roster makes `groupNets` throw.
     ledgerState.view = ledger({
       expenses: [expense({ payerTag: "mallory", between: ["mallory"] })],
     })
-    await render()
+    await home()
     expect(container.textContent).toContain("These balances don't add up")
-    expect(container.textContent).not.toContain("is owed")
     expect(container.querySelector(".ww-pot-hero")!.textContent).toContain("Not adding up")
   })
 
-  it("opens the add-cost form on demand rather than holding it open", async () => {
-    await render()
-    expect(container.querySelectorAll("input")).toHaveLength(0)
-    expect(button("Add cost")).toBeUndefined()
-    await act(async () => button("Add a cost").click())
-    expect(container.querySelector('[role="dialog"]')).toBeTruthy()
-    expect(button("Add cost")).toBeTruthy()
+  it("opens settle up and the chat on their own screens", async () => {
+    await home()
+    await act(async () => button("Settle up").click())
+    expect(navigate).toHaveBeenCalledWith(`/groups/settle#${GROUP_ID}`)
+    await act(async () => button("Open chat").click())
+    expect(navigate).toHaveBeenCalledWith(`/groups/chat#${GROUP_ID}`)
   })
 
-  it("gates Add cost until the entry is one every device would accept", async () => {
-    await render()
+  it("adds a cost only once every device would accept it", async () => {
+    await home()
     await act(async () => button("Add a cost").click())
-    expect(button("Add cost").disabled).toBe(true)
-    const [description, amount] = [...container.querySelectorAll("input")]
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
-      setter.call(description!, "Dinner")
-      description!.dispatchEvent(new Event("input", { bubbles: true }))
-    })
-    expect(button("Add cost").disabled).toBe(true)
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
-      setter.call(amount!, "60")
-      amount!.dispatchEvent(new Event("input", { bubbles: true }))
-    })
-    expect(button("Add cost").disabled).toBe(false)
-    await act(async () => button("Add cost").click())
+    expect(container.querySelector('[role="dialog"]')).toBeTruthy()
+    expect(button("Add to the tab").disabled).toBe(true)
+    await type(container.querySelector<HTMLInputElement>('input[aria-label="Amount"]')!, "60")
+    await type(container.querySelector<HTMLInputElement>('input[aria-label="What for"]')!, "Dinner")
+    expect(button("Add to the tab").disabled).toBe(false)
+    await act(async () => button("Add to the tab").click())
     expect(addExpense).toHaveBeenCalledOnce()
   })
 
-  describe("settle up", () => {
-    it("says there is nothing to settle when everyone is square", async () => {
-      await render()
-      expect(container.textContent).toContain("Everyone is square")
-      expect(button("Settle up")).toBeUndefined()
-    })
+  it("lists every member's balance under Members", async () => {
+    ledgerState.view = ledger({ expenses: [expense()] })
+    await home()
+    await act(async () => button("Members").click())
+    expect(container.textContent).toContain("is owed $40")
+  })
 
-    it("proposes the round the ledger implies", async () => {
-      ledgerState.view = ledger({ expenses: [expense()] })
-      await render()
-      await act(async () => button("Settle up").click())
-      expect(proposeSettlement).toHaveBeenCalledOnce()
-    })
+  it("holds no invite controls", async () => {
+    seed({ members: [{ tag: "me", signerPubkey: PUBKEY }, { tag: "alice" }] })
+    await home()
+    expect(container.textContent).toContain("Waiting on 1 member to join")
+    expect(button("Resend")).toBeUndefined()
+  })
 
-    it("shows the netted transfers and offers Pay only on the viewer's own", async () => {
-      ledgerState.view = ledger({ expenses: [expense()] })
-      roundState.value = {
-        round: { round: "0xr1", proposedBy: "alice", edges: [] },
-        edges: [
-          {
-            round: "0xr1",
-            fromTag: "me",
-            toTag: "alice",
-            amount: usd(20),
-            paid: false,
-            direction: "owe",
-            counterpartyTag: "alice",
-          },
-          {
-            round: "0xr1",
-            fromTag: "bob",
-            toTag: "me",
-            amount: usd(5),
-            paid: false,
-            direction: "owed",
-            counterpartyTag: "bob",
-          },
-        ],
-      }
-      await render()
-      expect(container.textContent).toContain("You pay @alice $20")
-      expect(container.textContent).toContain("@bob pays you $5")
-      expect(button("Pay")).toBeTruthy()
-      expect(container.textContent).toContain("Waiting")
-    })
+  it("sends the creator to setup while members are still joining", async () => {
+    seed({ openedAt: undefined })
+    requests.rows = [inviteRow("alice", "accepted"), inviteRow("bob", "pending")]
+    await home()
+    expect(navigate).toHaveBeenCalledWith(`/groups/setup#${GROUP_ID}`, { replace: true })
+  })
 
-    it("drives the ordinary transfer flow and announces the edge it cleared", async () => {
-      ledgerState.view = ledger({ expenses: [expense()] })
-      roundState.value = {
-        round: { round: "0xr1", proposedBy: "alice", edges: [] },
-        edges: [
-          {
-            round: "0xr1",
-            fromTag: "me",
-            toTag: "alice",
-            amount: usd(20),
-            paid: false,
-            direction: "owe",
-            counterpartyTag: "alice",
-          },
-        ],
-      }
-      await render()
-      await act(async () => button("Pay").click())
-      expect(sendToContact.mock.calls[0]![1]).toMatchObject({ tag: "alice", amountDisplay: "20" })
-      expect(announceSettledEdge.mock.calls[0]![2]).toMatchObject({
-        round: "0xr1",
-        toTag: "alice",
-        amount: usd(20),
-        txHash: "0xtx",
-      })
-    })
+  it("never sends an invited member to setup", async () => {
+    seed({ openedAt: undefined, role: "joined" })
+    await home()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+})
 
-    it("marks an edge that has been paid instead of offering it again", async () => {
-      roundState.value = {
-        round: { round: "0xr1", proposedBy: "alice", edges: [] },
-        edges: [
-          {
-            round: "0xr1",
-            fromTag: "me",
-            toTag: "alice",
-            amount: usd(20),
-            paid: true,
-            txHash: "0xtx",
-            direction: "owe",
-            counterpartyTag: "alice",
-          },
-        ],
-      }
-      await render()
-      expect(container.textContent).toContain("Paid")
-      expect(button("Pay")).toBeUndefined()
-    })
+describe("group setup", () => {
+  const setup = async () => {
+    seed({ openedAt: undefined })
+    await render(<GroupSetupScreen />, "/groups/setup")
+  }
 
-    it("refuses a round that does not match this device's ledger, and asks for nothing", async () => {
-      ledgerState.view = ledger({ expenses: [expense()] })
-      roundState.value = {
-        round: { round: "0xr1", proposedBy: "alice", edges: [] },
-        refusal: "settlement edges do not match the ledger",
-      }
-      await render()
-      expect(container.textContent).toContain(
-        "@alice proposed a settle up that doesn't match this group's costs",
-      )
-      expect(container.textContent).toContain("settlement edges do not match the ledger")
-      expect(container.textContent).toContain("Nothing has been accepted")
-      expect(button("Pay")).toBeUndefined()
+  it("counts who has joined and offers a resend to who has not", async () => {
+    requests.rows = [inviteRow("alice", "accepted"), inviteRow("bob", "pending")]
+    await setup()
+    expect(container.textContent).toContain("2 of 3 have joined")
+    expect(container.textContent).toContain("Invite sent 5m ago")
+    expect(container.querySelectorAll("button")).toSatisfy(
+      (buttons: NodeListOf<Element>) =>
+        [...buttons].filter((b) => b.textContent === "Resend").length === 1,
+    )
+  })
+
+  it("re-announces the same invite rather than minting a second row", async () => {
+    requests.rows = [inviteRow("alice", "accepted"), inviteRow("bob", "pending")]
+    xmtpAddresses.byTag.bob = "0xbob"
+    await setup()
+    await act(async () => button("Resend").click())
+    expect(announce).toHaveBeenCalledTimes(1)
+    expect(announce.mock.calls[0]![0]).toMatchObject({
+      requestId: `pot-invite-${GROUP_ID}-bob`,
+      potKind: "group",
+    })
+    expect(button("Sent").disabled).toBe(true)
+  })
+
+  it("names the stale-binding case rather than blaming the send", async () => {
+    requests.rows = [inviteRow("alice", "accepted"), inviteRow("bob", "pending")]
+    await setup()
+    await act(async () => button("Resend").click())
+    expect(announce).not.toHaveBeenCalled()
+    expect(container.textContent).toContain("No messaging address")
+  })
+
+  it("opens the group on demand", async () => {
+    requests.rows = [inviteRow("alice", "pending"), inviteRow("bob", "pending")]
+    await setup()
+    await act(async () => button("Open the group").click())
+    expect(loadGroup(accountLocalStorage, GROUP_ID)?.openedAt).toBeTypeOf("number")
+    expect(navigate).toHaveBeenCalledWith(`/groups#${GROUP_ID}`, { replace: true })
+  })
+
+  it("opens on its own once everyone has joined", async () => {
+    requests.rows = [inviteRow("alice", "accepted"), inviteRow("bob", "accepted")]
+    await setup()
+    expect(loadGroup(accountLocalStorage, GROUP_ID)?.openedAt).toBeTypeOf("number")
+    expect(navigate).toHaveBeenCalledWith(`/groups#${GROUP_ID}`, { replace: true })
+  })
+
+  it("hands out the join link", async () => {
+    const writeText = vi.fn(async (_text: string) => {})
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+    requests.rows = [inviteRow("alice", "pending"), inviteRow("bob", "pending")]
+    await setup()
+    await act(async () => button("Copy").click())
+    expect(writeText.mock.calls[0]![0]).toContain("/groups#g1.")
+  })
+})
+
+describe("settle up", () => {
+  const settle = () => render(<GroupSettleScreen />, "/groups/settle")
+
+  it("says what the viewer owes, to whom and for what, then proposes and pays", async () => {
+    ledgerState.view = ledger({ expenses: [expense()] })
+    await settle()
+    expect(container.textContent).toContain("You owe")
+    expect(container.textContent).toContain("to @alice for Dinner")
+    await act(async () => button("Pay @alice $20").click())
+    expect(proposeSettlement).toHaveBeenCalledOnce()
+    expect(sendToContact.mock.calls[0]![1]).toMatchObject({ tag: "alice", amountDisplay: "20" })
+    expect(announceSettledEdge.mock.calls[0]![2]).toMatchObject({
+      round: "0xproposed",
+      toTag: "alice",
+      amount: usd(20),
+      txHash: "0xtx",
     })
   })
 
-  it("names the members whose entries cannot be verified yet", async () => {
-    await waitingOn(["alice", "bob"])
-    expect(container.textContent).toContain("Waiting on 2 members to join")
-    expect(container.textContent).toContain("@alice")
-    expect(container.textContent).toContain("@bob")
+  it("pays into a round already under way without proposing another", async () => {
+    const edges = [
+      { fromTag: "me", toTag: "alice", amount: usd(20) },
+      { fromTag: "bob", toTag: "alice", amount: usd(20) },
+    ]
+    ledgerState.view = ledger({ expenses: [expense()] })
+    roundState.value = { round: { round: "0xr1", proposedBy: "alice", edges }, edges: [] }
+    await settle()
+    await act(async () => button("Pay @alice $20").click())
+    expect(proposeSettlement).not.toHaveBeenCalled()
+    expect(announceSettledEdge.mock.calls[0]![2]).toMatchObject({ round: "0xr1" })
   })
 
-  describe("resending an invite", () => {
-    it("offers it to every member still outstanding, whatever the first send reported", async () => {
-      await waitingOn(["alice", "bob"])
-      expect(resendFor("@alice")).toBeDefined()
-      expect(resendFor("@bob")).toBeDefined()
-      expect(resendFor("@alice")?.disabled).toBe(false)
+  it("tracks the round edge by edge once someone has paid", async () => {
+    const edges = [
+      { fromTag: "me", toTag: "alice", amount: usd(20) },
+      { fromTag: "bob", toTag: "alice", amount: usd(20) },
+    ]
+    ledgerState.view = ledger({
+      expenses: [expense()],
+      settled: [{ ...edges[0], round: "0xr1", txHash: "0xtx", groupId: GROUP_ID }],
     })
+    roundState.value = { round: { round: "0xr1", proposedBy: "alice", edges }, edges: [] }
+    await settle()
+    expect(container.textContent).toContain("1 of 2 paid")
+    expect(container.textContent).toContain("You to @alice · $20")
+    expect(container.textContent).toContain("Waiting")
+    expect(button("Pay @alice $20")).toBeUndefined()
+  })
 
-    it("never offers it to a member who has joined", async () => {
-      await waitingOn(["alice"])
-      expect(rowFor("@me")).toBeUndefined()
+  it("lets a viewer who is owed nudge everyone who owes them", async () => {
+    ledgerState.view = ledger({ expenses: [expense({ payerTag: "me" })] })
+    await settle()
+    expect(container.textContent).toContain("You're owed")
+    expect(container.textContent).toContain("@alice owes you $20")
+    await act(async () => button("Nudge everyone").click())
+    expect(sendNudge.mock.calls.map((c) => c[2])).toEqual(["alice", "bob"])
+    expect(button("Nudged")).toBeTruthy()
+  })
+
+  it("nudges one member from their row", async () => {
+    ledgerState.view = ledger({ expenses: [expense()] })
+    await settle()
+    expect(container.textContent).toContain("@bob owes @alice $20")
+    await act(async () => button("Nudge").click())
+    expect(sendNudge.mock.calls[0]!.slice(2)).toEqual(["bob", usd(20)])
+  })
+
+  it("refuses a round that does not match this device's ledger", async () => {
+    ledgerState.view = ledger({ expenses: [expense()] })
+    roundState.value = {
+      round: { round: "0xr1", proposedBy: "alice", edges: [] },
+      refusal: "settlement edges do not match the ledger",
+    }
+    await settle()
+    expect(container.textContent).toContain(
+      "@alice proposed a settle up that doesn't match this group's costs",
+    )
+    expect(container.textContent).toContain("Nothing has been accepted")
+  })
+})
+
+describe("group chat", () => {
+  const open = () => render(<GroupChatScreen />, "/groups/chat")
+  const message = (over: Record<string, unknown> = {}) => ({
+    groupId: GROUP_ID,
+    id: "m1",
+    text: "Dinner was great",
+    sentBy: "alice",
+    sentAt: NOW - 500,
+    signature: "0x",
+    ...over,
+  })
+
+  it("puts messages, costs and nudges in one feed, the viewer's own on the right", async () => {
+    ledgerState.view = ledger({ expenses: [expense()] })
+    ledgerState.chat = chat({
+      messages: [message(), message({ id: "m2", text: "Paid you back", sentBy: "me" })],
+      nudges: [
+        {
+          groupId: GROUP_ID,
+          id: "n1",
+          fromTag: "alice",
+          toTag: "me",
+          nudgedAt: NOW,
+          signature: "0x",
+        },
+      ],
     })
+    await open()
+    expect(container.textContent).toContain("Today")
+    expect(container.textContent).toContain("@alice paid $60 for Dinner")
+    expect(container.textContent).toContain("@alice nudged you")
+    const sides = [...container.querySelectorAll(".ww-bubble")].map((b) =>
+      b.getAttribute("data-side"),
+    )
+    expect(sides).toEqual(["left", "right"])
+  })
 
-    it("re-announces the same invite rather than minting a second row", async () => {
-      await waitingOn(["alice"])
-      xmtpAddresses.byTag.alice = "0xalice"
-      await act(async () => resendFor("@alice")!.click())
+  it("sends what the viewer types, and nothing when it is empty", async () => {
+    await open()
+    expect(button("Send").disabled).toBe(true)
+    await type(
+      container.querySelector<HTMLInputElement>('input[aria-label="Message the group"]')!,
+      "hi all",
+    )
+    await act(async () => button("Send").click())
+    expect(sendMessage.mock.calls[0]![2]).toBe("hi all")
+  })
 
-      expect(announce).toHaveBeenCalledTimes(1)
-      expect(announce.mock.calls[0]![0]).toMatchObject({
-        requestId: `pot-invite-${GROUP_ID}-alice`,
-        invite: "split-pot",
-        potKind: "group",
-      })
-      // The row write is addIfAbsent, so a resend can only ever re-announce.
-      expect(addIfAbsent).toHaveBeenCalledTimes(1)
+  it("toggles the viewer's own reaction and adds a new one", async () => {
+    ledgerState.chat = chat({
+      messages: [message()],
+      reactions: [
+        {
+          groupId: GROUP_ID,
+          targetId: "m1",
+          symbol: "heart",
+          action: "add",
+          reactedBy: "me",
+          reactedAt: NOW,
+          signature: "0x",
+        },
+      ],
     })
+    await open()
+    await act(async () => button("heart 1").click())
+    expect(setReaction.mock.calls[0]!.slice(2)).toEqual(["m1", "heart", "remove"])
+    await act(async () =>
+      [...container.querySelectorAll('[aria-label="Add a reaction"]')][0]!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true }),
+      ),
+    )
+    await act(async () => button("React fire").click())
+    expect(setReaction.mock.calls[1]!.slice(2)).toEqual(["m1", "fire", "add"])
+  })
 
-    it("says so when the resend also fails", async () => {
-      await waitingOn(["alice"])
-      xmtpAddresses.byTag.alice = "0xalice"
-      announce.mockResolvedValueOnce({ status: "failed" })
-      await act(async () => resendFor("@alice")!.click())
-
-      expect(rowFor("@alice")?.textContent).toContain("Not delivered")
-    })
-
-    it("names the stale-binding case rather than blaming the send", async () => {
-      await waitingOn(["alice"])
-      await act(async () => resendFor("@alice")!.click())
-
-      expect(announce).not.toHaveBeenCalled()
-      expect(rowFor("@alice")?.textContent).toContain("No messaging address")
-    })
-
-    it("disables the action after one, so an impatient second tap cannot double it", async () => {
-      await waitingOn(["alice"])
-      xmtpAddresses.byTag.alice = "0xalice"
-      await act(async () => resendFor("@alice")!.click())
-
-      expect(resendFor("@alice")?.disabled).toBe(true)
-      expect(resendFor("@alice")?.textContent).toBe("Sent")
-      await act(async () => resendFor("@alice")!.click())
-      expect(announce).toHaveBeenCalledTimes(1)
-    })
+  it("adds a cost from the composer", async () => {
+    await open()
+    await act(async () => button("Add a cost or proposal").click())
+    await act(async () => button("Add a cost").click())
+    expect(button("Add to the tab")).toBeTruthy()
   })
 })

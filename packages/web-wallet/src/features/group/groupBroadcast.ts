@@ -12,6 +12,10 @@ import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 import {
   buildGroupExpense,
   buildGroupExpenseVoid,
+  buildGroupMessage,
+  buildGroupNudge,
+  buildGroupPot,
+  buildGroupReaction,
   buildGroupSettled,
   buildGroupSettlement,
 } from "@obsidion/sdk"
@@ -19,6 +23,10 @@ import { getActiveNetworkId } from "@obsidion/front-core"
 import type {
   GroupExpense,
   GroupExpenseVoid,
+  GroupMessage,
+  GroupNudge,
+  GroupPot,
+  GroupReaction,
   GroupSettledEdge,
   GroupSettlementRound,
 } from "@obsidion/front-core"
@@ -117,9 +125,11 @@ export function broadcastSettlementRound(
   )
 }
 
+/** `senderTag` defaults to the payer; a payout's runner announces edges it did not pay. */
 export function broadcastSettledEdge(
   tags: string[],
   edge: GroupSettledEdge & { signature: string },
+  senderTag?: string,
 ): Promise<GroupDelivery[]> {
   const networkId = getActiveNetworkId()
   return fanOut(
@@ -133,7 +143,70 @@ export function broadcastSettledEdge(
       ...(edge.round ? { round: edge.round } : {}),
       ...(edge.settledAt !== undefined ? { settledAt: edge.settledAt } : {}),
       ...(networkId ? { networkId } : {}),
+      ...(senderTag ? { senderTag } : {}),
       signature: edge.signature,
+    }),
+  )
+}
+
+export function broadcastMessage(tags: string[], message: GroupMessage): Promise<GroupDelivery[]> {
+  return fanOut(
+    tags,
+    buildGroupMessage({
+      groupId: message.groupId,
+      messageId: message.id,
+      text: message.text,
+      sentBy: message.sentBy,
+      sentAt: message.sentAt,
+      signature: message.signature,
+    }),
+  )
+}
+
+export function broadcastReaction(
+  tags: string[],
+  reaction: GroupReaction,
+): Promise<GroupDelivery[]> {
+  return fanOut(
+    tags,
+    buildGroupReaction({
+      groupId: reaction.groupId,
+      targetId: reaction.targetId,
+      symbol: reaction.symbol,
+      action: reaction.action,
+      reactedBy: reaction.reactedBy,
+      reactedAt: reaction.reactedAt,
+      signature: reaction.signature,
+    }),
+  )
+}
+
+/** Goes to the whole group, not just the member nudged, so every feed shows it. */
+export function broadcastNudge(tags: string[], nudge: GroupNudge): Promise<GroupDelivery[]> {
+  return fanOut(
+    tags,
+    buildGroupNudge({
+      groupId: nudge.groupId,
+      nudgeId: nudge.id,
+      fromTag: nudge.fromTag,
+      toTag: nudge.toTag,
+      ...(nudge.amount !== undefined ? { amountAtomic: nudge.amount } : {}),
+      nudgedAt: nudge.nudgedAt,
+      signature: nudge.signature,
+    }),
+  )
+}
+
+export function broadcastGroupPot(tags: string[], pot: GroupPot): Promise<GroupDelivery[]> {
+  return fanOut(
+    tags,
+    buildGroupPot({
+      groupId: pot.groupId,
+      potFragment: pot.potFragment,
+      ...(pot.name ? { name: pot.name } : {}),
+      by: pot.by,
+      startedAt: pot.startedAt,
+      signature: pot.signature,
     }),
   )
 }

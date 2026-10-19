@@ -8,8 +8,10 @@ import {
   balanceRows,
   expenseShareLine,
   heroPosition,
+  heroSub,
   money,
-  myBalanceLine,
+  myBalance,
+  owedFor,
   settlementRows,
 } from "../src/features/group/balanceRows"
 import { groupRow } from "../src/features/group/groupRows"
@@ -44,7 +46,7 @@ describe("balanceRows", () => {
       "Bob owes $20",
       "You owe $20",
     ])
-    expect(rows.map((r) => r.tone)).toEqual(["green", "pink", "pink"])
+    expect(rows.map((r) => r.tone)).toEqual(["green", "warn", "warn"])
   })
 
   it("names a zero position as settled up rather than an amount", () => {
@@ -65,17 +67,45 @@ describe("balanceRows", () => {
   })
 })
 
-describe("myBalanceLine", () => {
+describe("myBalance", () => {
   it("is the viewer's own position, said as a list row would say it", () => {
-    expect(myBalanceLine(groupNets([expense()], ROSTER), DECIMALS, "me")).toBe("you owe $20")
-    expect(myBalanceLine(groupNets([expense()], ROSTER), DECIMALS, "alice")).toBe(
-      "you are owed $40",
+    expect(myBalance(groupNets([expense()], ROSTER), DECIMALS, "me")).toEqual({
+      text: "You owe $20",
+      tone: "warn",
+    })
+    expect(myBalance(groupNets([expense()], ROSTER), DECIMALS, "alice")?.text).toBe(
+      "You're owed $40",
     )
-    expect(myBalanceLine(groupNets([], ROSTER), DECIMALS, "me")).toBe("you are settled up")
+    expect(myBalance(groupNets([], ROSTER), DECIMALS, "me")?.text).toBe("Settled")
   })
 
   it("is undefined for somebody outside the roster", () => {
-    expect(myBalanceLine(groupNets([], ROSTER), DECIMALS, "nobody")).toBeUndefined()
+    expect(myBalance(groupNets([], ROSTER), DECIMALS, "nobody")).toBeUndefined()
+  })
+})
+
+describe("heroSub", () => {
+  it("names who is owed most beside a viewer who owes, and who owes most beside one who is owed", () => {
+    const nets = groupNets([expense()], ROSTER)
+    expect(heroSub(nets, DECIMALS, "me", label, 1)).toBe("Sally is owed $40 · 1 cost")
+    expect(heroSub(nets, DECIMALS, "alice", label, 1)).toBe("Bob owes $20 · 1 cost")
+  })
+
+  it("says nothing has been added to an empty group", () => {
+    expect(heroSub(groupNets([], ROSTER), DECIMALS, "me", label, 0)).toBe("Nothing added yet")
+  })
+})
+
+describe("owedFor", () => {
+  it("lists the costs that payer covered which the viewer shares in", () => {
+    const costs = [
+      expense({ id: "e1", description: "Dinner" }),
+      expense({ id: "e2", description: "Taxi", between: ["alice", "bob"] }),
+      expense({ id: "e3", description: "Bread", payerTag: "bob" }),
+    ]
+    expect(owedFor(costs, "alice", "me")).toBe("Dinner")
+    const many = ["A", "B", "C", "D"].map((d, i) => expense({ id: `m${i}`, description: d }))
+    expect(owedFor(many, "alice", "me")).toBe("A, B and 2 more")
   })
 })
 
@@ -84,11 +114,11 @@ describe("heroPosition", () => {
     expect(heroPosition(groupNets([expense()], ROSTER), DECIMALS, "me")).toEqual({
       label: "You owe",
       amount: "$20",
-      tone: "pink",
+      tone: "warn",
       figure: true,
     })
     expect(heroPosition(groupNets([expense()], ROSTER), DECIMALS, "alice")).toEqual({
-      label: "You are owed",
+      label: "You're owed",
       amount: "$40",
       tone: "green",
       figure: true,
@@ -121,14 +151,15 @@ describe("settlementRows", () => {
   it("says each netted transfer plainly, from the viewer's side", () => {
     const edges = settleUp(groupNets([expense()], ROSTER))
     const rows = settlementRows(edges, DECIMALS, "me", label)
-    expect(rows.map((r) => r.text)).toEqual(["Bob pays Sally $20", "You pay Sally $20"])
+    expect(rows.map((r) => r.text)).toEqual(["Bob owes Sally $20", "You owe Sally $20"])
+    expect(rows.map((r) => r.line)).toEqual(["Bob to Sally · $20", "You to Sally · $20"])
     expect(rows.map((r) => r.direction)).toEqual([undefined, "owe"])
   })
 
   it("marks the viewer's incoming edge as owed, not as something to pay", () => {
     const edges = settleUp(groupNets([expense({ payerTag: "me" })], ROSTER))
     const rows = settlementRows(edges, DECIMALS, "me", label)
-    expect(rows.map((r) => r.text)).toEqual(["Sally pays you $20", "Bob pays you $20"])
+    expect(rows.map((r) => r.text)).toEqual(["Sally owes you $20", "Bob owes you $20"])
     expect(rows.every((r) => r.direction === "owed")).toBe(true)
   })
 
@@ -162,21 +193,27 @@ describe("groupRow", () => {
 
   it("leads with the viewer's own balance, never a pooled total", () => {
     const row = groupRow(group, { ...emptyLedger, expenses: [expense()] }, DECIMALS, "me")
-    expect(row).toMatchObject({ title: "Ski trip", detail: "you owe $20", memberCount: 3 })
+    expect(row).toMatchObject({
+      title: "Ski trip",
+      sub: "3 members · 1 cost",
+      balance: { text: "You owe $20", tone: "warn" },
+    })
   })
 
-  it("says a group with nothing in it has nothing in it", () => {
-    expect(groupRow(group, emptyLedger, DECIMALS, "me").detail).toBe("nothing added yet")
+  it("counts a pot when there are no costs to count", () => {
+    expect(groupRow(group, emptyLedger, DECIMALS, "me", true).sub).toBe("3 members · 1 pot")
+    expect(groupRow(group, emptyLedger, DECIMALS, "me").balance?.text).toBe("Settled")
   })
 
-  it("falls back to the member count while the ledger has not been read", () => {
-    expect(groupRow(group, undefined, DECIMALS, "me").detail).toBe("3 members")
+  it("holds back a balance while the ledger has not been read", () => {
+    expect(groupRow(group, undefined, DECIMALS, "me")).toMatchObject({ sub: "3 members" })
+    expect(groupRow(group, undefined, DECIMALS, "me").balance).toBeUndefined()
   })
 
   it("says so rather than showing a balance when the ledger and the roster disagree", () => {
     const stranger = expense({ payerTag: "mallory", between: ["mallory"] })
     const row = groupRow(group, { ...emptyLedger, expenses: [stranger] }, DECIMALS, "me")
-    expect(row.detail).toBe("these costs don't add up")
+    expect(row.balance).toEqual({ text: "Doesn't add up", tone: "pink" })
   })
 })
 

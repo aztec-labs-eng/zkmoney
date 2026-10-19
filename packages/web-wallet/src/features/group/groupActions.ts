@@ -8,10 +8,16 @@
  */
 import {
   buildSettlementPlan,
+  checkPotPayout,
   GroupLedgerStore,
   memberSettlementEdges,
+  sanitizeGroupMessage,
   settlementRoundId,
   signExpense,
+  signMessage,
+  signGroupPotEntry,
+  signNudge,
+  signReaction,
   signSettledEdge,
   signSettlementRound,
   signVoid,
@@ -19,14 +25,24 @@ import {
   type GroupExpense,
   type GroupExpenseVoid,
   type GroupLedgerView,
+  type GroupMessage,
+  type GroupNudge,
+  type GroupPot,
+  type GroupReaction,
+  type GroupReactionSymbol,
   type GroupSettledEdge,
   type GroupSettlementRound,
   type MemberSettlementEdge,
+  type PotPayoutEvidence,
 } from "@obsidion/front-core"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import {
   broadcastExpense,
+  broadcastGroupPot,
+  broadcastMessage,
+  broadcastNudge,
+  broadcastReaction,
   broadcastSettledEdge,
   broadcastSettlementRound,
   broadcastVoid,
@@ -181,4 +197,129 @@ export function pendingRoundId(group: GroupRecord, ledger: GroupLedgerView): str
     expenses: ledger.expenses,
     settled: ledger.settled,
   })
+}
+
+/** Post one chat line. Empty after sanitizing is refused here, before anything is signed. */
+export async function sendMessage(
+  group: GroupRecord,
+  myTag: string,
+  text: string,
+): Promise<{ message: GroupMessage; deliveries: GroupDelivery[] }> {
+  const clean = sanitizeGroupMessage(text)
+  if (!clean) throw new Error("message is empty")
+  const masterSecret = await requireMasterSecret()
+  const draft = {
+    groupId: group.groupId,
+    id: crypto.randomUUID(),
+    text: clean,
+    sentBy: myTag,
+    sentAt: Date.now(),
+  }
+  const message: GroupMessage = { ...draft, signature: await signMessage(masterSecret, draft) }
+  await ledgerStore().addMessage(group.groupId, message)
+  const deliveries = await broadcastMessage(otherMembers(rosterTags(group), myTag), message)
+  return { message, deliveries }
+}
+
+/** Add or take back one reaction on one feed item. */
+export async function setReaction(
+  group: GroupRecord,
+  myTag: string,
+  targetId: string,
+  symbol: GroupReactionSymbol,
+  action: "add" | "remove",
+): Promise<{ reaction: GroupReaction; deliveries: GroupDelivery[] }> {
+  const masterSecret = await requireMasterSecret()
+  const draft = {
+    groupId: group.groupId,
+    targetId,
+    symbol,
+    action,
+    reactedBy: myTag,
+    reactedAt: Date.now(),
+  }
+  const reaction: GroupReaction = { ...draft, signature: await signReaction(masterSecret, draft) }
+  await ledgerStore().addReaction(group.groupId, reaction)
+  const deliveries = await broadcastReaction(otherMembers(rosterTags(group), myTag), reaction)
+  return { reaction, deliveries }
+}
+
+/** Ask one member to settle up. Goes to the whole group so every feed shows it. */
+export async function sendNudge(
+  group: GroupRecord,
+  myTag: string,
+  toTag: string,
+  amount?: bigint,
+): Promise<{ nudge: GroupNudge; deliveries: GroupDelivery[] }> {
+  if (toTag === myTag) throw new Error("you can't nudge yourself")
+  const masterSecret = await requireMasterSecret()
+  const draft = {
+    groupId: group.groupId,
+    id: crypto.randomUUID(),
+    fromTag: myTag,
+    toTag,
+    ...(amount !== undefined && amount > 0n ? { amount } : {}),
+    nudgedAt: Date.now(),
+  }
+  const nudge: GroupNudge = { ...draft, signature: await signNudge(masterSecret, draft) }
+  await ledgerStore().addNudge(group.groupId, nudge)
+  const deliveries = await broadcastNudge(otherMembers(rosterTags(group), myTag), nudge)
+  return { nudge, deliveries }
+}
+
+/** Attach a pot started in this group and send its link to the other members. */
+export async function announceGroupPot(
+  group: GroupRecord,
+  myTag: string,
+  pot: { potFragment: string; name?: string },
+): Promise<{ pot: GroupPot; deliveries: GroupDelivery[] }> {
+  const masterSecret = await requireMasterSecret()
+  const draft = {
+    groupId: group.groupId,
+    potFragment: pot.potFragment,
+    ...(pot.name ? { name: pot.name } : {}),
+    by: myTag,
+    startedAt: Date.now(),
+  }
+  const entry: GroupPot = { ...draft, signature: await signGroupPotEntry(masterSecret, draft) }
+  await ledgerStore().addPot(group.groupId, entry)
+  const deliveries = await broadcastGroupPot(otherMembers(rosterTags(group), myTag), entry)
+  return { pot: entry, deliveries }
+}
+
+/**
+ * Record the tab's debts as paid by a pot payout that settled them, one edge per debt, and tell
+ * the others. Refuses when the payout no longer matches this device's ledger, so nothing is marked
+ * paid that the payout did not cover.
+ */
+export async function announcePayoutSettlement(
+  group: GroupRecord,
+  myTag: string,
+  payout: PotPayoutEvidence,
+  txHash: string,
+): Promise<GroupSettledEdge[]> {
+  const ledger = await ledgerStore().list(group.groupId)
+  const checked = checkPotPayout(payout, {
+    groupId: group.groupId,
+    roster: rosterTags(group),
+    expenses: ledger.expenses,
+    settled: ledger.settled.filter((edge) => edge.round !== payout.round),
+  })
+  if (!checked.ok) throw new Error(`the payout did not settle the tab: ${checked.reason}`)
+  const masterSecret = await requireMasterSecret()
+  const others = otherMembers(rosterTags(group), myTag)
+  const out: GroupSettledEdge[] = []
+  for (const edge of checked.plan.edges) {
+    const draft = { groupId: group.groupId, ...edge, txHash }
+    const settled = {
+      ...draft,
+      signature: await signSettledEdge(masterSecret, draft),
+      round: payout.round,
+      settledAt: Date.now(),
+    }
+    await ledgerStore().addSettledEdge(group.groupId, settled)
+    await broadcastSettledEdge(others, settled, myTag)
+    out.push(settled)
+  }
+  return out
 }

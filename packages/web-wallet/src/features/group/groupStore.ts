@@ -38,6 +38,8 @@ export interface GroupRecord {
   /** Whether this browser started the group or was invited to it. */
   role: "created" | "joined"
   createdAt: number
+  /** When the creator closed setup. The group also opens once everyone has joined. */
+  openedAt?: number
 }
 
 const TAG = /^[a-z0-9_-]{1,64}$/
@@ -86,6 +88,9 @@ function decodeGroup(value: unknown): GroupRecord | null {
     members: deduped,
     role: r.role,
     createdAt: r.createdAt,
+    ...(typeof r.openedAt === "number" && Number.isFinite(r.openedAt)
+      ? { openedAt: r.openedAt }
+      : {}),
   }
 }
 
@@ -147,6 +152,9 @@ export function rememberGroup(
     members: members.slice(0, MAX_GROUP_MEMBERS),
     role: existing?.role === "created" ? "created" : record.role,
     createdAt: existing?.createdAt ?? record.createdAt ?? now,
+    ...(existing?.openedAt ?? record.openedAt
+      ? { openedAt: existing?.openedAt ?? record.openedAt }
+      : {}),
   }
   write(storage, [merged, ...rows.filter((g) => g.groupId !== record.groupId)])
   return merged
@@ -165,6 +173,13 @@ export function noteGroupMember(
     ? existing.members.map((m) => (m.tag === tag ? { ...m, ...member, tag } : m))
     : [...existing.members, { ...member, tag }]
   return rememberGroup(storage, { ...existing, members })
+}
+
+/** Close setup. The roster is already fixed; this only stops the setup step showing. */
+export function openGroup(storage: DraftStorage, groupId: string, now: number = Date.now()): void {
+  const existing = loadGroup(storage, groupId)
+  if (!existing || existing.openedAt !== undefined) return
+  rememberGroup(storage, { ...existing, openedAt: now })
 }
 
 export function forgetGroup(storage: DraftStorage, groupId: string): void {

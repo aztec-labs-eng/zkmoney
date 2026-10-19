@@ -60,7 +60,11 @@ import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { LEGACY_POT_PATHS, LegacyRedirect } from "./ui/legacyRoutes"
 import { NewSplitLinkScreen } from "./features/paylink/NewSplitLinkScreen"
 import { SplitPotScreen } from "./features/paylink/SplitLinkScreen"
+import { GroupChatScreen } from "./features/group/GroupChatScreen"
 import { GroupScreen } from "./features/group/GroupScreen"
+import { GroupSettleScreen } from "./features/group/GroupSettleScreen"
+import { GroupPotNewScreen } from "./features/group/GroupPotNewScreen"
+import { GroupSetupScreen } from "./features/group/GroupSetupScreen"
 import { GroupSyncMount } from "./features/group/GroupSyncMount"
 import { NewGroupScreen } from "./features/group/NewGroupScreen"
 import { PendingPotScreen } from "./features/paylink/PendingPotScreen"
@@ -85,6 +89,7 @@ import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
 import { NotificationsMount } from "./features/notifications/NotificationsMount"
+import { BrowserNotificationsMount } from "./features/notifications/BrowserNotificationsMount"
 import { PotStatusMount } from "./features/paylink/PotStatusMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
 import { TransferScannerMount } from "./platform/transactions/TransferScannerMount"
@@ -344,6 +349,7 @@ function WalletGate() {
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
       <NotificationsMount />
+      <BrowserNotificationsMount />
       {!isDemoMode() && <PaylinkClaimMount />}
       {!isDemoMode() && <PotStatusMount />}
       {/* Group rosters ride the invite rail; this keeps the local group index in step with it. */}
@@ -631,6 +637,22 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                               {/* A group is a shared ledger, not a link: the fragment is its id
                                                 (or the roster announcement that materialises it). */}
                                               <Route path="groups" element={<GroupScreen />} />
+                                              <Route
+                                                path="groups/setup"
+                                                element={<GroupSetupScreen />}
+                                              />
+                                              <Route
+                                                path="groups/chat"
+                                                element={<GroupChatScreen />}
+                                              />
+                                              <Route
+                                                path="groups/settle"
+                                                element={<GroupSettleScreen />}
+                                              />
+                                              <Route
+                                                path="groups/pot"
+                                                element={<GroupPotNewScreen />}
+                                              />
                                               {/* A pot that has been invited but not yet created. */}
                                               <Route
                                                 path="pots/invite"

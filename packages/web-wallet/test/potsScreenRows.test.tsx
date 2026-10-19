@@ -30,7 +30,12 @@ const pot = (over: Partial<SplitLinkStatus> = {}): SplitLinkStatus => ({
   threshold: 2,
   expiresAt: 9_999_999_999n,
   tokenAddress: "0xtoken",
+  savingsToken: "0x0",
+  ended: null,
   settled: false,
+  slots: [],
+  savingsShares: 0n,
+  approvedActions: 0,
   potTotal: usd(120),
   held: 0n,
   contributions: [{ memberIndex: 0, amount: usd(120) }],
@@ -95,6 +100,12 @@ const paylinkDeps = {}
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => paylinkDeps }))
 vi.mock("../src/features/paylink/splitLink", () => ({
   splitLinkStatus: (...args: unknown[]) => splitStatus(...(args as [])),
+}))
+// Group pots have their own suite.
+vi.mock("../src/features/group/groupPot", () => ({
+  useGroupPots: () => new Map(),
+  GroupPotStrip: () => null,
+  ProgressBar: () => null,
 }))
 vi.mock("../src/features/paylink/liveRefresh", () => ({
   createLiveRefresher: (deps: { refresh: () => Promise<void> }) => ({
@@ -170,7 +181,7 @@ describe("PotsScreen", () => {
     seedGroup("Ski trip")
     records.rows = [record("p1", "split", "4 members"), record("d1", "direct", "$12.50")]
     await render()
-    await openRow("Ski trip ·")
+    await openRow("Ski trip")
     expect(navigate).toHaveBeenCalledWith(`/groups#${GROUP_ID}`)
     await openRow("Pot ·")
     expect(navigate).toHaveBeenCalledWith("/pots/pot#p1")
@@ -202,10 +213,23 @@ describe("PotsScreen", () => {
     expect(container.textContent).not.toContain("$0")
   })
 
-  it("says a group with nothing in it has nothing added yet, never a total", async () => {
+  it("lists groups in their own section, apart from pots", async () => {
+    seedGroup("Ski trip")
+    records.rows = [record("p1", "split", "4 members")]
+    await render()
+    const sections = [...container.querySelectorAll(".ww-contacts__section")].map(
+      (el) => el.textContent ?? "",
+    )
+    expect(sections[0]).toMatch(/^Groups.*Ski trip/)
+    expect(sections[1]).toMatch(/^Pots.*Pot ·/)
+  })
+
+  it("calls an empty group settled and counts its members, never a total", async () => {
     seedGroup("Ski trip")
     await render()
-    expect(container.textContent).toContain("Ski trip · nothing added yet")
+    expect(container.textContent).toContain("Ski trip")
+    expect(container.textContent).toContain("2 members")
+    expect(container.textContent).toContain("Settled")
     expect(container.textContent).not.toContain("$")
   })
 
@@ -216,13 +240,14 @@ describe("PotsScreen", () => {
       expenses: [{ id: "e1", payerTag: "alice", amount: usd(60) }],
     }
     await render()
-    expect(container.textContent).toContain("Ski trip · you owe $30")
+    expect(container.textContent).toContain("You owe $30")
+    expect(container.textContent).toContain("2 members · 1 cost")
   })
 
   it("names an unnamed group rather than leaving the row blank", async () => {
     seedGroup()
     await render()
-    expect(container.textContent).toContain("Group · nothing added yet")
+    expect(container.querySelector(".ww-links__title")?.textContent).toBe("Group")
   })
 
   it("shows an unanswered group invite as the invite, not as a group", async () => {
@@ -260,7 +285,7 @@ describe("PotsScreen", () => {
       },
     ]
     await render()
-    expect(container.textContent).toContain("Ski trip · nothing added yet")
+    expect(container.textContent).toContain("Ski trip")
     expect(container.textContent).not.toContain("Invited")
     expect(container.querySelectorAll(".ww-links__row")).toHaveLength(1)
   })

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest"
 import type { DraftStorage } from "../src/features/paylink/linkRecords"
 import {
   forgetGroup,
+  openGroup,
   GROUP_RECORDS_KEY,
   listGroups,
   loadGroup,
@@ -146,6 +147,14 @@ describe("group store", () => {
       const many = Array.from({ length: 11 }, (_, i) => ({ tag: `m${i}` }))
       expect(reads(JSON.stringify([{ ...group(), createdAt: 1, members: many }]))).toEqual([])
     })
+  })
+
+  it("keeps a group open through a later roster announcement", () => {
+    const storage = fakeStorage()
+    rememberGroup(storage, group({ role: "created" }), 1)
+    openGroup(storage, "1700000000-ab12cd", 5)
+    rememberGroup(storage, group({ role: "joined" }))
+    expect(listGroups(storage)[0]?.openedAt).toBe(5)
   })
 
   it("forgets a group without touching the others", () => {

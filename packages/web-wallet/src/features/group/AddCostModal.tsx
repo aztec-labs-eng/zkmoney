@@ -1,5 +1,5 @@
 import { useState } from "react"
-import type { GroupSplitKind } from "@obsidion/front-core"
+import { expenseShares, type GroupSplitKind } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { Modal } from "../../ui/Modal"
 import { PayModalChrome } from "../../ui/PayModalChrome"
@@ -7,12 +7,12 @@ import { money } from "./balanceRows"
 import { composeExpense, exactRemainder, type UnsignedExpense } from "./expenseForm"
 
 const SPLIT_LABEL: Record<GroupSplitKind, string> = {
-  equal: "Equally",
-  shares: "By shares",
-  exact: "Exact amounts",
+  equal: "Equal",
+  exact: "Amounts",
+  shares: "Shares",
 }
 
-const SPLIT_KINDS: GroupSplitKind[] = ["equal", "shares", "exact"]
+const SPLIT_KINDS: GroupSplitKind[] = ["equal", "exact", "shares"]
 
 /**
  * Record one real-world cost, over the group it belongs to. The id and timestamp the entry is
@@ -63,6 +63,12 @@ export function AddCostModal({
   )
   const remainder =
     splitKind === "exact" ? exactRemainder(amount, weights, between, decimals) : undefined
+  let shares: Map<string, bigint> | undefined
+  try {
+    shares = composed.expense && expenseShares({ ...composed.expense, signature: "" })
+  } catch {
+    shares = undefined
+  }
 
   const who = (tag: string) => (tag === myTag ? "You" : label(tag))
   const toggleBetween = (tag: string) =>
@@ -76,7 +82,7 @@ export function AddCostModal({
     <Modal variant="bare" className="ww-pay" label="Add a cost" onClose={onClose}>
       <PayModalChrome
         title="Add a cost"
-        subtitle="What was paid for, and who it was for"
+        subtitle=""
         onClose={onClose}
         avatar={
           <span className="ww-send-option__icon">
@@ -86,24 +92,24 @@ export function AddCostModal({
       />
       <div className="ww-pay__form">
         <TextField
-          label="What was it for"
-          placeholder="Dinner"
-          value={description}
-          // Sanitized on submit (`composeExpense`); trimming per keystroke would eat the space just typed.
-          onChange={setDescription}
-        />
-        <TextField
           label="Amount"
           placeholder="0.00"
           inputMode="decimal"
           value={amount}
           onChange={setAmount}
         />
+        <TextField
+          label="What for"
+          placeholder="Dinner"
+          value={description}
+          // Sanitized on submit (`composeExpense`); trimming per keystroke would eat the space just typed.
+          onChange={setDescription}
+        />
         <div>
           <div className="ww-pot-label">
-            <span className="zkm-field__label">Who paid</span>
+            <span className="zkm-field__label">Paid by</span>
           </div>
-          <div className="ww-seg ww-seg--wrap" role="group" aria-label="Who paid">
+          <div className="ww-seg ww-seg--wrap" role="group" aria-label="Paid by">
             {roster.map((tag) => (
               <button
                 key={tag}
@@ -119,9 +125,6 @@ export function AddCostModal({
           </div>
         </div>
         <div>
-          <div className="ww-pot-label">
-            <span className="zkm-field__label">Split</span>
-          </div>
           <div className="ww-seg" role="group" aria-label="Split">
             {SPLIT_KINDS.map((kind) => (
               <button
@@ -136,13 +139,7 @@ export function AddCostModal({
               </button>
             ))}
           </div>
-        </div>
-        <div>
-          <div className="ww-pot-label">
-            <span className="zkm-field__label">Split between</span>
-            <span className="ww-pot-label__count">{between.length}</span>
-          </div>
-          <div className="ww-pay__summary">
+          <div className="ww-pay__summary" style={{ marginTop: 12 }}>
             {roster.map((tag) => {
               const included = between.includes(tag)
               return (
@@ -156,6 +153,9 @@ export function AddCostModal({
                   >
                     {who(tag)}
                   </button>
+                  {included && splitKind === "equal" && shares?.has(tag) && (
+                    <span className="ww-pot-row__status">{money(shares.get(tag)!, decimals)}</span>
+                  )}
                   {included && splitKind !== "equal" && (
                     <div className="ww-pot-row__field">
                       <TextField
@@ -189,7 +189,7 @@ export function AddCostModal({
           </span>
         )}
         <PrimaryGradientButton
-          title={busy ? "Adding…" : "Add cost"}
+          title={busy ? "Adding…" : "Add to the tab"}
           isDisabled={busy || !composed.expense}
           onClick={() => composed.expense && onAdd(composed.expense)}
         />

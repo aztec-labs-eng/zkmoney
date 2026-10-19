@@ -11,6 +11,8 @@
  *
  * Re-announcing is idempotent and deduped per session by the roster it announced, so a storage
  * event storm cannot turn into a message storm.
+ *
+ * Pots started in a group arrive on the ledger rail; each one this wallet is in joins its links.
  */
 import { useEffect } from "react"
 import { getActiveNetworkId, RequestStorage, resolveAssetConstants } from "@obsidion/front-core"
@@ -21,6 +23,8 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
 import { announceGroupRoster, groupXmtpDeps, type GroupXmtpDeps } from "./groupInvites"
 import { encodeGroupManifest } from "./groupManifest"
+import { attachGroupPots } from "./groupPot"
+import { ledgerStore } from "./groupActions"
 import { applyGroupJoins, syncGroupsFromRequests } from "./groupSync"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
@@ -66,7 +70,12 @@ export function GroupSyncMount(): null {
     }
 
     void sync()
-    return RequestStorage.get().subscribe(() => void sync())
+    void attachGroupPots()
+    const stops = [
+      RequestStorage.get().subscribe(() => void sync()),
+      ledgerStore().subscribe(() => void attachGroupPots()),
+    ]
+    return () => stops.forEach((stop) => stop())
   }, [tokenAddress])
 
   return null
