@@ -28,6 +28,7 @@ import { ActivationHome } from "../../features/onboarding/ActivationHome"
 import { useNameClaimPending } from "../../features/onboarding/openRegistration"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
+import { discoverRegistrationDeposits } from "../../features/onboarding/registrationRederive"
 import { peekClaimStash } from "../../features/paylink/claimStash"
 import { takeClaimPromptRequest, useClaimPromptRequest } from "../../features/paylink/claimPrompt"
 import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
@@ -226,10 +227,10 @@ function TickingUsd({
 export function HomeScreen() {
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {
-    const timer = setTimeout(
-      () => void healRegistrationDeposits(getConfig()).catch(() => {}),
-      4_000,
-    )
+    const timer = setTimeout(() => {
+      void healRegistrationDeposits(getConfig()).catch(() => {})
+      void discoverRegistrationDeposits(getConfig()).catch(() => {})
+    }, 4_000)
     return () => clearTimeout(timer)
   }, [])
 
