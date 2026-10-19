@@ -1,3 +1,4 @@
+import { walletStorage } from "../../platform/storage/walletStorage"
 import { linkIdentity } from "./linkIdentity"
 
 /**
@@ -17,7 +18,7 @@ function identityOf(fragment: string): string | null {
 
 function spentIds(): string[] {
   try {
-    const ids = JSON.parse(localStorage.getItem(KEY) ?? "[]")
+    const ids = JSON.parse(walletStorage.getItem(KEY) ?? "[]")
     return Array.isArray(ids) ? ids : []
   } catch {
     return []
@@ -27,11 +28,7 @@ function spentIds(): string[] {
 export function rememberTicketSpent(fragment: string): void {
   const id = identityOf(fragment)
   if (!id) return
-  try {
-    localStorage.setItem(KEY, JSON.stringify([...new Set([...spentIds(), id])]))
-  } catch {
-    // Unsaved: the next redeem is refused the same way.
-  }
+  walletStorage.setItem(KEY, JSON.stringify([...new Set([...spentIds(), id])]))
 }
 
 /** The link's ticket is known spent: it is treated as a link with no ticket. */
