@@ -100,6 +100,8 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 | Signup completion by day | HogQL line: Get started clicks and completed signups as a percent of that day's landings | `onboarding_started`, `onboarding_create_attempted`, `onboarding_completed` |
 | Time to sign up | Trends: median and p90 `total_duration_ms` (Create wallet screen to completed), and median `duration_ms` of the passkey and key step | `onboarding_completed`, `onboarding_account_created` |
 | Signup passkey outcomes | HogQL stacked bar per day: signup passkey creations by `outcome` (`succeeded` \| `cancelled` \| `refused` \| `failed` \| `abandoned`) | `passkey_ceremony` (`web-signup`, `create`) |
+| Wallet in-app browser cards shown | Trends, breakdown by `in_app` (`ios_x` \| `ios_other` \| `android_x` \| `android_other`): the "open this in your browser" card's first display per page load per `when` (`up_front` before any passkey request, `after_miss` after a failed one), on the `screen` (`enter` \| `onboarding`). Displays, not people | `onboarding_in_app_shown` |
+| Wallet in-app browser card taps | Trends, breakdown by `control` (`open_link` \| `copy_link` \| `update_link`): every tap on the card's controls. Leaving through the app's own menu sends nothing, so taps are neither a floor nor a ceiling on people who left | `onboarding_in_app_exit` |
 | Registration deposit conversion | HogQL table: addresses shown, funded, swept and lapsed, with funded as a percent of shown and swept as a percent of funded | `registration_deposit_shown`, `_funded`, `_swept`, `registration_lapsed` |
 | Tag-change conversion | HogQL table: opened → route chosen → confirmed → funded → registered, each with its percent of the step before, plus every exit | `tag_change_opened`, `_route_chosen`, `_confirmed`, `_funded`, `_registered`, `_abandoned` |
 | Time to change tag | Trends: median `duration_ms` from confirmed to funded, and from funded to registered | `tag_change_funded`, `tag_change_registered` |
@@ -382,9 +384,15 @@ filter, then open the seeded dashboard and compare the rendered values with the 
 including series count, percentage formatting, axis assignment, and the values after a date-filter
 change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
 
-Apply migrations `010_posthog_passkey_cursor.sql` and `017_tag_change_forward_index.sql` before
+Apply migrations `010_posthog_passkey_cursor.sql` and `018_in_app_card_forward_index.sql` before
 deploying the API. They add the cursor and the index the hourly send reads; without them the send
 logs `[posthog-passkey] forward failed` every run and sends nothing, while ingest is unaffected.
+
+A new sign-up event ships in this order: the migration, then the API on every replica, then the
+wallet, then the dashboard seed ([Dashboards](./environments.md#dashboards)). An API that does not
+know an event's name stores it on the generic path, with the request's user agent and exact time,
+and the hourly send never picks it up once its hour has passed. The release workflow publishes the
+wallet only after the backend roll when both are in one run.
 
 Recovery (campaign send): the job keeps its state in the single `posthog_passkey_cursor` row —
 `next_hour`, the oldest hour not yet sent, plus `attempts` and `last_error`. Its structured logs
