@@ -151,6 +151,8 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
 }))
 /** The voucher read has not answered. */
 const voucherPending = { value: false }
+/** Some speed choice was asked to price its tip. */
+const speedActive = { value: false }
 const clearClaimStash = vi.fn()
 /** The visitor page's read of the link, as the ticket marker carries it to Home. */
 const ticketMarker: { value: Record<string, unknown> | null } = { value: null }
@@ -254,6 +256,7 @@ vi.mock("../src/features/paylink/registrationProverTip", () => ({
     onCommit: (tip: bigint, speed: string) => void
   }) => {
     const tip = active ? reviewTip.value : undefined
+    if (active) speedActive.value = true
     React.useEffect(() => {
       if (tip !== undefined) onCommit(tip, "faster")
     }, [tip])
@@ -448,6 +451,7 @@ describe("useClaimLinkFlow", () => {
     claimTag.mockReset()
     ticketMarker.value = null
     voucherPending.value = false
+    speedActive.value = false
     setLinkFunding(null)
     fireEvent.mockClear()
     resetRunningClaimsForTests()
@@ -1119,6 +1123,7 @@ describe("useClaimLinkFlow", () => {
       await render()
       await settle()
       expect(offerRead).toHaveBeenCalled()
+      expect(speedActive.value).toBe(true)
     })
 
     it("closes the review without dropping the link, and the hero still leads back to it", async () => {

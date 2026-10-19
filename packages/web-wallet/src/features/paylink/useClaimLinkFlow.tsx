@@ -766,7 +766,7 @@ export function useClaimLinkFlow(
   }
   const fundTip = useRef<{ tip: bigint; speed: "standard" | "faster" }>(undefined)
   const fundSpeed = useRegistrationSpeed({
-    active: !!unfunded && !!voucher.uses,
+    active: !!unfunded && voucher.uses !== 0,
     node: obsidionWallet?.node,
     noteAmount: paylinkAmount,
     schedule: fundSchedule,
