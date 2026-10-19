@@ -23,6 +23,3 @@ export { NATIVE_LOCK_KEY, nativeLockFor, nativeLockScript } from "./ceremony/nat
 export * from "./ceremony/userHandle.js"
 export * from "./ceremony/pubkeyRecovery.js"
 export * from "./policy/relyingParty.js"
-export * from "./bridge/protocol.js"
-export * from "./bridge/sealed.js"
-export * from "./bridge/walletPresence.js"

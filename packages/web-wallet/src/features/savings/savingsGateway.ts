@@ -16,24 +16,25 @@ import {
   type RegisteredTeeSigner,
 } from "@obsidion/sdk"
 import {
+  balanceScope,
   buildSavingsMove,
   createOxideTeeSignerSource,
-  expectedSavingsNet,
   quoteSavingsMove,
   readSkyFactoryPortals,
   readSavingsApy,
-  readSavingsPosition,
+  readSavingsPrice,
   readSavingsVault,
   resolveSkyFactory,
   savingsValue,
   settleSavingsMoves,
   tupleField,
+  WalletSyncCoordinator,
   type SavingsDeployments,
   type SavingsDirection,
   type SavingsMoveRecord,
   type SavingsMoveStorage,
   type SavingsMoveStage,
-  type SavingsPosition,
+  type SavingsPrice,
   type SavingsQuote,
   type SavingsSource,
   type SkyFactory,
@@ -123,20 +124,17 @@ export function useLiveSavingsApy(): LiveApy {
 }
 
 /**
- * The Savings token for the withdrawal rescan, with its deployment: a fresh device rebuilds its
- * moves back to Main from this token's burns. Undefined where the profile has no sUSDS deployment.
+ * The Savings token for the withdrawal rescan and the wallet's sync, with its deployment: a fresh
+ * device rebuilds its moves back to Main from this token's burns, and the sync reads its shares.
+ * Undefined where the profile has no sUSDS deployment.
  */
 export async function savingsRescanToken(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
-): Promise<RescanToken | undefined> {
+): Promise<(RescanToken & { tokenService: TokenService }) | undefined> {
   const tuple = await getSavingsTuple(getConfig())
   if (!tuple) return undefined
-  const tokenService = await TokenService.create(
-    wallet,
-    account,
-    AztecAddress.fromStringUnsafe(tuple.l2Token),
-  )
+  const tokenService = await savingsTokenService(wallet, account, tuple.l2Token)
   return { tokenService, tuple, label: SAVINGS_ASSET }
 }
 
@@ -150,10 +148,12 @@ export interface SavingsDeps {
   contractService: ContractService
   /** Main's token service: the source of a move in, and what claims a move out. */
   tokenService: TokenService
+  /** The network the wallet's balance store scopes its balances to. */
+  network: string
 }
 
-/** How long one position read answers for; Home and the Savings page read together. */
-const READ_TTL_MS = 5_000
+/** How long one price read answers for; Home and the move sheet read together. */
+const PRICE_TTL_MS = 5_000
 
 /** A promise kept until it fails, so one read serves every caller and a failure is retried. */
 function once<T>(make: () => Promise<T>): () => Promise<T> {
@@ -168,6 +168,28 @@ function once<T>(make: () => Promise<T>): () => Promise<T> {
     }
     return pending
   }
+}
+
+const savingsTokens = new WeakMap<ObsidionWallet, Map<string, Promise<TokenService>>>()
+
+/**
+ * The Savings token's service, one per wallet and account: the Savings source and the withdrawal
+ * rescan share it, so the PXE registers the token once. A failed create is tried again.
+ */
+function savingsTokenService(
+  wallet: ObsidionWallet,
+  account: ObsidionAccount,
+  l2Token: string,
+): Promise<TokenService> {
+  const byKey = savingsTokens.get(wallet) ?? new Map<string, Promise<TokenService>>()
+  savingsTokens.set(wallet, byKey)
+  const key = `${account.getAddress().toString()}:${l2Token.toLowerCase()}`
+  const cached = byKey.get(key)
+  if (cached) return cached
+  const created = TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(l2Token))
+  byKey.set(key, created)
+  created.catch(() => byKey.get(key) === created && byKey.delete(key))
+  return created
 }
 
 /**
@@ -245,11 +267,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
   const factory = once<SkyFactory>(async () => resolveSkyFactory(client, await deployments()))
   const savingsToken = once<TokenService>(async () => {
     const { savings } = await deployments()
-    return TokenService.create(
-      deps.wallet,
-      deps.account,
-      AztecAddress.fromStringUnsafe(savings.l2Token),
-    )
+    return savingsTokenService(deps.wallet, deps.account, savings.l2Token)
   })
   // Reads and claims need no co-signer; only a burn out of Savings does, so it connects then, and
   // a failed connect is tried again on the next move out.
@@ -257,17 +275,19 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
   const vault = once<Address>(async () =>
     readSavingsVault(client, tupleField((await deployments()).savings, "portal")),
   )
-  let lastRead: { at: number; value: Promise<SavingsPosition> } | undefined
+  const balance = {
+    scope: balanceScope(deps.network, deps.account.getCompleteAddress().toString()),
+    tokenAddress: AztecAddress.fromStringUnsafe(savings.l2Token).toString(),
+  }
 
-  const read = () => {
+  let lastRead: { at: number; value: Promise<SavingsPrice> } | undefined
+
+  const readPrice = () => {
     const now = Date.now()
-    if (lastRead && now - lastRead.at < READ_TTL_MS) return lastRead.value
-    const value = (async () => {
-      const [token, address] = await Promise.all([savingsToken(), vault()])
-      return readSavingsPosition(client, address, await token.getBalance(), {
-        l1ChainId: config.l1ChainId,
-      })
-    })()
+    if (lastRead && now - lastRead.at < PRICE_TTL_MS) return lastRead.value
+    const value = vault().then((address) =>
+      readSavingsPrice(client, address, { l1ChainId: config.l1ChainId }),
+    )
     lastRead = { at: now, value }
     value.catch(() => {
       if (lastRead?.value === value) lastRead = undefined
@@ -397,8 +417,8 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     // A move out burns shares; the tray names their dollar value at the vault's share price.
     const sharePrice =
       direction === "out"
-        ? await read().then(
-            (position) => position.sharePrice,
+        ? await readPrice().then(
+            (price) => price.sharePrice,
             () => undefined,
           )
         : undefined
@@ -457,12 +477,8 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
             txHash,
           ),
         masterSecret,
-        expectedNet: async (move, burn) =>
-          expectedSavingsNet(await quoteDeps(), move.direction, BigInt(move.amount), {
-            escrowTip: BigInt(burn.skyMove!.relayerTip),
-            ...(burn.relayerTip !== undefined ? { releaseTip: BigInt(burn.relayerTip) } : {}),
-          }),
         recipient: deps.account.getAddress(),
+        refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
         main: destination(main, async () => deps.tokenService),
         savings: destination(savings, savingsToken),
         destinationFor: async (move) => {
@@ -493,5 +509,5 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     )
   }
 
-  return { moves, read, quote, move, settle }
+  return { moves, balance, readPrice, quote, move, settle }
 }

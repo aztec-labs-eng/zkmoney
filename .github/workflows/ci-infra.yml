@@ -1,9 +1,8 @@
 name: CI — Infra
 
-# fmt every iac root and validate all but accounts/prod (tf-check.sh says why), then plan the two
-# planned roots as staging — which also PR-proves the code prod applies. iac/zkmoney-app applies
-# in deploy-infra.yml; iac/launch-campaign has no apply job, so its plan is the only credentialed
-# check a change to it gets.
+# fmt every iac root and validate all but accounts/prod (tf-check.sh says why), then plan
+# iac/zkmoney-app as staging — which also PR-proves the code prod applies. iac/zkmoney-app applies
+# in deploy-infra.yml.
 #
 # `check` is where the account roots get their coverage: it needs no credentials, and reaching it
 # through ci.yml puts them behind the required gate. CI never plans or applies them.
@@ -22,7 +21,6 @@ on:
   workflow_call:
     secrets:
       AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: { required: true }
-      AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING: { required: true }
 
 env:
   AWS_REGION: eu-west-2
@@ -65,28 +63,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           scripts/deployctl infra plan --target staging
-          --pr "${{ github.event.pull_request.number }}"
-
-  # Same subject constraint as above, so no `environment:` here either. The campaign root's
-  # region is us-east-1; its state bucket stays in eu-west-2, which main.tf pins on the backend.
-  # No workspace install: the root's Lambdas ignore_changes on their zip attrs, so tf-plan.sh
-  # only has to make the two files exist.
-  plan-staging-campaign:
-    name: Plan — Staging Launch Campaign
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
-        with:
-          role-to-assume: ${{ secrets.AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING }}
-          aws-region: us-east-1
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          scripts/deployctl infra plan --target staging --root launch-campaign
           --pr "${{ github.event.pull_request.number }}"

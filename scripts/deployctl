@@ -18,7 +18,7 @@ Usage: scripts/deployctl <layer> <action> --target <target>
 
   infra deploy      --target dev|staging|prod [--dry-run]
                     terraform apply of iac/zkmoney-app (--dry-run plans only)
-  infra plan        --target dev|staging|prod [--root zkmoney-app|launch-campaign] [--pr <number>]
+  infra plan        --target dev|staging|prod [--root zkmoney-app] [--pr <number>]
                     terraform plan; --pr also upserts the plan comment (one per root)
   backend deploy    --target dev|staging|prod [--services <csv>] [--build-only|--roll-only]
   contracts deploy  --target dev|staging|prod [--slot <version>] [--dry-run]
@@ -111,11 +111,7 @@ case "${layer} ${action}" in
       [ -z "${pr}" ] || die "--pr applies to 'infra plan', not 'infra deploy'"
     else
       allowed_args="--target, --root and --pr"
-      case "${root}" in zkmoney-app | launch-campaign) ;; *) die "unknown root '${root}'" ;; esac
-      # Without --pr a plan falls through to tf-apply.sh's PLAN_ONLY path, which would run the
-      # campaign root's plan without the built ZIPs this CLI never produces. Refuse instead.
-      [ "${root}" = zkmoney-app ] || [ -n "${pr}" ] ||
-        die "'infra plan --root ${root}' needs --pr; only iac/zkmoney-app plans without one"
+      [ "${root}" = zkmoney-app ] || die "unknown root '${root}'"
       [ "${dry_run}" = false ] || die "'infra plan' does not take --dry-run"
       [ -z "${pr}" ] || [[ "${pr}" =~ ^[1-9][0-9]*$ ]] || die "--pr must be a positive integer"
     fi

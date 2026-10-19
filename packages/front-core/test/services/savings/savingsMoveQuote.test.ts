@@ -19,7 +19,6 @@ vi.mock("@obsidion/sdk", () => ({
 import { SkyTipExceedsFundingError } from "@obsidion/sdk"
 import {
   SavingsFeeError,
-  expectedSavingsNet,
   quoteSavingsMove,
   resolveSkyFactory,
 } from "../../../src/core/services/savings/savingsMoveQuote"
@@ -143,29 +142,5 @@ describe("quoteSavingsMove", () => {
     )
     expect(err).toBeInstanceOf(SavingsFeeError)
     expect((err as SavingsFeeError).fee).toBe(FEE + ONE + 3n * ONE)
-  })
-})
-
-describe("expectedSavingsNet", () => {
-  const deps = { client, deployments, factory }
-
-  it.each(["in", "out"] as const)(
-    "prices a move %s without a quote to what its quote would say lands",
-    async (direction) => {
-      const quote = await quoteSavingsMove(deps, direction, 100n * ONE)
-      const escrowTip = quote.escrowTip
-      expect(await expectedSavingsNet(deps, direction, 100n * ONE, { escrowTip })).toBe(quote.net)
-    },
-  )
-
-  it("takes the release tip its burn kept, and the escrow tip it paid", async () => {
-    sdk.quoteSkyReleaseTip.mockClear()
-    const net = await expectedSavingsNet(deps, "out", 100n * ONE, {
-      escrowTip: ONE / 4n,
-      releaseTip: 2n * ONE,
-    })
-    // 100 shares at 1.05 less the 2 release tip and the 0.25 escrow tip.
-    expect(net).toBe(105n * ONE - 2n * ONE - ONE / 4n)
-    expect(sdk.quoteSkyReleaseTip).not.toHaveBeenCalled()
   })
 })

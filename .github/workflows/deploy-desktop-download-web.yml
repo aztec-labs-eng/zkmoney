@@ -35,8 +35,8 @@ name: Deploy Desktop Download Web (Vercel)
 # find one token is not worth a display name on the Vercel dashboard, and the GitHub Deployment
 # record already carries the actor.
 #
-# This is now the only consumer of CI — Vercel Pages; launch-campaign previews use their own
-# AWS build/deploy pair. Keep the matrix artifact name and this workflow's project knobs aligned.
+# This is the only consumer of CI — Vercel Pages. Keep the matrix artifact name and this workflow's
+# project knobs aligned.
 
 on:
   workflow_run:

@@ -41,30 +41,6 @@ variable "trusted_proxy_ip_set_arn" {
   default     = null
 }
 
-variable "forwarded_ip_proxy" {
-  description = "Trusted proxy source IP set and authenticated viewer-IP header."
-  type = object({
-    source_ip_set_arn = string
-    header_name       = string
-    host              = string
-    uri_regex         = string
-  })
-  default = null
-  validation {
-    condition = var.forwarded_ip_proxy == null ? true : (
-      length(var.forwarded_ip_proxy.source_ip_set_arn) > 0 &&
-      length(var.forwarded_ip_proxy.header_name) > 0 &&
-      var.forwarded_ip_proxy.header_name == lower(var.forwarded_ip_proxy.header_name) &&
-      can(regex("^[a-z0-9-]+$", var.forwarded_ip_proxy.header_name)) &&
-      length(var.forwarded_ip_proxy.host) > 0 &&
-      var.forwarded_ip_proxy.host == lower(var.forwarded_ip_proxy.host) &&
-      length(var.forwarded_ip_proxy.uri_regex) > 0 &&
-      length(var.forwarded_ip_proxy.uri_regex) <= 512
-    )
-    error_message = "forwarded_ip_proxy requires a source IP set ARN, lower-case header and host names, and a nonempty URI regex of at most 512 characters."
-  }
-}
-
 variable "managed_rule_overrides" {
   description = "Managed group name to rule names permanently forced to Count, including after count_mode is disabled."
   type        = map(list(string))

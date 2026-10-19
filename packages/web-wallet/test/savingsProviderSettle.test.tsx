@@ -17,7 +17,7 @@ const withdrawals = WithdrawalStorage.get(new InMemoryStorageAdapter())
 
 // Stable like the real contexts: the source is memoized over them.
 const ctx = vi.hoisted(() => ({
-  aztec: { obsidionWallet: {} },
+  aztec: { obsidionWallet: {}, currentNetwork: { type: "sandbox" } },
   account: { obsidionAccount: {} },
   asset: { tokenService: {} },
   contracts: { contractService: {} },
@@ -28,6 +28,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAccountContext: () => ctx.account,
   useAssetContext: () => ctx.asset,
   useContractServiceContext: () => ctx.contracts,
+  useBootReady: () => true,
   SavingsProvider: ({ children }: { children: ReactNode }) => children,
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({}) }))

@@ -100,12 +100,7 @@ export function readSavingsWithdrawalFee(
 }
 
 /** The burn's value, the executor's fee and the tip its release offers. */
-async function releaseLeg(
-  deps: SavingsQuoteDeps,
-  direction: SavingsDirection,
-  amount: bigint,
-  paid: { releaseTip?: bigint } = {},
-) {
+async function releaseLeg(deps: SavingsQuoteDeps, direction: SavingsDirection, amount: bigint) {
   const { client, factory } = deps
   const { main, savings } = deps.deployments
   const source = direction === "in" ? main : savings
@@ -118,10 +113,9 @@ async function releaseLeg(
       args: [shares],
     })
   const [releaseTip, value, withdrawalFee] = await Promise.all([
-    paid.releaseTip ??
-      quoteSkyReleaseTip(client, tupleField(source, "withdrawalSubsidy"), route).then(
-        (release) => release.relayerTip,
-      ),
+    quoteSkyReleaseTip(client, tupleField(source, "withdrawalSubsidy"), route).then(
+      (release) => release.relayerTip,
+    ),
     direction === "in" ? amount : toDai(amount),
     readSavingsWithdrawalFee(client, deps.deployments, direction),
   ])
@@ -174,20 +168,4 @@ export async function quoteSavingsMove(
     net,
     fee: value - net,
   }
-}
-
-/**
- * What a burned move should land, priced the way its quote would have been, for a move rebuilt from
- * its burn without one. The escrow's tip is the burn's; the release tip is the burn's where it kept
- * it, else priced now.
- */
-export async function expectedSavingsNet(
-  deps: SavingsQuoteDeps,
-  direction: SavingsDirection,
-  amount: bigint,
-  paid: { escrowTip: bigint; releaseTip?: bigint },
-): Promise<bigint> {
-  const { releaseTip, value, withdrawalFee } = await releaseLeg(deps, direction, amount, paid)
-  const net = value - withdrawalFee - releaseTip - paid.escrowTip
-  return net > 0n ? net : 0n
 }

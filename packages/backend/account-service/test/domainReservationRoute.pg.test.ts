@@ -86,7 +86,6 @@ function buildApp(
       service,
       { testMode: opts.testMode ?? false, verifiers: [new BootstrapKeyCredential()] },
       opts.live ? liveLimiters(pool) : disabledLimiters(),
-      "",
     ),
   )
   return app

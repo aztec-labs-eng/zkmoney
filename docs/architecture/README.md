@@ -31,7 +31,6 @@ flowchart LR
     api["zkmoney-api<br/>ECS, api.zone"]
     cron["oidc-jwk-cron<br/>ECS task, hourly"]
     db[("RDS Postgres")]
-    campaign["Launch campaign<br/>Lambda + CloudFront"]
   end
 
   subgraph ext["Third parties"]
@@ -45,7 +44,6 @@ flowchart LR
   end
 
   user --> wallet
-  user --> campaign
   wallet -->|"config profile"| cdn
   wallet -->|"name claim"| acct
   wallet -->|"metrics, screening"| proxy
@@ -55,7 +53,6 @@ flowchart LR
   wallet -->|"messages"| xmtp
   proxy --> api
   proxy --> predicate
-  campaign -->|"name checks"| acct
   acct --> db
   api --> db
   api --> posthog
@@ -82,7 +79,6 @@ flowchart LR
 | Config store | Serves the config profile: contract addresses, node URL, service URLs, Oxide pointer | `packages/backend/config-service` (publisher) | S3 + CloudFront | `cdn.zk.money` |
 | Address registry | Frozen address files for old released builds | none (read-only) | S3 + CloudFront | `addresses.zk.money` |
 | Tag redirect | Sends `alice.zk.money` to `wallet.zk.money/pay/alice` | `iac/modules/app-tier/function/tag-redirect.js.tftpl` | CloudFront Function | `*.zk.money` |
-| Launch campaign | Sign-up site, invites, name reservation, web push | `packages/launch-campaign-web` | Lambda, API Gateway, RDS, CloudFront | `launch.zk.money`, `invite.zk.money`, `api.launch.zk.money` |
 | Desktop launcher | Serves the wallet bundle from the user's machine | `packages/web-wallet-desktop` | User's computer | none |
 | Paylink page | Redirects paylinks to the wallet | `packages/paylink-web` | Vercel | `paylink.zk.money` |
 | Cloud console | Internal console that reads error reports | separate repo `aztec-labs-eng/cloud-console` | ECS in the staging account | internal |
@@ -95,11 +91,10 @@ flowchart LR
 | Ethereum L1 RPC | wallet, account-service | L1 reads; services use a paid endpoint from SSM, the profile carries a public one |
 | Oxide | wallet, account-service | Bridge contracts and the deployment manifest; the enclave co-signs withdrawals; the resolver and relayer run deposits and releases |
 | Predicate | wallet via `/svc/predicate` | Screening L1 addresses before a withdrawal |
-| PostHog | zkmoney-api, campaign | Product analytics |
+| PostHog | zkmoney-api | Product analytics |
 | Mailgun | zkmoney-api | Feedback email from `mailgun.zk.money` |
 | XMTP | wallet | Payment requests and transfer notifications |
 | Google, Apple | oidc-jwk-cron, wallet | OIDC signing keys, Google sign-in |
-| X | campaign | Sign in with X |
 
 ## Environments
 
@@ -109,7 +104,7 @@ Three tiers, each in its own AWS account. They share one Terraform shape; only t
 | --- | --- | --- | --- |
 | Purpose | Feature-branch testing | Rehearsal of prod on testnet | Real users, real funds |
 | AWS account | `537528034684` | `482881544723` | `478111025638` |
-| Region | `eu-west-2` (campaign too) | `eu-west-2` (campaign `us-east-1`) | `eu-west-2` (campaign `us-east-1`) |
+| Region | `eu-west-2` | `eu-west-2` | `eu-west-2` |
 | Aztec network | testnet | testnet | mainnet |
 | L1 chain | Sepolia | Sepolia | Ethereum mainnet |
 | Wallet | `wallet.dev.zk.money` | `wallet.staging.zk.money` | `wallet.zk.money` |

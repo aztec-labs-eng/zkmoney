@@ -97,7 +97,6 @@ function buildApp(): Express {
       service,
       { testMode: false, verifiers: [new BootstrapKeyCredential()] },
       disabledLimiters(),
-      "",
       {
         config,
         store: { redeem: redeemed } as unknown as PgGoldenTicketStore,

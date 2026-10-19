@@ -71,7 +71,6 @@ function buildApp(latest = fixture.blockNumber, ticketConfig = config): Express 
       service,
       { testMode: false, verifiers: [new BootstrapKeyCredential()] },
       disabledLimiters(),
-      "",
       {
         config: ticketConfig,
         store: new PgGoldenTicketStore(pool),

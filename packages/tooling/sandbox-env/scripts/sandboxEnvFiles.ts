@@ -22,9 +22,6 @@ export function envFile(entries: Record<string, string | undefined>): string {
   )
 }
 
-/** Bearer the sandbox account-service accepts on POST /domain/entitlements, so a test can earn a tag. */
-export const SANDBOX_ENTITLEMENTS_TOKEN = "sandbox-entitlements"
-
 export function accountServiceSandboxEnv(values: {
   port: string
   configServiceBaseUrl: string
@@ -58,7 +55,6 @@ export function accountServiceSandboxEnv(values: {
           // What a ticket buys out of that cap: the sweep fee and no opening minimum.
           ACCOUNT_GOLDEN_TICKET_FEE: String(values.registrationTerms.sweepFee),
           ACCOUNT_GOLDEN_TICKET_MIN: "0",
-          ACCOUNT_ENTITLEMENTS_TOKEN: SANDBOX_ENTITLEMENTS_TOKEN,
         }
       : {}),
     ...(values.goldenTicketThreshold

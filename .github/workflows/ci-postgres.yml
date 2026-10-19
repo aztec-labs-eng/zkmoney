@@ -99,10 +99,9 @@ jobs:
       - name: Run zkmoney-api view tests
         run: pnpm --filter @obsidion/zkmoney-api test:pg
 
-  # Web and campaign report submission through real zkmoney-api ingest on disposable Docker
-  # Postgres. Both suites use the same globalSetup container name, so they run in sequence.
+  # Web wallet report submission through real zkmoney-api ingest on disposable Docker Postgres.
   report-button:
-    name: Report submission (web wallet + campaign)
+    name: Report submission (web wallet)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -120,10 +119,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build declared workspace dependencies
         run: pnpm --filter '@obsidion/zkmoney-api...' --filter '!@obsidion/zkmoney-api' -r --if-present run build
-      # The canonical campaign typecheck excludes this suite, which also compiles the ingest harness.
-      - name: Typecheck campaign report tests
-        run: pnpm --filter @obsidion/launch-campaign-web typecheck:reports
       - name: Run web wallet report tests
         run: pnpm --filter @obsidion/web-wallet test:reports
-      - name: Run campaign report tests
-        run: pnpm --filter @obsidion/launch-campaign-web test:reports

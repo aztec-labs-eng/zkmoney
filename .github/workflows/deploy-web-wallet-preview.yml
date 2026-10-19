@@ -40,12 +40,10 @@ jobs:
       target: ${{ steps.decide.outputs.target }}
       publish_environment: ${{ steps.decide.outputs.publish_environment }}
       handle: ${{ steps.decide.outputs.handle }}
-      preview_mode: ${{ steps.decide.outputs.preview_mode }}
       pr_number: ${{ steps.decide.outputs.pr_number }}
       run_id: ${{ steps.decide.outputs.run_id }}
       staging_host_zone: ${{ steps.decide.outputs.staging_host_zone }}
-      campaign_url: ${{ steps.decide.outputs.campaign_url }}
-    # Holds the staging pairing inputs only; the target below comes from the PR's labels.
+    # Holds the staging host zone only; the target below comes from the PR's labels.
     environment: Preview
     steps:
       - name: Decide + authorize
@@ -53,7 +51,6 @@ jobs:
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           STAGING_HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
-          STAGING_CAMPAIGN_ZONE: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE }}
         with:
           script: |
             const out = (k, v) => core.setOutput(k, v);
@@ -101,8 +98,7 @@ jobs:
             const labels = (full.labels || []).map((label) => label.name);
             const prod = labels.includes('preview-prod');
             const staging = labels.includes('preview-full') || labels.includes('preview-wallet');
-            const anyStaging = staging || labels.includes('preview-campaign');
-            if (prod && anyStaging) {
+            if (prod && staging) {
               return core.setFailed(`PR #${pr.number} carries preview-prod with a staging preview label — pick one backend`);
             }
             if (!prod && !staging) return skip(`PR #${pr.number} no longer requests a wallet preview`);
@@ -115,17 +111,6 @@ jobs:
             // the preview host never serves code the PR no longer contains.
             if (full.head.sha !== run.head_sha) {
               return skip(`build run is stale — it built ${run.head_sha.slice(0, 7)}, PR #${pr.number} is now at ${full.head.sha.slice(0, 7)}`);
-            }
-
-            // preview-prod always pairs; its campaign host comes from the host-zone fact in the publish job.
-            const paired = prod || labels.includes('preview-full');
-            out('preview_mode', paired ? 'full' : 'standalone');
-            if (paired && !prod) {
-              const zone = process.env.STAGING_CAMPAIGN_ZONE || '';
-              if (!zone || zone.startsWith('REPLACE_ME_')) {
-                return core.setFailed('Preview environment LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE is unset');
-              }
-              out('campaign_url', `https://pr-${pr.number}.${zone}`);
             }
 
             out('target', prod ? 'prod-preview' : 'staging');
@@ -178,31 +163,24 @@ jobs:
           role-to-assume: ${{ env.ROLE_TO_ASSUME }}
           aws-region: ${{ env.AWS_REGION }}
 
-      # Prod-preview zone = staging apply fact (both apps); staging zones = Preview variables.
+      # Prod-preview zone = staging apply fact; staging zone = Preview variable.
       - name: Resolve the preview hosts
         id: zone
         env:
           STAGING_HOST_ZONE: ${{ needs.gate.outputs.staging_host_zone }}
-          CAMPAIGN_URL: ${{ needs.gate.outputs.campaign_url }}
-          PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
         run: |
           zone="$STAGING_HOST_ZONE"
           if [ "$TARGET" = prod-preview ]; then
             zone="$(.github/scripts/read-ssm-facts.sh staging web-wallet/prod-preview/host-zone)"
             [ "$zone" != NONE ] || { echo "::error::web-wallet/prod-preview/host-zone fact is NONE — apply iac/zkmoney-app as staging"; exit 1; }
-            CAMPAIGN_URL="https://launch-pr-${PR_NUMBER}.${zone}"
           fi
           echo "host_zone=$zone" >> "$GITHUB_OUTPUT"
-          echo "campaign_url=$CAMPAIGN_URL" >> "$GITHUB_OUTPUT"
 
-      - name: Assert the bundle was built for this target and pairing
-        env:
-          PREVIEW_MODE: ${{ needs.gate.outputs.preview_mode }}
+      - name: Assert the bundle was built for this target
         run: |
           dist=packages/web-wallet/dist
           [ "$(cat "$dist/preview-target.txt")" = "$TARGET" ] || { echo "::error::Preview target changed; rebuild this PR"; exit 1; }
-          [ "$(cat "$dist/preview-mode.txt")" = "$PREVIEW_MODE" ] || { echo "::error::Preview selection changed; rebuild this PR"; exit 1; }
-          rm "$dist/preview-target.txt" "$dist/preview-mode.txt"
+          rm "$dist/preview-target.txt"
 
       # Both targets publish to the staging tier; --prod-backed selects its prod-preview host.
       - name: Publish preview
@@ -217,7 +195,6 @@ jobs:
           PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           HOST_ZONE: ${{ steps.zone.outputs.host_zone }}
-          CAMPAIGN_URL: ${{ steps.zone.outputs.campaign_url }}
         with:
           script: |
             const marker = '<!-- web-wallet-preview -->';
@@ -235,8 +212,7 @@ jobs:
                     'PR code on the **PRODUCTION backend and mainnet contracts**: anything you register, claim or send is real.',
                     'Hosted on staging under its own passkey namespace (`preview.zk.money`): prod passkeys do not work here;',
                     'onboard a preview account once (a real, paid name) and reuse it on every prod-backed preview. These previews are public.',
-                    `Admission and the hand-off go through this PR's campaign preview (${process.env.CAMPAIGN_URL})`,
-                    'in front of the PROD campaign API. Google/X sign-in only on the long-lived preview PR. Analytics go to staging.',
+                    'Google/X sign-in only on the long-lived preview PR. Analytics go to staging.',
                     `Containment: delete \`previews/${process.env.HANDLE}/\` from \`obsidion-staging-web-wallet-prod-previews\`,`,
                     'then remove the `preview-prod`/`preview-keep` labels. Label removal alone leaves it serving. Never `FREEZE=true`.',
                   ]

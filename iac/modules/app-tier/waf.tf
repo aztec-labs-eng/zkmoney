@@ -13,14 +13,6 @@ module "waf_cloudfront" {
 
   count_mode               = var.backend_waf_count_mode
   trusted_proxy_ip_set_arn = aws_wafv2_ip_set.tier_egress.arn
-  # account and entitlements are service-to-service calls with no viewer identity; only the two
-  # viewer-bound routes leave the campaign NAT bucket and use the relayed address.
-  forwarded_ip_proxy = length(var.backend_forwarded_viewer_proxy_ips) == 0 ? null : {
-    source_ip_set_arn = aws_wafv2_ip_set.forwarded_viewer_proxy[0].arn
-    header_name       = "x-obsidion-viewer-ip"
-    host              = local.account_service_host
-    uri_regex         = "^/domain/(available|sign)$"
-  }
   # CCIP-Read traffic is heavier per IP than direct ALB.
   rate_limit_per_5min   = var.backend_waf_rate_limit_per_5min
   geo_blocked_countries = module.geo_policy.countries
@@ -61,20 +53,6 @@ resource "aws_wafv2_ip_set" "tier_egress" {
   scope              = "CLOUDFRONT"
   ip_address_version = "IPV4"
   addresses          = [for ip in module.core.nat_public_ips : "${ip}/32"]
-}
-
-# Unlike tier_egress, these callers must still traverse geo and managed rules. After those checks,
-# waf-managed rate-limits each relayed viewer independently and only then exempts the proxy address
-# from the generic source-IP bucket.
-resource "aws_wafv2_ip_set" "forwarded_viewer_proxy" {
-  provider = aws.us_east_1
-  count    = length(var.backend_forwarded_viewer_proxy_ips) == 0 ? 0 : 1
-
-  name               = "${local.name_prefix}-forwarded-viewer-proxy"
-  description        = "Trusted proxies that relay an authenticated viewer address"
-  scope              = "CLOUDFRONT"
-  ip_address_version = "IPV4"
-  addresses          = [for ip in var.backend_forwarded_viewer_proxy_ips : "${ip}/32"]
 }
 
 module "geo_policy" {

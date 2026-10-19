@@ -395,6 +395,65 @@ export async function readSipaBalancesMany(
   return out
 }
 
+/** Addresses whose balances one {@link readSipaHoldingsAtHead} call reads, each with its own tokens. */
+export interface SipaHoldingRead {
+  sipa: Address
+  tokens: readonly Address[]
+}
+
+/**
+ * Each SIPA's balance of its own tokens plus its ETH under `zeroAddress`, and the block's timestamp,
+ * in exactly one Multicall3 `aggregate3` `eth_call` (up to `BALANCE_CALLS_PER_MULTICALL` inner
+ * calls; more throws). Keyed like {@link readSipaBalancesMany}. A failed timestamp read throws.
+ */
+export async function readSipaHoldingsAtHead(
+  publicClient: PublicClient,
+  holdings: readonly SipaHoldingRead[],
+  multicall3: Address = MULTICALL3_ADDRESS,
+): Promise<{ timestamp: bigint; balances: Map<string, Map<string, bigint>> }> {
+  const reads = holdings.flatMap(({ sipa, tokens }) => [
+    ...tokens.map((token) => ({
+      sipa,
+      token,
+      address: token,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [sipa],
+    })),
+    {
+      sipa,
+      token: zeroAddress,
+      address: multicall3,
+      abi: multicall3Abi,
+      functionName: "getEthBalance",
+      args: [sipa],
+    },
+  ])
+  if (reads.length + 1 > BALANCE_CALLS_PER_MULTICALL)
+    throw new Error(`${reads.length + 1} balance reads exceed one Multicall3 call`)
+  const results = (await publicClient.multicall({
+    contracts: [
+      { address: multicall3, abi: multicall3Abi, functionName: "getCurrentBlockTimestamp" },
+      ...reads,
+    ],
+    multicallAddress: multicall3,
+    allowFailure: true,
+    // Zero turns viem's chunking off.
+    batchSize: 0,
+  } as never)) as { status: string; result?: unknown; error?: unknown }[]
+  const [stamp, ...answers] = results
+  if (stamp?.status !== "success") throw stamp?.error ?? new Error("block timestamp read failed")
+  const balances = new Map(
+    holdings.map(({ sipa }) => [sipa.toLowerCase(), new Map<string, bigint>()]),
+  )
+  reads.forEach(({ sipa, token }, i) => {
+    const answer = answers[i]
+    if (answer?.status === "success")
+      balances.get(sipa.toLowerCase())!.set(token.toLowerCase(), answer.result as bigint)
+  })
+  return { timestamp: stamp.result as bigint, balances }
+}
+
 /**
  * Extract the L1→L2 message key for one swept deposit from the sweep tx's
  * receipt: the portal's `Deposit` event whose inbox `index` matches the

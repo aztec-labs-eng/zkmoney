@@ -8,7 +8,7 @@ describe("createWalletSyncSource", () => {
     const calls: string[] = []
     const wallet = {
       getPrivateEventsSnapshot: vi.fn(
-        async (_def, _filter, readProjection: () => Promise<bigint>) => {
+        async (_def, _filter, readProjection: () => Promise<unknown>) => {
           calls.push("events")
           return { events: [], projection: await readProjection(), anchorBlock: 7 }
         },
@@ -18,7 +18,7 @@ describe("createWalletSyncSource", () => {
       wallet,
       tokenAddress: (await AztecAddress.random()).toString(),
       accountAddress: (await AztecAddress.random()).toString(),
-      readBalance: async () => 5n,
+      readBalances: async () => ({ token: 5n }),
       prepareToken: async () => {
         calls.push("prepare")
       },
@@ -26,7 +26,7 @@ describe("createWalletSyncSource", () => {
 
     await expect(source.readSnapshot(1, 8)).resolves.toEqual({
       events: [],
-      balance: 5n,
+      balances: { token: 5n },
       anchorBlock: 7,
     })
     expect(calls).toEqual(["prepare", "events"])
@@ -38,7 +38,7 @@ describe("createWalletSyncSource", () => {
       wallet,
       tokenAddress: (await AztecAddress.random()).toString(),
       accountAddress: (await AztecAddress.random()).toString(),
-      readBalance: async () => 5n,
+      readBalances: async () => ({ token: 5n }),
       prepareToken: () => Promise.reject(new Error("portal unreachable")),
     })
 
