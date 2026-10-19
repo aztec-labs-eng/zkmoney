@@ -1,15 +1,14 @@
 import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "./steps/TagAvailabilityNotes"
-import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { depositOwed, useAccountContext, useAztecContext } from "@obsidion/front-core"
-import { GradientHeroCard, GradientSpinner, Icon } from "@obsidion/web-ds"
-import { REGISTRATION_ASK_DEPOSIT_TOTAL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import pastUserArt from "../../assets/onboarding/past-user-banner.webp"
 import pastUserVerifiedArt from "../../assets/onboarding/past-user-banner-verified.webp"
-import { shortAddr, usdFigure } from "../../ui/format"
+import { usdFigure, shortL1Addr } from "../../ui/format"
 import {
   ACTIVATION_STEP_COUNT,
   activationStepNumber,
@@ -28,7 +27,7 @@ import {
 import { registrationRouteFor, rememberRegistrationRoute } from "./registrationFunnel"
 import { useRegistrationAsk } from "./RegistrationAskLine"
 import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
-import { registrationOffer } from "./registrationAsk"
+import { askedTotal, registrationOffer } from "./registrationAsk"
 import { useRegistrationTerms } from "./registrationTerms"
 import {
   confirmRegistrationTag,
@@ -38,10 +37,11 @@ import {
 import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
 import { saveTagDraft } from "./tagPick"
 import { VerifyPastUserModal } from "./VerifyPastUserModal"
+import { DepositScreen } from "../deposit/DepositScreen"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
-const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag, 18))
-const PAID_TAG_DEPOSIT = usdFigure(formatUnits(REGISTRATION_ASK_DEPOSIT_TOTAL.standard, 18))
+const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("earned_tag"), 18))
+const PAID_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("standard"), 18))
 const TITLES: Record<ActivationStep["id"], string> = {
   passkey: "Save your account",
   deposit: "Deposit funds",
@@ -67,10 +67,16 @@ function ActivationSteps(props: {
   beside?: Partial<Record<ActivationStep["id"], ReactNode>>
   current: ReactNode
   children?: ReactNode
+  onBack?: () => void
 }) {
   const at = props.steps.findIndex((step) => !step.done)
   return (
     <section className="ww-activation" data-testid={props.testId}>
+      {props.onBack && (
+        <span className="ww-activation__back">
+          <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={props.onBack} />
+        </span>
+      )}
       <header className="ww-activation__head">
         <div className="ww-activation__title">
           <h2 className="ww-activation__welcome">
@@ -209,11 +215,11 @@ function PastUserBanner(props: { verified: boolean }) {
         src={props.verified ? pastUserVerifiedArt : pastUserArt}
         alt=""
       />
-      <b>{props.verified ? "Verified as past zk.money user" : "Used the old zk.money?"}</b>
+      <b>{props.verified ? "Verified as past zk.money user" : "Used zk.money before?"}</b>
       <span>
         {props.verified
           ? "Welcome back old friend, activate your account to continue."
-          : "Verify your old wallet and pick your own tag for free."}
+          : "Verify your old wallet and choose your own tag for free."}
       </span>
       {!props.verified && (
         <button
@@ -222,7 +228,7 @@ function PastUserBanner(props: { verified: boolean }) {
           data-testid="past-user-verify"
         >
           {checking ? "Checking…" : "Verify"}
-          {checking ? <GradientSpinner size={12} /> : <Icon name="wallet" size={12} />}
+          {checking ? <GradientSpinner size={12} /> : <Icon name="wallet" size={14} />}
         </button>
       )}
     </div>
@@ -251,6 +257,8 @@ export function ActivationDraft(props: {
   onChooseOwn: () => void
   onCreate: () => void
   onReroll: () => Promise<void>
+  /** Drops the drawn tag and returns to the landing. */
+  onBack: () => void
 }) {
   const verifying = useVerifyOpen()
   // Verified and not yet spent: the own tag is free.
@@ -270,6 +278,7 @@ export function ActivationDraft(props: {
     <ActivationSteps
       testId="activation-draft"
       tag={tag}
+      onBack={props.onBack}
       tagActions={
         <TagActions
           tag={tag}
@@ -310,7 +319,6 @@ export function ActivationDraft(props: {
 
 /** Home's lead while the account is unfunded: the passkey done and the deposit at hand. */
 export function ActivationHome() {
-  const navigate = useNavigate()
   const open = useOpenRegistration()
   const confirmed = useRegistrationTagConfirmed(open?.record ?? null)
   const ask = useRegistrationAsk()
@@ -321,6 +329,7 @@ export function ActivationHome() {
   const { obsidionAccount } = useAccountContext()
   const { obsidionWallet } = useAztecContext()
   const [own, setOwn] = useState(false)
+  const [depositing, setDepositing] = useState(false)
   if (!open || open.stage === "failed") return null
   const { record } = open
   const route = registrationRouteFor(record.tag)
@@ -347,7 +356,7 @@ export function ActivationHome() {
       subtitle={
         pastUser
           ? `Your own tag, free as a past zk.money user.${
-              verifiedAccount ? ` Verified ${shortAddr(verifiedAccount)}.` : ""
+              verifiedAccount ? ` Verified ${shortL1Addr(verifiedAccount)}.` : ""
             }`
           : undefined
       }
@@ -390,7 +399,7 @@ export function ActivationHome() {
                   data-testid="activation-deposit"
                   onClick={() => {
                     if (!confirmed) confirmRegistrationTag(record)
-                    navigate("/deposit")
+                    setDepositing(true)
                   }}
                 >
                   Deposit{" "}
@@ -405,6 +414,7 @@ export function ActivationHome() {
         />
       }
     >
+      {depositing && <DepositScreen onClose={() => setDepositing(false)} />}
       {verifying && (
         <VerifyPastUserModal
           tag={paidPending ? record.tag : undefined}
@@ -415,7 +425,7 @@ export function ActivationHome() {
         <OwnTagSheet
           free={free}
           current={record.tag}
-          submitLabel={free ? "Claim for free" : `Add ${PAY_PRICE} to my deposit`}
+          submitLabel={free ? "Claim for free" : `Make my deposit ${PAY_PRICE}`}
           onVerify={() => setVerifyOpen(true)}
           onClose={() => setOwn(false)}
           onPick={async (name) => {

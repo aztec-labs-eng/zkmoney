@@ -289,6 +289,7 @@ export async function buildClaimFpcPerCallEntries(
     mPaylinkDeposit,
     mPaylinkClaim,
     mPaylinkClaimToL1,
+    mPaylinkClaimWithWithdrawal,
     mPaylinkEmailClaimToL1,
     mPaylinkEmailClaim,
   } = deriveClaimFpcGasBudgets(claimFpcOverheadGas())
@@ -336,6 +337,13 @@ export async function buildClaimFpcPerCallEntries(
       target: paylinkClassId,
       selector: await selectorField(artifacts.paylinkDirect, "claim_to_l1"),
       max_fee: pricedFee(mPaylinkClaimToL1),
+    },
+    // A golden ticket's claim: the escrow burns the registration slice and pays the rest.
+    {
+      kind: KIND_BY_CLASS,
+      target: paylinkClassId,
+      selector: await selectorField(artifacts.paylinkDirect, "claim_with_withdrawal"),
+      max_fee: pricedFee(mPaylinkClaimWithWithdrawal),
     },
     {
       kind: KIND_BY_CLASS,

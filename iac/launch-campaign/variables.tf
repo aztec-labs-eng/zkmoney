@@ -96,7 +96,7 @@ variable "campaign_closed" {
   default = {
     dev     = false
     staging = true
-    prod    = false
+    prod    = true
   }
   nullable = false
 }

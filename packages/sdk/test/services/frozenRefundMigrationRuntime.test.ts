@@ -111,14 +111,18 @@ describe("FrozenRefundMigrationRuntime", () => {
     const deposits = async () => [1, 4].map(descriptor)
     // An unprocessed deposit waits while its Inbox tree is open: a later message would change the root.
     const open = runtime({ depositDescriptors: deposits, inbox: inbox(9n) }).runtime
-    expect((await open.candidates()).candidates).toEqual([
-      { id: new Fr(51n).toString(), amount: "1001", kind: "frozen-deposit" },
-    ])
+    expect(await open.candidates()).toMatchObject({
+      candidates: [{ id: new Fr(51n).toString(), amount: "1001", kind: "frozen-deposit" }],
+      waiting: 1004n,
+    })
     const closed = runtime({ depositDescriptors: deposits, inbox: inbox(10n) }).runtime
-    expect((await closed.candidates()).candidates).toEqual([
-      { id: new Fr(51n).toString(), amount: "1001", kind: "frozen-deposit" },
-      { id: new Fr(54n).toString(), amount: "1004", kind: "unprocessed-deposit" },
-    ])
+    expect(await closed.candidates()).toMatchObject({
+      candidates: [
+        { id: new Fr(51n).toString(), amount: "1001", kind: "frozen-deposit" },
+        { id: new Fr(54n).toString(), amount: "1004", kind: "unprocessed-deposit" },
+      ],
+      waiting: 0n,
+    })
   })
 
   it("never reads a failed classification or scan as empty, and does not memoize a failed scan", async () => {

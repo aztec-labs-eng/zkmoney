@@ -582,13 +582,9 @@ export async function setupClaimFPC(
   const bridgeResult = await portalManager.bridgeTokensPublic(fpcAddress, FEE_JUICE_AMOUNT, true)
   // Sandbox mines only on txs, so a fixed empty-tx count races the inbox lag —
   // this helper keeps nudging blocks until the message is ready.
-  await waitForBridgeMessage(
-    node,
-    wallet,
-    deployerAccount,
-    Fr.fromHexString(bridgeResult.messageHash),
-    { timeoutSeconds: 120 },
-  )
+  await waitForBridgeMessage(node, Fr.fromHexString(bridgeResult.messageHash), {
+    timeoutSeconds: 120,
+  })
   await feeJuiceContract.methods
     .claim(
       fpcAddress,

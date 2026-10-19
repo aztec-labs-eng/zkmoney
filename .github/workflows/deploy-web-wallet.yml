@@ -207,11 +207,16 @@ jobs:
           VITE_ZKMONEY_API_URL: /svc/usage
           VITE_METRICS_ENVIRONMENT: staging
           VITE_APP_VERSION: ${{ github.sha }}
+          # Contract artifacts ship without their debug data (vite.config.ts).
+          STRIP_CONTRACT_DEBUG: "true"
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
           # Optional kill switch: "true" builds with screening off even though the policy vars
           # above stay set. The build refuses it on mainnet — never set it on production.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
+          # Registration asks in 18-dp DAI; unset falls back to @obsidion/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
+          VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
+          VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
           # Both tiers require campaign admission.
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}

@@ -45,6 +45,8 @@ export interface BroadcastJob {
   /** The operation the job's attempts report through; none for a pool job. */
   operationId?: string
   landedAt?: number
+  /** Paid again after landing: only a broadcast mined at or after this L2 block lands it. */
+  republishSince?: number
 }
 
 export const BROADCASTS_STORAGE_KEY = "@obsidion/sipa-broadcasts"
@@ -64,6 +66,9 @@ export type NewBroadcastJob = Pick<BroadcastJob, "address" | "kind" | "scope" | 
 
 export class BroadcastLedger {
   private store: RecordStorage<BroadcastJob>
+  /** Addresses whose tx this page is submitting outside the scheduler, by hold count. */
+  private readonly held = new Map<string, number>()
+  private readonly releaseListeners = new Set<() => void>()
 
   constructor(storage: IStorageAdapter) {
     this.store = new RecordStorage<BroadcastJob>({
@@ -89,8 +94,38 @@ export class BroadcastLedger {
     return this.store.getByKey(keyOf(address))
   }
 
+  /** Fires on every write, and when a hold is released. */
   onListChanged(listener: (jobs: BroadcastJob[]) => void): () => void {
-    return this.store.onListChanged(listener)
+    const off = this.store.onListChanged(listener)
+    const released = () => listener(this.list())
+    this.releaseListeners.add(released)
+    return () => {
+      off()
+      this.releaseListeners.delete(released)
+    }
+  }
+
+  /**
+   * This page sends the address's tx itself. Its hash is saved before the node takes the tx, so
+   * until the send settles the node may not know it yet: a held job is not decided or run here.
+   * Page-local; a reload drops it and the chain decides the saved hash.
+   */
+  hold(address: string): () => void {
+    const key = keyOf(address)
+    this.held.set(key, (this.held.get(key) ?? 0) + 1)
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      const left = this.held.get(key)! - 1
+      if (left > 0) this.held.set(key, left)
+      else this.held.delete(key)
+      for (const listener of [...this.releaseListeners]) listener()
+    }
+  }
+
+  isHeld(address: string): boolean {
+    return this.held.has(keyOf(address))
   }
 
   /**
@@ -210,6 +245,32 @@ export class BroadcastLedger {
       if (job.state !== "proving") continue
       await this.update(job.address, (j) => ({ ...j, state: j.txHash ? "sent" : "queued" }))
     }
+  }
+
+  /**
+   * The address was paid again after its broadcast landed. The relayer sweeps an address once per
+   * publish, so it is owed once more, ahead of other jobs. False when the job is not landed.
+   */
+  async republish(address: string, sinceBlock: number, now: number = Date.now()): Promise<boolean> {
+    await this.store.load()
+    let reopened = false
+    await this.store.updateRecord(keyOf(address), (job) => {
+      if (!job || job.state !== "landed") return null
+      reopened = true
+      return {
+        ...job,
+        state: "queued",
+        republishSince: sinceBlock,
+        fundedAt: now,
+        failures: 0,
+        retryAt: undefined,
+        txHash: undefined,
+        lastError: undefined,
+        operationId: undefined,
+        landedAt: undefined,
+      }
+    })
+    return reopened
   }
 
   /** The owner no longer needs it, e.g. a registration restarted at another address. */

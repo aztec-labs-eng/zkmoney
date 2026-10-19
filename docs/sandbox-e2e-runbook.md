@@ -65,7 +65,7 @@ Each step names the terminal it runs in:
    ```
 2. [A] Only if the oxide pin moved or an oxide build was interrupted:
    ```shell
-   rm -f vendor/oxide/l1-contracts/out/.vendor-sha && node scripts/build-oxide-tee.mjs
+   rm -f vendor/oxide/dist/l1_contracts/.vendor-sha && node scripts/build-oxide-tee.mjs
    ```
 3. [A] Frozen-source refunds only (§6b, §6c), once per oxide pin, then step 1. A plain build stubs missing refund circuits, and the wallet refuses to prove with a stub. Compiled circuits survive later plain builds.
    ```shell
@@ -156,10 +156,10 @@ The wallet refunds its notes and deposits from frozen portal A and settles them 
    pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal
    ```
    `--unprocessed-after <L1 tx hash>` instead leaves that transaction's portal deposit unprocessed: it closes the deposit's Inbox tree, freezes before a checkpoint absorbs it, mines L1 past its finality, and prints whether it froze unprocessed. It refuses once a checkpoint has absorbed the deposit. On one rollup, step 5's deploys are L2 activity after any earlier deposit, so §6c is where to leave one unprocessed.
-7. Browser: reload → **Move funds** → approve the passkey once for the metadata update and once per refund batch (three here: the metadata update, the notes, the deposit).
+7. Browser: reload → **Upgrade now** → approve the passkey once for the metadata update and once per refund batch (three here: the metadata update, the notes, the deposit).
 8. Browser: reload. There is no migration prompt.
 
-Expect the migration to settle about two and a half minutes after **Move funds**, and the funds to reach B about two minutes later. B receives the notes and the deposit less one relayer tip per refund batch, the metadata fee and a deposit fee per remainder. The open link stays on A; the dialog lists it under "Also there".
+Expect the upgrade to settle about two and a half minutes after **Upgrade now**, and the funds to reach B about two minutes later. B receives the notes and the deposit less one relayer tip per refund batch, the metadata fee and a deposit fee per remainder. The open link stays on A; the dialog lists it under "Also there".
 
 **Verify the payout independently:** [A]
 ```shell
@@ -220,11 +220,17 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
    ```shell
    curl -s localhost:8083/profiles/sandbox.json | jq '.current, (.versions | map_values(.nodeUrl))'
    ```
-8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. The migration dialog opens.
-9. Browser: **Move funds** → approve four passkey prompts: the metadata update, the notes, and each deposit.
-10. Browser: reload. There is no migration prompt.
+8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. The upgrade dialog opens, with the Home banner behind it.
+9. Browser: **Upgrade now** → approve each passkey prompt as the dialog counts it (**Approve k of N**): the metadata update, the notes, and each deposit. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left. Once the last approval is proven, the dialog closes into the bell; keep the tab open until the bell's running row ends, when every batch is sent.
+10. Browser: reload. There is no migration prompt, and activity lists each batch leaving the old version beside its arrival.
 
-Expect steps 3–5 to take under three minutes, the migration to settle about 220 s after **Move funds**, and the funds to reach rollup 2 about two minutes later.
+Expect steps 3–5 to take under three minutes, the upgrade to settle about 220 s after **Upgrade now**, and the funds to reach rollup 2 about two minutes later.
+
+Manual acceptance, in a real Chrome with a real passkey (the automated run's virtual authenticator needs no focus or user activation):
+- **Cancel** the second prompt: **Continue approving (2 of N)** finishes, and no approval is asked twice.
+- Close the dialog during the last proof: nothing is published. The Home banner reopens it, and **Continue upgrade** asks for nothing.
+- Once every batch is sent, the bell's running row ends and the tab may close; a reload finishes the upgrade on its own.
+- Activity shows one Upgrade row listing every batch, the first included, complete once each has arrived.
 
 Verify the payout: §6b's **Verify the payout independently**, unchanged — A and B's L1 state lives on the one anvil both rollups share.
 
@@ -236,6 +242,7 @@ Automated:
   pnpm sandbox:down --wipe && pnpm sandbox:up --no-ticker
   pnpm --filter @obsidion/web-wallet test:e2e:qa:two-rollup
   ```
+  `QA_REFUSE_SECOND=1` refuses the second prompt, `QA_RELOAD_PREPARING=1` reloads while approving, and `QA_CLOSE_PREPARING=1` closes the dialog during the last proof; each run checks that no approval is asked twice.
 - The SDK-level equivalent is `test:e2e:metadata-settlement` in `packages/front-core`, with `METADATA_SOURCE_NODE_URL` set to rollup 1 and `AZTEC_NODE_URL` / `AZTEC_NODE_ADMIN_URL` to rollup 2.
 
 ## 6d. Email paylink withdrawals

@@ -261,6 +261,9 @@ export interface WithdrawalRecord {
   /** L1 tx hash of the release (set best-effort at `done`; omitted when ambiguous). */
   l1TxHash?: Hex
 
+  /** What `l1TxHash` transferred to `recipient`, raw token units: the amount that arrived. */
+  receivedAmount?: string
+
   /**
    * L1 tx hash of a self-finalize the user submitted themselves. The "already submitted" marker
    * that withdraws the manual-finalize affordance; the tracker's own `isSpent` pass is still what

@@ -30,7 +30,7 @@ type IdentityMap = {
   entries: Record<string, { prfSlot?: string; isMskRoot?: boolean; authenticatorType?: string }>
 }
 
-const home = (page: Page) => page.getByText("Balance", { exact: true })
+const home = (page: Page) => page.getByText(/^(Balance|Main account)$/i)
 
 /** This browser's record of the active passkey. */
 async function activeRecord(page: Page) {
@@ -47,7 +47,9 @@ async function toCreationSheet(page: Page, handle: string): Promise<void> {
   await page.getByTestId("unlock-access").click()
   await expectRegistrationSheet(page, handle)
   await page.getByRole("button", { name: /^Deposit/ }).click()
-  await expect(page.getByTestId("phone-steps-local")).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByTestId("phone-steps")).toHaveAttribute("data-choice", "computer", {
+    timeout: 60_000,
+  })
 }
 
 test.describe("laptop creation", () => {
@@ -96,17 +98,19 @@ test.describe("laptop creation", () => {
     await becomeWindowsLaptop(authenticator)
     forwardBrowserProblems(page)
     await toCreationSheet(page, handle)
-    await page.getByTestId("phone-steps-local").click()
+    await page.getByTestId("phone-steps-continue").click()
 
     const card = page.getByTestId("create-refused")
     await expect(card).toBeVisible({ timeout: 120_000 })
     await expect(card).toHaveAttribute("data-reason", "DeviceBoundPasskeyError")
     await expect(card).toContainText("Google Password Manager")
     await expect(card.getByTestId("passkey-leftover")).toBeVisible()
-    // The way out: the sheet again, on the phone, with this computer a switch away.
+    // The way out: the sheet again, on the phone, with this computer a pick away.
     await card.getByTestId("passkey-phone").click()
     await expect(page.getByTestId("phone-steps-continue")).toBeVisible({ timeout: 60_000 })
-    await expect(page.getByTestId("phone-steps")).toHaveAttribute("data-variant", "phone")
-    await expect(page.getByTestId("phone-steps-switch-local")).toBeVisible()
+    await expect(page.getByTestId("phone-steps")).toHaveAttribute("data-choice", "phone")
+    await page.getByTestId("phone-steps-choice").click()
+    await page.getByTestId("phone-steps-option-computer").click()
+    await expect(page.getByTestId("phone-steps")).toHaveAttribute("data-choice", "computer")
   })
 })

@@ -440,10 +440,11 @@ export class PgNamePolicyStore {
    * issuance, and every later call returns the SAME persisted values (even against a changed
    * schedule config) — the deadline may refresh on a re-sign, the quote must not, and the contract
    * burns a terms nonce only on a successful `register()`, so reusing it across re-signs is safe.
-   * One exception: a minimum falls on a re-sign. A reduced row falls until it totals the current
-   * reduced schedule, so an earned quote issued under an older schedule still totals what the
-   * campaign promises. A standard row falls to the current standard minimum, so a quote issued
-   * under an older schedule still clears the deposit the wallets ask for.
+   * One exception: amounts fall on a re-sign. A reduced row's minimum falls until it totals the
+   * current reduced schedule, so an earned quote issued under an older schedule still totals what
+   * the campaign promises. An unregistered standard row's fee and minimum fall to the current
+   * standard schedule, so a quote issued under an older schedule still clears the deposit the
+   * wallets ask for.
    * The reduced schedule needs BOTH: `earned` (the subject holds an entitlement) and room under
    * `earnedTagMax`, counted over live reduced rows under one advisory lock so two names cannot both
    * take the last slot. Without one a name is quoted the standard schedule, so a free tag can never
@@ -588,10 +589,19 @@ export class PgNamePolicyStore {
               SET last_deadline = COALESCE($2, last_deadline),
                   ticket_nullifier = COALESCE(ticket_nullifier, $3),
                   min_deposit = LEAST(min_deposit, COALESCE($4::numeric, min_deposit)),
+                  fee = CASE WHEN reduced OR consumed_at IS NOT NULL THEN fee
+                             ELSE LEAST(fee, $6::numeric) END,
                   drawn = drawn OR ($5 AND reduced AND ticket_nullifier IS NULL)
             WHERE name_hash = $1
             RETURNING ${TERMS_COLUMNS}`,
-          [buf, deadline, bind ? ticketBuf : null, lowered?.toString() ?? null, drawn],
+          [
+            buf,
+            deadline,
+            bind ? ticketBuf : null,
+            lowered?.toString() ?? null,
+            drawn,
+            req.standard.fee.toString(),
+          ],
         )
         if (bind) await this.recordFirstBind(client, ticket!)
         return rowToGrant(updated.rows[0] ?? existing)
@@ -608,10 +618,11 @@ export class PgNamePolicyStore {
         const updated = await client.query<TermsRow>(
           `UPDATE terms_grants
               SET last_deadline = COALESCE($2, last_deadline),
-                  min_deposit = LEAST(min_deposit, $3::numeric)
+                  min_deposit = LEAST(min_deposit, $3::numeric),
+                  fee = CASE WHEN consumed_at IS NOT NULL THEN fee ELSE LEAST(fee, $4::numeric) END
             WHERE name_hash = $1
             RETURNING ${TERMS_COLUMNS}`,
-          [buf, deadline, req.standard.minDeposit.toString()],
+          [buf, deadline, req.standard.minDeposit.toString(), req.standard.fee.toString()],
         )
         return rowToGrant(updated.rows[0] ?? existing)
       }

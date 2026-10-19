@@ -317,6 +317,60 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(store.get("w1")?.l1TxHash).toBe(L1TX)
       expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1)
     })
+
+    it("searches for the release from the burn's time and records what arrived", async () => {
+      const store = await seedStore()
+      await store.create(submittingRecord("w1"))
+      await store.markMined("w1", L2TX_1, 100, "1000000")
+
+      const reader = makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi.fn(async () => L1TX),
+        receivedIn: vi.fn(async () => 925_000n),
+      })
+      const l1BlockAt = vi.fn(async () => 12_345n)
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: reader,
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+        l1BlockAt,
+      })
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce()
+      await tracker.syncOnce()
+
+      expect(l1BlockAt).toHaveBeenCalledWith(store.get("w1")!.startTime)
+      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, { fromBlock: 12_345n })
+      expect(reader.receivedIn).toHaveBeenCalledWith(L1TX, RECIPIENT)
+      expect(store.get("w1")?.receivedAmount).toBe("925000")
+    })
+
+    it("keeps the reader's look-back for a rebuilt record whose start time is the rebuild's clock", async () => {
+      const store = await seedStore()
+      await store.create({ ...submittingRecord("w1"), rebuilt: true, startTimeEstimated: true })
+      await store.markMined("w1", L2TX_1, 100, "1000000")
+      const reader = makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi.fn(async () => L1TX),
+      })
+      const l1BlockAt = vi.fn(async () => 12_345n)
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: reader,
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+        l1BlockAt,
+      })
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce()
+      await tracker.syncOnce()
+      expect(l1BlockAt).not.toHaveBeenCalled()
+      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1)
+      expect(store.get("w1")).toMatchObject({ phase: "done", l1TxHash: L1TX })
+    })
   })
 
   describe("per-deployment bindings", () => {

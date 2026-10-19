@@ -41,6 +41,7 @@ import {
   conflictingPendingTx,
   deriveBootstrapKey,
   deriveSwapEscrowRecoverySalt,
+  findBlockAtTime,
   newWithdrawalLocalId,
   PendingTxConflictError,
   rebuildWithdrawals,
@@ -155,6 +156,8 @@ export function ensureWithdrawalTracker(
         swapEscrowReader: new L1SwapEscrowReader(publicClient, {
           dai: requireTupleField(tuple, "token") as Address,
         }),
+        l1BlockAt: async (ms) =>
+          findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
       })
       await tracker.resumeAll()
       return tracker

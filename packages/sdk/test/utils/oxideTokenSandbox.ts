@@ -218,28 +218,25 @@ export async function l1PortalDeposit(params: {
 export async function l1DepositAndClaimPrivateBalance(params: {
   oxideStack: SandboxTeePortalStack
   wallet: ObsidionWalletTest
-  feePaymentMethod: FeePaymentMethod
-  claimSender: BaseAccount
   recipient: AztecAddress
   amount: bigint
   sharedSecretFr: Fr
   l1ChainId: bigint
   teeSigner: LocalTeeSigner
   tokenContract: OxideTokenContract
-  /** Admin API of `wallet`'s node, when it is not the default sandbox node. */
-  adminUrl?: string
+  /** URL of `wallet`'s node, when it is not the default sandbox node. */
+  nodeUrl?: string
 }): Promise<FrozenDepositDescriptor> {
-  const { wallet, feePaymentMethod, claimSender } = params
+  const { wallet } = params
   const deposit = await l1PortalDeposit(params)
 
-  await waitForSandboxL1ToL2Message(wallet, claimSender, Fr.fromString(deposit.messageKey), {
+  await waitForSandboxL1ToL2Message(wallet.node, Fr.fromString(deposit.messageKey), {
     timeoutSeconds: MESSAGE_WAIT_SECONDS,
-    feePaymentMethod,
-    adminUrl: params.adminUrl,
+    nodeUrl: params.nodeUrl,
   })
 
   // The Deposit capsule is written under the recipient's scope, so the store simulation
-  // runs with the recipient as `from` (claimSender only advances blocks for the L1->L2 message above).
+  // runs with the recipient as `from`.
   await params.tokenContract
     .withWallet(wallet)
     .methods.store_deposit(
@@ -260,6 +257,7 @@ export async function initializePortalAndRegisterTeeForOxideToken(params: {
   relayerAccount: BaseAccount
   feePaymentMethod: FeePaymentMethod
   bridgeArtifact: ContractArtifact
+  nodeUrl?: string
 }): Promise<void> {
   const { oxideStack, l2BridgeAddress } = params
   await initializePortal(
@@ -287,6 +285,7 @@ export async function initializePortalAndRegisterTeeForOxideToken(params: {
     l1Client: extendedL1Client,
     network: Network.SANDBOX,
     feePaymentMethod: params.feePaymentMethod,
+    nodeUrl: params.nodeUrl,
   })
 }
 
@@ -487,13 +486,10 @@ export async function setupOxideTokenSandbox(
     claimSender,
     sharedSecret,
   }) => {
-    const sender = claimSender ?? relayerAccount
     return l1DepositAndClaimPrivateBalance({
       oxideStack,
       wallet,
-      feePaymentMethod: sponsoredFeePaymentMethod,
-      claimSender: sender,
-      recipient: recipient ?? sender.getAddress(),
+      recipient: recipient ?? (claimSender ?? relayerAccount).getAddress(),
       amount,
       sharedSecretFr: sharedSecret ?? bridgeSharedSecret,
       l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),

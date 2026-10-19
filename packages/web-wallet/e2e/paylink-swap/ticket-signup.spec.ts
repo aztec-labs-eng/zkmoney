@@ -77,7 +77,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     // The ticket path: the passkey sheet, never the deposit terms.
     await expect(visitor.getByTestId("phone-steps")).toBeVisible({ timeout: 60_000 })
     await expect(visitor.getByRole("heading", { name: "Get instant access" })).toHaveCount(0)
-    // The phone button opens the browser's prompt with no second sheet between.
+    // Continue opens the browser's prompt with no second sheet between.
     await expect(visitor.getByRole("button", { name: "Create account with passkey" })).toHaveCount(
       0,
     )
@@ -108,7 +108,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
       timeout: 120_000,
     })
 
-    // The claim's burn goes out with no tap: the passkey is the virtual authenticator's to approve.
+    // The claim's burn goes out with no tap and no passkey: the escrow pays it.
     const record = await pendingRegistrationRecord(visitor)
     expect(record?.sipaAddress).toMatch(/^0x/)
     const sipa = record!.sipaAddress.toLowerCase()

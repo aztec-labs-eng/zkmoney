@@ -68,6 +68,8 @@ export interface ContractServiceOptions {
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
   resolveClassArtifact?: (classId: string) => Promise<ContractArtifact>
+  /** Every class id the reviewed artifact manifest holds under an artifact name, e.g. "PaylinkDirect". */
+  listClassIds?: (artifactName: string) => Promise<string[]>
   onL1AddressesLoaded?: (addresses: { token: string; portal: string }) => void
 }
 

@@ -4,6 +4,7 @@ import { TxHash, TxExecutionResult } from "@aztec/stdlib/tx"
 import type { ViemClient } from "@aztec/ethereum/types"
 import { OxidePortalContract } from "@oxide/l1-contracts"
 import { plainWithdrawalExecutorAmount } from "@oxide/oxide-lib/plain_withdrawal.js"
+import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import { keccak256, toHex, type Address } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch, OxideEnvTuple } from "@obsidion/core/types"
@@ -12,6 +13,7 @@ import { readPortalWithdrawalState } from "../oxide/plainWithdrawal.js"
 import type {
   MetadataMigrationSource,
   MetadataMigrationServiceOptions,
+  MigrationSourceQuote,
 } from "./MetadataMigrationService.js"
 import type { TokenService } from "./TokenService.js"
 import type { ClaimSponsorContext } from "./claimSponsor.js"
@@ -120,6 +122,17 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
       : "empty"
   }
 
+  /**
+   * The whole balance moves once the first batch nets `first` after its exit, the rule `prepare`
+   * enforces: the batches after it never leave a remainder that can't pay its own way.
+   */
+  async quote({ first }: { first: bigint }): Promise<MigrationSourceQuote> {
+    if ((await this.state()) !== "live") return { movable: 0n, stranded: 0n, waiting: 0n }
+    const balance = await this.options.source.tokenService.getBalance(this.options.account)
+    const movable = balance >= first + (await this.exitFee(balance)) ? balance : 0n
+    return { movable, stranded: balance - movable, waiting: 0n }
+  }
+
   /** What leaves a withdrawal of `amount` before it reaches its recipient. */
   private async exitFee(amount: bigint): Promise<bigint> {
     const o = this.options
@@ -191,7 +204,7 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
   }
 
   /** A saved hash is never burned again, even if the node no longer recognizes it. */
-  async fund(id: string, recipient: Address): Promise<void> {
+  async fund(id: string, recipient: Address, signal?: AbortSignal): Promise<void> {
     const o = this.options
     const batch = await this.read(id, recipient)
     if (batch.burnTx) {
@@ -214,6 +227,7 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
           portal: await readPortalWithdrawalState(o.client, o.source.tuple.portal as Address),
         },
         onTxHash: async (hash) => {
+          signal?.throwIfAborted()
           batch.burnTx = hash
           await o.batches.set(id, batch)
         },
@@ -247,19 +261,23 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
     }
   }
 
-  async recoverRemaining(): Promise<void> {
+  async recoverRemaining(signal?: AbortSignal): Promise<void> {
     const o = this.options
     const { id, batch: saved } = await this.nextRemaining()
     let batch = saved
     if (!batch) {
       if ((await this.state()) === "empty") return
-      const [amount, fee] = await Promise.all([
+      const [balance, fee] = await Promise.all([
         o.source.tokenService.getBalance(o.account),
         this.ordinaryFee(),
       ])
-      const exitFee = await this.exitFee(amount)
-      if (amount <= exitFee + fee)
+      const exitFee = await this.exitFee(balance)
+      if (balance <= exitFee + fee)
         throw new Error("Remaining funds do not currently cover their exit and deposit fees")
+      // One withdrawal is capped. Later batches take the rest, and each must cover its own fees.
+      let amount = balance < TX_AMOUNT_CAP ? balance : TX_AMOUNT_CAP
+      if (balance - amount > 0n && balance - amount <= exitFee + fee)
+        amount = balance - exitFee - fee - 1n
       const coordinates = migrationSipaCoordinates()
       const resolved = await this.resolve(coordinates)
       batch = {
@@ -285,6 +303,7 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
         additionalScopes: [o.registered.user],
         fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
         onTxHash: async (hash) => {
+          signal?.throwIfAborted()
           batch!.broadcastTx = hash
           await o.batches.set(id, batch!)
         },
@@ -293,7 +312,7 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
     }
     await this.requireIncluded(batch.broadcastTx, "Remaining-funds broadcast")
     if (!batch.burnTx) {
-      await this.fund(id, resolved.sipaAddress)
+      await this.fund(id, resolved.sipaAddress, signal)
       return
     }
     if (

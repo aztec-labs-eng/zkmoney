@@ -59,12 +59,25 @@ export interface ContractChain {
   pxe?: PXE
 }
 
+/** A class id per artifact object: hashing a class takes tens of ms, and a link read asks repeatedly. */
+const classIds = new WeakMap<ContractArtifact, Promise<string>>()
+function classIdOf(artifact: ContractArtifact): Promise<string> {
+  let id = classIds.get(artifact)
+  if (!id) {
+    id = getContractClassFromArtifact(artifact).then((contractClass) => contractClass.id.toString())
+    classIds.set(artifact, id)
+    id.catch(() => classIds.delete(artifact))
+  }
+  return id
+}
+
 /**
  * Simplified service for managing contract artifacts and instances
  */
 export class ContractService {
   /** Test-injected artifact substitutions (overrideArtifact); consulted on every resolution path. */
   private artifactOverrides = new Map<ContractName, ContractArtifact>()
+  private knownClassIds = new Map<ContractName, Promise<string[]>>()
   private node: AztecNode
   private pxe: PXE
   private network: Network
@@ -620,8 +633,7 @@ export class ContractService {
       if (!classId) throw new Error("Historical artifact lookup requires a pinned contract class")
       if (address) {
         const cached = await this.tryGetArtifactFromPXE(address, chain.pxe)
-        if (cached && (await getContractClassFromArtifact(cached)).id.toString() === classId)
-          return cached
+        if (cached && (await classIdOf(cached)) === classId) return cached
       }
       return this.artifactForClass(classId, resolvedName)
     }
@@ -648,16 +660,53 @@ export class ContractService {
     contractName?: ContractName,
   ): Promise<ContractArtifact> {
     if (contractName) {
+      const override = this.artifactOverrides.get(contractName)
+      if (override && (await classIdOf(override)) === classId) return override
       const bundled = await getHardcodedArtifact(contractName, this.options)
-      if ((await getContractClassFromArtifact(bundled)).id.toString() === classId) return bundled
+      if ((await classIdOf(bundled)) === classId) return bundled
     }
     if (!this.options.resolveClassArtifact) {
       throw new Error(`No artifact for contract class ${classId}`)
     }
     const artifact = await this.options.resolveClassArtifact(classId)
-    if ((await getContractClassFromArtifact(artifact)).id.toString() !== classId)
+    if ((await classIdOf(artifact)) !== classId)
       throw new Error(`Historical artifact differs from class ${classId}`)
     return artifact
+  }
+
+  /** {@link artifactForClass}, for an instance this service holds nothing for, such as a paylink escrow. */
+  public getArtifactForClass(
+    classId: string,
+    contractName: ContractName,
+  ): Promise<ContractArtifact> {
+    return this.artifactForClass(classId, contractName)
+  }
+
+  /**
+   * Every class `contractName` has had here, lowercased: the bundled class, the configured one, and
+   * each class the reviewed artifact manifest holds under the artifact's name. Addresses that differ
+   * only by class, like paylink escrows, need all of them.
+   */
+  public getKnownClassIds(contractName: ContractName): Promise<string[]> {
+    let known = this.knownClassIds.get(contractName)
+    if (!known) {
+      known = this.listKnownClassIds(contractName)
+      this.knownClassIds.set(contractName, known)
+      known.catch(() => this.knownClassIds.delete(contractName))
+    }
+    return known
+  }
+
+  private async listKnownClassIds(contractName: ContractName): Promise<string[]> {
+    const override = this.artifactOverrides.get(contractName)
+    const bundled = await getHardcodedArtifact(contractName, this.options)
+    const ids = [
+      ...(override ? [await classIdOf(override)] : []),
+      await classIdOf(bundled),
+      this.config?.contracts[contractName]?.classId,
+      ...((await this.options.listClassIds?.(bundled.name)) ?? []),
+    ]
+    return [...new Set(ids.filter((id): id is string => !!id).map((id) => id.toLowerCase()))]
   }
 
   /**
@@ -703,6 +752,7 @@ export class ContractService {
    */
   public overrideArtifact(contract: ContractName, artifact: ContractArtifact): void {
     this.artifactOverrides.set(contract, artifact)
+    this.knownClassIds.delete(contract)
     this.storage.setArtifactCache(contract, Promise.resolve(artifact))
   }
 

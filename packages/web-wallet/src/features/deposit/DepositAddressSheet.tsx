@@ -15,6 +15,7 @@ import { DepositFact } from "../../ui/screens/DepositFact"
 import { tokenAmountLabel } from "./AddressLimits"
 import type { DepositTokenOption } from "./loadDepositFacts"
 import { WaitingBlock } from "./WaitingBlock"
+import { L1AddressText } from "../../ui/L1AddressText"
 import ethBadge from "../../assets/deposit/eth-fill.svg"
 
 /** Creating: no address to show yet. Waiting: copied, watching the address. Spotted: funds seen. */
@@ -63,29 +64,6 @@ export function LimitsRow({
   )
 }
 
-/** `0x7b3E` and the last four stand out, the middle is muted; a short fixture address stays plain. */
-function AddressText({ address }: { address: string }) {
-  if (address.length < 14) return <>{address}</>
-  return (
-    <>
-      <b>{address.slice(0, 6)}</b>
-      {address.slice(6, -6)}
-      <em>{address.slice(-6, -4)}</em>
-      <b>{address.slice(-4)}</b>
-    </>
-  )
-}
-
-/** The address shortened in the middle, `0x7b3E…d9F0`, for a phone's one-line row. */
-function ShortAddress({ address }: { address: string }) {
-  if (address.length <= 10) return <>{address}</>
-  return (
-    <>
-      <b>{address.slice(0, 6)}</b>…<b>{address.slice(-4)}</b>
-    </>
-  )
-}
-
 /**
  * The address for one coin, from its creation to the funds being spotted. The screen owns the
  * address, the balance reads and the phase; the sheet only shows them and asks for copies and reads.
@@ -113,7 +91,7 @@ export function DepositAddressSheet({
   capacityNote,
   arrivalMinutes,
   onPayWithWallet,
-  walletLabel = "Pay with wallet",
+  walletLabel = "Or connect a wallet to fund",
   readError = false,
   problem,
   limitLabel,
@@ -147,8 +125,8 @@ export function DepositAddressSheet({
   swapInto?: string
   /** The `$` figure that fits right now, on the limits row. */
   limitNow: string
-  /** The limits drawer's rows. */
-  limits: ReactNode
+  /** The limits drawer's rows; no drawer without them. */
+  limits?: ReactNode
   /** Why capacity holds a deposit sent now: zero, short, or unreadable. */
   capacityNote?: string
   /** Minutes from spotted to credited; unknown until the chain's timing is read. */
@@ -229,7 +207,7 @@ export function DepositAddressSheet({
         <DepositFact label="Address">
           {copyButton(
             "zkm-btn-reset ww-deposit-sheet__addr ww-deposit-sheet__addr--row",
-            address && <ShortAddress address={address} />,
+            address && <L1AddressText address={address} cut />,
           )}
         </DepositFact>
         {publishing && address && (
@@ -271,7 +249,7 @@ export function DepositAddressSheet({
         )}
         {copyButton(
           "zkm-btn-reset ww-deposit-sheet__addr",
-          address && <AddressText address={address} />,
+          address && <L1AddressText address={address} />,
         )}
         {publishing && address && <BroadcastStatusRow address={address} />}
         {live}
@@ -399,12 +377,11 @@ export function DepositAddressSheet({
               {onPayWithWallet && (
                 <button
                   type="button"
-                  className="zkm-btn-reset ww-deposit-sheet__check"
+                  className="zkm-btn-reset ww-deposit-sheet__wallet"
                   disabled={!canCopy}
                   onClick={onPayWithWallet}
                   data-testid="deposit-pay-with-wallet"
                 >
-                  <Icon name="wallet" size={11} />
                   {walletLabel}
                 </button>
               )}
@@ -420,7 +397,7 @@ export function DepositAddressSheet({
               </button>
             </>
           )}
-          {phase !== "waiting" && (
+          {phase !== "waiting" && limits && (
             <div className="ww-deposit-sheet__limits" data-testid="address-limits">
               <button
                 type="button"
