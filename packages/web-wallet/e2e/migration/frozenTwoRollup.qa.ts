@@ -612,7 +612,7 @@ function approvalGate({
   ;(window as unknown as QaWindow).__approvalGate = gate
   const held = sessionStorage.getItem("qa-approval-held") === "1"
   const get = navigator.credentials.get.bind(navigator.credentials)
-  navigator.credentials.get = async (options) => {
+  const stub = async (options?: CredentialRequestOptions) => {
     if (gate.armed && !held && holdAfterNth && gate.granted >= holdAfterNth) {
       sessionStorage.setItem("qa-approval-held", "1")
       return new Promise<never>(() => {})
@@ -634,6 +634,8 @@ function approvalGate({
     }
     return credential
   }
+  // Non-configurable, so the page's lock leaves the stand-in where it is.
+  Object.defineProperty(navigator.credentials, "get", { value: stub })
 }
 
 function sipaFunded(run: string): Address {
