@@ -56,11 +56,11 @@ Reserved names are the only exception. Every other tag is first come, first serv
 
 1. Navigate to the sign-up flow.
 2. You type the tag you want.
-3. You create a passkey. On a phone, you confirm with your face or fingerprint, or tap your security
-   key. On a computer, zk.money asks where the passkey should live: this computer's password manager
-   (Google Password Manager in Chrome, Apple Passwords on a Mac on macOS 15 or later, or 1Password),
-   your phone through a QR code, or a security key. See
-   [Reaching your passkey](/docs/passkeys#reaching-your-passkey).
+3. You create a passkey. On a computer, zk.money asks where the passkey should live: this computer's
+   password manager (Google Password Manager in Chrome, Apple Passwords on a Mac on macOS 15 or
+   later, or 1Password), your phone through a QR code, or a security key. See
+   [Reaching your passkey](/docs/passkeys#reaching-your-passkey). On a phone, you confirm with your
+   face or fingerprint, or tap your security key.
 4. You send a first deposit of at least $10 in USDC, USDT or DAI, and pay the Ethereum gas on it.
    $5.60 of it covers the tag and the fees, so $10 leaves you with $4.40. If your tag fee is waived,
    zk.money asks for $5 instead.
