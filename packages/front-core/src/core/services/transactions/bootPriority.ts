@@ -3,8 +3,8 @@
  * delays the first balance, and each one that syncs or adds a tagging source wipes the token's note
  * discovery or moves the anchor the balance read checks. The coordinator's first read settles
  * `notes`; the first SIPA pass, whose replayed claims the balance includes, waits for it and then
- * settles `deposits`. `BOOT_ORDER` names every other boot-time PXE reader and the stage it waits
- * for, and is the one place that order is set.
+ * settles `deposits`. `BOOT_ORDER` names every other boot-time reader and the stage it waits for,
+ * and is the one place that order is set.
  *
  * A notes wait gives up after `BOOT_WAIT_MS`, so a sync that stalls, or is paused because the tab
  * is hidden, cannot starve the rest. It is never shorter than the scanner's catch-up read, or
@@ -40,6 +40,8 @@ export const BOOT_ORDER = {
   reorgSync: "notes",
   /** The XMTP client: a large WASM, a database and a network sync. */
   messaging: "notes",
+  /** The resolver payment watcher: L1 polls and address derivation, no PXE work. */
+  resolverPayments: "notes",
   withdrawalRescan: "settled",
   paylinkRescan: "settled",
   migrationProbe: "settled",
