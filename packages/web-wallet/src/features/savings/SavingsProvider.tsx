@@ -25,7 +25,7 @@ const SAVINGS_SETTLE_INTERVAL_MS = 30_000
  * source is null and every Savings surface stays hidden.
  */
 export function WebSavingsProvider({ children }: { children: ReactNode }) {
-  const { obsidionWallet } = useAztecContext()
+  const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
   const { contractService } = useContractServiceContext()
@@ -51,13 +51,33 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const ready = useBootReady("savings")
   const source = useMemo(
     () =>
-      ready && savings && obsidionWallet && obsidionAccount && tokenService && contractService
+      ready &&
+      savings &&
+      obsidionWallet &&
+      obsidionAccount &&
+      tokenService &&
+      contractService &&
+      currentNetwork
         ? createSavingsSource(
-            { wallet: obsidionWallet, account: obsidionAccount, contractService, tokenService },
+            {
+              wallet: obsidionWallet,
+              account: obsidionAccount,
+              contractService,
+              tokenService,
+              network: currentNetwork.type,
+            },
             savings,
           )
         : null,
-    [ready, savings, obsidionWallet, obsidionAccount, tokenService, contractService],
+    [
+      ready,
+      savings,
+      obsidionWallet,
+      obsidionAccount,
+      tokenService,
+      contractService,
+      currentNetwork,
+    ],
   )
   const { records } = useCachedRecords(useMemo(getSavingsMoveStore, []))
   const { records: burns } = useCachedRecords(useMemo(getWithdrawalStore, []))
