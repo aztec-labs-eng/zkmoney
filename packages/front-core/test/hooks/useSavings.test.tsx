@@ -76,6 +76,7 @@ describe("useSavings", () => {
     await waitFor(() => expect(result.current.hydrated).toBe(true))
     expect(result.current.available).toBe(true)
     expect(result.current.position).toMatchObject({ shares: 3n * ONE, value: 3n * ONE, apy: 0.05 })
+    expect(result.current.position?.sharesReadAt).toBe(BalanceStorage.get().list()[0]!.updatedAt)
     expect(result.current.moves).toEqual([pending])
   })
 

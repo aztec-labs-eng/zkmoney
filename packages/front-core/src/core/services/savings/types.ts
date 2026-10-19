@@ -16,6 +16,8 @@ export interface SavingsPosition {
   /** Yearly yield from Sky's savings rate; absent where the vault publishes none. */
   apy?: number
   readAt: number
+  /** When the balance store last wrote the shares, ms; a claim counts as on its way until then. */
+  sharesReadAt?: number
 }
 
 /** The vault's side of a position: what a share redeems for and the rate, read on L1. */

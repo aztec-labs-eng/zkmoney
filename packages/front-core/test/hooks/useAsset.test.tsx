@@ -677,9 +677,12 @@ describe("useAsset background-connect", () => {
     await act(async () => {
       await BalanceStorage.get().updateBalance("sandbox:0xcomplete", "0xtok", 777n, 12)
     })
+    const written = BalanceStorage.get().list()[0]!.updatedAt!
 
     await waitFor(() => expect(result.current.assets?.[0]?.balance).toBeGreaterThan(0))
     expect(result.current.liveAssetsLoaded).toBe(true)
+    // The asset carries when its balance was written, so a figure and what it holds move together.
+    expect(result.current.assets?.[0]?.balanceReadAt).toBeGreaterThanOrEqual(written)
     unmount()
   })
 

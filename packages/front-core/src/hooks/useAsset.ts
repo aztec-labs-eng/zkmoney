@@ -113,11 +113,13 @@ export const useAsset = (options?: UseAssetOptions) => {
       if (!account || cancelled) return
       const scope = balanceScope(currentNetwork.type, account.completeAddress)
       const balances: { [key: string]: bigint } = {}
+      const readAt: { [key: string]: number | undefined } = {}
       let live = false
       for (const record of cachedBalances) {
         if (record.scope !== scope) continue
         try {
           balances[record.tokenAddress] = BigInt(record.balance)
+          readAt[record.tokenAddress] = record.updatedAt
         } catch {
           continue // corrupt record — skip rather than poison the whole projection
         }
@@ -134,7 +136,10 @@ export const useAsset = (options?: UseAssetOptions) => {
       }
       setAssets(
         tokens
-          .map((token) => createAssetWithBalance(token, balances))
+          .map((token) => ({
+            ...createAssetWithBalance(token, balances),
+            balanceReadAt: readAt[token.address],
+          }))
           .filter((asset) => asset.balance > 0)
           .sort((a, b) => a.symbol.localeCompare(b.symbol)),
       )

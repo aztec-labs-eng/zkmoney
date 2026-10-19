@@ -44,7 +44,7 @@ import {
   useAssetContext,
   useAztecContext,
   useCachedRecords,
-  BalanceStorage,
+  selectWalletAsset,
   useContactsDirectory,
   withdrawalGroupAmount,
   withdrawalGroupTime,
@@ -586,25 +586,16 @@ function tagPriceOf(record: { registrationFee?: string }): bigint {
   return fee > sweepFee ? fee - sweepFee : 0n
 }
 
-const NO_BALANCES = { load: async () => {}, list: () => [], onListChanged: () => () => {} }
-
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
-  const { tokenService } = useAssetContext()
+  const { tokenService, assets, activeTokenAddress } = useAssetContext()
   const { obsidionWallet } = useAztecContext()
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const { records: savingsMoves, hydrated: savingsHydrated } = useCachedRecords(
     useMemo(getSavingsMoveStore, []),
   )
   const savingsSource = useSavingsSource()
-  const { records: balances } = useCachedRecords(
-    useMemo(() => (savingsSource ? BalanceStorage.get() : NO_BALANCES), [savingsSource]),
-  )
-  // When Main's and Savings' balances were last written: a claim stays on its way until then.
-  const balanceReadAt = (token: string | undefined) =>
-    balances.find((b) => b.scope === savingsSource?.balance.scope && b.tokenAddress === token)
-      ?.updatedAt
   const savingsPosition = useSavingsPosition().position
   const savingsSharePrice = savingsPosition?.sharePrice
   const savingsTiming = useSavingsMoveTiming()
@@ -1359,9 +1350,10 @@ export function useActivityEntries(): ActivityEntriesState {
       moves: savingsMoves,
       sharePrice: savingsSharePrice,
       transactions,
+      // Each figure's own read: a claim stays on its way until the figure shown holds it.
       balanceReadAt: {
-        main: balanceReadAt(tokenService?.tokenAddressOrNull?.toString()),
-        savings: balanceReadAt(savingsSource?.balance.tokenAddress),
+        main: selectWalletAsset(assets, activeTokenAddress)?.balanceReadAt,
+        savings: savingsPosition?.sharesReadAt,
       },
     }),
     hydrated:
