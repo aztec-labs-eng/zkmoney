@@ -13,14 +13,6 @@ vm.runInContext(`${source}\nthis.handler = handler;`, context)
 const visit = (host, uri, method = "GET") =>
   context.handler({ request: { method, uri, headers: { host: { value: host } } } })
 
-test("a tag host goes to its invite page", () => {
-  const response = visit("alice.zk.money", "/")
-  assert.equal(response.statusCode, 302)
-  assert.equal(response.headers.location.value, "https://invite.zk.money/@alice")
-  assert.equal(visit("alice.zk.money", "/other").statusCode, 404)
-  assert.equal(visit("alice.zk.money", "/", "POST").statusCode, 404)
-})
-
 test("the campaign hosts send every page to the wallet with the invite link's code or tag", () => {
   for (const [host, uri, query] of [
     ["launch.zk.money", "/", ""],

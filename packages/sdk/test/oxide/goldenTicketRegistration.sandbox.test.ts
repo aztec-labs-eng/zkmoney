@@ -18,6 +18,7 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
 import { Noir, type CompiledCircuit } from "@aztec/noir-noir_js"
 import {
@@ -39,7 +40,7 @@ import {
 } from "@oxide/l1-contracts"
 import { p256 } from "@noble/curves/p256"
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
+import { type ContractName, DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
   GOLDEN_TICKET_BRIDGE_REMAINDER,
@@ -59,10 +60,7 @@ import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 import { PaylinkService, type PaylinkParams } from "../../src/services/PaylinkService.js"
-import {
-  buildGoldenTicketWitness,
-  paylinkClassIds,
-} from "../../src/services/paylink/goldenTicket.js"
+import { buildGoldenTicketWitness } from "../../src/services/paylink/goldenTicket.js"
 import {
   buildRegistrationSweepCall,
   readDepositFee,
@@ -302,7 +300,11 @@ describe.skipIf(!dockerAvailable())(
         sandbox.oxideStack.publicClient,
         l1.nameRegistry,
       )
-      const [direct, email] = await paylinkClassIds(contractService)
+      // The current pair: the link below is made under the current direct class.
+      const classOf = async (name: ContractName) =>
+        (await getContractClassFromArtifact(await contractService.getArtifactForContract(name))).id
+      const direct = await classOf(DEFAULT_CONTRACTS.paylinkDirect)
+      const email = await classOf(DEFAULT_CONTRACTS.paylinkEmail)
       const config: AccountServiceConfig = {
         port: 0,
         enabledServices: ["domain"],
@@ -652,10 +654,7 @@ describe.skipIf(!dockerAvailable())(
           sweeps[0]!.index,
         )
         expect(messageKey).not.toBeNull()
-        await waitForSandboxL1ToL2Message(sandbox.wallet, sandbox.accounts[0]!, messageKey!, {
-          timeoutSeconds: 300,
-          feePaymentMethod: sandbox.sponsoredFeePaymentMethod,
-        })
+        await waitForSandboxL1ToL2Message(sandbox.node, messageKey!, { timeoutSeconds: 300 })
         await sandbox.tokenContract
           .withWallet(holder)
           .methods.store_deposit(

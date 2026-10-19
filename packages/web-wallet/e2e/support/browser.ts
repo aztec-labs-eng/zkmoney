@@ -9,6 +9,8 @@ import {
   type Route,
 } from "@playwright/test"
 
+export { collectPageErrors, forwardBrowserProblems } from "./console"
+
 /**
  * Per-test budget. Nothing is expected to use this — it is the ceiling that turns a hang into a
  * report while the run is still worth reading. CI's worst spec is a few minutes; a local run with
@@ -21,18 +23,33 @@ export const bodyText = async (page: Page) =>
   (await page.locator("body").innerText()).replace(/\s+/g, " ")
 
 /**
+ * Picks `choice` on the creation sheet's dropdown where it is offered and not already picked. A
+ * sheet with one option has no dropdown, and keeps that option.
+ */
+export async function chooseSignUpOption(page: Page, choice: string): Promise<void> {
+  const sheet = page.getByTestId("phone-steps")
+  if ((await sheet.getAttribute("data-choice")) === choice) return
+  const trigger = page.getByTestId("phone-steps-choice")
+  if (!(await trigger.isVisible())) return
+  await trigger.click()
+  await expect(page.getByRole("listbox")).toBeVisible()
+  const option = page.getByTestId(`phone-steps-option-${choice}`)
+  if (await option.isVisible()) await option.click()
+  else await page.keyboard.press("Escape")
+}
+
+/**
  * A laptop holds every passkey ceremony at the creation sheet until the user presses on; the
  * suite's default posture is a laptop, so every ceremony trigger is followed by this. The sheet
  * opens on this computer's own managers where the browser's claims allow it (a Mac at the floor
- * running the suite locally), so the phone route is picked first: every flow here creates over the
+ * running the suite locally), so the phone is picked first: every flow here creates over the
  * roaming authenticator with a cross-device request, whatever machine runs it.
  */
 export async function continuePastPhoneSteps(page: Page, timeout = 60_000): Promise<void> {
-  const phone = page.getByTestId("phone-steps-phone")
-  const shown = phone.or(page.getByTestId("phone-steps-continue")).first()
-  await expect(shown).toBeVisible({ timeout })
-  if (await phone.isVisible()) await phone.click()
-  await page.getByTestId("phone-steps-continue").click({ timeout })
+  const proceed = page.getByTestId("phone-steps-continue")
+  await expect(proceed).toBeVisible({ timeout })
+  await chooseSignUpOption(page, "phone")
+  await proceed.click({ timeout })
 }
 
 /**
@@ -249,46 +266,21 @@ export async function assertionCount({
  * `SQLITE_CORRUPT: database disk image is malformed`, which no amount of Retry recovers because
  * every attempt reopens the same corrupt file. So navigate away first (unmounting the app releases
  * the handles), then clear the origin over CDP, which reaches OPFS and IndexedDB as well.
+ *
+ * The analytics question stays answered: the shell asks it on any signed-in screen, and its dialog
+ * would block every click of the recovery the wipe sets up.
  */
 export async function wipeBrowserData(context: BrowserContext, page: Page): Promise<void> {
   const origin = new URL(page.url()).origin
   await page.goto("about:blank")
   const cdp = await context.newCDPSession(page)
   await cdp.send("Storage.clearDataForOrigin", { origin, storageTypes: "all" })
-}
-
-// Benign console.errors during a heavy boot — not app failures. The ContractService
-// getInstance line is an expected first-call path; "externalized for browser" is a
-// vite polyfill notice; a bare resource 404 (no stack, asset/network noise) is not a
-// JS error. Real JS errors and uncaught exceptions (pageerror) still fail the test.
-const BENIGN_CONSOLE_ERROR =
-  /getInstance requires at least storage|externalized for browser|Failed to load resource/i
-
-/** Collects genuine page console errors + uncaught exceptions for end-of-test assertion. */
-export function collectPageErrors(page: Page): string[] {
-  const errors: string[] = []
-  page.on("console", (msg) => {
-    const text = msg.text()
-    if (msg.type() === "error" && !BENIGN_CONSOLE_ERROR.test(text)) errors.push(text.slice(0, 300))
+  await page.addInitScript(() => {
+    window.__zkmWalletSeed = {
+      ...window.__zkmWalletSeed,
+      "obsidion.obsidion_config:analyticsAsked": "true",
+    }
   })
-  page.on("pageerror", (err) => errors.push(String(err).slice(0, 300)))
-  return errors
-}
-
-/**
- * Pipes browser console warnings/errors + uncaught exceptions to the test's stdout, so a long flow
- * that stalls (e.g. a failed background TEE connect) is diagnosable from the CI log without a trace
- * artifact. `label` distinguishes the pages of a two-wallet spec.
- */
-export function forwardBrowserProblems(page: Page, label = "browser"): void {
-  page.on("console", (msg) => {
-    const type = msg.type()
-    if (type !== "error" && type !== "warning") return
-    const text = msg.text()
-    if (BENIGN_CONSOLE_ERROR.test(text)) return
-    console.log(`[${label}:${type}] ${text.slice(0, 500)}`)
-  })
-  page.on("pageerror", (err) => console.log(`[${label}:pageerror] ${String(err).slice(0, 500)}`))
 }
 
 /** Wait for `successText`, failing FAST with the modal report if an error surfaces instead. */

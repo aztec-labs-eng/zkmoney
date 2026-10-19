@@ -72,8 +72,10 @@ function gateway() {
     h.derived.push(address(nonce))
     return { address: address(nonce), nonce } as never
   })
+  // A broadcast publishing an address again lands only through its own send.
   vi.spyOn(gw, "broadcastLanded").mockImplementation(
-    async (...args: never[]) => h.landed.has(String(args[1]).toLowerCase()) as never,
+    async (...args: never[]) =>
+      (h.landed.has(String(args[1]).toLowerCase()) && args[2] === undefined) as never,
   )
   vi.spyOn(gw, "broadcastSipa").mockImplementation(async (...args: never[]) => {
     const entry = args[4] as unknown as { address: string }
@@ -131,13 +133,17 @@ describe("deposit addresses on the broadcast ledger", () => {
     await executor.onLanded!(job)
     await executor.onLanded!(job)
     expect(readSipaPool(CACHE_KEY).map((e) => e.address)).toEqual([address(0)])
+    await expect(gw.depositAddress(wallet, {} as never, "alice")).resolves.toMatchObject({
+      address: address(0),
+      source: "pool",
+    })
   })
 
   it("hands the user a pool fill still being proven instead of deriving a second address", async () => {
     const gw = gateway()
     await refill(gw)
     const shown = await gw.depositAddress(wallet, {} as never, "alice")
-    expect(shown.address).toBe(address(0))
+    expect(shown).toMatchObject({ address: address(0), source: "filling" })
     expect(h.derived).toEqual([address(0)])
     expect(getBroadcastLedger().get(address(0))).toMatchObject({ kind: "deposit" })
 
@@ -154,6 +160,7 @@ describe("deposit addresses on the broadcast ledger", () => {
     const first = await gw.depositAddress(wallet, {} as never, "alice")
     const second = await gw.depositAddress(wallet, {} as never, "alice")
     expect(second.address).not.toBe(first.address)
+    expect(first.source).toBe("derived")
     // The first view never published it; the ledger still finishes it.
     expect(getBroadcastLedger().get(first.address)).toMatchObject({
       kind: "deposit",
@@ -256,6 +263,18 @@ describe("deposit addresses on the broadcast ledger", () => {
     await fresh.publish!()
     expect(h.sent).toEqual([])
     expect(readCachedSipa(CACHE_KEY)?.published).toBe(true)
+  })
+
+  it("proves an address again when it is paid after its broadcast landed", async () => {
+    const gw = gateway()
+    const fresh = await gw.depositAddress(wallet, {} as never, "alice")
+    const key = fresh.address.toLowerCase()
+    run(gw)
+    await fresh.publish!()
+    h.landed.add(key)
+    expect(await getBroadcastLedger().republish(fresh.address, 40)).toBe(true)
+    await vi.waitFor(() => expect(getBroadcastLedger().get(key)?.state).toBe("landed"))
+    expect(h.sent).toEqual([key, key])
   })
 
   it("proves an address someone already paid before an older unpaid one", async () => {

@@ -303,7 +303,8 @@ consumer: the creator's batch gifts a use to the escrow, and a link holder with 
 or registration later spends it on `claim_to_l1` with the escrow as `user`. The same note pays an L2
 `claim` into a fresh account: the escrow stays the `user`, and the batch carries the recipient's own
 `authorize_intents` beside the claim, since `user` only names whose note pays and the
-account call is bound to nothing else. See
+account call is bound to nothing else. A golden ticket's `claim_with_withdrawal` needs no account
+call at all: the escrow burns the registration slice and pays the rest in one call. See
 [`gift_voucher`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr),
 [the rail spec](../../packages/tooling/l2-contracts-deployer/src/claimFpcConfig.ts#L130), and the voucher cases in
 [`claimFpc/voucher.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpc/voucher.sandbox.test.ts).

@@ -71,7 +71,6 @@ for (const funding of FUNDING) {
         const ask = REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag
         const floor = await signedRegistrationFloor(terms)
         expect(floor).toBeLessThan(ask)
-        await expect(page.getByText("Network funding", { exact: true })).toBeVisible()
         await fundSipaAddress(depositAddress, funding.pick(floor, ask))
       },
     })

@@ -212,7 +212,8 @@ authenticator over QR) or a security key, to slot `first`, or — where the brow
 a measured row ([laptop creation](./secret-key.md#laptop-creation)) — through the laptop's own
 password manager, to slot `second`; a phone browser uses its own passkey and
 binds to `second`. At **sign-in** the screen names the account first — a remembered account's row
-or a typed tag pins the prompt to that account's passkey — and "Show passkeys" lets the browser's
+(this rollup's records, then those this browser kept for earlier rollups, read as hints only) or a
+typed tag pins the prompt to that account's passkey — and "Show passkeys" lets the browser's
 own prompt offer whatever holds one: this computer's synced copy, a phone over QR, or a security
 key. Every read evaluates both slots, derives one
 address per candidate with the passkey's settled public key, and commits only a candidate an anchor

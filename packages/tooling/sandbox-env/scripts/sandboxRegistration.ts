@@ -4,7 +4,7 @@
  * Aztec/artifact dependency tree.
  */
 
-import { registrationFloor } from "@obsidion/core/constants"
+import { REGISTRATION_SCHEDULE_DEFAULTS, registrationFloor } from "@obsidion/core/constants"
 
 /**
  * The portal's `FPC_FUNDING_CUT`. Zero here: the sandbox refuels the ClaimFPC directly, so deposited
@@ -19,10 +19,10 @@ export const SANDBOX_FPC_FUNDING_CUT = 0n
  * has. The fee must clear the sweep fee, or `RegistrationController._checkPayment` reverts every
  * sweep.
  */
-export const SANDBOX_REGISTRATION_MIN = 39n * 10n ** 17n
-export const SANDBOX_REGISTRATION_FEE = 55n * 10n ** 17n
+export const SANDBOX_REGISTRATION_MIN = REGISTRATION_SCHEDULE_DEFAULTS.standard.min
+export const SANDBOX_REGISTRATION_FEE = REGISTRATION_SCHEDULE_DEFAULTS.standard.fee
 /** The earned schedule's minimum. Mirrors staging. */
-export const SANDBOX_REGISTRATION_EARNED_MIN = 44n * 10n ** 17n
+export const SANDBOX_REGISTRATION_EARNED_MIN = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.min
 
 /**
  * What the deploy resolves off its env before pricing: both schedules, the RegistrationSIPA's

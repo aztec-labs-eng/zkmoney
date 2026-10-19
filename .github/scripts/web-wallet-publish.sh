@@ -31,7 +31,7 @@ case "${3:-}" in
 esac
 DIST="packages/web-wallet/dist"
 # index.html's copies with a link card (packages/web-wallet/socialPreview.ts).
-ROUTE_PAGES=(link.html request.html)
+ROUTE_PAGES=(link.html request.html pay.html)
 LAMBDA_SRC="iac/modules/app-tier/modules/web-wallet/lambda"
 
 if [ -n "${PREVIEW}" ]; then
@@ -122,12 +122,19 @@ fi
 echo "== hashed assets (immutable)"
 aws s3 sync "${DIST}/assets" "s3://${BUCKET}/${KEY_PREFIX}assets" \
   --cache-control "public,max-age=31536000,immutable" \
-  --exclude "*.wasm" --exclude "sqlite3-opfs-async-proxy.js"
+  --exclude "*.wasm" --exclude "*.wasm.gz" --exclude "sqlite3-opfs-async-proxy.js"
 for wasm in "${DIST}"/assets/*.wasm; do
   base="$(basename "${wasm}")"
   [ "${base}" != "sqlite3.wasm" ] || continue
   aws s3 cp "${wasm}" "s3://${BUCKET}/${KEY_PREFIX}assets/${base}" \
     --content-type application/wasm --cache-control "public,max-age=31536000,immutable"
+done
+# bb.js's gzipped wasm, which the browser decodes so bb.js need not.
+for wasm in "${DIST}"/assets/*.wasm.gz; do
+  [ -e "${wasm}" ] || continue
+  aws s3 cp "${wasm}" "s3://${BUCKET}/${KEY_PREFIX}assets/$(basename "${wasm}")" \
+    --content-type application/wasm --content-encoding gzip \
+    --cache-control "public,max-age=31536000,immutable"
 done
 
 echo "== unhashed sqlite runtime pair (${RUNTIME_CACHE_CONTROL} — same names every release)"
@@ -156,7 +163,7 @@ if [ -n "${PREVIEW}" ]; then
   echo "preview publish needs no invalidation"
 else
   aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
-    --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" \
+    --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" "/pay/*" "/pay.html" \
     "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
     --no-cli-pager >/dev/null
 fi

@@ -39,9 +39,11 @@ import type { DomainService } from "./domain_service.js"
 import { HttpError } from "../../httpError.js"
 import type { PgGoldenTicketStore } from "../../stores/PgGoldenTicketStore.js"
 import {
+  acceptedClassIds,
   type GoldenTicketChain,
   type GoldenTicketConfig,
   goldenTicketPublicInputs,
+  type ReviewedClassIds,
   verifyGoldenTicketProof,
 } from "../../goldenTicket/verifier.js"
 
@@ -101,6 +103,13 @@ const GoldenTicketSchema = z.object({
   blockNumber: z.number().int().nonnegative(),
   owner: z.string().regex(ADDRESS, "owner must be a 0x 20-byte address"),
   nullifier: z.string().regex(NAME_HASH_HEX, "nullifier must be a 0x 32-byte hex string"),
+  /** Direct then email class ids the proof was made for; absent means the current pair. */
+  classIds: z
+    .tuple([
+      z.string().regex(NAME_HASH_HEX, "classIds must be 0x 32-byte hex strings"),
+      z.string().regex(NAME_HASH_HEX, "classIds must be 0x 32-byte hex strings"),
+    ])
+    .optional(),
 })
 
 /** What the golden ticket route needs beyond the domain service; absent, the route is unmounted. */
@@ -108,6 +117,8 @@ export interface GoldenTicketDeps {
   config: GoldenTicketConfig
   store: PgGoldenTicketStore
   chain: GoldenTicketChain
+  /** Older paylink classes the version's reviewed manifest lists, fetched on first need. */
+  reviewedClassIds: ReviewedClassIds
 }
 
 export const DOMAIN_RESERVATION_PREIMAGE = (subject: string, timestamp: number) =>
@@ -143,13 +154,14 @@ export function createDomainRouter(
           if (!ctx.credentialKind && !gateDeps.testMode) {
             throw new Error("gated request reached the handler with no verified credential kind")
           }
-          const { config, chain, store } = goldenTicket
+          const { config, chain, store, reviewedClassIds } = goldenTicket
           // Refused before anything is read or spent: the ticket stays unredeemed for a later resume.
           if (config.paused) throw new HttpError(503, "ticket_paused")
           const subject = String(ctx.credentialSubject ?? req.body.keyId).toLowerCase()
           const owner = String(req.body.owner).toLowerCase()
           // The proof names the redeemer; only the key that signed this request may spend it.
           if (owner !== subject) throw new HttpError(403, "ticket_owner_mismatch")
+          const classIds = await acceptedClassIds(config, reviewedClassIds, req.body.classIds)
 
           const latest = await chain.latestBlock()
           const blockNumber = Number(req.body.blockNumber)
@@ -165,6 +177,7 @@ export function createDomainRouter(
             root: req.body.root as Hex,
             owner: owner as Address,
             nullifier: req.body.nullifier as Hex,
+            classIds,
           })
           if (!(await verifyGoldenTicketProof(req.body.proof as Hex, publicInputs))) {
             throw new HttpError(400, "ticket_invalid")
