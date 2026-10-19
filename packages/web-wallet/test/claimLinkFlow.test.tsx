@@ -70,6 +70,7 @@ vi.mock("@obsidion/front-core", async () => {
     INTERRUPTED_ERRORS: {},
     useAztecContext: () => aztec,
     useContractServiceContext: () => contracts,
+    SIPADepositStore: { get: () => ({ get: (address: string) => depositAt.get(address) }) },
     formatDateLabel: () => "Today",
     formatTimeLabel: () => "14:32",
     TxInFlightError: class TxInFlightError extends Error {
@@ -80,6 +81,22 @@ vi.mock("@obsidion/front-core", async () => {
   }
 })
 
+/** Deposits seen at a registration's address, by address. */
+const depositAt = new Map<string, unknown>()
+/** The golden ticket the network offers; null for none. */
+const ticketOffer: { value: unknown } = { value: null }
+vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
+  fetchGoldenTicketOffer: async () => ticketOffer.value,
+}))
+const claimTag = vi.fn()
+vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
+  claimTag: (...a: unknown[]) => claimTag(...a),
+  collectOnboardingKeys: async () => ({ keys: true }),
+}))
+vi.mock("../src/features/onboarding/onboardingErrorCopy", () => ({
+  claimErrorMessage: (err: Error) => `couldn't: ${err.message}`,
+}))
+vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 // Status deps: set by the tests that need the note read; empty means viewLink never runs.
 const aztec: { obsidionWallet?: unknown } = {}
 const contracts: { contractService?: unknown } = {}
@@ -191,7 +208,9 @@ vi.mock("../src/features/withdraw/withdrawGateway", () => ({
 const navigate = vi.fn()
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
 const commitTip = vi.fn((_account: string, _tag: string, _tip: bigint) => {})
-vi.mock("../src/features/onboarding/registrationTerms", () => ({
+vi.mock("../src/features/onboarding/registrationTerms", async () => ({
+  ...(await vi.importActual<object>("../src/features/onboarding/registrationAsk")),
+  PAYLINK_TICKET_REFUSED_MESSAGE: "the ticket did not waive the tag price",
   useDepositSkim: () => 5n,
   useSweepDeductions: () => ({ skim: 0n, fpcCut: 10n }),
   commitRegistrationProverTip: (account: string, tag: string, tip: bigint) =>
@@ -242,7 +261,7 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     onClose,
     onHandOff,
   }: {
-    quote?: { paylink?: bigint; youReceive?: bigint; provingFee: bigint }
+    quote?: { paylink?: bigint; youReceive?: bigint; provingFee: bigint; tagWaived?: boolean }
     memo?: string
     error?: string
     notices?: React.ReactNode
@@ -260,6 +279,7 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
           ? `paylink ${quote.paylink} receive ${quote.youReceive} proving ${quote.provingFee}`
           : "pricing"}
       </span>
+      {quote?.tagWaived && <span>Free with ticket</span>}
       {memo && <span>{memo}</span>}
       {status && <span>{status}</span>}
       {error && <span role="alert">{error}</span>}
@@ -385,6 +405,9 @@ describe("useClaimLinkFlow", () => {
     isWindowRevert.mockReturnValue(false)
     continuation.value = null
     unfunded.value = null
+    ticketOffer.value = null
+    depositAt.clear()
+    claimTag.mockReset()
     ticketMarker.value = null
     fireEvent.mockClear()
     resetRunningClaimsForTests()
@@ -888,7 +911,12 @@ describe("useClaimLinkFlow", () => {
 
   describe("an account whose registration still waits for its deposit", () => {
     const ONE = 10n ** 18n
-    const record = { phase: "awaiting_deposit", account: "0xacct", tag: "brisk-otter" }
+    const record = {
+      phase: "awaiting_deposit",
+      account: "0xacct",
+      tag: "brisk-otter",
+      sipaAddress: "0xsipa",
+    }
     /** A drawn tag's signed deposit: the sweep fee and its minimum. */
     const waiting = { record, schedule: { fee: ONE / 2n, min: ONE } }
     const opened = (link: Record<string, unknown> = directLink) => {
@@ -939,6 +967,101 @@ describe("useClaimLinkFlow", () => {
         "frag",
         expect.any(Function),
         undefined,
+      )
+    })
+  })
+
+  describe("a paid tag the link's golden ticket waives", () => {
+    const ONE = 10n ** 18n
+    const record = {
+      phase: "awaiting_deposit",
+      account: "0xacct",
+      tag: "maple-paid",
+      sipaAddress: "0xsipa",
+    }
+    /** A paid tag's signed price, and the ticket's schedule: the sweep fee alone. */
+    const TICKET = { threshold: String(2n * ONE), schedule: { fee: "5", minDeposit: "0" } }
+    const opened = () => {
+      paylinkDeps = { account: { getAddress: () => "0xme" } }
+      aztec.obsidionWallet = {}
+      contracts.contractService = {}
+      chainNowRef.now = 1_800_000_000
+      viewLink.mockResolvedValue(directLink)
+      unfunded.value = { record, schedule: { fee: 10n * ONE, min: ONE } }
+      ticketOffer.value = TICKET
+    }
+    const settle = () => act(async () => new Promise((r) => setTimeout(r)))
+    const tap = async () => {
+      await render()
+      await settle()
+      await act(async () => button("Claim")!.click())
+      await settle()
+    }
+
+    it("shows the tag free, then redeems the ticket, replaces the registration at its fee and funds it", async () => {
+      opened()
+      claimTag.mockResolvedValue({
+        kind: "pending",
+        oxideAccount: "0xacct",
+        claim: { terms: { ticket: true, reduced: true, fee: "5", minDeposit: "0" } },
+      })
+      await render()
+      await settle()
+      expect(container.textContent).toContain("Free with ticket")
+      await act(async () => button("Claim")!.click())
+      await settle()
+      expect(claimTag).toHaveBeenCalledWith(
+        "maple-paid",
+        { keys: true },
+        expect.anything(),
+        expect.anything(),
+        undefined,
+        false,
+        undefined,
+        record,
+        expect.objectContaining({
+          fragment: "frag",
+          schedule: TICKET.schedule,
+          proverTip: String(ONE),
+        }),
+      )
+      expect(bindLinkDeposit).not.toHaveBeenCalled()
+      expect(claimSponsoredLink).toHaveBeenCalledWith(
+        paylinkDeps,
+        "frag",
+        expect.any(Function),
+        undefined,
+        { fundRegistration: true },
+      )
+    })
+
+    it("claims nothing when the redeem or re-sign fails, and says why", async () => {
+      opened()
+      claimTag.mockRejectedValue(new Error("ticket_invalid"))
+      await tap()
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+      expect(bindLinkDeposit).not.toHaveBeenCalled()
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+        "couldn't: ticket_invalid",
+      )
+    })
+
+    it.each([
+      ["the link carries no ticket", () => (ticketOffer.value = null)],
+      ["a deposit already reached the old address", () => depositAt.set("0xsipa", {})],
+    ])("pays the full price as before when %s", async (_, arrange) => {
+      opened()
+      arrange()
+      await tap()
+      expect(container.textContent).not.toContain("Free with ticket")
+      expect(claimTag).not.toHaveBeenCalled()
+      expect(bindLinkDeposit).toHaveBeenCalled()
+      expect(claimSponsoredLink).toHaveBeenCalledWith(
+        paylinkDeps,
+        "frag",
+        expect.any(Function),
+        undefined,
+        { fundRegistration: true },
       )
     })
   })

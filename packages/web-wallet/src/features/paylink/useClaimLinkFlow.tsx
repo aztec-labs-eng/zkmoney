@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
-import { parseUnits } from "viem"
-import { useAztecContext, useContractServiceContext, TxInFlightError } from "@obsidion/front-core"
+import { parseUnits, type Address } from "viem"
+import {
+  SIPADepositStore,
+  useAztecContext,
+  useContractServiceContext,
+  TxInFlightError,
+} from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { EmailMismatchError } from "@obsidion/sdk"
 import {
@@ -13,7 +18,18 @@ import { getConfig } from "../../config/env"
 import { TimeoutError } from "../../lib/withTimeout"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { useDepositSkim, useSweepDeductions } from "../onboarding/registrationTerms"
+import {
+  PAYLINK_TICKET_REFUSED_MESSAGE,
+  ticketTagCharge,
+  useDepositSkim,
+  useSweepDeductions,
+  wireTermsFundTicket,
+} from "../onboarding/registrationTerms"
+import { claimTag, collectOnboardingKeys } from "../onboarding/oxideOnboarding"
+import { claimErrorMessage } from "../onboarding/onboardingErrorCopy"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { fetchGoldenTicketOffer, type GoldenTicketOffer } from "./goldenTicketOffer"
+import { ticketEligibility } from "./ticketThreshold"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
 import { getWithdrawalStore, type WithdrawStage } from "../withdraw/withdrawGateway"
 import { usePolledChainSeconds } from "./chainTime"
@@ -684,6 +700,33 @@ export function useClaimLinkFlow(
   // The registration this link may fund: its split, shown before the claim, with the speed choice
   // that commits the tip. A link with no voucher, or a note short of the split, claims as any other.
   const voucher = useLinkVoucher(unfunded ? link : null)
+  // A paid tag the link's golden ticket waives: Claim redeems the ticket and replaces the
+  // registration at the ticket's schedule before the burn. Undefined while the offer is read.
+  const [offer, setOffer] = useState<GoldenTicketOffer | null>()
+  const offerWanted = !!unfunded && !!voucher.uses
+  useEffect(() => {
+    if (!offerWanted) return
+    let live = true
+    fetchGoldenTicketOffer().then(
+      (read) => live && setOffer(read),
+      () => live && setOffer(null),
+    )
+    return () => {
+      live = false
+    }
+  }, [offerWanted])
+  const waiver =
+    unfunded &&
+    offer &&
+    paylinkAmount !== undefined &&
+    ticketEligibility(paylinkAmount.toString(), offer.threshold) === "eligible" &&
+    !!ticketTagCharge(unfunded.schedule, sweepFee) &&
+    !SIPADepositStore.get(webStorage).get(unfunded.record.sipaAddress as Address)
+      ? offer
+      : undefined
+  const fundSchedule = waiver
+    ? { fee: BigInt(waiver.schedule.fee), min: BigInt(waiver.schedule.minDeposit) }
+    : unfunded?.schedule
   const fundCuts = deductions && {
     withdrawalCut: deductions.fpcCut,
     depositCut: deductions.fpcCut,
@@ -693,17 +736,17 @@ export function useClaimLinkFlow(
     active: !!unfunded && !!voucher.uses,
     node: obsidionWallet?.node,
     noteAmount: paylinkAmount,
-    schedule: unfunded?.schedule,
+    schedule: fundSchedule,
     cuts: fundCuts,
     onCommit: (tip, speed) => {
       fundTip.current = { tip, speed }
     },
   })
   const fundQuote =
-    unfunded && fundCuts && fundSpeed.proverTip !== undefined
+    fundSchedule && fundCuts && fundSpeed.proverTip !== undefined && offer !== undefined
       ? paylinkSignupQuote({
           ...(paylinkAmount !== undefined ? { paylink: paylinkAmount } : {}),
-          schedule: unfunded.schedule,
+          schedule: fundSchedule,
           cuts: fundCuts,
           sweepFee,
           proverTip: fundSpeed.proverTip,
@@ -715,10 +758,49 @@ export function useClaimLinkFlow(
     voucher.error !== undefined ||
     link?.status !== "unclaimed" ||
     fundQuote?.covers === false
+  const [waiving, setWaiving] = useState(false)
+  /** Redeems the link's ticket and re-signs the registration at its schedule, replacing it; a
+   *  failure before the new registration is saved leaves the old one and the link as they were. */
+  const waiveAndClaim = async (
+    committed: { tip: bigint; speed: "standard" | "faster" },
+    ticket: GoldenTicketOffer,
+  ) => {
+    if (!claimDeps || !unfunded || !fragment) return
+    setWaiving(true)
+    try {
+      const outcome = await claimTag(
+        unfunded.record.tag,
+        await collectOnboardingKeys(claimDeps.account),
+        config,
+        obsidionWallet,
+        undefined,
+        false,
+        undefined,
+        unfunded.record,
+        {
+          fragment,
+          threshold: ticket.threshold,
+          schedule: ticket.schedule,
+          ...(paylinkAmount !== undefined ? { amount: paylinkAmount.toString() } : {}),
+          ...(link?.senderTag ? { senderTag: link.senderTag } : {}),
+          proverTip: committed.tip.toString(),
+          speed: committed.speed,
+        },
+      )
+      if (outcome.kind !== "pending" || !wireTermsFundTicket(outcome.claim.terms))
+        throw new Error(PAYLINK_TICKET_REFUSED_MESSAGE)
+      claim(false, true)
+    } catch (err) {
+      claimFailed(fragment, claimErrorMessage(err, { tag: unfunded.record.tag }))
+    } finally {
+      setWaiving(false)
+    }
+  }
   const fundAndClaim = () => {
     if (!unfunded || !fragment || fundQuote?.covers !== true) return
     fundSpeed.settle()
     const committed = fundTip.current ?? { tip: 0n, speed: "standard" as const }
+    if (waiver) return void waiveAndClaim(committed, waiver)
     // The terms read back at once: the claim's slice is priced off this binding.
     void bindLinkDeposit(
       unfunded.record,
@@ -852,14 +934,16 @@ export function useClaimLinkFlow(
         busy={claiming}
         onHandOff={handOff}
         status={
-          offeredWait === undefined
+          waiving
+            ? "Proving your ticket…"
+            : offeredWait === undefined
             ? "Checking when this link can be claimed…"
             : offeredWait
             ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
             : LINK_STATUS_LABEL[link.status]
         }
         error={failure}
-        claimable={fundQuote?.covers === true && offeredWait === 0 && !running}
+        claimable={fundQuote?.covers === true && offeredWait === 0 && !running && !waiving}
         onClaim={fundAndClaim}
         onClose={dismiss}
       />
