@@ -42,22 +42,13 @@ export async function prepareV5FrozenSource(
       deposits: async () => descriptors,
     })
     const secretKey = secret.toString()
-    const address = await bundle.open({
+    const address = await bundle.accountAddress({
       secretKey,
-      l1ChainId: foundry.id,
       network: V5_CONTRACTS.network,
       contracts: V5_CONTRACTS,
-      proverEnabled: false,
     })
-    // Sign-in derives the same address without a node.
-    if (
-      (await bundle.accountAddress({
-        secretKey,
-        network: V5_CONTRACTS.network,
-        contracts: V5_CONTRACTS,
-      })) !== address
-    )
-      throw new Error("The v5 bundle derives two addresses for one account")
+    await bundle.close()
+    bundle = undefined
     const frozen = await fundAndFreezeV5Source(v5, {
       l1RpcUrl: L1_URL,
       l1: relayerWallet,
@@ -67,6 +58,22 @@ export async function prepareV5FrozenSource(
       ).l1ContractAddresses.rollupAddress.toString() as Address,
     })
     descriptors.push(...frozen.descriptors)
+    bundle = await startV5Bundle({
+      nodeUrl: frozen.snapshotUrl,
+      l1RpcUrl: L1_URL,
+      enclaveUrl: v5.tuple.enclaveUrl!,
+      passkey,
+      deposits: async () => descriptors,
+    })
+    const recoveredAddress = await bundle.open({
+      secretKey,
+      l1ChainId: foundry.id,
+      network: V5_CONTRACTS.network,
+      contracts: V5_CONTRACTS,
+      proverEnabled: false,
+    })
+    if (recoveredAddress !== address)
+      throw new Error("The v5 bundle derives two addresses for one account")
     return { ...frozen, tuple: v5.tuple, bundle, address, stop }
   } catch (error) {
     await stop().catch(() => {})
