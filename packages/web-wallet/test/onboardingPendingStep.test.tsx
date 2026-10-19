@@ -4020,10 +4020,10 @@ describe("the wallet owns signup", () => {
       }
     }
 
-    it("Get started with the link's golden ticket on offer picks a free tag on the link's own signup", async () => {
+    it("Open account with the link's golden ticket on offer picks a free tag on the link's own signup", async () => {
       await withStubbedAssign(async () => {
         await render("/claim")
-        await click("Get started")
+        await click("Open account")
         await settleReads()
         expect(h.drawTag).not.toHaveBeenCalled()
         expect(h.navigate).toHaveBeenCalledWith(`/link#${LINK}`, {
@@ -4037,22 +4037,22 @@ describe("the wallet owns signup", () => {
       ["the note is below the threshold", () => readNote("1")],
       ["the link holds no voucher", () => h.linkVoucherUses.mockResolvedValue(0)],
       ["the link was claimed", () => h.viewLink.mockResolvedValue({ status: "claimed" })],
-    ])("Get started draws a tag as before when %s", async (_, arrange) => {
+    ])("Open account draws a tag as before when %s", async (_, arrange) => {
       arrange()
       await withStubbedAssign(async () => {
         await render("/claim")
-        await click("Get started")
+        await click("Open account")
         await settleReads()
         expect(h.drawTag).toHaveBeenCalledTimes(1)
         expect(h.navigate).toHaveBeenCalledWith("/")
       })
     })
 
-    it("Get started draws a tag when the network offers no ticket", async () => {
+    it("Open account draws a tag when the network offers no ticket", async () => {
       await withOffer(null, () =>
         withStubbedAssign(async () => {
           await render("/claim")
-          await click("Get started")
+          await click("Open account")
           await settleReads()
           expect(h.drawTag).toHaveBeenCalledTimes(1)
         }),
@@ -6742,6 +6742,8 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect.objectContaining({ fragment: "paylink-frag" }),
         // The visitor's own ticket: a refusal fails the signup rather than dropping the ticket.
         false,
+        // Its link pays through the ticket, never as an ordinary deposit.
+        undefined,
       )
 
       // The link stays stashed for Home's claim; nothing here spends it.
