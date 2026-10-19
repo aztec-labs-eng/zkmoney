@@ -19,7 +19,12 @@ class FakeViewport extends EventTarget {
 function Sheet() {
   const root = useRef<HTMLDivElement>(null)
   useKeyboardInset(root)
-  return <div ref={root} data-testid="sheet" />
+  return (
+    <div ref={root} data-testid="sheet">
+      <input />
+      <input type="checkbox" />
+    </div>
+  )
 }
 
 let host: HTMLDivElement
@@ -50,6 +55,7 @@ const visible = () => sheet().style.getPropertyValue(VISIBLE_HEIGHT_PROPERTY)
 describe("useKeyboardInset", () => {
   it("keeps the keyboard's overlay height and the visible height on the sheet, following the viewport", () => {
     act(() => root.render(<Sheet />))
+    act(() => sheet().querySelector("input")!.focus())
     expect(inset()).toBe("0px")
     expect(visible()).toBe("800px")
     viewport.height = 500
@@ -65,8 +71,22 @@ describe("useKeyboardInset", () => {
     expect(inset()).toBe("0px")
   })
 
+  it("sets nothing while no field that raises a keyboard has focus", () => {
+    act(() => root.render(<Sheet />))
+    viewport.height = 700
+    act(() => viewport.dispatchEvent(new Event("resize")))
+    expect(inset()).toBe("")
+    act(() => sheet().querySelector<HTMLInputElement>("[type=checkbox]")!.focus())
+    expect(inset()).toBe("")
+    act(() => sheet().querySelector("input")!.focus())
+    expect(inset()).toBe("100px")
+    act(() => sheet().querySelector("input")!.blur())
+    expect(inset()).toBe("")
+  })
+
   it("clears the properties and stops listening when the sheet goes", () => {
     act(() => root.render(<Sheet />))
+    act(() => sheet().querySelector("input")!.focus())
     const element = sheet()
     act(() => root.render(<div />))
     expect(element.style.getPropertyValue(KEYBOARD_INSET_PROPERTY)).toBe("")

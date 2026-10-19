@@ -2071,12 +2071,7 @@
 }
 @keyframes ww-sheet-in {
   from {
-    opacity: 0;
-    transform: translateY(32px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
+    transform: translateY(100%);
   }
 }
 /* The phone menu is a drawer: it slides in from the menu button's edge and back out to it. */
@@ -2420,14 +2415,18 @@
   .ww-home-txns__tabs {
     gap: 20px;
   }
+  /* A plain dim: a blur would repaint the screen on every frame of the sheet's slide. */
   .ww-modal-overlay {
     align-items: flex-end;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
+  /* The sheet pops up from the bottom edge. */
   .ww-modal {
     width: 100%;
     max-height: 92dvh;
     border-radius: var(--radius-32) var(--radius-32) 0 0;
-    animation: ww-sheet-in 0.26s ease;
+    animation: ww-sheet-in 0.25s cubic-bezier(0, 0, 0.2, 1);
   }
   /* Doubled class: sheets that set their own padding (.ww-pay, .ww-txd, .ww-modal--create) are
      declared later in the file and would silently drop the home-indicator inset. They opt into
