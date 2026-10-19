@@ -78,7 +78,10 @@ import {
 } from "./sponsoredPaylink"
 import {
   bindLinkDeposit,
+  broadcastUnspent,
   depositSeen,
+  fundingRefusalCopy,
+  releaseUnpublishable,
   loadRegistrations,
   onTicketRegistrationsChanged,
   releaseLinkDeposit,
@@ -241,6 +244,11 @@ export function useClaimLinkFlow(
     fragment && accountAddress && continuation === null && !ticketSignupCommitted(fragment)
       ? unfundedRegistration(accountAddress, getWithdrawalStore().list())
       : null
+  // A replacement the link cannot fund lets the link go, so it claims as any other.
+  const continuedRecord = continuation?.record
+  useEffect(() => {
+    if (continuedRecord) releaseUnpublishable(continuedRecord)
+  }, [continuedRecord])
   const [registrationsLoaded, setRegistrationsLoaded] = useState(false)
   useEffect(() => {
     let live = true
@@ -497,7 +505,9 @@ export function useClaimLinkFlow(
           }
           const windowCopy = claimWindowRevertCopy(e)
           const reason =
-            windowCopy?.message ?? (e instanceof Error ? e.message : "Something went wrong")
+            windowCopy?.message ??
+            fundingRefusalCopy(e) ??
+            (e instanceof Error ? e.message : "Something went wrong")
           // The review says why wherever it opens next, its Claim the retry.
           claimFailed(owned, reason)
           // Failed before the hand-off: the reopened prompt is the retry, and the sheet says why.
@@ -730,7 +740,8 @@ export function useClaimLinkFlow(
     paylinkAmount !== undefined &&
     ticketEligibility(paylinkAmount.toString(), offer.threshold) === "eligible" &&
     !!ticketTagCharge(unfunded.schedule, sweepFee) &&
-    !depositSeen(unfunded.record.sipaAddress)
+    !depositSeen(unfunded.record.sipaAddress) &&
+    broadcastUnspent(unfunded.record)
       ? offer
       : undefined
   const fundSchedule = waiver

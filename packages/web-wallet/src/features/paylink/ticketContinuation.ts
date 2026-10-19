@@ -22,6 +22,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { linkIdentity } from "./linkIdentity"
 import { isTicketSignupCreating, loadTicketSignupAttempt } from "./ticketSignupAccount"
+import { getBroadcastLedger } from "../broadcasts/broadcasts"
 
 /** `linkIdentity` for a fragment that may not decode: null names nothing. */
 function identityOf(fragment: string): string | null {
@@ -128,7 +129,8 @@ export function unfundedRegistration(
 ): { record: PendingRegistrationRecord; schedule: RegistrationSchedule } | null {
   const record = PendingRegistrationStore.get(webStorage).current(l2Address)
   if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) return null
-  if (readRegistrationStage(record, withdrawals) !== "reserved") return null
+  if (readRegistrationStage(record, withdrawals) !== "reserved" || unpublishable(record))
+    return null
   const terms = loadRegistrationTerms(record.account, record.tag)
   const schedule = signedSchedule(terms)
   if (!schedule || quoteExpired(terms, nowMs) || registrationOffer(terms).funding === "paylink")
@@ -161,6 +163,45 @@ export function bindLinkDeposit(
 /** A deposit reached the address: every registration seeds its address's record at zero. */
 export const depositSeen = (sipaAddress: string): boolean =>
   Number(SIPADepositStore.get(webStorage).get(sipaAddress as Address)?.amount) > 0
+
+/**
+ * The registration's address has not used the account's one registration broadcast, nor has one on
+ * its way: a replacement address can still be published, so a relayer sweeps it.
+ */
+export function broadcastUnspent(record: PendingRegistrationRecord): boolean {
+  if (record.broadcast || record.replaced?.broadcastSpent) return false
+  const job = getBroadcastLedger().get(record.sipaAddress.toLowerCase())
+  return !job || job.state === "queued"
+}
+
+/** An address a replacement derived after the account's one broadcast was spent: unpublished, and
+ *  never publishable, so no link's claim can fund it. */
+const unpublishable = (record: PendingRegistrationRecord) =>
+  !record.broadcast && record.replaced?.broadcastSpent === true
+
+/**
+ * Lets the link go from a registration it cannot fund: its claim then lands in the balance, and the
+ * registration keeps the deposit and manual sweep a broadcast-spent replacement asks for.
+ */
+export function releaseUnpublishable(record: PendingRegistrationRecord): void {
+  const terms = loadRegistrationTerms(record.account, record.tag)
+  if (unpublishable(record) && terms?.paylinkFunded)
+    void saveRegistrationTerms({ ...terms, paylinkFunded: false })
+}
+
+const FUNDING_REFUSAL_COPY: Record<string, string> = {
+  uncovered: "This payment cannot cover the account deposit.",
+  expired: "The reservation needs a fresh quote. Refresh it on the registration page first.",
+  blocked: "This payment cannot fund the registration at its current price.",
+  unpublished: "The registration's address is still being set up. Try again in a moment.",
+}
+
+/** Words for a claim the registration's funding refused; undefined for any other error. */
+export function fundingRefusalCopy(err: unknown): string | undefined {
+  if (!(err instanceof Error) || err.name !== "RegistrationFundingError") return undefined
+  const reason = (err as Error & { reason?: string }).reason ?? ""
+  return FUNDING_REFUSAL_COPY[reason] ?? "This payment cannot fund the registration right now."
+}
 
 /** Resolves once this browser's registrations are read, so an absent one is known absent. */
 export const loadRegistrations = (): Promise<void> =>

@@ -166,6 +166,9 @@ const ticketSignupContinuation = vi.fn(
 /** Listeners on the open registrations; a test fires them as the store would. */
 const registrationListeners = new Set<() => void>()
 const releaseLinkDeposit = vi.fn()
+/** Whether the registration's address can still take the account's one broadcast. */
+const broadcastUnspent = { value: true }
+const releaseUnpublishable = vi.fn()
 /** This account's registration still waiting for its deposit, or null. */
 const unfunded: { value: unknown } = { value: null }
 const bindLinkDeposit = vi.fn()
@@ -173,6 +176,10 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
   releaseLinkDeposit: (record: unknown) => releaseLinkDeposit(record),
   unfundedRegistration: () => unfunded.value,
   loadRegistrations: async () => {},
+  broadcastUnspent: () => broadcastUnspent.value,
+  fundingRefusalCopy: (e: Error) =>
+    e.name === "RegistrationFundingError" ? "the funding's copy" : undefined,
+  releaseUnpublishable: (record: unknown) => releaseUnpublishable(record),
   depositSeen: (address: string) =>
     Number((depositAt.get(address) as { amount?: string } | undefined)?.amount) > 0,
 
@@ -408,6 +415,7 @@ describe("useClaimLinkFlow", () => {
     isWindowRevert.mockReturnValue(false)
     continuation.value = null
     unfunded.value = null
+    broadcastUnspent.value = true
     ticketOffer.value = null
     depositAt.clear()
     claimTag.mockReset()
@@ -1062,6 +1070,28 @@ describe("useClaimLinkFlow", () => {
       expect(button("Accept")).toBeDefined()
     })
 
+    it("offers no waiver once the registration's broadcast is spent: the replacement could not be published", async () => {
+      opened()
+      broadcastUnspent.value = false
+      await tap()
+      expect(container.textContent).not.toContain("Free with ticket")
+      expect(claimTag).not.toHaveBeenCalled()
+      expect(bindLinkDeposit).toHaveBeenCalled()
+    })
+
+    it("says why a funding claim was refused in its own words, never the raw refusal", async () => {
+      opened()
+      ticketOffer.value = null
+      claimSponsoredLink.mockRejectedValueOnce(
+        Object.assign(new Error("the registration's deposit address cannot be published yet: x"), {
+          name: "RegistrationFundingError",
+          reason: "unpublished",
+        }),
+      )
+      await tap()
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe("the funding's copy")
+    })
+
     it("claims nothing when the redeem or re-sign fails, and says why", async () => {
       opened()
       claimTag.mockRejectedValue(new Error("ticket_invalid"))
@@ -1204,6 +1234,12 @@ describe("useClaimLinkFlow", () => {
       await render()
       await settle()
       expect(releaseLinkDeposit).not.toHaveBeenCalled()
+    })
+
+    it("hands the signup's registration to the release that frees a link it cannot fund", async () => {
+      entered()
+      await render()
+      expect(releaseUnpublishable).toHaveBeenCalledWith(ready.record)
     })
 
     it("keeps the link after a reload until its burns are loaded, which show the claim is its own", async () => {

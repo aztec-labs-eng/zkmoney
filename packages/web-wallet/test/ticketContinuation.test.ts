@@ -27,6 +27,9 @@ import { stashClaimLink, stashTicketSignup } from "../src/features/paylink/claim
 import {
   bindLinkDeposit,
   boundTicketSignup,
+  broadcastUnspent,
+  fundingRefusalCopy,
+  releaseUnpublishable,
   releaseLinkDeposit,
   ticketActivation,
   ticketSignupCommitted,
@@ -35,6 +38,7 @@ import {
   unfundedRegistration,
 } from "../src/features/paylink/ticketContinuation"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
+import { getBroadcastLedger, resetBroadcastsForTests } from "../src/features/broadcasts/broadcasts"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -402,5 +406,78 @@ describe("an entered account's registration a link funds", () => {
     expect(continued?.activation.state).toBe("ready")
     // Who sent it and how much, kept with the binding for once the link reads as claimed.
     expect(continued?.stash).toMatchObject({ amount: String(52n * ONE), senderTag: "maple" })
+  })
+})
+
+describe("a replacement whose account spent its one broadcast", () => {
+  /** What the waiver left behind: a ticket-bound replacement that can never be published. */
+  const halfReplaced = async () => {
+    stashClaimLink("paylink-frag")
+    const rec = record({
+      broadcast: false,
+      replaced: { sipaAddress: SIPA, refunded: false, broadcastSpent: true },
+    })
+    await PendingRegistrationStore.get(webStorage).upsert(ACCOUNT, {}, rec)
+    terms()
+    return rec
+  }
+
+  it("names an address that took the broadcast, or replaced one that did, as spent", () => {
+    expect(broadcastUnspent(record({ broadcast: false }))).toBe(true)
+    expect(broadcastUnspent(record({ broadcast: true }))).toBe(false)
+    expect(
+      broadcastUnspent(
+        record({
+          broadcast: false,
+          replaced: { sipaAddress: SIPA, refunded: false, broadcastSpent: true },
+        }),
+      ),
+    ).toBe(false)
+  })
+
+  it("names an address whose broadcast is already being built as spent", async () => {
+    resetBroadcastsForTests()
+    const rec = record({ broadcast: false })
+    const ledger = getBroadcastLedger()
+    await ledger.enqueue({
+      address: rec.sipaAddress,
+      kind: "registration",
+      scope: null,
+      source: { type: "registration", account: ACCOUNT },
+    })
+    expect(broadcastUnspent(rec)).toBe(true)
+    await ledger.markProving(rec.sipaAddress)
+    expect(broadcastUnspent(rec)).toBe(false)
+  })
+
+  it("lets the link go, so it claims as any other, and offers the registration to no link", async () => {
+    const rec = await halfReplaced()
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).not.toBeNull()
+    releaseUnpublishable(rec)
+    expect(loadRegistrationTerms(ACCOUNT, "taga")).not.toHaveProperty("paylinkId")
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).toBeNull()
+    expect(ticketSignupCommitted("paylink-frag")).toBe(false)
+    expect(unfundedRegistration(L2_ADDRESS, [])).toBeNull()
+  })
+
+  it("leaves a published ticket registration bound", async () => {
+    stashClaimLink("paylink-frag")
+    const rec = record({ broadcast: true })
+    await PendingRegistrationStore.get(webStorage).upsert(ACCOUNT, {}, rec)
+    terms()
+    releaseUnpublishable(rec)
+    expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({ paylinkFunded: true })
+  })
+
+  it("puts a funding refusal in words, and leaves other errors alone", () => {
+    const refusal = (reason: string) =>
+      Object.assign(new Error("raw"), { name: "RegistrationFundingError", reason })
+    expect(fundingRefusalCopy(refusal("unpublished"))).toBe(
+      "The registration's address is still being set up. Try again in a moment.",
+    )
+    expect(fundingRefusalCopy(refusal("uncovered"))).toBe(
+      "This payment cannot cover the account deposit.",
+    )
+    expect(fundingRefusalCopy(new Error("boom"))).toBeUndefined()
   })
 })
