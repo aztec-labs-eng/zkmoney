@@ -2,8 +2,8 @@
  * The page-start lock, driven through the script text the wallet ships. A `node:vm` realm stands
  * in for the page: its `navigator.credentials` prototype carries the realm's real `Object.create`
  * and `Reflect.get` as `create` and `get` (named natives print as the browser's own), and its
- * `PublicKeyCredential` carries the three probes as functions the realm's `Function.prototype.toString`
- * prints as native, since no real native carries those names.
+ * `PublicKeyCredential` carries the three probes as functions the realm's
+ * `Function.prototype.toString` prints as native, since no real native carries those names.
  */
 import { createContext, runInContext } from "node:vm"
 import { afterEach, describe, expect, it } from "vitest"
@@ -24,7 +24,6 @@ const STATICS = [
   "getClientCapabilities",
 ] as const
 const NAMES = ["create", "get", ...STATICS] as const
-type Name = (typeof NAMES)[number]
 
 const ALL_APPLIED = Object.fromEntries(NAMES.map((name) => [name, "applied"]))
 
@@ -94,6 +93,9 @@ const locked = (r: Realm, container: object, name: string) => {
   expect(typeof desc!.value).toBe("function")
 }
 
+/** A wrapper as an extension's page script assigns it: a plain function from the page's realm. */
+const wrapper = () => runInContext("(function create(e) { return e })", realm().context)
+
 describe("the native print", () => {
   it("accepts the browser's print for the given name, whatever the whitespace, and nothing else", () => {
     expect(printsNative("create", "function create() { [native code] }")).toBe(true)
@@ -124,19 +126,19 @@ describe("the lock script", () => {
   it("keeps a frozen value against assignment, deletion and a later prototype patch", () => {
     const r = realm()
     r.run()
-    const wrapper = () => "mine"
-    runInContext("(function (w) { navigator.credentials.create = w })", r.context)(wrapper)
+    const late = () => "mine"
+    runInContext("(function (w) { navigator.credentials.create = w })", r.context)(late)
     expect(r.credentials.create).toBe(r.proto.create)
     expect(() => {
       "use strict"
-      r.credentials.create = wrapper
+      r.credentials.create = late
     }).toThrow(TypeError)
     expect(runInContext("delete navigator.credentials.create", r.context)).toBe(false)
-    r.proto.create = wrapper
+    r.proto.create = late
     expect(r.credentials.create).toBe(
       Object.getOwnPropertyDescriptor(r.credentials, "create")!.value,
     )
-    expect(r.credentials.create).not.toBe(wrapper)
+    expect(r.credentials.create).not.toBe(late)
   })
 
   it("publishes the record as a frozen, non-writable slot no later script can replace", () => {
@@ -161,29 +163,29 @@ describe("the lock script", () => {
   })
 
   it("leaves a locked accessor on the instance alone", () => {
-    const wrapper = () => null
+    const value = () => null
     const r = realm((r) => {
       Object.defineProperty(r.credentials, "create", {
-        get: () => wrapper,
+        get: () => value,
         set: () => {},
         configurable: false,
       })
     })
     r.run()
     expect(r.record()).toEqual({ ...ALL_APPLIED, create: "skipped_accessor" })
-    expect(r.credentials.create).toBe(wrapper)
+    expect(r.credentials.create).toBe(value)
     locked(r, r.credentials, "get")
   })
 
   it("leaves an accessor on the prototype alone too", () => {
-    const wrapper = () => null
+    const value = () => null
     const r = realm((r) => {
-      Object.defineProperty(r.proto, "get", { get: () => wrapper, configurable: false })
+      Object.defineProperty(r.proto, "get", { get: () => value, configurable: false })
     })
     r.run()
     expect(r.record()).toEqual({ ...ALL_APPLIED, get: "skipped_accessor" })
     expect(r.descriptor(r.credentials, "get")).toBeUndefined()
-    expect(r.credentials.get).toBe(wrapper)
+    expect(r.credentials.get).toBe(value)
   })
 
   it("skips a configurable accessor as well", () => {
@@ -236,51 +238,71 @@ describe("the lock script", () => {
       })
     })
     onStatic.run()
-    expect(onStatic.record()).toEqual({ ...ALL_APPLIED, getClientCapabilities: "skipped_accessor" })
-  })
-
-  it("leaves a scripted wrapper alone wherever it sits: on the prototype or on a static", () => {
-    const onProto = realm((r) => {
-      r.proto.create = wrapperFrom(BITWARDEN_CREATE)
-    })
-    onProto.run()
-    expect(onProto.record()).toEqual({ ...ALL_APPLIED, create: "lost_race" })
-    expect(onProto.descriptor(onProto.credentials, "create")).toBeUndefined()
-
-    const onStatic = realm((r) => {
-      r.pkc.isConditionalMediationAvailable = () => true
-    })
-    onStatic.run()
     expect(onStatic.record()).toEqual({
       ...ALL_APPLIED,
-      isConditionalMediationAvailable: "lost_race",
+      getClientCapabilities: "skipped_accessor",
     })
-    expect(onStatic.descriptor(onStatic.pkc, "isConditionalMediationAvailable")!.writable).toBe(
-      true,
-    )
   })
 
-  it("leaves a wrapper already assigned on the instance alone", () => {
-    const wrapper = runInContext("(function create(e) { return e })", realm().context)
-    const r = realm((r) => {
-      r.credentials.create = wrapper
+  describe("a wrapper assigned on the instance before the page's scripts", () => {
+    it("is replaced by the prototype's own method, frozen, and recorded as restored", () => {
+      const w = wrapper()
+      const r = realm((r) => {
+        r.credentials.create = w
+        r.credentials.get = w
+      })
+      r.run()
+      expect(r.record()).toEqual({ ...ALL_APPLIED, create: "restored", get: "restored" })
+      for (const name of ["create", "get"]) {
+        locked(r, r.credentials, name)
+        expect(r.descriptor(r.credentials, name)!.value).toBe(r.proto[name])
+        expect(r.descriptor(r.credentials, name)!.enumerable).toBe(true)
+      }
+      runInContext("(function (w) { navigator.credentials.create = w })", r.context)(w)
+      expect(r.credentials.create).toBe(r.proto.create)
     })
-    r.run()
-    expect(r.record()).toEqual({ ...ALL_APPLIED, create: "lost_race" })
-    expect(r.credentials.create).toBe(wrapper)
-    expect(r.descriptor(r.credentials, "create")!.writable).toBe(true)
-    locked(r, r.credentials, "get")
-  })
 
-  it("treats an own value that is not the prototype's as an override, whatever it prints", () => {
-    // Firefox's exportFunction yields a forwarder that prints as a named native.
-    const r = realm((r) => {
-      r.credentials.create = r.native("create")
+    it("restores only the calls that were overridden", () => {
+      const r = realm((r) => {
+        r.credentials.get = wrapper()
+      })
+      r.run()
+      expect(r.record()).toEqual({ ...ALL_APPLIED, get: "restored" })
+      expect(r.descriptor(r.credentials, "create")!.value).toBe(r.proto.create)
     })
-    r.run()
-    expect(r.record()).toEqual({ ...ALL_APPLIED, create: "lost_race" })
-    expect(r.descriptor(r.credentials, "create")!.writable).toBe(true)
-    locked(r, r.credentials, "get")
+
+    it("restores a native-printing own value too, since the browser never puts one there", () => {
+      // Firefox's exportFunction yields a forwarder that prints as a named native.
+      const r = realm((r) => {
+        r.credentials.create = r.native("create")
+      })
+      r.run()
+      expect(r.record()).toEqual({ ...ALL_APPLIED, create: "restored" })
+      expect(r.descriptor(r.credentials, "create")!.value).toBe(r.proto.create)
+    })
+
+    it("leaves a non-configurable override alone, recorded as lost_race", () => {
+      const w = wrapper()
+      const r = realm((r) => {
+        Object.defineProperty(r.credentials, "create", { value: w, writable: true })
+      })
+      r.run()
+      expect(r.record()).toEqual({ ...ALL_APPLIED, create: "lost_race" })
+      expect(r.credentials.create).toBe(w)
+      locked(r, r.credentials, "get")
+    })
+
+    it("leaves the override alone when the prototype's method is no longer the browser's", () => {
+      const w = wrapper()
+      const r = realm((r) => {
+        r.proto.create = new Proxy(r.proto.create, {})
+        r.credentials.create = w
+      })
+      r.run()
+      expect(r.record()).toEqual({ ...ALL_APPLIED, create: "lost_race" })
+      expect(r.credentials.create).toBe(w)
+      expect(r.descriptor(r.credentials, "create")!.writable).toBe(true)
+    })
   })
 
   it("accepts an own copy of the prototype's own method, as another freeze would leave it", () => {
@@ -306,6 +328,42 @@ describe("the lock script", () => {
     expect(r.record()).toEqual({ ...ALL_APPLIED, create: "lost_race", get: "lost_race" })
     expect(r.descriptor(r.credentials, "create")).toBeUndefined()
     expect(r.descriptor(r.credentials, "get")).toBeUndefined()
+  })
+
+  it("keeps a constructor's own probe when its parent carries one of the same name, as Chromium's Credential does", () => {
+    const r = realm((r) => {
+      const parent = function Credential() {}
+      ;(parent as unknown as Record<string, unknown>).isConditionalMediationAvailable = r.native(
+        "isConditionalMediationAvailable",
+      )
+      Object.setPrototypeOf(r.pkc, parent)
+    })
+    const own = r.pkc.isConditionalMediationAvailable
+    r.run()
+    expect(r.record()).toEqual(ALL_APPLIED)
+    expect(r.descriptor(r.pkc, "isConditionalMediationAvailable")!.value).toBe(own)
+    locked(r, r.pkc, "isConditionalMediationAvailable")
+  })
+
+  it("leaves a scripted wrapper alone wherever it sits: on the prototype or on a static", () => {
+    const onProto = realm((r) => {
+      r.proto.create = wrapperFrom(BITWARDEN_CREATE)
+    })
+    onProto.run()
+    expect(onProto.record()).toEqual({ ...ALL_APPLIED, create: "lost_race" })
+    expect(onProto.descriptor(onProto.credentials, "create")).toBeUndefined()
+
+    const onStatic = realm((r) => {
+      r.pkc.isConditionalMediationAvailable = () => true
+    })
+    onStatic.run()
+    expect(onStatic.record()).toEqual({
+      ...ALL_APPLIED,
+      isConditionalMediationAvailable: "lost_race",
+    })
+    expect(onStatic.descriptor(onStatic.pkc, "isConditionalMediationAvailable")!.writable).toBe(
+      true,
+    )
   })
 
   it("skips a probe the browser does not have", () => {
@@ -413,9 +471,9 @@ describe("nativeLockFor", () => {
     scope[NATIVE_LOCK_KEY] = { create: "lost_race", get: "applied" }
     expect(nativeLockFor("create")).toBe("lost_race")
     expect(nativeLockFor("get")).toBe("applied")
-    scope[NATIVE_LOCK_KEY] = { get: "skipped_accessor" }
+    scope[NATIVE_LOCK_KEY] = { get: "restored" }
     expect(nativeLockFor("create")).toBeUndefined()
-    expect(nativeLockFor("get")).toBe("skipped_accessor")
+    expect(nativeLockFor("get")).toBe("restored")
     scope[NATIVE_LOCK_KEY] = { create: "frozen" }
     expect(nativeLockFor("create")).toBeUndefined()
     scope[NATIVE_LOCK_KEY] = "applied"

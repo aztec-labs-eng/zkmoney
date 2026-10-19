@@ -82,7 +82,7 @@ function inlineScript(html: string): string {
 }
 
 /** A page-like realm with the browser's own shapes: methods on the prototype, probes as statics. */
-function pageRealm(options: { webauthn?: boolean; sealed?: boolean } = {}) {
+function pageRealm(options: { webauthn?: boolean; sealed?: boolean; overridden?: boolean } = {}) {
   const context = createContext({})
   const scope = runInContext(
     `(function () {
@@ -106,6 +106,9 @@ function pageRealm(options: { webauthn?: boolean; sealed?: boolean } = {}) {
   context.navigator = { credentials: scope.credentials }
   if (options.webauthn !== false) context.PublicKeyCredential = scope.pkc
   if (options.sealed) Object.preventExtensions(scope.credentials)
+  if (options.overridden) {
+    runInContext("navigator.credentials.create = function create(e) { return e }", context)
+  }
   return { context, credentials: scope.credentials as object, pkc: scope.pkc as object }
 }
 
@@ -190,6 +193,15 @@ describe("nativePasskeyLock", () => {
     const sealed = pageRealm({ sealed: true })
     runInContext(script, sealed.context)
     expect(sealed.context[NATIVE_LOCK_KEY]).toMatchObject({ create: "lost_race", get: "lost_race" })
+    const overridden = pageRealm({ overridden: true })
+    runInContext(script, overridden.context)
+    expect(overridden.context[NATIVE_LOCK_KEY]).toMatchObject({
+      create: "restored",
+      get: "applied",
+    })
+    const restored = Object.getOwnPropertyDescriptor(overridden.credentials, "create")!
+    expect(restored.writable).toBe(false)
+    expect(restored.value).toBe(Object.getPrototypeOf(overridden.credentials).create)
   }, 60_000)
 
   it("is served the same way by the dev server", async () => {

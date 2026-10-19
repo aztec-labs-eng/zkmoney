@@ -30,9 +30,11 @@ export type NativeLockRecord = Partial<Record<string, PasskeyNativeLock>>
 
 /**
  * Freezes `create`, `get` and the `PublicKeyCredential` probes in place while they are still the
- * browser's own, so a wrapper assigned later cannot replace them. Stringified into the page by
- * `nativeLockScript()`: nothing from this module, no helper, nothing that needs strict mode, and
- * the names are a literal here for that reason.
+ * browser's own, so a wrapper assigned later cannot replace them. A wrapper already assigned over
+ * the prototype's method (Bitwarden's and Proton Pass's page scripts run before any page script on
+ * Chromium) is replaced by that method, frozen, when it is still the browser's own and the wrapper
+ * is configurable. Stringified into the page by `nativeLockScript()`: nothing from this module, no
+ * helper, nothing that needs strict mode, and the names are a literal here for that reason.
  */
 export function lockNativePasskeyApi(
   scope: NativeLockScope,
@@ -42,8 +44,10 @@ export function lockNativePasskeyApi(
   const record: NativeLockRecord = {}
   try {
     const credentials = scope.navigator && scope.navigator.credentials
-    const targets: [object | undefined, string[]][] = [
-      [credentials, ["create", "get"]],
+    // The instance never owns create or get, so an own value there is a script's. The constructor
+    // owns its probes, and its parent Credential carries some of the same names.
+    const targets: [object | undefined, string[], boolean][] = [
+      [credentials, ["create", "get"], false],
       [
         scope.PublicKeyCredential,
         [
@@ -51,11 +55,16 @@ export function lockNativePasskeyApi(
           "isConditionalMediationAvailable",
           "getClientCapabilities",
         ],
+        true,
       ],
     ]
     const supported = !!credentials && !!scope.PublicKeyCredential
+    const native = (name: string, value: unknown) =>
+      typeof value === "function" &&
+      new RegExp(pattern.replace("NAME", name)).test(Function.prototype.toString.call(value).trim())
     for (const target of targets) {
       const container = target[0]
+      const ownIsTheirs = target[2]
       for (const name of target[1]) {
         if (!supported || !container) {
           record[name] = "unsupported"
@@ -81,22 +90,30 @@ export function lockNativePasskeyApi(
           }
           const desc = own || inherited
           if (!desc) continue
-          // The browser never puts create or get on the instance: an own value that is not the
-          // prototype's is a script's, whatever it prints (Firefox's exportFunction prints as a
-          // named native).
-          if (own && inherited && inherited.value !== own.value) {
-            record[name] = "lost_race"
+          // An own value that is not the prototype's is a script's, whatever it prints (Firefox's
+          // exportFunction prints as a named native). The prototype's method goes back over it
+          // where it still can.
+          if (!ownIsTheirs && own && inherited && inherited.value !== own.value) {
+            if (own.configurable && native(name, inherited.value)) {
+              Object.defineProperty(container, name, {
+                value: inherited.value,
+                writable: false,
+                configurable: false,
+                enumerable: inherited.enumerable,
+              })
+              record[name] = "restored"
+            } else {
+              record[name] = "lost_race"
+            }
             continue
           }
-          const value = desc.value
-          if (typeof value !== "function") continue
-          const print = Function.prototype.toString.call(value)
-          if (!new RegExp(pattern.replace("NAME", name)).test(print.trim())) {
+          if (typeof desc.value !== "function") continue
+          if (!native(name, desc.value)) {
             record[name] = "lost_race"
             continue
           }
           Object.defineProperty(container, name, {
-            value: value,
+            value: desc.value,
             writable: false,
             configurable: false,
             enumerable: desc.enumerable,

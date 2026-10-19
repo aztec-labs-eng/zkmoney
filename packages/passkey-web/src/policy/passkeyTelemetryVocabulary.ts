@@ -148,13 +148,15 @@ export const PASSKEY_EXTENSIONS = ["none", "1password", "bitwarden", "other"] as
 export type PasskeyExtension = (typeof PASSKEY_EXTENSIONS)[number]
 
 /**
- * What the page-start lock did to the browser's own `create` or `get`: frozen in place, left to an
- * accessor already on the property (1Password's shape, whoever put it there), not the lock's to
- * take (a wrapper or an override already in place, a refused definition, an unreadable print), or
- * no WebAuthn on the page.
+ * What the page-start lock did to the browser's own `create` or `get`: frozen in place, put back
+ * from the prototype over a wrapper assigned before the page's scripts ran, left to an accessor
+ * already on the property (1Password's shape, whoever put it there), not the lock's to take (an
+ * override the prototype cannot replace, a refused definition, an unreadable print), or no WebAuthn
+ * on the page.
  */
 export const PASSKEY_NATIVE_LOCKS = [
   "applied",
+  "restored",
   "skipped_accessor",
   "lost_race",
   "unsupported",

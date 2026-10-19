@@ -274,11 +274,15 @@ Caveats:
   exported function as a named native), unless the page's lock recorded `applied` for it.
 - **`native_lock_create` and `native_lock_get` are what the page-start lock did to the browser's
   own `create` and `get`, read as the row is sent.** `applied` is the browser's method frozen in
-  place before any extension could replace it; `skipped_accessor` is an accessor already on the
-  property when the page started, whatever its configurability and whoever put it there (1Password
-  installs one before any page script; the prop does not name the vendor); `lost_race` is every
-  case the slot was not the lock's to take: a wrapper or an own override already in place, a
-  definition the container refused, a print the page could not read; `unsupported` is a page with
+  place before any extension could replace it; `restored` is the browser's method, still on the
+  prototype, put back over a wrapper a page script had assigned on the instance before the page's
+  own scripts ran (Bitwarden's and Proton Pass's on Chromium, where their page scripts run at
+  document start and always win the race); `skipped_accessor` is an accessor already on the property when the page started,
+  whatever its configurability and whoever put it there (1Password installs one before any page
+  script; the prop does not name the vendor); `lost_race` is every case the slot was not the lock's
+  to take: an override the prototype's method cannot replace (a prototype patch like Dashlane's,
+  or a non-configurable own value), a definition the container refused, a print the page could not
+  read; `unsupported` is a page with
   no WebAuthn. Read them with `extension`, which classes the `create` wrapper only: `applied` with
   `none` on `native_lock_create` is an extension kept out or none installed, `skipped_accessor` with
   `1password` is 1Password in place as expected, and `lost_race` with a vendor on

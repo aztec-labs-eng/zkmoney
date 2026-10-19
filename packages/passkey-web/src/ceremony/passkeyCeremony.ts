@@ -218,10 +218,9 @@ function scripted(call: CredentialCall, source: string): boolean {
 /**
  * The browser never puts `create` or `get` on the `navigator.credentials` instance: an own value
  * there that is not the prototype's method is a script's, whatever it prints (Firefox's
- * `exportFunction` prints as a named native). The lock's own copy is the exception, and stays one
- * when a script patches the prototype after the lock applied: the record says so and the property
- * has the shape only the lock leaves. Mirrors the lock's rule in nativeLock.ts, which cannot share
- * code.
+ * `exportFunction` prints as a named native). The lock's own copy, frozen in place or restored
+ * from a clean frame, is the exception: the record says so and the property has the shape only the
+ * lock leaves. Mirrors the lock's rule in nativeLock.ts, which cannot share code.
  */
 function ownOverride(call: CredentialCall): boolean {
   try {
@@ -233,8 +232,9 @@ function ownOverride(call: CredentialCall): boolean {
       const inherited = Object.getOwnPropertyDescriptor(proto, call)
       if (inherited) {
         if ("value" in inherited && inherited.value === own.value) return false
+        const lock = nativeLockFor(call)
         return !(
-          nativeLockFor(call) === "applied" &&
+          (lock === "applied" || lock === "restored") &&
           own.writable === false &&
           own.configurable === false &&
           printsNative(call, Function.prototype.toString.call(own.value))
