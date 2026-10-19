@@ -229,3 +229,26 @@ describe("swapWithdrawalAmounts", () => {
     expect(s.estimate).toBeUndefined()
   })
 })
+
+describe("withdrawalAmounts speed-up tip", () => {
+  const base = { amount: "10", rawAmount: 10n ** 19n, relayerTip: "0", fpcFundingCut: "0" }
+  const rec = (over: Record<string, unknown> = {}) =>
+    ({ ...base, rawAmount: base.rawAmount.toString(), ...over }) as never
+
+  it("is zero on a withdrawal nothing sped up", () => {
+    const a = withdrawalAmounts(rec())
+    expect(a.speedUpTipAtomic).toBe(0n)
+    expect(a.totalCostAtomic).toBe(a.feeAtomic)
+  })
+
+  it("adds to the cost without moving gross or net", () => {
+    const plain = withdrawalAmounts(rec())
+    const sped = withdrawalAmounts(rec({ speedUpTip: (10n ** 18n).toString() }))
+    // The tip rode its own burn, so the recipient still receives the same amount.
+    expect(sped.grossAtomic).toBe(plain.grossAtomic)
+    expect(sped.netAtomic).toBe(plain.netAtomic)
+    expect(sped.feeAtomic).toBe(plain.feeAtomic)
+    expect(sped.speedUpTipAtomic).toBe(10n ** 18n)
+    expect(sped.totalCostAtomic).toBe(plain.feeAtomic + 10n ** 18n)
+  })
+})

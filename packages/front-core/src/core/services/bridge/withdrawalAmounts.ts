@@ -6,7 +6,8 @@ import type { WithdrawalRecord } from "./types"
  * Gross / fee / net for an L2→L1 withdrawal, in exact base units plus display strings.
  *
  * Gross is what the burn removed from the L2 balance and what the row shows; net is what reaches
- * the recipient on L1. The fee is everything the recipient does not receive: the prover tip where
+ * the recipient on L1. A tip-only burn sent to speed the withdrawal up sits outside that identity:
+ * it spent its own amount, so it adds to the cost without moving gross or net. The fee is everything the recipient does not receive: the prover tip where
  * the burn offered one, the portal's funding cut, which it caps at what the prover tip leaves, and
  * the relayer tip the plain withdrawal executor pays out of the rest.
  *
@@ -23,6 +24,13 @@ export interface WithdrawalAmounts {
   cutAtomic: bigint
   /** Both tips plus the capped cut — the whole deduction. */
   feeAtomic: bigint
+  /**
+   * Prover tips of tip-only burns sent to speed this withdrawal up. Paid out of separate burns, so
+   * it does not move `grossAtomic` or `netAtomic`; it is a cost on top of them.
+   */
+  speedUpTipAtomic: bigint
+  /** `feeAtomic` plus `speedUpTipAtomic`: everything the withdrawal cost the user. */
+  totalCostAtomic: bigint
   netAtomic: bigint
   /** False on records written without a tip or a cut — hide the breakdown. */
   feeKnown: boolean
@@ -33,7 +41,7 @@ export interface WithdrawalAmounts {
 
 type WithdrawalAmountFields = Pick<
   WithdrawalRecord,
-  "amount" | "rawAmount" | "relayerTip" | "proverTip" | "fpcFundingCut"
+  "amount" | "rawAmount" | "relayerTip" | "proverTip" | "fpcFundingCut" | "speedUpTip"
 >
 
 export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmounts {
@@ -52,6 +60,8 @@ export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmo
   const feeAtomic = proverTipAtomic + (cutAtomic < room ? cutAtomic : room) + tipAtomic
   const diff = grossAtomic - feeAtomic
   const netAtomic = diff > 0n ? diff : 0n
+  // A speed-up tip rode its own burn, so it is additive: the recipient still receives `netAtomic`.
+  const speedUpTipAtomic = record.speedUpTip != null ? BigInt(record.speedUpTip) : 0n
 
   return {
     grossAtomic,
@@ -59,6 +69,8 @@ export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmo
     proverTipAtomic,
     cutAtomic,
     feeAtomic,
+    speedUpTipAtomic,
+    totalCostAtomic: feeAtomic + speedUpTipAtomic,
     netAtomic,
     feeKnown,
     grossDisplay: formatUnits(grossAtomic, DEFAULT_DECIMALS),

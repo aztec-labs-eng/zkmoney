@@ -205,3 +205,36 @@ describe("ActivityFeed (withdrawal + SIPA union)", () => {
     expect(feed.list().map((i) => i.kind)).toEqual(["bridge.sipaDeposit"])
   })
 })
+
+describe("ActivityFeed and tip-only speed-up burns", () => {
+  beforeEach(resetAll)
+  afterEach(() => vi.useRealTimers())
+
+  it("folds a tip-only burn into its parent instead of listing it", async () => {
+    const { sipa, withdrawals } = await stores()
+    const feed = ActivityFeed.get(sipa, withdrawals)
+
+    await withdrawals.create(withdrawalRecord({ localId: "w1", startTime: 400 }))
+    // Sent later, so it would otherwise sort above the withdrawal it exists to speed up.
+    await withdrawals.create(
+      withdrawalRecord({ localId: "w2", startTime: 500, speedUpOf: "w1", amount: "1.0" }),
+    )
+
+    const items = feed.list()
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ kind: "bridge.withdrawal", record: { localId: "w1" } })
+  })
+
+  it("still lists an ordinary withdrawal of the same shape", async () => {
+    const { sipa, withdrawals } = await stores()
+    const feed = ActivityFeed.get(sipa, withdrawals)
+
+    await withdrawals.create(withdrawalRecord({ localId: "w1", startTime: 400 }))
+    await withdrawals.create(withdrawalRecord({ localId: "w2", startTime: 500, amount: "1.0" }))
+
+    expect(feed.list().map((i) => (i as { record: { localId: string } }).record.localId)).toEqual([
+      "w2",
+      "w1",
+    ])
+  })
+})

@@ -88,7 +88,8 @@ export class ActivityFeed {
    */
   list(): ActivityItem[] {
     const now = Date.now()
-    const withdrawals = this.withdrawals?.list() ?? []
+    // A tip-only burn is a fee on the withdrawal it speeds up, not an activity of its own.
+    const withdrawals = (this.withdrawals?.list() ?? []).filter((r) => r.speedUpOf == null)
     const hidden = this.sipaDeposits
       .list()
       .filter((record) => hiddenBehindOwnWithdrawal(record, withdrawals, now))

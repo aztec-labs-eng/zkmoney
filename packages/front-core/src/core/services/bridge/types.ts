@@ -176,6 +176,22 @@ export interface WithdrawalRecord {
    *  Absent on burns that offered none. */
   proverTip?: string
 
+  /**
+   * This record is a tip-only burn sent to speed up the withdrawal with this `localId`: it carries
+   * a prover tip and nothing else, so a partial proof of its epoch's prefix covers the parent too.
+   * The feed folds it into that parent instead of listing it, and the parent counts its tip among
+   * its costs. Absent on every ordinary withdrawal.
+   */
+  speedUpOf?: string
+
+  /**
+   * Prover tips of the mined tip-only burns sent to speed this withdrawal up (DAI base units as
+   * string). Stamped when such a burn mines, since an unmined one spends nothing. Not deducted from
+   * `rawAmount`: the tips came out of separate burns, so they cost the user on top rather than
+   * reducing what the recipient receives.
+   */
+  speedUpTip?: string
+
   /** Submit-time quote for the swap output, atomic units of `swapOutput` (bigint as string). An
    *  estimate, not a fill. Absent when no quote was available. */
   swapEstimatedOut?: string
