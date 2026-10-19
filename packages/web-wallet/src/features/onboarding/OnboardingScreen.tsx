@@ -225,6 +225,7 @@ import {
   floorExceedsAsk,
   quotedRegistrationKind,
   registrationKind,
+  registrationOffer,
   registrationQuote,
   reservedUntil,
   commitRegistrationProverTip,
@@ -382,6 +383,7 @@ function linkDeposit(marker: TicketSignupStash | null): LinkDeposit | undefined 
     amount: BigInt(marker.amount),
     proverTip: BigInt(marker.proverTip ?? 0),
     ...(marker.speed ? { speed: marker.speed } : {}),
+    ...(marker.senderTag ? { senderTag: marker.senderTag } : {}),
   }
 }
 
@@ -2086,6 +2088,9 @@ export function OnboardingScreen({
   // wizard owns the marker outright; a pending reservation only the link its terms name.
   const ticketStash = fromPaylink ? peekTicketSignup() : boundTicketSignup(terms)
   const paylinkStashed = ticketStash !== null
+  // The link's burn is on its way to this registration, so no deposit is asked for it, whether or
+  // not its link is on this tab.
+  const linkBurnOut = stage === "funding" && registrationOffer(terms).funding === "paylink"
   const pendingUrgent =
     openPending &&
     (custodyHeld || (!record.broadcast && !paylinkStashed)) &&
@@ -2436,6 +2441,9 @@ export function OnboardingScreen({
     }
     if (registrationsPaused) {
       return `@${pendingTag} is held for you. No deposit is needed right now.`
+    }
+    if (linkBurnOut && !paylinkStashed) {
+      return `Registering @${pendingTag}. Waiting for the network to sweep the deposit.`
     }
     if (awaitingDeposit && paylinkStashed) {
       return `@${pendingTag} is reserved. This payment funds the account — confirm to claim it.`
@@ -2890,6 +2898,7 @@ export function OnboardingScreen({
   const pendingAddressShown =
     step === "pending" &&
     !paylinkPending &&
+    !linkBurnOut &&
     !ticketBlocked &&
     openPending &&
     !wrongChain &&

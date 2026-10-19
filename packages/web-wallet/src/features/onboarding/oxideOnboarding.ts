@@ -873,6 +873,8 @@ export function checkpointRegistrationTerms(
       ? {
           paylinkFunded: true,
           paylinkId: linkIdentity(ticket.fragment),
+          ...(ticket.amount !== undefined ? { paylinkAmount: ticket.amount } : {}),
+          ...(ticket.senderTag ? { paylinkSender: ticket.senderTag } : {}),
           ...(ticket.proverTip !== undefined ? { proverTip: ticket.proverTip } : {}),
           ...(ticket.speed !== undefined ? { speed: ticket.speed } : {}),
         }
@@ -881,6 +883,8 @@ export function checkpointRegistrationTerms(
           paylinkFunded: true,
           paylinkId: linkIdentity(opts.depositLink.fragment),
           paylinkDeposit: true,
+          paylinkAmount: opts.depositLink.amount.toString(),
+          ...(opts.depositLink.senderTag ? { paylinkSender: opts.depositLink.senderTag } : {}),
           proverTip: opts.depositLink.proverTip.toString(),
           ...(opts.depositLink.speed ? { speed: opts.depositLink.speed } : {}),
         }
@@ -896,6 +900,8 @@ export interface LinkDeposit {
   /** The prover tip the split committed, base units, and the speed with it. */
   proverTip: bigint
   speed?: "standard" | "faster"
+  /** The link creator's verified tag. */
+  senderTag?: string
 }
 
 /**

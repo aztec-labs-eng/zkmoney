@@ -6232,6 +6232,42 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(container.textContent).toContain("already claimed")
     })
 
+    it("never asks a link-funded registration for a deposit when its link is not on this tab", async () => {
+      screenProps = {}
+      ;(WithdrawalStorage as unknown as { instance: unknown }).instance = null
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: String(ONE),
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkDeposit: true,
+        paylinkId: "id:paylink-frag",
+      })
+      // The link's burn is out; the reload lost the tab's stash.
+      const { WithdrawalStorage: Burns } = await import("@obsidion/front-core")
+      const { webStorage: store } = await import("../src/platform/storage/WebStorageAdapter")
+      await Burns.get(store).create({
+        localId: "wdraw_reload",
+        recipient: getPendingStore().current()!.sipaAddress as Hex,
+        recipientProvenance: "saved-recipient",
+        amount: "1.7",
+        tokenSymbol: "DAI",
+        phase: "submitting",
+        startTime: Date.now(),
+      })
+      await render("/claim/taga")
+      await settleReads()
+      expect(container.textContent).not.toContain(getPendingStore().current()!.sipaAddress)
+      expect(container.textContent).not.toContain("Waiting for deposit")
+      expect(container.textContent).toContain(
+        "Registering @taga. Waiting for the network to sweep the deposit.",
+      )
+    })
+
     it("claims from the pending step on the working beat, and enters once it is sent", async () => {
       screenProps = {}
       // No burn left in the store by an earlier case: this one's claim is ready.

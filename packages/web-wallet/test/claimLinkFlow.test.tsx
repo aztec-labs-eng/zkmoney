@@ -181,8 +181,14 @@ vi.mock("../src/features/broadcasts/useOweRegistrationBroadcast", () => ({
 }))
 
 const withdrawals: { list: unknown[] } = { list: [] }
+/** The burns' load, which a reload has yet to finish. */
+const withdrawalsLoad = vi.fn(async () => {})
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
-  getWithdrawalStore: () => ({ list: () => withdrawals.list, onListChanged: () => () => {} }),
+  getWithdrawalStore: () => ({
+    list: () => withdrawals.list,
+    load: () => withdrawalsLoad(),
+    onListChanged: () => () => {},
+  }),
 }))
 const navigate = vi.fn()
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
@@ -910,7 +916,12 @@ describe("useClaimLinkFlow", () => {
       expect(container.textContent).toContain(`proving ${ONE}`)
       expect(claimSponsoredLink).not.toHaveBeenCalled()
       await act(async () => button("Claim")!.click())
-      expect(bindLinkDeposit).toHaveBeenCalledWith(record, "frag", ONE, "faster")
+      expect(bindLinkDeposit).toHaveBeenCalledWith(
+        record,
+        { fragment: "frag", amount: 100n * ONE, senderTag: undefined },
+        ONE,
+        "faster",
+      )
       expect(claimSponsoredLink).toHaveBeenCalledWith(
         paylinkDeps,
         "frag",
@@ -1075,6 +1086,33 @@ describe("useClaimLinkFlow", () => {
       viewLink.mockResolvedValue({ ...directLink, status: "claimed", claimableFrom: 0 })
       await settle()
       expect(releaseLinkDeposit).not.toHaveBeenCalled()
+    })
+
+    it("keeps the link after a reload until its burns are loaded, which show the claim is its own", async () => {
+      entered()
+      continuation.value = null
+      committed.value = true
+      let loaded!: () => void
+      withdrawalsLoad.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            loaded = () => {
+              continuation.value = { ...ready, activation: { state: "submitted" } }
+              resolve()
+            }
+          }),
+      )
+      try {
+        await render()
+        await settle()
+        expect(clearClaimStash).not.toHaveBeenCalled()
+        await act(async () => loaded())
+        await settle()
+        expect(clearClaimStash).not.toHaveBeenCalled()
+        expect(onDone).not.toHaveBeenCalled()
+      } finally {
+        committed.value = false
+      }
     })
 
     it("shows the review, not a claim, for a link that closed before Home's first try", async () => {
@@ -1404,7 +1442,7 @@ describe("useClaimLinkFlow", () => {
       await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
       await settle()
       expect(review()).not.toBeNull()
-      expect(container.textContent).toContain("This payment is already claimed")
+      expect(container.textContent).toContain("Registering @taga")
       // A status, not an error: the claim went out.
       expect(container.querySelector('[role="alert"]')).toBeNull()
       expect(button("Claim")).toBeUndefined()

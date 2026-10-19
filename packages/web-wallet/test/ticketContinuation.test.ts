@@ -383,7 +383,12 @@ describe("an entered account's registration a link funds", () => {
     stashClaimLink("paylink-frag")
     const rec = await waiting()
     expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).toBeNull()
-    await bindLinkDeposit(rec, "paylink-frag", ONE / 10n, "faster")
+    await bindLinkDeposit(
+      rec,
+      { fragment: "paylink-frag", amount: 52n * ONE, senderTag: "maple" },
+      ONE / 10n,
+      "faster",
+    )
     expect(unfundedRegistration(L2_ADDRESS, [])).toBeNull()
     expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
       paylinkFunded: true,
@@ -393,6 +398,9 @@ describe("an entered account's registration a link funds", () => {
     })
     // The hero reads it as claiming, not as waiting for a deposit.
     expect(ticketActivation(rec, loadRegistrationTerms(ACCOUNT, "taga"), [])?.state).toBe("ready")
-    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])?.activation.state).toBe("ready")
+    const continued = ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])
+    expect(continued?.activation.state).toBe("ready")
+    // Who sent it and how much, kept with the binding for once the link reads as claimed.
+    expect(continued?.stash).toMatchObject({ amount: String(52n * ONE), senderTag: "maple" })
   })
 })

@@ -38,10 +38,19 @@ function identityOf(fragment: string): string | null {
  */
 function markerFor(terms: RegistrationTerms, fragment: string): TicketSignupStash | null {
   if (!terms.paylinkId || terms.paylinkId !== identityOf(fragment)) return null
+  const stored = {
+    ...(terms.paylinkAmount !== undefined ? { amount: terms.paylinkAmount } : {}),
+    ...(terms.paylinkSender !== undefined ? { senderTag: terms.paylinkSender } : {}),
+  }
   const marker = peekTicketSignup()
-  if (marker && marker.fragment === fragment) return marker
+  if (marker && marker.fragment === fragment)
+    return {
+      ...marker,
+      amount: marker.amount ?? stored.amount,
+      senderTag: marker.senderTag ?? stored.senderTag,
+    }
   if (terms.fee === undefined || terms.minDeposit === undefined) return null
-  return { fragment, schedule: { fee: terms.fee, minDeposit: terms.minDeposit } }
+  return { fragment, schedule: { fee: terms.fee, minDeposit: terms.minDeposit }, ...stored }
 }
 
 /**
@@ -129,7 +138,7 @@ export function unfundedRegistration(
  *  burns that slice to the deposit address. */
 export function bindLinkDeposit(
   record: { account: string; tag: string },
-  fragment: string,
+  link: { fragment: string; amount?: bigint; senderTag?: string },
   proverTip: bigint,
   speed: "standard" | "faster",
 ): Promise<void> | undefined {
@@ -139,7 +148,9 @@ export function bindLinkDeposit(
     ...terms,
     paylinkFunded: true,
     paylinkDeposit: true,
-    paylinkId: linkIdentity(fragment),
+    paylinkId: linkIdentity(link.fragment),
+    ...(link.amount !== undefined ? { paylinkAmount: link.amount.toString() } : {}),
+    ...(link.senderTag ? { paylinkSender: link.senderTag } : {}),
     proverTip: proverTip.toString(),
     speed,
   })

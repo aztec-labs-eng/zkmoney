@@ -245,8 +245,19 @@ export function useClaimLinkFlow(
   useEffect(() => {
     if (!fragment || !claimDeps || continuation !== null) return
     if (!ticketSignupCommitted(fragment)) return
-    clearClaimStash(fragment)
-    onDone()
+    let live = true
+    // Decided once the burns are loaded: until then, after a reload, the link's own burn is missing
+    // and its registration reads as funded by other means.
+    void getWithdrawalStore()
+      .load()
+      .then(() => {
+        if (!live || readContinuation() !== null || !ticketSignupCommitted(fragment)) return
+        clearClaimStash(fragment)
+        onDone()
+      })
+    return () => {
+      live = false
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fragment, claimDeps, continuation === null])
   const navigate = useNavigate()
@@ -709,7 +720,12 @@ export function useClaimLinkFlow(
     fundSpeed.settle()
     const committed = fundTip.current ?? { tip: 0n, speed: "standard" as const }
     // The terms read back at once: the claim's slice is priced off this binding.
-    void bindLinkDeposit(unfunded.record, fragment, committed.tip, committed.speed)
+    void bindLinkDeposit(
+      unfunded.record,
+      { fragment, amount: paylinkAmount, senderTag: link?.senderTag },
+      committed.tip,
+      committed.speed,
+    )
     claim(false, true)
   }
 
@@ -775,7 +791,7 @@ export function useClaimLinkFlow(
           claiming || running
             ? "Claiming"
             : submitted
-            ? hold
+            ? `Registering @${continuation.record.tag}`
             : link.status !== "unclaimed" || offerRetry
             ? LINK_STATUS_LABEL[link.status]
             : offeredWait === undefined
@@ -784,6 +800,12 @@ export function useClaimLinkFlow(
             ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
             : LINK_STATUS_LABEL[link.status]
         }
+        statusDetail={
+          submitted && !claiming && !running
+            ? "Waiting for the network to sweep the deposit"
+            : undefined
+        }
+        amount={paylinkAmount}
         // A claim at work or sent has nothing left to claim; its status says what follows.
         settled={running || submitted}
         error={
@@ -821,6 +843,7 @@ export function useClaimLinkFlow(
     ) : !fundRefused ? (
       <ClaimReviewStep
         quote={fundQuote}
+        amount={paylinkAmount}
         tokenSymbol={WALLET_TOKEN_SYMBOL}
         tokenDecimals={tokenDecimalsForNetwork(config.network)}
         speed={<SpeedRow choice={fundSpeed.choice} outcome={fundSpeed.outcome} />}

@@ -62,6 +62,10 @@ export interface RegistrationTerms {
   /** The link pays the signed deposit as quoted: no ticket priced it, so a renewal it covers keeps
    *  it bound. */
   paylinkDeposit?: boolean
+  /** The link's note, base units, and its creator's tag: a review names them once the link reads
+   *  as claimed and its note no longer can. */
+  paylinkAmount?: string
+  paylinkSender?: string
   /** That link, as `linkIdentity` names it: never the fragment, whose secret spends the link. Only
    *  a stashed marker for this link continues the signup, on Home or on the pending step. */
   paylinkId?: string
@@ -152,7 +156,14 @@ function ticketBinding(
   terms: RegistrationTerms,
 ): Pick<
   RegistrationTerms,
-  "paylinkFunded" | "paylinkId" | "paylinkDeposit" | "paylinkBlocked" | "proverTip" | "speed"
+  | "paylinkFunded"
+  | "paylinkId"
+  | "paylinkDeposit"
+  | "paylinkAmount"
+  | "paylinkSender"
+  | "paylinkBlocked"
+  | "proverTip"
+  | "speed"
 > {
   if (terms.paylinkFunded === false) return {}
   const funded = terms.paylinkFunded === true || previous?.paylinkFunded === true
@@ -160,6 +171,8 @@ function ticketBinding(
   const blocked = terms.paylinkBlocked ?? previous?.paylinkBlocked
   const proverTip = terms.proverTip ?? previous?.proverTip
   const speed = terms.speed ?? previous?.speed
+  const amount = terms.paylinkAmount ?? previous?.paylinkAmount
+  const sender = terms.paylinkSender ?? previous?.paylinkSender
   return {
     paylinkFunded: true,
     paylinkId: terms.paylinkId ?? previous?.paylinkId,
@@ -167,14 +180,27 @@ function ticketBinding(
     ...(blocked === true ? { paylinkBlocked: true } : {}),
     ...(proverTip !== undefined ? { proverTip } : {}),
     ...(speed !== undefined ? { speed } : {}),
+    ...(amount !== undefined ? { paylinkAmount: amount } : {}),
+    ...(sender !== undefined ? { paylinkSender: sender } : {}),
   }
 }
 
 /** Readable at once; resolves once saved, for a caller that must not move on before then. */
 export function saveRegistrationTerms(terms: RegistrationTerms): Promise<void> {
   const previous = loadRegistrationTerms(terms.account, terms.tag)
-  const { paylinkFunded, paylinkId, paylinkDeposit, paylinkBlocked, proverTip, speed, ...rest } =
-    terms
+  const {
+    paylinkFunded,
+    paylinkId,
+    paylinkDeposit,
+    paylinkAmount,
+    paylinkSender,
+    paylinkBlocked,
+    proverTip,
+    speed,
+    ...rest
+  } = terms
+  void paylinkAmount
+  void paylinkSender
   void paylinkFunded
   void paylinkId
   void paylinkDeposit
