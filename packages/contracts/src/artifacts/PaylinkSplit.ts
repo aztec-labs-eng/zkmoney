@@ -68,44 +68,50 @@ export class PaylinkSplitContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'pots' | 'contributions' | 'payouts'> {
+  public static get storage(): ContractStorageLayout<'pots' | 'state' | 'contributions'> {
       return {
         pots: {
       slot: new Fr(1n),
     },
-contributions: {
+state: {
       slot: new Fr(2n),
     },
-payouts: {
+contributions: {
       slot: new Fr(3n),
     }
-      } as ContractStorageLayout<'pots' | 'contributions' | 'payouts'>;
+      } as ContractStorageLayout<'pots' | 'state' | 'contributions'>;
     }
     
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim_payout(members: array, signer_pk_x: array, signer_pk_y: array, config_data: field, token_address: struct, member: struct, authwit_nonce: field) */
-    claim_payout: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], config_data: FieldLike, token_address: AztecAddressLike, member: AztecAddressLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** cancel(members: array, signer_pk_x: array, signer_pk_y: array, config_data: field, token_address: struct, savings_token: struct, executor: struct, supersedes: field, salt: field, valid_until: integer, signatures: array, authwit_nonce: field) */
+    cancel: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], config_data: FieldLike, token_address: AztecAddressLike, savings_token: AztecAddressLike, executor: AztecAddressLike, supersedes: FieldLike, salt: FieldLike, valid_until: (bigint | number), signatures: FieldLike[][], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** distribute(members: array, signer_pk_x: array, signer_pk_y: array, config_data: field, token_address: struct, executor: struct, amounts: array, funded: array, signatures: array, authwit_nonce: field) */
-    distribute: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], config_data: FieldLike, token_address: AztecAddressLike, executor: AztecAddressLike, amounts: (bigint | number)[], funded: boolean[], signatures: FieldLike[][], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** close(members: array, signer_pk_x: array, signer_pk_y: array, config_data: field, token_address: struct, savings_token: struct, executor: struct, action: field, recipients: array, leg_amounts: array, shares: array, memo_hash: field, supersedes: field, salt: field, valid_until: integer, pushes: array, signatures: array, authwit_nonce: field) */
+    close: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], config_data: FieldLike, token_address: AztecAddressLike, savings_token: AztecAddressLike, executor: AztecAddressLike, action: FieldLike, recipients: AztecAddressLike[], leg_amounts: (bigint | number)[], shares: (bigint | number)[], memo_hash: FieldLike, supersedes: FieldLike, salt: FieldLike, valid_until: (bigint | number), pushes: boolean[], signatures: FieldLike[][], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** fund(members: array, signer_pk_x: array, signer_pk_y: array, config_data: field, token_address: struct, funder: struct, amount: integer, authwit_nonce: field, transfer_nonce: field) */
-    fund: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], config_data: FieldLike, token_address: AztecAddressLike, funder: AztecAddressLike, amount: (bigint | number), authwit_nonce: FieldLike, transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** fund(members: array, signer_pk_x: array, signer_pk_y: array, config_data: field, token_address: struct, savings_token: struct, funder: struct, amount: integer, authwit_nonce: field, transfer_nonce: field) */
+    fund: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], config_data: FieldLike, token_address: AztecAddressLike, savings_token: AztecAddressLike, funder: AztecAddressLike, amount: (bigint | number), authwit_nonce: FieldLike, transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** move_savings(members: array, signer_pk_x: array, signer_pk_y: array, config_data: field, token_address: struct, savings_token: struct, executor: struct, action: field, closed: field, l1_executor: struct, user_payload_hash: field, amount: integer, meta: array, memo_hash: field, supersedes: field, salt: field, valid_until: integer, signatures: array, authwit_nonce: field) */
+    move_savings: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], config_data: FieldLike, token_address: AztecAddressLike, savings_token: AztecAddressLike, executor: AztecAddressLike, action: FieldLike, closed: FieldLike, l1_executor: EthAddressLike, user_payload_hash: FieldLike, amount: (bigint | number), meta: FieldLike[], memo_hash: FieldLike, supersedes: FieldLike, salt: FieldLike, valid_until: (bigint | number), signatures: FieldLike[][], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** pot_total() */
-    pot_total: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** pay(members: array, signer_pk_x: array, signer_pk_y: array, config_data: field, token_address: struct, savings_token: struct, executor: struct, recipients: array, leg_amounts: array, debits: array, memo_hash: field, supersedes: field, salt: field, valid_until: integer, signatures: array, authwit_nonce: field) */
+    pay: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], config_data: FieldLike, token_address: AztecAddressLike, savings_token: AztecAddressLike, executor: AztecAddressLike, recipients: AztecAddressLike[], leg_amounts: (bigint | number)[], debits: (bigint | number)[], memo_hash: FieldLike, supersedes: FieldLike, salt: FieldLike, valid_until: (bigint | number), signatures: FieldLike[][], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** refund(members: array, signer_pk_x: array, signer_pk_y: array, config_data: field, token_address: struct, member: struct, authwit_nonce: field) */
-    refund: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], config_data: FieldLike, token_address: AztecAddressLike, member: AztecAddressLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** push(members: array, signer_pk_x: array, signer_pk_y: array, config_data: field, token_address: struct, savings_token: struct, pushes: array) */
+    push: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], config_data: FieldLike, token_address: AztecAddressLike, savings_token: AztecAddressLike, pushes: boolean[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** sweep(members: array, signer_pk_x: array, signer_pk_y: array, config_data: field, token_address: struct, savings_token: struct, executor: struct, ended: field, recipients: array, leg_amounts: array, shares: array, memo_hash: field, supersedes: field, salt: field, valid_until: integer, pushes: array, signatures: array, authwit_nonce: field) */
+    sweep: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], config_data: FieldLike, token_address: AztecAddressLike, savings_token: AztecAddressLike, executor: AztecAddressLike, ended: FieldLike, recipients: AztecAddressLike[], leg_amounts: (bigint | number)[], shares: (bigint | number)[], memo_hash: FieldLike, supersedes: FieldLike, salt: FieldLike, valid_until: (bigint | number), pushes: boolean[], signatures: FieldLike[][], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -113,8 +119,11 @@ payouts: {
     /** view_contributions(page_index: integer) */
     view_contributions: ((page_index: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** view_payouts() */
-    view_payouts: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** view_slots() */
+    view_slots: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** view_state() */
+    view_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   
