@@ -1857,8 +1857,8 @@ describe("syncSipaDeposits scan rationing", () => {
     mocks.readDepositMessageKey.mockImplementation(async (...args: unknown[]) =>
       fr(`0x${(args[3] as bigint).toString(16).padStart(64, "0")}`),
     )
-    mocks.isL1ToL2MessageReady.mockImplementation(async (_node: unknown, key: unknown) =>
-      BigInt(String(key)) !== 7n,
+    mocks.isL1ToL2MessageReady.mockImplementation(
+      async (_node: unknown, key: unknown) => BigInt(String(key)) !== 7n,
     )
 
     const result = await syncSipaDeposits(deps)
@@ -2608,6 +2608,30 @@ describe("syncSipaDeposits balance refresh", () => {
     const firstClaim = tokenService.claimSweptDeposit.mock.invocationCallOrder[0]!
     for (const order of mocks.isL1ToL2MessageReady.mock.invocationCallOrder)
       expect(order).toBeLessThan(firstClaim)
+  })
+
+  it("keeps a newer sweep pending when an older one on the same SIPA claims in the pass", async () => {
+    const { deps, store } = makeDeps()
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
+      { index: 9n, amount: 500_000n, blockNumber: 2n, txHash: TX_HASH },
+    ])
+    mocks.readDepositMessageKey.mockImplementation(async (...args: unknown[]) =>
+      fr(`0x${(args[3] as bigint).toString(16).padStart(64, "0")}`),
+    )
+    mocks.isL1ToL2MessageReady.mockImplementation(
+      async (_node: unknown, key: unknown) => BigInt(String(key)) === 7n,
+    )
+
+    expect(await syncSipaDeposits(deps)).toMatchObject({ claimed: 1, pendingSettlement: 1 })
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "pendingClaim",
+      inboxIndex: "9",
+      netAmount: "500000",
+      claimedInboxIndexes: ["7"],
+    })
   })
 
   it("completes a pass whose refresh rejects", async () => {

@@ -368,7 +368,8 @@ export async function syncSipaDeposits(
       logger.warn("[sipaClaims] history start read failed, using the default look-back:", err)
       return undefined
     }))
-  const claimedWrites: (() => Promise<void>)[] = []
+  const recordWrites: (() => Promise<void>)[] = []
+  let claims = 0
   const ready = new Map<string, Promise<boolean>>()
   const messageKeys = new Map<string, Promise<unknown>>()
   const run: SyncRunContext = {
@@ -379,7 +380,11 @@ export async function syncSipaDeposits(
     fpcFundingCut,
     fundingTokens,
     historyStart,
-    claimed: (write) => void claimedWrites.push(write),
+    record: (write) => void recordWrites.push(write),
+    claimed: (write) => {
+      claims += 1
+      recordWrites.push(write)
+    },
     messageKey: (sweep) => {
       const key = `${sweep.txHash.toLowerCase()}:${sweep.index}`
       const cached = messageKeys.get(key)
@@ -499,19 +504,19 @@ export async function syncSipaDeposits(
       }
     }
     // One balance read covers every claim this pass made; each still reads `claimed` only after it.
-    if (claimedWrites.length > 0) {
+    if (claims > 0) {
       try {
         await deps.refreshBalance?.()
       } catch (err) {
         logger.warn("[sipaClaims] balance refresh failed:", err)
       }
-      for (const write of claimedWrites) {
-        try {
-          await write()
-        } catch (err) {
-          result.failed += 1
-          logger.warn("[sipaClaims] recording a claim failed (reconciled next sync):", err)
-        }
+    }
+    for (const write of recordWrites) {
+      try {
+        await write()
+      } catch (err) {
+        result.failed += 1
+        logger.warn("[sipaClaims] recording a sweep failed (reconciled next sync):", err)
       }
     }
   } finally {
@@ -735,7 +740,12 @@ interface SyncRunContext {
   fundingTokens: SipaFundingToken[]
   /** `deps.historyStartBlock`, read at most once per run; undefined when unavailable. */
   historyStart: () => Promise<bigint | undefined>
-  /** Queues a claim's record write for after the pass's one balance read. */
+  /**
+   * Queues a sweep's record write. The queue runs in order after the pass's one balance read, so a
+   * claim reads `claimed` only once the balance holds it and never overwrites a later sweep's state.
+   */
+  record: (write: () => Promise<void>) => void
+  /** `record`, for a write that marks a claim: the balance is read before the queue runs. */
   claimed: (write: () => Promise<void>) => void
   /** A sweep's L1→L2 message key, read at most once per run. */
   messageKey: (sweep: Pick<SipaSweepEvent, "txHash" | "index">) => Promise<unknown>
@@ -747,7 +757,7 @@ interface SyncRunContext {
  * The pass's L1 client: a receipt or a block is read once however many steps need it. A failed
  * read is dropped so the next caller retries it.
  */
-function passClient(client: PublicClient): PublicClient {
+export function passClient(client: PublicClient): PublicClient {
   const receipts = new Map<string, ReturnType<PublicClient["getTransactionReceipt"]>>()
   const blocks = new Map<bigint, ReturnType<PublicClient["getBlock"]>>()
   const once = <K, V>(cache: Map<K, Promise<V>>, key: K, read: () => Promise<V>) => {
@@ -1382,8 +1392,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
             10,
           )}… not yet settled on L2 — will retry`,
         )
-        await deps.store.upsert(sipaAddress, {
-          phase: "pendingClaim",
+        const pending: Partial<SIPADepositRecord> = {
           inboxIndex: indexKey,
           netAmount: sweep.amount.toString(),
           amount: formatUnits(sweep.amount, deps.token.decimals),
@@ -1393,6 +1402,9 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
           sweepTxHash: sweep.txHash,
           ...(await feeBreakdown()),
           ...(swept ? { fundingTokenSymbol: swept.token.symbol } : {}),
+        }
+        run.record(async () => {
+          await deps.store.upsert(sipaAddress, { phase: "pendingClaim", ...pending })
         })
         result.pendingSettlement += 1
         leaveForRetry(sweep.blockNumber)
