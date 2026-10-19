@@ -236,10 +236,59 @@ describe("forwardPasskeyEvents", () => {
     }
     expect(
       readFileSync(
-        new URL("../src/db/migrations/017_tag_change_forward_index.sql", import.meta.url),
+        new URL("../src/db/migrations/018_in_app_card_forward_index.sql", import.meta.url),
         "utf8",
       ),
     ).toContain(PASSKEY_ROWS)
+  })
+
+  it("sends the in-app card events with their closed props, anonymous and without a version", async () => {
+    table = [
+      row({
+        event: "onboarding_in_app_shown",
+        platform: "web-signup",
+        app_version: "abc123",
+        payload: { when: "up_front", in_app: "ios_x", screen: "onboarding", tag: "alice" },
+      }),
+      row({
+        event: "onboarding_in_app_exit",
+        platform: "web-signup",
+        app_version: "abc123",
+        payload: { when: "after_miss", in_app: "android_x", screen: "enter", control: "copy_link" },
+      }),
+    ]
+    expect(await run()).toBe(2)
+    expect(posts()[0]).toEqual(
+      expect.arrayContaining([
+        {
+          uuid: expect.stringMatching(UUID_V4),
+          event: "onboarding_in_app_shown",
+          distinct_id: "anonymous",
+          timestamp: "2026-09-16T10:00:00.000Z",
+          properties: {
+            when: "up_front",
+            in_app: "ios_x",
+            screen: "onboarding",
+            platform: "web-signup",
+            ...flags,
+          },
+        },
+        {
+          uuid: expect.stringMatching(UUID_V4),
+          event: "onboarding_in_app_exit",
+          distinct_id: "anonymous",
+          timestamp: "2026-09-16T10:00:00.000Z",
+          properties: {
+            when: "after_miss",
+            in_app: "android_x",
+            screen: "enter",
+            control: "copy_link",
+            platform: "web-signup",
+            ...flags,
+          },
+        },
+      ]),
+    )
   })
 
   it("shuffles the whole hour before splitting it into posts", async () => {
