@@ -94,6 +94,13 @@ async function unfinishedRun(account: string): Promise<boolean> {
   return false
 }
 
+/** The account was made here, on this version: it has nothing to upgrade. A held lock stays. */
+export function markCreatedHere(account: string): void {
+  if (upgradeLock(account).state !== "pending") return
+  walletStorage.setItem(versionKey(account), pinned())
+  changed()
+}
+
 /**
  * Takes the lock, with no figure, for a run on this deployment that an older build started and
  * left unfinished, then marks the lock as read for this page. A failed read leaves it unread.

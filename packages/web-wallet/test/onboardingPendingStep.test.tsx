@@ -542,7 +542,7 @@ const {
 const realOxideOnboarding = await vi.importActual<
   typeof import("../src/features/onboarding/oxideOnboarding")
 >("../src/features/onboarding/oxideOnboarding")
-const { onCurrentVersion } = await import("../src/features/identity/accountVersion")
+const { upgradeLock } = await import("../src/features/migration/upgradeLock")
 const { loadWalletIdentity, saveWalletIdentity } = await import(
   "../src/features/identity/walletIdentity"
 )
@@ -1112,7 +1112,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
 
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
     // A record names no deployment, so it never vouches that the account is current here.
-    expect(onCurrentVersion(L2_ADDRESS)).toBe(false)
+    expect(upgradeLock(L2_ADDRESS).state === "released").toBe(false)
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
   })
@@ -1484,7 +1484,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     // Identity saved BEFORE "All set!": closing the tab on it loses nothing.
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
     // Created here, so no upgrade check ever holds its actions on this version.
-    expect(onCurrentVersion(L2_ADDRESS)).toBe(true)
+    expect(upgradeLock(L2_ADDRESS).state === "released").toBe(true)
     // `named` mirrors the identity write: a handle was saved, so this is a named completion.
     expect(h.fireEvent).toHaveBeenCalledWith(
       "onboarding_completed",
@@ -1629,7 +1629,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     )
     expect(h.createAccount).not.toHaveBeenCalled()
     // An account signed back in to may hold funds on an old version: no check skipped for it.
-    expect(onCurrentVersion(L2_ADDRESS)).toBe(false)
+    expect(upgradeLock(L2_ADDRESS).state === "released").toBe(false)
     // No bounce back to sign-in: that is the loop this closes.
     expect(h.navigate).not.toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
   })
@@ -1827,7 +1827,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await click("landing-signin")
     await clickDeposit()
     expect(h.createAccount).not.toHaveBeenCalled()
-    expect(onCurrentVersion(L2_ADDRESS)).toBe(false)
+    expect(upgradeLock(L2_ADDRESS).state === "released").toBe(false)
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
       L2_ADDRESS,

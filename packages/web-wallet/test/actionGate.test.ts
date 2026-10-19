@@ -1,6 +1,6 @@
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
-import { describe, expect, it, vi } from "vitest"
+import { beforeAll, describe, expect, it, vi } from "vitest"
 
 vi.mock("../src/features/onboarding/openRegistration", () => ({
   useNameClaimPending: () => false,
@@ -30,6 +30,8 @@ const ready: State = {
   railPending: false,
   upgrade: "none",
   current: false,
+  locked: false,
+  lockChecked: true,
   demo: false,
 }
 const ACTIONS: Action[] = ["send", "receive", "deposit", "withdraw", "link", "savings", "claim"]
@@ -53,6 +55,20 @@ describe("whether an action may start", () => {
   it.each(ACTIONS)("never holds %s for an account current on this version", (action) => {
     for (const upgrade of ["checking", "failed", "finishing"] as const)
       expect(actionVerdict(action, { ...ready, upgrade, current: true })).toBe("open")
+  })
+
+  it.each(ACTIONS)(
+    "asks to upgrade first while the lock is held, even if %s's account is current",
+    (action) => {
+      for (const upgrade of ["none", "checking", "failed"] as const)
+        expect(actionVerdict(action, { ...ready, upgrade, current: true, locked: true })).toBe(
+          "upgrade",
+        )
+    },
+  )
+
+  it.each(ACTIONS)("holds %s until the page has read the account's upgrade runs", (action) => {
+    expect(actionVerdict(action, { ...ready, current: true, lockChecked: false })).toBe("holding")
   })
 
   it("never holds the demo", () => {
@@ -99,6 +115,11 @@ describe("whether an action may start", () => {
 })
 
 describe("starting an action from a press", () => {
+  // The wallet's mount reads the account's upgrade runs once a page; until then every press waits.
+  beforeAll(async () => {
+    const { checkUpgradeLock } = await import("../src/features/migration/upgradeLock")
+    await checkUpgradeLock("0xabc")
+  })
   function press(action: Action) {
     let guard!: ReturnType<typeof useActionGuard>
     function Probe() {

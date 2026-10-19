@@ -150,7 +150,6 @@ const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
 const { openMigrationDialog, useUpgradeStatus } = await import(
   "../src/features/migration/migrationDialog"
 )
-const { onCurrentVersion } = await import("../src/features/identity/accountVersion")
 const { markOldHoldingsRead, oldVersionScope, useOldVersionHoldings } = await import(
   "../src/features/migration/oldVersionBalance"
 )
@@ -1753,13 +1752,13 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(detectedModal()?.textContent).toContain("Upgrade to withdraw")
     expect(detectedModal()?.textContent).toContain("Checking whether your account needs to upgrade")
     expect(run).not.toHaveBeenCalled()
-    expect(onCurrentVersion("0xabc")).toBe(false)
+    expect(upgradeLock("0xabc").state === "released").toBe(false)
     await act(async () => answer({ current, historic: [], residuals: [], pendingWithdrawals: 0 }))
     expect(upgradeStatus().state).toBe("none")
     expect(run).toHaveBeenCalledOnce()
     expect(detectedModal()).toBeNull()
     // Nothing to upgrade here: later checks never hold this account's actions.
-    expect(onCurrentVersion("0xabc")).toBe(true)
+    expect(upgradeLock("0xabc").state === "released").toBe(true)
   })
 
   it("never reads the registration check as answered before it answers", async () => {
@@ -1787,7 +1786,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     await act(async () => answer({ current, historic: [], residuals: [], pendingWithdrawals: 0 }))
     expect(states).not.toContain("none")
     expect(run).not.toHaveBeenCalled()
-    expect(onCurrentVersion("0xabc")).toBe(false)
+    expect(upgradeLock("0xabc").state === "released").toBe(false)
     await act(async () => needed(true))
     expect(states.at(-1)).toBe("offered")
     expect(run).not.toHaveBeenCalled()

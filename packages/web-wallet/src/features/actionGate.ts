@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef } from "react"
 import { isDemoMode } from "../dev/demoFlag"
-import { useOnCurrentVersion } from "./identity/accountVersion"
+import { useUpgradeLock } from "./migration/upgradeLock"
 import { loadWalletIdentity } from "./identity/walletIdentity"
 import {
   openMigrationDialog,
@@ -48,8 +48,12 @@ export interface ActionState {
   depositOwed: boolean
   railPending: boolean | undefined
   upgrade: UpgradeState
-  /** The account is current on this version (`accountVersion`). */
+  /** The account's upgrade lock is released: it is current on this version. */
   current: boolean
+  /** The account's upgrade lock is held: an upgrade it started is not done. */
+  locked: boolean
+  /** This page has read the account's upgrade runs, so the lock can be trusted. */
+  lockChecked: boolean
   demo: boolean
 }
 
@@ -76,8 +80,15 @@ export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdi
   return s.railPending ? "registering" : "open"
 }
 
-/** An account current here waits only on an upgrade it is known to need. */
-function upgradeVerdict({ upgrade, current }: ActionState): "upgrade" | "holding" | undefined {
+/** A held lock waits for its upgrade; an account current here waits only on one it is known to need. */
+function upgradeVerdict({
+  upgrade,
+  current,
+  locked,
+  lockChecked,
+}: ActionState): "upgrade" | "holding" | undefined {
+  if (locked) return "upgrade"
+  if (!lockChecked) return "holding"
   switch (upgrade) {
     case "offered":
     case "running":
@@ -95,13 +106,16 @@ function upgradeVerdict({ upgrade, current }: ActionState): "upgrade" | "holding
 
 export function useActionState(): ActionState {
   const identity = loadWalletIdentity()
+  const lock = useUpgradeLock(identity?.address)
   return {
     named: !identity || !!identity.handle,
     claimPending: useNameClaimPending(),
     depositOwed: useRegistrationDepositOwed(),
     railPending: useSponsoredRailPending(),
     upgrade: useUpgradeStatus().state,
-    current: useOnCurrentVersion(identity?.address),
+    current: lock.state === "released",
+    locked: lock.state === "held",
+    lockChecked: lock.checked,
     demo: isDemoMode(),
   }
 }

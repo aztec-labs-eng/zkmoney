@@ -94,7 +94,6 @@ import {
   type MigrationDialogReason,
   type UpgradeState,
 } from "./migrationDialog"
-import { markCurrentVersion } from "../identity/accountVersion"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { DepositScreen } from "../deposit/DepositScreen"
 import type { DepositTarget, ShownAddress } from "../deposit/depositTarget"
@@ -111,7 +110,12 @@ import {
   releaseOldHoldingsWait,
   useOldVersionHoldings,
 } from "./oldVersionBalance"
-import { acquireUpgradeLock, checkUpgradeLock, releaseUpgradeLock } from "./upgradeLock"
+import {
+  acquireUpgradeLock,
+  checkUpgradeLock,
+  releaseUpgradeLock,
+  useUpgradeLock,
+} from "./upgradeLock"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 /** How long a failed read or release of the upgrade lock waits before it is tried again. */
@@ -807,14 +811,15 @@ export function MigrationDetectionMount() {
     })
     return () => clearTimeout(timer)
   }, [state, obsidionAccount, releaseRetries])
-  // A held action goes ahead once the account turns out to need no upgrade.
+  // A held action goes ahead once the account turns out to need no upgrade and the lock is open.
+  const lockOpen = useUpgradeLock(obsidionAccount?.getAddress().toString()).state === "released"
   useEffect(() => {
-    if (!requested || state !== "none" || !actionAsked?.then) return
+    if (!requested || state !== "none" || !lockOpen || !actionAsked?.then) return
     const run = actionAsked.then
     setRequested(false)
     setActionAsked(undefined)
     run()
-  }, [requested, state, actionAsked])
+  }, [requested, state, lockOpen, actionAsked])
 
   const movedOn =
     runActive ||

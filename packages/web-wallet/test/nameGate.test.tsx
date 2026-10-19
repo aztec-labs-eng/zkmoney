@@ -39,7 +39,7 @@ const { ActionGate, ContactRoute } = await import("../src/App")
 const { migrationDialogReason, setUpgradeStatus, useMigrationDialogRequest } = await import(
   "../src/features/migration/migrationDialog"
 )
-const { markCurrentVersion } = await import("../src/features/identity/accountVersion")
+const { checkUpgradeLock, markCreatedHere } = await import("../src/features/migration/upgradeLock")
 // The one owner of the readiness poll, which WalletGate mounts beside the routes.
 const Readiness = sponsoredRailReadiness.SponsoredRailReadinessMount
 
@@ -55,7 +55,10 @@ describe("gates on the wallet's flows", () => {
   let host: HTMLDivElement
   let root: Root
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
+    await checkUpgradeLock("0xabc")
+    await checkUpgradeLock("0xdef")
     wallet = { node: {} }
     account = {}
     contractService = {}
@@ -359,7 +362,7 @@ describe("gates on the wallet's flows", () => {
 
     it("never holds an account current on this version", () => {
       loadWalletIdentity.mockReturnValue({ address: "0xdef", handle: "tagb" })
-      markCurrentVersion("0xdef")
+      markCreatedHere("0xdef")
       setUpgradeStatus({ state: "checking", registration: false })
       mountWithRequests("send", "send")
       expect(host.textContent).toContain("send screen")
