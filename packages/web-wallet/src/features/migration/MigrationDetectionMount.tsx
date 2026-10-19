@@ -1101,9 +1101,12 @@ export function MigrationDetectionMount() {
                 <ConfirmationSheetDetailRow label="Takes" value="About an hour, hands-off" />
               </div>
             )}
-            {metadataFlow && runActive && !SENT.has(metadataRecord?.phase ?? "") && (
-              <p className="ww-migration__note">{keepTabOpen}</p>
-            )}
+            {/* A frozen run's operation keeps the tab, as the bell says; a run without one, until sent. */}
+            {metadataFlow &&
+              runActive &&
+              (handsOff ? losesTransaction : !SENT.has(metadataRecord?.phase ?? "")) && (
+                <p className="ww-migration__note">{keepTabOpen}</p>
+              )}
             {phase && <p className="ww-migration__note">{phase}</p>}
             {metadataRecord?.error && !retrying && (
               <p className="ww-migration__note" role="alert">

@@ -1100,6 +1100,25 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).not.toContain("Keep this tab open")
   })
 
+  // The run saves `arriving` before its last pass ends, and the bell keeps the tab until it does.
+  it("asks to keep the tab open at arriving while the run still holds it", async () => {
+    let finish!: (record: RunRecord) => void
+    h.runMetadata.mockImplementationOnce(async (_c: unknown, o: { onPrepared?: () => void }) => {
+      o.onPrepared?.()
+      snapshot = { phase: "arriving", plan: "p" }
+      publish()
+      return new Promise<RunRecord>((resolve) => (finish = resolve))
+    })
+    runTo(null, false)
+    await move()
+    await act(async () => openMigrationDialog())
+    expect(operation()?.state).toBe("local")
+    expect(detectedModal()?.textContent).toContain("Keep this tab open")
+    await act(async () => finish({ phase: "arriving", plan: "p" }))
+    expect(detectedModal()?.textContent).toContain("Your funds are on their way")
+    expect(detectedModal()?.textContent).not.toContain("Keep this tab open")
+  })
+
   it("continues a saved run on the quote its start saved", async () => {
     boot({ phase: "needsAttention", plan: "p", error: "x" })
     runTo(null, false)
@@ -1318,7 +1337,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(alert).not.toMatch(/migration|metadata/i)
   })
 
-  // A live source is offered no more, but a run saved over one still resumes, inside the dialog.
+  // A live source is offered no more, but a run saved over one still resumes, inside the dialog. No
+  // operation holds its tab, so the note asks to keep it until every batch is sent.
   it("resumes a run saved over a live source", async () => {
     boot({ phase: "needsAttention", plan: "p", error: "x" })
     h.probe.mockResolvedValue({
@@ -1333,6 +1353,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(h.runMetadata).toHaveBeenCalledTimes(1)
     expect(detectedModal()).not.toBeNull()
     expect(operation()).toBeUndefined()
+    expect(detectedModal()?.textContent).toContain("Keep this tab open")
   })
 })
 
