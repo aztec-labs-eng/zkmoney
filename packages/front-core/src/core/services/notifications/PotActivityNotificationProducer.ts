@@ -3,14 +3,13 @@
  * member's contribution, the payout or refund, the refund date passing. The viewer's own
  * contributions are never an event. A deposit by address is the bridge producer's, as any deposit is.
  */
-import { formatUnits } from "viem"
 import { logger } from "src/utils/logger"
+import { money } from "src/utils/money"
 import type { PotStatusSnapshot, PotStatusStore } from "../../storages/PotStatusStore"
 import { sanitizePotName } from "../../potName"
 import { AppNotificationStore, type CreateAppNotificationInput } from "./AppNotificationStore"
 import type { NotificationProducer } from "./NotificationProducer"
 import { mintBatch } from "./potNotificationBatch"
-import { dollars } from "./TransferReceiveNotificationProducer"
 
 const PRODUCER_ID = "potActivity"
 const DOMAIN = "pot"
@@ -75,7 +74,7 @@ export class PotActivityNotificationProducer implements NotificationProducer {
   }
 
   private money(atomic: bigint): string {
-    return dollars(Number(formatUnits(atomic, this.opts.decimals())))
+    return money(atomic, this.opts.decimals())
   }
 
   /** A first read has nothing to compare against: the pot is announced by its invite, not here. */
