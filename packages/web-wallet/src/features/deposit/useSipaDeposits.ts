@@ -171,6 +171,8 @@ export function useSipaDeposits(): void {
     if (!obsidionWallet || !tokenService) return
     let cancelled = false
     let running = false
+    // Past the boot wait: a pass waiting there has not listed its records yet.
+    let syncing = false
     // A wake that arrived mid-pass: the pass may have listed its records before the new one.
     let wokenMidPass = false
     let timer: ReturnType<typeof setTimeout>
@@ -185,6 +187,7 @@ export function useSipaDeposits(): void {
       try {
         await bootPriority.whenReady("deposits")
         if (cancelled) return
+        syncing = true
         const result = await gateway.sync(obsidionWallet, tokenService, {
           onProgress: (done, total) => bootPriority.depositProgress(done, total),
         })
@@ -206,6 +209,7 @@ export function useSipaDeposits(): void {
         nextDelay = SYNC_INTERVAL_MS
       } finally {
         running = false
+        syncing = false
         if (!cancelled) {
           if (clean) bootPriority.depositsReplayed()
           if (wokenMidPass) nextDelay = 0
@@ -218,7 +222,7 @@ export function useSipaDeposits(): void {
     wakeSync.current = () => {
       if (cancelled) return
       if (running) {
-        wokenMidPass = true
+        if (syncing) wokenMidPass = true
         return
       }
       clearTimeout(timer)
@@ -234,6 +238,15 @@ export function useSipaDeposits(): void {
 
   useEffect(() => {
     if (!obsidionWallet) return
-    return startResolverPaymentLoop(gateway.resolverPayments(() => wakeSync.current()))
+    let cancelled = false
+    let stop: (() => void) | undefined
+    void bootPriority.whenReady("resolverPayments").then(() => {
+      if (!cancelled)
+        stop = startResolverPaymentLoop(gateway.resolverPayments(() => wakeSync.current()))
+    })
+    return () => {
+      cancelled = true
+      stop?.()
+    }
   }, [gateway, obsidionWallet])
 }

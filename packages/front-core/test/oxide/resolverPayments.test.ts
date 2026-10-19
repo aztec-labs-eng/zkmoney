@@ -8,6 +8,9 @@ import { encodeDepositIntentData } from "@oxide/l1-contracts"
 import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { SIPADepositStore } from "../../src/core/services/deposits/SIPADepositStore"
+import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
+import { resetSingleton } from "../__test-helpers__/resetSingleton"
 
 const mocks = vi.hoisted(() => ({
   readAccountResolution: vi.fn(),
@@ -150,6 +153,13 @@ function makeStore() {
         return next as never
       },
     ),
+    create: vi.fn(async (address: string, record: Record<string, unknown>) => {
+      const key = address.toLowerCase()
+      if (records.has(key)) return null
+      const next = { ...record, sipaAddress: key }
+      records.set(key, next)
+      return next as never
+    }),
     remove: vi.fn(async (address: string) => {
       records.delete(address.toLowerCase())
     }),
@@ -255,6 +265,46 @@ describe("ResolverPaymentWatcher", () => {
     })
     expect(isUnfundedSipaDeposit(record as never)).toBe(false)
     expect(onFunded).toHaveBeenCalledWith([expect.objectContaining({ sipaAddress: paid.address })])
+  })
+
+  it("leaves a record the store had not loaded yet", async () => {
+    const dai = deployment("DAI")
+    const paid = await resolverHandsOut(dai, TODAY, 2)
+    const storage = new InMemoryStorageAdapter()
+    const singleton = SIPADepositStore as unknown as { instance: SIPADepositStore | null }
+    resetSingleton(singleton)
+    await SIPADepositStore.get(storage).upsert(
+      paid.address as Address,
+      { phase: "claimed" },
+      {
+        recipientL2Address: RECIPIENT.toString(),
+        messageSecret: paid.salt.toString(),
+        recipientHash: paid.recipientCommitment,
+        recoveryAddress: "",
+        l1ChainId: 11155111,
+        amount: "25",
+        tokenSymbol: "DAI",
+        startTime: 1,
+      },
+    )
+    resetSingleton(singleton)
+    const store = SIPADepositStore.get(storage)
+    const read = chain({ [paid.address]: { [DAI]: 25n * 10n ** 18n } })
+    const onFunded = vi.fn()
+    const watcher = new ResolverPaymentWatcher({
+      deployments: async () => [dai],
+      keys: async () => ({ stealthScalar: STEALTH_SCALAR, recipient: RECIPIENT }),
+      readHoldings: read,
+      store,
+      l1ChainId: 11155111,
+      onFunded,
+      now: () => NOW,
+    })
+
+    await watcher.tick()
+
+    expect(store.get(paid.address as Address)?.phase).toBe("claimed")
+    expect(onFunded).not.toHaveBeenCalled()
   })
 
   it("records the asset that arrived: sUSDS on its own deployment, ETH on any", async () => {

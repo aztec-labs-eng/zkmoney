@@ -217,7 +217,7 @@ export interface ResolverPaymentWatcherDeps {
   readHoldings: (
     holdings: SipaHoldingRead[],
   ) => Promise<{ timestamp: bigint; balances: Map<string, Map<string, bigint>> }>
-  store: Pick<SIPADepositStore, "get" | "list" | "upsert">
+  store: Pick<SIPADepositStore, "get" | "list" | "create">
   l1ChainId: number
   /** The records a tick created, so the caller can run the sync pass now. */
   onFunded?: (records: SIPADepositRecord[]) => void
@@ -331,28 +331,26 @@ export class ResolverPaymentWatcher {
     const created: SIPADepositRecord[] = []
     for (const candidate of candidates) {
       const held = holding(candidate, balances.get(candidate.sipaAddress.toLowerCase()))
-      if (!held || this.deps.store.get(candidate.sipaAddress)) continue
+      if (!held) continue
       const { token, balance } = held
-      await this.deps.store.upsert(
-        candidate.sipaAddress,
-        { phase: "sweeping" },
-        {
-          recipientL2Address: keys.recipient.toString(),
-          messageSecret: candidate.messageSecret,
-          recipientHash: candidate.recipientHash,
-          recoveryAddress: "",
-          origin: candidate.origin,
-          l1ChainId: this.deps.l1ChainId,
-          amount: formatUnits(balance, token.decimals),
-          tokenAddress: token.address,
-          tokenSymbol: token.symbol,
-          tokenDecimals: token.decimals,
-          fundingTokenSymbol: token.symbol,
-          startTime: this.deps.now?.() ?? Date.now(),
-        },
-      )
-      const record = this.deps.store.get(candidate.sipaAddress)
-      if (record) created.push(record)
+      // Another writer may have recorded the address since the window was read.
+      const record = await this.deps.store.create(candidate.sipaAddress, {
+        phase: "sweeping",
+        recipientL2Address: keys.recipient.toString(),
+        messageSecret: candidate.messageSecret,
+        recipientHash: candidate.recipientHash,
+        recoveryAddress: "",
+        origin: candidate.origin,
+        l1ChainId: this.deps.l1ChainId,
+        amount: formatUnits(balance, token.decimals),
+        tokenAddress: token.address,
+        tokenSymbol: token.symbol,
+        tokenDecimals: token.decimals,
+        fundingTokenSymbol: token.symbol,
+        startTime: this.deps.now?.() ?? Date.now(),
+      })
+      if (!record) continue
+      created.push(record)
       logger.log(
         `[resolverPayments] ${candidate.sipaAddress.slice(0, 10)}… holds ${token.symbol} ` +
           `(day ${candidate.day}, nonce ${candidate.nonce})`,
