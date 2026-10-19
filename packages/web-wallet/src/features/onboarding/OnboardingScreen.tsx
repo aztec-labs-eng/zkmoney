@@ -2701,7 +2701,10 @@ export function OnboardingScreen({
     fromPaylink &&
     !!ticketStash &&
     (paylinkQuote === undefined || paylinkQuote.tagWaived === undefined)
-  const ticketUncovered = fromPaylink && !!ticketStash && paylinkQuote?.covers === false
+  // A paid link too small for the name goes on to an ordinary deposit, and Home claims it as any
+  // other payment: only a ticket signup is held for it.
+  const linkShort = fromPaylink && !!ticketStash && paylinkQuote?.covers === false
+  const ticketUncovered = linkShort && !ticketStash?.paid
   // The cut and the sweep fee price the split; while either is unread the hold says so.
   const ticketFeeUnread =
     fromPaylink && !!ticketStash && (sweepDeductions === undefined || relayerFee === undefined)
@@ -2751,6 +2754,12 @@ export function OnboardingScreen({
         {ticketUncovered && (
           <p className="ww-invite-modal-error" role="alert">
             This payment cannot cover the account deposit.
+          </p>
+        )}
+        {linkShort && !ticketUncovered && (
+          <p className="ww-reg-sheet__note">
+            This payment cannot cover the name, so you deposit for it. The payment goes to your
+            balance.
           </p>
         )}
         {ticketFeeUnread && chainReads.retrying && (

@@ -4717,6 +4717,30 @@ describe("deposit terms step — before any passkey prompt", () => {
         },
       )
 
+      it("a ticket note that cannot cover the account deposit opens no passkey", async () => {
+        ticketStash({ amount: ONE, threshold: ONE / 2n })
+        await walkToTag()
+        expect(container.textContent).toContain("This payment cannot cover the account deposit.")
+        expect(claimCta()?.disabled).toBe(true)
+      })
+
+      it("a paid link too small for the name goes on to an ordinary deposit", async () => {
+        stashTicketSignup({
+          fragment: "paylink-frag",
+          paid: true,
+          schedule: { fee: String(425n * 10n ** 16n), minDeposit: String(15n * 10n ** 16n) },
+          amount: ONE.toString(),
+        })
+        pendingClaim(CLAIM)
+        await walkToWelcome()
+        expect(container.textContent).not.toContain("cannot cover the account deposit")
+        expect(container.textContent).toContain("so you deposit for it")
+        expect(passkeyCta()?.disabled).toBe(false)
+        await act(async () => passkeyCta()!.click())
+        expect(h.createAccount).toHaveBeenCalledTimes(1)
+        expect(h.claimTag).toHaveBeenCalledTimes(1)
+      })
+
       it("a note exactly at the threshold opens the passkey", async () => {
         ticketStash({ amount: 5n * ONE, threshold: 5n * ONE })
         pendingClaim(TICKET_CLAIM)
