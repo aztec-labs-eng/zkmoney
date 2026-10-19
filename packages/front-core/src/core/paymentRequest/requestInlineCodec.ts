@@ -25,6 +25,7 @@
 
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
+import { plainText } from "@obsidion/core/text"
 
 /* -------------------------------------------------------------------------- */
 /*  Packet type                                                               */
@@ -258,7 +259,7 @@ function decodeStrict(b64url: string): RequestInlinePacket {
   if (tokenSymbol !== undefined) packet.tokenSymbol = asString(tokenSymbol)
 
   const note = readOptional(decoded, KEY_NOTE)
-  if (note !== undefined) packet.note = asString(note)
+  if (note !== undefined) packet.note = plainText(asString(note))
 
   const expiresAt = readOptional(decoded, KEY_EXPIRES_AT)
   if (expiresAt !== undefined) {

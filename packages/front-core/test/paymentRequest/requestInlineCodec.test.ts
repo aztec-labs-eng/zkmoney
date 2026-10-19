@@ -131,6 +131,17 @@ describe("requestInlineCodec", () => {
       expect(format).toBe(3)
     })
 
+    it("decodes a note without direction overrides or stacked marks", () => {
+      const note =
+        "ko " +
+        String.fromCharCode(0x202e) +
+        "olleh" +
+        "q" +
+        String.fromCharCode(0x301, 0x302, 0x303, 0x304)
+      const decoded = decodeRequestInline(encodeRequestInline({ ...fullPacket(), note }))
+      expect(decoded.note).toBe("ko olleh" + "q" + String.fromCharCode(0x301, 0x302, 0x303))
+    })
+
     it("emits base64url (no +, /, =)", () => {
       expect(encodeRequestInline(fullPacket())).toMatch(/^[A-Za-z0-9_-]+$/)
     })
