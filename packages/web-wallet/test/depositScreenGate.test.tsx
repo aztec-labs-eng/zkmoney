@@ -539,10 +539,10 @@ describe("DepositScreen — claiming gate", () => {
     const generate = coinRow()
     await act(async () => generate!.click())
     expect(publish).toHaveBeenCalledOnce()
-    // The ledger publishes it; the sheet shows the address at once, with where the broadcast stands.
+    // The ledger publishes it; the sheet shows the address at once. Its broadcast shows once funds wait on it.
     expect(container.innerHTML).toContain("0xdeadbeef")
     expect(container.textContent).not.toContain(CREATING)
-    expect(container.querySelector("[data-testid='broadcast-status']")).not.toBeNull()
+    expect(container.querySelector("[data-testid='broadcast-status']")).toBeNull()
     expect(showReportableError).not.toHaveBeenCalled()
     expect(fireEvent).toHaveBeenCalledWith("address_publish_deferred", { reason: "import" })
     expect(fireEvent).not.toHaveBeenCalledWith("address_publish_failed", expect.anything())

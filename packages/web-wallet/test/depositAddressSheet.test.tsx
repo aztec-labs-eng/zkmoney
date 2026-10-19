@@ -598,7 +598,31 @@ describe("DepositScreen with the address sheet", () => {
       (n) => n.textContent,
     )
     expect(rows).toEqual(["Network", "Address", "Status"])
+    // An unpublished address reads as any other until funds wait on its broadcast.
+    expect(byTestId("deposit-status")!.textContent).toBe("Awaiting deposit")
+    expect(byTestId("broadcast-status")).toBeNull()
+    expect(sheet()!.querySelector(".ww-deposit-sheet__coin-spin")).toBeNull()
     expect(sheet()!.querySelector(".ww-deposit-sheet__pill")).toBeNull()
+  })
+
+  it("shows the address's broadcast once funds wait on it", async () => {
+    vi.useFakeTimers()
+    let land: (next: { address: string; name: string; publish?: () => Promise<void> }) => void =
+      () => {}
+    depositAddress.mockReturnValueOnce(new Promise((resolve) => (land = resolve)))
+    await render()
+    await openCoin("DAI")
+    await act(async () =>
+      land({ address: ADDRESS, name: "alice.oxide.eth", publish: () => new Promise(() => {}) }),
+    )
+    expect(byTestId("broadcast-status")).toBeNull()
+    await act(async () => byTestId("deposit-copy")!.click())
+    await tick(2000)
+    readL1TokenBalance.mockResolvedValue(10n * 10n ** 18n)
+    await act(async () => byTestId("deposit-check-again")!.click())
+
+    expect(sheet()!.textContent).toContain("10 DAI spotted")
+    expect(byTestId("broadcast-status")).not.toBeNull()
   })
 
   it("renders no QR code on a phone", async () => {
