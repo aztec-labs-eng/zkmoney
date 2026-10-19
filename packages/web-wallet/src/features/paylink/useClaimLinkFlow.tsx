@@ -1,12 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
-import { parseUnits, type Address } from "viem"
-import {
-  SIPADepositStore,
-  useAztecContext,
-  useContractServiceContext,
-  TxInFlightError,
-} from "@obsidion/front-core"
+import { parseUnits } from "viem"
+import { useAztecContext, useContractServiceContext, TxInFlightError } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { EmailMismatchError } from "@obsidion/sdk"
 import {
@@ -25,9 +20,7 @@ import {
   useSweepDeductions,
   wireTermsFundTicket,
 } from "../onboarding/registrationTerms"
-import { claimTag, collectOnboardingKeys } from "../onboarding/oxideOnboarding"
-import { claimErrorMessage } from "../onboarding/onboardingErrorCopy"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import { fetchGoldenTicketOffer, type GoldenTicketOffer } from "./goldenTicketOffer"
 import { ticketEligibility } from "./ticketThreshold"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
@@ -85,6 +78,8 @@ import {
 } from "./sponsoredPaylink"
 import {
   bindLinkDeposit,
+  depositSeen,
+  loadRegistrations,
   onTicketRegistrationsChanged,
   releaseLinkDeposit,
   ticketHoldNotice,
@@ -94,10 +89,6 @@ import {
 } from "./ticketContinuation"
 import type { PaymentLink } from "./types"
 import { useLinkVoucher, usePaylinkDeps } from "./usePaylinkDeps"
-
-/** A deposit reached the address: every registration seeds its address's record at zero. */
-const depositSeen = (sipaAddress: string) =>
-  Number(SIPADepositStore.get(webStorage).get(sipaAddress as Address)?.amount) > 0
 
 export interface ClaimLinkFlow {
   /** The claim prompt, or the sheet for the beats that need the user, when one is on screen. */
@@ -133,6 +124,8 @@ const autoClaimed = new Set<string>()
 /** Tries after the first, for a failure that may pass: a read that timed out behind other work. */
 const AUTO_CLAIM_RETRIES = 2
 const AUTO_CLAIM_BACKOFF_MS = 5_000
+/** How long Home waits to learn whether the link funds a registration before the plain prompt. */
+const DETECT_BUDGET_MS = 15_000
 
 function retryable(e: unknown): boolean {
   return (
@@ -242,10 +235,21 @@ export function useClaimLinkFlow(
   const continuation = readContinuation()
   // This account's registration still waiting for its deposit, when no registration is this
   // link's yet: the link pays it when its note covers the deposit, the fees and the tip.
+  // Read off the entered identity too, so the wallet's own boot does not decide the modal.
+  const accountAddress = claimDeps?.account.getAddress().toString() ?? loadWalletIdentity()?.address
   const unfunded =
-    fragment && claimDeps && continuation === null && !ticketSignupCommitted(fragment)
-      ? unfundedRegistration(claimDeps.account.getAddress().toString(), getWithdrawalStore().list())
+    fragment && accountAddress && continuation === null && !ticketSignupCommitted(fragment)
+      ? unfundedRegistration(accountAddress, getWithdrawalStore().list())
       : null
+  const [registrationsLoaded, setRegistrationsLoaded] = useState(false)
+  useEffect(() => {
+    let live = true
+    const loaded = () => live && setRegistrationsLoaded(true)
+    loadRegistrations().then(loaded, loaded)
+    return () => {
+      live = false
+    }
+  }, [])
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   // The signup moves under Home: its address publishes, or its burn goes out from another surface.
   useEffect(() => {
@@ -707,13 +711,14 @@ export function useClaimLinkFlow(
   // A paid tag the link's golden ticket waives: Claim redeems the ticket and replaces the
   // registration at the ticket's schedule before the burn. Undefined while the offer is read.
   const [offer, setOffer] = useState<GoldenTicketOffer | null>()
+  const [offerFailed, setOfferFailed] = useState(false)
   const offerWanted = !!unfunded && !!voucher.uses
   useEffect(() => {
     if (!offerWanted) return
     let live = true
     fetchGoldenTicketOffer().then(
       (read) => live && setOffer(read),
-      () => live && setOffer(null),
+      () => live && setOfferFailed(true),
     )
     return () => {
       live = false
@@ -756,12 +761,27 @@ export function useClaimLinkFlow(
           proverTip: fundSpeed.proverTip,
         })
       : undefined
+  // Which modal applies is decided before any shows: the plain prompt never flashes ahead of the
+  // review. A read that fails, or a decision past its time, falls back to the plain prompt.
+  const [detectExpired, setDetectExpired] = useState(false)
   const fundRefused =
     !unfunded ||
     voucher.uses === 0 ||
     voucher.error !== undefined ||
+    offerFailed ||
+    detectExpired ||
     link?.status !== "unclaimed" ||
     fundQuote?.covers === false
+  const detecting =
+    continuation === null &&
+    !!accountAddress &&
+    !detectExpired &&
+    (!registrationsLoaded || (!fundRefused && fundQuote === undefined))
+  useEffect(() => {
+    if (!detecting) return
+    const timer = setTimeout(() => setDetectExpired(true), DETECT_BUDGET_MS)
+    return () => clearTimeout(timer)
+  }, [detecting])
   const [waiving, setWaiving] = useState(false)
   /** Redeems the link's ticket and re-signs the registration at its schedule, replacing it; a
    *  failure before the new registration is saved leaves the old one and the link as they were. */
@@ -771,6 +791,11 @@ export function useClaimLinkFlow(
   ) => {
     if (!claimDeps || !unfunded || !fragment) return
     setWaiving(true)
+    // The registration session, loaded only for the claim that needs it.
+    const [{ claimTag, collectOnboardingKeys }, { claimErrorMessage }] = await Promise.all([
+      import("../onboarding/oxideOnboarding"),
+      import("../onboarding/onboardingErrorCopy"),
+    ])
     try {
       const outcome = await claimTag(
         unfunded.record.tag,
@@ -926,7 +951,7 @@ export function useClaimLinkFlow(
         onClaim={() => claim()}
         onClose={autoDue && onReviewClosed ? onReviewClosed : onDone}
       />
-    ) : !fundRefused ? (
+    ) : detecting ? null : !fundRefused ? (
       <ClaimReviewStep
         quote={fundQuote}
         amount={paylinkAmount}

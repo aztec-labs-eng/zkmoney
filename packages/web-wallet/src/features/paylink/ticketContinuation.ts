@@ -1,5 +1,7 @@
+import type { Address } from "viem"
 import {
   PendingRegistrationStore,
+  SIPADepositStore,
   fundsIn,
   isTerminalRegistrationPhase,
   type PendingRegistrationRecord,
@@ -155,6 +157,14 @@ export function bindLinkDeposit(
     speed,
   })
 }
+
+/** A deposit reached the address: every registration seeds its address's record at zero. */
+export const depositSeen = (sipaAddress: string): boolean =>
+  Number(SIPADepositStore.get(webStorage).get(sipaAddress as Address)?.amount) > 0
+
+/** Resolves once this browser's registrations are read, so an absent one is known absent. */
+export const loadRegistrations = (): Promise<void> =>
+  PendingRegistrationStore.get(webStorage).load()
 
 /** The loaded account has a registration whose terms name this link. */
 export function ticketSignupCommitted(fragment: string): boolean {

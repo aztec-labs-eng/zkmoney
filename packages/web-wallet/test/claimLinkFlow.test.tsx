@@ -70,7 +70,6 @@ vi.mock("@obsidion/front-core", async () => {
     INTERRUPTED_ERRORS: {},
     useAztecContext: () => aztec,
     useContractServiceContext: () => contracts,
-    SIPADepositStore: { get: () => ({ get: (address: string) => depositAt.get(address) }) },
     formatDateLabel: () => "Today",
     formatTimeLabel: () => "14:32",
     TxInFlightError: class TxInFlightError extends Error {
@@ -85,8 +84,9 @@ vi.mock("@obsidion/front-core", async () => {
 const depositAt = new Map<string, unknown>()
 /** The golden ticket the network offers; null for none. */
 const ticketOffer: { value: unknown } = { value: null }
+const offerRead = vi.fn(async () => ticketOffer.value)
 vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
-  fetchGoldenTicketOffer: async () => ticketOffer.value,
+  fetchGoldenTicketOffer: () => offerRead(),
 }))
 const claimTag = vi.fn()
 vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
@@ -96,7 +96,6 @@ vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
 vi.mock("../src/features/onboarding/onboardingErrorCopy", () => ({
   claimErrorMessage: (err: Error) => `couldn't: ${err.message}`,
 }))
-vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 // Status deps: set by the tests that need the note read; empty means viewLink never runs.
 const aztec: { obsidionWallet?: unknown } = {}
 const contracts: { contractService?: unknown } = {}
@@ -173,6 +172,10 @@ const bindLinkDeposit = vi.fn()
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   releaseLinkDeposit: (record: unknown) => releaseLinkDeposit(record),
   unfundedRegistration: () => unfunded.value,
+  loadRegistrations: async () => {},
+  depositSeen: (address: string) =>
+    Number((depositAt.get(address) as { amount?: string } | undefined)?.amount) > 0,
+
   bindLinkDeposit: (...a: unknown[]) => bindLinkDeposit(...a),
   ticketSignupContinuation: (f: string, l2: string | undefined, w: unknown) =>
     ticketSignupContinuation(f, l2, w),
@@ -1035,6 +1038,28 @@ describe("useClaimLinkFlow", () => {
         undefined,
         { fundRegistration: true },
       )
+    })
+
+    it("shows no modal while it learns whether the ticket applies, then the review", async () => {
+      opened()
+      let answer!: (offer: unknown) => void
+      offerRead.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+      await render()
+      await settle()
+      expect(button("Accept")).toBeUndefined()
+      expect(container.querySelector('[data-testid="claim-review"]')).toBeNull()
+      await act(async () => answer(TICKET))
+      await settle()
+      expect(container.textContent).toContain("Free with ticket")
+    })
+
+    it("falls back to the plain prompt when the ticket offer cannot be read", async () => {
+      opened()
+      offerRead.mockRejectedValueOnce(new Error("account service down"))
+      await render()
+      await settle()
+      expect(container.querySelector('[data-testid="claim-review"]')).toBeNull()
+      expect(button("Accept")).toBeDefined()
     })
 
     it("claims nothing when the redeem or re-sign fails, and says why", async () => {
