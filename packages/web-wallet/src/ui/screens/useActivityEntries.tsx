@@ -44,6 +44,7 @@ import {
   useAssetContext,
   useAztecContext,
   useCachedRecords,
+  BalanceStorage,
   useContactsDirectory,
   withdrawalGroupAmount,
   withdrawalGroupTime,
@@ -280,9 +281,7 @@ function UpgradeRunRow({ run, onOpen }: { run: UpgradeRun; onOpen: () => void })
   return (
     <ActivityListRow
       counterparty="Upgrade"
-      counterpartyBadge={
-        run.complete ? transfers : `${run.arrived} of ${run.legs.length} arrived`
-      }
+      counterpartyBadge={run.complete ? transfers : `${run.arrived} of ${run.legs.length} arrived`}
       timestamp={rowTimestamp(run.time)}
       amount={`+${usdFigure(formatUnits(run.total, DEFAULT_DECIMALS))}`}
       statusLabel={run.settled ? undefined : "Pending"}
@@ -587,6 +586,8 @@ function tagPriceOf(record: { registrationFee?: string }): bigint {
   return fee > sweepFee ? fee - sweepFee : 0n
 }
 
+const NO_BALANCES = { load: async () => {}, list: () => [], onListChanged: () => () => {} }
+
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
@@ -597,6 +598,13 @@ export function useActivityEntries(): ActivityEntriesState {
     useMemo(getSavingsMoveStore, []),
   )
   const savingsSource = useSavingsSource()
+  const { records: balances } = useCachedRecords(
+    useMemo(() => (savingsSource ? BalanceStorage.get() : NO_BALANCES), [savingsSource]),
+  )
+  // When Main's and Savings' balances were last written: a claim stays on its way until then.
+  const balanceReadAt = (token: string | undefined) =>
+    balances.find((b) => b.scope === savingsSource?.balance.scope && b.tokenAddress === token)
+      ?.updatedAt
   const savingsPosition = useSavingsPosition().position
   const savingsSharePrice = savingsPosition?.sharePrice
   const savingsTiming = useSavingsMoveTiming()
@@ -1351,6 +1359,10 @@ export function useActivityEntries(): ActivityEntriesState {
       moves: savingsMoves,
       sharePrice: savingsSharePrice,
       transactions,
+      balanceReadAt: {
+        main: balanceReadAt(tokenService?.tokenAddressOrNull?.toString()),
+        savings: balanceReadAt(savingsSource?.balance.tokenAddress),
+      },
     }),
     hydrated:
       depositsHydrated &&

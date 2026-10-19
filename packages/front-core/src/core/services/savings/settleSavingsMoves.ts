@@ -64,7 +64,7 @@ function scanRange(current: ScanRange, pass: ScanRange): ScanRange {
 }
 
 export interface SavingsSettlePassDeps extends SavingsMoveSettleDeps {
-  /** Re-reads the balances a claim lands in, so a move reads claimed only once they hold it. */
+  /** Re-reads the balances, so a claim stored now shows in its destination's balance. */
   refreshBalance?: () => Promise<void>
 }
 
@@ -74,9 +74,9 @@ const passes = new WeakMap<SavingsMoveStorage, Promise<void>>()
 /**
  * One pass over every pending move: adopt the ones only the burn records know, then find and claim
  * each one's deposit. A burn that failed is left alone; it funded nothing. Each pass leaves what it
- * found on the record, so a row can say why the move still waits; a claim's record is written after
- * one balance read covers every claim of the pass, as the deposit pass does. One pass runs per store
- * at a time.
+ * found on the record, so a row can say why the move still waits. A claim stored now keeps when, and
+ * the balances are read at once; until its destination's balance is read after it, the move still
+ * counts as funds on their way. One pass runs per store at a time.
  */
 export function settleSavingsMoves(
   store: SavingsMoveStorage,
@@ -156,8 +156,6 @@ async function settlePass(
             : {}),
         })
     }
-  const writes: (() => Promise<unknown>)[] = []
-  let claims = 0
   for (const record of store.list()) {
     if (!isSavingsMovePending(record)) continue
     const burn = withdrawals.find((w) => w.localId === record.withdrawalLocalId)
@@ -176,42 +174,41 @@ async function settlePass(
         })
       continue
     }
-    const { move, claimError } = settled
+    const { move, claimError, stored } = settled
     if (claimError) onClaimError(record, claimError)
-    if (move.deposit?.claimed) claims += 1
-    const at = now()
-    writes.push(async () => {
-      // A claim another writer recorded meanwhile stands, and so does a better search range: neither
-      // is written back. A move removed meanwhile stays removed.
-      const current = store.get(record.withdrawalLocalId)
-      if (!current) return
-      const deposit = current.deposit?.claimed ? current.deposit : move.deposit
-      const range = scanRange(current, move)
-      const lastCheck = {
-        at,
-        message: deposit?.claimed
-          ? "claimed"
-          : claimError
-          ? `claim refused: ${claimRefusalMessage(claimError)}`
-          : deposit
-          ? "deposit found, claim pending"
-          : `no deposit on the destination portal yet, searched to block ${
-              range.depositScanFrom ?? "0"
-            }`,
-      }
-      await store.put({
-        ...current,
-        ...move,
-        ...(deposit ? { deposit } : {}),
-        ...range,
-        lastCheck,
-        ...(deposit?.claimed ? { endTime: current.endTime ?? at } : {}),
-      })
+    // A claim another writer recorded meanwhile stands, and so does a better search range: neither
+    // is written back. A move removed meanwhile stays removed.
+    const current = store.get(record.withdrawalLocalId)
+    if (!current) continue
+    const deposit = current.deposit?.claimed
+      ? current.deposit
+      : move.deposit && stored
+      ? { ...move.deposit, storedAt: now() }
+      : move.deposit
+    const range = scanRange(current, move)
+    const lastCheck = {
+      at: now(),
+      message: deposit?.claimed
+        ? "claimed"
+        : claimError
+        ? `claim refused: ${claimRefusalMessage(claimError)}`
+        : deposit
+        ? "deposit found, claim pending"
+        : `no deposit on the destination portal yet, searched to block ${
+            range.depositScanFrom ?? "0"
+          }`,
+    }
+    await store.put({
+      ...current,
+      ...move,
+      ...(deposit ? { deposit } : {}),
+      ...range,
+      lastCheck,
+      ...(deposit?.claimed ? { endTime: current.endTime ?? now() } : {}),
     })
+    if (stored)
+      await deps
+        .refreshBalance?.()
+        .catch((err: unknown) => logger.warn("[settleSavingsMoves] balance refresh failed:", err))
   }
-  if (claims > 0)
-    await deps
-      .refreshBalance?.()
-      .catch((err: unknown) => logger.warn("[settleSavingsMoves] balance refresh failed:", err))
-  for (const write of writes) await write()
 }

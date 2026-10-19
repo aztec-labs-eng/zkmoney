@@ -133,6 +133,23 @@ describe("arrivingFunds", () => {
     expect(arrivingFunds({ ...none, burns: mined, moves: [found] }).main).toBe(103n * E18)
   })
 
+  it("keeps a claim this device stored on its way until its balance is read after it", () => {
+    const stored = move({
+      deposit: { inboxIndex: "1", amount: (10n * E18).toString(), claimed: true, storedAt: 500 },
+    })
+    const at = (savings?: number) =>
+      arrivingFunds({
+        ...none,
+        burns: mined,
+        moves: [stored],
+        sharePrice: E18,
+        balanceReadAt: { savings },
+      }).savings
+    expect(at()).toBe(10n * E18)
+    expect(at(499)).toBe(10n * E18)
+    expect(at(500)).toBe(0n)
+  })
+
   it("stops counting a move once it is claimed, recovered, or its burn failed", () => {
     const claimed = move({ deposit: { inboxIndex: "1", amount: "1", claimed: true } })
     const recovered = move({ recovered: { to: `0x${"ab".repeat(20)}`, txHashes: [] } })

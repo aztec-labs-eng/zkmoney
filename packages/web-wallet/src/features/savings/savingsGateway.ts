@@ -283,6 +283,11 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
   const vault = once<Address>(async () =>
     readSavingsVault(client, tupleField((await deployments()).savings, "portal")),
   )
+  const balance = {
+    scope: balanceScope(deps.network, deps.account.getCompleteAddress().toString()),
+    tokenAddress: AztecAddress.fromStringUnsafe(savings.l2Token).toString(),
+  }
+
   let lastRead: { at: number; value: Promise<SavingsPrice> } | undefined
 
   const readPrice = () => {
@@ -509,11 +514,6 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       withdrawals.list(),
       (move, err) => console.warn(`[savingsGateway] claim for move ${move.escrow} refused:`, err),
     )
-  }
-
-  const balance = {
-    scope: balanceScope(deps.network, deps.account.getCompleteAddress().toString()),
-    tokenAddress: AztecAddress.fromStringUnsafe(savings.l2Token).toString(),
   }
 
   return { moves, balance, readPrice, quote, move, settle }

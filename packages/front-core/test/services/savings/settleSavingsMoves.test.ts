@@ -127,19 +127,50 @@ describe("settleSavingsMoves", () => {
     })
   })
 
-  it("re-reads the balances once a pass has claimed, before any move reads claimed", async () => {
+  it("stamps a claim stored now, then reads the balances once per claim", async () => {
     const { store, deps } = harness()
     await store.load()
     await store.put(move())
     await store.put(move({ withdrawalLocalId: "w2", direction: "out" }))
-    const claimedAtRefresh: (boolean | undefined)[] = []
+    const storedAtRefresh: (number | undefined)[][] = []
     const refreshBalance = vi.fn(async () => {
-      claimedAtRefresh.push(...store.list().map((m) => m.deposit?.claimed))
+      storedAtRefresh.push(store.list().map((m) => m.deposit?.storedAt))
     })
-    await settleSavingsMoves(store, { ...deps, refreshBalance }, [])
-    expect(refreshBalance).toHaveBeenCalledTimes(1)
-    expect(claimedAtRefresh).toEqual([undefined, undefined])
-    expect(store.list().every((m) => m.deposit?.claimed)).toBe(true)
+    await settleSavingsMoves(
+      store,
+      { ...deps, refreshBalance },
+      [],
+      () => {},
+      () => 7_000,
+    )
+    // Each claim is on record, stamped, before the read that should show it.
+    expect(storedAtRefresh).toEqual([
+      [7_000, undefined],
+      [7_000, 7_000],
+    ])
+  })
+
+  it("claims a deposit the token already holds without a stamp or a read", async () => {
+    const { store, deps } = harness()
+    await store.load()
+    await store.put(move())
+    const refreshBalance = vi.fn(async () => {})
+    const held = {
+      ...deps,
+      refreshBalance,
+      savings: {
+        ...deps.savings,
+        claimer: async () => ({
+          claimSweptDeposit: async () => {
+            throw new Error("Assertion failed: deposit already spent")
+          },
+        }),
+      },
+    }
+    await settleSavingsMoves(store, held, [])
+    expect(store.get("w1")?.deposit).toMatchObject({ claimed: true })
+    expect(store.get("w1")?.deposit?.storedAt).toBeUndefined()
+    expect(refreshBalance).not.toHaveBeenCalled()
   })
 
   it("re-reads no balance when the pass claimed nothing", async () => {
@@ -272,6 +303,7 @@ describe("settleSavingsMoves", () => {
       txHash: RUN_TX,
       blockNumber: "36",
       at: (1_000_000 - 64 * 12) * 1000,
+      storedAt: expect.any(Number),
     })
     expect(settled.vault).toEqual({ txHash: RUN_TX, assets: "33", shares: "34" })
     expect(publicClient.getTransactionReceipt).toHaveBeenCalledWith({ hash: RUN_TX })
@@ -496,7 +528,12 @@ describe("settleSavingsMoves", () => {
     await store.load()
     await store.put(move({ depositScanFrom: "90" }))
     await settleSavingsMoves(store, deps)
-    expect(store.get("w1")?.deposit).toEqual({ inboxIndex: "12", amount: "34", claimed: true })
+    expect(store.get("w1")?.deposit).toEqual({
+      inboxIndex: "12",
+      amount: "34",
+      claimed: true,
+      storedAt: expect.any(Number),
+    })
     expect(store.get("w1")?.depositScanFloor).toBe("0")
     // A cursor with its floor is trusted: the search goes on from it.
     await store.put(

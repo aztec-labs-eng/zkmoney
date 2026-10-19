@@ -22,8 +22,9 @@ export interface ArrivingFunds {
  * What each balance is owed but does not hold yet, at what will land, so a balance never drops when
  * funds arrive. A deposit counts once its sweep fixes the net; a migration or a Savings move counts
  * once its burn has left the source balance, at its quote, then at its deposit once the escrow has
- * run. A move rebuilt from a rescan has no quote and counts only from its deposit: its funds may
- * already be in the balance, claimed and spent before this device existed.
+ * run, until its destination's balance is read after this device stored the claim. A move rebuilt
+ * from a rescan has no quote and counts only from its deposit: its funds may already be in the
+ * balance, claimed and spent before this device existed.
  */
 export function arrivingFunds({
   deposits,
@@ -31,6 +32,7 @@ export function arrivingFunds({
   moves,
   sharePrice,
   transactions,
+  balanceReadAt = {},
 }: {
   deposits: readonly SIPADepositRecord[]
   burns: readonly WithdrawalRecord[]
@@ -38,6 +40,8 @@ export function arrivingFunds({
   /** Prices a move's landed shares; without it the quote stands. */
   sharePrice?: bigint
   transactions: readonly Transaction[]
+  /** When each balance was last written, ms. */
+  balanceReadAt?: { main?: number; savings?: number }
 }): ArrivingFunds {
   let main = 0n
   let savings = 0n
@@ -64,8 +68,11 @@ export function arrivingFunds({
   const burnById = new Map(burns.map((burn) => [burn.localId, burn] as const))
   for (const move of moves) {
     const burn = burnById.get(move.withdrawalLocalId)
-    if (!left(burn) || isSavingsMoveSettled(move, burn)) continue
     const into = move.direction === "in"
+    const storedAt = move.deposit?.claimed ? move.deposit.storedAt : undefined
+    const unread =
+      storedAt !== undefined && (balanceReadAt[into ? "savings" : "main"] ?? 0) < storedAt
+    if (!left(burn) || (isSavingsMoveSettled(move, burn) && !unread)) continue
     const landed = move.deposit && BigInt(move.deposit.amount)
     const figure =
       landed !== undefined && (!into || sharePrice !== undefined)
