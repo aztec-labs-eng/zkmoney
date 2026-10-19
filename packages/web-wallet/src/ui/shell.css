@@ -2299,6 +2299,8 @@
   .ww-topbar .ww-notifications__anchor > button {
     position: relative;
   }
+  /* Row wide because the topbar is their containing block. A transform, filter or contain on the
+     actions group or the anchor would take that over and squeeze them to the bell's column. */
   .ww-shell .ww-topbar .ww-notifications,
   .ww-shell .ww-topbar .ww-notifications__toast {
     top: calc(100% + 12px);
