@@ -719,7 +719,7 @@ export type ClaimTagOutcome =
        *  whether one redeemed earlier still priced it. */
       ticketUnavailable?: true
       /** The stashed link funds the signed deposit: its claim on Home pays the registration. */
-      depositLink?: string
+      depositLink?: LinkDeposit
     }
 
 /**
@@ -809,17 +809,22 @@ async function registrationSessionDeps(
 
 /**
  * The link's note covers the ticket burn on the advertised ticket schedule at the portal's live
- * cut, with no prover tip: registration does not need one, so gas never fails a link here. An
- * unread cut or an unadvertised schedule prices nothing, and nothing is spent on a guess.
+ * cut, with the prover tip the split committed, none by default. An unread cut or an unadvertised
+ * schedule prices nothing, and nothing is spent on a guess.
  */
 export async function linkCoversTicketBurn(
   amount: bigint,
   advertised: RegistrationSchedule | undefined,
+  proverTip = 0n,
 ): Promise<boolean> {
   if (!advertised) return false
   const cut = await currentFpcFundingCut()
-  return goldenTicketCoverage(amount, advertised, { withdrawalCut: cut, depositCut: cut }, 0n)
-    .covers
+  return goldenTicketCoverage(
+    amount,
+    advertised,
+    { withdrawalCut: cut, depositCut: cut },
+    proverTip,
+  ).covers
 }
 
 /** How a ticket-funded signup's redemption went before its claim was signed. */
@@ -900,7 +905,8 @@ export async function redeemFollowingTicket(
       accountService: accountServiceFor(config, keys),
       secretKey: keys.secretKey,
       fragment: ticket.fragment,
-      covers: linkCoversTicketBurn,
+      covers: (amount, advertised) =>
+        linkCoversTicketBurn(amount, advertised, BigInt(ticket.proverTip ?? 0)),
       onProving,
     })
     if (outcome.status === "created" || outcome.status === "repeat") {
@@ -929,7 +935,7 @@ export function checkpointRegistrationTerms(
     earnedExpected: boolean
     ticket: TicketSignupStash | null
     /** The stashed link, when it covers these terms' deposit (`linkCoversDeposit`). */
-    depositLink?: string
+    depositLink?: LinkDeposit
   },
 ): RegistrationTerms {
   const ticket = opts.ticket && wireTermsFundTicket(claim.terms) ? opts.ticket : null
@@ -946,25 +952,42 @@ export function checkpointRegistrationTerms(
           ...(ticket.speed !== undefined ? { speed: ticket.speed } : {}),
         }
       : opts.depositLink
-      ? { paylinkFunded: true, paylinkId: linkIdentity(opts.depositLink), paylinkDeposit: true }
+      ? {
+          paylinkFunded: true,
+          paylinkId: linkIdentity(opts.depositLink.fragment),
+          paylinkDeposit: true,
+          proverTip: opts.depositLink.proverTip.toString(),
+          ...(opts.depositLink.speed ? { speed: opts.depositLink.speed } : {}),
+        }
       : {}),
   }
 }
 
+/** The stashed link an ordinary signup's deposit may be paid from, with the split it committed. */
+export interface LinkDeposit {
+  fragment: string
+  /** The note, base units. */
+  amount: bigint
+  /** The prover tip the split committed, base units, and the speed with it. */
+  proverTip: bigint
+  speed?: "standard" | "faster"
+}
+
 /**
- * The note covers the signed deposit with something left, at the portal's live cut on both legs
- * and no prover tip: the rule a ticket's burn is held to. Unpriced terms or an unread cut cover
- * nothing.
+ * The note covers the signed deposit and the committed prover tip with something left, at the
+ * portal's live cut on both legs: the rule a ticket's burn is held to. Unpriced terms or an unread
+ * cut cover nothing.
  */
 export async function linkCoversDeposit(
-  amount: bigint,
+  link: LinkDeposit,
   terms: NameClaimResponse["terms"],
 ): Promise<boolean> {
   if (!terms || !wireTermsFundLink(terms)) return false
   const cut = await currentFpcFundingCut().catch(() => undefined)
   if (cut === undefined) return false
   const schedule = { fee: BigInt(terms.fee), min: BigInt(terms.minDeposit) }
-  return goldenTicketCoverage(amount, schedule, { withdrawalCut: cut, depositCut: cut }, 0n).covers
+  const cuts = { withdrawalCut: cut, depositCut: cut }
+  return goldenTicketCoverage(link.amount, schedule, cuts, link.proverTip).covers
 }
 
 export async function claimTag(
@@ -980,7 +1003,7 @@ export async function claimTag(
   /** `ticket` is the stashed link's, taken by an ordinary signup (`redeemFollowingTicket`). */
   ticketFollows = false,
   /** The stashed link, which funds the signed deposit when no ticket did and its note covers it. */
-  linkDeposit?: { fragment: string; amount: bigint },
+  linkDeposit?: LinkDeposit,
 ): Promise<ClaimTagOutcome> {
   let ticketUnavailable = false
   let entry: PendingRegistrationRecord["refundedEntry"]
@@ -1060,7 +1083,7 @@ export async function claimTag(
     }
   }
   let quoted: NameClaimResponse | undefined
-  let depositLink: string | undefined
+  let depositLink: LinkDeposit | undefined
   const accountService = deps.accountService
   deps.accountService = {
     signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
@@ -1081,12 +1104,8 @@ export async function claimTag(
       if (requireEarnedQuote || refundedRecord)
         assertEarnedQuote(claim.terms, await currentFpcFundingCut().catch(() => undefined))
       const ticketPriced = !!ticket && wireTermsFundTicket(claim.terms)
-      if (
-        linkDeposit &&
-        !ticketPriced &&
-        (await linkCoversDeposit(linkDeposit.amount, claim.terms))
-      )
-        depositLink = linkDeposit.fragment
+      if (linkDeposit && !ticketPriced && (await linkCoversDeposit(linkDeposit, claim.terms)))
+        depositLink = linkDeposit
       quoted = claim
       return claim
     },

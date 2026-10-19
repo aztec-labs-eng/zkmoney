@@ -13,6 +13,7 @@ import {
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   AccountServiceError,
+  goldenTicketBurn,
   NameClaimStore,
   SIPADepositStore,
   composeWireNameHash,
@@ -1208,6 +1209,25 @@ describe("a stashed link's ticket on an ordinary signup's new passkey", () => {
     },
   )
 
+  it("holds the ticket's cover to the tip the split committed", async () => {
+    stashTicketSignup({
+      fragment: LINK,
+      schedule: { fee: "500000000000000000", minDeposit: "0" },
+      proverTip: String(DAI),
+    })
+    let covers: ((amount: bigint, advertised: { fee: bigint; min: bigint }) => unknown) | undefined
+    h.redeem.mockImplementation(async (args: { covers: typeof covers }) => {
+      covers = args.covers
+      return { status: "unavailable" }
+    })
+    h.sign.mockResolvedValue(standardClaim())
+    await register()
+    const advertised = { fee: DAI / 2n, min: 0n }
+    const noTip = goldenTicketBurn(advertised, { withdrawalCut: 0n, depositCut: 0n }, 0n).burn
+    expect(await covers!(noTip + 1n, advertised)).toBe(false)
+    expect(await covers!(noTip + DAI + 1n, advertised)).toBe(true)
+  })
+
   it("still surfaces a redeem failure that says nothing about the ticket", async () => {
     h.redeem.mockRejectedValue(new Error("prover crashed"))
     await expect(register()).rejects.toThrow("prover crashed")
@@ -1226,7 +1246,12 @@ describe("a stashed link that pays the deposit no ticket bought", () => {
     stashClaimLink(LINK)
   })
   /** A drawn tag's claim: free, so no ticket applies, with the link's note handed in. */
-  const register = (amount: bigint, ticket: TicketSignupStash | null = null, earned = true) =>
+  const register = (
+    amount: bigint,
+    ticket: TicketSignupStash | null = null,
+    earned = true,
+    proverTip = 0n,
+  ) =>
     claimTag(
       "demo",
       keys,
@@ -1238,17 +1263,23 @@ describe("a stashed link that pays the deposit no ticket bought", () => {
       undefined,
       ticket,
       ticket !== null,
-      { fragment: LINK, amount },
+      { fragment: LINK, amount, proverTip, speed: "faster" },
     )
+  /** What the claim burns for the random tag's signed deposit at a zero cut. */
+  const burn = (proverTip: bigint) =>
+    goldenTicketBurn(RANDOM, { withdrawalCut: 0n, depositCut: 0n }, proverTip).burn
 
   it("binds the registration to the link when its note covers the signed deposit", async () => {
-    const outcome = await register(20n * DAI)
-    expect(outcome).toMatchObject({ kind: "pending", depositLink: LINK })
+    const outcome = await register(20n * DAI, null, true, DAI / 10n)
+    expect(outcome).toMatchObject({ kind: "pending", depositLink: { fragment: LINK } })
     expect(h.redeem).not.toHaveBeenCalled()
+    // The burn carries the tip the split committed.
     expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
       paylinkFunded: true,
       paylinkDeposit: true,
       paylinkId: `id:${LINK}`,
+      proverTip: String(DAI / 10n),
+      speed: "faster",
     })
     // Home's claim of the link pays the registration.
     expect(ticketSignupContinuation(LINK, L2, [])?.activation.state).toBe("ready")
@@ -1271,6 +1302,13 @@ describe("a stashed link that pays the deposit no ticket bought", () => {
     expect(ticketSignupContinuation(LINK, L2, [])).toBeNull()
   })
 
+  it("prices the committed tip into the cover: a note that covers the deposit alone is not enough", async () => {
+    const outcome = await register(burn(DAI / 10n), null, true, DAI / 10n)
+    expect(outcome).not.toHaveProperty("depositLink")
+    expect(loadRegistrationTerms(OWNER, "demo")).not.toHaveProperty("paylinkId")
+    expect(burn(0n)).toBeLessThan(burn(DAI / 10n))
+  })
+
   it("pays the deposit when the ticket it tried was already spent", async () => {
     h.redeem.mockRejectedValue(new AccountServiceError(409, "ticket_spent"))
     const ticket = { fragment: LINK, schedule: { fee: "500000000000000000", minDeposit: "0" } }
@@ -1286,9 +1324,9 @@ describe("a stashed link that pays the deposit no ticket bought", () => {
       undefined,
       ticket,
       true,
-      { fragment: LINK, amount: 20n * DAI },
+      { fragment: LINK, amount: 20n * DAI, proverTip: 0n },
     )
-    expect(outcome).toMatchObject({ depositLink: LINK })
+    expect(outcome).toMatchObject({ depositLink: { fragment: LINK } })
     expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({ paylinkDeposit: true })
   })
 })

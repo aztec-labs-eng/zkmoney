@@ -4059,6 +4059,32 @@ describe("the wallet owns signup", () => {
       )
     })
 
+    it("before the passkey, Home says the link pays a drawn tag's deposit, with its split", async () => {
+      await withOffer(null, async () => {
+        await withStubbedAssign(async () => {
+          await render("/claim", DraftHome)
+          await settleReads()
+        })
+        expect(container.textContent).toContain("The payment you were sent funds it.")
+        expect(container.textContent).not.toContain("deposit.")
+        expect(
+          container.querySelector('[data-testid="paylink-signup-tag-price"]')?.textContent,
+        ).toBe("Free")
+      })
+    })
+
+    it("before the passkey, Home asks a drawn tag's deposit when the link cannot cover it", async () => {
+      readNote("0.1")
+      await withOffer(null, async () => {
+        await withStubbedAssign(async () => {
+          await render("/claim", DraftHome)
+          await settleReads()
+        })
+        expect(container.textContent).toContain("Activate your account with a")
+        expect(container.querySelector('[data-testid="paylink-signup-tag-price"]')).toBeNull()
+      })
+    })
+
     /** Keeps the drawn tag; the claim reports whether the link funds its deposit. */
     const keepDrawnTag = async (depositLink?: string) => {
       h.claimTag.mockImplementation(async (tag: string) => {
@@ -4067,7 +4093,16 @@ describe("the wallet owns signup", () => {
           kind: "pending",
           claim: { ...CLAIM, terms: TERMS },
           oxideAccount: ACCOUNT,
-          ...(depositLink ? { depositLink } : {}),
+          ...(depositLink
+            ? {
+                depositLink: {
+                  fragment: depositLink,
+                  amount: 20n * 10n ** 18n,
+                  proverTip: 10n ** 18n,
+                  speed: "faster",
+                },
+              }
+            : {}),
         }
       })
       await withStubbedAssign(async () => {
@@ -4098,12 +4133,13 @@ describe("the wallet owns signup", () => {
         expect((h.claimTag.mock.calls[0] as unknown[]).slice(8)).toEqual([
           null,
           false,
-          { fragment: LINK, amount: 20n * 10n ** 18n },
+          { fragment: LINK, amount: 20n * 10n ** 18n, proverTip: 10n ** 18n, speed: "faster" },
         ])
         expect(loadRegistrationTerms(ACCOUNT, "brisk-otter")).toMatchObject({
           paylinkFunded: true,
           paylinkDeposit: true,
           paylinkId: `id:${LINK}`,
+          proverTip: String(10n ** 18n),
         })
         await renderHero()
         expect(container.querySelector('[data-testid="deposit-ask"]')).toBeNull()
@@ -4509,12 +4545,28 @@ describe("deposit terms step — before any passkey prompt", () => {
         await seedRecord({ tag: "taga" })
         return { kind: "pending", oxideAccount: ACCOUNT, claim }
       })
-    const signUp = async () => {
+    /** The terms sheet, before the passkey. */
+    const openTerms = async () => {
       await render("/claim/taga")
       await click("landing-signin")
-      await clickDeposit()
       await settleReads()
     }
+    /** The sheet's CTA: the deposit it asks for, or the claim when the link pays. */
+    const confirmTerms = () =>
+      act(async () => {
+        const target = buttons().find(
+          (b) => b.textContent?.startsWith("Deposit") || b.textContent?.startsWith("Claim @"),
+        )
+        if (!target) throw new Error(`no terms CTA — have: ${buttons().map((b) => b.textContent)}`)
+        target.click()
+      })
+    const signUp = async () => {
+      await openTerms()
+      await confirmTerms()
+      await settleReads()
+    }
+    /** What the split commits: the mocked speed choice tips one DAI on Faster. */
+    const TIP = (10n ** 18n).toString()
     /** What the claim was handed: the link's ticket, whether it follows, and the link's deposit. */
     const handedTicket = () => (h.claimTag.mock.calls[0] as unknown[]).slice(8, 10)
     const handedDeposit = () => (h.claimTag.mock.calls[0] as unknown[])[10]
@@ -4541,7 +4593,14 @@ describe("deposit terms step — before any passkey prompt", () => {
         lockOut: vi.fn(),
       })
       claimAs(TICKET_CLAIM)
-      await signUp()
+      await openTerms()
+      // Before the passkey the sheet says the link pays, with its split, and asks no deposit.
+      expect(container.querySelector('[data-testid="paylink-signup-balance-after"]')).not.toBeNull()
+      expect(container.textContent).toContain("Free with ticket")
+      expect(button("Claim @taga and 20.00 DAI")).toBeDefined()
+      expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(false)
+      await confirmTerms()
+      await settleReads()
       expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
       expect(h.createAccount).toHaveBeenCalled()
       expect(handedTicket()).toEqual([
@@ -4550,6 +4609,9 @@ describe("deposit terms step — before any passkey prompt", () => {
           threshold: h.offer.offer.threshold,
           schedule: h.offer.offer.schedule,
           amount: (20n * 10n ** 18n).toString(),
+          // The tip the sheet's split committed rides to the ticket's burn.
+          proverTip: TIP,
+          speed: "faster",
         }),
         true,
       ])
@@ -4572,13 +4634,48 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(enteredWallet()).toBe(true)
     })
 
-    const TWENTY = { fragment: LINK, amount: 20n * 10n ** 18n }
+    it("with no ticket on offer, says the link pays the deposit before the passkey, and commits the tip", async () => {
+      const offer = h.offer.offer
+      h.offer.offer = null as never
+      try {
+        claimAs(WAIVED_CLAIM)
+        await openTerms()
+        expect(container.querySelector('[data-testid="paylink-signup-network-fee"]')).not.toBeNull()
+        expect(button("Claim @taga and 20.00 DAI")).toBeDefined()
+        expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(false)
+        await confirmTerms()
+        await settleReads()
+        expect(handedDeposit()).toEqual({
+          fragment: LINK,
+          amount: 20n * 10n ** 18n,
+          proverTip: 10n ** 18n,
+          speed: "faster",
+        })
+      } finally {
+        h.offer.offer = offer
+      }
+    })
+
+    it("asks for the deposit as before when the note cannot cover it", async () => {
+      readNote("1")
+      const offer = h.offer.offer
+      h.offer.offer = null as never
+      try {
+        await openTerms()
+        expect(container.querySelector('[data-testid="paylink-signup-network-fee"]')).toBeNull()
+        expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
+      } finally {
+        h.offer.offer = offer
+      }
+    })
+
+    const TWENTY = expect.objectContaining({ fragment: LINK, amount: 20n * 10n ** 18n })
     it.each([
       ["no link is stashed", () => sessionStorage.removeItem(CLAIM_STASH_KEY), undefined],
       [
         "the note is below the threshold",
         () => readNote("1"),
-        { fragment: LINK, amount: 10n ** 18n },
+        expect.objectContaining({ fragment: LINK, amount: 10n ** 18n }),
       ],
       ["the network offers no ticket", () => (h.offer.offer = null as never), TWENTY],
       ["the link holds no voucher", () => h.linkVoucherUses.mockResolvedValue(0), undefined],

@@ -23,7 +23,11 @@ import {
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import {
+  REGISTRATION_SCHEDULE_DEFAULTS,
+  WALLET_TOKEN_SYMBOL,
+  tokenDecimalsForNetwork,
+} from "@obsidion/core/constants"
 import type { NameClaimResponse, SignInRoute } from "@obsidion/core/types"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
@@ -191,7 +195,11 @@ import {
 import { broadcastSettled, getBroadcastLedger } from "../broadcasts/broadcasts"
 import { runUserFlow } from "../provingGate"
 import { useOweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
-import { RegistrationSheet, type RegistrationCheck } from "./RegistrationSheet"
+import {
+  PaylinkSettlementBlock,
+  RegistrationSheet,
+  type RegistrationCheck,
+} from "./RegistrationSheet"
 import {
   assertRegistrationUnfunded,
   registrationNeedsRefund,
@@ -1174,6 +1182,7 @@ export function OnboardingScreen({
       return
     }
     if (fromPaylink) settleTicketSpeedRef.current?.()
+    else settleLinkSpeedRef.current?.()
     const identity = loadWalletIdentity()
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     retryRef.current = createAccountStep
@@ -1323,6 +1332,11 @@ export function OnboardingScreen({
     linkFunding.current ??= stashedLinkFunding({ wallet: obsidionWallet, contractService })
     return linkFunding.current
   }
+  // The read once it answers: the sheet before the passkey shows what the link pays.
+  const [linkRead, setLinkRead] = useState<StashedLinkFunding | null>()
+  /** The prover tip and speed the link's split committed, for the claim to burn. */
+  const linkTip = useRef<{ tip: bigint; speed: "standard" | "faster" }>(undefined)
+  const settleLinkSpeedRef = useRef<() => void>(undefined)
   /**
    * The stashed link's ticket follows an ordinary signup onto its new passkey, as the visitor
    * page's ticket signup takes it, when the tag is one the claim server prices: a granted or
@@ -1334,11 +1348,20 @@ export function OnboardingScreen({
     if (!funding || funding.fragment !== peekClaimStash()) return { follows: false }
     const priced = !expectedEarned && !!handle && !nameGrantToken(handle)
     const follows = priced && funding.ticket !== null
-    if (follows) stashTicketSignup(funding.ticket!)
+    const tip = linkTip.current
+    const committed = tip ? { proverTip: tip.tip.toString(), speed: tip.speed } : {}
+    if (follows) stashTicketSignup({ ...funding.ticket!, ...committed })
     return {
       follows,
       ...(funding.amount !== undefined
-        ? { deposit: { fragment: funding.fragment, amount: funding.amount } }
+        ? {
+            deposit: {
+              fragment: funding.fragment,
+              amount: funding.amount,
+              proverTip: tip?.tip ?? 0n,
+              ...(tip ? { speed: tip.speed } : {}),
+            },
+          }
         : {}),
     }
   }
@@ -2104,12 +2127,22 @@ export function OnboardingScreen({
   // the tag is chosen, so the claim after the passkey finds the answer.
   useEffect(() => {
     if (fromPaylink || mock || !peekClaimStash()) return
-    void readLinkFunding()
+    let live = true
+    void readLinkFunding().then((funding) => {
+      if (live) setLinkRead(funding)
+    })
+    return () => {
+      live = false
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once the reads' deps are up
   }, [obsidionWallet, contractService])
   const readChain = (step === "terms" || step === "pending") && !mock
   // A ticket's tag step prices the split, so its fee is read before the terms.
-  const readRelayerFee = useDepositSkim(config, readChain || paylinkStashed, readAttempt)
+  const readRelayerFee = useDepositSkim(
+    config,
+    readChain || paylinkStashed || !!linkRead,
+    readAttempt,
+  )
   const relayerFee = mock ? mock.fee : readRelayerFee
   const restartAfterRefund = async (keys: OnboardingKeys) => {
     if (!record) return
@@ -2220,7 +2253,7 @@ export function OnboardingScreen({
   const liveDeductions = useSweepDeductions(
     config,
     record?.depositToken,
-    readChain || paylinkStashed,
+    readChain || paylinkStashed || !!linkRead,
     readAttempt,
   )
   const sweepDeductions = mock ? { fpcCut: mock.cut } : liveDeductions
@@ -2561,6 +2594,51 @@ export function OnboardingScreen({
     termsQuote === undefined
       ? undefined
       : formatDepositDue(termsQuote.total, tokenDecimalsForNetwork(config.network))
+  // The stashed link pays an ordinary signup whose note covers the split: through its ticket on a
+  // priced tag, else as the deposit this tag's schedule asks. Before the passkey the sheet shows
+  // that split, and its speed choice commits the tip the claim burns.
+  const linkTicket =
+    linkRead?.ticket && !expectedEarned && !!handle && !nameGrantToken(handle)
+      ? linkRead.ticket
+      : null
+  const linkSchedule =
+    !linkRead || fromPaylink
+      ? undefined
+      : linkTicket
+      ? { fee: BigInt(linkTicket.schedule.fee), min: BigInt(linkTicket.schedule.minDeposit) }
+      : amounts ?? REGISTRATION_SCHEDULE_DEFAULTS[termsKind ?? registrationKind(termsFree)]
+  const linkAmount = linkTicket?.amount !== undefined ? BigInt(linkTicket.amount) : linkRead?.amount
+  const linkSpeed = useRegistrationSpeed({
+    active: !mock && linkSchedule !== undefined && !record,
+    node: obsidionWallet?.node,
+    noteAmount: linkAmount,
+    schedule: linkSchedule,
+    cuts: ticketCuts,
+    onCommit: (tip, speed) => {
+      linkTip.current = { tip, speed }
+    },
+  })
+  settleLinkSpeedRef.current = linkSpeed.settle
+  const linkQuote =
+    linkSchedule && ticketCuts
+      ? paylinkSignupQuote({
+          ...(linkAmount !== undefined ? { paylink: linkAmount } : {}),
+          schedule: linkSchedule,
+          cuts: ticketCuts,
+          sweepFee: relayerFee,
+          proverTip: linkSpeed.proverTip ?? 0n,
+        })
+      : undefined
+  const linkSplit =
+    linkQuote?.covers === true
+      ? {
+          quote: linkQuote,
+          tokenSymbol: WALLET_TOKEN_SYMBOL,
+          tokenDecimals: tokenDecimalsForNetwork(config.network),
+          speed: <SpeedRow choice={linkSpeed.choice} outcome={linkSpeed.outcome} />,
+          ...(linkTicket ? {} : { freeLabel: "Free" }),
+        }
+      : undefined
   const refusalRow = modalRefusal && refusalFor(modalRefusal)
   const inAppRefusal = !!refusalRow?.openInBrowser
   /**
@@ -2870,6 +2948,13 @@ export function OnboardingScreen({
                     tokenDecimalsForNetwork(config.network),
                     WALLET_TOKEN_SYMBOL,
                   ) ?? "Create account with passkey"
+              : linkSplit
+              ? ticketClaimLabel(
+                  handle,
+                  linkAmount,
+                  tokenDecimalsForNetwork(config.network),
+                  WALLET_TOKEN_SYMBOL,
+                ) ?? "Create account with passkey"
               : termsTotalLabel
               ? `Deposit ${termsTotalLabel}`
               : "Deposit to register"
@@ -2878,7 +2963,7 @@ export function OnboardingScreen({
           isDisabled={!passkeysSupported() || ticketHeld}
           onClick={continueSignup}
         />
-        {termsFree && !fromPaylink && (
+        {termsFree && !fromPaylink && !linkSplit && (
           <button
             type="button"
             className="zkm-btn-reset ww-deposit-actions__link"
@@ -2976,6 +3061,7 @@ export function OnboardingScreen({
                     tokenDecimals: tokenDecimalsForNetwork(config.network),
                   }
             }
+            settlement={step === "terms" ? linkSplit : undefined}
             notices={termsNotices}
             actions={termsActions}
           />
@@ -3265,6 +3351,7 @@ export function OnboardingScreen({
           onChooseOwn={() => setPickingName(true)}
           onCreate={createChosenAccount}
           onReroll={rerollDrawnTag}
+          linkPays={linkSplit && <PaylinkSettlementBlock {...linkSplit} />}
           onBack={() => {
             setChosenTag(undefined)
             // WalletEntryGate sends a visitor with no drawn tag and no identity to the landing.
