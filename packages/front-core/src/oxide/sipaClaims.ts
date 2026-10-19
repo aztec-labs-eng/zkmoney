@@ -528,10 +528,9 @@ export async function syncSipaDeposits(
     end?.()
   }
 
-  // TODO: a deposit whose discovery event never arrives (resolver or broadcaster failed) has no
-  // record here and no exit; its address and salt are both unknown to the wallet. Recovering it
-  // means brute-forcing the resolver salt over (day, nonce) with the user's key and the registry's
-  // resolver key, deriving each SIPA address, and checking its L1 balance.
+  // TODO: a resolver deposit whose discovery event never arrives (resolver or broadcaster failed)
+  // has a record only if `ResolverPaymentWatcher` saw it funded inside its window (today and
+  // yesterday, a few nonces past the last one used). Anything older has no record and no exit.
 
   return result
 }
@@ -1289,6 +1288,16 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
   // already holds — claimed before the store write landed — is reconciled
   // into the record instead of retried forever.
   const claimedIndexes = new Set(record?.claimedInboxIndexes ?? [])
+  // Whether every write this SIPA queued landed; the cursor only moves past sweeps that did.
+  let writesLanded = true
+  const landing = (write: () => Promise<void>) => async () => {
+    try {
+      await write()
+    } catch (err) {
+      writesLanded = false
+      throw err
+    }
+  }
 
   for (const sweep of sweeps) {
     const indexKey = sweep.index.toString()
@@ -1358,28 +1367,30 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
       const fees = await feeBreakdown()
       const entry = ledgerEntry()
       const fundingTokenSymbol = swept?.token.symbol
-      run.claimed(async () => {
-        const stored = deps.store.get(sipaAddress)
-        await deps.store.upsert(sipaAddress, {
-          phase: "claimed",
-          ...(settledAt === undefined ? {} : { endTime: settledAt }),
-          inboxIndex: indexKey,
-          claimedInboxIndexes: Array.from(claimedIndexes),
-          sweeps: withSweep(stored?.sweeps, entry),
-          netAmount: sweep.amount.toString(),
-          amount: formatUnits(sweep.amount, deps.token.decimals),
-          // The sweep swapped-and-credited in `deps.token`, so the amounts are in its units; the
-          // token the funder sent is `fundingTokenSymbol`.
-          tokenAddress: deps.token.address,
-          tokenSymbol: deps.token.symbol,
-          tokenDecimals: deps.token.decimals,
-          sweepTxHash: sweep.txHash,
-          ...fees,
-          ...(fundingTokenSymbol ? { fundingTokenSymbol } : {}),
-          // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
-          reorgEpoch: stored?.reorgEpoch,
-        })
-      })
+      run.claimed(
+        landing(async () => {
+          const stored = deps.store.get(sipaAddress)
+          await deps.store.upsert(sipaAddress, {
+            phase: "claimed",
+            ...(settledAt === undefined ? {} : { endTime: settledAt }),
+            inboxIndex: indexKey,
+            claimedInboxIndexes: Array.from(claimedIndexes),
+            sweeps: withSweep(stored?.sweeps, entry),
+            netAmount: sweep.amount.toString(),
+            amount: formatUnits(sweep.amount, deps.token.decimals),
+            // The sweep swapped-and-credited in `deps.token`, so the amounts are in its units; the
+            // token the funder sent is `fundingTokenSymbol`.
+            tokenAddress: deps.token.address,
+            tokenSymbol: deps.token.symbol,
+            tokenDecimals: deps.token.decimals,
+            sweepTxHash: sweep.txHash,
+            ...fees,
+            ...(fundingTokenSymbol ? { fundingTokenSymbol } : {}),
+            // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
+            reorgEpoch: stored?.reorgEpoch,
+          })
+        }),
+      )
     }
 
     try {
@@ -1409,9 +1420,11 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
           ...(await feeBreakdown()),
           ...(swept ? { fundingTokenSymbol: swept.token.symbol } : {}),
         }
-        run.record(async () => {
-          await deps.store.upsert(sipaAddress, { phase: "pendingClaim", ...pending })
-        })
+        run.record(
+          landing(async () => {
+            await deps.store.upsert(sipaAddress, { phase: "pendingClaim", ...pending })
+          }),
+        )
         result.pendingSettlement += 1
         leaveForRetry(sweep.blockNumber)
         continue
@@ -1444,12 +1457,17 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
     }
   }
 
-  await deps.store.upsert(sipaAddress, {
-    phase: deps.store.get(sipaAddress)?.phase ?? phase,
-    lastScannedBlock: run.head.toString(),
-    unresolvedSweepBlocks: unresolved,
-    lastScanAt: run.now,
-    ...(due.historyScanned ? { historyScanned: true } : {}),
+  // Queued after this SIPA's own writes: a cursor saved before them would skip a sweep whose record
+  // never landed, once it fell behind the reorg overlap.
+  run.record(async () => {
+    if (!writesLanded) return
+    await deps.store.upsert(sipaAddress, {
+      phase: deps.store.get(sipaAddress)?.phase ?? phase,
+      lastScannedBlock: run.head.toString(),
+      unresolvedSweepBlocks: unresolved,
+      lastScanAt: run.now,
+      ...(due.historyScanned ? { historyScanned: true } : {}),
+    })
   })
 }
 

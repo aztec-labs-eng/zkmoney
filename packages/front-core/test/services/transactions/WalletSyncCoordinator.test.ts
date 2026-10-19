@@ -26,12 +26,15 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-function harness(opts: { head?: () => number; balance?: () => bigint } = {}) {
+function harness(
+  opts: { head?: () => number; balance?: () => bigint; others?: () => Record<string, bigint> } = {},
+) {
   const writes: { scope: string; token: string; balance: bigint; anchor?: number }[] = []
   const txs: { status: string; action?: string; txHash: string; timestamp: number }[] = []
   const withdrawalListeners = new Set<(r: readonly WithdrawalRecord[]) => void>()
   const listIncoming = vi.fn(async (): Promise<ScannedTransferEvent[]> => [])
   const readBalance = vi.fn(async () => opts.balance?.() ?? 0n)
+  const readBalances = async () => ({ "0xtok": await readBalance(), ...opts.others?.() })
   const source = {
     headBlock: vi.fn(async () => opts.head?.() ?? 100),
     blockTimestampMs: async (b: number) => b * 1000,
@@ -39,10 +42,10 @@ function harness(opts: { head?: () => number; balance?: () => bigint } = {}) {
     listIncoming,
     readSnapshot: vi.fn(async () => ({
       events: await listIncoming(),
-      balance: await readBalance(),
+      balances: await readBalances(),
       anchorBlock: 100,
     })),
-    readBalanceSnapshot: vi.fn(async () => ({ balance: await readBalance(), anchorBlock: 101 })),
+    readBalanceSnapshot: vi.fn(async () => ({ balances: await readBalances(), anchorBlock: 101 })),
   }
   const transactions = { getTransactions: vi.fn(async () => txs as never) }
   const tags = { resolveL2: vi.fn(async (): Promise<null> => null) }
@@ -309,6 +312,21 @@ describe("WalletSyncCoordinator", () => {
     await h.coordinator.tickNow()
     expect(h.writes).toHaveLength(1)
     expect(h.boot.notesSynced).toHaveBeenCalled()
+    h.coordinator.stop()
+  })
+
+  it("writes every token the snapshot read at its anchor, Main's first", async () => {
+    const h = harness({ balance: () => 42n, others: () => ({ "0xsav": 7n }) })
+    await h.coordinator.start(h.ctx)
+    expect(h.writes).toEqual([
+      { scope: "net:me", token: "0xtok", balance: 42n, anchor: 100 },
+      { scope: "net:me", token: "0xsav", balance: 7n, anchor: 100 },
+    ])
+    await WalletSyncCoordinator.refreshBalance()
+    expect(h.writes.slice(-2)).toEqual([
+      { scope: "net:me", token: "0xtok", balance: 42n, anchor: 101 },
+      { scope: "net:me", token: "0xsav", balance: 7n, anchor: 101 },
+    ])
     h.coordinator.stop()
   })
 

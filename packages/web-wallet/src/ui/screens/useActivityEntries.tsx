@@ -280,9 +280,7 @@ function UpgradeRunRow({ run, onOpen }: { run: UpgradeRun; onOpen: () => void })
   return (
     <ActivityListRow
       counterparty="Upgrade"
-      counterpartyBadge={
-        run.complete ? transfers : `${run.arrived} of ${run.legs.length} arrived`
-      }
+      counterpartyBadge={run.complete ? transfers : `${run.arrived} of ${run.legs.length} arrived`}
       timestamp={rowTimestamp(run.time)}
       amount={`+${usdFigure(formatUnits(run.total, DEFAULT_DECIMALS))}`}
       statusLabel={run.settled ? undefined : "Pending"}
@@ -595,7 +593,7 @@ function tagPriceOf(record: { registrationFee?: string }): bigint {
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
-  const { tokenService } = useAssetContext()
+  const { tokenService, activeTokenAddress, balanceReadAt } = useAssetContext()
   const { obsidionWallet } = useAztecContext()
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const { records: savingsMoves, hydrated: savingsHydrated } = useCachedRecords(
@@ -1356,6 +1354,11 @@ export function useActivityEntries(): ActivityEntriesState {
       moves: savingsMoves,
       sharePrice: savingsSharePrice,
       transactions,
+      // Each figure's own read: a claim stays on its way until the figure shown holds it.
+      balanceReadAt: {
+        main: activeTokenAddress ? balanceReadAt[activeTokenAddress.toLowerCase()] : undefined,
+        savings: savingsPosition?.sharesReadAt,
+      },
     }),
     hydrated:
       depositsHydrated &&

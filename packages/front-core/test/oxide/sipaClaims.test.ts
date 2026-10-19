@@ -2634,6 +2634,22 @@ describe("syncSipaDeposits balance refresh", () => {
     })
   })
 
+  it("keeps the cursor where it was when a claim's record never lands", async () => {
+    const store = makeStore()
+    const upsert = store.upsert.getMockImplementation()!
+    store.upsert.mockImplementation(async (address, patch, fallback) => {
+      if (patch.phase === "claimed") throw new Error("tab closed")
+      return upsert(address, patch, fallback)
+    })
+    const { deps } = makeDeps(store)
+    sweptEvent()
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)?.lastScannedBlock).toBeUndefined()
+    expect(store.records.get(SIPA_A)?.historyScanned).toBeUndefined()
+  })
+
   it("completes a pass whose refresh rejects", async () => {
     const { deps } = makeDeps()
     sweptEvent()

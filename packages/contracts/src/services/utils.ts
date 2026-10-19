@@ -56,6 +56,19 @@ export type CrossGenerationPXE = {
   getContractInstance?(address: unknown): Promise<unknown>
 }
 
+/** Registrations in flight per PXE: concurrent callers for one class or one address share one. */
+const inFlight = new WeakMap<object, Map<string, Promise<void>>>()
+
+function shared(pxe: object, key: string, run: () => Promise<void>): Promise<void> {
+  const byKey = inFlight.get(pxe) ?? new Map<string, Promise<void>>()
+  inFlight.set(pxe, byKey)
+  const pending = byKey.get(key)
+  if (pending) return pending
+  const started = run().finally(() => byKey.delete(key))
+  byKey.set(key, started)
+  return started
+}
+
 export const registerContractInPXE = async (
   pxe: CrossGenerationPXE,
   instance: unknown,
@@ -78,7 +91,10 @@ export const registerContractInPXE = async (
   }
 
   if (!classKnown) {
-    await pxe.registerContractClass(artifact)
+    const register = async () => {
+      await pxe.registerContractClass(artifact)
+    }
+    await (classId ? shared(pxe, `class:${String(classId)}`, register) : register())
   }
   try {
     await pxe.registerContract(instance)
@@ -96,13 +112,24 @@ export const registerContractInPXE = async (
  * has the instance and its class artifact this returns without the node
  * round-trip and without invoking `getArtifact` — so hot paths (fee rails
  * registering their FPC per transaction) pay nothing after the first call.
+ * Concurrent calls for one address share one registration.
  */
-export const ensureContractRegisteredInPXE = async (
+export const ensureContractRegisteredInPXE = (
   pxe: CrossGenerationPXE,
   node: { getContract(address: AztecAddress): Promise<unknown> },
   address: AztecAddress,
   getArtifact: () => Promise<ContractArtifact>,
-): Promise<void> => {
+): Promise<void> =>
+  shared(pxe, `contract:${address.toString().toLowerCase()}`, () =>
+    registerUnlessKnown(pxe, node, address, getArtifact),
+  )
+
+async function registerUnlessKnown(
+  pxe: CrossGenerationPXE,
+  node: { getContract(address: AztecAddress): Promise<unknown> },
+  address: AztecAddress,
+  getArtifact: () => Promise<ContractArtifact>,
+): Promise<void> {
   if (
     typeof pxe.getContractInstance === "function" &&
     typeof pxe.getContractArtifact === "function"
