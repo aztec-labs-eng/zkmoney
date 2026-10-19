@@ -4,6 +4,7 @@ import type { Address, Hex } from "viem"
 
 import {
   REGISTRATION_ASK_DEPOSIT_TOTAL,
+  REGISTRATION_SCHEDULE_DEFAULTS,
   SIPA_SWAP_MAX_SLIPPAGE_BPS,
   registrationFloor,
 } from "@obsidion/core/constants"
@@ -264,16 +265,15 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
     })
   })
 
-  it("lowers a standard row's minimum to the current standard minimum, keeping nonce and fee", async () => {
+  it("lowers an unregistered standard row to the current standard schedule, keeping its nonce", async () => {
     const dai = (cents: bigint) => cents * 10n ** 16n
+    // A schedule prod signed before the current one.
     const older = { fee: dai(490n), minDeposit: dai(950n) }
-    const current = { fee: dai(550n), minDeposit: dai(390n) }
-    const lowered = {
-      nonce: nonceA,
-      fee: older.fee,
-      minDeposit: current.minDeposit,
-      reduced: false,
+    const current = {
+      fee: REGISTRATION_SCHEDULE_DEFAULTS.standard.fee,
+      minDeposit: REGISTRATION_SCHEDULE_DEFAULTS.standard.min,
     }
+    const lowered = { nonce: nonceA, ...current, reduced: false }
     await store.getOrCreateTerms(NAME, nonceA, older, REDUCED, 1, false)
     expect(await store.getOrCreateTerms(NAME, nonceB, current, REDUCED, 1, false)).toEqual(lowered)
     expect(await store.getOrCreateTerms(NAME, nonceB, older, REDUCED, 1, false)).toEqual(lowered)
@@ -286,9 +286,20 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
 
     const ask = REGISTRATION_ASK_DEPOSIT_TOTAL.standard
     const swapped = ask - (ask * SIPA_SWAP_MAX_SLIPPAGE_BPS) / 10_000n
-    const floor = registrationFloor({ min: lowered.minDeposit, fee: lowered.fee }, dai(10n))
-    expect(floor).toBe(dai(880n))
-    expect(swapped).toBeGreaterThanOrEqual(floor)
+    expect(swapped).toBeGreaterThanOrEqual(
+      registrationFloor({ min: lowered.minDeposit, fee: lowered.fee }, dai(10n)),
+    )
+  })
+
+  it("keeps a registered standard row's fee: the name already paid it", async () => {
+    const older = { fee: 5_000n, minDeposit: 10_000n }
+    await store.getOrCreateTerms(NAME, nonceA, older, REDUCED, 0, false)
+    await pool.query("UPDATE terms_grants SET consumed_at = now() WHERE name_hash = $1", [
+      buf(NAME),
+    ])
+    expect(await store.getOrCreateTerms(NAME, nonceB, STANDARD, REDUCED, 0, false)).toMatchObject({
+      fee: older.fee,
+    })
   })
 
   it("quotes every name the standard schedule when the cap is 0", async () => {

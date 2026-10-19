@@ -1,4 +1,4 @@
-export type ActivationStepId = "tag" | "passkey" | "deposit"
+export type ActivationStepId = "passkey" | "deposit"
 
 export interface ActivationStep {
   id: ActivationStepId
@@ -7,37 +7,27 @@ export interface ActivationStep {
   busy?: boolean
 }
 
-// The tag step: keep the drawn tag or pay for an own one. False hides it and signup keeps the drawn tag.
-export const TAG_CHOICE = true
-
-const ORDER: ActivationStepId[] = TAG_CHOICE
-  ? ["tag", "passkey", "deposit"]
-  : ["passkey", "deposit"]
+const ORDER: ActivationStepId[] = ["passkey", "deposit"]
 export const ACTIVATION_STEP_COUNT = ORDER.length
 export const activationStepNumber = (id: ActivationStepId) => ORDER.indexOf(id) + 1
 
 /**
- * The activation steps Home lists. The tag is picked before the
- * passkey, which is named after it, and before the deposit: its address is broadcast once, so it
- * cannot change after.
+ * The activation steps Home lists. The tag is settled in the card's header before the passkey, which
+ * is named after it.
  */
 export function activationSteps({
-  confirmed,
   account,
   deposited,
   ticket = false,
 }: {
-  confirmed: boolean
   /** The passkey exists. */
   account: boolean
   deposited: boolean
-  /** Funded by a golden ticket: the tag is fixed and the link's claim pays the deposit. */
+  /** Funded by a golden ticket: the link's claim pays the deposit. */
   ticket?: boolean
 }): ActivationStep[] {
-  const steps: ActivationStep[] = [
-    { id: "tag", done: ticket || confirmed },
+  return [
     { id: "passkey", done: account },
     { id: "deposit", done: false, busy: ticket || deposited },
   ]
-  return steps.filter((step) => ORDER.includes(step.id))
 }

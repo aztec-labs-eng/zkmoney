@@ -26,7 +26,8 @@ on-device, see [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
   delivery sender to the escrow lets a link holder discover it without knowing or registering the
   creator as a PXE sender.
 - Funds are escrowed at deposit and released to the claimer (or refunded to the sender) by a single
-  private token transfer, or burned to an Ethereum address through the token's `withdraw` (§5b).
+  private token transfer, burned to an Ethereum address through the token's `withdraw` (§5b), or, for
+  a direct link, split between the two (§5c).
 
 | Flavour  | Contract        | Commitment in `note.hash`           | Claim proof            |
 | -------- | --------------- | ----------------------------------- | ---------------------- |
@@ -249,6 +250,28 @@ fn claim_to_l1(..., executor: EthAddress, user_payload_hash: Field, prover_tip: 
 - The escrow note can never exceed the token's per-transaction cap, because `deposit` funds it
   through `transfer`, which enforces the same cap. `claim_to_l1` therefore needs no amount guard.
 - **Swap on claim needs no contract support.** The payload's recipient is opaque to the escrow, so a claim that should land as ETH/USDC/USDT names the counterfactual `SwapEscrow` from `planSwapOnWithdraw` as the recipient, and the same tx broadcasts the release paired with the escrow's swap operation — the same halves a direct swap-on-withdraw uses. `PaylinkService.claimSponsoredPaylinkToL1` takes the recipient plus the swap args in `withdrawal.swap` for exactly this. Two paylink-specific constraints: the note fixes the amount, so the route is only offerable when `amount − prover tip − FPC cut − withdrawal relayer tip − escrow relayer tip > 0`; and for the email flavour the proof's `caller` commits to the escrow address, so the escrow args (route, recipient, tip, nonce) must be drawn and persisted before the OAuth round-trip and before the burn.
+
+## 5c. Claim with a withdrawal
+
+`PaylinkDirect` also has `claim_with_withdrawal`, which splits one claim across both layers. It reads and nullifies the note as `claim` does, burns `withdrawal_amount` through `execute_claim_to_l1` (the same window check, executor check and token `withdraw` as §5b), and transfers the rest to `recipient` with the caller's `meta`.
+
+```noir
+fn claim_with_withdrawal(
+    recipient: AztecAddress,
+    withdrawal_amount: u128,
+    executor: EthAddress,
+    user_payload_hash: Field,
+    prover_tip: u128,
+    meta: [Field; TRANSFER_META_LEN],
+)
+```
+
+- **No authwit gate.** The link is a bearer credential, and its holder can already move the whole note with `claim_to_l1`, so authorizing the L2 recipient guards nothing the holder could not take anyway. What the recipient gives up is consent to receive, which a plain `transfer` carrying any meta never asked for either.
+- **A real split.** `0 < withdrawal_amount < amount`, so both legs move funds and together they are the note. The token asserts `prover_tip <= withdrawal_amount`.
+- **Same nullifier and window** as every other payout (§3, §7).
+- **What it is for.** The golden ticket pays the registration slice and the new account's remainder with it, in a voucher batch with no account call, so the claim needs no passkey assertion ([golden-ticket.md](golden-ticket.md)).
+- **What is public.** The withdrawal leg publishes the §5b log in the same tx as the escrow nullifier, so anyone who can derive the nullifier sees the withdrawal's destination and amount. The L2 leg stays private.
+- `PaylinkEmail` has no such entrypoint.
 
 ## 6. Refund
 

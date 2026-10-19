@@ -2,7 +2,7 @@
  * Same-rollup portal migration across successive oxide deployments A → B → C, via withdraw-to-SIPA.
  *
  * Only the oxide DEPLOYMENT rolls, not the rollup — same rollup, same node, same PXE, same
- * artifacts — so no `GenerationStack` seam is involved and this is a plain sandbox spec.
+ * artifacts — so this is a plain sandbox spec.
  *
  * What forces a new L2 token on a new portal: the oxide token's `portal_address` is a
  * `PublicImmutable` set in its constructor, and it is read for both directions (`message_portal` on
@@ -324,10 +324,7 @@ describe("same-rollup portal migration: A → B → C", () => {
       resolveSpendMetadata,
       resolveDepositSpendMetadata,
       waitForL1ToL2Message: (messageHash, timeoutSeconds) =>
-        waitForSandboxL1ToL2Message(wallet, holder, messageHash, {
-          timeoutSeconds,
-          feePaymentMethod: sponsoredFeePaymentMethod,
-        }),
+        waitForSandboxL1ToL2Message(wallet.node, messageHash, { timeoutSeconds }),
       timeoutMs: STEP_TIMEOUT,
     })
     await relayerRun
