@@ -372,8 +372,11 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
             stamp(`closed during the last proof: ${stopped?.phase}`)
             return now
           }
-          // Every batch is sent: the tab is free, and the run finishes on its own after a reload.
+          // Every batch is sent: once the bell frees the tab, a reload finishes the run on its own.
           if (now === "arriving" && !checks.arrivingReload) {
+            await expect(
+              page.getByRole("button", { name: /^Notifications, keep this tab open/ }),
+            ).toHaveCount(0, { timeout: 60_000 })
             const leave = await reload(page.getByRole("button", { name: "Notifications" }))
             checks.arrivingReload = { leave }
             stamp("reloaded at arriving")
