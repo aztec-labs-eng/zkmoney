@@ -535,6 +535,7 @@ describe("funded metadata migration through the real relayer", () => {
           notes: "0",
           deposits: 0,
           waiting: 0,
+          waitingAmount: "0",
         })
       }
       if (frozenSource) {
