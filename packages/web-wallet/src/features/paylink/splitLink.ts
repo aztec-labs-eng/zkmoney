@@ -31,7 +31,8 @@ import {
   parseEscrowAmount,
   PotJoinStore,
   PotSignatureStore,
-  readSavingsPosition,
+  readSavingsPrice,
+  savingsValue,
   readSavingsVault,
   sanitizePotName,
   tupleField,
@@ -155,8 +156,11 @@ export async function potSavingsValue(
   if (shares === 0n) return { value: 0n }
   const client = l1PublicClient(config)
   const vault = await readSavingsVault(client, tupleField(tuple, "portal"))
-  const position = await readSavingsPosition(client, vault, shares, { l1ChainId: config.l1ChainId })
-  return { value: position.value, ...(position.apy !== undefined ? { apy: position.apy } : {}) }
+  const price = await readSavingsPrice(client, vault, { l1ChainId: config.l1ChainId })
+  return {
+    value: savingsValue(shares, price.sharePrice),
+    ...(price.apy !== undefined ? { apy: price.apy } : {}),
+  }
 }
 
 /** The refund date the escrow commits to: only a goal that refunds when missed has one. */
