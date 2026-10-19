@@ -1448,6 +1448,31 @@ describe("POST /events", () => {
           { shuffle: true },
         ])
       })
+
+      it("keeps the in-app card's moment, app, screen and control, and drops values outside them", async () => {
+        await postHandoff({
+          event: "onboarding_in_app_shown",
+          platform: "web-signup",
+          props: { when: "up_front", in_app: "ios_x", screen: "onboarding", url: "https://x" },
+        })
+        await postHandoff({
+          event: "onboarding_in_app_exit",
+          platform: "web-signup",
+          props: { when: "after_miss", in_app: "android_other", screen: "enter", control: "copy_link" },
+        })
+        await postHandoff({
+          event: "onboarding_in_app_exit",
+          platform: "web-signup",
+          props: { when: "after_override", in_app: "android_x", screen: "passkey", control: "try_anyway" },
+        })
+        expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual([
+          { when: "up_front", in_app: "ios_x", screen: "onboarding" },
+          { when: "after_miss", in_app: "android_other", screen: "enter", control: "copy_link" },
+          { in_app: "android_x" },
+        ])
+        for (const params of insertParams()) expect(params[4]).toBeNull()
+        expect(capture).not.toHaveBeenCalled()
+      })
     })
   })
 
