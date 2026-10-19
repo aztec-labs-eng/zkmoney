@@ -136,3 +136,13 @@ describe("ClaimReviewStep", () => {
     expect(claim()?.disabled).toBe(true)
   })
 })
+
+describe("the review's sender line", () => {
+  it.each([
+    ["river", "@river sent you"],
+    [undefined, "Someone sent you"],
+  ])("with sender tag %s reads %s", (senderTag, line) => {
+    render({ senderTag })
+    expect(container.querySelector(".ww-paylink-summary__label")?.textContent).toBe(line)
+  })
+})

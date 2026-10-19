@@ -230,6 +230,15 @@ describe("PaylinkVisitorScreen", () => {
     },
   )
 
+  it.each([
+    ["river", "@river sent you"],
+    [undefined, "Someone sent you"],
+  ])("names the sender %s as %s", (senderTag, line) => {
+    voucher.uses = 1
+    render({ link: link({ senderTag }) })
+    expect(container.querySelector(".ww-paylink-summary__label")?.textContent).toBe(line)
+  })
+
   it("opens on signup for a link that carries no voucher", () => {
     voucher.uses = 0
     render({ link: link() })
@@ -405,7 +414,7 @@ describe("PaylinkVisitorScreen", () => {
   it("on a network that issues tickets, the link pays for the signup: the three-step modal opens over this page", () => {
     voucher.uses = 1
     offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
-    render({ link: link({ memo: "Pizza dinner" }) })
+    render({ link: link({ memo: "Pizza dinner", senderTag: "river" }) })
     // The link pays fees out of the payment, so the option promises privacy and speed, never "free".
     expect(container.textContent).toContain("Instant. Your balance stays private.")
     expect(container.textContent).not.toContain("Free and instant")
@@ -417,6 +426,7 @@ describe("PaylinkVisitorScreen", () => {
       threshold: "1",
       schedule: { fee: "5", minDeposit: "0" },
       memo: "Pizza dinner",
+      senderTag: "river",
       // The page's own read of the note, in base units, so the signup's split is priced at once.
       amount: (25n * 10n ** 18n).toString(),
       // The claim window as read here, so Home claims without reading the note again.
