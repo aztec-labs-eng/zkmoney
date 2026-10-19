@@ -1,5 +1,5 @@
 /** The card shown in an app's built-in browser before any passkey request. */
-import { act, type ReactNode } from "react"
+import { act, StrictMode, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -15,10 +15,16 @@ vi.mock("@obsidion/web-ds", () => ({
     <button onClick={onClick}>{title}</button>
   ),
 }))
+const fireOnboarding = vi.fn()
+vi.mock("../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/analytics")>()),
+  fireOnboardingEvent: fireOnboarding,
+}))
 
 const { InAppBrowserNotice } = await import("../src/features/identity/InAppBrowserNotice")
 const { subscribeErrorModal } = await import("../src/errors/errorModal")
 const { stashClaimLink } = await import("../src/features/paylink/claimStash")
+const { resetInAppCardCountsForTests } = await import("../src/features/identity/inAppCardTelemetry")
 
 const UA = {
   android:
@@ -40,6 +46,8 @@ beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
+  fireOnboarding.mockClear()
+  resetInAppCardCountsForTests()
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -109,21 +117,25 @@ describe("InAppBrowserNotice", () => {
     expect(buttonNamed("Copy link")!.className).not.toContain("zkm-primary-btn--gradient")
   })
 
-  it("with a payment in the fragment, gives the menu hint instead of a link", async () => {
+  it("with a payment in the fragment, gives the menu hint instead of a link, and counts the display", async () => {
     as(UA.iosInstagram, "/link#secret-frag")
     await show(<InAppBrowserNotice mode="leave" reportContext="onboarding" />)
     expect(escape()!.dataset.escape).toBe("hint")
     expect(link()).toBeNull()
     expect(container.innerHTML).not.toContain("secret")
+    expect(shownEvents()).toEqual([
+      ["onboarding_in_app_shown", { when: "up_front", screen: "onboarding", in_app: "ios_other" }],
+    ])
   })
 
-  it("with a flow that lives in this browser's storage, says to open the link again", async () => {
+  it("with a flow that lives in this browser's storage, says to open the link again, and counts the display", async () => {
     as(UA.iosInstagram, "/enter")
     stashClaimLink("frag-1")
     await show(<InAppBrowserNotice mode="leave" reportContext="enter" />)
     expect(escape()!.dataset.escape).toBe("reopen")
     expect(link()).toBeNull()
     expect(container.textContent).toContain("Open the link you were sent again")
+    expect(shownEvents()).toHaveLength(1)
   })
 
   const PLAY = "https://play.google.com/store/apps/details?id=com.android.chrome"
@@ -181,6 +193,89 @@ describe("InAppBrowserNotice", () => {
     expect(escape()!.dataset.escape).toBe("reopen")
     expect(maybeLink()!.getAttribute("href")).toBe(PLAY)
     expect(container.textContent).not.toContain(window.location.origin)
+  })
+
+  const shownEvents = () =>
+    fireOnboarding.mock.calls.filter(([event]) => event === "onboarding_in_app_shown")
+  const taps = () =>
+    fireOnboarding.mock.calls
+      .filter(([event]) => event === "onboarding_in_app_exit")
+      .map(([, props]) => (props as { control: string }).control)
+
+  it.each([
+    ["the menu hint", "/link#secret-frag", () => {}],
+    ["the reopen line", "/enter", () => stashClaimLink("frag-3")],
+  ])("counts the card with %s and its Play Store link", async (_n, address, prepare) => {
+    container.addEventListener("click", (e) => e.preventDefault())
+    as(UA.androidChromeStale, address)
+    prepare()
+    await show(<InAppBrowserNotice mode="leave-or-update" reportContext="enter" />)
+    expect(shownEvents()).toHaveLength(1)
+    await act(async () => maybeLink()!.click())
+    expect(taps()).toEqual(["update_link"])
+  })
+
+  it("counts its first display per page load, with the screen, under StrictMode and across remounts", async () => {
+    as(UA.iosX, "/enter")
+    const strict = (ui: ReactNode) => (
+      <StrictMode>
+        <MemoryRouter initialEntries={[{ pathname: "/" }]}>{ui}</MemoryRouter>
+      </StrictMode>
+    )
+    await act(async () =>
+      root.render(strict(<InAppBrowserNotice mode="leave" reportContext="enter" />)),
+    )
+    expect(shownEvents()).toEqual([
+      ["onboarding_in_app_shown", { when: "up_front", screen: "enter", in_app: "ios_x" }],
+    ])
+    await act(async () =>
+      root.render(strict(<InAppBrowserNotice mode="leave" reportContext="enter" exits={<i />} />)),
+    )
+    act(() => root.unmount())
+    root = createRoot(container)
+    await show(<InAppBrowserNotice mode="leave" reportContext="onboarding" />)
+    expect(shownEvents()).toHaveLength(1)
+  })
+
+  it.each([
+    ["the gradient Copy link", UA.iosX],
+    ["the Copy link pill", UA.iosInstagram],
+  ])("counts a tap on %s as it starts, once, even when the copy fails", async (_n, ua) => {
+    as(ua, "/enter")
+    let settle!: (ok: boolean) => void
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          settle = (ok) => (ok ? resolve() : reject(new Error("denied")))
+        }),
+    )
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+    Object.defineProperty(document, "execCommand", { value: () => false, configurable: true })
+    await show(<InAppBrowserNotice mode="leave" reportContext="onboarding" />)
+    act(() => buttonNamed("Copy link")!.click())
+    expect(taps()).toEqual(["copy_link"])
+    await act(async () => settle(false))
+    expect(taps()).toEqual(["copy_link"])
+    expect(fireOnboarding.mock.calls.at(-1)?.[1]).toMatchObject({
+      when: "up_front",
+      screen: "onboarding",
+      control: "copy_link",
+    })
+    await act(async () => buttonNamed("Copy link")!.click())
+    expect(taps()).toEqual(["copy_link", "copy_link"])
+  })
+
+  it("counts the Open in browser link, the Copy link pill and the Play Store link", async () => {
+    container.addEventListener("click", (e) => e.preventDefault())
+    as(UA.androidChromeStale, "/enter")
+    await show(<InAppBrowserNotice mode="leave-or-update" reportContext="enter" />)
+    await act(async () => link()!.click())
+    await act(async () => buttonNamed("Copy link")!.click())
+    await act(async () => maybeLink()!.click())
+    expect(taps()).toEqual(["open_link", "copy_link", "update_link"])
+    expect(shownEvents()).toEqual([
+      ["onboarding_in_app_shown", { when: "up_front", screen: "enter", in_app: "android_other" }],
+    ])
   })
 
   it("the report carries the user agent, the one thing that can show a wrong match", async () => {
