@@ -209,6 +209,10 @@ export type ResolvedPaylink = {
   commitment: Fr
   /** The creator's memo, off the funding transfer. */
   memo?: string
+  /** The creator's tag as the funding transfer asserts it: verify it against `from`. */
+  senderTag?: string
+  /** The funding transfer's sender, the creator. */
+  from?: string
 }
 
 /** ClaimFPC sponsorship inputs for the `NO_FROM` paylink legs — see {@link ClaimSponsorContext}. */
@@ -1093,7 +1097,7 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * Everything chain says about a link: the escrow note (amount, windows, commitment) and the
-   * funding transfer's lane (email, memo). The transfer is read off the token the note names, so a
+   * funding transfer's lane (email, memo, sender tag). The transfer is read off the token the note names, so a
    * browser with no account and no token service still sees the memo. The transfer read is
    * fail-open: a note without its transfer still resolves, email-less.
    */
@@ -1112,6 +1116,8 @@ export class PaylinkService extends ServiceBase {
       email: deposit?.paylinkCreated?.email,
       commitment: note.hash,
       memo: deposit?.memo,
+      senderTag: deposit?.senderTag,
+      from: deposit?.from,
     }
   }
 
