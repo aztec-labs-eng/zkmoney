@@ -79,7 +79,6 @@ const ACCOUNT_ROUTES = new Set([
   "/domain/account",
   "/domain/sign",
   "/domain/reservation",
-  "/domain/entitlements",
   "/domain/golden-ticket",
   "/domain/eligibility/leaves",
   "/domain/invite",
@@ -270,7 +269,6 @@ export async function createApp(config: AccountServiceConfig): Promise<{
         domainService,
         gateDeps,
         limiters,
-        config.entitlementsToken,
         config.goldenTicket && {
           config: config.goldenTicket,
           store: goldenTicketStore,

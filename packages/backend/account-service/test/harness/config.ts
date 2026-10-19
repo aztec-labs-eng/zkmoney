@@ -26,7 +26,6 @@ export function domainOnlyConfig(over: Partial<AccountServiceConfig> = {}): Acco
     maxClaimAttempts: 5,
     registrationFee: 0n,
     registrationMin: 0n,
-    entitlementsToken: "",
     registrationSweepFee: 0n,
     earnedFee: 0n,
     earnedMin: 0n,
