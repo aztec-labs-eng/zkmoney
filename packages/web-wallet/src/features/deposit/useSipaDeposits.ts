@@ -131,7 +131,7 @@ export function useSipaDeposits(): void {
       let nextDelay = SYNC_INTERVAL_MS
       let clean = false
       try {
-        await bootPriority.whenNotesSynced()
+        await bootPriority.whenReady("deposits")
         if (cancelled) return
         const result = await gateway.sync(obsidionWallet, tokenService, {
           onProgress: (done, total) => bootPriority.depositProgress(done, total),
