@@ -255,7 +255,6 @@ export function HomeScreen() {
   const lock = useUpgradeLock(address)
   // Held, Main stays as it stood when the upgrade started, with nothing from the new version.
   const frozen = lock.state === "held"
-  const mainKnown = lock.checked && (frozen || (balanceKnown && !oldHoldings.pending))
   const [hideBal, setHideBal] = useHideBalances()
   const savings = useSavings()
   const { pathname } = useLocation()
@@ -276,10 +275,13 @@ export function HomeScreen() {
     savingsHydrated,
     savingsLedger,
     arriving,
+    upgradesLoaded,
     hydrated,
     requestsUnavailable,
     detailModals,
   } = useActivityEntries()
+  const mainKnown =
+    lock.checked && (frozen || (balanceKnown && !oldHoldings.pending && upgradesLoaded))
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
   const mainShown = frozen ? lock.main : parseUnits(walletBalance, DEFAULT_DECIMALS) + arriving.main
   const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)

@@ -241,6 +241,7 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
       savingsHydrated: true,
       savingsLedger: state.savingsLedger,
       arriving: state.arriving,
+      upgradesLoaded: true,
       hydrated: true,
     }
   },

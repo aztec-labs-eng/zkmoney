@@ -97,6 +97,8 @@ import {
 import { acquireUpgradeLock, checkUpgradeLock, homeMain, releaseUpgradeLock } from "./upgradeLock"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
+/** How long a failed read or release of the upgrade lock waits before it is tried again. */
+const LOCK_RETRY_MS = 12_000
 
 const RESIDUALS_NOTIFICATION_ID = "migration:residuals"
 const RUN_NOTIFICATION_ID = "migration:run"
@@ -179,9 +181,19 @@ export function MigrationDetectionMount() {
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
   useEffect(() => {
     if (!obsidionAccount) return
-    checkUpgradeLock(obsidionAccount.getAddress().toString()).catch((error) =>
-      console.warn("[migration] upgrade lock check failed:", error),
-    )
+    const account = obsidionAccount.getAddress().toString()
+    let live = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const check = () =>
+      checkUpgradeLock(account).catch((error) => {
+        console.warn("[migration] upgrade lock check failed:", error)
+        if (live) timer = setTimeout(check, LOCK_RETRY_MS)
+      })
+    void check()
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
   }, [obsidionAccount])
   // What Home would show now, for a start Home is not on screen for.
   const { walletBalance, balanceKnown } = useBalance()
@@ -690,12 +702,16 @@ export function MigrationDetectionMount() {
   )
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
   // Fully upgraded here: Home shows the live balance again.
+  const [releaseRetries, setReleaseRetries] = useState(0)
   useEffect(() => {
     if (state !== "none" || !obsidionAccount) return
-    releaseUpgradeLock(obsidionAccount.getAddress().toString()).catch((error) =>
-      console.warn("[migration] upgrade lock release failed:", error),
-    )
-  }, [state, obsidionAccount])
+    let timer: ReturnType<typeof setTimeout> | undefined
+    releaseUpgradeLock(obsidionAccount.getAddress().toString()).catch((error) => {
+      console.warn("[migration] upgrade lock release failed:", error)
+      timer = setTimeout(() => setReleaseRetries((n) => n + 1), LOCK_RETRY_MS)
+    })
+    return () => clearTimeout(timer)
+  }, [state, obsidionAccount, releaseRetries])
 
   const movedOn =
     runActive ||

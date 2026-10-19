@@ -25,8 +25,12 @@ const changed = () => changes.set(changes.get() + 1)
 // Accounts whose saved runs were read this page, so the lock can be trusted.
 const checked = createExternalState<ReadonlySet<string>>(new Set())
 const shownMain = createExternalState<{ account: string; main: bigint } | undefined>(undefined)
+// Storage shows a write before it is saved: a release reads as held until it is, and a failed one stays held.
+const releasing = new Map<string, { lock: UpgradeLock; saved: Promise<void> }>()
 
 export function upgradeLock(account: string): UpgradeLock {
+  const pending = releasing.get(account.toLowerCase())
+  if (pending) return pending.lock
   const raw = walletStorage.getItem(lockKey(account))
   const lock = raw ? (JSON.parse(raw) as { portal: string; main?: string }) : undefined
   if (lock?.portal === pinned())
@@ -46,34 +50,41 @@ export async function acquireUpgradeLock(account: string, main?: bigint): Promis
 }
 
 /** The account is fully upgraded here: the lock opens and the account is current. */
-export async function releaseUpgradeLock(account: string): Promise<void> {
-  if (upgradeLock(account).state === "released") return
-  await walletStorage.commitTransaction([
-    [lockKey(account), null],
-    [versionKey(account), pinned()],
-  ])
-  changed()
+export function releaseUpgradeLock(account: string): Promise<void> {
+  const id = account.toLowerCase()
+  const pending = releasing.get(id)
+  if (pending) return pending.saved
+  const lock = upgradeLock(account)
+  if (lock.state === "released") return Promise.resolve()
+  const saved = walletStorage
+    .commitTransaction([
+      [lockKey(account), null],
+      [versionKey(account), pinned()],
+    ])
+    .finally(() => {
+      releasing.delete(id)
+      changed()
+    })
+  releasing.set(id, { lock, saved })
+  return saved
 }
 
 /**
  * Takes the lock, with no figure, for a run on this deployment that an older build started and
- * left unfinished, then marks the lock as read for this page.
+ * left unfinished, then marks the lock as read for this page. A failed read leaves it unread.
  */
 export async function checkUpgradeLock(account: string): Promise<void> {
-  try {
-    const prefix = `metadata-migration/${pinned()}/`
-    for (const run of await UpgradeActivity.get(webStorage).runs()) {
-      if (!run.toLowerCase().startsWith(prefix)) continue
-      const raw = await webStorage.getItem(run)
-      const record = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : undefined
-      if (record && record.phase !== "done") {
-        await acquireUpgradeLock(account)
-        break
-      }
+  const prefix = `metadata-migration/${pinned()}/`
+  for (const run of await UpgradeActivity.get(webStorage).runs()) {
+    if (!run.toLowerCase().startsWith(prefix)) continue
+    const raw = await webStorage.getItem(run)
+    const record = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : undefined
+    if (record && record.phase !== "done") {
+      await acquireUpgradeLock(account)
+      break
     }
-  } finally {
-    checked.set(new Set([...checked.get(), account.toLowerCase()]))
   }
+  checked.set(new Set([...checked.get(), account.toLowerCase()]))
 }
 
 /** Home's Main figure while it is shown, so an upgrade's start can hold it. */

@@ -2206,6 +2206,21 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     expect(lock()).toEqual({ state: "released" })
   })
 
+  it("tries a release that failed to save again", async () => {
+    await acquireUpgradeLock("0xabc", 7n)
+    withTokenService()
+    session()
+    nothingLeft()
+    vi.spyOn(walletStorage, "commitTransaction").mockRejectedValueOnce(new Error("disk full"))
+    await render({ request: false })
+    expect(lock().state).toBe("held")
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12_000)
+    })
+    expect(lock()).toEqual({ state: "released" })
+  })
+
   it("stays held while a probe reads nothing, as on a sign-out mid-check", async () => {
     await acquireUpgradeLock("0xabc", 7n)
     await render({ request: false })

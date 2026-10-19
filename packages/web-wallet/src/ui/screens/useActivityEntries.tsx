@@ -495,6 +495,8 @@ export interface ActivityEntriesState {
   savingsLedger: SavingsLedger | undefined
   /** Funds on their way into Main and Savings, which their balances show before they land. */
   arriving: ArrivingFunds
+  /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
+  upgradesLoaded: boolean
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
   /** The contacts could not be read, so incoming requests are hidden. The directory retries. */
@@ -1358,6 +1360,7 @@ export function useActivityEntries(): ActivityEntriesState {
       upgradeRecipients: upgrades.recipients(),
       oldVersions: oldHoldings.total,
     }),
+    upgradesLoaded: upgradesHydrated,
     hydrated:
       depositsHydrated &&
       upgradesHydrated &&
