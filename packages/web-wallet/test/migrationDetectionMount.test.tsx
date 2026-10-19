@@ -352,7 +352,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
     const tip = fee.querySelector('[role="tooltip"]')!
     expect(pill.getAttribute("aria-describedby")).toBe(tip.id)
     expect(tip.textContent).toBe(
-      "Moving your funds onto the new version works as a deposit, and every deposit pays a small network fee that comes out of your balance.",
+      "Moving your funds onto the new network works as a deposit, and every deposit pays a small network fee that comes out of your balance.",
     )
     expect(fee.dataset.open).toBeUndefined()
     await act(async () => pill.click())

@@ -64,7 +64,7 @@ export const keepTabOpen = "Keep this tab open until your funds are sent, usuall
 /** The sheet's fee, and why it is charged behind its "?" (Figma 12725:37307). */
 export const upgradeFeeLabel = (fees: string) => `Costs ${fees} in network fees`
 export const upgradeFeeTip =
-  "Moving your funds onto the new version works as a deposit, and every deposit pays a small network fee that comes out of your balance."
+  "Moving your funds onto the new network works as a deposit, and every deposit pays a small network fee that comes out of your balance."
 
 /** The dialog for an account whose registration is current here but not active yet. */
 export const finishingCopy = {
