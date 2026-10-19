@@ -172,6 +172,10 @@ const releaseUnpublishable = vi.fn()
 /** This account's registration still waiting for its deposit, or null. */
 const unfunded: { value: unknown } = { value: null }
 const bindLinkDeposit = vi.fn()
+const ticketSpent = { value: false }
+vi.mock("../src/features/paylink/ticketSpent", () => ({
+  ticketKnownSpent: () => ticketSpent.value,
+}))
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   releaseLinkDeposit: (record: unknown) => releaseLinkDeposit(record),
   unfundedRegistration: () => unfunded.value,
@@ -1054,6 +1058,18 @@ describe("useClaimLinkFlow", () => {
       await render()
       await settle()
       expect(container.textContent).toContain("Free with ticket")
+    })
+
+    it("offers no waiver for a ticket this browser saw refused as spent", async () => {
+      opened()
+      ticketSpent.value = true
+      try {
+        await tap()
+        expect(container.textContent).not.toContain("Free with ticket")
+        expect(claimTag).not.toHaveBeenCalled()
+      } finally {
+        ticketSpent.value = false
+      }
     })
 
     it("shows no modal while it learns whether the ticket applies, then the review", async () => {

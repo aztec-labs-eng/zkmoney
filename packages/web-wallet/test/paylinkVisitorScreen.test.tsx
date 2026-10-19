@@ -64,6 +64,9 @@ vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
 const committed = { value: false }
 /** Whether the link's ticket signup already has a registration or a saved account. */
 const resumable = { value: false }
+/** This browser already saw the link's ticket refused as spent. */
+const spent = { value: false }
+vi.mock("../src/features/paylink/ticketSpent", () => ({ ticketKnownSpent: () => spent.value }))
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => committed.value,
   ticketSignupResumable: () => resumable.value,
@@ -193,6 +196,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   ticketStashed = false
   saved.value = null
+  spent.value = false
   committed.value = false
   resumable.value = false
   route.state = null
@@ -729,6 +733,26 @@ describe("PaylinkVisitorScreen", () => {
       render({ link: link() })
       expect(stashTicketSignup).toHaveBeenCalledWith(expect.objectContaining({ paid: true }))
       expect(testId("ticket-signup")).toBeTruthy()
+    })
+
+    it("a ticket known spent is no ticket: the account option opens the ordinary signup", () => {
+      voucher.uses = 1
+      offer.value = ticketOffer(20n * ONE)
+      spent.value = true
+      render({ link: link() })
+      expect(container.textContent).not.toContain("Instant. Your balance")
+      act(() => button("Receive to zk.money")!.click())
+      expect(stashTicketSignup).not.toHaveBeenCalled()
+      expect(testId("signup")).toBeTruthy()
+    })
+
+    it("a link sent here whose ticket is known spent opens at the name's own price", () => {
+      voucher.uses = 1
+      offer.value = ticketOffer(20n * ONE)
+      spent.value = true
+      route.state = { receive: "account" }
+      render({ link: link() })
+      expect(stashTicketSignup).toHaveBeenCalledWith(expect.objectContaining({ paid: true }))
     })
 
     it("a signup elsewhere that sent an eligible link here opens its ticket signup at once", () => {

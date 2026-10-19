@@ -31,6 +31,7 @@ import {
   stashTicketSignup,
 } from "./claimStash"
 import { useGoldenTicketOffer, type GoldenTicketOffer } from "./goldenTicketOffer"
+import { ticketKnownSpent } from "./ticketSpent"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
 import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
 import {
@@ -113,7 +114,9 @@ export function PaylinkVisitorScreen({
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
-  const { offer, failed: offerFailed, retry: retryOffer } = useGoldenTicketOffer()
+  const { offer: offered, failed: offerFailed, retry: retryOffer } = useGoldenTicketOffer()
+  // A ticket this browser already saw refused as spent is no ticket.
+  const offer = offered && ticketKnownSpent(link.fragment) ? null : offered
 
   useEffect(() => {
     stashClaimLink(link.fragment)

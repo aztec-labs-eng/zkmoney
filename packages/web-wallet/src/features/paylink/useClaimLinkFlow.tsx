@@ -90,6 +90,7 @@ import {
   ticketSignupContinuation,
   unfundedRegistration,
 } from "./ticketContinuation"
+import { ticketKnownSpent } from "./ticketSpent"
 import type { PaymentLink } from "./types"
 import { useLinkVoucher, usePaylinkDeps } from "./usePaylinkDeps"
 
@@ -738,6 +739,8 @@ export function useClaimLinkFlow(
   const waiver =
     unfunded &&
     offer &&
+    !!fragment &&
+    !ticketKnownSpent(fragment) &&
     paylinkAmount !== undefined &&
     ticketEligibility(paylinkAmount.toString(), offer.threshold) === "eligible" &&
     !!ticketTagCharge(unfunded.schedule, sweepFee) &&
