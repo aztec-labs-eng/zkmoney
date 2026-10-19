@@ -1,6 +1,7 @@
-/** The pot create surface: the tick box is the whole payout policy, and the signature stepper it
- *  takes over stays put rather than vanishing under the pointer. A pot cannot start until at least
- *  two members have delivered a signing key, so who is seated and who is left out is checked. */
+/** The pot create surface: the form's choices ride the draft into the pot; while invites are out
+ *  the "Just me" box takes over the approval stepper, which stays put rather than vanishing under
+ *  the pointer. A pot cannot start until at least two members have delivered a signing key, so who
+ *  is seated and who is left out is checked. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -114,6 +115,33 @@ vi.mock("../src/features/contacts/requestActions", () => ({
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ hasPendingDeposits: () => false }))
 vi.mock("../src/features/paylink/linkRecords", () => ({ rememberLink: vi.fn() }))
 vi.mock("../src/features/paylink/splitLink", () => ({ createSplitLink }))
+vi.mock("../src/features/paylink/NewPotForm", () => ({
+  potDateLabel: () => "1 Dec",
+  NewPotForm: ({
+    children,
+    onSubmit,
+  }: {
+    children?: React.ReactNode
+    onSubmit: (name: string | undefined, settings: Record<string, unknown>) => void
+  }) => (
+    <div>
+      {children}
+      <button
+        onClick={() =>
+          onSubmit("Ski trip", {
+            mode: "multisig",
+            threshold: 2,
+            goal: 2_000_000_000n,
+            refundIfMissed: false,
+            savings: true,
+          })
+        }
+      >
+        Submit form
+      </button>
+    </div>
+  ),
+}))
 vi.mock("../src/features/paylink/splitShare", () => ({
   sendPotInvites,
   sharePotWithMembers: vi.fn(),
@@ -138,7 +166,10 @@ vi.mock("../src/ui/hooks", () => ({
   useBack: () => () => {},
   useCopy: () => ({ copied: false, copy: vi.fn() }),
 }))
-vi.mock("../src/ui/format", () => ({ usd: (n: number) => `$${n}` }))
+vi.mock("../src/ui/format", () => ({
+  usd: (n: number) => `$${n}`,
+  usdAtomic: (v: bigint) => `$${Number(v) / 1e6}`,
+}))
 
 const { NewSplitLinkScreen } = await import("../src/features/paylink/NewSplitLinkScreen")
 
@@ -223,18 +254,32 @@ describe("NewSplitLinkScreen", () => {
   it("heads the pot surface, with no flavor to choose", async () => {
     await render()
     expect(container.querySelector("h1")?.textContent).toBe("New pot")
-    expect(container.textContent).toContain("Split the bill, shared gifts, poker games")
+    expect(container.textContent).toContain("Collect money up front to save as you spend.")
     expect(container.textContent).not.toContain("Group")
   })
 
-  it("offers one tick box for the payout policy, unticked on a fresh draft", async () => {
+  it("keeps the form's goal and savings on the draft and creates the pot with them", async () => {
     await render()
-    expect(container.textContent).toContain("Only I can pay out")
-    expect(toggle().getAttribute("aria-checked")).toBe("false")
-    expect(container.textContent).toContain("Members who must sign the same amounts")
-    // The old card pair is gone: nothing offers the two modes as tappable options.
-    expect(container.textContent).not.toContain("You decide the payout")
-    expect(container.textContent).not.toContain("Members sign the payout")
+    await act(async () => button("Submit form").click())
+    expect(container.textContent).toContain("The pot starts as soon as everyone is in")
+    const draft = JSON.parse(walletStorage.getItem("obsidion.pot-draft")!)
+    expect(draft.settings).toEqual({ goal: "2000000000", refundIfMissed: false, savings: true })
+    expect(draft.name).toBe("Ski trip")
+
+    requestRows.rows = [joinRow("bob", true)]
+    seedDraft({ settings: draft.settings, members: [{ tag: "bob", name: "Bob", address: "0xb" }] })
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await render()
+    await act(async () => {})
+    expect(createSplitLink).toHaveBeenCalledOnce()
+    expect(createSplitLink.mock.calls[0]![2]).toEqual({
+      mode: "multisig",
+      threshold: 2,
+      goal: 2_000_000_000n,
+      refundIfMissed: false,
+      savings: true,
+    })
   })
 
   describe("starting without everyone", () => {
@@ -335,18 +380,20 @@ describe("NewSplitLinkScreen", () => {
     })
   })
 
-  it("greys the signature stepper out when only the creator can pay out", async () => {
+  it("greys the approval stepper out when only the creator decides", async () => {
+    seedDraft()
+    requestRows.rows = [joinRow("bob", false), joinRow("carol", false)]
     await render()
-    expect(stepper("Fewer signatures").disabled).toBe(false)
+    expect(container.textContent).toContain("Just me")
+    expect(stepper("Fewer approvals").disabled).toBe(false)
     await act(async () => toggle().click())
     expect(toggle().getAttribute("aria-checked")).toBe("true")
-    // Still on screen, so the row does not jump; just inert, and reading the one signature
+    // Still on screen, so the row does not jump; just inert, and reading the one approval
     // creator-only always means.
-    expect(stepper("Fewer signatures").disabled).toBe(true)
-    expect(stepper("More signatures").disabled).toBe(true)
-    expect(container.textContent).toContain("1 of 1")
-    expect(container.textContent).toContain("You alone pick the amounts")
+    expect(stepper("Fewer approvals").disabled).toBe(true)
+    expect(stepper("More approvals").disabled).toBe(true)
+    expect(container.textContent).toContain("1 of 3")
     await act(async () => toggle().click())
-    expect(stepper("Fewer signatures").disabled).toBe(false)
+    expect(stepper("Fewer approvals").disabled).toBe(false)
   })
 })

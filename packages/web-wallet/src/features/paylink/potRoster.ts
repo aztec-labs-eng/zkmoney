@@ -5,16 +5,19 @@
  * book).
  */
 import { Fr } from "@aztec/aztec.js/fields"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { computeContractAddressFromInstance, type ContractInstance } from "@aztec/stdlib/contract"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
+  computePotProposalHash,
   computeSplitImmutablesHash,
-  computeSplitProposalHash,
   encodePotPubkey,
   packSplitConfigData,
+  potProposalFromWire,
   reconstructPaylinkPublicKeys,
+  verifyPotJoin,
   verifyPotSignature,
   type ObsidionWallet,
   type PaylinkParams,
@@ -26,6 +29,7 @@ import {
   type PotRoster,
   type PotRosterResolver,
   type PotSenderBindingResolver,
+  type PotJoinVerifier,
   type PotSignatureVerifier,
 } from "@obsidion/front-core"
 import { verifyTag } from "../contacts/registryResolution"
@@ -37,7 +41,7 @@ const addressByFragment = new Map<string, Promise<AztecAddress>>()
 
 /** The escrow address from a roster link's fragment: the class the link names, salt 0, no
  * deployer, the public keys the link's secret and fallback hash rebuild, and the immutables the
- * roster, config and token hash to. */
+ * roster, config, token and savings token hash to. */
 export function paylinkEscrowAddress(
   fragment: string,
   params: PaylinkParams,
@@ -73,6 +77,7 @@ export function paylinkEscrowAddress(
             expiresAt: params.potExpiresAt,
           }),
           token,
+          params.potSavingsToken ?? AztecAddress.ZERO,
         ),
       }
       return computeContractAddressFromInstance(preInstance)
@@ -142,16 +147,44 @@ export function createPotSignatureVerifier(
     async verify(input) {
       const wallet = getWallet()
       if (!wallet) throw new Error("wallet not ready")
-      const amounts = input.amountsAtomic.map((a) => BigInt(a))
+      const proposal = potProposalFromWire(input.proposal)
       const binding = await chainBinding(wallet)
       const valid = await verifyPotSignature({
         pubkey: input.pubkey,
         potAddress: AztecAddress.fromStringUnsafe(input.potAddress),
         ...binding,
-        amounts,
+        proposal,
         signature: input.signature,
       })
-      return { valid, proposalHash: computeSplitProposalHash(amounts) }
+      return { valid, proposalHash: computePotProposalHash(proposal) }
+    },
+  }
+}
+
+/** Schnorr check of a join attestation; throws (→ receiver defers) until the wallet is up. */
+export function createPotJoinVerifier(
+  getWallet: () => ObsidionWallet | undefined,
+): PotJoinVerifier {
+  return {
+    async verify(input) {
+      const wallet = getWallet()
+      if (!wallet) throw new Error("wallet not ready")
+      const binding = await chainBinding(wallet)
+      let l1Account: EthAddress
+      try {
+        l1Account = EthAddress.fromString(input.l1Account)
+      } catch {
+        return false
+      }
+      return verifyPotJoin({
+        ...binding,
+        potAddress: AztecAddress.fromStringUnsafe(input.potAddress),
+        memberIndex: input.memberIndex,
+        member: AztecAddress.fromStringUnsafe(input.member),
+        l1Account,
+        pubkey: input.pubkey,
+        signature: input.signature,
+      })
     },
   }
 }

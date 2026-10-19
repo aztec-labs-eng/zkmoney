@@ -1,0 +1,147 @@
+// @vitest-environment node
+/** The pot's signer-side rules: how amounts split, when the pot cannot cover a proposal, and how
+ *  signatures read as proposals. */
+import { describe, expect, it } from "vitest"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { newPotProposal, potProposalToWire, type PotProposal } from "@obsidion/sdk"
+import type { PotSignatureRow } from "@obsidion/front-core"
+import {
+  defaultPotDebits,
+  defaultPotShares,
+  describePotProposal,
+  groupPotProposals,
+  livePotSavings,
+  payoutAmounts,
+  potShortfall,
+  type PotFunds,
+} from "../src/features/paylink/potProposals"
+
+const fmt = (v: bigint) => `$${v}`
+const sum = (v: bigint[]) => v.reduce((a, b) => a + b, 0n)
+const BOB = AztecAddress.fromStringUnsafe("0x" + "0b".repeat(32))
+
+function row(
+  p: PotProposal,
+  memberIndex: number,
+  over: Partial<PotSignatureRow> = {},
+): PotSignatureRow {
+  return {
+    proposalHash: over.proposalHash ?? `0x${p.salt.toString().slice(2, 10)}`,
+    proposal: potProposalToWire(p),
+    memberIndex,
+    pubkey: "0xpub",
+    signature: "0xsig",
+    receivedAt: 1_000 + memberIndex,
+    ...over,
+  }
+}
+
+describe("amount splits", () => {
+  it.each([
+    ["added", [30n, 10n, 0n], 101n, [76n, 25n, 0n]],
+    ["equal", [30n, 10n, 0n], 100n, [34n, 33n, 33n]],
+    ["added", [0n, 0n], 7n, [4n, 3n]],
+  ] as const)("%s split, case %#", (split, added, payable, expected) => {
+    const shares = defaultPotShares(split, [...added], payable)
+    expect(shares).toEqual(expected)
+    expect(sum(shares)).toBe(payable)
+  })
+
+  it("debits a payment from the slots in proportion, never past what they hold", () => {
+    expect(defaultPotDebits([60n, 40n, 0n], 50n)).toEqual([30n, 20n, 0n])
+    expect(defaultPotDebits([60n, 40n], 500n)).toEqual([60n, 40n])
+  })
+})
+
+describe("potShortfall", () => {
+  const funds: PotFunds = { cash: 100n, savings: 0n, pending: 0n, slots: [60n, 40n] }
+
+  it("refuses a payment the cash cannot cover", () => {
+    const p = newPotProposal("pay", 2, { legs: [{ to: BOB, amount: 150n }] })
+    expect(potShortfall(p, funds, fmt)).toBe("The pot holds $100 in cash.")
+  })
+
+  it("refuses a payment that leaves members' money uncovered", () => {
+    const undebited = newPotProposal("pay", 2, { legs: [{ to: BOB, amount: 50n }] })
+    expect(potShortfall(undebited, funds, fmt)).toMatch(/less in the pot/)
+    const debited = { ...undebited, debits: defaultPotDebits(funds.slots, 50n) }
+    expect(potShortfall(debited, funds, fmt)).toBeNull()
+  })
+
+  it("makes a payout add up to the cash, and savings come home first", () => {
+    const close = (shares: bigint[]) => newPotProposal("close", 2, { shares })
+    expect(potShortfall(close([50n, 40n]), funds, fmt)).toBe("Amounts must add up to $100.")
+    expect(potShortfall(close([60n, 40n]), funds, fmt)).toBeNull()
+    expect(potShortfall(close([60n, 40n]), { ...funds, savings: 5n }, fmt)).toBe(
+      "Bring the savings back first.",
+    )
+  })
+
+  it("refunds only what the cash covers, slots plus extras", () => {
+    const refund = (shares: bigint[]) => newPotProposal("refund", 2, { shares })
+    expect(potShortfall(refund([0n, 0n]), funds, fmt)).toBeNull()
+    expect(potShortfall(refund([10n, 0n]), funds, fmt)).toMatch(/needs \$110/)
+  })
+})
+
+describe("proposals from signatures", () => {
+  it("groups signatures by proposal, credits the first signer, drops malformed ones", () => {
+    const pay = newPotProposal("pay", 2, { legs: [{ to: BOB, amount: 5n }] })
+    const bad = {
+      ...row(pay, 0),
+      proposalHash: "0xbad",
+      proposal: { ...potProposalToWire(pay), legs: [] },
+    }
+    const groups = groupPotProposals(
+      [row(pay, 1, { receivedAt: 5 }), row(pay, 0, { receivedAt: 9 }), bad],
+      2,
+    )
+    expect(groups).toHaveLength(1)
+    expect(groups[0]!.signers).toEqual([0, 1])
+    expect(groups[0]!.proposer).toBe(1)
+    expect(describePotProposal(groups[0]!.proposal, () => "@bob", fmt)).toBe("Pay @bob $5")
+  })
+
+  it("reads savings off the highest approved setting, off winning a tie", () => {
+    const setting = (on: boolean, seq: number, signers: number[]) => {
+      const p = newPotProposal("savings-setting", 3, { setting: { on, seq } })
+      return signers.map((i) => row(p, i, { proposalHash: `0x${on}${seq}` }))
+    }
+    const groups = (rows: PotSignatureRow[]) => groupPotProposals(rows, 3)
+    expect(livePotSavings(true, groups(setting(false, 0, [0])), "multisig", 2)).toBe(true)
+    expect(livePotSavings(true, groups(setting(false, 0, [0, 1])), "multisig", 2)).toBe(false)
+    const tie = [...setting(true, 1, [0, 1]), ...setting(false, 1, [1, 2])]
+    expect(livePotSavings(true, groups(tie), "multisig", 2)).toBe(false)
+  })
+
+  it("shows what each member got from the close that ended the pot", () => {
+    const close = newPotProposal("close", 2, { shares: [70n, 30n] })
+    const groups = groupPotProposals([row(close, 0, { proposalHash: "0xclose" })], 2)
+    const status = {
+      memberCount: 2,
+      contributions: [],
+      pendingPayouts: [],
+      ended: "closed" as const,
+    }
+    expect(payoutAmounts(status, groups, new Set(["0xclose"]))).toEqual([70n, 30n])
+  })
+
+  it("shows a refund as what each member added, less payments, plus extras", () => {
+    const pay = newPotProposal("pay", 2, { legs: [{ to: BOB, amount: 10n }], debits: [10n, 0n] })
+    const refund = newPotProposal("refund", 2, { shares: [0n, 5n] })
+    const groups = groupPotProposals(
+      [row(pay, 0, { proposalHash: "0xpay" }), row(refund, 0, { proposalHash: "0xrefund" })],
+      2,
+    )
+    const status = {
+      memberCount: 2,
+      contributions: [
+        { memberIndex: 0, amount: 40n },
+        { memberIndex: 1, amount: 20n },
+      ],
+      pendingPayouts: [],
+      ended: "refunded" as const,
+    }
+    expect(payoutAmounts(status, groups, new Set(["0xpay", "0xrefund"]))).toEqual([30n, 25n])
+  })
+})

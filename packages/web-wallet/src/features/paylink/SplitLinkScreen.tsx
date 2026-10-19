@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { formatUnits } from "viem"
 import {
-  computeSplitProposalHash,
+  newPotProposal,
   type PaylinkParams,
   type PotMemberSignature,
+  type PotProposal,
 } from "@obsidion/sdk"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SplitLinkStatus } from "@obsidion/core/types"
 import {
-  parseEscrowAmount,
   PotSignatureStore,
   sanitizePotName,
   useContactsDirectory,
@@ -19,11 +18,11 @@ import {
   potStatusSnapshot,
 } from "@obsidion/front-core"
 import {
-  Card,
   DoubleCheckIcon,
   PrimaryGradientButton,
+  RowChevron,
   ScreenNavBar,
-  TextField,
+  SettingsRow,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
@@ -31,16 +30,23 @@ import { useBack, useCopy } from "../../ui/hooks"
 import { createLiveRefresher } from "./liveRefresh"
 import { resolveMemberLabels } from "./memberLabels"
 import {
-  claimSplitPayoutWeb,
   decodeSplitFragment,
-  executeSplitPayout,
+  executedPotProposals,
   fundSplitLinkWeb,
   knownSplitSignatures,
-  reclaimSplitWeb,
-  signSplitPayout,
+  nudgePotProposal,
+  ownPotKeyMatches,
+  potHasCreditsToPush,
+  potJoinedSlots,
+  potJoinStore,
+  potSavingsValue,
+  pushPotCredits,
+  runPotProposal,
+  signPotProposals,
   splitLinkStatus,
   splitMemberIndex,
-  type PotSignatureDelivery,
+  syncPotJoin,
+  WRONG_POT_KEY,
 } from "./splitLink"
 import { rememberLink } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
@@ -49,19 +55,57 @@ import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { potDepositTally, potMemberStealthSecret } from "./potDeposits"
 import { currentPotAddress, potAddressKey, rememberPotAddress } from "./potAddress"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { L1AddressText } from "../../ui/L1AddressText"
-import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
+import { walletStorage } from "../../platform/storage/walletStorage"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
+import { ProgressBar, usePotGroupTab, type PotRouteState } from "../group/groupPot"
+import { potDateLabel, savingsRate } from "./NewPotForm"
+import { useLiveSavingsApy } from "../savings/savingsGateway"
+import { usdAtomic } from "../../ui/format"
+import {
+  approvalsNeeded,
+  describePotProposal,
+  endingProposal,
+  groupPotProposals,
+  isApproved,
+  livePotSavings,
+  nextSavingsSeq,
+  payoutAmounts,
+  potAddedByMember,
+  type PotFunds,
+  type PotProposalGroup,
+} from "./potProposals"
+import {
+  PotAddView,
+  PotCloseView,
+  PotPayView,
+  PotProposalView,
+  PotProposeView,
+  PotRefundView,
+  Row,
+  type PotComposer,
+  type PotGroupTab,
+  type PotView,
+} from "./PotComposers"
 
-type Busy = "fund" | "sign" | "execute" | "claim" | "reclaim" | undefined
+export type { PotGroupTab } from "./PotComposers"
+
+type Busy = "fund" | "sign" | "execute" | undefined
 
 // Report contexts stay literal here: zkmoney-api exports only a static vocabulary.
 const REPORT_CONTEXT: Record<Exclude<Busy, undefined>, string> = {
   fund: "paylink:split-fund",
   sign: "paylink:split-sign",
   execute: "paylink:split-execute",
-  claim: "paylink:split-claim",
-  reclaim: "paylink:split-reclaim",
+}
+
+type Screen = "home" | "add" | "propose" | PotComposer | { proposal: string }
+
+const SCREEN_TITLE: Record<Exclude<Screen, "home" | { proposal: string }>, string> = {
+  add: "Add to the pot",
+  propose: "Propose",
+  pay: "Pay someone",
+  close: "Pay out and close",
+  refund: "Refund everyone",
 }
 
 /** Where the link renders: "app" = centered card inside the sidebar shell (/pots/pot),
@@ -70,20 +114,67 @@ type Host = "app" | "link"
 
 /** Polling cadence while the tab is visible; store pushes and visibility changes refresh sooner. */
 const LIVE_REFRESH_MS = 20_000
+/** How long after the refund date a wallet waits before pushing slots, so the chain has passed it. */
+const REFUND_DATE_MARGIN_S = 300n
+const NUDGE_EVERY_MS = 60 * 60 * 1000
+
+const declinedKey = (pot: string) => `webwallet.pot.declined.${pot.toLowerCase()}`
+const nudgedKey = (hash: string) => `webwallet.pot.nudged.${hash.toLowerCase()}`
+
+function readList(key: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(walletStorage.getItem(key) ?? "[]")
+    return Array.isArray(parsed) ? (parsed as string[]) : []
+  } catch {
+    return []
+  }
+}
 
 /** In-app pot route (/pots/pot#fragment) — the shell host around SplitLinkScreen. */
 export function SplitPotScreen() {
-  const fragment = useLocation().hash.replace(/^#/, "")
-  return <SplitLinkScreen fragment={fragment} host="app" />
+  const location = useLocation()
+  const fragment = location.hash.replace(/^#/, "")
+  const state = (location.state ?? {}) as PotRouteState
+  const params = useMemo(() => {
+    try {
+      return decodeSplitFragment(fragment)
+    } catch {
+      return null
+    }
+  }, [fragment])
+  const groupTab = usePotGroupTab(params)
+  return (
+    <SplitLinkScreen
+      fragment={fragment}
+      host="app"
+      {...(groupTab ? { groupTab } : {})}
+      initialScreen={state.proposal ? { proposal: state.proposal } : state.potScreen}
+    />
+  )
 }
 
-/** Split-link view, member-only: pot, add funds, payout signing/execution, reclaim. */
-export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string; host?: Host }) {
+/**
+ * One pot, the same screen for every use: what it holds, who added it, and the proposals that
+ * move it. Members only.
+ */
+export function SplitLinkScreen({
+  fragment,
+  host = "link",
+  groupTab,
+  initialScreen,
+}: {
+  fragment: string
+  host?: Host
+  groupTab?: PotGroupTab
+  initialScreen?: Screen
+}) {
   const navigate = useNavigate()
-  const back = useBack(host === "app" ? "/pots" : "/")
+  const leave = useBack(host === "app" ? "/pots" : "/")
   const deps = usePaylinkDeps()
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const { contacts } = useContactsDirectory()
+  const [screen, setScreen] = useState<Screen>(initialScreen ?? "home")
+  const back = () => (screen === "home" ? leave() : setScreen("home"))
 
   const params = useMemo<PaylinkParams | null>(() => {
     try {
@@ -110,27 +201,42 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
 
   const [status, setStatus] = useState<SplitLinkStatus>()
   const [signatureRows, setSignatureRows] = useState<PotSignatureRow[]>([])
+  const [executed, setExecuted] = useState<Set<string>>(new Set())
+  const [joined, setJoined] = useState<number[]>([])
+  const [keyOk, setKeyOk] = useState<boolean>()
+  const [savings, setSavings] = useState<{ value: bigint; apy?: number }>()
+  const [potAddress, setPotAddress] = useState<string>()
   const [loadError, setLoadError] = useState<string>()
   const [busy, setBusy] = useState<Busy>()
-  const [fundAmount, setFundAmount] = useState("")
+  const [declined, setDeclined] = useState<string[]>([])
   const { walletBalance } = useBalance()
-  // The member's deposit address for this pot: always one, renewed once funds reach it.
+  const liveApy = useLiveSavingsApy()
   const [depositAddress, setDepositAddress] = useState<{ address: string; ready: boolean }>()
   const deriving = useRef(false)
   const { copied, copy } = useCopy()
-  const [payoutInputs, setPayoutInputs] = useState<string[]>()
-  const [deliveries, setDeliveries] = useState<PotSignatureDelivery[]>()
-  // This wallet's deposit records: the pot's deposits by address, attributed to members.
   const [depositRecords, setDepositRecords] = useState(() => getSipaDepositGateway().records())
   useEffect(() => getSipaDepositGateway().subscribe(setDepositRecords), [])
 
-  // An open pot always shows an address of the member's: the stored one while nothing reached it,
-  // else a fresh derivation, announced in the background.
   const memberIndex = deps && params ? splitMemberIndex(params, deps.account.getAddress()) : -1
-  const open =
-    !!status && !status.settled && BigInt(Math.floor(Date.now() / 1000)) <= status.expiresAt
+  const memberCount = params?.members?.length ?? 0
+  const everyoneJoined = memberCount > 0 && joined.length >= memberCount
+  const open = !!status && !status.ended
+
   useEffect(() => {
-    if (!deps || !params || memberIndex < 0 || !open || deriving.current) return
+    if (!params || memberIndex < 0) return
+    void ownPotKeyMatches(params, memberIndex)
+      .then(setKeyOk)
+      .catch(() => setKeyOk(undefined))
+    void paylinkEscrowAddress(fragment, params).then((a) => {
+      setPotAddress(a.toString())
+      setDeclined(readList(declinedKey(a.toString())))
+    })
+  }, [params, memberIndex, fragment])
+
+  // A member's deposit address is offered once everyone has joined: the stored one while nothing
+  // reached it, else a fresh derivation, announced in the background.
+  useEffect(() => {
+    if (!deps || !params || memberIndex < 0 || !open || !everyoneJoined || deriving.current) return
     let stale = false
     deriving.current = true
     void (async () => {
@@ -167,18 +273,28 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
     return () => {
       stale = true
     }
-  }, [deps, params, fragment, memberIndex, open, depositRecords])
+  }, [deps, params, fragment, memberIndex, open, everyoneJoined, depositRecords])
 
   const refresh = useCallback(async () => {
     if (!deps || !params) return
     try {
-      const [{ status }, known] = await Promise.all([
+      const [{ status }, known, joinedSlots] = await Promise.all([
         splitLinkStatus(deps, fragment),
         knownSplitSignatures(fragment),
+        potJoinedSlots(fragment),
       ])
+      const hashes = [...new Set(known.rows.map((r) => r.proposalHash.toLowerCase()))]
       setStatus(status)
       setSignatureRows(known.rows)
+      setJoined(joinedSlots)
       setLoadError(undefined)
+      void executedPotProposals(deps, fragment, hashes)
+        .then(setExecuted)
+        .catch(() => undefined)
+      void potSavingsValue(status.savingsShares)
+        .then(setSavings)
+        .catch(() => undefined)
+      void syncPotJoin(deps, fragment).catch((e) => console.warn("[pots] join sync failed", e))
       // The bell diffs these reads; the screen's are the freshest.
       void paylinkEscrowAddress(fragment, params).then((escrow) =>
         PotStatusStore.get(webStorage).put(
@@ -191,7 +307,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
     }
   }, [deps, params, fragment])
 
-  // Live: poll while visible, refresh on return to the tab and on every signature landing.
+  // Live: poll while visible, refresh on return to the tab, on every signature and every join.
   useEffect(() => {
     if (!deps || !params) return
     const live = createLiveRefresher({
@@ -202,16 +318,32 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
         document.addEventListener("visibilitychange", listener)
         return () => document.removeEventListener("visibilitychange", listener)
       },
-      subscribe: [(listener) => PotSignatureStore.get().subscribe(listener)],
+      subscribe: [
+        (listener) => PotSignatureStore.get(webStorage).subscribe(listener),
+        (listener) => potJoinStore().subscribe(listener),
+      ],
     })
     live.start()
     live.trigger()
     return () => live.stop()
   }, [refresh, deps, params])
 
+  // Payouts are pushed, never claimed: any member's wallet that sees credits left pays them out.
+  const pushTried = useRef(0)
+  useEffect(() => {
+    if (!deps || !status || busy) return
+    const now = BigInt(Math.floor(Date.now() / 1000))
+    if (!potHasCreditsToPush(status, now - REFUND_DATE_MARGIN_S, params?.potGoal)) return
+    if (Date.now() - pushTried.current < LIVE_REFRESH_MS * 3) return
+    pushTried.current = Date.now()
+    void pushPotCredits(deps, fragment, { afterRefundDate: !status.ended })
+      .then(() => refresh())
+      .catch((e) => console.warn("[pots] payout push failed", e))
+  }, [deps, params, status, busy, fragment, refresh])
+
   if (!getConfig().splitLinksEnabled) {
     return (
-      <Shell host={host} title={title} onBack={back}>
+      <Shell host={host} title={title} onBack={leave}>
         <span className="ww-pot-hint" style={{ marginTop: 24 }}>
           Pots aren't enabled in this build.
         </span>
@@ -220,7 +352,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
   }
   if (!params) {
     return (
-      <Shell host={host} title={title} onBack={back}>
+      <Shell host={host} title={title} onBack={leave}>
         <span style={{ color: "var(--accent-pink)", fontSize: 14, marginTop: 24 }}>
           This link couldn't be read.
         </span>
@@ -233,7 +365,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
   if (!deps) {
     if (host === "app") {
       return (
-        <Shell host={host} title={title} onBack={back}>
+        <Shell host={host} title={title} onBack={leave}>
           <span className="ww-pot-hint" style={{ marginTop: 24 }}>
             Loading…
           </span>
@@ -241,7 +373,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
       )
     }
     return (
-      <Shell host={host} title={title} onBack={back}>
+      <Shell host={host} title={title} onBack={leave}>
         <div className="ww-pot-hero">
           <span className="ww-pot-hero__label">Open your wallet to see this pot.</span>
         </div>
@@ -254,11 +386,23 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
       </Shell>
     )
   }
+  const meIdx = memberIndex
+  // Member-only: the link arrives through each member's chat, so a non-member holding the URL
+  // gets a closed door, not a view of the pot.
+  if (meIdx < 0) {
+    return (
+      <Shell host={host} title={title} onBack={leave}>
+        <span className="ww-pot-hint" style={{ marginTop: 24 }}>
+          This pot isn't shared with your wallet.
+        </span>
+      </Shell>
+    )
+  }
   if (!status) {
     return (
-      <Shell host={host} title={title} onBack={back}>
+      <Shell host={host} title={title} onBack={leave}>
         <span className="ww-pot-hint" style={{ marginTop: 24 }}>
-          {loadError ? `Couldn't load this link: ${loadError}` : "Loading…"}
+          {loadError ? `Couldn't load this pot: ${loadError}` : "Loading…"}
         </span>
       </Shell>
     )
@@ -266,469 +410,410 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
 
   const members = params.members!
   const me = deps.account.getAddress().toString()
-  const meIdx = splitMemberIndex(params, deps.account.getAddress())
-  // Member-only: the link arrives through each member's chat, so a non-member holding the URL
-  // gets a closed door, not a view of the pot.
-  if (meIdx < 0) {
-    return (
-      <Shell host={host} title={title} onBack={back}>
-        <span className="ww-pot-hint" style={{ marginTop: 24 }}>
-          This pot isn't shared with your wallet.
-        </span>
-      </Shell>
-    )
-  }
   const labels = resolveMemberLabels(params, contacts, me)
   const who = (idx: number) => labels[idx]?.label ?? `#${idx}`
-  const nowSec = BigInt(Math.floor(Date.now() / 1000))
-  const expired = !status.settled && nowSec > status.expiresAt
-  const fmt = (v: bigint) => `$${formatUnits(v, decimals)}`
-  const creatorOnly = status.mode === "creator-only"
-  const isCreator = meIdx === 0
-
-  const contributedBy = (idx: number) =>
-    status.contributions.filter((c) => c.memberIndex === idx).reduce((acc, c) => acc + c.amount, 0n)
-  const myContrib = contributedBy(meIdx)
-  // Money the escrow holds beyond its slots: deposits by address, attributed per member by this
-  // wallet, plus anything it cannot match (a plain transfer, an address it has not synced yet).
-  const outside = status.held > status.potTotal ? status.held - status.potTotal : 0n
-  const tally = potDepositTally(depositRecords, fragment, members.length, decimals)
-  const byAddress = (idx: number) => tally.byMember[idx] ?? 0n
-  const matched = tally.byMember.reduce((a, b) => a + b, 0n)
-  const unmatched = outside > matched ? outside - matched : 0n
-  // A payout before expiry takes the whole escrow; after the slot payout, or after expiry, only
-  // the outside money is payable, and slotless.
-  const slotless = status.settled || expired
-  const payable = slotless ? outside : status.held
-  const defaultShare = (i: number) =>
-    (slotless ? 0n : contributedBy(i)) + byAddress(i) + (i === 0 ? unmatched : 0n)
-
-  // Signatures are what this device knows (its own + those gossiped to it). Group by proposal;
-  // the most-signed proposal seeds the editor unless the user has typed.
-  const byProposal = new Map<string, PotSignatureRow[]>()
-  for (const row of signatureRows) {
-    const list = byProposal.get(row.proposalHash) ?? []
-    list.push(row)
-    byProposal.set(row.proposalHash, list)
+  const whoAddress = (address: string) => {
+    const idx = members.findIndex((m) => m.toString().toLowerCase() === address.toLowerCase())
+    return idx >= 0 ? who(idx) : `${address.slice(0, 6)}…${address.slice(-4)}`
   }
-  const leading = [...byProposal.values()].sort((a, b) => b.length - a.length)[0]
-  const inputs =
-    payoutInputs ??
-    (leading && leading[0]!.amountsAtomic.length === members.length
-      ? leading[0]!.amountsAtomic.map((a) => formatUnits(BigInt(a), decimals))
-      : members.map((_, i) => (payable > 0n ? formatUnits(defaultShare(i), decimals) : "0")))
-  const parsedAmounts = inputs.map((v) => {
-    try {
-      return parseEscrowAmount(v || "0", decimals).atomic
-    } catch {
-      return undefined
-    }
-  })
-  const amountsValid = parsedAmounts.every((a) => a !== undefined)
-  const payoutSum = amountsValid ? parsedAmounts.reduce((a, b) => a! + b!, 0n)! : undefined
-  const remainder = payoutSum !== undefined ? payable - payoutSum : undefined
-  const sumsMatch = payoutSum !== undefined && payoutSum === payable
-  const proposalHash =
-    amountsValid && sumsMatch ? computeSplitProposalHash(parsedAmounts as bigint[]) : undefined
-  const signatures = proposalHash ? byProposal.get(proposalHash) ?? [] : []
-  const iSigned = signatures.some((s) => s.memberIndex === meIdx)
-  const enough = creatorOnly
-    ? signatures.some((s) => s.memberIndex === 0)
-    : signatures.length >= status.threshold
-  const toDistribute = (): PotMemberSignature[] =>
-    signatures.map((s) => ({ memberIndex: s.memberIndex, signature: s.signature }))
+  const fmt = (v: bigint) => usdAtomic(v, decimals)
+  const creatorOnly = status.mode === "creator-only"
+  const need = approvalsNeeded(status.mode, status.threshold)
 
-  const run = async (kind: Exclude<Busy, undefined>, fn: () => Promise<unknown>) => {
+  const contributed = members.map((_, i) =>
+    status.contributions.filter((c) => c.memberIndex === i).reduce((acc, c) => acc + c.amount, 0n),
+  )
+  const tally = potDepositTally(depositRecords, fragment, members.length, decimals)
+  const byAddress = members.map((_, i) => tally.byMember[i] ?? 0n)
+  const matched = byAddress.reduce((a, b) => a + b, 0n)
+  const outside = status.held > status.potTotal ? status.held - status.potTotal : 0n
+  const unmatched = outside > matched ? outside - matched : 0n
+  const pending = status.pendingPayouts.reduce((a, p) => a + p.amount, 0n)
+  const funds: PotFunds = {
+    cash: status.held,
+    savings: savings?.value ?? 0n,
+    pending,
+    slots: status.slots,
+  }
+
+  const groups = groupPotProposals(signatureRows, members.length)
+  const savingsAvailable = BigInt(status.savingsToken || "0") !== 0n
+  const savingsOn =
+    savingsAvailable &&
+    livePotSavings(params.potSavings ?? true, groups, status.mode, status.threshold)
+  const nowSec = Date.now() / 1000
+  const openGroups = groups.filter(
+    (g) =>
+      !executed.has(g.hash) &&
+      Number(g.proposal.validUntil) > nowSec &&
+      !declined.includes(g.hash) &&
+      g.proposal.action !== "savings-setting",
+  )
+  const signaturesOf = (g: PotProposalGroup) =>
+    g.rows.map((r) => ({ memberIndex: r.memberIndex, signature: r.signature }))
+
+  const locked =
+    keyOk === false
+      ? WRONG_POT_KEY
+      : !everyoneJoined
+      ? "Opens on its own when everyone has joined."
+      : null
+
+  const view: PotView = {
+    params,
+    status,
+    meIdx,
+    memberCount: members.length,
+    who,
+    whoAddress,
+    fmt,
+    decimals,
+    funds,
+    contributed: potAddedByMember(contributed, byAddress),
+    added: potAddedByMember(status.slots, byAddress),
+    byAddress,
+    need,
+    creatorOnly,
+    ...(groupTab ? { groupTab } : {}),
+    savingsAvailable,
+    savingsOn,
+    busy,
+  }
+
+  const act = async (kind: Exclude<Busy, undefined>, fn: () => Promise<unknown>) => {
     setBusy(kind)
     try {
       await fn()
       await refresh()
+      return true
     } catch (e) {
       showReportableError(e, REPORT_CONTEXT[kind])
+      return false
     } finally {
       setBusy(undefined)
     }
   }
 
-  // Signing that completes the threshold pays out in the same step: the escrow is the sender of
-  // every share, so the executor's one authorization is all a payout needs.
-  const sign = () =>
-    run("sign", async () => {
-      const result = await signSplitPayout(deps, fragment, parsedAmounts as bigint[])
-      setDeliveries(result.deliveries)
-      const withMine: PotMemberSignature[] = [
-        ...toDistribute().filter((s) => s.memberIndex !== meIdx),
-        { memberIndex: meIdx, signature: result.signature },
-      ]
-      if (withMine.length >= status.threshold) {
-        setBusy("execute")
-        await executeSplitPayout(deps, fragment, parsedAmounts as bigint[], withMine, { slotless })
+  /** Run `group` when this wallet's signature completes it. */
+  const runIfApproved = async (group: PotProposalGroup, mine?: PotSignatureRow) => {
+    const rows = mine ? [...group.rows.filter((r) => r.memberIndex !== meIdx), mine] : group.rows
+    const signers = [...new Set(rows.map((r) => r.memberIndex))]
+    if (!isApproved(signers, status.mode, status.threshold)) return
+    if (group.proposal.action === "savings-setting") return
+    setBusy("execute")
+    await run(
+      group.proposal,
+      rows.map((r) => ({ memberIndex: r.memberIndex, signature: r.signature })),
+    )
+  }
+
+  /** Run a proposal; a payout that settles the group's tab then records it. */
+  const run = async (proposal: PotProposal, signatures: PotMemberSignature[]) => {
+    const result = await runPotProposal(deps, fragment, proposal, signatures)
+    if (proposal.settles) groupTab?.onPayout?.(proposal, result.txHash)
+  }
+
+  const propose = (proposals: PotProposal[]) =>
+    act("sign", async () => {
+      const { signed } = await signPotProposals(deps, fragment, proposals)
+      setScreen("home")
+      for (const row of signed) {
+        const group: PotProposalGroup = {
+          hash: row.proposalHash.toLowerCase(),
+          proposal: proposals[signed.indexOf(row)]!,
+          signers: [meIdx],
+          rows: [row],
+          proposer: meIdx,
+          proposedAt: row.receivedAt,
+        }
+        await runIfApproved(group)
       }
     })
-  const execute = (sigs: PotMemberSignature[]) =>
-    run("execute", () =>
-      executeSplitPayout(deps, fragment, parsedAmounts as bigint[], sigs, { slotless }),
-    )
-  // Creator-only: one step. The creator's own signature is enough, so sign locally and execute.
-  const signAndExecute = () =>
-    run("execute", async () => {
-      const { signature } = await signSplitPayout(deps, fragment, parsedAmounts as bigint[])
-      await executeSplitPayout(
-        deps,
-        fragment,
-        parsedAmounts as bigint[],
-        [{ memberIndex: 0, signature }],
-        { slotless },
-      )
+
+  const approve = (group: PotProposalGroup) =>
+    act("sign", async () => {
+      const { signed } = await signPotProposals(deps, fragment, [group.proposal])
+      await runIfApproved(group, signed[0])
+      setScreen("home")
     })
 
-  const myPending = status.pendingPayouts.find((p) => p.memberIndex === meIdx)
+  const decline = (group: PotProposalGroup) => {
+    if (!potAddress) return
+    const next = [...new Set([...declined, group.hash])]
+    walletStorage.setItem(declinedKey(potAddress), JSON.stringify(next))
+    setDeclined(next)
+    setScreen("home")
+  }
 
-  const byAddressCard = outside > 0n && (
-    <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-      <div className="ww-pot-label">
-        <span className="zkm-field__label">Received by address</span>
-      </div>
-      {members.map((_, i) =>
-        byAddress(i) > 0n ? (
-          <Row key={i} label={who(i)} value={fmt(byAddress(i))} tone="green" />
-        ) : null,
-      )}
-      {unmatched > 0n && <Row label="Not matched to a member" value={fmt(unmatched)} />}
-      {slotless && (
-        <span className="ww-pot-hint" style={{ display: "block", marginTop: 4 }}>
-          {creatorOnly && !isCreator
-            ? `${who(0)} pays it out.`
-            : "Pays out through the editor below, on its own."}
-        </span>
-      )}
-    </Card>
-  )
+  const nudgedAt = (hash: string) => Number(walletStorage.getItem(nudgedKey(hash)) ?? 0)
+  const nudge = (group: PotProposalGroup) => {
+    const mine = group.rows.find((r) => r.memberIndex === meIdx)
+    if (!mine) return
+    walletStorage.setItem(nudgedKey(group.hash), String(Date.now()))
+    void act("sign", () => nudgePotProposal(deps, fragment, mine))
+  }
 
-  const payoutEditor = (
-    <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-      <div className="ww-pot-label">
-        <span className="zkm-field__label">Payout</span>
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {members.map((_, i) => (
-          <div key={i} className="ww-pot-row">
-            <span className="ww-pot-row__who">{who(i)}</span>
-            <div className="ww-pot-row__field">
-              <TextField
-                placeholder="0.00"
-                inputMode="decimal"
-                value={inputs[i]!}
-                onChange={(v: string) => setPayoutInputs(inputs.map((p, j) => (j === i ? v : p)))}
-              />
-            </div>
-            {remainder !== undefined && remainder > 0n && parsedAmounts[i] !== undefined && (
-              <button
-                type="button"
-                className="zkm-btn-reset ww-pot-row__action"
-                title="Give this member what is left to assign"
-                onClick={() =>
-                  setPayoutInputs(
-                    inputs.map((p, j) =>
-                      j === i ? formatUnits(parsedAmounts[i]! + remainder, decimals) : p,
-                    ),
-                  )
-                }
-              >
-                Rest
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="ww-pot-row" style={{ marginTop: 12 }}>
-        <span className="ww-pot-row__who ww-pot-muted">Total</span>
-        <span className="ww-pot-row__status" data-tone={sumsMatch ? "green" : undefined}>
-          {payoutSum !== undefined ? fmt(payoutSum) : "…"} of {fmt(payable)}
-        </span>
-      </div>
-      {remainder !== undefined && remainder !== 0n && (
-        <div className="ww-pot-row">
-          <span className="ww-pot-row__who ww-pot-muted">
-            {remainder > 0n ? "Left to assign" : "Over the pot"}
+  const toggleSavings = (on: boolean) =>
+    propose([
+      newPotProposal("savings-setting", members.length, {
+        setting: { on, seq: nextSavingsSeq(groups) },
+      }),
+    ])
+
+  const subtitle = groupTab
+    ? `In ${groupTab.name}`
+    : creatorOnly
+    ? `${meIdx === 0 ? "You decide" : `${who(0)} decides`}`
+    : `${need} of ${members.length} to move money`
+
+  // ── Sub-screens ──
+  if (screen !== "home") {
+    const proposalHash = typeof screen === "object" ? screen.proposal : undefined
+    const group = proposalHash ? groups.find((g) => g.hash === proposalHash) : undefined
+    return (
+      <Shell
+        host={host}
+        title={proposalHash ? "Proposal" : SCREEN_TITLE[screen as keyof typeof SCREEN_TITLE]}
+        subtitle={title}
+        onBack={back}
+      >
+        {locked && screen !== "add" && !group ? (
+          <span className="ww-pot-hint" style={{ marginTop: 24 }}>
+            {locked}
           </span>
-          <span className="ww-pot-row__status" data-tone={remainder < 0n ? "pink" : undefined}>
-            {fmt(remainder < 0n ? -remainder : remainder)}
-          </span>
-        </div>
-      )}
-      <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
-        Amounts must equal what the pot holds. If that changes, everyone signs again.
-      </span>
-
-      {creatorOnly ? (
-        <div style={{ marginTop: 12 }}>
-          <PrimaryGradientButton
-            title={busy === "execute" ? "Paying out…" : `Pay out ${fmt(payable)}`}
-            isDisabled={!!busy || !sumsMatch}
-            onClick={() => void signAndExecute()}
-          />
-        </div>
-      ) : (
-        <>
-          {proposalHash && (
-            <div style={{ marginTop: 8 }}>
-              <Row
-                label="Signed"
-                value={`${signatures.length} of ${status.threshold}`}
-                tone={enough ? "green" : undefined}
-              />
-              {signatures.length > 0 && (
-                <span className="ww-pot-hint" style={{ display: "block" }}>
-                  {signatures
-                    .map((s) => s.memberIndex)
-                    .sort((a, b) => a - b)
-                    .map(who)
-                    .join(", ")}
-                </span>
-              )}
-              <span className="ww-pot-hint" style={{ display: "block", marginTop: 4 }}>
-                Signatures travel in chat. This count is what your wallet has seen.
-              </span>
-            </div>
-          )}
-          {deliveries && deliveries.some((d) => !d.delivered) && (
-            <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
-              Not delivered to{" "}
-              {deliveries
-                .filter((d) => !d.delivered)
-                .map((d) => who(d.memberIndex))
-                .join(", ")}
-              . They see your signature once messaging catches up.
+        ) : screen === "add" ? (
+          locked ? (
+            <span className="ww-pot-hint" style={{ marginTop: 24 }}>
+              {locked}
             </span>
-          )}
-          <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-            {!iSigned && (
-              <PrimaryGradientButton
-                title={busy === "sign" ? "Signing…" : "Sign these amounts"}
-                isDisabled={!!busy || !sumsMatch}
-                onClick={() => void sign()}
-              />
-            )}
-            {iSigned && !enough && (
-              <PrimaryGradientButton
-                title="Signed. Waiting for others"
-                buttonStyle="dark"
-                isDisabled
-              />
-            )}
-            {enough && (
-              <PrimaryGradientButton
-                title={busy === "execute" ? "Paying out…" : `Pay out ${fmt(payable)}`}
-                isDisabled={!!busy}
-                onClick={() => void execute(toDistribute())}
-              />
-            )}
-          </div>
-        </>
-      )}
-    </Card>
-  )
-  const payoutRule = creatorOnly
-    ? `${isCreator ? "You decide" : `${who(0)} decides`} the payout`
-    : `${status.threshold} of ${status.memberCount} signatures to pay out`
+          ) : (
+            <PotAddView
+              view={view}
+              walletBalance={walletBalance}
+              depositAddress={depositAddress}
+              copied={copied}
+              onCopy={(a) => void copy(a)}
+              onAdd={(amount) =>
+                void act("fund", async () => {
+                  await fundSplitLinkWeb(deps, params, amount)
+                  setScreen("home")
+                })
+              }
+            />
+          )
+        ) : screen === "propose" ? (
+          <PotProposeView view={view} onPick={setScreen} onSavings={toggleSavings} />
+        ) : screen === "pay" ? (
+          <PotPayView view={view} onPropose={(p) => void propose([p])} />
+        ) : screen === "close" ? (
+          <PotCloseView view={view} onPropose={(p) => void propose([p])} />
+        ) : screen === "refund" ? (
+          <PotRefundView view={view} onPropose={(p) => void propose([p])} />
+        ) : group ? (
+          <PotProposalView
+            view={{ ...view, busy: locked ? "locked" : busy }}
+            group={group}
+            approved={isApproved(group.signers, status.mode, status.threshold)}
+            canNudge={Date.now() - nudgedAt(group.hash) > NUDGE_EVERY_MS}
+            onApprove={() => void approve(group)}
+            onRun={() =>
+              void act("execute", () => run(group.proposal, signaturesOf(group))).then(
+                (ok) => ok && setScreen("home"),
+              )
+            }
+            onDecline={() => decline(group)}
+            onNudge={() => nudge(group)}
+          />
+        ) : (
+          <span className="ww-pot-hint" style={{ marginTop: 24 }}>
+            This proposal is no longer open.
+          </span>
+        )}
+      </Shell>
+    )
+  }
+
+  // ── Ended ──
+  if (status.ended) {
+    const amounts = payoutAmounts(status, groups, executed)
+    const ending = endingProposal(status.ended, groups, executed)
+    const stillPending = (i: number) => status.pendingPayouts.some((p) => p.memberIndex === i)
+    const late = status.held > pending ? status.held - pending : 0n
+    const mine = amounts[meIdx] ?? 0n
+    const paidTotal = amounts.reduce((a, b) => a + b, 0n)
+    return (
+      <Shell host={host} title={title} subtitle={subtitle} onBack={leave}>
+        <div className="ww-pot-hero">
+          <DoubleCheckIcon size={40} />
+          <span className="ww-pot-hero__label">
+            {status.ended === "closed" ? "Paid out" : "Refunded"}
+          </span>
+          <span className="ww-pot-hero__amount">{fmt(mine > 0n ? mine : paidTotal)}</span>
+          <span className="ww-pot-hero__sub">
+            {mine === 0n
+              ? "went to members"
+              : stillPending(meIdx)
+              ? "is on its way to your balance"
+              : "is in your balance"}
+          </span>
+        </div>
+        <div className="ww-pay__summary" style={{ marginTop: 16 }}>
+          {members.map((_, i) => (
+            <Row
+              key={i}
+              label={who(i)}
+              value={stillPending(i) ? `${fmt(amounts[i] ?? 0n)} · sending` : fmt(amounts[i] ?? 0n)}
+              tone={stillPending(i) ? undefined : "green"}
+            />
+          ))}
+          {ending && <Row label="Approved by" value={ending.signers.map(who).join(", ")} />}
+        </div>
+        {late > 0n && (
+          <span className="ww-pot-hint" style={{ display: "block", marginTop: 12 }}>
+            {fmt(late)} arrived after the pot closed.
+          </span>
+        )}
+        <div style={{ marginTop: "auto", padding: "24px 0" }}>
+          <PrimaryGradientButton title="Done" buttonStyle="dark" onClick={leave} />
+        </div>
+      </Shell>
+    )
+  }
+
+  // ── Open ──
+  const held = status.held + (savings?.value ?? 0n)
+  const goal = params.potGoal
+  const percent = goal && goal > 0n ? Number((held * 100n) / goal) : 0
+  const pastRefundDate =
+    status.expiresAt > 0n &&
+    BigInt(Math.floor(nowSec)) > status.expiresAt &&
+    !(goal && status.held >= goal)
+  const goalLine = goal
+    ? `${held >= goal ? "Goal reached · " : ""}${fmt(held)} of ${fmt(goal)}${
+        params.potDate ? ` by ${potDateLabel(params.potDate)}` : ""
+      }`
+    : undefined
+  const savedIn = groups
+    .filter((g) => g.proposal.action === "savings-in" && executed.has(g.hash))
+    .reduce((a, g) => a + (g.proposal.savings?.amount ?? 0n), 0n)
+  const earned = savings && savedIn > 0n && savings.value > savedIn ? savings.value - savedIn : 0n
+  const rate = savingsRate(savings?.apy ?? (liveApy.settled ? liveApy.apy : undefined))
 
   return (
-    <Shell
-      host={host}
-      title={title}
-      subtitle={status.settled ? "paid out" : expired ? "expired" : payoutRule}
-      onBack={back}
-    >
-      {status.settled ? (
-        <>
-          <div className="ww-pot-hero">
-            <DoubleCheckIcon size={40} />
-            <span className="ww-pot-hero__amount" style={{ fontSize: 24 }}>
-              Paid out
-            </span>
-            <span className="ww-pot-hero__sub">A pot pays out once. This one is closed.</span>
-          </div>
-          {byAddressCard}
-          {payable > 0n && (!creatorOnly || isCreator) && payoutEditor}
-          {status.pendingPayouts.length > 0 && (
-            <Card radius={16} padding={16}>
-              <div className="ww-pot-label">
-                <span className="zkm-field__label">Unclaimed shares</span>
-              </div>
-              {status.pendingPayouts.map((p) => (
-                <Row
-                  key={p.memberIndex}
-                  label={who(p.memberIndex)}
-                  value={fmt(p.amount)}
-                  tone="green"
-                />
-              ))}
-            </Card>
-          )}
-          <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            {myPending ? (
-              <PrimaryGradientButton
-                title={busy === "claim" ? "Claiming…" : `Claim your ${fmt(myPending.amount)}`}
-                isDisabled={!!busy}
-                onClick={() =>
-                  run("claim", () =>
-                    claimSplitPayoutWeb(
-                      deps,
-                      fragment,
-                      Number(formatUnits(myPending.amount, decimals)),
-                    ),
-                  )
-                }
-              />
-            ) : (
-              <PrimaryGradientButton title="Done" buttonStyle="dark" onClick={back} />
-            )}
-          </div>
-        </>
-      ) : expired ? (
-        <>
-          <div className="ww-pot-hero">
-            <span className="ww-pot-hero__amount" style={{ fontSize: 24 }}>
-              Expired
-            </span>
-            <span className="ww-pot-hero__sub">
-              No payout happened. Each member takes back what they put in.
-            </span>
-          </div>
-          <Card radius={16} padding={16}>
-            {members.map((_, i) => (
-              <Row
-                key={i}
-                label={who(i)}
-                value={contributedBy(i) > 0n ? `${fmt(contributedBy(i))} to reclaim` : "nothing in"}
-                tone={contributedBy(i) > 0n ? "green" : undefined}
-              />
-            ))}
-          </Card>
-          {byAddressCard}
-          {payable > 0n && (!creatorOnly || isCreator) && payoutEditor}
-          <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            {myContrib > 0n ? (
-              <PrimaryGradientButton
-                title={busy === "reclaim" ? "Reclaiming…" : `Reclaim your ${fmt(myContrib)}`}
-                isDisabled={!!busy}
-                onClick={() =>
-                  run("reclaim", () =>
-                    reclaimSplitWeb(deps, fragment, Number(formatUnits(myContrib, decimals))),
-                  )
-                }
-              />
-            ) : (
-              <PrimaryGradientButton title="Done" buttonStyle="dark" onClick={back} />
-            )}
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="ww-pot-hero">
-            <span className="ww-pot-hero__label">In the pot</span>
-            <span className="ww-pot-hero__amount">{fmt(status.held)}</span>
-            <span className="ww-pot-hero__sub">
-              {status.contributions.length} contribution
-              {status.contributions.length === 1 ? "" : "s"} · {payoutRule}
-            </span>
-          </div>
+    <Shell host={host} title={title} subtitle={subtitle} onBack={leave}>
+      <div className="ww-pot-hero">
+        <span className="ww-pot-hero__label">In the pot</span>
+        <span className="ww-pot-hero__amount">{fmt(held)}</span>
+        {goalLine && <span className="ww-pot-hero__sub">{goalLine}</span>}
+        {savingsOn && (
+          <span className="ww-pot-hero__sub">
+            {rate ? `Earning ${rate}` : "Savings on"}
+            {earned > 0n ? ` · +${fmt(earned)} so far` : ""}
+          </span>
+        )}
+        {pastRefundDate && (
+          <span className="ww-pot-hero__sub">
+            The refund date has passed. Everyone gets back what they added.
+          </span>
+        )}
+      </div>
+      {goal && <ProgressBar percent={percent} />}
 
-          <Card radius={16} padding={16} style={{ marginTop: 16 }}>
-            <div className="ww-pot-label">
-              <span className="zkm-field__label">Members</span>
-            </div>
-            {members.map((_, i) => (
+      {locked && (
+        <span
+          className="ww-pot-hint"
+          data-tone={keyOk === false ? "pink" : undefined}
+          style={{ display: "block", marginTop: 12, textAlign: "center" }}
+        >
+          {locked}
+        </span>
+      )}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 16 }}>
+        <PrimaryGradientButton
+          title="Add to the pot"
+          isDisabled={!!locked || !!busy}
+          onClick={() => setScreen("add")}
+        />
+        <PrimaryGradientButton
+          title="Propose"
+          buttonStyle="dark"
+          isDisabled={!!locked || !!busy}
+          onClick={() => setScreen("propose")}
+        />
+      </div>
+      {busy && (
+        <span
+          className="ww-pot-hint"
+          style={{ display: "block", marginTop: 8, textAlign: "center" }}
+        >
+          {busy === "execute" ? "Running it. This can take a minute." : "Working…"}
+        </span>
+      )}
+
+      {openGroups.length > 0 && (
+        <div style={{ marginTop: 16 }}>
+          <div className="ww-pot-label">
+            <span className="zkm-field__label">Waiting for approval</span>
+          </div>
+          {openGroups.map((g) => {
+            const counted = creatorOnly ? (g.signers.includes(0) ? 1 : 0) : g.signers.length
+            return (
+              <SettingsRow
+                key={g.hash}
+                label={describePotProposal(g.proposal, whoAddress, fmt)}
+                labelSize={14}
+                description={`${who(g.proposer)} · ${Math.min(counted, need)} of ${need}`}
+                onClick={() => setScreen({ proposal: g.hash })}
+                trailing={
+                  <span className="ww-pot-row__status">
+                    {g.signers.includes(meIdx) ? "" : <span className="ww-pot-badge">!</span>}
+                    <RowChevron />
+                  </span>
+                }
+              />
+            )
+          })}
+        </div>
+      )}
+
+      <div style={{ marginTop: 16 }}>
+        <div className="ww-pot-label">
+          <span className="zkm-field__label">Who added</span>
+          <span className="ww-pot-label__count">{members.length} members</span>
+        </div>
+        <div className="ww-pay__summary">
+          {members.map((_, i) => {
+            const amount = contributed[i]! + byAddress[i]!
+            const onTheWay = tally.inFlight[i]
+            const value = !joined.includes(i)
+              ? "Waiting to join"
+              : amount > 0n
+              ? fmt(amount) + (onTheWay ? ` · ${fmt(onTheWay)} on the way` : "")
+              : onTheWay
+              ? `${fmt(onTheWay)} on the way`
+              : "Nothing yet"
+            return (
               <Row
                 key={i}
                 label={i === 0 ? `${who(i)} · Creator` : who(i)}
-                value={
-                  contributedBy(i) + byAddress(i) > 0n
-                    ? `in ${fmt(contributedBy(i) + byAddress(i))}` +
-                      (tally.inFlight[i] ? ` · ${fmt(tally.inFlight[i]!)} on the way` : "")
-                    : tally.inFlight[i]
-                    ? `${fmt(tally.inFlight[i]!)} on the way`
-                    : "nothing yet"
-                }
-                tone={contributedBy(i) + byAddress(i) > 0n ? "green" : undefined}
+                value={value}
+                tone={amount > 0n ? "green" : undefined}
               />
-            ))}
-          </Card>
+            )
+          })}
+          {unmatched > 0n && <Row label="Not matched to a member" value={fmt(unmatched)} />}
+        </div>
+      </div>
 
-          {byAddressCard}
-
-          <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-            <div className="ww-pot-label">
-              <span className="zkm-field__label">Add from your balance</span>
-            </div>
-            <span className="ww-pay__available">
-              Available: <b>${walletBalance}</b>
-            </span>
-            <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-              <div style={{ flex: 1 }}>
-                <TextField
-                  placeholder="0.00"
-                  inputMode="decimal"
-                  value={fundAmount}
-                  onChange={setFundAmount}
-                />
-              </div>
-              <div style={{ width: 120 }}>
-                <PrimaryGradientButton
-                  title={busy === "fund" ? "Adding…" : "Add"}
-                  isDisabled={!!busy || !(Number.parseFloat(fundAmount) > 0)}
-                  onClick={() =>
-                    run("fund", async () => {
-                      await fundSplitLinkWeb(deps, params, fundAmount)
-                      setFundAmount("")
-                    })
-                  }
-                />
-              </div>
-            </div>
-          </Card>
-
-          <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-            <div className="ww-pot-label">
-              <span className="zkm-field__label">Add from an Ethereum wallet</span>
-            </div>
-            {depositAddress ? (
-              <button
-                type="button"
-                className="zkm-btn-reset ww-pot-address"
-                title={depositAddress.address}
-                aria-label={copied ? "Address copied" : "Copy address"}
-                onClick={() => void copy(depositAddress.address)}
-              >
-                <L1AddressText address={depositAddress.address} />
-              </button>
-            ) : (
-              <span className="ww-pot-hint">Deriving your address…</span>
-            )}
-            {depositAddress && !depositAddress.ready && (
-              <BroadcastStatusRow address={depositAddress.address} />
-            )}
-            <span className="ww-pot-hint">
-              {copied
-                ? "Copied."
-                : "Send to this address from any Ethereum wallet. It counts as yours, and a new one appears once it arrives."}
-            </span>
-          </Card>
-
-          {payable > 0n && creatorOnly && !isCreator && (
-            <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-              <div className="ww-pot-label">
-                <span className="zkm-field__label">Payout</span>
-              </div>
-              <span className="ww-pot-hint">
-                {who(0)} decides the payout. Your share lands here when it happens.
-              </span>
-            </Card>
-          )}
-
-          {payable > 0n && (!creatorOnly || isCreator) && payoutEditor}
-        </>
+      {groupTab?.onOpenChat && (
+        <div style={{ marginTop: 16 }}>
+          <SettingsRow
+            label="Open chat"
+            labelSize={14}
+            onClick={groupTab.onOpenChat}
+            trailing={<RowChevron />}
+          />
+        </div>
       )}
     </Shell>
   )
@@ -761,15 +846,4 @@ function Shell({
     )
   }
   return <div className="ww-flow">{inner}</div>
-}
-
-function Row({ label, value, tone }: { label: string; value: string; tone?: "green" }) {
-  return (
-    <div className="ww-pot-row">
-      <span className="ww-pot-row__who ww-pot-muted">{label}</span>
-      <span className="ww-pot-row__status" data-tone={tone}>
-        {value}
-      </span>
-    </div>
-  )
 }

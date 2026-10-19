@@ -12,6 +12,7 @@ import {
   approvedContactTags,
   contactRowFromEntry,
   incomingRequestToRow,
+  PotJoinIngest,
   PotSignatureIngest,
   isPaymentContactEntry,
   type Contact,
@@ -19,6 +20,7 @@ import {
   type GroupLedgerStore,
   type IncomingRequestInput,
   type LinkJoinInput,
+  type PotJoinStore,
   type PotSignatureStore,
   type RequestSenderPolicy,
   type RequestStorage,
@@ -27,9 +29,11 @@ import {
   type RequestTerminalStatus,
 } from "@obsidion/front-core"
 import { verifyTag } from "../../features/contacts/registryResolution"
+import { createGroupPotPayoutResolver } from "../../features/group/groupPot"
 import { createGroupRosterResolver } from "../../features/group/groupSync"
 import type { DraftStorage } from "../../features/paylink/linkRecords"
 import {
+  createPotJoinVerifier,
   createPotRosterResolver,
   createPotSenderBindingResolver,
   createPotSignatureVerifier,
@@ -167,10 +171,27 @@ export function createPotSignatureIngest(
   )
 }
 
+/** Verified `pot-join` ingestion over the local link index, the live node, and the Registry. */
+export function createPotJoinIngest(
+  store: PotJoinStore,
+  linkIndex: DraftStorage,
+  getWallet: () => ObsidionWallet | undefined,
+  logger?: { warn(message: string, context?: Record<string, unknown>): void },
+): PotJoinIngest {
+  return new PotJoinIngest(
+    store,
+    createPotRosterResolver(linkIndex),
+    createPotJoinVerifier(getWallet),
+    createPotSenderBindingResolver(),
+    logger,
+  )
+}
+
 /**
  * Verified group-ledger ingestion over the local group index and the Registry. The roster is what
  * this browser has been told the group is; an entry from anyone outside it, or one whose signature
- * does not check out against the roster's key, is dropped on its own.
+ * does not check out against the roster's key, is dropped on its own. An edge a pot payout settled
+ * is checked against the group's approved pot payouts.
  */
 export function createGroupLedgerIngest(
   store: GroupLedgerStore,
@@ -182,5 +203,7 @@ export function createGroupLedgerIngest(
     createGroupRosterResolver(groupIndex),
     createPotSenderBindingResolver(),
     logger,
+    undefined,
+    createGroupPotPayoutResolver(),
   )
 }

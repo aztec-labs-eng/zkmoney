@@ -35,6 +35,8 @@ export interface PotDraft {
   createdAt: number
   /** What the members call it ("Ski trip"). Display only, and optional. */
   name?: string
+  /** The new-pot form's choices beyond mode and threshold. Goal in atomic units, decimal. */
+  settings?: { goal?: string; date?: number; refundIfMissed: boolean; savings: boolean }
 }
 
 export const SPLIT_MODE_LABEL: Record<SplitPayoutMode, string> = {

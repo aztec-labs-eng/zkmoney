@@ -34,11 +34,17 @@ function stateOf(balance: bigint, ledgerRows: number): LinkTotal["state"] {
 
 export function potTotalOf(status: SplitLinkStatus): LinkTotal {
   const ledgerRows = status.contributions.length + status.pendingPayouts.length
+  // Cash covers the slots plus deposits by address, unless some of it sits in savings.
+  const balance = status.held > status.potTotal ? status.held : status.potTotal
   return {
-    state: status.settled ? "settled" : stateOf(status.potTotal, ledgerRows),
-    balance: status.potTotal,
+    state: status.settled ? "settled" : stateOf(balance, ledgerRows),
+    balance,
     memberCount: status.memberCount,
-    settledLabel: status.settled ? "Paid out" : undefined,
+    settledLabel: status.settled
+      ? status.ended === "refunded"
+        ? "Refunded"
+        : "Paid out"
+      : undefined,
   }
 }
 

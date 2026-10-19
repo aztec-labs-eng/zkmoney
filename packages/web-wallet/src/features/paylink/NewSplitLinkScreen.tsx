@@ -9,13 +9,13 @@ import {
   resolveAssetConstants,
   sanitizePotName,
   RequestStorage,
-  useBalance,
   ContactStorage,
   useContactsDirectory,
   type ContactRow,
   type PaymentRequest,
 } from "@obsidion/front-core"
 import { decodePotPubkey } from "@obsidion/sdk"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   ConfirmationSheetDetailRow,
   CopyableLinkRow,
@@ -34,10 +34,10 @@ import { ContactPicker } from "../contacts/ContactPicker"
 import { verifyTag } from "../contacts/registryResolution"
 import { ownPotSigningPubkey, resolveXmtpAddress } from "../contacts/requestActions"
 import type { CreateStage, PaymentLink } from "./types"
-import { hasPendingDeposits } from "./sponsoredPaylink"
 import { rememberLink } from "./linkRecords"
 import { inviteRowState, useInviteResend, type InviteDelivery } from "./inviteResend"
-import { createSplitLink } from "./splitLink"
+import { createSplitLink, type PotSettings } from "./splitLink"
+import { NewPotForm, potDateLabel } from "./NewPotForm"
 import {
   clampPotName,
   clearPotDraft,
@@ -48,7 +48,6 @@ import {
   potInviteRequestId,
   potNameBytes,
   savePotDraft,
-  SPLIT_MODE_LABEL,
   type PotDraft,
   type PotDraftMember,
 } from "./potDraft"
@@ -58,7 +57,7 @@ import { PotsScreen } from "../../ui/screens/PotsScreen"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { StageProgress } from "../../ui/StageProgress"
 import { useBack, useCopy } from "../../ui/hooks"
-import { usd } from "../../ui/format"
+import { usdAtomic } from "../../ui/format"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 /** Remember a member's pot-signing key on their contact row; never throws. */
@@ -93,14 +92,26 @@ const stages: { key: CreateStage; label: string }[] = [
 ]
 
 const phaseSubtitle = (phase: Exclude<Phase, "success">): string => {
-  if (phase === "details") return "Split the bill, shared gifts, poker games"
+  if (phase === "details") return "Collect money up front to save as you spend."
   if (phase === "waiting") return "The pot starts as soon as everyone is in"
   if (phase === "confirm") return "Review and create"
   return "Creating the pot"
 }
 
 const MAX_MEMBERS = 10
-const EXPIRY_DAYS = 7
+
+/** The draft's form choices as `createSplitLink` takes them. */
+function draftSettings(draft: PotDraft, threshold: number): PotSettings {
+  const s = draft.settings
+  return {
+    mode: draft.mode,
+    threshold,
+    ...(s?.goal ? { goal: BigInt(s.goal) } : {}),
+    ...(s?.date ? { date: s.date } : {}),
+    refundIfMissed: !!s?.refundIfMissed,
+    savings: s?.savings ?? true,
+  }
+}
 
 /** XMTP deps for the invite/share legs, or null while the wallet identity isn't ready. */
 function potXmtpDeps(tokenAddress: string | undefined) {
@@ -133,15 +144,12 @@ export function NewSplitLinkScreen() {
   const navigate = useNavigate()
   const back = useBack("/pots")
   const deps = usePaylinkDeps()
-  const { walletAsset, walletBalance, assetsLoaded } = useBalance()
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
 
   const [draft, setDraft] = useState<PotDraft | null>(() => loadPotDraft(accountLocalStorage))
   const [phase, setPhase] = useState<Phase>(draft ? "waiting" : "details")
   const [selected, setSelected] = useState<PotDraftMember[]>(draft?.members ?? [])
   const [name, setName] = useState(draft?.name ?? "")
-  const [mode, setMode] = useState<SplitPayoutMode>(draft?.mode ?? "multisig")
-  const [threshold, setThreshold] = useState(draft?.threshold ?? 2)
-  const [seedAmount, setSeedAmount] = useState(draft?.seedAmount ?? "")
   const [joins, setJoins] = useState<Record<string, JoinState>>({})
   const [linkJoiners, setLinkJoiners] = useState<PaymentRequest[]>([])
   const [stage, setStage] = useState<CreateStage>()
@@ -197,15 +205,6 @@ export function NewSplitLinkScreen() {
   }, [refreshJoins])
 
   const memberCount = selected.length + 1
-  const clampedThreshold = Math.min(threshold, memberCount)
-  const seedParsed = Number.parseFloat(seedAmount)
-  const validSeed = seedAmount.trim() === "" || (Number.isFinite(seedParsed) && seedParsed > 0)
-  // Parked deposits are claimed lazily by the seed spend itself, so the gate stands down for them.
-  const overspent =
-    assetsLoaded &&
-    seedAmount.trim() !== "" &&
-    seedParsed > (walletAsset?.balance ?? 0) &&
-    !hasPendingDeposits()
   // Seatable, not merely invited: the roster commits to each member's signing pubkey — the one
   // the contact row already holds, else the one their join delivers. Anyone else is not in the
   // roster.
@@ -267,7 +266,7 @@ export function NewSplitLinkScreen() {
    * Submit the details. A roster whose members all carry a key starts the pot right away; otherwise
    * the draft is persisted, the members without a key are invited, and the screen waits for them.
    */
-  const startDraft = async () => {
+  const startDraft = async (formName: string | undefined, settings: PotSettings) => {
     if (!creator) return
     const xmtp = potXmtpDeps(deps?.tokenService?.tokenAddress?.toString())
     if (!xmtp) {
@@ -279,12 +278,19 @@ export function NewSplitLinkScreen() {
     const next: PotDraft = {
       draftId: newPotDraftId(),
       members: selected,
-      mode,
-      threshold: mode === "creator-only" ? 1 : clampedThreshold,
-      seedAmount,
+      mode: settings.mode,
+      threshold: settings.threshold,
+      seedAmount: "",
       createdAt: Date.now(),
-      name: sanitizePotName(name),
+      name: formName,
+      settings: {
+        ...(settings.goal ? { goal: settings.goal.toString() } : {}),
+        ...(settings.date ? { date: settings.date } : {}),
+        refundIfMissed: settings.refundIfMissed,
+        savings: settings.savings,
+      },
     }
+    setName(formName ?? "")
     persistDraft(next)
     if (allKeyed) {
       setBusy(false)
@@ -372,9 +378,6 @@ export function NewSplitLinkScreen() {
     setDraft(null)
     setSelected([])
     setName("")
-    setMode("multisig")
-    setThreshold(2)
-    setSeedAmount("")
     setPhase("details")
   }
 
@@ -429,14 +432,10 @@ export function NewSplitLinkScreen() {
       if (members.length < 2) throw new Error("two members have to join before you can start")
       const roster = { members, signerPubkeys, memberTags, name: draftName }
       const threshold = Math.min(draft.threshold, members.length)
-      const seed = draft.seedAmount.trim() === "" ? undefined : draft.seedAmount
       const created = await createSplitLink(
         deps!,
         roster,
-        draft.mode,
-        threshold,
-        EXPIRY_DAYS,
-        seed,
+        draftSettings(draft, threshold),
         setStage,
       )
       setLink(created)
@@ -505,7 +504,7 @@ export function NewSplitLinkScreen() {
     />
   )
 
-  /** Who may pay out. The tick box is the decision; the signature count is the detail it takes
+  /** Who approves moving money. The tick box is the decision; the count is the detail it takes
    *  over, so it stays in place and greys out rather than disappearing under the pointer. */
   const payoutRules = (
     creatorOnly: boolean,
@@ -516,21 +515,18 @@ export function NewSplitLinkScreen() {
     onInc: () => void,
   ) => (
     <div>
-      <div className="ww-pot-label">
-        <span className="zkm-field__label">Payout</span>
-      </div>
       <div className="ww-pay__summary">
         <div className="ww-pot-row">
-          <span className="ww-pot-row__who">Only I can pay out</span>
+          <span className="ww-pot-row__who">Just me</span>
           <GradientToggle isOn={creatorOnly} onChange={onToggle} />
         </div>
         <div className="ww-pot-row" data-disabled={creatorOnly || undefined}>
-          <span className="ww-pot-row__who">Signatures to pay out</span>
+          <span className="ww-pot-row__who">Moving money needs</span>
           <span className="ww-pot-step">
             <button
               type="button"
               className="zkm-btn-reset ww-pot-step__btn"
-              aria-label="Fewer signatures"
+              aria-label="Fewer approvals"
               disabled={creatorOnly}
               onClick={onDec}
             >
@@ -542,7 +538,7 @@ export function NewSplitLinkScreen() {
             <button
               type="button"
               className="zkm-btn-reset ww-pot-step__btn"
-              aria-label="More signatures"
+              aria-label="More approvals"
               disabled={creatorOnly}
               onClick={onInc}
             >
@@ -550,9 +546,6 @@ export function NewSplitLinkScreen() {
             </button>
           </span>
         </div>
-        <span className="ww-pot-hint">
-          {creatorOnly ? "You alone pick the amounts" : "Members who must sign the same amounts"}
-        </span>
       </div>
     </div>
   )
@@ -591,11 +584,7 @@ export function NewSplitLinkScreen() {
             <>
               <PayModalChrome
                 title={draftName ?? "Pot created"}
-                subtitle={
-                  Number(link.amount) > 0
-                    ? `Your $${link.amount} started it. It's on its way to each member's chat.`
-                    : "It's on its way to each member's chat."
-                }
+                subtitle="It's on its way to each member's chat."
                 onClose={back}
                 avatar={<DoubleCheckIcon size={40} />}
               />
@@ -622,6 +611,9 @@ export function NewSplitLinkScreen() {
                   </span>
                 )}
                 <CopyableLinkRow url={link.url} copied={copied} onCopy={() => copy(link.url)} />
+                <span className="ww-pot-hint">
+                  This link is the pot's key. Share it only with members.
+                </span>
                 <PrimaryGradientButton
                   title="View pot"
                   onClick={() => navigate(`/pots/pot#${link.fragment}`, { replace: true })}
@@ -638,8 +630,24 @@ export function NewSplitLinkScreen() {
               />
 
               {phase === "details" && (
-                <div className="ww-pay__form">
-                  {nameField(name, setName)}
+                <NewPotForm
+                  memberCount={memberCount}
+                  decimals={decimals}
+                  busy={busy}
+                  disabled={!ready}
+                  submitLabel={
+                    busy
+                      ? allKeyed
+                        ? "Starting the pot…"
+                        : "Sending invites…"
+                      : allKeyed
+                      ? "Create pot"
+                      : selected.length > 0
+                      ? "Send invites"
+                      : "Continue with an invite link"
+                  }
+                  onSubmit={(formName, settings) => void startDraft(formName, settings)}
+                >
                   <div>
                     <div className="ww-pot-label">
                       <span className="zkm-field__label">Members</span>
@@ -684,53 +692,11 @@ export function NewSplitLinkScreen() {
                         />
                       )}
                       <span className="ww-pot-hint">
-                        Invites go out in chat. You can also share an invite link after this step.
+                        Set when you create the pot. Up to {MAX_MEMBERS} people.
                       </span>
                     </div>
                   </div>
-                  {payoutRules(
-                    mode === "creator-only",
-                    clampedThreshold,
-                    memberCount,
-                    (on) => setMode(on ? "creator-only" : "multisig"),
-                    () => setThreshold((t) => Math.max(1, t - 1)),
-                    () => setThreshold((t) => Math.min(memberCount, t + 1)),
-                  )}
-                  <div className="ww-pay__field">
-                    <span className="ww-pay__available">
-                      Available: <b>${walletBalance}</b>
-                    </span>
-                    <TextField
-                      label="Start with (optional)"
-                      placeholder="0.00"
-                      inputMode="decimal"
-                      value={seedAmount}
-                      onChange={setSeedAmount}
-                      error={
-                        overspent
-                          ? `Not enough funds. Balance $${walletBalance}`
-                          : seedAmount.trim() !== "" && !validSeed
-                          ? "Enter a valid amount"
-                          : undefined
-                      }
-                    />
-                  </div>
-                  <PrimaryGradientButton
-                    title={
-                      busy
-                        ? allKeyed
-                          ? "Starting the pot…"
-                          : "Sending invites…"
-                        : allKeyed
-                        ? "Start the pot"
-                        : selected.length > 0
-                        ? "Send invites"
-                        : "Continue with an invite link"
-                    }
-                    isDisabled={!validSeed || overspent || busy || !ready}
-                    onClick={() => void startDraft()}
-                  />
-                </div>
+                </NewPotForm>
               )}
 
               {phase === "waiting" && draft && (
@@ -818,17 +784,14 @@ export function NewSplitLinkScreen() {
                     (on) => {
                       const next: SplitPayoutMode = on ? "creator-only" : "multisig"
                       persistDraft({ ...draft, mode: next })
-                      setMode(next)
                     },
                     () => {
                       const t = Math.max(1, draft.threshold - 1)
                       persistDraft({ ...draft, threshold: t })
-                      setThreshold(t)
                     },
                     () => {
                       const t = Math.min(rosterSize, draft.threshold + 1)
                       persistDraft({ ...draft, threshold: t })
-                      setThreshold(t)
                     },
                   )}
                   <span className="ww-pot-hint">
@@ -863,18 +826,6 @@ export function NewSplitLinkScreen() {
                   >
                     <Icon name="chevron-left" size={14} color="var(--text-primary)" />
                   </button>
-                  <div className="ww-pot-hero" style={{ padding: 0 }}>
-                    <span className="ww-pot-hero__label">
-                      {draft.seedAmount.trim() !== ""
-                        ? "Your first contribution"
-                        : "Starting empty"}
-                    </span>
-                    <span className="ww-pot-hero__amount">
-                      {draft.seedAmount.trim() !== ""
-                        ? usd(Number.parseFloat(draft.seedAmount))
-                        : "$0.00"}
-                    </span>
-                  </div>
                   <div className="ww-pay__summary">
                     {draftName && <ConfirmationSheetDetailRow label="Name" value={draftName} />}
                     <ConfirmationSheetDetailRow
@@ -885,22 +836,32 @@ export function NewSplitLinkScreen() {
                       ].join(", ")}`}
                     />
                     <ConfirmationSheetDetailRow
-                      label="Payout"
-                      value={SPLIT_MODE_LABEL[draft.mode]}
+                      label="Goal"
+                      value={
+                        draft.settings?.goal
+                          ? usdAtomic(BigInt(draft.settings.goal), decimals) +
+                            (draft.settings.date ? ` by ${potDateLabel(draft.settings.date)}` : "")
+                          : "No goal"
+                      }
                     />
-                    {draft.mode === "multisig" && (
+                    <ConfirmationSheetDetailRow
+                      label="Moving money needs"
+                      value={
+                        draft.mode === "creator-only"
+                          ? "Just me"
+                          : `${Math.min(draft.threshold, seatCount)} of ${seatCount}`
+                      }
+                    />
+                    <ConfirmationSheetDetailRow
+                      label="Savings"
+                      value={draft.settings?.savings === false ? "Off" : "On"}
+                    />
+                    {draft.settings?.goal && (
                       <ConfirmationSheetDetailRow
-                        label="Signatures to pay out"
-                        value={`${Math.min(draft.threshold, seatCount)} of ${seatCount}`}
+                        label="If the goal is missed"
+                        value={draft.settings.refundIfMissed ? "Refund everyone" : "Decide then"}
                       />
                     )}
-                    <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
-                    <ConfirmationSheetDetailRow label="Expires" value={`${EXPIRY_DAYS} days`} />
-                    <hr className="ww-divider" />
-                    <ConfirmationSheetDetailRow
-                      label="Network fee"
-                      value="Paid from your balance"
-                    />
                   </div>
                   {leftOut.length > 0 && (
                     <span className="ww-pot-hint" data-tone="pink">
@@ -910,17 +871,11 @@ export function NewSplitLinkScreen() {
                     </span>
                   )}
                   <span className="ww-pot-hint">
-                    Creating sends the pot to each member's chat. Members add funds any time. One
-                    payout, then it closes.
+                    Creating sends the pot to each member's chat. It opens on its own when everyone
+                    has joined.
                   </span>
                   <PrimaryGradientButton
-                    title={
-                      ready
-                        ? draft.seedAmount.trim() !== ""
-                          ? `Create & add ${usd(Number.parseFloat(draft.seedAmount))}`
-                          : "Create pot"
-                        : "Connecting…"
-                    }
+                    title={ready ? "Create pot" : "Connecting…"}
                     isDisabled={!ready}
                     onClick={() => void create()}
                   />

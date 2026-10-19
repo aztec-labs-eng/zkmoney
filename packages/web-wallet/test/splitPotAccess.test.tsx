@@ -20,12 +20,16 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     typeof v === "string" && v.trim() !== "" ? v.trim() : undefined,
   parseEscrowAmount: vi.fn(),
   PotSignatureStore: { get: () => ({ subscribe: () => () => {} }) },
+  PotStatusStore: { get: () => ({ put: async () => {} }) },
+  potStatusSnapshot: () => ({}),
   useContactsDirectory: () => ({ contacts: [] }),
   useBalance: () => ({ walletAsset: undefined, walletBalance: "0.00", assetsLoaded: true }),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  computeSplitProposalHash: vi.fn(),
+vi.mock("../src/features/savings/savingsGateway", () => ({
+  useLiveSavingsApy: () => ({ settled: false }),
+}))
+vi.mock("../src/features/paylink/potRoster", () => ({
+  paylinkEscrowAddress: async () => ({ toString: () => "0xpot" }),
 }))
 vi.mock("../src/features/paylink/liveRefresh", () => ({
   createLiveRefresher: (deps: { refresh: () => Promise<void> }) => ({
@@ -64,24 +68,22 @@ vi.mock("../src/features/paylink/splitLink", () => ({
     members: [{ toString: () => "0xa" }, { toString: () => "0xb" }],
   }),
   splitMemberIndex: (...args: unknown[]) => memberIndex(...(args as [])),
-  splitLinkStatus: vi.fn(async () => ({
-    status: {
-      settled: false,
-      potTotal: 0n,
-      expiresAt: 999999999999n,
-      mode: "multisig",
-      threshold: 2,
-      memberCount: 2,
-      contributions: [],
-      pendingPayouts: [],
-    },
-  })),
+  splitLinkStatus: vi.fn(async () => ({ status: {} })),
   knownSplitSignatures: vi.fn(async () => ({ potAddress: "0xpot", rows: [] })),
-  claimSplitPayoutWeb: vi.fn(),
+  executedPotProposals: async () => new Set(),
+  potJoinedSlots: async () => [],
+  potJoinStore: () => ({ subscribe: () => () => {} }),
+  ownPotKeyMatches: async () => true,
+  potSavingsValue: async () => undefined,
+  potSavingsToken: async () => undefined,
+  potHasCreditsToPush: () => false,
+  pushPotCredits: vi.fn(),
+  runPotProposal: vi.fn(),
+  signPotProposals: vi.fn(),
+  syncPotJoin: async () => {},
   fundSplitLinkWeb: vi.fn(),
-  reclaimSplitWeb: vi.fn(),
-  signSplitPayout: vi.fn(),
-  executeSplitPayout: vi.fn(),
+  nudgePotProposal: vi.fn(),
+  WRONG_POT_KEY: "This pot has the wrong key for you.",
 }))
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -91,6 +93,11 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   ScreenNavBar: () => null,
   TextField: () => null,
+  SettingsRow: () => null,
+  RowChevron: () => null,
+  ComingSoonPill: () => null,
+  GradientToggle: () => null,
+  AmountChipRow: () => null,
 }))
 
 const { SplitLinkScreen, SplitPotScreen } = await import("../src/features/paylink/SplitLinkScreen")
@@ -149,8 +156,8 @@ describe("SplitLinkScreen access gates", () => {
     memberIndex.mockReturnValue(-1)
     await render()
     expect(container.textContent).toContain("This pot isn't shared with your wallet")
-    expect(container.textContent).not.toContain("Add funds")
-    expect(container.textContent).not.toContain("Payout")
+    expect(container.textContent).not.toContain("Add to the pot")
+    expect(container.textContent).not.toContain("Propose")
     expect(container.textContent).not.toContain("watch")
   })
 
@@ -166,7 +173,7 @@ describe("SplitLinkScreen access gates", () => {
     memberIndex.mockReturnValue(-1)
     await renderInApp()
     expect(container.textContent).toContain("This pot isn't shared with your wallet")
-    expect(container.textContent).not.toContain("Add funds")
-    expect(container.textContent).not.toContain("Payout")
+    expect(container.textContent).not.toContain("Add to the pot")
+    expect(container.textContent).not.toContain("Propose")
   })
 })

@@ -1,0 +1,156 @@
+/** The one new-pot form: where the pot lives, an optional goal and date, the refund setting only
+ *  for a goal with a date, and savings shown as coming soon where the profile has none. */
+import React, { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const savingsToken = vi.hoisted(() => ({ value: "0x01" as string | undefined }))
+
+vi.mock("../src/features/paylink/splitLink", () => ({
+  potSavingsToken: async () => savingsToken.value,
+}))
+vi.mock("../src/features/savings/savingsGateway", () => ({
+  useLiveSavingsApy: () => ({ settled: true, apy: 0.045 }),
+}))
+vi.mock("@obsidion/web-ds", () => {
+  type P = Record<string, unknown>
+  return {
+    RowChevron: () => null,
+    ComingSoonPill: () => <span>Coming soon</span>,
+    PrimaryGradientButton: ({ title, onClick, isDisabled }: P) => (
+      <button aria-label={title as string} disabled={!!isDisabled} onClick={onClick as () => void}>
+        {title as string}
+      </button>
+    ),
+    SettingsRow: ({ label, trailing, onClick, disabled }: P) => (
+      <button aria-label={label as string} disabled={!!disabled} onClick={onClick as () => void}>
+        {label as string}
+        {trailing as React.ReactNode}
+      </button>
+    ),
+    TextField: ({ label, placeholder, value, onChange, disabled }: P) => (
+      <input
+        aria-label={(label ?? placeholder) as string}
+        placeholder={placeholder as string}
+        disabled={!!disabled}
+        value={value as string}
+        onChange={(e) => (onChange as (v: string) => void)(e.target.value)}
+      />
+    ),
+  }
+})
+
+const { NewPotForm } = await import("../src/features/paylink/NewPotForm")
+
+let container: HTMLDivElement
+let root: Root
+const onSubmit = vi.fn()
+
+async function render(groupName?: string) {
+  await act(async () => {
+    root.render(
+      <NewPotForm groupName={groupName} memberCount={4} decimals={6} onSubmit={onSubmit} />,
+    )
+  })
+  await act(async () => {})
+}
+
+const control = (label: string) =>
+  container.querySelector<HTMLButtonElement | HTMLInputElement>(`[aria-label="${label}"]`)
+const option = (text: string) =>
+  [...container.querySelectorAll("button")].find((b) => b.textContent === text)
+
+async function click(el: Element | null | undefined) {
+  if (!el) throw new Error("no such control")
+  await act(async () => (el as HTMLElement).click())
+}
+
+async function type(label: string, value: string) {
+  const input = control(label) as HTMLInputElement
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+}
+
+beforeEach(() => {
+  container = document.createElement("div")
+  document.body.appendChild(container)
+  root = createRoot(container)
+  savingsToken.value = "0x01"
+  onSubmit.mockClear()
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+})
+
+describe("NewPotForm", () => {
+  it("names where the pot lives and what starts it", async () => {
+    await render()
+    expect(container.textContent).toContain("On its own, not in a group")
+    expect(control("Create pot")).not.toBeNull()
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await render("Lisbon trip")
+    expect(container.textContent).toContain("In Lisbon trip")
+    expect(control("Start the pot")).not.toBeNull()
+  })
+
+  it("defaults to everyone deciding, 2 of n, savings on, and decide then", async () => {
+    await render()
+    expect(container.textContent).toContain("Everyone · 4")
+    expect(container.textContent).toContain("2 of 4")
+    expect(container.textContent).toContain("On · 4.5% a year")
+    expect(container.textContent).toContain("Decide then")
+  })
+
+  it("drops the goal and the missed-goal setting for No goal", async () => {
+    await render()
+    await click(option("No goal"))
+    expect((control("Goal") as HTMLInputElement).placeholder).toBe("Any amount")
+    expect(control("If the goal is missed")).toBeNull()
+  })
+
+  it("refunds a missed goal only with a date, and commits to it", async () => {
+    await render()
+    await type("What it's for", "Flights")
+    await type("Goal", "2000")
+    await click(control("If the goal is missed"))
+    expect(option("Refund everyone")!.disabled).toBe(true)
+
+    await click(option("By a date"))
+    await type("Date", "2099-12-01")
+    await click(control("If the goal is missed"))
+    await click(option("Refund everyone"))
+    await click(control("Create pot"))
+
+    const [name, settings] = onSubmit.mock.calls[0]!
+    expect(name).toBe("Flights")
+    expect(settings).toMatchObject({
+      mode: "multisig",
+      threshold: 2,
+      goal: 2_000_000_000n,
+      refundIfMissed: true,
+      savings: true,
+    })
+    expect(settings.date).toBeGreaterThan(Date.now() / 1000)
+  })
+
+  it("shows savings as coming soon where the profile has none", async () => {
+    savingsToken.value = undefined
+    await render()
+    expect(container.textContent).toContain("Coming soon")
+    await click(control("Create pot"))
+    expect(onSubmit.mock.calls[0]![1].savings).toBe(false)
+  })
+
+  it("lets the creator alone decide", async () => {
+    await render()
+    await click(control("Who decides"))
+    await click(option("Just me"))
+    await click(control("Create pot"))
+    expect(onSubmit.mock.calls[0]![1]).toMatchObject({ mode: "creator-only", threshold: 1 })
+  })
+})

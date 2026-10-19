@@ -1,39 +1,51 @@
 /**
- * Web glue for pots (shared-balance paylinks that pay out once): the same ClaimFPC-sponsored rail
- * as the direct/email flavors — every on-chain split leg rides a NO_FROM FPC batch via the
- * sponsored split methods on `PaylinkService`. Payout approval is off-chain: a member signs the
- * proposal with their pot-signing key and gossips it over XMTP; whoever holds enough signatures
- * executes. This module supplies the web inputs (sponsor context, master secret, amount parsing,
- * activity rows, signature storage + routing) and the fragment round-trips.
+ * Web glue for pots. Every on-chain pot call rides the ClaimFPC-sponsored rail through
+ * `PaylinkService`. Anything that moves the pot is a proposal: members sign it with their pot key
+ * and gossip the signature over XMTP; whichever wallet sees enough signatures runs it. Payouts are
+ * pushed to each member's own address, never claimed.
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { Point } from "@aztec/foundation/curves/grumpkin"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { formatUnits } from "viem"
 import {
   PaylinkService,
+  derivePotSigningPubkey,
   encodePaylinkInline,
   decodePaylinkInline,
   encodePotPubkey,
   nextOperationId,
   PaylinkActionEnum,
+  potProposalToWire,
+  signPotJoin,
   signPotProposal,
   type PaylinkParams,
+  type PotExecution,
   type PotMemberSignature,
+  type PotProposal,
 } from "@obsidion/sdk"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SplitLinkStatus, SplitPayoutMode } from "@obsidion/core/types"
 import {
   getActiveNetworkId,
   parseEscrowAmount,
+  PotJoinStore,
   PotSignatureStore,
+  readSavingsPosition,
+  readSavingsVault,
+  sanitizePotName,
+  tupleField,
   type PotSignatureRow,
 } from "@obsidion/front-core"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { walletStorage } from "../../platform/storage/walletStorage"
 import { resolveXmtpAddress } from "../contacts/requestActions"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { chainBinding, paylinkEscrowAddress, rosterTags } from "./potRoster"
 import { getConfig } from "../../config/env"
+import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
@@ -88,6 +100,19 @@ async function requireMasterSecret() {
   return masterSecret
 }
 
+export const WRONG_POT_KEY = "This pot has the wrong key for you."
+
+/** Whether the roster holds this wallet's own pot key at its slot. */
+export async function ownPotKeyMatches(
+  params: PaylinkParams,
+  memberIndex: number,
+): Promise<boolean> {
+  const listed = params.signerPubkeys?.[memberIndex]
+  if (!listed) return false
+  const own = await derivePotSigningPubkey(await requireMasterSecret())
+  return encodePotPubkey(own) === encodePotPubkey(listed)
+}
+
 export interface SplitRosterInput {
   /** Slot 0 is the creator. */
   members: AztecAddress[]
@@ -97,50 +122,83 @@ export interface SplitRosterInput {
   name?: string
 }
 
-/**
- * Create a pot: mint its link, which nothing on chain has to see, then seed it with the creator's
- * first contribution when `seedAmountDisplay` is set (the pot's first tx — it works fine without).
- */
+/** What the new-pot form decides. */
+export interface PotSettings {
+  mode: SplitPayoutMode
+  threshold: number
+  /** Atomic units; absent = no goal. */
+  goal?: bigint
+  /** Unix seconds; absent = no date. */
+  date?: number
+  /** A missed goal refunds everyone after `date`; otherwise the members decide then. */
+  refundIfMissed: boolean
+  /** Savings start on. */
+  savings: boolean
+  groupId?: string
+}
+
+/** The profile's savings token, or undefined where it lists no Sky deployment. */
+export async function potSavingsToken(): Promise<AztecAddress | undefined> {
+  const { getSavingsTuple } = await import("../savings/savingsGateway")
+  const tuple = await getSavingsTuple(getConfig()).catch(() => undefined)
+  return tuple ? AztecAddress.fromStringUnsafe(tuple.l2Token) : undefined
+}
+
+/** What the pot's savings shares redeem for now, and the rate they earn. */
+export async function potSavingsValue(
+  shares: bigint,
+): Promise<{ value: bigint; apy?: number } | undefined> {
+  const { getSavingsTuple } = await import("../savings/savingsGateway")
+  const config = getConfig()
+  const tuple = await getSavingsTuple(config).catch(() => undefined)
+  if (!tuple) return undefined
+  if (shares === 0n) return { value: 0n }
+  const client = l1PublicClient(config)
+  const vault = await readSavingsVault(client, tupleField(tuple, "portal"))
+  const position = await readSavingsPosition(client, vault, shares, { l1ChainId: config.l1ChainId })
+  return { value: position.value, ...(position.apy !== undefined ? { apy: position.apy } : {}) }
+}
+
+/** The refund date the escrow commits to: only a goal that refunds when missed has one. */
+export function potRefundDate(
+  settings: Pick<PotSettings, "goal" | "date" | "refundIfMissed">,
+): bigint {
+  return settings.refundIfMissed && settings.goal && settings.date ? BigInt(settings.date) : 0n
+}
+
+/** Mint a pot's link. Nothing goes on chain until the first contribution. */
 export async function createSplitLink(
   deps: SplitLinkDeps,
   roster: SplitRosterInput,
-  mode: SplitPayoutMode,
-  threshold: number,
-  expiryDays: number,
-  seedAmountDisplay?: string,
+  settings: PotSettings,
   onStage?: (stage: CreateStage) => void,
 ): Promise<PaymentLink> {
   onStage?.("building")
-  const svc = service(deps)
   const masterSecret = await requireMasterSecret()
-  const block = await deps.wallet.node.getBlock("latest" as never)
-  if (!block) throw new Error("no L2 block — is the node running?")
-  const expiresAt = block.header.globalVariables.timestamp + BigInt(expiryDays) * 86400n
-
-  const params = await svc.mintSplitLink({
+  const savingsToken = await potSavingsToken()
+  const params = await service(deps).mintSplitLink({
     members: roster.members,
     signerPubkeys: roster.signerPubkeys,
-    mode,
-    threshold: mode === "creator-only" ? 1 : threshold,
-    expiresAt,
+    mode: settings.mode,
+    threshold: settings.mode === "creator-only" ? 1 : settings.threshold,
+    expiresAt: potRefundDate(settings),
     token: deps.tokenService.tokenAddress,
+    savingsToken,
+    goal: settings.goal,
+    date: settings.date,
+    savings: !!savingsToken && settings.savings,
+    groupId: settings.groupId,
     masterSecret,
   })
   params.memberTags = roster.memberTags
   params.name = roster.name
-
-  let seededHuman = 0
-  if (seedAmountDisplay) {
-    const { human } = await fundSplitLinkWeb(deps, params, seedAmountDisplay, svc)
-    seededHuman = human
-  }
 
   onStage?.("submitting")
   const fragment = encodePaylinkInline(params)
   return {
     url: `${location.origin}/link#${fragment}`,
     fragment,
-    amount: seededHuman.toString(),
+    amount: "0",
     status: "unclaimed",
     flavor: "split",
   }
@@ -151,14 +209,12 @@ export async function fundSplitLinkWeb(
   deps: SplitLinkDeps,
   paramsOrFragment: PaylinkParams | string,
   amountDisplay: string,
-  reuseService?: PaylinkService,
 ): Promise<{ txHash: string; human: number }> {
   const params =
     typeof paramsOrFragment === "string" ? decodeSplitFragment(paramsOrFragment) : paramsOrFragment
-  const svc = reuseService ?? service(deps)
+  const svc = service(deps)
   const { atomic, human } = parseEscrowAmount(amountDisplay, decimals())
-  // Parked L1 funding deposits are claimed lazily by the first spend — same rail as the
-  // direct-link create.
+  // Parked L1 funding deposits are claimed lazily by the first spend.
   await redeemPendingDeposits(deps)
 
   const { queueId, operationId } = await startPaylinkRow(
@@ -189,43 +245,19 @@ export interface PotSignatureDelivery {
   delivered: boolean
 }
 
-/**
- * Sign a payout proposal locally (no tx, no passkey: the master secret is in memory), remember
- * the signature, and gossip it to every other member so any of them can execute. `amounts` is one
- * atomic value per member, roster order, summing to the pot.
- */
-export async function signSplitPayout(
-  deps: SplitLinkDeps,
-  fragment: string,
-  amounts: bigint[],
-): Promise<{ proposalHash: string; signature: string; deliveries: PotSignatureDelivery[] }> {
-  const params = decodeSplitFragment(fragment)
-  const meIdx = splitMemberIndex(params, deps.account.getAddress())
-  if (meIdx < 0) throw new Error("not a member of this pot")
-  const masterSecret = await requireMasterSecret()
-  const potAddress = await paylinkEscrowAddress(fragment, params)
-  const { signature, proposalHash } = await signPotProposal({
-    masterSecret,
-    potAddress,
-    ...(await chainBinding(deps.wallet)),
-    amounts,
-  })
-  const amountsAtomic = amounts.map((a) => a.toString())
-  await PotSignatureStore.get().addIfAbsent(potAddress.toString(), {
-    proposalHash,
-    amountsAtomic,
-    memberIndex: meIdx,
-    pubkey: encodePotPubkey(params.signerPubkeys![meIdx]!),
-    signature,
-    mine: true,
-    receivedAt: Date.now(),
-  })
-
+/** Gossip one signed proposal to every other member. */
+async function broadcastPotRow(
+  params: PaylinkParams,
+  potAddress: string,
+  meIdx: number,
+  rows: Pick<PotSignatureRow, "proposalHash" | "proposal" | "bundleId" | "signature">[],
+): Promise<PotSignatureDelivery[]> {
   const broadcaster = getRequestBroadcaster()
   const senderTag = loadWalletIdentity()?.handle
   const networkId = getActiveNetworkId()
   const tags = await rosterTags(params)
-  const deliveries = await Promise.all(
+  const potName = sanitizePotName(params.name)
+  const out = await Promise.all(
     params.members!.map(async (_, memberIndex): Promise<PotSignatureDelivery | null> => {
       if (memberIndex === meIdx) return null
       const tag = tags[memberIndex] ?? null
@@ -233,116 +265,172 @@ export async function signSplitPayout(
         return { memberIndex, tag, delivered: false }
       }
       try {
-        const result = await broadcaster.broadcastPotSignature({
-          recipientXmtpAddress: await resolveXmtpAddress(tag),
-          potAddress: potAddress.toString(),
-          networkId,
-          proposalHash,
-          amountsAtomic,
-          memberIndex: meIdx,
-          senderTag,
-          signature,
-        })
-        return { memberIndex, tag, delivered: result.status === "sent" }
+        const recipientXmtpAddress = await resolveXmtpAddress(tag)
+        let delivered = true
+        for (const row of rows) {
+          const result = await broadcaster.broadcastPotSignature({
+            recipientXmtpAddress,
+            potAddress,
+            networkId,
+            proposalHash: row.proposalHash,
+            proposal: row.proposal,
+            ...(row.bundleId ? { bundleId: row.bundleId } : {}),
+            memberIndex: meIdx,
+            senderTag,
+            signature: row.signature,
+            ...(potName ? { potName } : {}),
+          })
+          delivered &&= result.status === "sent"
+        }
+        return { memberIndex, tag, delivered }
       } catch {
         return { memberIndex, tag, delivered: false }
       }
     }),
   )
-  return {
-    proposalHash,
-    signature,
-    deliveries: deliveries.filter((d): d is PotSignatureDelivery => d !== null),
-  }
+  return out.filter((d): d is PotSignatureDelivery => d !== null)
 }
 
-/** Execute the payout with the signatures this device holds for `amounts` (one sponsored tx). */
-export async function executeSplitPayout(
+/**
+ * Approve proposals with this wallet's pot key (no tx, no passkey prompt), remember the
+ * signatures, and gossip them so any member can run them. Several proposals signed together share
+ * a bundle id.
+ */
+export async function signPotProposals(
   deps: SplitLinkDeps,
   fragment: string,
-  amounts: bigint[],
+  proposals: PotProposal[],
+): Promise<{ signed: PotSignatureRow[]; deliveries: PotSignatureDelivery[] }> {
+  const params = decodeSplitFragment(fragment)
+  const meIdx = splitMemberIndex(params, deps.account.getAddress())
+  if (meIdx < 0) throw new Error("not a member of this pot")
+  if (!(await ownPotKeyMatches(params, meIdx))) throw new Error(WRONG_POT_KEY)
+  const masterSecret = await requireMasterSecret()
+  const potAddress = await paylinkEscrowAddress(fragment, params)
+  const binding = await chainBinding(deps.wallet)
+  const bundleId = proposals.length > 1 ? crypto.randomUUID() : undefined
+  const signed: PotSignatureRow[] = []
+  for (const proposal of proposals) {
+    const { signature, proposalHash } = await signPotProposal({
+      masterSecret,
+      potAddress,
+      ...binding,
+      proposal,
+    })
+    const row: PotSignatureRow = {
+      proposalHash,
+      proposal: potProposalToWire(proposal),
+      ...(bundleId ? { bundleId } : {}),
+      memberIndex: meIdx,
+      pubkey: encodePotPubkey(params.signerPubkeys![meIdx]!),
+      signature,
+      mine: true,
+      receivedAt: Date.now(),
+    }
+    await PotSignatureStore.get(webStorage).addIfAbsent(potAddress.toString(), row)
+    signed.push(row)
+  }
+  const deliveries = await broadcastPotRow(params, potAddress.toString(), meIdx, signed)
+  return { signed, deliveries }
+}
+
+/** Send this wallet's signature on a proposal again to the members who have not signed it. */
+export async function nudgePotProposal(
+  deps: SplitLinkDeps,
+  fragment: string,
+  row: PotSignatureRow,
+): Promise<PotSignatureDelivery[]> {
+  const params = decodeSplitFragment(fragment)
+  const meIdx = splitMemberIndex(params, deps.account.getAddress())
+  const potAddress = await paylinkEscrowAddress(fragment, params)
+  return broadcastPotRow(params, potAddress.toString(), meIdx, [row])
+}
+
+/**
+ * Run an approved proposal on the sponsored rail. A close or refund then pushes every credited
+ * slot to its member in follow-up batches.
+ */
+export async function runPotProposal(
+  deps: SplitLinkDeps,
+  fragment: string,
+  proposal: PotProposal,
   signatures: PotMemberSignature[],
-  options: { slotless?: boolean } = {},
-): Promise<string> {
+): Promise<PotExecution> {
   const params = decodeSplitFragment(fragment)
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-  const txHash = await svc.distributeSponsoredSplit(params, amounts, signatures, sponsor, {
+  const result = await svc.executeSponsoredPotProposal(params, proposal, signatures, sponsor, {
     operationId: nextOperationId("send"),
-    ...options,
   })
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc(deps)
-  return txHash
+  return result
 }
 
-/** The signatures this device knows for one pot, grouped by proposal (most-signed first). */
+const pushing = new Map<string, Promise<string[]>>()
+
+/**
+ * Push every credited slot to its member. Any member's wallet runs this when it sees credits left
+ * after a close, or open slots past the refund date. One run per pot at a time.
+ */
+export function pushPotCredits(
+  deps: SplitLinkDeps,
+  fragment: string,
+  options: { afterRefundDate?: boolean } = {},
+): Promise<string[]> {
+  const running = pushing.get(fragment)
+  if (running) return running
+  const run = (async () => {
+    const params = decodeSplitFragment(fragment)
+    const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
+    const hashes = await service(deps).pushSplitCredits(params, {
+      sponsor,
+      afterRefundDate: options.afterRefundDate,
+      operationId: nextOperationId("send"),
+    })
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+    return hashes
+  })().finally(() => pushing.delete(fragment))
+  pushing.set(fragment, run)
+  return run
+}
+
+/**
+ * Whether the pot has credits a push would pay out now: payouts left after it ended, or, past the
+ * refund date of a pot that missed its goal, the members' own slots.
+ */
+export function potHasCreditsToPush(
+  status: SplitLinkStatus,
+  nowSec: bigint,
+  goal?: bigint,
+): boolean {
+  if (status.ended) return status.pendingPayouts.length > 0
+  if (goal !== undefined && status.held >= goal) return false
+  return status.expiresAt > 0n && nowSec > status.expiresAt && status.slots.some((s) => s > 0n)
+}
+
+/** The signatures this device knows for one pot. */
 export async function knownSplitSignatures(
   fragment: string,
 ): Promise<{ potAddress: string; rows: PotSignatureRow[] }> {
   const params = decodeSplitFragment(fragment)
   const potAddress = (await paylinkEscrowAddress(fragment, params)).toString()
-  const rows = await PotSignatureStore.get().list(potAddress)
+  const rows = await PotSignatureStore.get(webStorage).list(potAddress)
   return { potAddress, rows }
 }
 
-/** Pull the caller's decided payout share. Records a CLAIM activity row. */
-export async function claimSplitPayoutWeb(
+/** Which of `hashes` have run, or were superseded or cancelled. */
+export async function executedPotProposals(
   deps: SplitLinkDeps,
   fragment: string,
-  amountHuman: number,
-): Promise<string> {
-  const params = decodeSplitFragment(fragment)
-  const svc = service(deps)
-  const { queueId, operationId } = await startPaylinkRow(
-    deps,
-    svc,
-    "paylink-claim",
-    PaylinkActionEnum.CLAIM,
-    amountHuman,
-    { flavor: "split" },
-  )
-  try {
-    const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-    const txHash = await svc.claimSponsoredSplitPayout(params, sponsor, { operationId })
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
-    await finishPaylinkRow(queueId, txHash)
-    return txHash
-  } catch (e) {
-    failPaylinkRow(queueId, e)
-    throw e
-  }
+  hashes: string[],
+): Promise<Set<string>> {
+  if (hashes.length === 0) return new Set()
+  const flags = await service(deps).executedPotProposals(decodeSplitFragment(fragment), hashes)
+  return new Set(hashes.filter((_, i) => flags[i]).map((h) => h.toLowerCase()))
 }
 
-/** Reclaim the caller's own contributions after expiry. Records a CLAIM_BACK activity row. */
-export async function reclaimSplitWeb(
-  deps: SplitLinkDeps,
-  fragment: string,
-  amountHuman: number,
-): Promise<string> {
-  const params = decodeSplitFragment(fragment)
-  const svc = service(deps)
-  const { queueId, operationId } = await startPaylinkRow(
-    deps,
-    svc,
-    "paylink-refund",
-    PaylinkActionEnum.CLAIM_BACK,
-    amountHuman,
-    { flavor: "split" },
-  )
-  try {
-    const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-    const txHash = await svc.refundSponsoredSplitLink(params, sponsor, { operationId })
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
-    await finishPaylinkRow(queueId, txHash)
-    return txHash
-  } catch (e) {
-    failPaylinkRow(queueId, e)
-    throw e
-  }
-}
-
-/** Full on-chain view of the link for the /link screen. */
+/** Full on-chain view of the pot. */
 export async function splitLinkStatus(
   deps: SplitLinkDeps,
   fragment: string,
@@ -354,4 +442,103 @@ export async function splitLinkStatus(
 
 export function formatSplitAmount(atomic: bigint): string {
   return formatUnits(atomic, decimals())
+}
+
+// ── Join attestations ────────────────────────────────────────────────────────
+// A pot opens once every member has attested, with its pot key, that it holds this pot at this
+// address. A receiver that had not opened the pot yet drops an attestation, so each wallet sends
+// its own again to any member whose attestation arrived after the last send to them.
+
+export function potJoinStore(): PotJoinStore {
+  return PotJoinStore.get(webStorage)
+}
+
+const joinSentKey = (potAddress: string) => `webwallet.pot.joinSent.${potAddress.toLowerCase()}`
+
+function readJoinSent(potAddress: string): Record<number, number> {
+  try {
+    return JSON.parse(walletStorage.getItem(joinSentKey(potAddress)) ?? "{}") as Record<
+      number,
+      number
+    >
+  } catch {
+    return {}
+  }
+}
+
+/** The slots that have attested, as this device knows it. */
+export async function potJoinedSlots(fragment: string): Promise<number[]> {
+  const params = decodeSplitFragment(fragment)
+  const potAddress = (await paylinkEscrowAddress(fragment, params)).toString()
+  const rows = await potJoinStore().list(potAddress)
+  return [...new Set(rows.map((r) => r.memberIndex))].sort((a, b) => a - b)
+}
+
+/** Attest this wallet's slot and send it to every member who may not have it yet. */
+export async function syncPotJoin(deps: SplitLinkDeps, fragment: string): Promise<void> {
+  const params = decodeSplitFragment(fragment)
+  const meIdx = splitMemberIndex(params, deps.account.getAddress())
+  if (meIdx < 0 || !(await ownPotKeyMatches(params, meIdx))) return
+  const potAddress = await paylinkEscrowAddress(fragment, params)
+  const store = potJoinStore()
+  const rows = await store.list(potAddress.toString())
+  let mine = rows.find((r) => r.memberIndex === meIdx)
+  if (!mine) {
+    const { ownSwapRecoverer } = await import("../withdraw/withdrawGateway")
+    const { account } = await ownSwapRecoverer(await getOxideTuple(getConfig()))
+    const l1Account = EthAddress.fromString(account)
+    const member = deps.account.getAddress()
+    const signature = await signPotJoin({
+      masterSecret: await requireMasterSecret(),
+      potAddress,
+      ...(await chainBinding(deps.wallet)),
+      memberIndex: meIdx,
+      member,
+      l1Account,
+    })
+    mine = {
+      memberIndex: meIdx,
+      member: member.toString(),
+      l1Account: l1Account.toString(),
+      signature,
+      mine: true,
+      receivedAt: Date.now(),
+    }
+    await store.addIfAbsent(potAddress.toString(), mine)
+  }
+
+  const broadcaster = getRequestBroadcaster()
+  const senderTag = loadWalletIdentity()?.handle
+  const networkId = getActiveNetworkId()
+  if (!broadcaster || !senderTag || !networkId) return
+  const sent = readJoinSent(potAddress.toString())
+  const tags = await rosterTags(params)
+  let changed = false
+  for (let i = 0; i < params.members!.length; i++) {
+    if (i === meIdx) continue
+    const theirs = rows.find((r) => r.memberIndex === i)
+    const last = sent[i]
+    if (last !== undefined && (!theirs || theirs.receivedAt <= last)) continue
+    const tag = tags[i]
+    if (!tag) continue
+    try {
+      const result = await broadcaster.broadcastPotJoin({
+        recipientXmtpAddress: await resolveXmtpAddress(tag),
+        potAddress: potAddress.toString(),
+        networkId,
+        memberIndex: meIdx,
+        member: mine.member,
+        l1Account: mine.l1Account,
+        senderTag,
+        signature: mine.signature,
+      })
+      if (result.status === "sent") {
+        sent[i] = Date.now()
+        changed = true
+      }
+    } catch {
+      // Retried on the next sync.
+    }
+  }
+  if (changed) walletStorage.setItem(joinSentKey(potAddress.toString()), JSON.stringify(sent))
 }
