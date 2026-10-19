@@ -132,6 +132,7 @@ export const POT_ACTION_CODES: Record<PotAction, number> = {
   "savings-out": 5,
   "sweep": 6,
   "cancel": 7,
+  "savings-setting": 8,
 }
 
 export type { PotAction }
@@ -164,6 +165,8 @@ export interface PotProposal {
   /** Roster length. PAY only. */
   debits: bigint[]
   savings?: PotSavingsMove
+  /** savings-setting only. Its `memo_hash` is Poseidon2([on, seq]); the highest approved seq wins. */
+  setting?: { on: boolean; seq: number }
   /** CLOSE only: the group tab round this payout settles. */
   settles?: { groupId: string; round: string }
 }

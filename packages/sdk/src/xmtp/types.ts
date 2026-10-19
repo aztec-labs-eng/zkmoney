@@ -186,8 +186,8 @@ const groupMessageTextSchema = z
     message: `text must be at most ${GROUP_MESSAGE_TEXT_MAX_BYTES} UTF-8 bytes`,
   })
 
-/** Pot proposal actions, mirroring split_link_note's ACTION_* codes in order. Savings is set when the
- * pot is created, so no proposal changes it. */
+/** Pot proposal actions, mirroring split_link_note's ACTION_* codes in order. `savings-setting` is
+ * agreed off-chain only: no entrypoint runs it. */
 export const POT_ACTIONS = [
   "pay",
   "close",
@@ -196,6 +196,7 @@ export const POT_ACTIONS = [
   "savings-out",
   "sweep",
   "cancel",
+  "savings-setting",
 ] as const
 
 const ETH_ADDRESS_HEX = /^0x[0-9a-f]{40}$/
@@ -243,6 +244,8 @@ const potProposalSchema = z.object({
       build: potSavingsBuildSchema.optional(),
     })
     .optional(),
+  /** savings-setting only: the setting and its sequence (the highest approved seq wins). */
+  setting: z.object({ on: z.boolean(), seq: z.number().int().nonnegative() }).optional(),
   settles: z
     .object({ groupId: groupIdSchema, round: z.string().min(1).max(GROUP_ROUND_ID_MAX_LEN) })
     .optional(),

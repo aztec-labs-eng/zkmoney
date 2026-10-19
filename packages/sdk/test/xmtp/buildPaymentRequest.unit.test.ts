@@ -151,6 +151,21 @@ describe("buildPotSignature", () => {
     expect(buildPotSignature({ ...args, proposal: settles })).toMatchObject({ proposal: settles })
   })
 
+  it("keeps a savings setting through the schema, which every member hashes", () => {
+    const setting = {
+      ...proposal,
+      action: "savings-setting" as const,
+      legs: [],
+      shares: ["0", "0"],
+      setting: { on: false, seq: 4 },
+    }
+    const content = buildPotSignature({ ...args, proposal: setting })
+    expect(AztecPaymentRequestContentSchema.parse(content)).toMatchObject({ proposal: setting })
+    expect(() =>
+      buildPotSignature({ ...args, proposal: { ...setting, setting: { on: true, seq: -1 } } }),
+    ).toThrow()
+  })
+
   it("rejects out-of-range slots, malformed proposals, and short signatures", () => {
     expect(() => buildPotSignature({ ...args, memberIndex: 10 })).toThrow()
     expect(() =>
