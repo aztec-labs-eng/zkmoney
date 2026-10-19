@@ -1070,6 +1070,33 @@ describe("useClaimLinkFlow", () => {
       expect(button("Accept")).toBeDefined()
     })
 
+    it("a failed offer read decides only its own link: the next link reads it again", async () => {
+      opened()
+      offerRead.mockRejectedValueOnce(new Error("account service down"))
+      await render()
+      await settle()
+      expect(button("Accept")).toBeDefined()
+      await render("frag-b")
+      await settle()
+      expect(container.textContent).toContain("Free with ticket")
+    })
+
+    it("a decision past its time decides only its own link", async () => {
+      vi.useFakeTimers()
+      try {
+        opened()
+        offerRead.mockImplementationOnce(() => new Promise(() => {}))
+        await render()
+        await act(async () => vi.advanceTimersByTimeAsync(15_000))
+        expect(button("Accept")).toBeDefined()
+        await render("frag-b")
+        await act(async () => vi.advanceTimersByTimeAsync(0))
+        expect(container.textContent).toContain("Free with ticket")
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it("offers no waiver once the registration's broadcast is spent: the replacement could not be published", async () => {
       opened()
       broadcastUnspent.value = false

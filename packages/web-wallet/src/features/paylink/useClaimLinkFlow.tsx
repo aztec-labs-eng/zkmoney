@@ -721,19 +721,20 @@ export function useClaimLinkFlow(
   // A paid tag the link's golden ticket waives: Claim redeems the ticket and replaces the
   // registration at the ticket's schedule before the burn. Undefined while the offer is read.
   const [offer, setOffer] = useState<GoldenTicketOffer | null>()
-  const [offerFailed, setOfferFailed] = useState(false)
+  // Each failed check names its link, so it never decides another's.
+  const [offerFailedFor, setOfferFailedFor] = useState<string>()
   const offerWanted = !!unfunded && !!voucher.uses
   useEffect(() => {
-    if (!offerWanted) return
+    if (!offerWanted || !fragment) return
     let live = true
     fetchGoldenTicketOffer().then(
       (read) => live && setOffer(read),
-      () => live && setOfferFailed(true),
+      () => live && setOfferFailedFor(fragment),
     )
     return () => {
       live = false
     }
-  }, [offerWanted])
+  }, [offerWanted, fragment])
   const waiver =
     unfunded &&
     offer &&
@@ -774,7 +775,9 @@ export function useClaimLinkFlow(
       : undefined
   // Which modal applies is decided before any shows: the plain prompt never flashes ahead of the
   // review. A read that fails, or a decision past its time, falls back to the plain prompt.
-  const [detectExpired, setDetectExpired] = useState(false)
+  const [detectExpiredFor, setDetectExpiredFor] = useState<string>()
+  const offerFailed = !!fragment && offerFailedFor === fragment
+  const detectExpired = !!fragment && detectExpiredFor === fragment
   const fundRefused =
     !unfunded ||
     voucher.uses === 0 ||
@@ -789,10 +792,10 @@ export function useClaimLinkFlow(
     !detectExpired &&
     (!registrationsLoaded || (!fundRefused && fundQuote === undefined))
   useEffect(() => {
-    if (!detecting) return
-    const timer = setTimeout(() => setDetectExpired(true), DETECT_BUDGET_MS)
+    if (!detecting || !fragment) return
+    const timer = setTimeout(() => setDetectExpiredFor(fragment), DETECT_BUDGET_MS)
     return () => clearTimeout(timer)
-  }, [detecting])
+  }, [detecting, fragment])
   const [waiving, setWaiving] = useState(false)
   /** Redeems the link's ticket and re-signs the registration at its schedule, replacing it; a
    *  failure before the new registration is saved leaves the old one and the link as they were. */
