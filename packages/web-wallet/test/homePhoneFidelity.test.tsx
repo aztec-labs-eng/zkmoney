@@ -167,7 +167,6 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketHoldNotice: () => undefined,
   unfundedRegistration: () => null,
   loadRegistrations: async () => {},
-  releaseUnpublishable: () => {},
   releaseLinkDeposit: () => {},
 }))
 vi.mock("../src/features/withdraw/freshAddressAvailability", () => ({

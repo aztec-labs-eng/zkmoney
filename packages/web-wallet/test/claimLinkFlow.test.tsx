@@ -168,7 +168,6 @@ const registrationListeners = new Set<() => void>()
 const releaseLinkDeposit = vi.fn()
 /** Whether the registration's address can still take the account's one broadcast. */
 const broadcastUnspent = { value: true }
-const releaseUnpublishable = vi.fn()
 /** This account's registration still waiting for its deposit, or null. */
 const unfunded: { value: unknown } = { value: null }
 const bindLinkDeposit = vi.fn()
@@ -183,7 +182,6 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
   broadcastUnspent: () => broadcastUnspent.value,
   fundingRefusalCopy: (e: Error) =>
     e.name === "RegistrationFundingError" ? "the funding's copy" : undefined,
-  releaseUnpublishable: (record: unknown) => releaseUnpublishable(record),
   depositSeen: (address: string) =>
     Number((depositAt.get(address) as { amount?: string } | undefined)?.amount) > 0,
 
@@ -222,7 +220,17 @@ vi.mock("../src/features/withdraw/withdrawGateway", () => ({
 const navigate = vi.fn()
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
 const commitTip = vi.fn((_account: string, _tag: string, _tip: bigint) => {})
+/** The registration's stored terms, as the waiver marks them before it runs. */
+const storedTerms = { value: { account: "0xacct", tag: "maple-paid", deadline: 0 } as object }
+const saveTerms = vi.fn(async (_terms: object) => {})
+const undoWaiver = vi.fn(async (_prior: unknown, _withdrawals: unknown) => true)
+vi.mock("../src/features/onboarding/webRegistration", () => ({
+  undoWaiver: (prior: unknown, withdrawals: unknown) => undoWaiver(prior, withdrawals),
+  waiverRunning: () => {},
+}))
 vi.mock("../src/features/onboarding/registrationTerms", async () => ({
+  loadRegistrationTerms: () => storedTerms.value,
+  saveRegistrationTerms: (terms: object) => saveTerms(terms),
   ...(await vi.importActual<object>("../src/features/onboarding/registrationAsk")),
   PAYLINK_TICKET_REFUSED_MESSAGE: "the ticket did not waive the tag price",
   useDepositSkim: () => 5n,
@@ -1143,7 +1151,7 @@ describe("useClaimLinkFlow", () => {
       expect(container.querySelector('[role="alert"]')?.textContent).toBe("the funding's copy")
     })
 
-    it("claims nothing when the redeem or re-sign fails, and says why", async () => {
+    it("claims nothing when the redeem or re-sign fails, says why, and puts the old registration back", async () => {
       opened()
       claimTag.mockRejectedValue(new Error("ticket_invalid"))
       await tap()
@@ -1152,6 +1160,46 @@ describe("useClaimLinkFlow", () => {
       expect(container.querySelector('[role="alert"]')?.textContent).toBe(
         "couldn't: ticket_invalid",
       )
+      // Marked before the redeem, so no reload tries it again.
+      expect(saveTerms).toHaveBeenCalledWith(
+        expect.objectContaining({ waiverTried: true, waiverPrior: storedTerms.value }),
+      )
+      expect(saveTerms.mock.invocationCallOrder[0]).toBeLessThan(
+        claimTag.mock.invocationCallOrder[0],
+      )
+      expect(undoWaiver).toHaveBeenCalledWith(record, expect.anything())
+    })
+
+    it("puts the old registration back when the claim fails after the replace, and Home claims nothing by itself", async () => {
+      opened()
+      claimTag.mockResolvedValue({
+        kind: "pending",
+        oxideAccount: "0xacct",
+        claim: { terms: { ticket: true, reduced: true, fee: "5", minDeposit: "0" } },
+      })
+      claimSponsoredLink.mockRejectedValueOnce(new Error("publish refused"))
+      undoWaiver.mockReturnValueOnce(new Promise(() => {}))
+      await tap()
+      expect(claimSponsoredLink).toHaveBeenCalledOnce()
+      expect(undoWaiver).toHaveBeenCalledWith(record, expect.anything())
+      // The replacement reads as the link's signup until it is undone: Home does not claim it.
+      continuation.value = {
+        stash: { fragment: "frag", schedule: TICKET.schedule },
+        record,
+        activation: { state: "ready", schedule: { fee: 5n, min: 0n } },
+      }
+      await render()
+      await settle()
+      expect(claimSponsoredLink).toHaveBeenCalledOnce()
+    })
+
+    it("never offers the waiver again once it was tried: the full price is reviewed", async () => {
+      opened()
+      unfunded.value = { ...(unfunded.value as object), waiverTried: true }
+      await tap()
+      expect(container.textContent).not.toContain("Free with ticket")
+      expect(claimTag).not.toHaveBeenCalled()
+      expect(bindLinkDeposit).toHaveBeenCalled()
     })
 
     it("pays the full price as before when a deposit already reached the old address", async () => {
@@ -1293,12 +1341,6 @@ describe("useClaimLinkFlow", () => {
       await render()
       await settle()
       expect(releaseLinkDeposit).not.toHaveBeenCalled()
-    })
-
-    it("hands the signup's registration to the release that frees a link it cannot fund", async () => {
-      entered()
-      await render()
-      expect(releaseUnpublishable).toHaveBeenCalledWith(ready.record)
     })
 
     it("keeps the link after a reload until its burns are loaded, which show the claim is its own", async () => {

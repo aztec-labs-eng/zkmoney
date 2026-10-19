@@ -126,7 +126,11 @@ export function unfundedRegistration(
   l2Address: string,
   withdrawals: readonly { recipient: string; phase: string }[],
   nowMs: number = Date.now(),
-): { record: PendingRegistrationRecord; schedule: RegistrationSchedule } | null {
+): {
+  record: PendingRegistrationRecord
+  schedule: RegistrationSchedule
+  waiverTried: boolean
+} | null {
   const record = PendingRegistrationStore.get(webStorage).current(l2Address)
   if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) return null
   if (readRegistrationStage(record, withdrawals) !== "reserved" || unpublishable(record))
@@ -135,7 +139,7 @@ export function unfundedRegistration(
   const schedule = signedSchedule(terms)
   if (!schedule || quoteExpired(terms, nowMs) || registrationOffer(terms).funding === "paylink")
     return null
-  return { record, schedule }
+  return { record, schedule, waiverTried: terms?.waiverTried === true }
 }
 
 /** The link pays the registration's deposit, with the tip its review committed: Home's claim of it
@@ -178,16 +182,6 @@ export function broadcastUnspent(record: PendingRegistrationRecord): boolean {
  *  never publishable, so no link's claim can fund it. */
 const unpublishable = (record: PendingRegistrationRecord) =>
   !record.broadcast && record.replaced?.broadcastSpent === true
-
-/**
- * Lets the link go from a registration it cannot fund: its claim then lands in the balance, and the
- * registration keeps the deposit and manual sweep a broadcast-spent replacement asks for.
- */
-export function releaseUnpublishable(record: PendingRegistrationRecord): void {
-  const terms = loadRegistrationTerms(record.account, record.tag)
-  if (unpublishable(record) && terms?.paylinkFunded)
-    void saveRegistrationTerms({ ...terms, paylinkFunded: false })
-}
 
 const FUNDING_REFUSAL_COPY: Record<string, string> = {
   uncovered: "This payment cannot cover the account deposit.",

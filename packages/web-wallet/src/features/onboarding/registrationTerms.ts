@@ -82,6 +82,10 @@ export interface RegistrationTerms {
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
    *  so the feed keeps the number from here. */
   depositAmount?: string
+  /** A golden ticket waiver was tried on this registration. It is never tried again. */
+  waiverTried?: boolean
+  /** The terms the waiver started from, kept so a failed waiver can put them back. */
+  waiverPrior?: RegistrationTerms
 }
 
 /** What a NameClaim states about its registration: the reservation's end and, when signed, its schedule. */
@@ -213,6 +217,10 @@ export function saveRegistrationTerms(terms: RegistrationTerms): Promise<void> {
       JSON.stringify({
         ...rest,
         ...(previous?.earnedExpected || terms.earnedExpected ? { earnedExpected: true } : {}),
+        ...(previous?.waiverTried || terms.waiverTried ? { waiverTried: true } : {}),
+        ...(terms.waiverPrior ?? previous?.waiverPrior
+          ? { waiverPrior: terms.waiverPrior ?? previous?.waiverPrior }
+          : {}),
         ...ticketBinding(previous, terms),
       }),
     )

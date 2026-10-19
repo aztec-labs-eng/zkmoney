@@ -81,7 +81,6 @@ import {
   broadcastUnspent,
   depositSeen,
   fundingRefusalCopy,
-  releaseUnpublishable,
   loadRegistrations,
   onTicketRegistrationsChanged,
   releaseLinkDeposit,
@@ -245,11 +244,6 @@ export function useClaimLinkFlow(
     fragment && accountAddress && continuation === null && !ticketSignupCommitted(fragment)
       ? unfundedRegistration(accountAddress, getWithdrawalStore().list())
       : null
-  // A replacement the link cannot fund lets the link go, so it claims as any other.
-  const continuedRecord = continuation?.record
-  useEffect(() => {
-    if (continuedRecord) releaseUnpublishable(continuedRecord)
-  }, [continuedRecord])
   const [registrationsLoaded, setRegistrationsLoaded] = useState(false)
   useEffect(() => {
     let live = true
@@ -425,7 +419,12 @@ export function useClaimLinkFlow(
    * Starts the claim; false when nothing could start. `auto`: Home's own try, retried, which may
    * start off this tab's earlier read.
    */
-  const claim = (auto = false, fundRegistration = continuation !== null): boolean => {
+  /** `onFailed`: runs once a claim that started ends without reaching the node. */
+  const claim = (
+    auto = false,
+    fundRegistration = continuation !== null,
+    onFailed?: () => Promise<unknown>,
+  ): boolean => {
     if (
       !fragment ||
       !link ||
@@ -484,14 +483,22 @@ export function useClaimLinkFlow(
             setTimeout(() => attempt(tries + 1), AUTO_CLAIM_BACKOFF_MS * 2 ** tries)
             return
           }
-          endClaim(owned)
-          signInAbort.current = null
           // The claim reached the node and the bell follows it; offering Accept again would burn
           // the note twice.
           if (e instanceof TxInFlightError) {
+            endClaim(owned)
+            signInAbort.current = null
             if (live()) handOff()
             return
           }
+          // Held as running until undone, so Home's own try never runs the failed claim again.
+          if (onFailed)
+            void onFailed().finally(() => {
+              endClaim(owned)
+              rerender()
+            })
+          else endClaim(owned)
+          signInAbort.current = null
           // Home's own claim ended: the review, with its Claim, is the retry, so Home is asked to
           // show it again; the error sheet, when there is one, opens over it.
           const autoRan = autoRun.current === owned
@@ -744,6 +751,7 @@ export function useClaimLinkFlow(
     paylinkAmount !== undefined &&
     ticketEligibility(paylinkAmount.toString(), offer.threshold) === "eligible" &&
     !!ticketTagCharge(unfunded.schedule, sweepFee) &&
+    !unfunded.waiverTried &&
     !depositSeen(unfunded.record.sipaAddress) &&
     broadcastUnspent(unfunded.record)
       ? offer
@@ -810,10 +818,27 @@ export function useClaimLinkFlow(
     if (!claimDeps || !unfunded || !fragment) return
     setWaiving(true)
     // The registration session, loaded only for the claim that needs it.
-    const [{ claimTag, collectOnboardingKeys }, { claimErrorMessage }] = await Promise.all([
-      import("../onboarding/oxideOnboarding"),
-      import("../onboarding/onboardingErrorCopy"),
-    ])
+    const [{ claimTag, collectOnboardingKeys }, { claimErrorMessage }, registration, terms] =
+      await Promise.all([
+        import("../onboarding/oxideOnboarding"),
+        import("../onboarding/onboardingErrorCopy"),
+        import("../onboarding/webRegistration"),
+        import("../onboarding/registrationTerms"),
+      ])
+    const prior = unfunded.record
+    // Tried once: marked before anything spends, so neither a reload nor a retry tries again.
+    const priorTerms = terms.loadRegistrationTerms(prior.account, prior.tag)
+    if (priorTerms)
+      await terms.saveRegistrationTerms({
+        ...priorTerms,
+        waiverTried: true,
+        waiverPrior: priorTerms,
+      })
+    registration.waiverRunning(prior.account, true)
+    const undo = () =>
+      registration
+        .undoWaiver(prior, getWithdrawalStore().list())
+        .finally(() => registration.waiverRunning(prior.account, false))
     try {
       const outcome = await claimTag(
         unfunded.record.tag,
@@ -836,8 +861,9 @@ export function useClaimLinkFlow(
       )
       if (outcome.kind !== "pending" || !wireTermsFundTicket(outcome.claim.terms))
         throw new Error(PAYLINK_TICKET_REFUSED_MESSAGE)
-      claim(false, true)
+      if (!claim(false, true, undo)) await undo()
     } catch (err) {
+      await undo()
       claimFailed(fragment, claimErrorMessage(err, { tag: unfunded.record.tag }))
     } finally {
       setWaiving(false)
