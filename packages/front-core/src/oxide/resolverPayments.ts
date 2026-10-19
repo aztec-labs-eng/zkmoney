@@ -293,7 +293,21 @@ export class ResolverPaymentWatcher {
     day: number,
     nonce: number,
   ): Promise<ResolverCandidate> {
-    const key = `${deployment.portal.toLowerCase()}:${day}:${nonce}:${keys.recipient}`
+    // The day stays second: `window()` prunes by it. The rest is every input to the address.
+    const key = [
+      deployment.portal,
+      day,
+      nonce,
+      keys.recipient,
+      deployment.sipaFactory,
+      deployment.implementation,
+      deployment.rollupVersion,
+      deployment.resolverPublicKey.x,
+      deployment.resolverPublicKey.y,
+      deployment.recoveryAccount,
+    ]
+      .join(":")
+      .toLowerCase()
     let candidate = this.derived.get(key)
     if (!candidate) {
       candidate = await deriveResolverCandidate(deployment, keys, day, nonce)
@@ -306,7 +320,7 @@ export class ResolverPaymentWatcher {
     const keys = await this.deps.keys()
     if (!keys) return []
     const candidates = await this.window(keys, await this.deps.deployments())
-    if (!candidates.length) return []
+    // Read even with no candidates: the block's timestamp is what moves the window to a new day.
     const { timestamp, balances } = await this.deps.readHoldings(
       candidates.map((c) => ({
         sipa: c.sipaAddress,

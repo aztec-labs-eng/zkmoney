@@ -96,12 +96,7 @@ import {
 } from "@obsidion/front-core"
 import { getConfig, l1ChainFor } from "../../config/env"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
-import {
-  getOxideTuple,
-  getPortalTuple,
-  l1PublicClient,
-  requireTupleField,
-} from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
@@ -1608,7 +1603,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
   }
 
-  /** Every profile deployment with the tokens its SIPAs take; the reader keeps the resolver's. */
+  /**
+   * The primary deployment with the tokens its SIPAs take. Only its portal: the sync pass claims
+   * there alone, so a payment watched on another portal could never be claimed.
+   */
   private async resolverDeployments(): Promise<ResolverDeployment[]> {
     const keys = await resolverPaymentKeys()
     if (!keys) throw new Error("locked")
@@ -1624,27 +1622,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         }),
       },
     ]
-    for (const asset of this.config.assets) {
-      if (asset.portal.toLowerCase() === tuple.portal.toLowerCase()) continue
-      try {
-        const assetTuple = await getPortalTuple(this.config, asset.portal, asset.expectedGitSha)
-        const token = assetTuple.token as Address
-        const decimals = await this.publicClient.readContract({
-          address: token,
-          abi: erc20Abi,
-          functionName: "decimals",
-        })
-        sources.push({
-          tuple: assetTuple,
-          tokens: [{ address: token, symbol: asset.symbol, decimals }],
-        })
-      } catch (err) {
-        console.warn(
-          `[sipaGateway] ${asset.symbol} deployment unread; its resolver is not watched`,
-          err,
-        )
-      }
-    }
     return readResolverDeployments({
       publicClient: this.publicClient,
       sources,

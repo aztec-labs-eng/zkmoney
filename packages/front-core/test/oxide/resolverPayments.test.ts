@@ -313,6 +313,42 @@ describe("ResolverPaymentWatcher", () => {
     expect(polled(read)).toEqual(await handedOut(dai, TODAY - 1, range(0, 8)))
   })
 
+  it("moves to the next day even when every watched address is recorded", async () => {
+    const dai = deployment("DAI")
+    const store = makeStore()
+    for (const day of [TODAY - 1, TODAY])
+      for (const nonce of range(0, 40)) {
+        const { address, salt } = await resolverHandsOut(dai, day, nonce)
+        store.records.set(address, { messageSecret: salt.toString(), phase: "claimed" })
+      }
+    const read = vi.fn(async (_holdings: Holdings) => ({
+      timestamp: TIMESTAMP + 86_400n,
+      balances: new Map<string, Map<string, bigint>>(),
+    }))
+    const { watcher } = makeWatcher(read as never, [dai], store)
+
+    await watcher.tick()
+    await watcher.tick()
+
+    expect(read.mock.calls[0]![0]).toEqual([])
+    expect(polled(read as never, 1)).toEqual(await handedOut(dai, TODAY + 1, range(0, 8)))
+  })
+
+  it("derives new addresses when a refreshed deployment changes an input", async () => {
+    const deployments = [deployment("DAI")]
+    const read = chain()
+    const { watcher } = makeWatcher(read, deployments)
+
+    await watcher.tick()
+    deployments[0] = { ...deployments[0]!, implementation: SUSDS_IMPLEMENTATION as Address }
+    await watcher.tick()
+
+    expect(polled(read, 1)).toEqual([
+      ...(await handedOut(deployments[0], TODAY - 1, range(0, 8))),
+      ...(await handedOut(deployments[0], TODAY, range(0, 8))),
+    ])
+  })
+
   it("records nothing for an address discovery already holds under the same salt", async () => {
     const dai = deployment("DAI")
     const paid = await resolverHandsOut(dai, TODAY, 0)
