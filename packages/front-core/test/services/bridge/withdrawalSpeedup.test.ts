@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
+import { EpochNumber } from "@aztec/foundation/branded-types"
 import type { L1RollupConstants } from "@aztec/stdlib/epoch-helpers"
 import { MAX_RPC_CHECKPOINTS_DATA_LEN } from "@aztec/stdlib/interfaces/api-limit"
 import type { PublicClient } from "viem"
@@ -8,6 +9,7 @@ import {
   LAST_TIPPED_CHECKPOINT_INDEX,
   WithdrawalSpeedupEstimator,
   estimateWithdrawalSpeedup,
+  speedsUpEpoch,
   type ProofCalibration,
   type WithdrawalSpeedupNode,
 } from "../../../src/core/services/bridge/withdrawalSpeedup"
@@ -316,5 +318,28 @@ describe("WithdrawalSpeedupEstimator", () => {
     const unprovenEstimate = await unproven.estimate(at(60))
     expect(now + 60 + unprovenEstimate.tippedEtaSeconds).toBe(start(7) + 900)
     expect(unprovenEstimate.confidence).toBe("fallback")
+  })
+})
+
+describe("speedsUpEpoch", () => {
+  const pending = EpochNumber(10)
+
+  it("speeds up a withdrawal pending in the epoch the burn lands in", () => {
+    expect(speedsUpEpoch(constants, pending, start(10) + SLOT, at(0))).toBe(true)
+    // A later burn in the same epoch still covers it: the partial proof runs from the first checkpoint.
+    expect(speedsUpEpoch(constants, pending, start(10) + 20 * SLOT, at(0))).toBe(true)
+  })
+
+  it("speeds up nothing once the pending withdrawal's epoch has passed", () => {
+    expect(speedsUpEpoch(constants, pending, start(11), at(0))).toBe(false)
+  })
+
+  it("rejects a landing window that straddles the epoch end", () => {
+    const now = start(10) + EPOCH - SLOT
+    expect(speedsUpEpoch(constants, pending, now, at(0))).toBe(true)
+    // Expected lands inside, latest does not: the tip is fixed before the burn lands, so this is a miss.
+    expect(speedsUpEpoch(constants, pending, now, { expected: 0, earliest: 0, latest: 2 * SLOT })).toBe(
+      false,
+    )
   })
 })

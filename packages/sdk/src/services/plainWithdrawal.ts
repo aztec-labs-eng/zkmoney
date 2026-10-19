@@ -92,6 +92,17 @@ export function plainUserPayload(recipient: EthAddress): Buffer {
   return encodePlainWithdrawalPayload({ recipient, relayerTip: WITHDRAW_RELAYER_TIP })
 }
 
+/**
+ * The payload of a tip-only burn: all prover tip, sent to speed up a withdrawal already pending in the same epoch.
+ *
+ * It offers the relayer nothing because there is nothing to settle. The whole amount is the tip, so the portal
+ * hands the executor zero and a relayer tip out of that would revert the release. The prover is paid through
+ * `claimProverTips`, which has its own nullifier and does not need the withdrawal released.
+ */
+export function tipOnlyUserPayload(recipient: EthAddress): Buffer {
+  return encodePlainWithdrawalPayload({ recipient, relayerTip: 0n })
+}
+
 /** What a burn moves: `proverTip` defaults to zero. */
 export interface PlannedBurn {
   from: AztecAddress

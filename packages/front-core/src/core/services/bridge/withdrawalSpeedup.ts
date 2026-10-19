@@ -163,6 +163,28 @@ export function estimateWithdrawalSpeedup(
   }
 }
 
+/**
+ * Whether tipping a burn that lands in `landing` also speeds up a withdrawal already pending in `pendingEpoch`.
+ *
+ * A partial proof covers its epoch's prefix from the first checkpoint, so a tipped burn drags in the checkpoints
+ * behind it. In another epoch it speeds up nothing: a prefix proof of N+1 cannot land before N is proven. The tip is
+ * spent either way, so the whole landing window has to stay in the epoch, not just its expected point.
+ */
+export function speedsUpEpoch(
+  constants: SpeedupRollupConstants,
+  pendingEpoch: EpochNumber,
+  now: number,
+  landing: BurnLanding,
+): boolean {
+  const earliest = now + Math.max(0, Math.min(landing.earliest, landing.expected))
+  const latest = now + Math.max(landing.latest, landing.expected, 0)
+  // Epochs are contiguous in time, so both ends landing in `pendingEpoch` puts the whole window there.
+  return (
+    burnPosition(constants, earliest).epoch === pendingEpoch &&
+    burnPosition(constants, latest).epoch === pendingEpoch
+  )
+}
+
 export type WithdrawalSpeedupNode = Pick<
   AztecNode,
   "getL1Constants" | "getL1ContractAddresses" | "getCheckpointNumber" | "getCheckpointsData"

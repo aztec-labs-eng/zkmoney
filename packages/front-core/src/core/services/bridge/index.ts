@@ -81,6 +81,7 @@ export {
   WithdrawalSpeedupEstimator,
   burnPosition,
   estimateWithdrawalSpeedup,
+  speedsUpEpoch,
 } from "./withdrawalSpeedup"
 export type {
   BurnLanding,

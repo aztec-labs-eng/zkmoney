@@ -54,6 +54,7 @@ import {
   planPayout,
   planWithdrawal,
   plainUserPayload,
+  tipOnlyUserPayload,
   type WithdrawalOptions,
 } from "../../src/services/plainWithdrawal.js"
 
@@ -437,5 +438,21 @@ describe("planWithdrawal", () => {
     const planned = await planWithdrawal(wallet, service, token, burn, options)
     expect(planned.operation.proverTip).toBe(0n)
     expect(planned.operation.authwitNonce).toBeUndefined()
+  })
+})
+
+describe("tipOnlyUserPayload", () => {
+  const recipient = EthAddress.fromString(getAddress("0x" + "11".repeat(20)))
+
+  it("offers the relayer nothing", () => {
+    // A tip-only burn is all prover tip, so the portal hands the executor zero and a relayer tip out of it
+    // would revert the release. The prover is paid through claimProverTips instead.
+    expect(decodePlainWithdrawalPayload(tipOnlyUserPayload(recipient)).relayerTip).toBe(0n)
+  })
+
+  it("keeps the recipient the plain payload commits to", () => {
+    const decoded = decodePlainWithdrawalPayload(tipOnlyUserPayload(recipient))
+    expect(decoded.recipient.toString()).toBe(recipient.toString())
+    expect(tipOnlyUserPayload(recipient)).toHaveLength(plainUserPayload(recipient).length)
   })
 })
