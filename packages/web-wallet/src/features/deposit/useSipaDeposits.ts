@@ -172,6 +172,7 @@ export function useSipaDeposits(): void {
     let cancelled = false
     let running = false
     let timer: ReturnType<typeof setTimeout>
+    gateway.warm().catch((err) => console.warn("[sipa] warming the deposit sync failed:", err))
 
     const runOnce = async () => {
       running = true
@@ -180,7 +181,7 @@ export function useSipaDeposits(): void {
       let nextDelay = SYNC_INTERVAL_MS
       let clean = false
       try {
-        await bootPriority.whenNotesSynced()
+        await bootPriority.whenReady("deposits")
         if (cancelled) return
         const result = await gateway.sync(obsidionWallet, tokenService, {
           onProgress: (done, total) => bootPriority.depositProgress(done, total),
