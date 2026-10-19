@@ -48,6 +48,7 @@ import {
 } from "./accountlessRequest"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
+import { fireRequestOpened } from "./requestOpened"
 
 /** `unknownPayee`: a pay page for a tag nobody holds, such as a mistyped `<tag>.zk.money`. */
 type PayProblem = RequestLinkProblem | "unknownPayee"
@@ -206,6 +207,7 @@ function SignedInRequest({
               requesterAddress: packet.requesterAddress,
               note: packet.note,
               link: `${pathname}${hash}`,
+              standing,
             },
           },
         })
@@ -298,14 +300,13 @@ function AccountlessRequest({
   } | null>(null)
 
   const amountDisplay = requestAmountDisplay(packet)
+  const amount = amountDisplay ? Number(amountDisplay) : 0
+  const source = standing ? "pay_page" : "link"
 
   // The signed-in path reports its open from the contact send screen; this covers the
   // accountless surface (usually a no-op — a visitor with no account granted no consent).
   useEffect(() => {
-    fireEvent("request_opened", {
-      source: "link",
-      amount_bucket: requestAmountBucket(amountDisplay ? Number(amountDisplay) : 0),
-    })
+    if (!own) fireRequestOpened(source, packet.requestId, amount, packet.requesterTag)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only funnel entry
   }, [])
 
@@ -564,6 +565,16 @@ function AccountlessRequest({
           result={result}
           onClose={() => setPayOpen(false)}
           onFeeChanged={() => setAttempt((n) => n + 1)}
+          onPaid={
+            own
+              ? undefined
+              : () =>
+                  fireEvent("request_paid", {
+                    source,
+                    route: "ethereum",
+                    amount_bucket: requestAmountBucket(amount),
+                  })
+          }
         />
       )}
     </InvitationChrome>

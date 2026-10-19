@@ -40,7 +40,20 @@ export function ReceiveScreen() {
   const [full, setFull] = useState(false)
   useWakeLock(!!code && !payment)
 
+  // A link request counts once handed out: copied, shared or shown full screen. Codes re-mint
+  // unseen, so minting is no measure.
+  const counted = useRef<string | undefined>(undefined)
+  const handOut = () => {
+    if (!code || counted.current === code.requestId) return
+    counted.current = code.requestId
+    fireEvent("request_created", {
+      source: "link",
+      amount_bucket: requestAmountBucket(code.amount),
+    })
+  }
+
   const enterFull = () => {
+    handOut()
     setFull(true)
     document.documentElement.requestFullscreen?.().catch(() => {})
   }
@@ -229,7 +242,10 @@ export function ReceiveScreen() {
             title={phone ? "Share link" : copied ? "Copied" : "Copy link"}
             leadingIcon={phone ? "share" : copied ? "check" : "copy"}
             isDisabled={!code}
-            onClick={() => void (phone ? share() : copy())}
+            onClick={() => {
+              handOut()
+              void (phone ? share() : copy())
+            }}
           />
         </section>
       )}

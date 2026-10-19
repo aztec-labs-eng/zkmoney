@@ -243,6 +243,7 @@ import {
   rememberRegistrationRoute,
   reportRegistrationDepositFunded,
   reportRegistrationDepositSwept,
+  reportRegistrationLapsed,
 } from "./registrationFunnel"
 
 function warnQuietCheck(err: unknown): undefined {
@@ -408,6 +409,9 @@ export interface OnboardingScreenProps {
    *  passes none. */
   paylinkKit?: PaylinkKit
 }
+
+// One start per page load: /claim and the Home draft it hands to are one signup.
+let startedReported = false
 
 export function OnboardingScreen({
   embedded = false,
@@ -749,6 +753,8 @@ export function OnboardingScreen({
   const startedAtRef = useRef<number>(performance.now())
   useEffect(() => {
     startedAtRef.current = performance.now()
+    if (startedReported) return
+    startedReported = true
     fireOnboardingEvent("onboarding_started", {
       entry: entryCohort,
       source: landingSource(),
@@ -1346,8 +1352,8 @@ export function OnboardingScreen({
     ).then((outcome) => {
       // `onboarding_tag_claimed` means CONFIRMED on-chain — an already-registered name proves it
       // here; a submitted op fires it from the detection tick once the Registry read settles, with
-      // custody_to_confirmed_ms from the durable record. Custody alone gets its own event.
-      if (outcome.kind === "custody" && outcome.confirmed) {
+      // custody_to_confirmed_ms from the durable record.
+      if (outcome.kind === "custody") {
         fireOnboardingEvent("onboarding_tag_claimed", { duration_ms: elapsed() })
         // The detection tick that normally writes this cache never runs for a session that saw
         // confirmation itself — its record closes with no tick in between.
@@ -1356,8 +1362,6 @@ export function OnboardingScreen({
           tag: handle,
           l2Address: keys.account.getAddress().toString(),
         })
-      } else if (outcome.kind === "custody") {
-        fireOnboardingEvent("onboarding_tag_custody", { duration_ms: elapsed() })
       }
       return outcome
     })
@@ -2371,11 +2375,8 @@ export function OnboardingScreen({
     !custodyHeld &&
     awaitingDeposit &&
     record?.fundedAt === undefined
-  const lapseReportedRef = useRef(false)
   useEffect(() => {
-    if (!quoteExpired || lapseReportedRef.current || mock) return
-    lapseReportedRef.current = true
-    fireOnboardingEvent("registration_lapsed", { phase: record?.phase ?? "none" })
+    if (quoteExpired && record && !mock) reportRegistrationLapsed(record.account, record.phase)
   }, [quoteExpired, record, mock])
   const paylinkPending = paylinkStashed && awaitingDeposit && !wrongChain && !quoteExpired
   // The pending step's own claim, not a status check sharing the busy flag.

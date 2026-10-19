@@ -490,13 +490,13 @@ describe("WithdrawFreshModal", () => {
     ["mined", MINED, 1],
     ["left to chain", { phase: "submitting" }, 0],
   ])(
-    "closes through onDone when the burn is %s, and keeps a mined burn's time",
+    "closes through onDone when the burn is %s, reports it sent, and keeps a mined burn's time",
     async (_, record, mined) => {
       submit.mockResolvedValue(record)
       await confirm()
       expect(onDone).toHaveBeenCalledOnce()
       expect(button("Withdraw privately")).toBeUndefined()
-      expect(fired("withdraw_submitted")).toBe(mined)
+      expect(fired("withdraw_submitted")).toBe(1)
       expect(vi.mocked(recordBurnDuration).mock.calls).toHaveLength(mined)
     },
   )
