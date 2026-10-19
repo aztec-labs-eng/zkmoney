@@ -9,6 +9,7 @@ import { recentPeople } from "./recentPeople"
 import { useContactActivity } from "./useContactActivity"
 
 const RECENT_COUNT = 4
+const HIDDEN = { visibility: "hidden" } as const
 
 /** Send entry: paylink shortcut or pick someone recent. */
 export function SendScreen() {
@@ -52,7 +53,11 @@ export function SendScreen() {
               </span>
               <span className="ww-send-option__text">
                 <span>Send via paylink</span>
-                <span>
+                {/* Hidden until the allowance read settles, so the copy never swaps once shown. */}
+                <span
+                  style={voucher === undefined ? HIDDEN : undefined}
+                  aria-hidden={voucher === undefined || undefined}
+                >
                   {voucher
                     ? "Pay anyone, no account needed. They claim to zk.money or any ETH address."
                     : "Pay anyone via paylink. They'll need a zk.money account to claim."}
@@ -113,7 +118,7 @@ export function SendScreen() {
       {info && (
         <PaylinkInfoModal
           offerHide={info === "first-use"}
-          voucher={voucher === true}
+          voucher={voucher}
           onClose={() => setInfo(undefined)}
           onGotIt={() => {
             setInfo(undefined)

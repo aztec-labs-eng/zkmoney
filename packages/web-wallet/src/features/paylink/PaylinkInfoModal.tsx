@@ -6,18 +6,27 @@ import envelope from "../../assets/paylink/paylink-envelope.webp"
 
 const HIDE_KEY = "webwallet.hide-paylink-info"
 
-const steps = (voucher: boolean) => [
+const HIDDEN = { visibility: "hidden" } as const
+
+/** Title, body, and whether the body depends on the voucher. */
+const steps = (voucher: boolean): [string, string, boolean][] => [
   [
     "Set an amount, share the link",
     "Message, email or QR code. The funds wait in the link, privately.",
+    false,
   ],
   [
     "They choose how to receive",
     voucher
       ? "Free and instant to zk.money, or to any Ethereum address for a fee."
       : "With a zk.money account, receive free and instantly in zk.money, or to any Ethereum address for a fee.",
+    true,
   ],
-  ["Not claimed? Take it back", "Only you can reclaim the funds while the link is unclaimed."],
+  [
+    "Not claimed? Take it back",
+    "Only you can reclaim the funds while the link is unclaimed.",
+    false,
+  ],
 ]
 
 export function isPaylinkInfoHidden(): boolean {
@@ -26,7 +35,8 @@ export function isPaylinkInfoHidden(): boolean {
 
 /**
  * Explains paylinks. `offerHide` adds "Don't show this again", saved on "Got it!" only. Without
- * `voucher` (a sponsored cash-out to Ethereum), the claimer needs a zk.money account.
+ * `voucher` (a sponsored cash-out to Ethereum), the claimer needs a zk.money account. While `voucher`
+ * is undefined the lines that depend on it are held invisible, so they never change once shown.
  */
 export function PaylinkInfoModal({
   offerHide,
@@ -35,11 +45,12 @@ export function PaylinkInfoModal({
   onGotIt,
 }: {
   offerHide: boolean
-  voucher: boolean
+  voucher: boolean | undefined
   onClose: () => void
   onGotIt: () => void
 }) {
   const [dontShowAgain, setDontShowAgain] = useState(true)
+  const pending = voucher === undefined
 
   return (
     <Modal
@@ -55,16 +66,26 @@ export function PaylinkInfoModal({
             <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">
               Send funds via paylink
             </h2>
-            <p className="ww-paylink-info__lead">
+            <p
+              className="ww-paylink-info__lead"
+              style={pending ? HIDDEN : undefined}
+              aria-hidden={pending || undefined}
+            >
               {voucher
                 ? "A private link that carries funds. Share it with anyone, no zk.money account needed."
                 : "A private link that carries funds. Share it with anyone. They'll need a zk.money account to claim."}
             </p>
           </div>
-          {steps(voucher).map(([title, body], i) => (
+          {steps(voucher === true).map(([title, body, variant], i) => (
             <NumberedStepRow key={title} index={i + 1}>
               <b>{title}</b>
-              {body}
+              {variant && pending ? (
+                <span style={HIDDEN} aria-hidden>
+                  {body}
+                </span>
+              ) : (
+                body
+              )}
             </NumberedStepRow>
           ))}
         </div>
