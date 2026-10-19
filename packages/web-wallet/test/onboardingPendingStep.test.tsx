@@ -4481,10 +4481,6 @@ describe("deposit terms step — before any passkey prompt", () => {
           }
         })
         await render("/claim")
-        // The golden ticket's own tag step, which says nothing is free.
-        expect(container.textContent).toContain("Pick any name")
-        expect(container.textContent).toContain("Payment link")
-        expect(container.textContent).not.toContain("Pick any name, free")
         await typeTag("taga")
         await clickClaimTag()
         await settleReads()

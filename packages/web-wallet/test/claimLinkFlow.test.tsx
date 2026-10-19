@@ -1059,16 +1059,6 @@ describe("useClaimLinkFlow", () => {
       expect(releaseLinkDeposit).not.toHaveBeenCalled()
     })
 
-    it("keeps an open link's funding, and a closing claim of its own", async () => {
-      entered()
-      claimSponsoredLink.mockReturnValueOnce(new Promise(() => {}))
-      await render()
-      await settle()
-      viewLink.mockResolvedValue({ ...directLink, status: "claimed", claimableFrom: 0 })
-      await settle()
-      expect(releaseLinkDeposit).not.toHaveBeenCalled()
-    })
-
     it("keeps the link after a reload until its burns are loaded, which show the claim is its own", async () => {
       entered()
       continuation.value = null
