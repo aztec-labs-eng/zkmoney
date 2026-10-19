@@ -195,3 +195,9 @@ const initFPC = async (contractService: ContractService) => {
     console.warn("Failed to register sponsor FPC:", e)
   }
 }
+
+/**
+ * The same context where a provider is mounted, null where none is. For a component that is only
+ * sometimes rendered under one and should fall silent rather than throw.
+ */
+export const useOptionalContractServiceContext = (): ContractServiceContextProps | null => useContext(ContractServiceContext) ?? null

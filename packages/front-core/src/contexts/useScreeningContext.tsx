@@ -20,3 +20,10 @@ export const useScreener = (): AddressScreener => {
   assert(context, "useScreener must be used within a ScreeningProvider")
   return context
 }
+
+/**
+ * The screener where a provider is mounted, null where none is. For a component that is only
+ * sometimes rendered under one and should fall silent rather than throw.
+ */
+export const useOptionalScreener = (): AddressScreener | null =>
+  useContext(ScreeningContext) ?? null

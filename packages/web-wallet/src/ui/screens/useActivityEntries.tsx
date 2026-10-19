@@ -141,6 +141,7 @@ import {
 import { DepositDetailModal, TagPurchaseModal } from "./DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "./FreshWithdrawalDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
+import { SpeedUpWithdrawal } from "../../features/withdraw/SpeedUpWithdrawal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
 
 /** Feed-row wording per phase, from the shared copy table; a `done` withdrawal carries no status. */
@@ -1389,6 +1390,7 @@ export function useActivityEntries(): ActivityEntriesState {
                 : undefined
             }
             exit={withdrawalExit(withdrawalDetail)}
+            speedUp={<SpeedUpWithdrawal record={withdrawalDetail} />}
           />
         )}
         {upgradeDetail && (

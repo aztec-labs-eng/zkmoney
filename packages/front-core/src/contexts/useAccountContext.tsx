@@ -28,3 +28,9 @@ export const useAccountContext = (): AccountContextProps => {
   assert(context, "useAccountContext must be used within an AccountProvider")
   return context
 }
+
+/**
+ * The same context where a provider is mounted, null where none is. For a component that is only
+ * sometimes rendered under one and should fall silent rather than throw.
+ */
+export const useOptionalAccountContext = (): AccountContextProps | null => useContext(AccountContext) ?? null

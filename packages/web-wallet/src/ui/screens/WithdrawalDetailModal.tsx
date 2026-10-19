@@ -6,6 +6,7 @@
  * The re-check and the exit it offers are the row's own, handed back so one owner drives the chain
  * watcher and the exit handoff.
  */
+import type { ReactNode } from "react"
 import {
   swapWithdrawalAmounts,
   WITHDRAWAL_PHASE_COPY,
@@ -18,7 +19,6 @@ import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { getConfig } from "../../config/env"
 import { migrationAmounts } from "../../features/migration/migrationFee"
-import { SpeedUpWithdrawal } from "../../features/withdraw/SpeedUpWithdrawal"
 import { TabLine } from "../../features/operations/TabLine"
 import { waitingNote } from "../../features/withdraw/waitingNote"
 import {
@@ -85,6 +85,7 @@ export function WithdrawalDetailModal({
   amount,
   onCheckAgain,
   exit,
+  speedUp,
   notice,
   onClose,
 }: {
@@ -97,6 +98,11 @@ export function WithdrawalDetailModal({
   onCheckAgain?: () => void
   /** The exit the row offers, if any: finalize manually, run the swap yourself, or recover. */
   exit?: { title: string; onStart: () => void }
+  /**
+   * The speed-up control, where the caller can supply one. Passed in rather than rendered here
+   * because it reads the account contexts, and this sheet is also shown from places that have none.
+   */
+  speedUp?: ReactNode
   onClose: () => void
 }) {
   const config = getConfig()
@@ -322,7 +328,7 @@ export function WithdrawalDetailModal({
           onClick={onCheckAgain}
         />
       )}
-      <SpeedUpWithdrawal record={record} />
+      {speedUp}
       {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
     </Modal>
   )
