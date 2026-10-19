@@ -8,7 +8,7 @@ name: CI
 
 on:
   push:
-    branches: [main, alpha, next]
+    branches: [main, alpha, next, v6]
   pull_request:
     # ready_for_review is what starts CI on a PR opened as a draft.
     types: [opened, synchronize, reopened, ready_for_review]
