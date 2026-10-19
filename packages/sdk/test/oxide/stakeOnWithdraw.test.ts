@@ -34,6 +34,7 @@ import {
   buildStakeEscrowRunCall,
   minStakeShares,
   quoteStake,
+  readStakeApy,
   readStakePosition,
 } from "../../src/oxide/stakeOnWithdraw.js"
 import { mappingSlot } from "../../src/oxide/swapOnWithdrawSimulator.js"
@@ -252,5 +253,66 @@ describe("readStakePosition", () => {
       queuedShares: 3n * 10n ** 18n,
       assets: (10n * 10n ** 18n * 102n) / 100n,
     })
+  })
+})
+
+describe("readStakeApy", () => {
+  const DAY = 24n * 60n * 60n
+  const LATEST = 1_000_000n
+  // The share price at each block; a block missing from the map is one the RPC cannot read.
+  const apyClient = (prices: Map<bigint, bigint>, latest = LATEST) => ({
+    getBlock: vi.fn(async (args: { blockTag?: string; blockNumber?: bigint }) => {
+      const number = args.blockNumber ?? latest
+      return { number, timestamp: NOW - (latest - number) * 12n }
+    }),
+    readContract: vi.fn(async ({ blockNumber }: { blockNumber: bigint }) => {
+      const price = prices.get(blockNumber)
+      if (price === undefined) throw new Error("missing trie node")
+      return price
+    }),
+  })
+  const weekBack = LATEST - (7n * DAY) / 12n
+  const dayBack = LATEST - DAY / 12n
+
+  it("annualizes the share price's growth over the last week", async () => {
+    const prices = new Map([
+      [LATEST, 1_001_000_000_000_000_000n],
+      [weekBack, 10n ** 18n],
+    ])
+    const result = await readStakeApy(apyClient(prices) as unknown as PublicClient, VAULT)
+    expect(result?.windowSeconds).toBe(7 * 24 * 60 * 60)
+    expect(result!.apy).toBeCloseTo(1.001 ** (365 / 7) - 1, 9)
+  })
+
+  it("reads 0% while the share price has not moved", async () => {
+    const prices = new Map([
+      [LATEST, 10n ** 18n],
+      [weekBack, 10n ** 18n],
+    ])
+    expect((await readStakeApy(apyClient(prices) as unknown as PublicClient, VAULT))?.apy).toBe(0)
+  })
+
+  it("is negative after a loss", async () => {
+    const prices = new Map([
+      [LATEST, 99n * 10n ** 16n],
+      [weekBack, 10n ** 18n],
+    ])
+    expect(
+      (await readStakeApy(apyClient(prices) as unknown as PublicClient, VAULT))!.apy,
+    ).toBeLessThan(0)
+  })
+
+  it("falls back to a day for a vault younger than a week", async () => {
+    const prices = new Map([
+      [LATEST, 1_000_100_000_000_000_000n],
+      [dayBack, 10n ** 18n],
+    ])
+    const result = await readStakeApy(apyClient(prices) as unknown as PublicClient, VAULT)
+    expect(result?.windowSeconds).toBe(24 * 60 * 60)
+  })
+
+  it("is undefined without a day of history", async () => {
+    const prices = new Map([[LATEST, 10n ** 18n]])
+    expect(await readStakeApy(apyClient(prices) as unknown as PublicClient, VAULT)).toBeUndefined()
   })
 })

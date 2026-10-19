@@ -61,6 +61,24 @@ describe("StakingCard", () => {
     expect(container.textContent).toContain(`+${formatAztec(50n * ONE)} earned`)
   })
 
+  it("shows the vault's realized APY before and after staking", () => {
+    const apy = { apy: 0.0412, windowSeconds: 7 * 86_400 }
+    render({ position: { shares: 0n, assets: 0n, apy, readAt: 0 } })
+    expect(container.textContent).toContain("4.12% APY (last 7 days)")
+
+    render({ position: { shares: ONE, assets: ONE, apy, readAt: 0 } })
+    expect(container.textContent).toContain(
+      "Staked with Aztec validators · 4.12% APY (last 7 days)",
+    )
+  })
+
+  it("says 1 day for a vault younger than a week", () => {
+    render({
+      position: { shares: 0n, assets: 0n, apy: { apy: 0, windowSeconds: 86_400 }, readAt: 0 },
+    })
+    expect(container.textContent).toContain("0.00% APY (last 1 day)")
+  })
+
   it("masks figures while balances are hidden", () => {
     render({ position: { shares: ONE, assets: ONE, readAt: 0 } }, true)
     expect(container.textContent).not.toContain("AZTEC ")

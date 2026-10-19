@@ -1,3 +1,5 @@
+import type { StakeApy } from "@obsidion/sdk"
+
 /** What a stake costs and mints, priced on L1 before the burn. Base units throughout. */
 export interface StakeQuote {
   /** DAI the burn removes from the private balance. */
@@ -27,5 +29,7 @@ export interface StakingPosition {
   assets: bigint
   /** AZTEC the account's finished stakes put in, at their quotes; absent before any finishes. */
   costBasis?: bigint
+  /** The vault's realized APY over the trailing week; absent without a day of history. */
+  apy?: StakeApy
   readAt: number
 }

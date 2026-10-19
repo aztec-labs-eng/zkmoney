@@ -290,3 +290,55 @@ export async function readStakePosition(
   })
   return { shares, assets, queuedShares }
 }
+
+/** A vault's realized APY: the growth of its share price over a trailing window, annualized. */
+export interface StakeApy {
+  /** Annualized growth as a fraction: 0.05 is 5%. Negative after a loss, such as slashing. */
+  apy: number
+  /** The seconds the measurement spans. */
+  windowSeconds: number
+}
+
+/** The window the APY is measured over. A vault younger than this falls back to one day. */
+export const STAKE_APY_WINDOW_SECONDS = 7 * 24 * 60 * 60
+const STAKE_APY_MIN_WINDOW_SECONDS = 24 * 60 * 60
+const L1_BLOCK_SECONDS = 12
+const SECONDS_PER_YEAR = 365 * 24 * 60 * 60
+const ONE_SHARE = 10n ** 18n
+const GROWTH_PRECISION = 10n ** 12n
+
+/**
+ * The vault's realized APY from its share price now and a week ago (a day ago for a younger vault). Undefined when
+ * the vault has less than a day of history, or the RPC cannot read past state.
+ */
+export async function readStakeApy(
+  client: Pick<PublicClient, "readContract" | "getBlock">,
+  stakeVault: Address,
+): Promise<StakeApy | undefined> {
+  const latest = await client.getBlock({ blockTag: "latest" })
+  const now = await sharePrice(client, stakeVault, latest.number)
+  for (const window of [STAKE_APY_WINDOW_SECONDS, STAKE_APY_MIN_WINDOW_SECONDS]) {
+    const back = BigInt(window / L1_BLOCK_SECONDS)
+    if (latest.number <= back) continue
+    const past = await client.getBlock({ blockNumber: latest.number - back })
+    const then = await sharePrice(client, stakeVault, past.number).catch(() => 0n)
+    const seconds = Number(latest.timestamp - past.timestamp)
+    if (then === 0n || seconds < STAKE_APY_MIN_WINDOW_SECONDS) continue
+    const growth = Number((now * GROWTH_PRECISION) / then) / Number(GROWTH_PRECISION)
+    return { apy: growth ** (SECONDS_PER_YEAR / seconds) - 1, windowSeconds: seconds }
+  }
+  return undefined
+}
+
+const sharePrice = (
+  client: Pick<PublicClient, "readContract">,
+  stakeVault: Address,
+  blockNumber: bigint,
+): Promise<bigint> =>
+  client.readContract({
+    address: stakeVault,
+    abi: erc4626Abi,
+    functionName: "convertToAssets",
+    args: [ONE_SHARE],
+    blockNumber,
+  })
