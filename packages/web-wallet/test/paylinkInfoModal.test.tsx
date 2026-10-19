@@ -64,20 +64,25 @@ describe("SendScreen paylink explainer", () => {
     deps.current = {}
     await mount()
 
-    const line = () =>
-      [...container.querySelectorAll<HTMLElement>(".ww-send-option__text span")].find((s) =>
-        s.textContent?.startsWith("Pay anyone"),
-      )!
-    expect(line().style.visibility).toBe("hidden")
+    // StableCopy keeps every wording in the layout; the shown one is the only one not aria-hidden.
+    const shown = (root: Element | null) =>
+      [...(root?.querySelectorAll<HTMLElement>('span[style*="grid-area"]') ?? [])].filter(
+        (s) => !s.getAttribute("aria-hidden"),
+      )
+    const line = () => container.querySelector(".ww-send-option__text")
+    expect(shown(line())).toHaveLength(0)
     await click("What is a paylink?")
-    const lead = () => container.querySelector<HTMLElement>(".ww-paylink-info__lead")!
-    expect(lead().style.visibility).toBe("hidden")
+    const lead = () => container.querySelector(".ww-paylink-info__lead")
+    expect(shown(lead())).toHaveLength(0)
+    const leadHeightBox = lead()!.querySelector("span")!
+    expect(leadHeightBox.children).toHaveLength(2)
 
     await act(async () => settle(true))
-    expect(line().style.visibility).toBe("")
-    expect(line().textContent).toContain("no account needed")
-    expect(lead().style.visibility).toBe("")
-    expect(lead().textContent).toContain("no zk.money account needed")
+    expect(shown(line()).map((s) => s.textContent)).toEqual([
+      "Pay anyone, no account needed. They claim to zk.money or any ETH address.",
+    ])
+    expect(shown(lead())[0]?.textContent).toContain("no zk.money account needed")
+    expect(lead()!.querySelector("span")).toBe(leadHeightBox)
   })
 
   it("fronts the first paylink send until Got it is pressed with the box checked", async () => {
