@@ -468,10 +468,9 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     end?.()
   }
 
-  // TODO: a deposit whose discovery event never arrives (resolver or broadcaster failed) has no
-  // record here and no exit; its address and salt are both unknown to the wallet. Recovering it
-  // means brute-forcing the resolver salt over (day, nonce) with the user's key and the registry's
-  // resolver key, deriving each SIPA address, and checking its L1 balance.
+  // TODO: a resolver deposit whose discovery event never arrives (resolver or broadcaster failed)
+  // has a record only if `ResolverPaymentWatcher` saw it funded inside its window (today and
+  // yesterday, a few nonces past the last one used). Anything older has no record and no exit.
 
   return result
 }

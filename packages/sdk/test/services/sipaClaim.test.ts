@@ -44,6 +44,7 @@ import {
   readFundingTransfers,
   readFundingTransfersMany,
   readSipaBalancesMany,
+  readSipaHoldingsAtHead,
   readSipaFundingStatus,
   readSweepEvents,
   readSweepEventsMany,
@@ -275,6 +276,74 @@ describe("readSipaBalancesMany", () => {
       ],
     })
     expect(balances.get(SIPA.toLowerCase())).toEqual(new Map([[TOKEN.toLowerCase(), 7n]]))
+  })
+})
+
+describe("readSipaHoldingsAtHead", () => {
+  const DAI = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address
+  const SUSDS = "0x5a1e0c2f3b4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f" as Address
+  const SIPA_2 = "0x9999999999999999999999999999999999999999" as Address
+
+  it("reads the block timestamp and each SIPA's own tokens plus ETH in one unchunked call", async () => {
+    const multicall = vi.fn(async (_request: object) => [
+      { status: "success", result: 1_700_000_000n },
+      { status: "success", result: 7n },
+      { status: "success", result: 0n },
+      { status: "success", result: 9n },
+      { status: "failure", error: new Error("reverted") },
+    ])
+    const client = { multicall } as unknown as PublicClient
+
+    const { timestamp, balances } = await readSipaHoldingsAtHead(client, [
+      { sipa: SIPA, tokens: [DAI] },
+      { sipa: SIPA_2, tokens: [SUSDS] },
+    ])
+
+    expect(multicall).toHaveBeenCalledOnce()
+    expect(multicall.mock.calls[0]![0]).toMatchObject({
+      multicallAddress: MULTICALL3_ADDRESS,
+      allowFailure: true,
+      batchSize: 0,
+      contracts: [
+        { address: MULTICALL3_ADDRESS, functionName: "getCurrentBlockTimestamp" },
+        { address: DAI, functionName: "balanceOf", args: [SIPA] },
+        { address: MULTICALL3_ADDRESS, functionName: "getEthBalance", args: [SIPA] },
+        { address: SUSDS, functionName: "balanceOf", args: [SIPA_2] },
+        { address: MULTICALL3_ADDRESS, functionName: "getEthBalance", args: [SIPA_2] },
+      ],
+    })
+    expect(timestamp).toBe(1_700_000_000n)
+    expect(balances.get(SIPA.toLowerCase())).toEqual(
+      new Map([
+        [DAI.toLowerCase(), 7n],
+        ["0x0000000000000000000000000000000000000000", 0n],
+      ]),
+    )
+    expect(balances.get(SIPA_2.toLowerCase())).toEqual(new Map([[SUSDS.toLowerCase(), 9n]]))
+  })
+
+  it("throws when the call itself failed, so a caller never reads zero balances off an outage", async () => {
+    const failure = new Error("rpc down")
+    const client = {
+      multicall: vi.fn(async () => [
+        { status: "failure", error: failure },
+        { status: "failure", error: failure },
+        { status: "failure", error: failure },
+      ]),
+    } as unknown as PublicClient
+
+    await expect(readSipaHoldingsAtHead(client, [{ sipa: SIPA, tokens: [DAI] }])).rejects.toBe(
+      failure,
+    )
+  })
+
+  it("refuses more reads than one call carries instead of splitting them", async () => {
+    const multicall = vi.fn()
+    const client = { multicall } as unknown as PublicClient
+    const holdings = Array.from({ length: 500 }, () => ({ sipa: SIPA, tokens: [DAI] }))
+
+    await expect(readSipaHoldingsAtHead(client, holdings)).rejects.toThrow(/one Multicall3 call/)
+    expect(multicall).not.toHaveBeenCalled()
   })
 })
 
