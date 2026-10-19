@@ -1,5 +1,17 @@
-data "aws_iam_openid_connect_provider" "github" {
-  url = "https://token.actions.githubusercontent.com"
+resource "aws_iam_openid_connect_provider" "github" {
+  url             = "https://token.actions.githubusercontent.com"
+  client_id_list  = ["sts.amazonaws.com"]
+  thumbprint_list = ["6938fd4d98bab03faadb97b34396831e3780aea1"]
+  tags            = { component = "launch-campaign" }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+import {
+  to = aws_iam_openid_connect_provider.github
+  id = "arn:aws:iam::537528034684:oidc-provider/token.actions.githubusercontent.com"
 }
 
 resource "aws_iam_policy" "admin_boundary" {
@@ -24,7 +36,7 @@ module "admin" {
   max_session_duration = 7200
 
   create_oidc_provider       = false
-  existing_oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
+  existing_oidc_provider_arn = aws_iam_openid_connect_provider.github.arn
 
   permissions_boundary_arn = aws_iam_policy.admin_boundary.arn
   managed_policy_arns      = ["arn:aws:iam::aws:policy/AdministratorAccess"]
