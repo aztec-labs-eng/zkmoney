@@ -14,10 +14,13 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   selectManifestResolverOperator: sdkMocks.selectManifestResolverOperator,
 }))
 
-import { PREFERRED_RESOLVER_OWNER } from "@obsidion/sdk"
+import { secp256k1 } from "@noble/curves/secp256k1"
+import { deriveSharedSecret, PREFERRED_RESOLVER_OWNER } from "@obsidion/sdk"
+import { deriveStealthKey } from "../../src/oxide/oxideAccountKeys"
 import {
   createOxideL1Reader,
   fetchSignupResolverOperator,
+  legacyRegistrationSalt,
   NO_NAME_PORTAL_RECIPIENT,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
@@ -256,5 +259,24 @@ describe("createOxideL1Reader.readAuthKeys", () => {
     expect(calls.filter((c) => c.functionName === "getAuthKey").map((c) => c.args)).toEqual(
       Array.from({ length: 8 }, (_, i) => [BigInt(i)]),
     )
+  })
+})
+
+describe("legacyRegistrationSalt", () => {
+  it("is the salt the resolver computes for the registration's slot", () => {
+    const secret = { toString: () => `0x${"11".repeat(31)}` }
+    const resolverPrivateKey = 0xb0bn
+    const resolverPoint = secp256k1.ProjectivePoint.BASE.multiply(resolverPrivateKey).toAffine()
+    // A nameHash below MAX_NONCE sits at day 0, nonce = nameHash.
+    const nameHash = `0x${"00".repeat(31)}05` as const
+    const asResolver = deriveSharedSecret(
+      deriveStealthKey(secret).publicKey,
+      resolverPrivateKey,
+      0,
+      5,
+    )
+    expect(
+      legacyRegistrationSalt(secret, { x: resolverPoint.x, y: resolverPoint.y }, nameHash),
+    ).toBe(asResolver.toString())
   })
 })

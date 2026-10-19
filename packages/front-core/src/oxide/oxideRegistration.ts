@@ -546,6 +546,43 @@ function serialize<T>(run: () => Promise<T>): Promise<T> {
   return next
 }
 
+/**
+ * This wallet's registration address for `nameHash` at the committed `fee`, with its deposit
+ * record's claim inputs. The session commits to it; recovery finds it again with the same call,
+ * passing `sharedSecretSalt` for an address salted before the self-SIPA key.
+ */
+export async function deriveRegistrationAddress(
+  deps: Pick<
+    OxideRegistrationDeps,
+    "masterSecret" | "l2Address" | "beneficiary" | "deriveRegistrationSipa"
+  >,
+  owner: Address,
+  nameHash: Hex,
+  fee: bigint,
+  sharedSecretSalt?: Hex,
+): Promise<{ derivation: RegistrationDerivation; seed: RegistrationSipaSeed }> {
+  const derivation = await deps.deriveRegistrationSipa({
+    owner,
+    nameHash,
+    l2Address: deps.l2Address,
+    fee,
+    beneficiary: deps.beneficiary,
+    masterSecret: deps.masterSecret,
+    sharedSecretSalt,
+  })
+  return {
+    derivation,
+    seed: {
+      sipaAddress: derivation.sipaAddress,
+      messageSecret: derivation.sharedSecretSalt,
+      recipientHash: derivation.recipientCommitment,
+      origin: derivation.origin,
+      recipientL2Address: deps.l2Address,
+      registrationFee: fee,
+    },
+  }
+}
+
 // ── Session ───────────────────────────────────────────────────────────────────
 
 export function startOxideRegistrationSession(
@@ -612,25 +649,11 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   const fee = claim.terms ? BigInt(claim.terms.fee) : await deps.scheduleFee()
 
   deps.onStage?.("derive")
-  const derivation = await deps.deriveRegistrationSipa({
-    owner: oxideAccount,
-    nameHash,
-    l2Address: deps.l2Address,
-    fee,
-    beneficiary: deps.beneficiary,
-    masterSecret: deps.masterSecret,
-  })
+  const { derivation, seed } = await deriveRegistrationAddress(deps, oxideAccount, nameHash, fee)
 
   // The rail's claim inputs are recorded the moment the derivation exists — the discovery event
   // cannot identify a registration deposit, so this local seed is what credits the funds.
-  await deps.seedSipaDeposit?.({
-    sipaAddress: derivation.sipaAddress,
-    messageSecret: derivation.sharedSecretSalt,
-    recipientHash: derivation.recipientCommitment,
-    origin: derivation.origin,
-    recipientL2Address: deps.l2Address,
-    registrationFee: fee,
-  })
+  await deps.seedSipaDeposit?.(seed)
 
   // Durable checkpoint BEFORE the claim: a crash in claim / broadcast leaves an `awaiting_deposit`
   // record the resume tick re-drives. A live record for the SAME name keeps its deposit bookmarks —
