@@ -122,7 +122,7 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     })
     if (!event) throw new Error("DepositToAztecPublic event not found")
 
-    await waitForSandboxL1ToL2Message(wallet, admin, Fr.fromHexString(event.args.key), {
+    await waitForSandboxL1ToL2Message(wallet.node, Fr.fromHexString(event.args.key), {
       timeoutSeconds: 120,
     })
     return { amount, leafIndex: event.args.index }

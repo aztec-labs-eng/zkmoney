@@ -634,8 +634,10 @@ jobs:
 
   publish-web:
     name: Publish web wallet (${{ inputs.target }})
-    needs: [prepare, toolchain, build-images, contracts, build-web]
-    if: ${{ !cancelled() && inputs.web_wallet && needs.prepare.result == 'success' && needs.build-web.result == 'success' && (!inputs.backend || needs.build-images.result == 'success') && (!inputs.contracts || needs.contracts.result == 'success') }}
+    needs: [prepare, toolchain, build-images, contracts, build-web, roll]
+    # A wallet that sends events an older API does not know lands them on the generic ingest path, so
+    # when the backend is in the release the wallet publishes only after every replica has rolled.
+    if: ${{ !cancelled() && inputs.web_wallet && needs.prepare.result == 'success' && needs.build-web.result == 'success' && (!inputs.backend || needs.roll.result == 'success') && (!inputs.contracts || needs.contracts.result == 'success') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     concurrency:

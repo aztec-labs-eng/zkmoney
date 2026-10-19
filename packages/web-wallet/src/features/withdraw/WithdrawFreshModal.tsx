@@ -27,9 +27,9 @@ import {
   amountError,
   decimalInput,
   parseAmount,
-  shortAddr,
   tokenAmount,
   usdFigure,
+  shortL1Addr,
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { DepositFact } from "../../ui/screens/DepositFact"
@@ -237,7 +237,9 @@ export function WithdrawFreshModal({
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
-  const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
+  const destination = walletName
+    ? `${walletName} · ${shortL1Addr(recipient)}`
+    : shortL1Addr(recipient)
 
   const run = async () => {
     if (!valid || !committed || charged === undefined) return

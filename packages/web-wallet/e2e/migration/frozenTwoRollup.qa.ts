@@ -7,7 +7,14 @@ import { execSync, spawn, type ChildProcess } from "node:child_process"
 import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { devices, expect, test, type BrowserContext, type Page } from "@playwright/test"
+import {
+  devices,
+  expect,
+  test,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from "@playwright/test"
 import {
   createPublicClient,
   formatUnits,
@@ -49,6 +56,8 @@ const FROZEN_DEPOSIT_REFUND = 2
 /** `IExecutor.Flow.UnprocessedDepositRefund`. */
 const UNPROCESSED_DEPOSIT_REFUND = 3
 const SWEEP_EVENT = parseAbiItem("event Sweep(uint256 index, uint256 amount)")
+/** The smallest paylink `NewLinkScreen` creates. */
+const PAYLINK_MINIMUM = 1
 
 test.use({ actionTimeout: 120_000, headless: !process.env.QA_PAUSE })
 
@@ -96,19 +105,30 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
           await signedRegistrationFloor(await storedRegistrationTerms(emptyPage)),
         ),
     })
-    // What the registration leaves goes into a link, which a frozen portal does not refund: under
-    // a cent can stay, and nothing on A can move.
+    // What the registration leaves is below any batch's fee, so nothing on A can move. A leftover a
+    // link can take goes into one, which a frozen portal does not refund: under a cent can stay.
     await pollBalance(emptyPage, 240_000).toBeGreaterThan(0.01)
     const left = await walletBalance(emptyPage)
-    await createPaylink(emptyPage, (Math.floor(left * 100) / 100 - 0.01).toFixed(2))
-    await pollBalance(emptyPage, 240_000).toBeLessThan(0.02)
-    stamp(`onboarded the empty account @${emptyHandle}, its $${left} in a link`)
+    if (left >= PAYLINK_MINIMUM + 0.01) {
+      await createPaylink(emptyPage, (Math.floor(left * 100) / 100 - 0.01).toFixed(2))
+      await pollBalance(emptyPage, 240_000).toBeLessThan(0.02)
+    }
+    stamp(`onboarded the empty account @${emptyHandle} with $${left} left`)
     // An ordinary SIPA deposit nothing spends before the freeze: it refunds as a frozen deposit.
     run("fund-sipa", `pnpm oxide:sandbox:fund-sipa --tag ${handle} --amount 10`, {
       AZTEC_NODE_URL: SOURCE_NODE,
     })
     const fundedSipa = sipaFunded("fund-sipa")
     stamp(`unspent deposit swept on A from ${fundedSipa}`)
+    // Two more, so the run proves and sends several later batches.
+    const moreSipas: Address[] = []
+    for (const n of [2, 3]) {
+      run(`fund-sipa-${n}`, `pnpm oxide:sandbox:fund-sipa --tag ${handle} --amount 10`, {
+        AZTEC_NODE_URL: SOURCE_NODE,
+      })
+      moreSipas.push(sipaFunded(`fund-sipa-${n}`))
+    }
+    stamp(`two more deposits swept on A from ${moreSipas.join(", ")}`)
     // OX-2003: a deposit too small for any refund batch stays on A.
     run("fund-sipa-tiny", `pnpm oxide:sandbox:fund-sipa --tag ${handle} --amount 0.3`, {
       AZTEC_NODE_URL: SOURCE_NODE,
@@ -169,6 +189,12 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     // The user comes back to the wallet, which now boots rollup 2 with no session there. Its wallet
     // database asks about analytics again once the account signs in.
     stops.push(declineAnalytics(page))
+    await page.addInitScript(approvalGate, {
+      refuseNth: process.env.QA_REFUSE_SECOND === "1" ? 2 : 0,
+      // Closes the dialog as the last approval is given, while its proof is still building.
+      closeAfterNth: process.env.QA_CLOSE_PREPARING === "1" ? 6 : 0,
+      holdAfterNth: process.env.QA_RELOAD_PREPARING === "1" ? 2 : 0,
+    })
     await page.goto("/")
     const modal = page.getByTestId("migration-detected-modal")
     const logIn = page.getByRole("button", { name: "Log in" })
@@ -191,32 +217,160 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await page.screenshot({ path: logPath("modal-before.png") })
     // OX-2000: the amount is the notes and both deposits; the tiny deposit is named apart.
     const [sweep] = await sweeps(l1, fundedSipa)
+    const moreSweeps = await Promise.all(
+      moreSipas.map(async (sipa) => (await sweeps(l1, sipa))[0]!),
+    )
     const [tinySweep] = await sweeps(l1, tinySipa)
     const dai = (amount: bigint) => Number(formatUnits(amount, 18))
-    const expected = notesOnA + dai(sweep!.args.amount! + unprocessedSweep.args.amount!)
+    const frozenAmounts = [sweep!, ...moreSweeps].map((s) => s.args.amount!)
+    const expected =
+      notesOnA + dai(frozenAmounts.reduce((a, b) => a + b, 0n) + unprocessedSweep.args.amount!)
     const amount = Number(shown.match(/Amount\s*\$([0-9.,]+)/)?.[1]?.replace(/,/g, ""))
     expect(Math.abs(amount - expected)).toBeLessThan(0.02)
     const tinyLine = `$${dai(tinySweep!.args.amount!).toFixed(2)} too small to move`
     expect(shown).toContain(`Also there: ${tinyLine}`)
+    // OX-2138: the sheet names the approvals: the consent, the notes and each of the four deposits.
+    const approvalsShown = Number(shown.match(/Approvals\s*(\d+)/)?.[1])
+    expect(approvalsShown).toBe(6)
 
+    // The leave guard: leaving asks first only while the run binds the tab.
+    const leavePrompts: string[] = []
+    page.on("dialog", (dialog) => {
+      if (dialog.type() !== "beforeunload") return
+      leavePrompts.push(lastPhase)
+      void dialog.accept()
+    })
+    // A reload's unlock asks the passkey too; it is not one of the upgrade's approvals.
+    let unlockPrompts = 0
+    // Returns how many leave prompts the reload raised.
+    const reload = async (until: Locator) => {
+      Object.assign(carried, await approvals())
+      const guarded = leavePrompts.length
+      const before = await assertionCount(authenticator)
+      await page.reload()
+      await unlockIfLocked(page, until, 240_000)
+      await expect(until).toBeVisible({ timeout: 240_000 })
+      unlockPrompts += (await assertionCount(authenticator)) - before
+      return leavePrompts.length - guarded
+    }
     const migrateStart = Date.now()
     const promptsBefore = await assertionCount(authenticator)
-    await modal.getByRole("button", { name: "Move funds" }).click()
-    stamp("clicked Move funds")
+    // OX-2136: the browser answers a passkey request only while the run is preparing, as Chrome
+    // refuses one with no user activation; the click opens that window.
+    await page.evaluate(() => ((window as unknown as QaWindow).__approvalGate.armed = true))
+    await modal.getByRole("button", { name: "Upgrade now" }).click()
+    stamp("clicked Upgrade now")
     let lastNote = ""
+    let lastPhase = ""
     // The durable record settles, whatever the modal shows.
     const phase = async () => {
-      // The run's record, not its batches stored under it.
+      // The run's record, not its batches or approvals stored under it.
       const [record] = Object.entries(await walletEntries(page)).filter(
-        ([key]) => key.includes(".metadata-migration/") && !key.includes("/source/"),
+        ([key]) =>
+          key.includes(".metadata-migration/") &&
+          !key.includes("/source/") &&
+          !key.includes("/approvals/"),
       )
       return record ? (JSON.parse(record[1]) as { phase?: string }).phase ?? "running" : "running"
     }
+    // A reload starts a new gate: what the one before it counted is carried.
+    const carried = { granted: 0, refused: 0 }
+    const approvals = async () => {
+      const gate = await page.evaluate(() => {
+        const { granted, refused } = (window as unknown as QaWindow).__approvalGate
+        return { granted, refused }
+      })
+      return { granted: carried.granted + gate.granted, refused: carried.refused + gate.refused }
+    }
+    const record = async () => {
+      const [entry] = Object.entries(await walletEntries(page)).filter(
+        ([key]) =>
+          key.includes(".metadata-migration/") &&
+          !key.includes("/source/") &&
+          !key.includes("/approvals/"),
+      )
+      return (
+        entry &&
+        (JSON.parse(entry[1]) as {
+          phase?: string
+          bootstrapTx?: string
+          approvals?: { approved: number }
+        })
+      )
+    }
+    let continued = false
+    // What each checkpoint saw, asserted once the run is done.
+    const checks: {
+      preparingReload?: { leave: number; label: string | null }
+      closed?: { phase?: string; bootstrapTx?: string }
+      arrivingReload?: { leave: number }
+    } = {}
     await expect
       .poll(
         async () => {
+          const now = await phase()
+          if (now !== lastPhase) {
+            lastPhase = now
+            stamp(`phase: ${now}`)
+          }
+          if (now !== "running" && now !== "preparing" && now !== "needsAttention")
+            await page.evaluate(
+              () => ((window as unknown as QaWindow).__approvalGate.closed = true),
+            )
+          // A reload while approving asks before leaving, and asks again only for what is left.
+          // The gate holds the third prompt, so the run waits at two saved approvals.
+          if (
+            process.env.QA_RELOAD_PREPARING === "1" &&
+            !checks.preparingReload &&
+            now === "preparing" &&
+            ((await record())?.approvals?.approved ?? 0) >= 2
+          ) {
+            const leave = await reload(modal)
+            await page.evaluate(() => ((window as unknown as QaWindow).__approvalGate.armed = true))
+            const resume = modal.getByRole("button", { name: /^Continue approving/ })
+            const label = await resume.textContent()
+            await resume.click()
+            checks.preparingReload = { leave, label }
+            stamp(`reloaded while approving: ${label}`)
+            return now
+          }
+          // Closed during the last proof: nothing is published, and the next press asks nothing.
+          if (
+            process.env.QA_CLOSE_PREPARING === "1" &&
+            !checks.closed &&
+            (await approvals()).granted >= 6
+          ) {
+            await expect(modal).toBeHidden({ timeout: 60_000 })
+            await page.waitForTimeout(15_000)
+            const stopped = await record()
+            await page.getByTestId("upgrade-banner").click()
+            await modal.getByRole("button", { name: "Continue upgrade" }).click()
+            checks.closed = { phase: stopped?.phase, bootstrapTx: stopped?.bootstrapTx }
+            stamp(`closed during the last proof: ${stopped?.phase}`)
+            return now
+          }
+          // Every batch is sent: the tab is free, and the run finishes on its own after a reload.
+          if (now === "arriving" && !checks.arrivingReload) {
+            const leave = await reload(page.getByRole("button", { name: "Notifications" }))
+            checks.arrivingReload = { leave }
+            stamp("reloaded at arriving")
+            return now
+          }
           if (await modal.isVisible()) {
             const alert = modal.getByRole("alert")
+            // The refused second approval: one press continues, asking only for what is left.
+            if (
+              process.env.QA_REFUSE_SECOND === "1" &&
+              !continued &&
+              (await alert.count()) &&
+              (await approvals()).refused === 1
+            ) {
+              continued = true
+              stamp(`refused: ${await alert.first().textContent()}`)
+              // The consent is saved: the notes' approval is the second of six.
+              await modal.getByRole("button", { name: "Continue approving (2 of 6)" }).click()
+              return now
+            }
             if (await alert.count()) return `alert: ${await alert.first().textContent()}`
             const note = (await modal.locator(".ww-migration__note").allTextContents()).join(" | ")
             if (note !== lastNote) {
@@ -230,11 +384,24 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       )
       .toMatch(/^(done|alert)/)
     expect(await phase()).toBe("done")
+    const prompts = (await assertionCount(authenticator)) - promptsBefore
     stamp(
-      `migration settled in ${Math.round((Date.now() - migrateStart) / 1000)}s with ${
-        (await assertionCount(authenticator)) - promptsBefore
-      } passkey prompt(s)`,
+      `migration settled in ${Math.round(
+        (Date.now() - migrateStart) / 1000,
+      )}s with ${prompts} passkey prompt(s)`,
     )
+    // Each approval the sheet named, asked for once, all while preparing.
+    expect(prompts - unlockPrompts).toBe(approvalsShown)
+    // The tab is bound until every batch is sent, and free after.
+    expect(checks.arrivingReload).toEqual({ leave: 0 })
+    if (process.env.QA_RELOAD_PREPARING === "1")
+      expect(checks.preparingReload).toEqual({ leave: 1, label: "Continue approving (3 of 6)" })
+    if (process.env.QA_CLOSE_PREPARING === "1")
+      expect(checks.closed).toEqual({ phase: "preparing", bootstrapTx: undefined })
+    expect(await approvals()).toEqual({
+      granted: 6,
+      refused: process.env.QA_REFUSE_SECOND === "1" ? 1 : 0,
+    })
     await page.screenshot({ path: logPath("modal-after.png") })
     console.log(
       `[qa] final modal: ${(await modal.textContent().catch(() => ""))
@@ -243,8 +410,8 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     )
 
     await navigateTo(page, "Home")
-    // The notes, about $80, and the two $10 deposits, less the tips and fees.
-    await pollBalance(page, 1_200_000).toBeGreaterThan(79)
+    // The notes, about $80, and the four $10 deposits, less the tips and fees.
+    await pollBalance(page, 1_200_000).toBeGreaterThan(99)
     stamp("balance on B")
     const portalA = JSON.parse(readFileSync(HISTORIC_MANIFEST, "utf8")).deployments[0]
       .portal as Address
@@ -264,8 +431,19 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     stamp(`frozen-deposit refunds on A: ${frozenRefunds.join(", ")}`)
     stamp(`unprocessed-deposit refunds on A: ${unprocessedRefunds.join(", ")}`)
     // The portal refunds each deposit's credited amount, which its sweep logged.
-    expect(frozenRefunds).toContain(sweep!.args.amount)
+    for (const amount of frozenAmounts) expect(frozenRefunds).toContain(amount)
     expect(unprocessedRefunds).toEqual([unprocessedSweep.args.amount])
+
+    // OX-2142: one Upgrade row lists every batch, complete once each has arrived.
+    await navigateTo(page, "Activity")
+    const upgradeRow = page.getByRole("button", { name: "Open upgrade details" })
+    await expect(upgradeRow).toHaveCount(1)
+    await expect(upgradeRow).toContainText("5 transfers", { timeout: 600_000 })
+    await upgradeRow.click()
+    await expect(page.getByTestId("upgrade-legs").getByRole("button")).toHaveCount(5)
+    await page.screenshot({ path: logPath("upgrade-legs.png") })
+    await page.keyboard.press("Escape")
+    stamp("one Upgrade row with its five batches")
 
     await page.reload()
     const bell = page.getByRole("button", { name: "Notifications" })
@@ -312,14 +490,14 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     if (await emptyLogIn.isVisible()) await emptyLogIn.click()
     await signInAsListed(emptyPage, emptyHandle)
     await approveAgainIfAsked(emptyPage, emptyModal, stamp)
-    await expect(emptyModal).toContainText("Update your wallet registration", { timeout: 600_000 })
+    await expect(emptyModal).toContainText("you fund the upgrade yourself", { timeout: 600_000 })
     await emptyPage.screenshot({ path: logPath("empty-registration.png") })
-    await emptyModal.getByRole("button", { name: "Later" }).click()
+    await emptyModal.getByRole("button", { name: "Maybe later" }).click()
     await navigateTo(emptyPage, "Send")
     const gate = emptyPage.getByTestId("registration-update")
     await expect(gate).toBeVisible({ timeout: 300_000 })
-    await gate.getByRole("button", { name: "Update registration" }).click()
-    await expect(emptyModal).toContainText("Update your wallet registration")
+    await gate.getByRole("button", { name: "Upgrade now" }).click()
+    await expect(emptyModal).toContainText("you fund the upgrade yourself")
     stamp("the empty account is asked to update its registration, from the gate too")
 
     if (process.env.QA_PAUSE) await page.pause()
@@ -403,6 +581,61 @@ async function residualsRow(page: Page): Promise<Record<string, unknown> | undef
     return undefined
   }
   return find(await readAccountStorage(page, "@obsidion/app-notifications/records"))
+}
+
+interface QaWindow {
+  __approvalGate: {
+    armed: boolean
+    closed: boolean
+    refuseNth: number
+    granted: number
+    refused: number
+  }
+}
+
+/**
+ * Runs before the app: answers `navigator.credentials.get` only until the spec closes the gate, and
+ * refuses the `refuseNth` request once armed. A refusal is the `NotAllowedError` Chrome gives a
+ * request with no user activation.
+ */
+function approvalGate({
+  refuseNth,
+  closeAfterNth,
+  holdAfterNth,
+}: {
+  refuseNth: number
+  closeAfterNth: number
+  /** Leaves the prompt after this many unanswered, once per tab, until the page reloads. */
+  holdAfterNth: number
+}) {
+  const gate = { armed: false, closed: false, refuseNth, granted: 0, refused: 0, asked: 0 }
+  ;(window as unknown as QaWindow).__approvalGate = gate
+  const held = sessionStorage.getItem("qa-approval-held") === "1"
+  const get = navigator.credentials.get.bind(navigator.credentials)
+  const stub = async (options?: CredentialRequestOptions) => {
+    if (gate.armed && !held && holdAfterNth && gate.granted >= holdAfterNth) {
+      sessionStorage.setItem("qa-approval-held", "1")
+      return new Promise<never>(() => {})
+    }
+    if (gate.armed && (gate.closed || ++gate.asked === gate.refuseNth)) {
+      gate.refused++
+      throw new DOMException(
+        "The operation either timed out or was not allowed.",
+        "NotAllowedError",
+      )
+    }
+    const credential = await get(options)
+    if (gate.armed) gate.granted++
+    if (gate.armed && gate.granted === closeAfterNth) {
+      setTimeout(() => {
+        const dialog = document.querySelector('[data-testid="migration-detected-modal"]')
+        dialog?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+      }, 0)
+    }
+    return credential
+  }
+  // Non-configurable, so the page's lock leaves the stand-in where it is.
+  Object.defineProperty(navigator.credentials, "get", { value: stub })
 }
 
 function sipaFunded(run: string): Address {

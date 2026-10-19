@@ -5,7 +5,7 @@ import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contract
  * L1 reads backed by a viem PublicClient + @oxide/l1-contracts.
  */
 
-import { type Address, type Hex, type PublicClient } from "viem"
+import { type Address, type Hex, type PublicClient, zeroAddress } from "viem"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -25,6 +25,8 @@ import {
   predictSIPA,
   readAccountMetadataRegistry,
   readNameOf,
+  readR1InstallGas,
+  readRegistrationController,
   readUserAddress,
 } from "@oxide/l1-contracts"
 import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@obsidion/core/types"
@@ -37,6 +39,7 @@ import {
   deriveRecoveryAddress,
   Network,
   SipaSelfResolver,
+  deriveSharedSecret,
   fetchSipaResolverOperators,
   readDepositFee,
   readFpcFundingCut,
@@ -44,6 +47,8 @@ import {
   readSweepEvents,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
+  type SipaK1Point,
+  type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
@@ -55,7 +60,7 @@ import type {
   RegistrationDepositReader,
   RegistrationSipaDeriver,
 } from "./oxideRegistration"
-import { deriveStealthKey, selfSipaResolverKeys } from "./oxideAccountKeys"
+import { deriveStealthKey, selfSipaResolverKeys, type FieldLike } from "./oxideAccountKeys"
 import {
   encodeRegistrationData,
   encodeUserRecord,
@@ -74,6 +79,15 @@ export async function fetchSignupResolverOperator(
   tuple: OxideEnvTuple,
   network: Network,
 ): Promise<Address> {
+  return (await fetchSignupResolverRecord(publicClient, tuple, network)).owner as Address
+}
+
+/** The resolver operator record {@link fetchSignupResolverOperator} selects. */
+export async function fetchSignupResolverRecord(
+  publicClient: PublicClient,
+  tuple: OxideEnvTuple,
+  network: Network,
+): Promise<SipaResolverOperatorRecord> {
   const { accountMetadataRegistry, portal } = tuple
   if (!accountMetadataRegistry || !portal) {
     throw new Error(
@@ -96,7 +110,7 @@ export async function fetchSignupResolverOperator(
     record.owner,
     `(${records.length} records)`,
   )
-  return record.owner as Address
+  return record
 }
 
 /**
@@ -169,6 +183,20 @@ export function oxideEnvFromTuple(
 function registrationDayNonce(nameHash: Hex): { day: number; nonce: number } {
   const n = BigInt(nameHash)
   return { day: Number((n / BigInt(MAX_NONCE)) % 100_000n), nonce: Number(n % BigInt(MAX_NONCE)) }
+}
+
+/**
+ * The salt of a registration address shown before the self-SIPA key: the resolver ECDH over the
+ * wallet's stealth key. Recovery replays it for an address no record holds.
+ */
+export function legacyRegistrationSalt(
+  masterSecret: FieldLike,
+  resolverPublicKey: SipaK1Point,
+  nameHash: Hex,
+): Hex {
+  const { day, nonce } = registrationDayNonce(nameHash)
+  const scalar = deriveStealthKey(masterSecret).scalar
+  return deriveSharedSecret(resolverPublicKey, scalar, day, nonce).toString() as Hex
 }
 
 /**
@@ -427,6 +455,11 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
         : null,
     getUserOpHash: (entryPoint, op) =>
       getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
+    // A registry from before the controller split names none and holds the limits itself.
+    readR1InstallGas: async (registry) => {
+      const controller = await readRegistrationController(client, registry).catch(() => zeroAddress)
+      return readR1InstallGas(client, controller === zeroAddress ? registry : controller)
+    },
     getAuthKeys: (account) => getAuthKeys(client, account),
     readAuthKeys: async (account, max) =>
       (await readAuthKeysBounded(publicClient, account, max)).entries,

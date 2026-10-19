@@ -11,6 +11,13 @@
   --ww-safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --ww-safe-area-left: env(safe-area-inset-left, 0px);
 }
+/* An app's built-in browser draws its own bar over the bottom of the page and reports no inset for
+   it, so the phone layout keeps the bar's height clear itself. Sized to X's iPhone bar. */
+@media (max-width: 640px) {
+  :root[data-in-app-browser] {
+    --ww-safe-area-bottom: max(env(safe-area-inset-bottom, 0px), 88px);
+  }
+}
 
 :is(.ww-shell, .ww-invite) {
   --ww-notifications-width: 344px;
@@ -2751,6 +2758,17 @@
   }
 }
 
+/* The landing headline carries a subtitle, with the design's gaps around it. */
+.ww-landing__form .ww-invite__title {
+  margin-bottom: 12px;
+  line-height: 1.12;
+}
+.ww-landing__form .ww-invite__subtitle {
+  margin-bottom: 32px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
 /* Pinned to the page bottom, centered under the form. */
 .ww-landing__legal {
   position: absolute;
@@ -5162,14 +5180,6 @@
 .zkm-btn-reset.ww-deposit-sheet__addr:hover:not(:disabled) {
   color: var(--text-primary);
 }
-.ww-deposit-sheet__addr b {
-  font-weight: 500;
-  color: var(--text-primary);
-}
-.ww-deposit-sheet__addr em {
-  font-style: normal;
-  color: var(--text-primary);
-}
 .ww-deposit-sheet__hint {
   font-size: 11px;
   color: var(--text-secondary);
@@ -5653,6 +5663,12 @@
 .ww-sheet__fact > span {
   flex-shrink: 0;
 }
+.ww-ens-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ww-sheet__fact b,
 .ww-sheet__fact a {
   display: inline-flex;
@@ -5662,6 +5678,21 @@
   color: #fdfdfd;
   text-decoration: none;
   text-align: right;
+}
+.ww-blockie {
+  flex-shrink: 0;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.ww-l1-addr {
+  overflow-wrap: anywhere;
+}
+.ww-blockie + .ww-l1-addr {
+  margin-left: 4px;
+}
+.ww-l1-addr strong {
+  font-weight: 600;
+  color: var(--text-primary);
 }
 .ww-sheet__fact b[data-tone="pending"] {
   color: #eed04e;
@@ -6123,6 +6154,15 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 8px;
   width: 100%;
 }
+/* Long names (ENS ones especially) truncate rather than push the row wide. */
+.ww-withdraw__saved .ww-deposit__connect-text {
+  min-width: 0;
+}
+.ww-withdraw__saved .ww-deposit__connect-text b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ww-withdraw__saved-title {
   font-size: 12px;
   font-weight: 500;
@@ -6208,6 +6248,12 @@ details[open] .ww-withdraw__warning-chevron {
   align-items: flex-end;
   gap: 2px;
   min-width: 0;
+}
+.ww-fresh__to > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ww-fresh__to small {
   font-size: 11px;

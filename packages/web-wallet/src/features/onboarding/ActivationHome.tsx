@@ -8,7 +8,7 @@ import { getConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import pastUserArt from "../../assets/onboarding/past-user-banner.webp"
 import pastUserVerifiedArt from "../../assets/onboarding/past-user-banner-verified.webp"
-import { shortAddr, usdFigure } from "../../ui/format"
+import { usdFigure, shortL1Addr } from "../../ui/format"
 import {
   ACTIVATION_STEP_COUNT,
   activationStepNumber,
@@ -356,7 +356,7 @@ export function ActivationHome() {
       subtitle={
         pastUser
           ? `Your own tag, free as a past zk.money user.${
-              verifiedAccount ? ` Verified ${shortAddr(verifiedAccount)}.` : ""
+              verifiedAccount ? ` Verified ${shortL1Addr(verifiedAccount)}.` : ""
             }`
           : undefined
       }

@@ -654,10 +654,7 @@ describe.skipIf(!dockerAvailable())(
           sweeps[0]!.index,
         )
         expect(messageKey).not.toBeNull()
-        await waitForSandboxL1ToL2Message(sandbox.wallet, sandbox.accounts[0]!, messageKey!, {
-          timeoutSeconds: 300,
-          feePaymentMethod: sandbox.sponsoredFeePaymentMethod,
-        })
+        await waitForSandboxL1ToL2Message(sandbox.node, messageKey!, { timeoutSeconds: 300 })
         await sandbox.tokenContract
           .withWallet(holder)
           .methods.store_deposit(

@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
 import { onePasswordCreate, otherCreate } from "./support/passkeyExtensionStubs"
+import { shortL1Addr } from "../src/ui/format"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SignInRoute } from "@obsidion/core/types"
@@ -2069,8 +2070,9 @@ describe("signup in an app's built-in browser", () => {
       expect(notice()?.textContent).toContain("Passkeys don't work in this app's browser")
       expect(cta()).toBeUndefined()
       expect(container.textContent).not.toContain("Deposit")
-      // X's app drops the link: Copy link leads, the app's own menu follows.
+      // X's app drops the link: the app's own menu leads, Copy link follows.
       expect(container.querySelector('[data-testid="open-in-browser-link"]')).toBeNull()
+      expect(escape()?.textContent).toContain("Tap ⋮ next to the web address")
       expect(escape()?.textContent).toContain("Copy link")
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(container.querySelector('[data-testid="create-in-app-back"]')).not.toBeNull()
@@ -2688,7 +2690,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await click("Recover deposit")
     expect(container.textContent).toContain("Recovery requires ETH for gas")
     expect(h.claimTag).not.toHaveBeenCalled()
-    await click(`Recover to ${ACCOUNT.slice(0, 6)}…${ACCOUNT.slice(-4)}`)
+    await click(`Recover to ${shortL1Addr(ACCOUNT)}`)
     expect(container.textContent).toContain("Deposit recovered")
     expect(getPendingStore().current()?.sipaAddress).toBe(original.sipaAddress)
     await click("Done")
@@ -3645,12 +3647,12 @@ describe("the wallet owns signup", () => {
       await render("/claim")
       await settleReads()
       expect(assign).not.toHaveBeenCalled()
-      expect(container.textContent).toContain("Get started")
+      expect(container.textContent).toContain("Open account")
       expect(container.textContent).not.toContain("landing-signin")
     })
   })
 
-  it("runs a Get started tapped while the wallet started, once, busy from its first frame", async () => {
+  it("runs an Open account tapped while the wallet started, once, busy from its first frame", async () => {
     await withStubbedAssign(async () => {
       setPreBootCreate(true)
       let land!: (draw: Awaited<ReturnType<typeof h.drawTag>>) => void
@@ -3682,7 +3684,7 @@ describe("the wallet owns signup", () => {
   it("a bare visit draws a tag and hands it to Home without making a passkey", async () => {
     await withStubbedAssign(async (assign) => {
       await render("/claim")
-      await click("Get started")
+      await click("Open account")
       await settleReads()
       expect(assign).not.toHaveBeenCalled()
       expect(h.drawTag).toHaveBeenCalledTimes(1)
@@ -3863,7 +3865,7 @@ describe("the wallet owns signup", () => {
     })
   })
 
-  it("reports each Get started click and the drawn tag on the onboarding stream", async () => {
+  it("reports each Open account click and the drawn tag on the onboarding stream", async () => {
     const onboarding = () =>
       h.fireEvent.mock.calls.filter(([event]) =>
         ["onboarding_create_attempted", "onboarding_tag_drawn", "onboarding_failed"].includes(
@@ -3873,9 +3875,9 @@ describe("the wallet owns signup", () => {
     h.drawTag.mockRejectedValueOnce(new Error("offline"))
     await withStubbedAssign(async () => {
       await render("/claim")
-      await click("Get started")
+      await click("Open account")
       await settleReads()
-      await click("Get started")
+      await click("Open account")
       await settleReads()
       expect(onboarding()).toEqual([
         ["onboarding_create_attempted", { attempt: "1" }],
@@ -3890,10 +3892,10 @@ describe("the wallet owns signup", () => {
     h.drawTag.mockRejectedValueOnce(new Error("offline"))
     await withStubbedAssign(async () => {
       await render("/claim")
-      await click("Get started")
+      await click("Open account")
       await settleReads()
       expect(container.textContent).toContain("Couldn't pick a tag for you")
-      expect(container.textContent).toContain("Get started")
+      expect(container.textContent).toContain("Open account")
       expect(sessionStorage.getItem("obsidion.name-grant")).toBeNull()
     })
   })
@@ -6679,7 +6681,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       // The ordinary landing, not the three-step modal; the marker is left where it was.
       expect(container.textContent).not.toContain("Pick any name, free")
       expect(container.querySelector("dialog")).toBeNull()
-      expect(container.textContent).toContain("Get started")
+      expect(container.textContent).toContain("Open account")
       expect(h.claimTag).not.toHaveBeenCalled()
       expect(sessionStorage.getItem(TICKET_STASH_KEY)).not.toBeNull()
     })

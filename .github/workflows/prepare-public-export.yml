@@ -49,8 +49,6 @@ jobs:
           node public-export/check-public-only.mjs "$RUNNER_TEMP/public" "$RUNNER_TEMP/export"
           rsync -a --delete --exclude=.git "$RUNNER_TEMP/export/" "$RUNNER_TEMP/public/"
           git -C "$RUNNER_TEMP/public" add -A
-          nitro=$(node -p "require('$RUNNER_TEMP/export/EXPORT-MANIFEST.json').nitroPin")
-          git -C "$RUNNER_TEMP/public" update-index --add --cacheinfo "160000,$nitro,vendor/oxide/l1-contracts/lib/nitro-validator"
           git -C "$RUNNER_TEMP/public" diff --cached --stat
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

@@ -557,7 +557,7 @@ export function OnboardingScreen({
         "",
     ) ?? "",
   )
-  // "Get started", tapped while the wallet started: busy from the first frame, run once below.
+  // "Open account", tapped while the wallet started: busy from the first frame, run once below.
   const [startedBeforeBoot] = useState(() => freshStart && peekPreBootCreate())
   const [inviteBusy, setInviteBusy] = useState(startedBeforeBoot)
   // Embedded, the pill is in the host page's frame, out of reach of a prop.
@@ -868,7 +868,7 @@ export function OnboardingScreen({
     setInviteBusy(false)
   }
 
-  /** "Get started": the claim server draws the tag, and the passkey and claim run at once. */
+  /** "Open account": the claim server draws the tag, and the passkey and claim run at once. */
   const createDrawnWallet = async () => {
     setInviteNotice(undefined)
     setInviteBusy(true)
@@ -2596,8 +2596,8 @@ export function OnboardingScreen({
   }
   // The in-app card with no retry: nothing more can be created in this browser.
   const inAppDeadEnd = inAppRefusal && !refusalRow?.retry
-  // The card's own action is the one bright one: Open in browser while this device has a browser
-  // to go to, or the phone where the card leads with it.
+  // The card's way out comes first: Open in browser or the app's own menu while this device has a
+  // browser to go to, or the phone where the card leads with it.
   const ctaStyle =
     (inAppRefusal && currentOpenInBrowserHref(window.location.href)) ||
     (step === "create" && modalRefusal && leadsWithPhone(modalRefusal))

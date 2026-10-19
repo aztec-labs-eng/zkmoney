@@ -27,8 +27,14 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
 }))
+const fireOnboarding = vi.fn()
+vi.mock("../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/analytics")>()),
+  fireOnboardingEvent: fireOnboarding,
+}))
 
 const { PasskeyRefusal, refusalFor } = await import("../src/features/identity/PasskeyRefusal")
+const { resetInAppCardCountsForTests } = await import("../src/features/identity/inAppCardTelemetry")
 type RouteRefusal = import("../src/features/identity/PasskeyRefusal").RouteRefusal
 const errors = await import("@obsidion/passkey-web")
 const { subscribeErrorModal } = await import("../src/errors/errorModal")
@@ -484,6 +490,11 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
     await act(async () => root.render(strict ? <StrictMode>{tree}</StrictMode> : tree))
   }
 
+  beforeEach(() => {
+    fireOnboarding.mockClear()
+    resetInAppCardCountsForTests()
+  })
+
   afterEach(() => {
     vi.restoreAllMocks()
     window.history.replaceState(null, "", startUrl)
@@ -492,6 +503,41 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
     else delete (navigator as { clipboard?: unknown }).clipboard
     if (execCommand) Object.defineProperty(document, "execCommand", execCommand)
     else delete (document as { execCommand?: unknown }).execCommand
+  })
+
+  it.each(["enter", "onboarding"] as const)(
+    "counts the way out it renders after a failed request, and its taps, on the %s screen",
+    async (screen) => {
+      as(UA.iosX, "/enter")
+      Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true })
+      Object.defineProperty(document, "execCommand", { value: () => false, configurable: true })
+      await show(<PasskeyRefusal error={inApp} reportContext={screen} />)
+      await act(async () => buttonNamed("Copy link")!.click())
+      expect(fireOnboarding.mock.calls).toEqual([
+        ["onboarding_in_app_shown", { when: "after_miss", screen, in_app: "ios_x" }],
+        ["onboarding_in_app_exit", { when: "after_miss", screen, in_app: "ios_x", control: "copy_link" }],
+      ])
+    },
+  )
+
+  it("counts an Android web view's way out after a refused request", async () => {
+    as(UA.android, "/enter")
+    await show(<PasskeyRefusal error={notSupported} reportContext="enter" />)
+    expect(fireOnboarding.mock.calls).toEqual([
+      ["onboarding_in_app_shown", { when: "after_miss", screen: "enter", in_app: "android_other" }],
+    ])
+  })
+
+  it.each([
+    ["a laptop", UA.laptop, "enter"],
+    ["iPhone Safari", UA.iosSafari, "enter"],
+    ["a surface that is not a card screen", UA.android, undefined],
+  ])("counts nothing on %s", async (_n, ua, reportContext) => {
+    as(ua, "/enter")
+    await show(
+      <PasskeyRefusal error={notSupported} onRetry={() => {}} reportContext={reportContext} />,
+    )
+    expect(fireOnboarding).not.toHaveBeenCalled()
   })
 
   it("offers Chrome on Android with the hint, the link and Copy link, and turns the retry into a pill", async () => {
@@ -524,23 +570,35 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
     expect(byTestId("passkey-retry")).toBeNull()
   })
 
-  it("in X's iPhone app, which drops the link, leads with Copy link, then its menu", async () => {
+  it("in X's iPhone app, which drops the link, leads with its menu, then Copy link as a pill", async () => {
     as(UA.iosX, "/claim/alice?entry=passkey&choose=1")
     await show(<PasskeyRefusal error={inApp} onRetry={() => {}} />)
     expect(link()).toBeNull()
-    expect(buttonNamed("Copy link")!.className).toContain("zkm-primary-btn--gradient")
     const text = escape()!.textContent ?? ""
-    expect(text).toContain("Or tap ⋮ next to the web address at the bottom, then Open in browser.")
+    const menu = text.indexOf("Tap ⋮ next to the web address at the bottom, then Open in browser.")
+    const copy = text.indexOf("Or copy the link and open it in your browser.")
+    const address = text.indexOf(`${window.location.origin}/claim/alice?entry=passkey&choose=1`)
+    expect(menu).toBeGreaterThanOrEqual(0)
+    expect(copy).toBeGreaterThan(menu)
+    expect(address).toBeGreaterThan(copy)
+    expect(text).not.toContain("Or tap ⋮")
     expect(text).not.toContain("Or tap ⋯")
-    expect(text).toContain(`${window.location.origin}/claim/alice?entry=passkey&choose=1`)
+    expect(buttonNamed("Copy link")!.className).toContain("ww-invite-pill")
+    expect(buttonNamed("Copy link")!.className).not.toContain("zkm-primary-btn--gradient")
   })
 
-  it("in X's Android app, which drops the Chrome link too, leads with Copy link and keeps the retry", async () => {
+  it("in X's Android app, which drops the Chrome link too, leads with its menu and keeps the retry", async () => {
     as(`${UA.android} TwitterAndroid`, "/enter?handle=alice")
     await show(<PasskeyRefusal error={notSupported} onRetry={() => {}} />)
     expect(link()).toBeNull()
-    expect(buttonNamed("Copy link")!.className).toContain("zkm-primary-btn--gradient")
-    expect(escape()!.textContent).toContain("Or tap ⋮ next to the web address at the bottom")
+    const text = escape()!.textContent ?? ""
+    const menu = text.indexOf("Tap ⋮ next to the web address at the bottom")
+    const copy = text.indexOf("Or copy the link")
+    const address = text.indexOf(`${window.location.origin}/enter?handle=alice`)
+    expect(menu).toBeGreaterThanOrEqual(0)
+    expect(copy).toBeGreaterThan(menu)
+    expect(address).toBeGreaterThan(copy)
+    expect(buttonNamed("Copy link")!.className).toContain("ww-invite-pill")
     expect(byTestId("passkey-retry")!.className).toContain("ww-invite-pill")
   })
 

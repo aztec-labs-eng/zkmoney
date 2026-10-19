@@ -65,7 +65,7 @@ echo "   using @aztec/bb.js $BB_VERSION (resolver-proof's pin)"
 SCRATCH="$(mktemp -d)"
 trap 'rm -rf "$SCRATCH"' EXIT
 FRESH_VERIFIER="$SCRATCH/PinnedResolverVerifier.sol"
-# Same flags as repin.sh's write_verifier() and l1-contracts/bootstrap.sh's generate_verifier().
+# Same flags as repin.sh's write_verifier().
 node --no-warnings "$BB_DIR/dest/node/bin/index.js" write_solidity_verifier --scheme ultra_honk -k "$VK_PATH" -o "$FRESH_VERIFIER"
 
 if ! diff -q "$FRESH_VERIFIER" "$PINNED_VERIFIER" > /dev/null; then

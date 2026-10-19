@@ -17,6 +17,7 @@ import {
   parseAuthenticatorDataFlags,
 } from "./authenticatorData.js"
 import { base64UrlToBytes } from "./bytes.js"
+import { nativeLockFor, printsNative } from "./nativeLock.js"
 
 /**
  * WebAuthn and Web Locks present at all — absent on old or locked-down browsers. The session store
@@ -207,13 +208,44 @@ function credentialSource(call: CredentialCall): string | undefined {
 }
 
 /**
- * A browser's own method prints `function create() { [native code] }`, whitespace aside. A script
- * prints its JavaScript; a bound function or a Proxy prints as native without the name (Safari
- * keeps a bound function's name, the one wrapper this misses).
+ * A script prints its JavaScript; a bound function or a Proxy prints as native without the name
+ * (Safari keeps a bound function's name, the one wrapper this misses).
  */
 function scripted(call: CredentialCall, source: string): boolean {
-  const own = new RegExp(`^function ${call}\\(\\)\\s*\\{\\s*\\[native code\\]\\s*\\}$`)
-  return !own.test(source.trim())
+  return !printsNative(call, source)
+}
+
+/**
+ * The browser never puts `create` or `get` on the `navigator.credentials` instance: an own value
+ * there that is not the prototype's method is a script's, whatever it prints (Firefox's
+ * `exportFunction` prints as a named native). The lock's own copy, frozen in place or restored
+ * from a clean frame, is the exception: the record says so and the property has the shape only the
+ * lock leaves. Mirrors the lock's rule in nativeLock.ts, which cannot share code.
+ */
+function ownOverride(call: CredentialCall): boolean {
+  try {
+    const container = navigator.credentials
+    const own = Object.getOwnPropertyDescriptor(container, call)
+    if (!own || !("value" in own)) return false
+    let proto = Object.getPrototypeOf(container)
+    while (proto) {
+      const inherited = Object.getOwnPropertyDescriptor(proto, call)
+      if (inherited) {
+        if ("value" in inherited && inherited.value === own.value) return false
+        const lock = nativeLockFor(call)
+        return !(
+          (lock === "applied" || lock === "restored") &&
+          own.writable === false &&
+          own.configurable === false &&
+          printsNative(call, Function.prototype.toString.call(own.value))
+        )
+      }
+      proto = Object.getPrototypeOf(proto)
+    }
+    return false
+  } catch {
+    return false
+  }
 }
 
 /** Bitwarden's page script tests `fallbackRequested`; 1Password's reads the request's `hints`. */
@@ -226,7 +258,8 @@ const ONEPASSWORD_MARKER = /\bhints\b/
  */
 export function passkeyExtensionFor(): PasskeyExtension {
   const source = credentialSource("create")
-  if (source === undefined || !scripted("create", source)) return "none"
+  if (source === undefined) return "none"
+  if (!scripted("create", source) && !ownOverride("create")) return "none"
   if (BITWARDEN_MARKER.test(source)) return "bitwarden"
   if (ONEPASSWORD_MARKER.test(source)) return "1password"
   return "other"
@@ -239,7 +272,7 @@ export function passkeyExtensionFor(): PasskeyExtension {
  */
 export function extensionAnswersPasskeys(call: CredentialCall = "get"): boolean {
   const source = credentialSource(call)
-  return source !== undefined && scripted(call, source)
+  return source !== undefined && (scripted(call, source) || ownOverride(call))
 }
 
 function announce(slot: TabSlot, active: boolean): void {

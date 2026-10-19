@@ -23,7 +23,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import type { BaseAccount } from "@aztec/aztec.js/account"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { privateKeyToAccount } from "viem/accounts"
 import {
@@ -124,7 +123,6 @@ const eqAddr = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 describe("registration by deposit (e2e)", () => {
   let sandbox: OxideTokenSandbox
-  let admin: BaseAccount
   let user: ObsidionAccount
   let registry: Address
   let metadataRegistry: Address
@@ -154,7 +152,6 @@ describe("registration by deposit (e2e)", () => {
         registrationFee: REG_FEE,
       },
     })
-    admin = sandbox.accounts[0]!
     const { wallet, oxideStack } = sandbox
     const { publicClient, relayerWallet, l1Deployment } = oxideStack
     registry = l1Deployment.nameRegistry
@@ -337,10 +334,7 @@ describe("registration by deposit (e2e)", () => {
         sweeps[0]!.index,
       )
       expect(messageKey).not.toBeNull()
-      await waitForSandboxL1ToL2Message(sandbox.wallet, admin, messageKey!, {
-        timeoutSeconds: 300,
-        feePaymentMethod: sandbox.sponsoredFeePaymentMethod,
-      })
+      await waitForSandboxL1ToL2Message(sandbox.node, messageKey!, { timeoutSeconds: 300 })
       const balanceBefore = await sandbox.tokenService.getBalance(user)
       await sandbox.tokenContract
         .withWallet(sandbox.wallet)

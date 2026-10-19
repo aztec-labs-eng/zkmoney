@@ -63,6 +63,7 @@ const relayer = runRelayer(
   {
     deploymentEnvManifestUrl: config.manifest,
     portal: EthAddress.fromString(pinned.portal),
+    excludePortals: [],
     readL1RpcUrl: config.l1Url,
     flashbotsBlockRange: 25,
     aztecNodeUrl: config.nodeUrl,

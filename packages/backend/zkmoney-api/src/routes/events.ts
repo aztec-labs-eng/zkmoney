@@ -135,8 +135,18 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "registration_deposit_funded",
   "registration_deposit_swept",
   "registration_lapsed",
+  "tag_change_opened",
+  "tag_change_route_chosen",
+  "tag_change_confirmed",
+  "tag_change_funded",
+  "tag_change_registered",
+  "tag_change_abandoned",
   "handoff_received",
   "handoff_adopted",
+  // The wallet's "open this in your browser" card: its first display per page load per moment, and
+  // each control tapped.
+  "onboarding_in_app_shown",
+  "onboarding_in_app_exit",
 ])
 
 type ForwardedPropSpec =
@@ -663,6 +673,8 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
     ],
     platform_authenticator: ["yes", "no", "unknown"],
     extension: ["none", "1password", "bitwarden", "other"],
+    native_lock_create: ["applied", "restored", "skipped_accessor", "lost_race", "unsupported"],
+    native_lock_get: ["applied", "restored", "skipped_accessor", "lost_race", "unsupported"],
     made_on: [
       "unknown",
       "ios_app",
@@ -838,7 +850,27 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
     onboarding_tag_custody: { duration_ms: INT },
     onboarding_tag_claimed: { custody_to_confirmed_ms: INT, duration_ms: INT },
     onboarding_completed: { total_duration_ms: INT, named: BOOL },
-    registration_lapsed: { phase: enumOf("awaiting_deposit", "funded") },
+    registration_lapsed: { phase: enumOf("awaiting_deposit", "funded", "none") },
+    tag_change_opened: {},
+    tag_change_route_chosen: { route: enumOf("pay", "invite", "past_user") },
+    tag_change_confirmed: {
+      amount_bucket: enumOf("<5", "<10", "<50", "<100", "<500", "<1k", ">=1k"),
+      speed: enumOf("standard", "faster"),
+    },
+    tag_change_funded: { duration_ms: INT },
+    tag_change_registered: { duration_ms: INT },
+    tag_change_abandoned: {
+      step: enumOf("sheet", "confirm", "account", "funding"),
+      reason: enumOf(
+        "cancelled",
+        "balance_short",
+        "records_pending",
+        "savings_held",
+        "allowance_short",
+        "passkey_refused",
+        "failed",
+      ),
+    },
     // One per wallet page load a hand-off reached: sealed material taken, refused, or absent.
     handoff_received: {
       receipt: enumOf("accepted", "rejected", "plain"),
@@ -856,6 +888,19 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
     handoff_adopted: {
       key_source: enumOf("handoff", "cache", "ceremony"),
       material: enumOf("accepted", "none"),
+    },
+    // The in-app browser card, before any passkey request (up_front) or after one failed
+    // (after_miss), on the enter page or the sign-up. Displays and taps, never people.
+    onboarding_in_app_shown: {
+      when: enumOf("up_front", "after_miss"),
+      in_app: FORWARDED_PROPS.in_app,
+      screen: enumOf("enter", "onboarding"),
+    },
+    onboarding_in_app_exit: {
+      when: enumOf("up_front", "after_miss"),
+      in_app: FORWARDED_PROPS.in_app,
+      screen: enumOf("enter", "onboarding"),
+      control: enumOf("open_link", "copy_link", "update_link"),
     },
   }),
 )

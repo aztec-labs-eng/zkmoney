@@ -758,27 +758,24 @@ async function requireCredentialId(): Promise<string> {
   return credentialId
 }
 
-/** Assemble the deposit-driven registration session deps (shared by claimTag + the retry sign deps). */
-async function registrationSessionDeps(
+/** What deriving this wallet's registration address needs; the session and recovery share it. */
+export async function registrationAddressDeps(
   handle: string,
-  keys: OnboardingKeys,
+  secretKey: Fr,
+  l2Address: Hex,
   config: WebWalletConfig,
-  onStage?: (stage: OxideRegistrationStage) => void,
-): Promise<OxideRegistrationSessionDeps> {
+) {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
     tag: handle,
     env,
-    masterSecret: keys.secretKey,
-    l2Address: keys.account.getAddress().toString() as Hex,
-    accountService: accountServiceFor(config, keys, handle),
+    masterSecret: secretKey,
+    l2Address,
+    accountService: accountServiceFor(config, { secretKey }, handle),
     beneficiary: await resolveBeneficiary(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     // Read live at derivation: the committed fee must be exactly what the controller checks at
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
     scheduleFee: () => readRegistrationSchedule(config).then((schedule) => schedule.fee),
-    r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
-    passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
-    credentialId: await requireCredentialId(),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,
@@ -789,6 +786,22 @@ async function registrationSessionDeps(
       feeToken: env.feeToken,
       l1ChainId: env.l1ChainId,
     }),
+  }
+}
+
+/** Assemble the deposit-driven registration session deps (shared by claimTag + the retry sign deps). */
+async function registrationSessionDeps(
+  handle: string,
+  keys: OnboardingKeys,
+  config: WebWalletConfig,
+  onStage?: (stage: OxideRegistrationStage) => void,
+): Promise<OxideRegistrationSessionDeps> {
+  const l2Address = keys.account.getAddress().toString() as Hex
+  return {
+    ...(await registrationAddressDeps(handle, keys.secretKey, l2Address, config)),
+    r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
+    passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
+    credentialId: await requireCredentialId(),
     pendingStore: getPendingStore(),
     onStage,
   }
