@@ -164,7 +164,9 @@ PORTAL="${OXIDE_PORTAL:?set OXIDE_PORTAL, written to .env.sandbox by deploySandb
 L2_TOKEN="$(node -e '
 fetch(process.argv[1]).then(r => r.json()).then(m => {
   const pin = process.argv[2].toLowerCase()
-  const c = (m.deployments ?? []).find(d => String(d.portal).toLowerCase() === pin)
+  const c = (m.deployments ?? [])
+    .flatMap(d => (d.bridges ?? [d]).map(b => ({ ...d, ...b })))
+    .find(d => String(d.portal).toLowerCase() === pin)
   if (!c) throw new Error("no deployment " + process.argv[2] + " in the manifest")
   if (!c.l2Token) throw new Error("deployment " + process.argv[2] + " has no l2Token")
   console.log(c.l2Token)
