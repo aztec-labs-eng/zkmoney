@@ -34,6 +34,8 @@ const stashTicketSignup = vi.fn()
 const clearTicketSignup = vi.fn()
 /** The ticket signup marker: set by stashTicketSignup, read back by the screen. */
 let ticketStashed = false
+/** A marker this tab saved before a reload. */
+const saved: { value: Record<string, unknown> | null } = { value: null }
 /** The network's offer: null = no tickets, undefined = still loading, or failed with a retry. */
 const offer: {
   value: { threshold: string; schedule: { fee: string; minDeposit: string } } | null | undefined
@@ -53,7 +55,7 @@ vi.mock("../src/features/paylink/claimStash", async (importOriginal) => ({
     return stashTicketSignup(...args)
   },
   clearTicketSignup,
-  peekTicketSignup: () => (ticketStashed ? { fragment: "frag" } : null),
+  peekTicketSignup: () => saved.value ?? (ticketStashed ? { fragment: "frag" } : null),
 }))
 vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
   useGoldenTicketOffer: () => ({ offer: offer.value, failed: offer.failed, retry: offer.retry }),
@@ -190,6 +192,7 @@ beforeAll(() => {
 beforeEach(() => {
   vi.clearAllMocks()
   ticketStashed = false
+  saved.value = null
   committed.value = false
   resumable.value = false
   route.state = null
@@ -697,6 +700,36 @@ describe("PaylinkVisitorScreen", () => {
         expect(testId("ticket-signup")).toBeTruthy()
       },
     )
+
+    it.each([
+      ["a paid signup, with a ticket now on offer", { paid: true }, () => {}],
+      ["a ticket signup, with no ticket now on offer", {}, () => (offer.value = null)],
+      ["a ticket signup, with the voucher now read as spent", {}, () => (voucher.uses = 0)],
+    ])("a reload resumes %s, in the mode it saved", (_, mode, arrange) => {
+      voucher.uses = 1
+      offer.value = ticketOffer(20n * ONE)
+      resumable.value = true
+      saved.value = { fragment: "frag", schedule: { fee: "5", minDeposit: "0" }, ...mode }
+      arrange()
+      render({ link: link() })
+      expect(stashTicketSignup).not.toHaveBeenCalled()
+      expect(clearTicketSignup).not.toHaveBeenCalled()
+      expect(testId("ticket-signup")).toBeTruthy()
+    })
+
+    it("with no ticket on offer, a link sent here waits for the voucher read before choosing", () => {
+      voucher.uses = undefined
+      offer.value = null
+      route.state = { receive: "account" }
+      render({ link: link() })
+      nothingStarted()
+      expect(button("Receive to zk.money")?.disabled).toBe(true)
+
+      voucher.uses = 1
+      render({ link: link() })
+      expect(stashTicketSignup).toHaveBeenCalledWith(expect.objectContaining({ paid: true }))
+      expect(testId("ticket-signup")).toBeTruthy()
+    })
 
     it("a signup elsewhere that sent an eligible link here opens its ticket signup at once", () => {
       voucher.uses = 1

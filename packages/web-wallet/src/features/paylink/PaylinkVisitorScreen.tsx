@@ -25,6 +25,7 @@ import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import {
   clearTicketSignup,
+  peekTicketSignup,
   receivesToAccount,
   stashClaimLink,
   stashTicketSignup,
@@ -166,8 +167,9 @@ export function PaylinkVisitorScreen({
   // The ticket signup keeps this page as the backdrop of its modal steps whatever the reads say
   // once it has started: the wizard is never swapped under the visitor.
   const choosing = !tracking && (ticketSignup || (!signup && !voucherless))
-  // With a ticket on offer the account option promises it only once the voucher read has answered.
-  const ticketUnread = !!offer && !known
+  // Either signup mode is picked only once the voucher read has answered: the link pays for the
+  // account, ticket or name price, only through it.
+  const voucherUnread = !known
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   // The note's amount as this page read it: it decides whether a new ticket signup may start, and
   // prices the signup's split at once.
@@ -188,17 +190,17 @@ export function PaylinkVisitorScreen({
       : undefined
   const accountRetry = offerFailed
     ? retryOffer
-    : ticketUnread && error
+    : voucherUnread && error
     ? retry
     : amountFailed
     ? onRetryStatus
     : undefined
   const accountChecking =
-    !accountRetry && (offer === undefined || ticketUnread || eligibility === "unknown")
+    !accountRetry && (offer === undefined || voucherUnread || eligibility === "unknown")
 
   /** `paid`: no ticket applies, and the link pays the name's own price when its note covers it. */
   const startSignup = (paid = false) => {
-    if (offer === undefined || ticketUnread) return
+    if (offer === undefined || voucherUnread) return
     const ticket = canCashOut && (paid || !!offer)
     if (!paid && eligibility !== undefined && eligibility !== "eligible") return
     fireEvent("paylink_visitor_chose", { choice: "account", ticket: !paid && ticketOffered })
@@ -224,16 +226,20 @@ export function PaylinkVisitorScreen({
   }
 
   // A link whose ticket signup already holds a passkey or a registration goes straight back into
-  // it, as after the reload that follows the passkey's creation; the choice was already made. So
-  // does a link a signup elsewhere sent here to pick a name: its free tag when the ticket is
-  // eligible, else the name's own price.
+  // it, as after the reload that follows the passkey's creation; the choice was already made, so
+  // this tab's marker keeps its mode, ticket or paid. So does a link a signup elsewhere sent here
+  // to pick a name: its free tag when the ticket is eligible, else the name's own price.
   const resumable = ticketSignupResumable(link.fragment)
   const sentHere = receivesToAccount(routeState)
   const resumed = useRef(false)
   useEffect(() => {
     if (resumed.current || signup || tracking) return
-    if (offer === undefined || ticketUnread) return
-    if (resumable || (sentHere && eligibility === "eligible")) {
+    if (offer === undefined || voucherUnread) return
+    if (resumable && peekTicketSignup()?.fragment === link.fragment) {
+      resumed.current = true
+      setTicketSignup(true)
+      setSignup(true)
+    } else if (resumable || (sentHere && eligibility === "eligible")) {
       resumed.current = true
       startSignup()
     } else if (sentHere && eligibility !== "unknown") {
