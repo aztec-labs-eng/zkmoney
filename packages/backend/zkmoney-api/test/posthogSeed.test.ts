@@ -23,6 +23,7 @@ import {
   LABEL_SEPARATORS,
   SEED_TAG,
   trends,
+  WALLET_VALUES,
 } from "../src/posthog/seedSpec.js"
 
 // ---------- spec integrity ----------
@@ -47,6 +48,7 @@ const unknownLiterals = (query: string): string[] =>
         !KNOWN_EVENTS.has(token) &&
         !KNOWN_VALUES.has(token) &&
         !CAMPAIGN_VALUES.has(token) &&
+        !WALLET_VALUES.has(token) &&
         !LABEL_SEPARATORS.has(token),
     )
 
@@ -162,7 +164,7 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         "address_publish_deferred",
         "diagnostic on the deferred-broadcast path; read ad hoc, no panel of its own",
       ],
-      ["admission_checked", "the admission gate is gone; only old wallet builds send it"],
+      ["onboarding_tag_custody", "no current build sends it; listed only to match the hourly index"],
     ])
     const referenced = new Set<string>()
     for (const dashboard of DASHBOARDS) {
@@ -1354,6 +1356,13 @@ describe("campaign dashboards", () => {
     for (const value of CAMPAIGN_VALUES) {
       expect(camps.has(value) || enums.includes(value), value).toBe(true)
     }
+  })
+
+  it("quotes only wallet values the export can send", () => {
+    const enums = Object.values(FORWARDED_PROPS).flatMap((spec) =>
+      spec.kind === "enum" ? [...spec.values] : [],
+    )
+    for (const value of WALLET_VALUES) expect(enums.includes(value), value).toBe(true)
   })
 
   it("puts every campaign event on a campaign panel", () => {

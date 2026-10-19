@@ -143,6 +143,7 @@ export class TokenService extends ServiceContractBase {
         service.contractService.getArtifactForContract(
           DEFAULT_CONTRACTS.oxideToken,
           contractAddress,
+          wallet,
         ),
       )
       service.contractAddress = contractAddress

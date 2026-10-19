@@ -10,7 +10,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { NO_FROM, BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { FunctionCall, type ContractArtifact } from "@aztec/stdlib/abi"
@@ -54,14 +53,9 @@ import {
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import {
-  TIMEOUT,
-  deployTestToken,
-  getChainTimestamp,
-  mintTokensToPrivate,
-} from "../../utils/index.js"
+import { TIMEOUT, deployTestToken, getChainTimestamp } from "../../utils/index.js"
 import { setupTest } from "../../utils/helper.js"
-import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
+import { waitForSandboxL1ToL2Message, warpSandboxTimeTo } from "../../../src/utils/helper.js"
 import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
@@ -113,7 +107,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   let wallet: ObsidionWalletTest
   let admin: BaseAccount
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-  let recipient: AztecAddress
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let token: TestTokenContract
@@ -139,7 +132,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       wallet,
       admin,
       sponsoredFeePaymentMethod,
-      recipient,
       user,
       userAuthProvider,
       token,
@@ -244,16 +236,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         /allowance exhausted/i,
       )
 
-      // Advance chain time past the window (the sandbox clock warps per block;
-      // each mint mines one). Bounded so a stuck clock fails loudly.
       const start = await getChainTimestamp(wallet.node)
-      for (let i = 0; i < 40; i++) {
-        if ((await getChainTimestamp(wallet.node)) >= start + REFILL_SECONDS) break
-        await mintTokensToPrivate(token, wallet, recipient, 1n, {
-          from: admin.getAddress(),
-          fee: { paymentMethod: sponsoredFeePaymentMethod },
-        })
-      }
+      await warpSandboxTimeTo(wallet.node, start + REFILL_SECONDS)
       expect(await getChainTimestamp(wallet.node)).toBeGreaterThanOrEqual(start + REFILL_SECONDS)
 
       // The refill grants a fresh allowance (2 -> this use leaves 1).

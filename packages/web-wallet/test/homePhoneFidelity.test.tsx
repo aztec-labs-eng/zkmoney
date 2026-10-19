@@ -120,7 +120,6 @@ vi.mock("../src/features/invite/useInvite", () => ({
   inviteLink: (code: string) => `invite.zk.money/${code}`,
   useInvite: () => ({ code: state.inviteCode, credited: false }),
 }))
-vi.mock("../src/features/contacts/ShareTagModal", () => ({ ShareTagModal: () => null }))
 // The Move sheet has its own suite; its import graph reads front-core constants this mock lacks.
 vi.mock("../src/features/savings/MoveFundsSheet", () => ({ MoveFundsSheet: () => null }))
 // The calculator has its own suite; here only that Home opens it.
@@ -136,6 +135,7 @@ vi.mock("../src/features/onboarding/registrationDepositSeed", () => ({
 }))
 vi.mock("../src/features/paylink/claimStash", () => ({
   peekClaimStash: () => state.claimFragment,
+  peekTicketSignup: () => null,
   clearClaimStash: (fragment?: string) => state.clearClaimStash(fragment),
 }))
 const claimSponsoredLink = vi.fn(
@@ -151,6 +151,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   }),
   claimSponsoredLink: (...args: Parameters<typeof claimSponsoredLink>) =>
     asOperation(claimSponsoredLink, "paylink-claim")(...args),
+  VoucherReadError: class VoucherReadError extends Error {},
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => ({ account: { getAddress: () => "0xme" } }),

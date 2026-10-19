@@ -685,6 +685,9 @@ importers:
       '@eslint/js':
         specifier: ^9.21.0
         version: 9.39.4
+      '@obsidion/e2e-harness':
+        specifier: workspace:*
+        version: link:../e2e-harness
       '@oxide/oxide-client':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-client
@@ -898,6 +901,9 @@ importers:
       '@oxide/oxide-lib':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-lib
+      '@oxide/refund-proof':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/refund-proof
       '@shield-labs/utils':
         specifier: 0.1.0
         version: 0.1.0(typescript@5.7.3)
@@ -1111,6 +1117,9 @@ importers:
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
+      '@obsidion/e2e-harness':
+        specifier: workspace:*
+        version: link:../../e2e-harness
       '@obsidion/l2-contracts-deployer':
         specifier: workspace:*
         version: link:../l2-contracts-deployer
@@ -1336,6 +1345,9 @@ importers:
       '@xmtp/browser-sdk':
         specifier: 7.0.0
         version: 7.0.0(@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))
+      blo:
+        specifier: ^2.1.1
+        version: 2.1.1
       jsqr:
         specifier: 1.4.0
         version: 1.4.0
@@ -1563,9 +1575,18 @@ importers:
       '@jest/globals':
         specifier: ^30.0.0
         version: 30.4.1
+      '@swc/core':
+        specifier: ^1.10.12
+        version: 1.15.40(@swc/helpers@0.5.23)
+      '@swc/jest':
+        specifier: ^0.2.36
+        version: 0.2.39(@swc/core@1.15.40(@swc/helpers@0.5.23))
       '@types/node':
         specifier: ^22.15.17
         version: 22.19.20
+      jest:
+        specifier: ^30.0.0
+        version: 30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
       typescript:
         specifier: ^5.3.3
         version: 5.7.3
@@ -6464,6 +6485,9 @@ packages:
 
   blakejs@1.2.1:
     resolution: {integrity: sha512-QXUSXI3QVc/gJME0dBpXrag1kbzOqCjCX8/b54ntNyW6sjtoqxqRk3LTmXzaJoh71zMsDCjM+47jS7XiwN/+fQ==}
+
+  blo@2.1.1:
+    resolution: {integrity: sha512-aphjv4MrxDzs8923XML7v67RatKijpvH48Fe4WHibRwYfWvgDlcfoQs/3Nkral/J91C2GxDLPLGjq6zF3lsHJw==}
 
   bn.js@4.12.3:
     resolution: {integrity: sha512-fGTi3gxV/23FTYdAoUtLYp6qySe2KE3teyZitipKNRuVYcBkoP/bB3guXN/XVKUe9mxCHXnc9C4ocyz8OmgN0g==}
@@ -18591,6 +18615,8 @@ snapshots:
   bintrees@1.0.2: {}
 
   blakejs@1.2.1: {}
+
+  blo@2.1.1: {}
 
   bn.js@4.12.3: {}
 
