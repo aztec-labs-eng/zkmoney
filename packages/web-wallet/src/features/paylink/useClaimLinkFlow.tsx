@@ -21,7 +21,7 @@ import {
   wireTermsFundTicket,
 } from "../onboarding/registrationTerms"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { fetchGoldenTicketOffer, type GoldenTicketOffer } from "./goldenTicketOffer"
+import { sessionGoldenTicketOffer, type GoldenTicketOffer } from "./goldenTicketOffer"
 import { ticketEligibility } from "./ticketThreshold"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
 import { getWithdrawalStore, type WithdrawStage } from "../withdraw/withdrawGateway"
@@ -42,7 +42,7 @@ import {
   PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
   useClaimCountdown,
 } from "./claimWindow"
-import { openClaimPrompt } from "./claimPrompt"
+import { openClaimPrompt, setLinkFunding } from "./claimPrompt"
 import { clearClaimStash } from "./claimStash"
 import {
   autoClaimGaveUp,
@@ -731,11 +731,12 @@ export function useClaimLinkFlow(
   const [offer, setOffer] = useState<GoldenTicketOffer | null>()
   // Each failed check names its link, so it never decides another's.
   const [offerFailedFor, setOfferFailedFor] = useState<string>()
-  const offerWanted = !!unfunded && !!voucher.uses
+  // Read beside the voucher, not after it.
+  const offerWanted = !!unfunded
   useEffect(() => {
     if (!offerWanted || !fragment) return
     let live = true
-    fetchGoldenTicketOffer().then(
+    sessionGoldenTicketOffer().then(
       (read) => live && setOffer(read),
       () => live && setOfferFailedFor(fragment),
     )
@@ -808,6 +809,20 @@ export function useClaimLinkFlow(
     const timer = setTimeout(() => setDetectExpiredFor(fragment), DETECT_BUDGET_MS)
     return () => clearTimeout(timer)
   }, [detecting, fragment])
+  // The hero asks for no deposit while the link may pay it, and leads back to the review once it
+  // does. A closed review keeps what it last said.
+  const linkFunding =
+    !fragment || link?.status !== "unclaimed"
+      ? null
+      : detecting
+      ? "checking"
+      : !fundRefused && fundQuote !== undefined
+      ? "review"
+      : null
+  useEffect(() => {
+    if (!fragment) return
+    setLinkFunding(linkFunding ? { fragment, state: linkFunding, amount: paylinkAmount } : null)
+  }, [fragment, linkFunding, paylinkAmount])
   const [waiving, setWaiving] = useState(false)
   /** Redeems the link's ticket and re-signs the registration at its schedule, replacing it; a
    *  failure before the new registration is saved leaves the old one and the link as they were. */
@@ -1019,7 +1034,8 @@ export function useClaimLinkFlow(
         error={failure}
         claimable={fundQuote?.covers === true && offeredWait === 0 && !running && !waiving}
         onClaim={fundAndClaim}
-        onClose={dismiss}
+        // Close keeps the link: the hero leads back to this review.
+        onClose={onDone}
       />
     ) : (
       <ClaimLinkModal

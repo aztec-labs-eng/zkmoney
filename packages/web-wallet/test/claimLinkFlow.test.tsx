@@ -86,7 +86,7 @@ const depositAt = new Map<string, unknown>()
 const ticketOffer: { value: unknown } = { value: null }
 const offerRead = vi.fn(async () => ticketOffer.value)
 vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
-  fetchGoldenTicketOffer: () => offerRead(),
+  sessionGoldenTicketOffer: () => offerRead(),
 }))
 const claimTag = vi.fn()
 vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
@@ -147,8 +147,10 @@ let paylinkDeps: unknown
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => paylinkDeps,
   // The link's voucher read, which a registration it funds needs for the claim batch.
-  useLinkVoucher: (link: unknown) => ({ uses: link ? 1 : 0 }),
+  useLinkVoucher: (link: unknown) => ({ uses: voucherPending.value ? undefined : link ? 1 : 0 }),
 }))
+/** The voucher read has not answered. */
+const voucherPending = { value: false }
 const clearClaimStash = vi.fn()
 /** The visitor page's read of the link, as the ticket marker carries it to Home. */
 const ticketMarker: { value: Record<string, unknown> | null } = { value: null }
@@ -345,7 +347,9 @@ vi.mock("../src/lib/analytics", () => ({
 const { useClaimLinkFlow, resetRunningClaimsForTests } = await import(
   "../src/features/paylink/useClaimLinkFlow"
 )
-const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
+const { setLinkFunding, takeClaimPromptRequest, useLinkFunding } = await import(
+  "../src/features/paylink/claimPrompt"
+)
 const { useAutoClaimHold } = await import("../src/features/paylink/runningClaims")
 const { VoucherReadError } = (await import(
   "../src/features/paylink/sponsoredPaylink"
@@ -388,7 +392,18 @@ function Harness({
   onDone: () => void
   requested?: boolean
 }) {
-  return <div>{useClaimLinkFlow(fragment, onDone, requested).modal}</div>
+  return (
+    <div>
+      {useClaimLinkFlow(fragment, onDone, requested).modal}
+      <FundingProbe />
+    </div>
+  )
+}
+
+/** What the hero is told about the link and the open registration. */
+function FundingProbe() {
+  const funding = useLinkFunding()
+  return <i data-testid="funding" data-state={funding ? funding.state : "none"} />
 }
 
 /** Home's own wiring: the stashed link, and whether an activation surface asked for its review. */
@@ -432,6 +447,8 @@ describe("useClaimLinkFlow", () => {
     depositAt.clear()
     claimTag.mockReset()
     ticketMarker.value = null
+    voucherPending.value = false
+    setLinkFunding(null)
     fireEvent.mockClear()
     resetRunningClaimsForTests()
   })
@@ -442,6 +459,8 @@ describe("useClaimLinkFlow", () => {
     vi.clearAllMocks()
   })
 
+  const funding = () =>
+    container.querySelector('[data-testid="funding"]')?.getAttribute("data-state")
   const button = (title: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === title)
   // The value cell of the ConfirmationSheetDetailRow mock.
@@ -983,6 +1002,8 @@ describe("useClaimLinkFlow", () => {
       await render()
       await settle()
       expect(container.querySelector('[data-testid="claim-review"]')).toBeNull()
+      // The hero asks for the deposit again.
+      expect(funding()).toBe("none")
       await act(async () => button("Accept")!.click())
       expect(bindLinkDeposit).not.toHaveBeenCalled()
       expect(claimSponsoredLink).toHaveBeenCalledWith(
@@ -1078,6 +1099,37 @@ describe("useClaimLinkFlow", () => {
       } finally {
         ticketSpent.value = false
       }
+    })
+
+    it("tells the hero it is checking while the offer is read, then that the link pays", async () => {
+      opened()
+      let answer!: (offer: unknown) => void
+      offerRead.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+      await render()
+      await settle()
+      expect(funding()).toBe("checking")
+      await act(async () => answer(TICKET))
+      await settle()
+      expect(funding()).toBe("review")
+    })
+
+    it("reads the offer beside a voucher read still in flight", async () => {
+      opened()
+      voucherPending.value = true
+      await render()
+      await settle()
+      expect(offerRead).toHaveBeenCalled()
+    })
+
+    it("closes the review without dropping the link, and the hero still leads back to it", async () => {
+      opened()
+      await render()
+      await settle()
+      await act(async () => button("Close")!.click())
+      expect(onDone).toHaveBeenCalled()
+      expect(clearClaimStash).not.toHaveBeenCalled()
+      await render(null)
+      expect(funding()).toBe("review")
     })
 
     it("shows no modal while it learns whether the ticket applies, then the review", async () => {

@@ -153,7 +153,9 @@ const { REGISTRATIONS_PAUSED_NOTICE } = await import(
   "../src/features/onboarding/onboardingErrorCopy"
 )
 const { stashClaimLink, stashTicketSignup } = await import("../src/features/paylink/claimStash")
-const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
+const { setLinkFunding, takeClaimPromptRequest } = await import(
+  "../src/features/paylink/claimPrompt"
+)
 const { startClaim, endClaim, autoClaimGaveUp, holdAutoClaim, resetRunningClaims } = await import(
   "../src/features/paylink/runningClaims"
 )
@@ -782,6 +784,45 @@ describe("formatRemaining", () => {
     expect(formatRemaining(now + 3 * DAY, now)).toBe("3 days")
     expect(formatRemaining(now + 2 * DAY, now)).toBe("2 days")
     expect(formatRemaining(now, now)).toBe("")
+  })
+})
+
+describe("SecureNameNoticeCard with a link that may pay the deposit", () => {
+  const opened = async () => {
+    h.amounts = { min: 45n * 10n ** 17n, fee: 5n * 10n ** 17n }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms(
+      registrationTerms({ deadline: Math.floor((Date.now() + 3 * DAY) / 1000) }),
+    )
+    stashClaimLink("frag")
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+    })
+  }
+  afterEach(() => setLinkFunding(null))
+
+  it("asks for no deposit while Home checks the link, and asks again once it cannot pay", async () => {
+    await opened()
+    setLinkFunding({ fragment: "frag", state: "checking" })
+    await render()
+    await settleReads()
+    expect(notice("deposit-ask")).toBeUndefined()
+    expect(container.textContent).toContain("Checking your payment")
+    await act(async () => setLinkFunding(null))
+    expect(notice("deposit-ask")).toBeDefined()
+  })
+
+  it("leads back to the review of a link that pays it", async () => {
+    await opened()
+    setLinkFunding({ fragment: "frag", state: "review", amount: 41n * 10n ** 18n })
+    await render()
+    await settleReads()
+    expect(notice("deposit-ask")).toBeUndefined()
+    expect(container.textContent).toContain("The 41 DAI you were sent pays for @taga")
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-link-funding="review"]')!.click(),
+    )
+    expect(takeClaimPromptRequest()).toBe("frag")
   })
 })
 

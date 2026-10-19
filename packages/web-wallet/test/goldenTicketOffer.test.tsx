@@ -135,3 +135,16 @@ describe("useGoldenTicketOffer", () => {
     expect(seen).toEqual(["loading", "offer:4"])
   })
 })
+
+describe("sessionGoldenTicketOffer", () => {
+  it("reads the offer once for the page session, and again after a read that failed", async () => {
+    vi.resetModules()
+    const { sessionGoldenTicketOffer } = await import("../src/features/paylink/goldenTicketOffer")
+    fetchMock.mockResolvedValueOnce(response({ error: "account service unavailable" }, 503))
+    await expect(sessionGoldenTicketOffer()).rejects.toThrow()
+    fetchMock.mockResolvedValueOnce(response({ goldenTicket: OFFER }))
+    await expect(sessionGoldenTicketOffer()).resolves.toEqual(OFFER)
+    await expect(sessionGoldenTicketOffer()).resolves.toEqual(OFFER)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})
