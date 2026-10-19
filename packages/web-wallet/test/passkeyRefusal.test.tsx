@@ -524,23 +524,35 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
     expect(byTestId("passkey-retry")).toBeNull()
   })
 
-  it("in X's iPhone app, which drops the link, leads with Copy link, then its menu", async () => {
+  it("in X's iPhone app, which drops the link, leads with its menu, then Copy link as a pill", async () => {
     as(UA.iosX, "/claim/alice?entry=passkey&choose=1")
     await show(<PasskeyRefusal error={inApp} onRetry={() => {}} />)
     expect(link()).toBeNull()
-    expect(buttonNamed("Copy link")!.className).toContain("zkm-primary-btn--gradient")
     const text = escape()!.textContent ?? ""
-    expect(text).toContain("Or tap ⋮ next to the web address at the bottom, then Open in browser.")
+    const menu = text.indexOf("Tap ⋮ next to the web address at the bottom, then Open in browser.")
+    const copy = text.indexOf("Or copy the link and open it in your browser.")
+    const address = text.indexOf(`${window.location.origin}/claim/alice?entry=passkey&choose=1`)
+    expect(menu).toBeGreaterThanOrEqual(0)
+    expect(copy).toBeGreaterThan(menu)
+    expect(address).toBeGreaterThan(copy)
+    expect(text).not.toContain("Or tap ⋮")
     expect(text).not.toContain("Or tap ⋯")
-    expect(text).toContain(`${window.location.origin}/claim/alice?entry=passkey&choose=1`)
+    expect(buttonNamed("Copy link")!.className).toContain("ww-invite-pill")
+    expect(buttonNamed("Copy link")!.className).not.toContain("zkm-primary-btn--gradient")
   })
 
-  it("in X's Android app, which drops the Chrome link too, leads with Copy link and keeps the retry", async () => {
+  it("in X's Android app, which drops the Chrome link too, leads with its menu and keeps the retry", async () => {
     as(`${UA.android} TwitterAndroid`, "/enter?handle=alice")
     await show(<PasskeyRefusal error={notSupported} onRetry={() => {}} />)
     expect(link()).toBeNull()
-    expect(buttonNamed("Copy link")!.className).toContain("zkm-primary-btn--gradient")
-    expect(escape()!.textContent).toContain("Or tap ⋮ next to the web address at the bottom")
+    const text = escape()!.textContent ?? ""
+    const menu = text.indexOf("Tap ⋮ next to the web address at the bottom")
+    const copy = text.indexOf("Or copy the link")
+    const address = text.indexOf(`${window.location.origin}/enter?handle=alice`)
+    expect(menu).toBeGreaterThanOrEqual(0)
+    expect(copy).toBeGreaterThan(menu)
+    expect(address).toBeGreaterThan(copy)
+    expect(buttonNamed("Copy link")!.className).toContain("ww-invite-pill")
     expect(byTestId("passkey-retry")!.className).toContain("ww-invite-pill")
   })
 

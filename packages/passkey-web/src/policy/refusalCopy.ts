@@ -85,8 +85,9 @@ export const APPLE_FLOOR_COPY = {
 } as const
 
 /**
- * The words around an Open in browser link. `hintAlone` stands where no link is shown. In X's app,
- * which drops the link, `xMenu` follows Copy link and `xMenuAlone` stands where no link is shown.
+ * The words around an Open in browser link. `hint` follows the link and `hintAlone` stands where
+ * no link is shown. In X's app, which drops the link, `xMenu` follows another action, `xMenuAlone`
+ * leads, and `xCopy` offers Copy link after it.
  */
 export const OPEN_IN_BROWSER_COPY = {
   open: "Open in browser",
@@ -94,6 +95,7 @@ export const OPEN_IN_BROWSER_COPY = {
   hintAlone: "Tap ⋯ in this app and choose Open in browser.",
   xMenu: "Or tap ⋮ next to the web address at the bottom, then Open in browser.",
   xMenuAlone: "Tap ⋮ next to the web address at the bottom, then Open in browser.",
+  xCopy: "Or copy the link and open it in your browser.",
   copyLink: "Copy link",
   copied: "Copied",
   copiedStatus: "Link copied.",

@@ -93,12 +93,20 @@ describe("InAppBrowserNotice", () => {
     ])
   })
 
-  it("in X's app, Copy link leads and the app's menu follows", async () => {
+  it("in X's app, the app's menu leads and Copy link follows as a pill", async () => {
     as(UA.iosX, "/enter")
     await show(<InAppBrowserNotice mode="leave" reportContext="enter" />)
     expect(link()).toBeNull()
-    expect(buttonNamed("Copy link")!.className).toContain("zkm-primary-btn--gradient")
-    expect(escape()!.textContent).toContain("Or tap ⋮ next to the web address at the bottom")
+    const text = escape()!.textContent ?? ""
+    const menu = text.indexOf("Tap ⋮ next to the web address at the bottom, then Open in browser.")
+    const copy = text.indexOf("Or copy the link and open it in your browser.")
+    const address = text.indexOf(`${window.location.origin}/enter`)
+    expect(menu).toBeGreaterThanOrEqual(0)
+    expect(copy).toBeGreaterThan(menu)
+    expect(address).toBeGreaterThan(copy)
+    expect(text).not.toContain("Or tap ⋮")
+    expect(buttonNamed("Copy link")!.className).toContain("ww-invite-pill")
+    expect(buttonNamed("Copy link")!.className).not.toContain("zkm-primary-btn--gradient")
   })
 
   it("with a payment in the fragment, gives the menu hint instead of a link", async () => {
@@ -149,11 +157,12 @@ describe("InAppBrowserNotice", () => {
     )
   })
 
-  it("the update line follows X's Copy-link-first variant, the menu hint and the reopen line too", async () => {
+  it("the update line follows X's menu-first variant, the menu hint and the reopen line too", async () => {
     as(UA.androidXStale, "/enter")
     await show(<InAppBrowserNotice mode="leave-or-update" reportContext="enter" />)
     expect(link()).toBeNull()
-    expect(buttonNamed("Copy link")!.className).toContain("zkm-primary-btn--gradient")
+    expect(escape()!.textContent).toContain("Tap ⋮ next to the web address at the bottom")
+    expect(buttonNamed("Copy link")!.className).toContain("ww-invite-pill")
     expect(maybeLink()!.getAttribute("href")).toBe(PLAY)
 
     act(() => root.unmount())

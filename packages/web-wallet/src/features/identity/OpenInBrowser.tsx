@@ -45,7 +45,7 @@ export type EscapeRetry = { onClick: () => void; busy: boolean; testId: string }
 
 /**
  * The way out of an app's built-in browser, shown from the start beside the refusal, then the
- * refusal's retry: a pill once Open in browser is the primary action. `path` names the wallet page
+ * refusal's retry: a pill once a way out to the browser leads. `path` names the wallet page
  * to open there instead of this one. `mode` is the up-front card's (`InAppUpFront`).
  */
 export function OpenInBrowser({
@@ -92,18 +92,12 @@ export function OpenInBrowser({
       {way.kind !== "none" && (
         <div className="ww-escape" data-testid="open-in-browser" data-escape={way.kind}>
           {way.kind === "link" && linkDropped ? (
-            // Where the app drops the link, Copy link leads and the app's own menu follows.
             <>
+              <p className="ww-escape__hint">{COPY.xMenuAlone}</p>
+              <p className="ww-escape__hint">{COPY.xCopy}</p>
               <p className="ww-escape__url">{way.url}</p>
-              <button
-                type="button"
-                className="zkm-btn-reset zkm-pressable zkm-primary-btn zkm-primary-btn--gradient ww-escape__open"
-                onClick={() => void copyLink(way.url)}
-              >
-                <span className="zkm-primary-btn__label">{copyLabel}</span>
-              </button>
+              {copyPill(way.url)}
               {status}
-              <p className="ww-escape__hint">{COPY.xMenu}</p>
             </>
           ) : way.kind === "link" ? (
             <>
