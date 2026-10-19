@@ -5,6 +5,7 @@ import {
   decodeRequestInline,
   encodeRequestInline,
   RequestDecodeError,
+  randomCodeRequestId,
   RequestEncodeError,
   type RequestInlinePacket,
 } from "../../src/index.js"
@@ -450,6 +451,52 @@ describe("requestInlineCodec", () => {
       } catch (err) {
         expect(err).toBeInstanceOf(RequestDecodeError)
       }
+    })
+  })
+
+  describe("compact Receive code (format 4)", () => {
+    const code = (over: Partial<RequestInlinePacket> = {}): RequestInlinePacket => ({
+      requestId: randomCodeRequestId(),
+      requesterTag: "alice",
+      amountAtomic: 0n,
+      networkId: "",
+      expiresAt: 1_750_000_000_000,
+      sipaAddress: SIPA_ADDRESS_HEX,
+      compact: true,
+      ...over,
+    })
+
+    it("round-trips a blank code and a code with an amount and note", () => {
+      for (const packet of [
+        code(),
+        code({ amountAtomic: 12_500_000n, tokenDecimals: 6, note: "lunch" }),
+      ])
+        expect(decodeRequestInline(encodeRequestInline(packet))).toEqual(packet)
+    })
+
+    it("is a fraction of the full request it replaces", () => {
+      const blank = encodeRequestInline(code())
+      expect(blank.length).toBeLessThan(110)
+      expect(blank.length * 3).toBeLessThan(encodeRequestInline(fullPacket()).length)
+    })
+
+    it("refuses an id too wide for a code, and an amount without decimals", () => {
+      expect(() => encodeRequestInline(code({ requestId: REQUEST_ID_HEX }))).toThrow(
+        RequestEncodeError,
+      )
+      expect(() => encodeRequestInline(code({ amountAtomic: 1n }))).toThrow(RequestEncodeError)
+    })
+
+    it("rejects keys a code does not carry", () => {
+      const entries: [number, unknown][] = [
+        [1, 4],
+        [2, Buffer.alloc(16, 1)],
+        [3, "alice"],
+      ]
+      expect(decodeRequestInline(rawFragment(entries)).compact).toBe(true)
+      expect(() =>
+        decodeRequestInline(rawFragment([...entries, [10, fieldBytes(TOKEN_ADDRESS_HEX)]])),
+      ).toThrow(RequestDecodeError)
     })
   })
 })

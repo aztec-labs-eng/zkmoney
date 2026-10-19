@@ -51,6 +51,8 @@ export interface MintRequestLinkArgs {
   /** Self-broadcast L1 SIPA. Optional on the v3 fragment. */
   sipaAddress?: string
   sipaPreimage?: SipaLinkPreimage
+  /** Mint a compact Receive code; `requestId` must come from `randomCodeRequestId`. */
+  compact?: boolean
 }
 
 /** What a link carries so a payer can re-predict the SIPA that `origin` records. */
@@ -142,6 +144,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     networkId: args.networkId,
     sipaAddress: args.sipaAddress,
     sipaPreimage: args.sipaPreimage,
+    compact: args.compact,
   })
 
   const row: PaymentRequest = {
