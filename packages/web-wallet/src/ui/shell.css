@@ -2116,9 +2116,11 @@
     /* The glow is wider than the screen. clip, not hidden, so the header can stick. */
     overflow-x: clip;
   }
+  /* On the right, the menu button's side. */
   .ww-menu-dialog .ww-sidebar {
     position: static;
     width: min(402px, 100%);
+    margin-left: auto;
     height: 100%;
     padding: calc(40px + var(--ww-safe-area-top)) calc(40px + var(--ww-safe-area-right))
       calc(24px + var(--ww-safe-area-bottom)) calc(40px + var(--ww-safe-area-left));
