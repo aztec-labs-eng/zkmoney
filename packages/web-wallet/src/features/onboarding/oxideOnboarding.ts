@@ -78,7 +78,7 @@ import {
   type TicketSignupStash,
 } from "../paylink/claimStash"
 import { takeTicketSignupAccount } from "../paylink/ticketSignupAccount"
-import { redeemGoldenTicketForLink, ticketSpent } from "./goldenTicket"
+import { redeemGoldenTicketForLink, redeemRefused, ticketSpent } from "./goldenTicket"
 import { rememberRegistrationPayload } from "../broadcasts/broadcasts"
 import {
   ContractService,
@@ -878,9 +878,12 @@ export async function redeemLinkedGoldenTicket(
 /**
  * An ordinary signup takes the stashed link's ticket onto its own passkey. The link's signup is
  * bound to this account before the redeem, so reopening the link resumes this one. A ticket this
- * passkey does not get (paused, below the threshold, short of the burn, or redeemed by another
- * passkey) puts the earlier binding back and drops the marker: the claim goes on at the ordinary
- * price and Home claims the link like any other. True when the ticket follows.
+ * passkey is known not to get puts the earlier binding back and drops the marker: paused, below the
+ * threshold, short of the burn, any failure before the request, and any refusal the service
+ * answered, `ticket_spent` included. The claim then goes on at the ordinary price. A request whose
+ * answer was lost may have spent the ticket for this passkey, so the binding stays: the claim's
+ * retry, or the link reopened, redeems again and the service answers a spent ticket as a repeat.
+ * True when the ticket follows.
  */
 export async function redeemFollowingTicket(
   keys: OnboardingKeys,
@@ -891,14 +894,15 @@ export async function redeemFollowingTicket(
   onProving?: () => void,
 ): Promise<boolean> {
   if (!wallet) throw new Error("wallet is still starting, try again in a moment")
-  const undo = await takeTicketSignupAccount(config.rpId, linkIdentity(ticket.fragment), {
+  const binding = await takeTicketSignupAccount(config.rpId, linkIdentity(ticket.fragment), {
     ...account,
     l2Address: keys.account.getAddress().toString(),
   })
   const forgo = () => {
-    undo()
+    binding.restore()
     clearTicketSignup()
   }
+  let requested = false
   try {
     const outcome = await redeemGoldenTicketForLink({
       wallet,
@@ -908,12 +912,17 @@ export async function redeemFollowingTicket(
       covers: (amount, advertised) =>
         linkCoversTicketBurn(amount, advertised, BigInt(ticket.proverTip ?? 0)),
       onProving,
+      onRequest: () => {
+        requested = true
+      },
     })
     if (outcome.status === "created" || outcome.status === "repeat") {
+      binding.settle()
       if (outcome.amount !== undefined) updateTicketSignup({ amount: outcome.amount.toString() })
       return true
     }
   } catch (err) {
+    if (requested && !redeemRefused(err)) throw err
     forgo()
     if (ticketSpent(err)) return false
     throw err

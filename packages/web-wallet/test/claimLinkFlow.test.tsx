@@ -969,6 +969,27 @@ describe("useClaimLinkFlow", () => {
       expect(releaseLinkDeposit).toHaveBeenCalledWith(ready.record)
     })
 
+    it.each(["blocked", "renew"])(
+      "hands the deposit back once the link closes, while a renewal holds the signup %s",
+      async (state) => {
+        held(state)
+        viewLink.mockResolvedValue({ ...directLink, status: "expired", claimableFrom: 0 })
+        decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
+        await render()
+        await settle()
+        expect(releaseLinkDeposit).toHaveBeenCalledWith(ready.record)
+      },
+    )
+
+    it("keeps the registration whose burn is already on its way", async () => {
+      held("submitted")
+      viewLink.mockResolvedValue({ ...directLink, status: "claimed", claimableFrom: 0 })
+      decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
+      await render()
+      await settle()
+      expect(releaseLinkDeposit).not.toHaveBeenCalled()
+    })
+
     it("keeps an open link's funding, and a closing claim of its own", async () => {
       entered()
       claimSponsoredLink.mockReturnValueOnce(new Promise(() => {}))

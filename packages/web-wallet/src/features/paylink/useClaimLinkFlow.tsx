@@ -340,11 +340,13 @@ export function useClaimLinkFlow(
   // A fresh read found the link closed while its claim had yet to fund the registration.
   const closedUnclaimed =
     !seedOnly && link?.status !== undefined && link.status !== "unclaimed" && !claimBusy
-  const readyRecord = continuation?.activation.state === "ready" ? continuation.record : undefined
+  // Every state but `submitted`, whose burn is on its way, still waits on the link.
+  const waitingRecord =
+    continuation && continuation.activation.state !== "submitted" ? continuation.record : undefined
   useEffect(() => {
-    if (closedUnclaimed && readyRecord) releaseLinkDeposit(readyRecord)
+    if (closedUnclaimed && waitingRecord) releaseLinkDeposit(waitingRecord)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the registration
-  }, [closedUnclaimed, readyRecord?.account, readyRecord?.tag])
+  }, [closedUnclaimed, waitingRecord?.account, waitingRecord?.tag])
   useEffect(() => {
     if (!statusDeps || !fragment || readSettled || claimBusy) return
     const stalled = setTimeout(() => {

@@ -120,19 +120,32 @@ describe("takeTicketSignupAccount", () => {
     expect(loadTicketSignupAccount("rp", "link")).toEqual(taker)
   })
 
-  it("undo puts the earlier record back, or none, while the taken binding stands", async () => {
+  it("restore puts the earlier record back, or none, while the taken binding stands", async () => {
     saveTicketSignupAccount("rp", "link", { ...account, tag: "alice" })
-    const undo = await takeTicketSignupAccount("rp", "link", taker)
-    undo()
+    ;(await takeTicketSignupAccount("rp", "link", taker)).restore()
     expect(loadTicketSignupAccount("rp", "link")).toEqual({ ...account, tag: "alice" })
-
-    const undoFresh = await takeTicketSignupAccount("rp", "fresh-link", taker)
-    undoFresh()
+    ;(await takeTicketSignupAccount("rp", "fresh-link", taker)).restore()
     expect(loadTicketSignupAttempt("rp", "fresh-link")).toBeNull()
 
-    const undoLate = await takeTicketSignupAccount("rp", "late-link", taker)
+    const late = await takeTicketSignupAccount("rp", "late-link", taker)
     saveTicketSignupAccount("rp", "late-link", { ...account, tag: "carol" })
-    undoLate()
+    late.restore()
     expect(loadTicketSignupAccount("rp", "late-link")).toEqual({ ...account, tag: "carol" })
+  })
+
+  it("a retry after an unknown outcome still restores the record the first take replaced", async () => {
+    saveTicketSignupAccount("rp", "link", { ...account, tag: "alice" })
+    await takeTicketSignupAccount("rp", "link", taker)
+    // The redeem's answer was lost: nothing settled, and the retry takes again.
+    ;(await takeTicketSignupAccount("rp", "link", taker)).restore()
+    expect(loadTicketSignupAccount("rp", "link")).toEqual({ ...account, tag: "alice" })
+  })
+
+  it("settle keeps the new binding for good: a later take replaces it, not the old one", async () => {
+    saveTicketSignupAccount("rp", "link", { ...account, tag: "alice" })
+    ;(await takeTicketSignupAccount("rp", "link", taker)).settle()
+    expect(loadTicketSignupAccount("rp", "link")).toEqual(taker)
+    ;(await takeTicketSignupAccount("rp", "link", taker)).restore()
+    expect(loadTicketSignupAccount("rp", "link")).toEqual(taker)
   })
 })

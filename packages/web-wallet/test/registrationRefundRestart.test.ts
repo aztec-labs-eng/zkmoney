@@ -1228,6 +1228,56 @@ describe("a stashed link's ticket on an ordinary signup's new passkey", () => {
     expect(await covers!(noTip + DAI + 1n, advertised)).toBe(true)
   })
 
+  /** The redeem request goes out, and its answer is `answer`. */
+  const requestAnswers = (answer: () => unknown) =>
+    h.redeem.mockImplementationOnce(async (args: { onRequest?: () => void }) => {
+      args.onRequest?.()
+      return answer()
+    })
+  const NEW_BINDING = { credentialId: "cred-demo", l2Address: L2, tag: "demo" }
+
+  it("keeps the link on the new passkey when the redeem's answer is lost, and the retry settles it", async () => {
+    requestAnswers(() => {
+      throw new Error("network down")
+    })
+    await expect(register()).rejects.toThrow("network down")
+    // The ticket may be spent for this passkey: the link resumes it, not the abandoned one.
+    expect(loadTicketSignupAccount("localhost", `id:${LINK}`)).toEqual(NEW_BINDING)
+    expect(peekTicketSignup()).not.toBeNull()
+    expect(h.sign).not.toHaveBeenCalled()
+
+    // The retry redeems again, and the service answers a ticket it already spent as a repeat.
+    h.sign.mockResolvedValue(nameClaim({ terms: earnedTerms({ ticket: true }) }))
+    requestAnswers(() => ({ status: "repeat", amount: 20n * DAI }))
+    await expect(register()).resolves.toMatchObject({ kind: "pending" })
+    expect(loadTicketSignupAccount("localhost", `id:${LINK}`)).toEqual(NEW_BINDING)
+    expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({ paylinkId: `id:${LINK}` })
+  })
+
+  it.each([
+    ["a 5xx", () => new AccountServiceError(500, "internal")],
+    ["a timeout", () => new Error("The operation was aborted due to timeout")],
+  ])("treats %s after the request as unknown, keeping the new binding", async (_, failure) => {
+    requestAnswers(() => {
+      throw failure()
+    })
+    await expect(register()).rejects.toThrow()
+    expect(loadTicketSignupAccount("localhost", `id:${LINK}`)).toEqual(NEW_BINDING)
+  })
+
+  it("restores the abandoned binding once the service answers a refusal, even on a retry after a lost answer", async () => {
+    requestAnswers(() => {
+      throw new Error("network down")
+    })
+    await expect(register()).rejects.toThrow("network down")
+    requestAnswers(() => {
+      throw new AccountServiceError(400, "ticket_invalid")
+    })
+    await expect(register()).rejects.toThrow("ticket_invalid")
+    expect(loadTicketSignupAccount("localhost", `id:${LINK}`)).toEqual(ABANDONED)
+    expect(peekTicketSignup()).toBeNull()
+  })
+
   it("still surfaces a redeem failure that says nothing about the ticket", async () => {
     h.redeem.mockRejectedValue(new Error("prover crashed"))
     await expect(register()).rejects.toThrow("prover crashed")
