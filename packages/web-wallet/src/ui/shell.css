@@ -2117,23 +2117,30 @@
     transform: translateY(100%);
   }
 }
-/* The phone menu comes in from the menu button's side, a short slide and a fade; it closes with a fade. */
+/* The phone menu is a drawer: it slides in from the menu button's edge and back out to it. */
 @media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
   .ww-menu-dialog .ww-sidebar {
-    animation: ww-menu-in 0.2s ease-out;
+    will-change: transform;
+    animation: ww-menu-in 0.25s cubic-bezier(0, 0, 0.2, 1);
   }
   .ww-menu-dialog::backdrop {
-    animation: ww-fade-in 0.2s ease-out;
+    animation: ww-fade-in 0.25s ease-out;
   }
-  .ww-menu-dialog[data-closing] .ww-sidebar,
+  .ww-menu-dialog[data-closing] .ww-sidebar {
+    animation: ww-menu-out 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
+  }
   .ww-menu-dialog[data-closing]::backdrop {
-    animation: ww-fade-out 0.15s ease-in forwards;
+    animation: ww-fade-out 0.2s ease-in forwards;
   }
 }
 @keyframes ww-menu-in {
   from {
-    opacity: 0;
-    transform: translateX(24px);
+    transform: translateX(100%);
+  }
+}
+@keyframes ww-menu-out {
+  to {
+    transform: translateX(100%);
   }
 }
 @keyframes ww-fade-out {
