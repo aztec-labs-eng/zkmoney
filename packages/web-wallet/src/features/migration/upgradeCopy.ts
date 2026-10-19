@@ -62,7 +62,7 @@ export function upgradeBannerCopy(status: UpgradeStatus): { title: string; body?
     case "offered":
       return {
         title: "Faster zk.money available",
-        body: "Same wallet, but quicker transactions. Tap to upgrade.",
+        body: "A better wallet with quicker transactions. Tap to upgrade.",
       }
     case "finishing":
       return { title: finishingCopy.title }

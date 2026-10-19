@@ -44,7 +44,7 @@ describe("Home's upgrade banner", () => {
   it("offers the upgrade in Figma's words, and opens its dialog", async () => {
     const shown = await banner({ state: "offered", registration: true })
     expect(shown.text).toContain("Faster zk.money available")
-    expect(shown.text).toContain("Same wallet, but quicker transactions. Tap to upgrade.")
+    expect(shown.text).toContain("A better wallet with quicker transactions. Tap to upgrade.")
     expect(shown.opened).toBe(true)
   })
 
