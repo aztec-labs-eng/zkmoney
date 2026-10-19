@@ -1,7 +1,7 @@
 name: CI — Vercel Pages
 
 # Builds the static Vercel-hosted desktop download page from PR code and uploads its bundle as an
-# artifact. Launch-campaign previews have their own AWS-backed build and deploy path.
+# artifact.
 #
 # This workflow deliberately holds NO secrets and requests no write permissions. It checks out
 # unreviewed PR code and runs `pnpm install`, whose lifecycle scripts are attacker-controlled on
@@ -17,10 +17,6 @@ on:
       - "packages/desktop-download-web/**"
       # The page bundles the design-system CSS (and Sen) through relative imports.
       - "packages/design-system/**"
-      # The launch campaign runs its passkey ceremony and rules from @obsidion/passkey-web, which
-      # sits on @obsidion/core (the PRF salt).
-      - "packages/core/**"
-      - "packages/passkey-web/**"
       # desktop-download-web/src/docs.ts bundles the desktop user docs verbatim.
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -66,8 +62,7 @@ jobs:
         with:
           install: false
 
-      # Root install without the oxide submodule, like ci-core/ci-backend. The launch campaign's
-      # own scripts build @obsidion/core (the PRF salt) before they run.
+      # Root install without the oxide submodule, like ci-core/ci-backend.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

@@ -74,9 +74,6 @@ export interface AccountServiceConfig {
   /** Standard schedule SignedTerms quotes (wei bigints). Required when registrationController is set. */
   registrationFee: bigint
   registrationMin: bigint
-  /** Bearer token the campaign presents to write entitlements. Empty disables the route, so an
-   * unconfigured deployment cannot be written to. */
-  entitlementsToken: string
   /**
    * The relayer's cut every registration sweep pays, an immutable on the deployed RegistrationSIPA.
    * Defaults to the SDK's `REGISTRATION_SWEEP_FEE`; a sandbox deployed with another fee sets it.
@@ -438,7 +435,6 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     registrationFee,
     registrationMin,
     registrationSweepFee,
-    entitlementsToken: process.env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? "",
     earnedFee,
     earnedMin,
     ticketFee,

@@ -10,7 +10,6 @@ Step-by-step diagrams of what crosses a network boundary when a user does someth
 | --- | --- | --- |
 | [Wallet boot](#wallet-boot) | A user opens the wallet | Config store, Oxide manifest, Aztec node |
 | [Claim a name](#claim-a-name) | A user picks a `@name` | account-service, Oxide registration contracts |
-| [Campaign name check](#campaign-name-check) | A visitor checks a name on the campaign site | Campaign API, account-service |
 | [Metrics and error reports](#metrics-and-error-reports) | The wallet sends an event or a crash report | svc proxy, zkmoney-api, PostHog |
 | [Address screening](#address-screening) | A user withdraws to an L1 address | svc proxy, Predicate |
 | [Deposit](#deposit) | Someone sends tokens to a user on L1 | Oxide resolver and relayer, Aztec |
@@ -73,33 +72,6 @@ sequenceDiagram
 - On dev the domain-owner key is a raw SSM secret, not KMS.
 - `FREEZE=true` in SSM makes every mutating route return 503. See [account-service runbook](../../iac/docs/services.md#account-service).
 - Detail: [`packages/backend/account-service/README.md`](../../packages/backend/account-service/README.md), [Golden ticket](../paylink/golden-ticket.md).
-
-## Campaign name check
-
-The campaign site never calls account-service from the browser. Its API calls it server-side, through a NAT with a fixed IP that the backend WAF trusts for forwarded viewer addresses.
-
-```mermaid
-sequenceDiagram
-  participant V as Visitor
-  participant S as launch.zone CloudFront
-  participant G as API Gateway and authorizer
-  participant L as Campaign API Lambda
-  participant A as account.zone
-  participant DB as Campaign RDS
-
-  V->>S: GET /api/registration/available
-  Note over S: Viewer function adds the origin stamp and x-campaign-viewer-ip
-  S->>G: Forward to api.launch.zone
-  G->>G: Authorizer checks the origin stamp
-  G->>L: Invoke
-  L->>A: GET /domain/available with proxy token and x-obsidion-viewer-ip
-  Note over A: WAF rate-limits per forwarded viewer IP for the campaign NAT only
-  A-->>L: Available or taken
-  L->>DB: Record and rate-limit
-  L-->>V: Result
-```
-
-Detail: [`iac/launch-campaign/README.md`](../../iac/launch-campaign/README.md).
 
 ## Metrics and error reports
 

@@ -17,15 +17,11 @@
  *                             sign-in can tell which of a passkey's keys holds a signup, and the
  *                             live holds its claim was signed for, each with its end, which the
  *                             campaign recovers from
- *   POST /domain/entitlements - shared-token; the campaign records that a subject earned their tag.
- *                             Unmounted when no token is configured
  *
  * Middleware order matters: rate-limit (per viewer, charged per distinct name) -> validate ->
  * credential gate (bootstrap-key signature) -> handler (sign). The gate's clientDataHash binds the
  * signature to this exact (nameHash, userAddress).
  */
-
-import { timingSafeEqual } from "crypto"
 
 import { Router, type Request, type RequestHandler } from "express"
 import { z } from "zod"
@@ -132,13 +128,6 @@ export const DOMAIN_RESERVATION_PREIMAGE = (subject: string, timestamp: number) 
  * nonce, so this is what stops a captured lookup being replayed indefinitely. */
 export const RESERVATION_FRESHNESS_SECONDS = 300
 
-/** Camps the campaign may record. Both earn the same schedule; the value is kept for operators
- * reading the table, not to branch on. */
-const EntitlementSchema = z.object({
-  subject: z.string().regex(ADDRESS, "subject must be a 0x 20-byte address"),
-  camp: z.enum(["zkmoney", "invites"]),
-})
-
 export function createDomainRouter(
   service: DomainService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
@@ -146,7 +135,6 @@ export function createDomainRouter(
     AccountServiceLimiters,
     "onboardingGated" | "onboardingRequests" | "availability" | "draw"
   >,
-  entitlementsToken: string,
   goldenTicket?: GoldenTicketDeps,
 ): Router {
   const router = Router()
@@ -202,32 +190,6 @@ export function createDomainRouter(
         }
       },
     )
-  }
-
-  /**
-   * Server-to-server write from the campaign: "this subject earned the tag". Gated by a shared
-   * bearer token, not the bootstrap-key credential — the caller is a service, and no user request
-   * may reach it. An unset token leaves the route unmounted, so a deployment that never configured
-   * one cannot be written to at all.
-   */
-  if (entitlementsToken) {
-    router.post("/entitlements", validateRequest(EntitlementSchema), async (req, res) => {
-      const presented = (req.header("authorization") ?? "").replace(/^Bearer /, "")
-      const expected = entitlementsToken
-      const ok =
-        presented.length === expected.length &&
-        timingSafeEqual(Buffer.from(presented), Buffer.from(expected))
-      if (!ok) {
-        res.status(401).json({ error: "unauthorized" })
-        return
-      }
-      try {
-        const created = await service.grantEntitlement(req.body.subject, req.body.camp)
-        res.json({ created })
-      } catch (err) {
-        respondHttpError(res, err, "domain/entitlements")
-      }
-    })
   }
 
   router.get("/info", (_req, res) => {

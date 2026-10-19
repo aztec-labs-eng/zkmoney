@@ -91,4 +91,3 @@ The same check runs in every deploy's `prepare` job and blocks it on any missing
 | `account-service/FREEZE` | One-off incident switch ([FREEZE](../docs/services.md#stop-all-signing-with-freeze)) |
 | `/obsidion/<tier>/state/*` | Written by services at runtime |
 | `/obsidion/<tier>/facts/*` | Plain strings written by Terraform for deploy scripts |
-| Campaign secrets | Secrets Manager `launch-campaign-api-<env>` ([campaign](../launch-campaign/README.md#the-api-secret)) |
