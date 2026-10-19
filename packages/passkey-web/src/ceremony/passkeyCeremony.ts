@@ -6,7 +6,8 @@
  */
 
 import { RelatedOriginPasskeyError, markPasskeyWritten } from "../policy/passkeyErrors.js"
-import { encodeUserHandle } from "./userHandle.js"
+import type { PasskeyExtension } from "../policy/passkeyTelemetryVocabulary.js"
+import { type UserHandleProvenance, encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../policy/relyingParty.js"
 import { iosBelowFloor, parseUserAgent } from "../policy/userAgentInfo.js"
 import { authDataFromAttestation, p256FromAuthData, p256FromSpki } from "./attestation.js"
@@ -16,6 +17,7 @@ import {
   parseAuthenticatorDataFlags,
 } from "./authenticatorData.js"
 import { base64UrlToBytes } from "./bytes.js"
+import { nativeLockFor, printsNative } from "./nativeLock.js"
 
 /**
  * WebAuthn and Web Locks present at all — absent on old or locked-down browsers. The session store
@@ -43,6 +45,12 @@ export type PasskeyCreateRequest = {
   prfFirstSalt: Uint8Array
   /** PRF `eval.second` salt, evaluated in the same ceremony. */
   prfSecondSalt?: Uint8Array
+  /** What the page writes into the handle about this creation (`userHandle.ts`); absent writes unknown. */
+  provenance?: UserHandleProvenance
+  /** How long the browser may wait for an answer; absent takes the ceremony's default. */
+  timeoutMs?: number
+  /** Ends the ceremony: the browser's sheet closes, and no queued or retried request follows. */
+  signal?: AbortSignal
 }
 
 export type PasskeyCreateResult = {
@@ -62,6 +70,8 @@ export type PasskeyCreateResult = {
    * where the class is decided.
    */
   transports: readonly string[] | undefined
+  /** The `user.id` the passkey was created under; the one key that can relabel it later. */
+  userHandle: Uint8Array
 }
 
 export type PasskeyAssertRequest = {
@@ -186,16 +196,83 @@ export function onPasskeyRequest(listener: (active: boolean) => void): () => voi
   return () => listeners.delete(listener)
 }
 
-/**
- * An extension (1Password, Bitwarden, …) answers WebAuthn inside the page when it has swapped
- * `navigator.credentials.get` for its own script. Browser and OS prompts leave it native.
- */
-export function extensionAnswersPasskeys(): boolean {
+type CredentialCall = "get" | "create"
+
+/** The method's source text, or nothing where it cannot be read. */
+function credentialSource(call: CredentialCall): string | undefined {
   try {
-    return !Function.prototype.toString.call(navigator.credentials.get).includes("[native code]")
+    return Function.prototype.toString.call(navigator.credentials[call])
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * A script prints its JavaScript; a bound function or a Proxy prints as native without the name
+ * (Safari keeps a bound function's name, the one wrapper this misses).
+ */
+function scripted(call: CredentialCall, source: string): boolean {
+  return !printsNative(call, source)
+}
+
+/**
+ * The browser never puts `create` or `get` on the `navigator.credentials` instance: an own value
+ * there that is not the prototype's method is a script's, whatever it prints (Firefox's
+ * `exportFunction` prints as a named native). The lock's own copy, frozen in place or restored
+ * from a clean frame, is the exception: the record says so and the property has the shape only the
+ * lock leaves. Mirrors the lock's rule in nativeLock.ts, which cannot share code.
+ */
+function ownOverride(call: CredentialCall): boolean {
+  try {
+    const container = navigator.credentials
+    const own = Object.getOwnPropertyDescriptor(container, call)
+    if (!own || !("value" in own)) return false
+    let proto = Object.getPrototypeOf(container)
+    while (proto) {
+      const inherited = Object.getOwnPropertyDescriptor(proto, call)
+      if (inherited) {
+        if ("value" in inherited && inherited.value === own.value) return false
+        const lock = nativeLockFor(call)
+        return !(
+          (lock === "applied" || lock === "restored") &&
+          own.writable === false &&
+          own.configurable === false &&
+          printsNative(call, Function.prototype.toString.call(own.value))
+        )
+      }
+      proto = Object.getPrototypeOf(proto)
+    }
+    return false
   } catch {
     return false
   }
+}
+
+/** Bitwarden's page script tests `fallbackRequested`; 1Password's reads the request's `hints`. */
+const BITWARDEN_MARKER = /\bfallbackRequested\b/
+const ONEPASSWORD_MARKER = /\bhints\b/
+
+/**
+ * Which extension's script wraps the page's passkey creation, read from the wrapper's source.
+ * Sign-up decides on `create`, and every measured extension wraps `get` the same way.
+ */
+export function passkeyExtensionFor(): PasskeyExtension {
+  const source = credentialSource("create")
+  if (source === undefined) return "none"
+  if (!scripted("create", source) && !ownOverride("create")) return "none"
+  if (BITWARDEN_MARKER.test(source)) return "bitwarden"
+  if (ONEPASSWORD_MARKER.test(source)) return "1password"
+  return "other"
+}
+
+/**
+ * An extension (1Password, Bitwarden, …) answers WebAuthn inside the page when it has swapped
+ * `navigator.credentials.get`, or `.create` for a creation, for its own script. Browser and OS
+ * prompts leave both native.
+ */
+export function extensionAnswersPasskeys(call: CredentialCall = "get"): boolean {
+  const source = credentialSource(call)
+  return source !== undefined && (scripted(call, source) || ownOverride(call))
 }
 
 function announce(slot: TabSlot, active: boolean): void {
@@ -273,16 +350,18 @@ export type CeremonyTiming = {
   /** Backoff for re-issuing while the browser still reports a pending request. */
   pendingRetryDelaysMs: readonly number[]
   /**
-   * How long a creation may wait for an authenticator to answer. Without it the browser waits
-   * without end when nothing it may offer exists — a phone asked for its own passkey where only a
-   * roaming key is present never sees a sheet, and never sees a refusal either.
+   * How long a creation may wait for an authenticator to answer when its request names no timeout.
+   * Without it the browser waits without end when nothing it may offer exists — a phone asked for
+   * its own passkey where only a roaming key is present never sees a sheet, and never sees a
+   * refusal either.
    */
   createTimeoutMs: number
 }
 
 export const DEFAULT_CEREMONY_TIMING: CeremonyTiming = {
   // A real ceremony is a human at a Touch ID sensor or a security key — minutes are plausible, so
-  // eviction is deliberately slow. It only ever fires on a request that is already broken.
+  // eviction is deliberately slow. A caller ends a ceremony it abandons through that ceremony's
+  // signal, so a holder a later one has waited this long behind is already broken.
   handoffWaitMs: 90_000,
   teardownWaitMs: 1_500,
   focusWaitMs: 10_000,
@@ -442,12 +521,30 @@ async function withTabSlot<T>(
  * would look like a crash instead of a missing result and skip the chained-assertion fallback.
  */
 export function decodePrfSlot(results: unknown, slot: "first" | "second"): Uint8Array | undefined {
-  const value = (results as Record<string, ArrayBuffer | Uint8Array | undefined> | undefined)?.[
-    slot
-  ]
-  if (!value) return undefined
-  const bytes = value instanceof Uint8Array ? value : new Uint8Array(value)
-  return bytes.length === 32 ? bytes : undefined
+  const bytes = bytesOf((results as Record<string, unknown> | undefined)?.[slot])
+  return bytes?.length === 32 ? bytes : undefined
+}
+
+const isByte = (b: unknown): boolean =>
+  Number.isInteger(b) && (b as number) >= 0 && (b as number) <= 255
+
+/**
+ * The bytes a slot holds: a buffer, a view over one, or a plain list of byte values, which is how
+ * a password manager's extension can return it. Nothing else is read: `new Uint8Array` makes zeros
+ * of a number, and of a list of anything but numbers.
+ */
+function bytesOf(value: unknown): Uint8Array | undefined {
+  if (value instanceof Uint8Array) return value
+  if (ArrayBuffer.isView(value)) {
+    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+  }
+  // By tag, so a buffer from another realm reads too.
+  if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") {
+    return new Uint8Array(value as ArrayBuffer)
+  }
+  // `Array.from` turns a hole into undefined, which is no byte.
+  if (Array.isArray(value) && Array.from(value).every(isByte)) return Uint8Array.from(value)
+  return undefined
 }
 
 function toAttachment(value: string | null | undefined): PasskeyAttachment | undefined {
@@ -594,6 +691,7 @@ function rpErrorFor(rpId: string, error: unknown): unknown {
   ) {
     return new RelatedOriginPasskeyError(error, {
       iosBelowFloor: iosBelowFloor(parseUserAgent({ userAgent: navigator.userAgent })),
+      bitwarden: describeError(error).message === BITWARDEN_RP_REFUSAL_MESSAGE,
     })
   }
   const { name, message } = describeError(error)
@@ -610,12 +708,13 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
   ) {}
 
   async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
+    const userHandle = encodeUserHandle(request.userName, request.provenance)
     const publicKey: CreationOptionsL3 = {
       rp: { id: request.rpId, name: request.rpName },
-      // The name rides in the handle so an assertion anywhere hands it back; no secret (the PRF
-      // only exists after create).
+      // The name and the creation's provenance ride in the handle so an assertion anywhere hands
+      // them back; no secret (the PRF only exists after create).
       user: {
-        id: encodeUserHandle(request.userName),
+        id: userHandle,
         name: request.userName,
         displayName: request.userName,
       },
@@ -635,13 +734,17 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       },
       ...(request.hints ? { hints: request.hints } : {}),
       attestation: "none",
-      timeout: this.timing.createTimeoutMs,
+      timeout: request.timeoutMs ?? this.timing.createTimeoutMs,
       extensions: prfInputs(request.prfFirstSalt, request.prfSecondSalt),
     }
-    const credential = (await withTabSlot((signal) => {
-      notify(this.onRequest, () => ({ phase: "issued", kind: "create", request }))
-      return withRpError(request.rpId, () => navigator.credentials.create({ signal, publicKey }))
-    }, this.timing)) as PublicKeyCredential | null
+    const credential = (await withTabSlot(
+      (signal) => {
+        notify(this.onRequest, () => ({ phase: "issued", kind: "create", request }))
+        return withRpError(request.rpId, () => navigator.credentials.create({ signal, publicKey }))
+      },
+      this.timing,
+      request.signal,
+    )) as PublicKeyCredential | null
     if (!credential) throw new Error(NO_CREATED_CREDENTIAL_MESSAGE)
     // The authenticator has saved the passkey: anything thrown from here leaves it behind.
     try {
@@ -683,6 +786,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
         backupEligible: readBackupEligible(authData),
         aaguid: readAaguid(authData),
         transports: readTransports(response),
+        userHandle,
       }
     } catch (err) {
       throw markPasskeyWritten(err)

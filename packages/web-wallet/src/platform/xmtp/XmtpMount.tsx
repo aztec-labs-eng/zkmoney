@@ -30,6 +30,7 @@ import {
   startArchivePublisher,
   startHistoryImporter,
   useAztecContext,
+  useLocalConfigStore,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
@@ -41,6 +42,7 @@ import {
   createGroupLedgerIngest,
   createPotSignatureIngest,
   createRequestBindingResolver,
+  createRequestSenderPolicy,
   createRequestStoreWrites,
 } from "./adapters"
 import { WebXmtpClient } from "./WebXmtpClient"
@@ -62,6 +64,7 @@ async function createLeaderClient(
   dbEncryptionKey: Uint8Array,
   getWallet: () => ObsidionWallet | undefined,
   signal: AbortSignal,
+  allowNonContactRequests: () => boolean,
 ): Promise<XmtpClientHandle> {
   const config = getConfig()
   const msk = await getAuthService().getSecretKey()
@@ -83,7 +86,7 @@ async function createLeaderClient(
   setXmtpSender(client, client.xmtpAddress)
 
   try {
-    return await mountReceivePipeline(client, storage, getWallet, signal)
+    return await mountReceivePipeline(client, storage, getWallet, signal, allowNonContactRequests)
   } catch (err) {
     setXmtpSender(null)
     client.close()
@@ -97,6 +100,7 @@ async function mountReceivePipeline(
   storage: WebStorageAdapter,
   getWallet: () => ObsidionWallet | undefined,
   signal: AbortSignal,
+  allowNonContactRequests: () => boolean,
 ): Promise<XmtpClientHandle> {
   // KTD-10: a fresh installation pulls history from the account's other installations. Must
   // finish before the driver starts so its cursors still sit at zero. No history server on `local`.
@@ -138,13 +142,14 @@ async function mountReceivePipeline(
     receiverLogger,
   )
 
-  // Binding- and verification-gated — see RequestReceiver. Pot signatures are checked against the
-  // pot's committed roster before they are stored — see PotSignatureIngest; group-ledger entries
-  // against the group's roster — see GroupLedgerIngest.
+  // Sender-, binding- and verification-gated — see RequestReceiver. Pot signatures are checked
+  // against the pot's committed roster before they are stored — see PotSignatureIngest; group-ledger
+  // entries against the group's roster — see GroupLedgerIngest.
   const requestReceiver = new RequestReceiver(
     createRequestStoreWrites(RequestStorage.get()),
     receiverLogger,
     createRequestBindingResolver(),
+    createRequestSenderPolicy(contactStorage, allowNonContactRequests),
     createPotSignatureIngest(
       PotSignatureStore.get(storage),
       accountLocalStorage,
@@ -230,6 +235,7 @@ export function XmtpMount(): null {
     walletRef.current = obsidionWallet
   }, [obsidionWallet])
 
+  const config = useLocalConfigStore()
   useEffect(() => {
     if (messagingCapability() !== "ok") {
       setXmtpUiState("unsupported")
@@ -243,12 +249,18 @@ export function XmtpMount(): null {
         return () => document.removeEventListener("visibilitychange", listener)
       },
       deriveDbKey: () => getAuthService().getDerivedKey("xmtp-store"),
-      createClient: (key, signal) => createLeaderClient(key, () => walletRef.current, signal),
+      createClient: (key, signal) =>
+        createLeaderClient(
+          key,
+          () => walletRef.current,
+          signal,
+          () => config.get("allowNonContactRequests"),
+        ),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })
     lifecycle.start()
     return () => lifecycle.stop()
-  }, [])
+  }, [config])
   return null
 }

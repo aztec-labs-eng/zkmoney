@@ -22,6 +22,7 @@ import { useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
+import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
@@ -70,6 +71,8 @@ export function WithdrawToWalletModal({
   recipient,
   walletName,
   receiveAsset: initialAsset = "DAI",
+  receiveAssets,
+  assetNote,
   recipientIsContract,
   onClose,
   onDone,
@@ -80,6 +83,10 @@ export function WithdrawToWalletModal({
   /** The output the sheet opens on: DAI burns straight to the recipient; anything else routes
    *  through oxide's swap escrow (see `submitSponsoredWithdrawal`). */
   receiveAsset?: WithdrawalReceiveAsset
+  /** The outputs the destination accepts; the picker offers nothing else. */
+  receiveAssets?: readonly WithdrawalReceiveAsset[]
+  /** Why the outputs are narrowed, shown under the amount. */
+  assetNote?: string
   /** The ETH route pays with a plain transfer, which a contract can reject. */
   recipientIsContract?: boolean
   onClose: () => void
@@ -246,16 +253,15 @@ export function WithdrawToWalletModal({
         proverTip,
       )
       outcome.finish()
-      // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
-      // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
-      if (record.phase !== "submitting") {
-        const durationMs = elapsed()
-        void recordBurnDuration(durationMs)
-        fireEvent("withdraw_submitted", {
-          duration_ms: durationMs,
-          amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
-        })
-      }
+      // `submitting`: sent, receipt still pending. Only a mined burn's duration spans confirm → mine
+      // (the prove-phase split rides tx_timing, flow "withdraw").
+      const mined = record.phase !== "submitting"
+      const durationMs = elapsed()
+      if (mined) void recordBurnDuration(durationMs)
+      fireEvent("withdraw_submitted", {
+        duration_ms: mined ? durationMs : undefined,
+        amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+      })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
       if (!left.current) onDone()
     } catch (e) {
@@ -334,9 +340,15 @@ export function WithdrawToWalletModal({
                 >
                   MAX
                 </button>
-                <WithdrawalAssetPicker inline value={receiveAsset} onChange={setReceiveAsset} />
+                <WithdrawalAssetPicker
+                  inline
+                  value={receiveAsset}
+                  only={receiveAssets}
+                  onChange={setReceiveAsset}
+                />
               </span>
             </label>
+            {assetNote && <span className="ww-fund__label">{assetNote}</span>}
             <OperationLimits
               operation="withdrawal"
               minimum="$1"
@@ -424,6 +436,7 @@ export function WithdrawToWalletModal({
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
           </div>
           <SponsoredActionNotice reason={unsponsored} />
+          <LocalPasskeyHint />
           <PrimaryGradientButton
             title={busy ? busyLabel : ready ? "Confirm withdrawal" : "Connecting…"}
             isDisabled={!ready || !valid || overspent || !confirmable || busy || !!unsponsored}

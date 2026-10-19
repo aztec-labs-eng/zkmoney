@@ -95,6 +95,14 @@ it from chain events. The refund forwards the creator's memo the same way. Nothi
 so the accountless landing page cannot show it. See
 [Paylink Contracts §2](paylink-contracts.md#2-the-escrow-note).
 
+**Sender tag.** The creation flow's "Show my @tag" switch, on by default for a wallet with a tag,
+puts the creator's tag in the funding transfer's sender-tag lane. The tag rides the transfer's
+encrypted metadata, so nothing new is public on chain, but anyone holding the link (a bearer secret)
+can decrypt that metadata and learns the creator's tag. The creator turns it off per link. The tag
+is the creator's own claim, so the wallet shows "@tag sent you" only once the name registry resolves
+the tag to the transfer's `from`; an invalid or unverified tag, or a failed check, reads "Someone
+sent you".
+
 ## 4. Creation
 
 `PaylinkService.createPaylinkContract(args, flavor)` computes the identity commitment, instantiates
@@ -109,8 +117,10 @@ the escrow, authorizes the funding transfer, and submits the deposit.
 - The escrow's `secret` and `taggingSecret` are derived from the creator's master secret and a
   `(day, n, flavor)` nonce, under separate frozen domain separators
   (`deriveDeterministicPaylinkKeys`). `n` is the first free slot that day for this flavor, probed
-  via the candidate address's initialization nullifier and the local PXE; two devices racing the
-  same slot revert on the duplicate init nullifier and the retry lands on `n + 1`. Flavor is mixed
+  via the candidate addresses' initialization nullifiers and the local PXE under every class the
+  flavor has had: the keys ignore the class, so an escrow of another class in the same slot would
+  share the secret. Two devices racing the same slot revert on the duplicate init nullifier and the
+  retry lands on `n + 1`. Flavor is mixed
   into the hash so a direct and an email paylink made on the same day never share a secret. Creation
   requires a master secret (or bring-your-own `paylinkKeys`).
 - An **auth witness** built for the selected token authorizes the funding transfer
@@ -151,8 +161,10 @@ The URL fragment names the escrow; everything else is read from chain. There is 
     secret beside the escrow secret and stored on the creator's row, never in the link. A claimer
     gets the hash, which is all the escrow address needs: `PublicKeys` stores the fallback key as
     its hash, and nothing on the claim side ever needs the point.
-  - `classId` pins the paylink contract class the escrow was derived against. A build carrying
-    another class would derive another address, so it refuses the link instead (`assertLinkClass`).
+  - `classId` names the paylink contract class the escrow was derived against. The wallet derives
+    the escrow under that class, from the bundled artifact or the reviewed one in the profile
+    version's artifact manifest, so a link stays claimable and refundable after the class rolls. A
+    class the manifest never held is refused (`linkEscrow`).
   - `chainId` is the L1 chain id of the rollup the escrow was funded on: a testnet link opened on
     mainnet is refused (`assertLinkChain`) rather than resolving to an escrow that exists nowhere.
   - `rollupVersion` is that rollup's version. Two deployments on one L1 chain (a generation roll, a
@@ -169,8 +181,8 @@ The URL fragment names the escrow; everything else is read from chain. There is 
 - **Read from chain** (`PaylinkService.resolveLink`) — the funding tx is located from the escrow's
   initialization nullifier (`findEscrowDepositTx`); the escrow note gives the amount, the claim
   window and, for an email link, the commitment; the funding transfer's created lane gives the lock
-  email, its memo lane the creator's memo. The link's own figures are never shown because it
-  carries none.
+  email, its memo and sender-tag lanes the creator's memo and tag. The link's own figures are never
+  shown because it carries none.
 - **Fragment-only** — the payload sits in the URL **fragment** (`#…`), which is never sent to a
   host, keeping it out of request logs and `Referer` headers.
 - **Fail-closed decode** — a hard ≤256-byte cap (≤2560 for a roster flavor, sized for a 10-member split) is enforced before CBOR decode; malformed,
@@ -238,8 +250,8 @@ Per-flavour claim orchestration lives in
   [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md), so old email links and cached proofs are not
   compatible.
 - **A creator can recover from the master secret alone.** `PaylinkService.recoverPaylinks` scans the
-  `(day, n, flavor)` grid, probes each candidate address's private initialization nullifier (public
-  tree data), reads the deposit `txHash` from the hit block's tx effects, and returns everything
+  `(day, n, flavor)` grid under every known class, probes each candidate address's private
+  initialization nullifier (public tree data), reads the deposit `txHash` from the hit block's tx effects, and returns everything
   `refundPaylink` needs — no link, no local state. Paylinks created before the nonce derivation
   landed have random secrets and are refundable only from the local paylink row or link.
 - **A refund orphans the voucher.** The gift costs the creator one use whether or not the link is

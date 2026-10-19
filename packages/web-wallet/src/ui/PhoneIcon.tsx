@@ -23,6 +23,8 @@ import flashlight from "../assets/phone/flashlight.svg"
 // Not a phone-frame export: the design system's own `link` glyph, so a nav item can name one
 // icon that both PhoneIcon and web-ds `Icon` render.
 import link from "../assets/phone/link.svg"
+import earn from "../assets/phone/earn.svg"
+import payments_arrows from "../assets/phone/payments-arrows.svg"
 
 const sources = {
   "home": home,
@@ -48,6 +50,8 @@ const sources = {
   "eye": eye,
   "flashlight": flashlight,
   "link": link,
+  "earn": earn,
+  "payments-arrows": payments_arrows,
 } as const
 
 export type PhoneIconName = keyof typeof sources

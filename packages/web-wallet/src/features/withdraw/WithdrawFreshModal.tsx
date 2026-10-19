@@ -27,15 +27,16 @@ import {
   amountError,
   decimalInput,
   parseAmount,
-  shortAddr,
   tokenAmount,
   usdFigure,
+  shortL1Addr,
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { useUserFlowActive } from "../provingGate"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
+import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { Warning } from "../../ui/Warning"
@@ -236,7 +237,9 @@ export function WithdrawFreshModal({
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
-  const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
+  const destination = walletName
+    ? `${walletName} · ${shortL1Addr(recipient)}`
+    : shortL1Addr(recipient)
 
   const run = async () => {
     if (!valid || !committed || charged === undefined) return
@@ -275,16 +278,15 @@ export function WithdrawFreshModal({
         },
       )
       outcome.finish()
-      // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
-      // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
-      if (record.phase !== "submitting") {
-        const durationMs = elapsed()
-        void recordBurnDuration(durationMs)
-        fireEvent("withdraw_submitted", {
-          duration_ms: durationMs,
-          amount_bucket: amountBucket(BigInt(Math.floor(parsed + gas)), 0),
-        })
-      }
+      // `submitting`: sent, receipt still pending. Only a mined burn's duration spans confirm → mine
+      // (the prove-phase split rides tx_timing, flow "withdraw").
+      const mined = record.phase !== "submitting"
+      const durationMs = elapsed()
+      if (mined) void recordBurnDuration(durationMs)
+      fireEvent("withdraw_submitted", {
+        duration_ms: mined ? durationMs : undefined,
+        amount_bucket: amountBucket(BigInt(Math.floor(parsed + gas)), 0),
+      })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
       if (!left.current) onDone()
     } catch (e) {
@@ -310,7 +312,7 @@ export function WithdrawFreshModal({
       {phase !== "working" && (
         <>
           {phase === "confirm" && (
-            <div className="ww-fresh__back">
+            <div className="ww-deposit-warning__back">
               <TopNavIconButton
                 icon="chevron-left"
                 ariaLabel="Back"
@@ -478,6 +480,7 @@ export function WithdrawFreshModal({
               problem && <LimitNotice operation="withdrawal" problem={problem} />
             )}
           </div>
+          <LocalPasskeyHint />
           <PrimaryGradientButton
             title={busy ? busyLabel : ready ? "Withdraw privately" : "Connecting…"}
             isDisabled={!ready || !valid || overspent || !confirmable || busy}

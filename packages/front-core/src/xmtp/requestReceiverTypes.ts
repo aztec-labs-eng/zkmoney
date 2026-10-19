@@ -57,6 +57,11 @@ export interface RequestTagBindingResolver {
   resolveXmtpBinding(tag: string): Promise<string | null>
 }
 
+/** Who may send new requests. A throw admits: the UI filters by sender again. */
+export interface RequestSenderPolicy {
+  admitsRequester(tag: string): Promise<boolean>
+}
+
 export type RequestTerminalStatus = "fulfilled" | "declined" | "accepted"
 
 /** Fields for an incoming request row. */
@@ -146,6 +151,8 @@ export type RequestIgnoreReason =
   /** The proposed round is not what this device's own ledger implies, or the paid edge is not one
    * the round calls for. */
   | "settlement-plan-mismatch"
+  /** The sender policy refused the requester. */
+  | "sender-not-admitted"
 
 export type RequestDeferReason =
   | "store-write-failure"

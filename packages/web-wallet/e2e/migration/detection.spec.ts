@@ -29,7 +29,7 @@ import {
 
 // Same-rollup portal migration, end to end in the browser against REAL rolls of the sandbox
 // deployment (`oxide:sandbox:roll-portal`): onboard + fund on deployment A, leave value in every
-// shape the residual probe looks for, roll A → B → C, then drive the migration modal's Move funds
+// shape the residual probe looks for, roll A → B → C, then drive the upgrade dialog's Upgrade now
 // and watch the balance land on C — funds stranded two deployments back, not one.
 //
 // Residuals left on A before the roll:
@@ -66,7 +66,7 @@ const WITHDRAWALS_KEY = "@obsidion/withdrawals/records"
 // Actions default to no timeout; a missing control must fail, not hang the 1h flow.
 test.use({ actionTimeout: 120_000 })
 
-test("portal roll A → B → C: residuals on A pop the modal, Move funds moves the balance to C", async ({
+test("portal roll A → B → C: residuals on A pop the dialog, Upgrade now moves the balance to C", async ({
   context,
   page,
 }) => {
@@ -140,7 +140,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
     await navigateTo(page, "Withdraw")
     const sheet = await startExistingWithdrawal(page)
-    await sheet.getByPlaceholder("Search or paste an address").fill(WITHDRAW_EOA)
+    await sheet.getByLabel("Address", { exact: true }).fill(WITHDRAW_EOA)
     await sheet.getByRole("button", { name: "New address" }).click()
     await sheet.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
     await continueToAmount(page, sheet)
@@ -166,9 +166,9 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
       )
       .toMatch(/l2_mined|awaiting_proven|finalizing_l1|done/)
     const manifestA = await manifestV4(page)
-    expect(manifestA.deployments).toHaveLength(1)
-    const token = manifestA.deployments[0].token as string
-    const portalA = manifestA.deployments[0].portal as string
+    expect(daiDeployments(manifestA)).toHaveLength(1)
+    const token = daiDeployments(manifestA)[0].token as string
+    const portalA = daiDeployments(manifestA)[0].portal as string
 
     // Steady state: history is empty — no modal.
     await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
@@ -203,7 +203,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
     )
     const manifestC = await rollPortal(page, "b-to-c")
     const portalC = manifestC.deployments.at(-1).portal as string
-    expect(manifestC.deployments.map((d: { portal: string }) => d.portal.toLowerCase())).toEqual([
+    expect(daiDeployments(manifestC).map((d) => d.portal.toLowerCase())).toEqual([
       portalA.toLowerCase(),
       portalB.toLowerCase(),
       portalC.toLowerCase(),
@@ -219,23 +219,23 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
     const modal = page.getByTestId("migration-detected-modal")
     await unlockIfLocked(page, modal, 240_000)
     await expect(modal).toBeVisible({ timeout: 240_000 })
-    await expect(modal.getByText("Move your funds", { exact: true })).toBeVisible()
-    await expect(modal.getByText(/sits on a retired version of the network/)).toBeVisible()
-    await expect(modal.getByText(/unclaimed deposit|deposit\(s\) in transit/)).toBeVisible()
+    await expect(modal.getByText("Upgrade to a faster zk.money", { exact: true })).toBeVisible()
+    await expect(modal.getByText(/Your balance stays safe/)).toBeVisible()
+    await expect(modal.getByText(/unclaimed deposit|in transit/)).toBeVisible()
     // The prompt prices the move off both deployments; the sweep below must bring at least that.
     await expect(modal).toContainText(/You'll receive\s*~\$\d/, { timeout: 60_000 })
     const quoted = Number(
       (await modal.textContent())!.match(/You'll receive\s*~\$([\d,.]+)/)![1]!.replace(/,/g, ""),
     )
 
-    // ---- Move funds: publish a self-resolved C SIPA, then burn on A to it. The burn waits for the
-    // publish to be included, and the modal hands off at the passkey; the withdrawal row follows
-    // the exit, and the deposit rail sweeps and claims the arrival. Every step needs blocks, and
-    // nothing mines on its own under --no-ticker. ----
+    // ---- Upgrade now: publish a self-resolved C SIPA, then burn on A to it. The burn waits for
+    // the publish to be included, and the modal hands off at the passkey; the withdrawal row
+    // follows the exit, and the deposit rail sweeps and claims the arrival. Every step needs
+    // blocks, and nothing mines on its own under --no-ticker. ----
     const l1 = createPublicClient({ transport: http(L1_RPC_URL) })
     const migrateFromBlock = await l1.getBlockNumber()
     const mine = pacedMiner()
-    await modal.getByRole("button", { name: "Move funds" }).click()
+    await modal.getByRole("button", { name: "Upgrade now" }).click()
     await expect(modal.getByText("Publishing your new address")).toBeVisible({ timeout: 240_000 })
     await expect
       .poll(
@@ -257,9 +257,9 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
       )
       .toBeGreaterThan(0)
 
-    // Value continuity: the one Sweep since Move funds is the migration SIPA entering portal C; what
-    // it credited is what the wallet shows. $85 gross less A's relayer tip and funding cut, then
-    // C's deposit fee and funding cut, is the floor (a funded subsidy manager can credit some
+    // Value continuity: the one Sweep since Upgrade now is the migration SIPA entering portal C;
+    // what it credited is what the wallet shows. $85 gross less A's relayer tip and funding cut,
+    // then C's deposit fee and funding cut, is the floor (a funded subsidy manager can credit some
     // back), and it is what the prompt quoted.
     const sweeps = await l1.getLogs({ event: sweepEvent, fromBlock: migrateFromBlock })
     expect(sweeps).toHaveLength(1)
@@ -371,6 +371,13 @@ function startRelayer(name: string, manifestUrl: string, portal: string): ChildP
 
 async function manifestV4(page: import("@playwright/test").Page) {
   return (await page.request.get(MANIFEST_URL)).json()
+}
+
+/** The DAI deployments, oldest first: the sandbox lists Sky savings beside them. */
+function daiDeployments(manifest: {
+  deployments: { label: string; portal: string; token: string }[]
+}) {
+  return manifest.deployments.filter((d) => d.label !== "sky")
 }
 
 /** Home balance formatting: two decimals, truncated. */

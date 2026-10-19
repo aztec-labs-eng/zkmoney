@@ -4,6 +4,8 @@
  *   GET  /domain/available  - open; global availability probe (available / reserved / blocked)
  *                             plus blocklist flag; issues nothing before the passkey ceremony
  *   POST /domain/available  - open; same probe plus read-only validation of a name grant
+ *   POST /domain/draw       - open; a random free name with the grant that prices it, for a
+ *                             wallet entering with no passkey yet
  *   GET  /domain/account    - open; the OxideAccount predicted for a bootstrap EOA — the subject a
  *                             reservation must bind so the wallet's later sign replays it
  *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline}, quoted
@@ -41,9 +43,11 @@ import type { DomainService } from "./domain_service.js"
 import { HttpError } from "../../httpError.js"
 import type { PgGoldenTicketStore } from "../../stores/PgGoldenTicketStore.js"
 import {
+  acceptedClassIds,
   type GoldenTicketChain,
   type GoldenTicketConfig,
   goldenTicketPublicInputs,
+  type ReviewedClassIds,
   verifyGoldenTicketProof,
 } from "../../goldenTicket/verifier.js"
 
@@ -79,6 +83,13 @@ const AccountSchema = z.object({
   bootstrap: z.string().regex(ADDRESS, "bootstrap must be a 0x 20-byte address"),
 })
 
+const DrawSchema = z.object({
+  ensDomain: z
+    .string()
+    .max(253)
+    .regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, "ensDomain must be a lowercase dotted domain"),
+})
+
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
 
@@ -96,6 +107,13 @@ const GoldenTicketSchema = z.object({
   blockNumber: z.number().int().nonnegative(),
   owner: z.string().regex(ADDRESS, "owner must be a 0x 20-byte address"),
   nullifier: z.string().regex(NAME_HASH_HEX, "nullifier must be a 0x 32-byte hex string"),
+  /** Direct then email class ids the proof was made for; absent means the current pair. */
+  classIds: z
+    .tuple([
+      z.string().regex(NAME_HASH_HEX, "classIds must be 0x 32-byte hex strings"),
+      z.string().regex(NAME_HASH_HEX, "classIds must be 0x 32-byte hex strings"),
+    ])
+    .optional(),
 })
 
 /** What the golden ticket route needs beyond the domain service; absent, the route is unmounted. */
@@ -103,6 +121,8 @@ export interface GoldenTicketDeps {
   config: GoldenTicketConfig
   store: PgGoldenTicketStore
   chain: GoldenTicketChain
+  /** Older paylink classes the version's reviewed manifest lists, fetched on first need. */
+  reviewedClassIds: ReviewedClassIds
 }
 
 export const DOMAIN_RESERVATION_PREIMAGE = (subject: string, timestamp: number) =>
@@ -122,7 +142,10 @@ const EntitlementSchema = z.object({
 export function createDomainRouter(
   service: DomainService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
-  limiters: Pick<AccountServiceLimiters, "onboardingGated" | "onboardingRequests" | "availability">,
+  limiters: Pick<
+    AccountServiceLimiters,
+    "onboardingGated" | "onboardingRequests" | "availability" | "draw"
+  >,
   entitlementsToken: string,
   goldenTicket?: GoldenTicketDeps,
 ): Router {
@@ -143,13 +166,14 @@ export function createDomainRouter(
           if (!ctx.credentialKind && !gateDeps.testMode) {
             throw new Error("gated request reached the handler with no verified credential kind")
           }
-          const { config, chain, store } = goldenTicket
+          const { config, chain, store, reviewedClassIds } = goldenTicket
           // Refused before anything is read or spent: the ticket stays unredeemed for a later resume.
           if (config.paused) throw new HttpError(503, "ticket_paused")
           const subject = String(ctx.credentialSubject ?? req.body.keyId).toLowerCase()
           const owner = String(req.body.owner).toLowerCase()
           // The proof names the redeemer; only the key that signed this request may spend it.
           if (owner !== subject) throw new HttpError(403, "ticket_owner_mismatch")
+          const classIds = await acceptedClassIds(config, reviewedClassIds, req.body.classIds)
 
           const latest = await chain.latestBlock()
           const blockNumber = Number(req.body.blockNumber)
@@ -165,6 +189,7 @@ export function createDomainRouter(
             root: req.body.root as Hex,
             owner: owner as Address,
             nullifier: req.body.nullifier as Hex,
+            classIds,
           })
           if (!(await verifyGoldenTicketProof(req.body.proof as Hex, publicInputs))) {
             throw new HttpError(400, "ticket_invalid")
@@ -261,6 +286,14 @@ export function createDomainRouter(
       }
     },
   )
+
+  router.post("/draw", limiters.draw, validateRequest(DrawSchema), async (req, res) => {
+    try {
+      res.json(await service.drawName(req.body.ensDomain))
+    } catch (err) {
+      respondHttpError(res, err, "domain/draw")
+    }
+  })
 
   router.get("/account", validateRequest(AccountSchema, "query"), (req, res) => {
     try {

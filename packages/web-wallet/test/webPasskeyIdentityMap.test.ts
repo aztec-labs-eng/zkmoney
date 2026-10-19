@@ -3,12 +3,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   WebPasskeyIdentityMap,
   hasRecordFor,
+  listRetiredUsertagCandidates,
   listUsertagCandidates,
   rememberUsertag,
   usertagFor,
 } from "../src/platform/auth/WebPasskeyIdentityMap"
 import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
-import { walletStorage } from "../src/platform/storage/walletStorage"
+import {
+  closeWalletStore,
+  openWalletStore,
+  walletStorage,
+} from "../src/platform/storage/walletStorage"
+import { sandboxProfile } from "./fixtures/sandboxProfile"
+import { testWalletDbs } from "./support/fakeWalletDb"
 
 const RP = "localhost"
 const entry = (credentialId: string) => ({
@@ -251,6 +258,97 @@ describe("the remembered accounts a sign-in screen lists", () => {
   })
 
   it("an empty browser lists nothing", () => {
+    expect(listUsertagCandidates(RP)).toEqual([])
+  })
+})
+
+describe("WebPasskeyIdentityMap answered", () => {
+  beforeEach(() => localStorage.clear())
+
+  it("the latest answer wins: remote, then local, then remote again", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    await map.upsert(entry("a"))
+    const before = stored("a")
+
+    await map.setAnswered("a", "remote")
+    expect(stored("a")).toEqual({ ...before, answered: "remote" })
+    await map.setAnswered("a", "local")
+    expect(stored("a")).toEqual({ ...before, answered: "local" })
+    await map.setAnswered("a", "remote")
+    expect(stored("a")).toEqual({ ...before, answered: "remote" })
+  })
+
+  it("no entry, another RP's entry, or an attempt that ended: nothing is written", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    await map.setAnswered("missing", "remote")
+    expect(await map.get("missing")).toBeUndefined()
+
+    await new WebPasskeyIdentityMap(new WebStorageAdapter(), "other.example").upsert(entry("b"))
+    await map.setAnswered("b", "remote")
+    expect(stored("b")).not.toHaveProperty("answered")
+
+    await map.upsert(entry("c"))
+    await map.setAnswered("c", "remote", () => false)
+    expect(stored("c")).not.toHaveProperty("answered")
+  })
+
+  it("a re-record, a tag hint and a cleared inference all keep it", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    await map.upsert(entry("a"))
+    await map.setAnswered("a", "remote")
+    await map.setInferredTransports("a", ["usb"])
+    await map.setInferredTransports("a", undefined)
+    await rememberUsertag(RP, "a", "alice")
+    await map.upsert({ ...entry("a"), l2Address: "0xmoved" })
+    expect(stored("a")).toMatchObject({
+      answered: "remote",
+      usertag: "alice",
+      l2Address: "0xmoved",
+    })
+  })
+})
+
+describe("remembered accounts on earlier rollups", () => {
+  const MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
+  const remembered = (credentialId: string, usertag: unknown, createdAt: number) => ({
+    ...entry(credentialId),
+    rpId: RP,
+    createdAt,
+    usertag,
+  })
+
+  it("lists another rollup's tagged root records, skipping a malformed map or entry", async () => {
+    await closeWalletStore()
+    await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: true })
+    const dbs = testWalletDbs()
+    dbs.db("1000000001").state.set(
+      MAP_KEY,
+      JSON.stringify({
+        version: 1,
+        entries: {
+          c: remembered("c", "carol", 1),
+          x: remembered("x", 7, 2),
+          t: { ...remembered("t", "tom", 3), createdAt: { toString: 0 } },
+        },
+      }),
+    )
+    dbs.db("1000000002").state.set(MAP_KEY, "{not json")
+    dbs.db("1000000003").state.set(MAP_KEY, JSON.stringify({ version: 1, entries: null }))
+    expect(await listRetiredUsertagCandidates(RP)).toEqual([
+      {
+        credentialId: "c",
+        usertag: "carol",
+        l2Address: entry("c").l2Address,
+        pubkeyHex: "ab".repeat(64),
+      },
+      // An unreadable creation time sorts last rather than failing the read.
+      {
+        credentialId: "t",
+        usertag: "tom",
+        l2Address: entry("t").l2Address,
+        pubkeyHex: "ab".repeat(64),
+      },
+    ])
     expect(listUsertagCandidates(RP)).toEqual([])
   })
 })

@@ -41,6 +41,13 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   emitLinkOpened: vi.fn(),
   viewLink: vi.fn(async () => decoded.link),
 }))
+vi.mock("../src/features/paylink/linkStatus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/paylink/linkStatus")>()),
+  seededLink: () => {
+    if (!decoded.link) throw new Error("malformed")
+    return decoded.link
+  },
+}))
 
 const { LinkViewScreen } = await import("../src/features/paylink/LinkViewScreen")
 

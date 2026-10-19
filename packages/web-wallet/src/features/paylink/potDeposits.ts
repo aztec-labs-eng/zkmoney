@@ -6,7 +6,8 @@
  */
 import type { SIPADepositRecord } from "@obsidion/front-core"
 import { parseUnits } from "viem"
-import { deriveSharedSecret, selfSipaNonce, type SipaK1Point } from "@obsidion/sdk"
+import type { Fr } from "@aztec/aztec.js/fields"
+import { deriveSelfSipaSecret, selfSipaNonce } from "@obsidion/sdk"
 
 export { potMemberStealthSecret } from "@obsidion/sdk"
 
@@ -17,19 +18,18 @@ const SLOT_MISS_LIMIT = 2
 const SLOT_SCAN_LIMIT = 64
 
 /**
- * Which member each announced salt belongs to. An announcement's salt is the shared secret of the
- * announcing member's stealth key with the resolver's over its day and slot, so the index replays
- * every member's slots over the day window and keeps the salts that are on chain. Memoised on the
- * event count and the day: a quiet pot costs nothing after its first pass.
+ * Which member each announced salt belongs to. An announcement's salt hashes from the announcing
+ * member's self-SIPA key over its day and slot, so the index replays every member's slots over the
+ * day window and keeps the salts that are on chain. Memoised on the event count and the day: a
+ * quiet pot costs nothing after its first pass.
  */
 export class PotSaltIndex {
   private key = ""
   private members = new Map<string, number>()
 
   constructor(
-    private readonly resolverPublicKey: SipaK1Point,
-    /** One stealth scalar per roster slot. */
-    private readonly scalars: bigint[],
+    /** One self-SIPA key per roster slot. */
+    private readonly selfSipaKeys: Fr[],
   ) {}
 
   index(salts: Set<string>, today: number): Map<string, number> {
@@ -39,15 +39,10 @@ export class PotSaltIndex {
     if (salts.size > 0) {
       for (let day = today - POT_SALT_DAY_WINDOW; day <= today; day++) {
         if (day < 0) continue
-        this.scalars.forEach((scalar, member) => {
+        this.selfSipaKeys.forEach((selfSipaKey, member) => {
           let misses = 0
           for (let slot = 0; slot < SLOT_SCAN_LIMIT && misses < SLOT_MISS_LIMIT; slot++) {
-            const salt = deriveSharedSecret(
-              this.resolverPublicKey,
-              scalar,
-              day,
-              selfSipaNonce(slot),
-            )
+            const salt = deriveSelfSipaSecret(selfSipaKey, day, selfSipaNonce(slot))
               .toString()
               .toLowerCase()
             if (salts.has(salt)) {

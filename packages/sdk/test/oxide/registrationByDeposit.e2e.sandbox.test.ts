@@ -23,7 +23,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import type { BaseAccount } from "@aztec/aztec.js/account"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { privateKeyToAccount } from "viem/accounts"
 import {
@@ -84,7 +83,7 @@ const BOOTSTRAP_PK = `0x${"11".repeat(32)}` as Hex
 const DOMAIN_OWNER_PK = `0x${"22".repeat(32)}` as Hex
 const BENEFICIARY_PK = `0x${"33".repeat(32)}` as Hex
 const STEALTH_SCALAR = BigInt(`0x${"44".repeat(31)}01`)
-const RESOLVER_SCALAR = BigInt(`0x${"55".repeat(31)}01`)
+const SELF_SIPA_KEY = new Fr(BigInt(`0x${"55".repeat(31)}01`) % Fr.MODULUS)
 const NAME_HASH = keccak256(toBytes("regbydeposit-e2e"))
 
 /** The `RegistrationRecord` tuple, matching the contract's `abi.decode(registrationData, (RegistrationRecord))`. */
@@ -124,7 +123,6 @@ const eqAddr = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 describe("registration by deposit (e2e)", () => {
   let sandbox: OxideTokenSandbox
-  let admin: BaseAccount
   let user: ObsidionAccount
   let registry: Address
   let metadataRegistry: Address
@@ -154,7 +152,6 @@ describe("registration by deposit (e2e)", () => {
         registrationFee: REG_FEE,
       },
     })
-    admin = sandbox.accounts[0]!
     const { wallet, oxideStack } = sandbox
     const { publicClient, relayerWallet, l1Deployment } = oxideStack
     registry = l1Deployment.nameRegistry
@@ -201,10 +198,9 @@ describe("registration by deposit (e2e)", () => {
 
     // Stealth key: its pubkey is the record's routing key, its scalar resolves the SIPA recipient.
     const stealthPoint = secp256k1.ProjectivePoint.BASE.multiply(STEALTH_SCALAR).toAffine()
-    const resolverPoint = secp256k1.ProjectivePoint.BASE.multiply(RESOLVER_SCALAR).toAffine()
-    const selfResolver = new SipaSelfResolver(STEALTH_SCALAR, {
-      x: resolverPoint.x,
-      y: resolverPoint.y,
+    const selfResolver = new SipaSelfResolver({
+      stealthScalar: STEALTH_SCALAR,
+      selfSipaKey: SELF_SIPA_KEY,
     })
     const day = epochDay(await getChainTimestamp(sandbox.node))
     resolution = await selfResolver.resolve(user.getAddress(), day, NONCE)
@@ -338,10 +334,7 @@ describe("registration by deposit (e2e)", () => {
         sweeps[0]!.index,
       )
       expect(messageKey).not.toBeNull()
-      await waitForSandboxL1ToL2Message(sandbox.wallet, admin, messageKey!, {
-        timeoutSeconds: 300,
-        feePaymentMethod: sandbox.sponsoredFeePaymentMethod,
-      })
+      await waitForSandboxL1ToL2Message(sandbox.node, messageKey!, { timeoutSeconds: 300 })
       const balanceBefore = await sandbox.tokenService.getBalance(user)
       await sandbox.tokenContract
         .withWallet(sandbox.wallet)

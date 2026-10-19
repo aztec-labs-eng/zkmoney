@@ -49,7 +49,7 @@ import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { potDepositTally, potMemberStealthSecret } from "./potDeposits"
 import { currentPotAddress, potAddressKey, rememberPotAddress } from "./potAddress"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { AddressText } from "../deposit/DepositAddressSheet"
+import { L1AddressText } from "../../ui/L1AddressText"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
@@ -701,7 +701,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
                 aria-label={copied ? "Address copied" : "Copy address"}
                 onClick={() => void copy(depositAddress.address)}
               >
-                <AddressText address={depositAddress.address} />
+                <L1AddressText address={depositAddress.address} />
               </button>
             ) : (
               <span className="ww-pot-hint">Deriving your address…</span>

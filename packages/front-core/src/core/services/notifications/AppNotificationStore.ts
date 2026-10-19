@@ -68,9 +68,20 @@ export type GroupActivityNotificationTarget = {
   groupId: string
 }
 
-/** Funds on a retired deployment with nothing to do yet: the Activity screen, where they show. */
+/** Funds on a retired deployment that can't move now: the migration dialog lists them. */
 export type MigrationResidualsNotificationTarget = {
   type: "migration.residuals"
+}
+
+/** An upgrade that stopped for the user: the migration dialog continues it. */
+export type MigrationRunNotificationTarget = {
+  type: "migration.run"
+}
+
+/** One upgrade's batches and their arrivals: activity's row for the run. */
+export type UpgradeRunNotificationTarget = {
+  type: "upgrade.run"
+  run: string
 }
 
 export type AppNotificationTarget =
@@ -84,6 +95,8 @@ export type AppNotificationTarget =
   | PotActivityNotificationTarget
   | GroupActivityNotificationTarget
   | MigrationResidualsNotificationTarget
+  | MigrationRunNotificationTarget
+  | UpgradeRunNotificationTarget
   | {
       type: string
       [key: string]: unknown

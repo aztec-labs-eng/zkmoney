@@ -23,12 +23,10 @@ import {
 } from "node:fs"
 import { resolve } from "node:path"
 import { parseArgs } from "node:util"
-import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
-import { namehash, normalize } from "viem/ens"
+import { namehash } from "viem/ens"
 
 import { createPool } from "./pool.js"
-
-const TAG_SHAPE = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/
+import { isRegistrableTag } from "./seed/tagShape.js"
 
 interface Grant {
   name: string
@@ -68,23 +66,12 @@ function namesFromCsv(path: string): string[] {
   return rows.filter((row) => row !== "")
 }
 
-function isEnsNormalized(name: string): boolean {
-  try {
-    return normalize(name) === name
-  } catch {
-    return false
-  }
-}
-
 function validateNames(names: readonly string[]): void {
   if (names.length === 0) throw new Error("no names supplied")
 
   const seen = new Set<string>()
   for (const name of names) {
-    const hasCanonicalShape =
-      name === name.trim() && name.length <= MAX_TAG_LENGTH && TAG_SHAPE.test(name)
-
-    if (!hasCanonicalShape || !isEnsNormalized(name)) {
+    if (!isRegistrableTag(name)) {
       throw new Error(`invalid name "${name}": expected a canonical lowercase bare name`)
     }
     if (seen.has(name)) throw new Error(`duplicate name "${name}"`)

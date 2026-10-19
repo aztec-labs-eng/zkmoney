@@ -13,12 +13,13 @@
 // passes the gate in place of the header. It is read only while a credential exists, so it never
 // arms or disarms the curtain, and replacing the credential revokes it.
 //
-// Link previews: a shared link lands in a chat as /link#… or /request#…, and the crawler behind
-// the card fetches the path alone with no way to answer a challenge. Wallet apps fetch the
-// WalletConnect icon the same way. GET and HEAD of exactly /link, /request, the card image /og.png
-// and /favicon.png are public on the wallet alias and its previews. The pages are the SPA's
-// link.html and request.html, whose scripts stay gated; /claim, everything under the four paths,
-// other methods, the bare CloudFront hostname and unknown aliases keep the gate.
+// Link previews: a shared link lands in a chat as /link#…, /request#… or /pay/<tag>, and the
+// crawler behind the card fetches the path alone with no way to answer a challenge. Wallet apps
+// fetch the WalletConnect icon the same way. GET and HEAD of exactly /link, /request, /pay/<tag>,
+// the card image /og.png and /favicon.png are public on the wallet alias and its previews. The
+// pages are the SPA's link.html, request.html and pay.html, whose scripts stay gated; /claim,
+// everything else under these paths, other methods, the bare CloudFront hostname and unknown
+// aliases keep the gate.
 //
 // Metrics ingestion: only POST /svc/usage/events and /svc/usage/error-reports on the exact wallet
 // alias are public. Campaign and paylink requests omit credentials; campaign previews also send
@@ -34,16 +35,18 @@
 // be "wallet") 404s rather than mirror the wallet on an arbitrary origin under the passkey RP.
 //
 // SPA rewrite: extension-less paths outside /svc/ and /assets/ rewrite to index.html, except
-// exactly /link and /request, which rewrite to link.html and request.html: copies of index.html
-// whose card describes a shared link (packages/web-wallet/socialPreview.ts). Paths that look like
+// exactly /link, /request and /pay/<tag>, which rewrite to link.html, request.html and pay.html:
+// copies of index.html whose card describes a shared link (packages/web-wallet/socialPreview.ts). Paths that look like
 // files must 404 when missing, never serve index.html — index.html where sqlite3.wasm was expected
-// hangs the PXE boot (docs/deploy-runbook.md §3.1).
+// hangs the PXE boot (iac/docs/web-wallet-hosting.md, "Serving contract").
 import crypto from 'crypto';
 import cf from 'cloudfront';
 
 const kvs = cf.kvs();
 
 const PREVIEW_LABEL = /^wallet-pr-\d+$/;
+// One pay page per tag (packages/web-wallet/socialPreview.ts PAY_PAGE_PATH).
+const PAY_PAGE = /^\/pay\/[A-Za-z0-9_-]+$/;
 const WALLET_HOSTNAME = '${wallet_hostname}';
 const BASIC_AUTH_REQUIRED = ${basic_auth_required};
 const CREDENTIAL_KEY = 'basic-auth';
@@ -67,10 +70,12 @@ async function readCredential() {
 function isLinkPreview(request) {
   const uri = request.uri;
   return (request.method === 'GET' || request.method === 'HEAD') &&
-    (uri === '/og.png' || uri === '/favicon.png' || uri === '/link' || uri === '/request');
+    (uri === '/og.png' || uri === '/favicon.png' || uri === '/link' || uri === '/request' ||
+      PAY_PAGE.test(uri));
 }
 
 function spaPage(uri) {
+  if (PAY_PAGE.test(uri)) return '/pay.html';
   return uri === '/link' || uri === '/request' ? uri + '.html' : '/index.html';
 }
 

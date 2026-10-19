@@ -11,8 +11,11 @@ import {
   type WithdrawalGroup,
   type WithdrawalRecord,
 } from "../bridge"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { formatUnits } from "viem"
 import { depositAmounts } from "../deposits/depositAmounts"
 import { WITHDRAWAL_PHASE_COPY } from "../bridge/withdrawalCopy"
+import { savingsMoveLabel } from "../savings/savingsMoveCopy"
 import { depositPhaseCopy } from "../deposits/depositCopy"
 import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
 import { SIPA_PROCESSING_COPY, sipaReasonShown } from "../deposits/sipaProcessing"
@@ -25,6 +28,12 @@ import type {
 } from "./AppNotificationStore"
 import { SnapshotNotificationProducer } from "./NotificationProducer"
 import type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
+import {
+  upgradeBatchArrived,
+  upgradeRunTotal,
+  type UpgradeBatchItem,
+} from "../../migration/upgradeActivity"
+import { isSettledSipaPhase } from "../deposits/SIPADepositStore"
 import { dollars } from "./TransferReceiveNotificationProducer"
 import { isNativeEth } from "../../../oxide/sipaFunding"
 import { logger } from "src/utils/logger"
@@ -97,10 +106,10 @@ function inflightLabel(item: BridgeActivityItem, migration: boolean): string | u
       const phase = item.record.phase
       return phase === "submitting" || !WITHDRAWAL_PHASE_COPY[phase].live
         ? undefined
-        : "Leaving old network"
+        : "Leaving old version"
     }
     // Funded and on its way in; before that the exit's row says where the funds are.
-    return sipaDepositInflightLabel(item.record) ? "Arriving on new network" : undefined
+    return sipaDepositInflightLabel(item.record) ? "Arriving on new version" : undefined
   }
   if (item.kind === "bridge.withdrawal") {
     return item.record.phase === "submitting"
@@ -134,21 +143,26 @@ function groupAsItem(group: WithdrawalGroup): BridgeActivityItem {
 }
 
 /**
- * A migration is one exit (a withdrawal record with `intent: "migration"`) and one arrival (the
- * SIPA that exit pays), reported as one move of funds rather than a withdrawal and a deposit.
+ * A migration is one exit (a withdrawal record with `intent: "migration"`, or an upgrade's refund
+ * batch) and one arrival (the SIPA that exit pays), reported as one move of funds rather than a
+ * withdrawal and a deposit. An upgrade's first refund arrives at its update-metadata SIPA.
  */
-function migrationMatcher(items: BridgeActivityItem[]): (item: BridgeActivityItem) => boolean {
-  const arrivals = new Set(
-    items.flatMap((i) =>
+function migrationMatcher(
+  items: BridgeActivityItem[],
+  upgradeArrivals: readonly string[],
+): (item: BridgeActivityItem) => boolean {
+  const arrivals = new Set([
+    ...items.flatMap((i) =>
       i.kind === "bridge.withdrawal" && i.record.intent === "migration"
         ? [i.record.recipient.toLowerCase()]
         : [],
     ),
-  )
+    ...upgradeArrivals,
+  ])
   return (item) =>
     item.kind === "bridge.withdrawal"
       ? item.record.intent === "migration"
-      : arrivals.has(item.record.sipaAddress.toLowerCase())
+      : item.record.intent === "metadata" || arrivals.has(item.record.sipaAddress.toLowerCase())
 }
 
 /** A grouped leg keys its rows by its group, so the pair keeps one live row across the hand-off. */
@@ -168,6 +182,10 @@ function inflightSourceId(item: BridgeActivityItem): string {
     : `bridge:sipaDeposit:${item.record.sipaAddress.toLowerCase()}:inflight`
 }
 
+/** The burn of a Savings move, whose words are the move's rather than a withdrawal's. */
+const savingsMoveOf = (item: BridgeActivityItem) =>
+  item.kind === "bridge.withdrawal" ? item.record.skyMove : undefined
+
 function inflightInput(
   item: BridgeActivityItem,
   label: string,
@@ -175,13 +193,16 @@ function inflightInput(
 ): CreateAppNotificationInput {
   const id = inflightSourceId(item)
   const withdrawal = item.kind === "bridge.withdrawal"
+  const savings = savingsMoveOf(item)
   return {
     id,
     producer: "bridge",
     domain: "bridge",
     sourceId: id,
     title: migration
-      ? "Moving funds"
+      ? "Upgrading"
+      : savings
+      ? savingsMoveLabel(savings.direction)
       : withdrawal
       ? item.record.source === "paylink"
         ? "Paylink withdrawal in progress"
@@ -189,12 +210,69 @@ function inflightInput(
       : item.record.intent === "pot"
       ? "Pot deposit in progress"
       : "Deposit in progress",
-    description: `${amountLabel(item)} · ${label}`,
+    description: savings ? amountLabel(item) : `${amountLabel(item)} · ${label}`,
     timestampMs: item.record.startTime,
     systemIcon: withdrawal ? "arrow.up.right" : "arrow.down.left",
     severity: "info",
     pending: true,
     target: targetForItem(item),
+  }
+}
+
+/** One upgrade run: its batches, each with the deposit that brings it once one is seen. */
+interface UpgradeRunRows {
+  run: string
+  legs: { batch: UpgradeBatchItem; arrival?: SIPADepositRecord }[]
+}
+
+function upgradeRunsOf(items: ActivityItem[]): UpgradeRunRows[] {
+  const deposits = new Map(
+    items.flatMap((i) =>
+      i.kind === "bridge.sipaDeposit"
+        ? [[i.record.sipaAddress.toLowerCase(), i.record] as const]
+        : [],
+    ),
+  )
+  const runs = new Map<string, UpgradeRunRows>()
+  for (const item of items) {
+    if (item.kind !== "upgrade.batch") continue
+    const run = runs.get(item.batch.run) ?? { run: item.batch.run, legs: [] }
+    run.legs.push({ batch: item.batch, arrival: deposits.get(item.batch.recipient.toLowerCase()) })
+    runs.set(item.batch.run, run)
+  }
+  return [...runs.values()].filter((r) => r.legs.some((leg) => leg.batch.state !== "planned"))
+}
+
+const legArrived = (leg: UpgradeRunRows["legs"][number]) => upgradeBatchArrived(leg.arrival)
+/** Nothing more arrives: every batch's deposit has settled, credited or not. */
+const runSettled = (run: UpgradeRunRows) =>
+  run.legs.every((leg) => !!leg.arrival && isSettledSipaPhase(leg.arrival.phase))
+
+function upgradeRunFigure(run: UpgradeRunRows): string {
+  return dollars(Number(formatUnits(upgradeRunTotal(run.legs), DEFAULT_DECIMALS)))
+}
+
+function upgradeRunInput(run: UpgradeRunRows, done: boolean): CreateAppNotificationInput {
+  const arrived = run.legs.filter(legArrived).length
+  // Funds that reach the old version later join the run: its larger whole reports anew.
+  const id = `migration-run:${run.run}${done ? `:done:${run.legs.length}` : ""}`
+  const n = run.legs.length
+  return {
+    id,
+    producer: "bridge",
+    domain: "bridge",
+    sourceId: id,
+    title: done ? "Upgrade complete" : "Upgrading",
+    description: done
+      ? `${upgradeRunFigure(run)} · ${n === 1 ? "1 transfer" : `${n} transfers`}`
+      : `${upgradeRunFigure(run)} · ${arrived} of ${n} arrived`,
+    timestampMs: done
+      ? Math.max(...run.legs.map((leg) => leg.arrival?.endTime ?? 0))
+      : Math.min(...run.legs.map((leg) => leg.batch.startTime)),
+    systemIcon: done ? iconForPhase("done") : "arrow.down.left",
+    severity: done ? severityForPhase("done") : "info",
+    ...(done ? {} : { pending: true }),
+    target: { type: "upgrade.run", run: run.run },
   }
 }
 
@@ -222,6 +300,12 @@ function notificationTimestamp(item: BridgeActivityItem): number | undefined {
  * named in ETH.
  */
 function amountLabel(item: BridgeActivityItem): string {
+  const savings = savingsMoveOf(item)
+  // A move out burns sUSDS shares, never named as a count: their dollar value, else the route.
+  if (savings?.direction === "out")
+    return savings.value === undefined
+      ? "From Savings"
+      : dollars(Number(formatUnits(BigInt(savings.value), DEFAULT_DECIMALS)))
   if (item.kind === "bridge.withdrawal") return dollars(Number(item.record.amount))
   const figure = depositFigure(item.record)
   return isNativeEth(item.record.tokenAddress)
@@ -263,7 +347,10 @@ function titleForItem(
   phase: TerminalBridgePhase,
   migration: boolean,
 ): string {
-  if (migration) return phase === "done" ? "Migration complete" : "Migration failed"
+  if (migration && item.record.phase !== "recovered")
+    return phase === "done" ? "Upgrade complete" : "Upgrade failed"
+  const savings = savingsMoveOf(item)
+  if (savings) return phase === "done" ? savingsMoveLabel(savings.direction) : "Move failed"
   if (item.kind === "bridge.withdrawal") {
     const what = item.record.source === "paylink" ? "Paylink withdrawal" : "Withdrawal"
     if (item.record.phase === "recovered") return `${what} recovered`
@@ -284,6 +371,8 @@ function descriptionForItem(
     if (item.record.phase === "recovered") {
       return `${amountDisplay} returned to your wallet`
     }
+    // The move's release is in; the move itself finishes when the destination claims the deposit.
+    if (savingsMoveOf(item)) return amountDisplay
     return item.kind === "bridge.withdrawal"
       ? `${amountDisplay} sent to Ethereum`
       : item.record.intent === "pot"
@@ -398,6 +487,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
   private async syncLiveRows(
     items: BridgeActivityItem[],
     isMigration: (item: BridgeActivityItem) => boolean,
+    runs: UpgradeRunRows[],
   ): Promise<void> {
     // Preserve restored rows until the feed has loaded; from then on an empty snapshot means the
     // last record was removed (a cancelled withdrawal) or is another producer's to carry.
@@ -415,6 +505,15 @@ export class BridgeNotificationProducer implements NotificationProducer {
       } catch (err) {
         logger.warn("[BridgeNotificationProducer] failed to update in-flight notification:", err)
       }
+    }
+    // An upgrade is one live row until every batch has arrived.
+    for (const run of runs) {
+      if (runSettled(run)) continue
+      const input = upgradeRunInput(run, false)
+      stillFlying.add(input.id)
+      await this.notifications.upsert(input).catch((err) => {
+        logger.warn("[BridgeNotificationProducer] failed to update an upgrade's live row:", err)
+      })
     }
     for (const entry of this.notifications.list()) {
       if (entry.producer !== "bridge" || !entry.pending || stillFlying.has(entry.id)) continue
@@ -466,7 +565,8 @@ export class BridgeNotificationProducer implements NotificationProducer {
     const allBridgeItems = items.filter(isBridgeActivityItem)
     // Readiness is read off every bridge record, before the exclusion below: a wallet whose only
     // bridge activity is its registration deposit still retires the stored live row for it.
-    if (allBridgeItems.length) this.hasSeenBridgeItems = true
+    if (allBridgeItems.length || items.some((i) => i.kind === "upgrade.batch"))
+      this.hasSeenBridgeItems = true
     const withdrawals = allBridgeItems.flatMap((i) =>
       i.kind === "bridge.withdrawal" ? [i.record] : [],
     )
@@ -481,13 +581,38 @@ export class BridgeNotificationProducer implements NotificationProducer {
           !(item.kind === "bridge.withdrawal" && item.record.groupId),
       )
       .concat(withdrawalGroupsOf(withdrawals).map(groupAsItem))
-    const isMigration = migrationMatcher(bridgeItems)
+    const runs = upgradeRunsOf(items)
+    // An upgrade's deposits are its run's: the run reports them, save a failure of one.
+    const runArrivals = new Set(
+      runs.flatMap((run) => run.legs.map((leg) => leg.batch.recipient.toLowerCase())),
+    )
+    const ofRun = (item: BridgeActivityItem) =>
+      item.kind === "bridge.sipaDeposit" && runArrivals.has(item.record.sipaAddress.toLowerCase())
+    const isMigration = migrationMatcher(bridgeItems, [...runArrivals])
     await this.retireRecovered(withdrawals)
-    if (this.liveRows) await this.syncLiveRows(bridgeItems, isMigration)
+    if (this.liveRows)
+      await this.syncLiveRows(
+        bridgeItems.filter((item) => !ofRun(item)),
+        isMigration,
+        runs,
+      )
+
+    for (const run of runs) {
+      if (!run.legs.every(legArrived)) continue
+      const input = upgradeRunInput(run, true)
+      // A deposit claimed from a replayed sweep takes the sweep's time: a run seen pending reports.
+      if (input.timestampMs < baseline && !this.notifications.get(`migration-run:${run.run}`))
+        continue
+      await this.notifications.createIfAbsent(input).catch((err) => {
+        logger.warn("[BridgeNotificationProducer] failed to report an upgrade:", err)
+      })
+    }
 
     for (const item of bridgeItems) {
       const phase = terminalPhaseForItem(item)
       if (!phase) continue
+      if (phase === "done" && ofRun(item) && upgradeBatchArrived(item.record as SIPADepositRecord))
+        continue
       const migration = isMigration(item)
       // A migration's exit is half of one move; its arrival reports the move.
       if (migration && item.kind === "bridge.withdrawal" && phase === "done") continue

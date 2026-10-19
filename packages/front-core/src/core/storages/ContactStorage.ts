@@ -72,6 +72,12 @@ export interface Contact {
   provenance?: ContactProvenance
   /** Their pot-signing pubkey (wire form), learned from a handshake or a join; a pot roster commits to it. */
   potSigningPubkey?: string
+  /**
+   * Added by the wallet, not the user: from an incoming transfer, or while a send that pays this
+   * person's request is in flight. Its requests count as from a non-contact until the user adds it,
+   * or it pays one of the user's own requests.
+   */
+  autoAdded?: boolean
   // L1-only (present iff addressKind === "ethereum-l1")
   avatar?: ContactAvatar
   l1Wallet?: ContactL1Wallet
@@ -290,6 +296,15 @@ const sameAddressIdentity = (a: Contact, b: Contact): boolean => {
   return normalizeAddress(a.address) === normalizeAddress(b.address)
 }
 
+const sameTag = (a: Contact, b: Contact): boolean =>
+  !!a.tag && !!b.tag && a.tag.toLowerCase() === b.tag.toLowerCase()
+
+const withoutAutoAdded = (entry: Contact): Contact => {
+  const approved = { ...entry }
+  delete approved.autoAdded
+  return approved
+}
+
 /**
  * Loose collision check for the idempotent `addOrMergeContact` path: two
  * entries "are the same contact" if they match by address-identity OR share a
@@ -460,6 +475,7 @@ export class ContactStorage {
     if (v.email !== undefined && typeof v.email !== "string") return false
     if (v.verified !== undefined && typeof v.verified !== "boolean") return false
     if (v.provenance !== undefined && v.provenance !== "qr-scan") return false
+    if (v.autoAdded !== undefined && typeof v.autoAdded !== "boolean") return false
 
     const addressKind = v.addressKind
     if (
@@ -549,10 +565,23 @@ export class ContactStorage {
     return this.entries.find((entry) => entry.tag === tag)
   }
 
+  /**
+   * Adding a person the wallet added (`autoAdded`) approves the existing row instead. When that row
+   * has another tag at the same address (e.g. the tag changed since the wallet added it), the user's
+   * entry replaces it.
+   */
   public async addEntry(entry: Contact): Promise<void> {
     await this.mutate(async () => {
-      this.validateDuplicateEntry(entry)
-      this.entries.push(entry)
+      const index = this.autoAddedIndex(entry)
+      if (index === -1) {
+        this.validateDuplicateEntry(entry)
+        this.entries.push(entry)
+      } else if (sameTag(this.entries[index], entry)) {
+        this.entries[index] = withoutAutoAdded(this.entries[index])
+      } else {
+        this.validateDuplicateEntryExcluding(entry, this.entries[index])
+        this.entries[index] = entry
+      }
       await this.saveToStorage()
     })
   }
@@ -621,6 +650,30 @@ export class ContactStorage {
     this.entries[existingIndex] = next
     await this.saveToStorage()
     return next
+  }
+
+  /**
+   * Names an L1 contact only if, inside the write lock, it is still live and unlabeled: a contact
+   * renamed or removed since the caller read it is left as the user left it.
+   */
+  public nameUnlabeledL1Contact(
+    identity: { address: string; provider: string },
+    name: string,
+  ): Promise<boolean> {
+    return this.mutate(async () => {
+      const probe: Contact = {
+        name,
+        address: identity.address,
+        addressKind: "ethereum-l1",
+        l1Wallet: { provider: identity.provider, provenance: "saved-recipient" },
+      }
+      const index = this.entries.findIndex((entry) => sameL1WalletIdentity(entry, probe))
+      const entry = this.entries[index]
+      if (!entry || isDeletedL1(entry) || isUserLabel(entry.name)) return false
+      this.entries[index] = { ...entry, name }
+      await this.saveToStorage()
+      return true
+    })
   }
 
   /**
@@ -789,8 +842,9 @@ export class ContactStorage {
    *
    * Returns the resulting (existing, upgraded, or newly-added) contact. Pending
    * handshake rows are allowed to upgrade to real L2 rows when a later scan or
-   * connect-back brings the missing address. The throwing `addEntry` path is
-   * unchanged for its other (user-initiated) callers.
+   * connect-back brings the missing address. An entry without `autoAdded` approves an `autoAdded`
+   * row with the same address and tag; a row with another tag stays as it is. The throwing
+   * `addEntry` path is unchanged for its other (user-initiated) callers.
    */
   public addOrMergeContact(entry: Contact): Promise<Contact> {
     return this.mutate(async () => {
@@ -805,6 +859,16 @@ export class ContactStorage {
           await this.saveToStorage()
           return entry
         }
+        const index = this.autoAddedIndex(entry)
+        if (index !== -1 && sameTag(this.entries[index], entry)) {
+          const approved = {
+            ...withoutAutoAdded(this.entries[index]),
+            ...(entry.potSigningPubkey && { potSigningPubkey: entry.potSigningPubkey }),
+          }
+          this.entries[index] = approved
+          await this.saveToStorage()
+          return approved
+        }
         // A handshake or join that learned their pot-signing key enriches the row it collides with.
         if (entry.potSigningPubkey && existing.potSigningPubkey !== entry.potSigningPubkey) {
           const enriched = { ...existing, potSigningPubkey: entry.potSigningPubkey }
@@ -818,6 +882,22 @@ export class ContactStorage {
       this.entries.push(entry)
       await this.saveToStorage()
       return entry
+    })
+  }
+
+  /** Makes the wallet-added L2 row at `l2Address` a full contact. Undefined when there is none. */
+  public approveAutoAdded(l2Address: string): Promise<Contact | undefined> {
+    return this.mutate(async () => {
+      const needle = normalizeAddress(l2Address)
+      const index = this.entries.findIndex(
+        (e) =>
+          e.autoAdded && addressKindOf(e) === "aztec-l2" && normalizeAddress(e.address) === needle,
+      )
+      if (index === -1) return undefined
+      const approved = withoutAutoAdded(this.entries[index])
+      this.entries[index] = approved
+      await this.saveToStorage()
+      return approved
     })
   }
 
@@ -887,6 +967,12 @@ export class ContactStorage {
       this.entries[entryIndex] = entry
       await this.saveToStorage()
     }
+  }
+
+  /** The `autoAdded` row at the address of an entry the user adds, or -1. */
+  private autoAddedIndex(entry: Contact): number {
+    if (entry.autoAdded) return -1
+    return this.entries.findIndex((e) => e.autoAdded && sameAddressIdentity(e, entry))
   }
 
   private validateDuplicateEntry(entry: Contact): void {

@@ -29,6 +29,8 @@ const EXPECTED_ROUTES = [
   "/docs/deposit",
   "/docs/receive-and-send",
   "/docs/withdraw",
+  "/docs/savings",
+  "/docs/settings",
   "/docs/limits",
   "/docs/trust",
   "/docs/passkeys",
@@ -39,6 +41,7 @@ const EXPECTED_ROUTES = [
   "/docs/how-it-works",
   "/docs/run-an-enclave",
   "/docs/run-a-relayer",
+  "/docs/cli",
   "/privacy-policy",
   "/terms",
 ]
@@ -47,7 +50,7 @@ const EXPECTED_NAV = [
   { group: "Overview", labels: ["Overview", ...(FAQ_LIVE ? ["FAQ"] : [])] },
   {
     group: "Using zk.money",
-    labels: ["Get started", "Deposit", "Receive and send", "Withdraw"],
+    labels: ["Get started", "Deposit", "Receive and send", "Withdraw", "Savings", "Settings"],
   },
   {
     group: "About the system",
@@ -61,6 +64,7 @@ const EXPECTED_NAV = [
       "How the desktop app works",
       "How to run an enclave",
       "How to run a relayer",
+      "zkmoney CLI",
     ],
   },
   { group: "Legal", labels: ["Privacy Policy", "Terms of Use"] },

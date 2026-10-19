@@ -1,7 +1,7 @@
 # S3 + CloudFront hosts for the built web wallet, populated by the publish script
 # (deployctl web deploy), NOT by Terraform. The serving contract — COOP/COEP, SPA rewrite for
 # extension-less paths only, same-origin /svc/* proxying, no CSP — is specified in
-# docs/deploy-runbook.md §3.1; the desktop launcher's local server is the parity
+# iac/docs/web-wallet-hosting.md ("Serving contract"); the desktop launcher's local server is the parity
 # implementation.
 #
 # The /svc/* proxy is GENERIC: its route table and any injected header values live in SSM under
@@ -24,8 +24,8 @@ resource "aws_s3_bucket_public_access_block" "this" {
   restrict_public_buckets = true
 }
 
-# Versioning is the rollback path: restore the previous index.html, link.html and request.html
-# (they pin the previous hashed assets, which the publish never deletes) + invalidate.
+# Versioning is the rollback path: restore the previous index.html, link.html, request.html and
+# pay.html (they pin the previous hashed assets, which the publish never deletes) + invalidate.
 resource "aws_s3_bucket_versioning" "this" {
   bucket = aws_s3_bucket.this.id
   versioning_configuration { status = "Enabled" }

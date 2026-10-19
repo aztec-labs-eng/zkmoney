@@ -7,10 +7,8 @@
  * front-core dependencies.
  */
 import { getActiveStorageId } from "./activeStorage"
+import { WEB_STORAGE_PREFIX } from "./storageKeys"
 import { walletStorage } from "./walletStorage"
-
-/** Every wallet-owned key lives under this prefix. */
-export const WEB_STORAGE_PREFIX = "obsidion."
 
 /** `obsidion.<storageId>.<key>`, or `obsidion.<key>` while no account is active. */
 export function accountNamespacedKey(key: string): string {

@@ -97,6 +97,24 @@ export function broadcastSettled(address: string): Promise<boolean> {
   })
 }
 
+/**
+ * Resolves once no attempt at the address's broadcast is proving or sent: it landed, failed, waits
+ * for its turn, or is gone.
+ */
+export function broadcastAttemptEnded(address: string): Promise<void> {
+  const ledger = getBroadcastLedger()
+  return new Promise((resolve) => {
+    const check = () => {
+      const state = ledger.get(address)?.state
+      if (state === "proving" || state === "sent") return
+      off()
+      resolve()
+    }
+    const off = ledger.onListChanged(check)
+    void ledger.load().then(check)
+  })
+}
+
 /** Runs the ledger while this wallet is up; returns its stop. */
 export function startBroadcasts(
   wallet: ObsidionWallet,

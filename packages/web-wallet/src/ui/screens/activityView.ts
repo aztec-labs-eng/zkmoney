@@ -119,9 +119,9 @@ export function depositAttribution(record: SIPADepositRecord): {
 }
 
 /** Source-wallet name and funder address the deposit detail sheet puts over the facts. */
-export function depositHeadline(record: SIPADepositRecord): { title: string; address?: string } {
+export function depositHeadline(record: SIPADepositRecord): { title?: string; address?: string } {
   return {
-    title: record.walletName?.trim() || "Wallet",
+    title: record.walletName?.trim() || undefined,
     address: depositAttribution(record).funder,
   }
 }
@@ -187,8 +187,9 @@ export type SipaDepositIntentRow =
   | { intent: "pot"; fragment: string; record: SIPADepositRecord }
 
 /**
- * `migration`: a migration's burn funds this SIPA, so the row is that migration's arrival. `pot`:
- * the address was handed out for a pot, so the row opens the pot rather than a deposit sheet.
+ * `migration`: a migration's burn funds this SIPA, so the row is that migration's arrival. An
+ * upgrade's first refund pays its update-metadata SIPA, which is an arrival on its own. `pot`: the
+ * address was handed out for a pot, so the row opens the pot rather than a deposit sheet.
  */
 export function sipaDepositIntentRow(
   record: SIPADepositRecord,
@@ -198,7 +199,9 @@ export function sipaDepositIntentRow(
   if (registrationName) return { intent: "registration", name: registrationName, record }
   if (record.intent === "pot" && record.potFragment)
     return { intent: "pot", fragment: record.potFragment, record }
-  return migration ? { intent: "migration", record } : { intent: "deposit", record }
+  return migration || record.intent === "metadata"
+    ? { intent: "migration", record }
+    : { intent: "deposit", record }
 }
 
 /**

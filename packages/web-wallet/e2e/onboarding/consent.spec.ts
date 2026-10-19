@@ -1,28 +1,15 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test } from "@playwright/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT } from "../support/browser"
 import { onboard } from "../support/onboarding"
+import { interceptEvents } from "../support/telemetry"
 
-// The consent gate end to end, through the REAL modal → config → fireEvent transport. The prompt
-// is the last step of signup (after "All set!"), so these specs drive onboard() and
-// intercept the ingest baked by playwright.config.ts — nothing listens on it. The gate covers
-// everything except a passkey step the signup flow opened, which carries no identifier and is sent
-// whatever the answer.
-const CORS = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-headers": "content-type",
-}
+// The consent gate end to end, through the REAL modal → config → fireEvent transport. The wallet
+// asks once the tag is confirmed, so these specs drive onboard() and intercept the ingest baked by
+// playwright.config.ts — nothing listens on it. The gate covers usage events; the onboarding
+// stream and the signup's passkey steps carry no identifier and are sent whatever the answer.
 
-/** Intercept every request to the ingest's /events (incl. CORS preflights). */
-async function interceptEvents(page: Page, onRequest: (method: string, body?: unknown) => void) {
-  await page.route("**/events", async (route) => {
-    const req = route.request()
-    onRequest(req.method(), req.method() === "POST" ? req.postDataJSON() : undefined)
-    await route.fulfill({ status: 204, headers: CORS })
-  })
-}
-
-test("consent granted: the funnel entry posts to the ingest API", async ({ context, page }) => {
+test("consent granted: usage events post to the ingest API", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT)
   const events: Record<string, unknown>[] = []
   await interceptEvents(page, (method, body) => {
@@ -32,23 +19,23 @@ test("consent granted: the funnel entry posts to the ingest API", async ({ conte
 
   await onboard(page, suiteHandle("ag"), FLOW_TIMEOUT, { consent: "grant" })
 
-  // A first signup is first seen as it enters the wallet with consent. Its start fired before the
-  // answer, behind the closed gate, and is never sent after it.
-  await expect.poll(() => events.map((e) => e.event)).toContain("wallet_entered")
+  // The signup's steps went on the onboarding stream; the next boot is a usage event.
   expect(events.find((e) => e.event === "wallet_entered")).toMatchObject({
-    platform: "web",
-    session_id: expect.any(String),
-    props: { has_claim_link: true, entry: "link" },
+    platform: "web-signup",
+    props: { entry: "link" },
   })
-  expect(events.map((e) => e.event)).not.toContain("onboarding_started")
+  expect(events.find((e) => e.event === "wallet_entered")).not.toHaveProperty("session_id")
+  await page.reload()
+  await expect
+    .poll(() => events.find((e) => e.event === "pxe_boot_completed"), { timeout: FLOW_TIMEOUT })
+    .toMatchObject({ platform: "web", session_id: expect.any(String) })
 })
 
 /**
- * A declined browser still reports the passkey steps of its own signup, because those carry no
- * identifier of ours — the accepted cost of deciding by the attempt's flow rather than by the
- * consent answer. What the decline still guarantees is that nothing naming this browser leaves.
+ * A declined browser still reports its signup's steps, because those carry no identifier of ours.
+ * What the decline guarantees is that nothing naming this browser leaves.
  */
-test("consent declined: only the identifier-free signup ping is sent, and the decline persists", async ({
+test("consent declined: only identifier-free signup events are sent, and the decline persists", async ({
   context,
   page,
 }) => {
@@ -59,12 +46,11 @@ test("consent declined: only the identifier-free signup ping is sent, and the de
   })
   await addVirtualAuthenticator(context, page)
 
-  /** Anything that is not a signup passkey result, or that names this browser. */
+  /** Anything not on the signup platform, or that names this browser. */
   const identified = () =>
     posts.filter((body) => {
       const props = (body.props ?? {}) as Record<string, unknown>
       return (
-        body.event !== "passkey_ceremony" ||
         body.platform !== "web-signup" ||
         body.session_id !== undefined ||
         props.viewport !== undefined
@@ -74,16 +60,14 @@ test("consent declined: only the identifier-free signup ping is sent, and the de
   await onboard(page, suiteHandle("ad"), FLOW_TIMEOUT, { consent: "decline" })
   const share = page.getByRole("button", { name: "Share anonymous data" })
   await expect(share).toHaveCount(0)
-  // The signup's own creation reports, and nothing else does.
+  // The signup's own steps report, and nothing else does.
   await expect.poll(() => posts.length).toBeGreaterThan(0)
   expect(identified()).toEqual([])
 
-  // Decline persisted: /claim with asked=true does not re-prompt, and the closed gate still sends
-  // nothing of its own. The invitation page itself does not wait on a PXE reboot.
-  const beforeReturn = posts.length
-  await page.goto("/claim")
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 30_000 })
+  // Decline persisted: a reload with asked=true does not re-prompt, and the closed gate still sends
+  // nothing that names this browser.
+  await page.reload()
+  await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: FLOW_TIMEOUT })
   await expect(share).toHaveCount(0)
-  expect(posts.length).toBe(beforeReturn)
   expect(identified()).toEqual([])
 })

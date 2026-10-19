@@ -20,20 +20,21 @@
  *     inventory: the entrypoint overhead plus every call's marginal, mirroring
  *     `_entrypoint_preamble`'s `batch_max_fee` in gas terms.
  *
- * Either way the headroom against a rising base fee is exactly
- * `config.max_fee_per_l2_gas / declared fee-per-gas`, and sponsorship pauses when that reaches 1 —
- * the drain brake the immutable config is meant to have, not a bug.
+ * Either way the batch declares the config's own fee-per-gas, so the assert holds and sponsorship
+ * pauses only while the network fee itself is above the config's — the drain brake the immutable
+ * config is meant to have, not a bug.
  *
  * Declared limits also bound execution: a batch that meters above what it declared runs out of gas
  * instead of being sponsored. Under the caps that headroom is deliberate slack; under an inventory
  * declaration it is the whitelist ceiling's own refusal (the fee assert would reject the batch),
  * moved earlier and made explicit.
  */
-import { Gas } from "@aztec/stdlib/gas"
+import { Gas, GasFees } from "@aztec/stdlib/gas"
 import type { FunctionCall } from "@aztec/stdlib/abi"
 import {
   CLAIM_FPC_MAX_BATCH_DA_GAS,
   CLAIM_FPC_MAX_BATCH_L2_GAS,
+  CLAIM_FPC_MAX_FEE_PER_GAS,
   PROOF_FIELD_COUNT,
   VKEY_FIELD_COUNT,
 } from "@obsidion/core/constants"
@@ -57,6 +58,11 @@ export const CLAIM_FPC_BATCH_CAPS: ClaimFpcMeasuredTx = {
   l2Gas: CLAIM_FPC_MAX_BATCH_L2_GAS,
 }
 
+export const CLAIM_FPC_MAX_FEES_PER_GAS = new GasFees(
+  CLAIM_FPC_MAX_FEE_PER_GAS,
+  CLAIM_FPC_MAX_FEE_PER_GAS,
+)
+
 /** The sponsorable calls a per-call policy can commit, keyed by the function name it matches on. */
 const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFpcGasBudgets>> = {
   authorize_intents: "mAuth",
@@ -74,6 +80,7 @@ const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFp
   refund: "mPaylinkClaim",
   // The email flavor is selected from the proof-bearing arguments below.
   claim_to_l1: "mPaylinkClaimToL1",
+  claim_with_withdrawal: "mPaylinkClaimWithWithdrawal",
 }
 
 /**
@@ -167,9 +174,8 @@ export function claimFpcDeclaredGas(
  *
  * The budget is declared EXACTLY — no padding on top. A private tx is charged its METERED gas, not
  * its declared limits, so declaring the whole budget costs nothing, while padding it would eat the
- * ceiling's fee room: the only variable is the fee-per-gas the wallet declares
- * (`completeFeeOptions`: worst-case predicted min fee plus padding), and sponsorship pauses when
- * that climbs past the config's.
+ * ceiling's fee room. The fee-per-gas is the config's for the same reason: a tx pays the base fee,
+ * not its declared maximum.
  *
  * Teardown is zero: no sponsorable call registers a public teardown function, and the assert sums
  * both dimensions, so the whole allowance rides `gasLimits`.
@@ -181,13 +187,14 @@ export function claimFpcSponsoredFee(
   policy: ClaimFpcPolicy,
   calls: SponsorableCall[],
 ): {
-  gasSettings: { gasLimits: Gas; teardownGasLimits: Gas }
+  gasSettings: { gasLimits: Gas; teardownGasLimits: Gas; maxFeesPerGas: GasFees }
 } {
   const gas = claimFpcDeclaredGas(policy, calls)
   return {
     gasSettings: {
       gasLimits: new Gas(gas.daGas, gas.l2Gas),
       teardownGasLimits: Gas.empty(),
+      maxFeesPerGas: CLAIM_FPC_MAX_FEES_PER_GAS,
     },
   }
 }

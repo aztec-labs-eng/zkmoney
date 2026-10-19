@@ -293,13 +293,15 @@ function rejectRoster(m: Map<number, unknown>): RosterFields {
   return {}
 }
 
-/** Refuse a link whose escrow was derived against a class this build does not carry. */
+export const LINK_CLASS_REFUSAL = "This link was made with another version of the app"
+
+/** Refuse a link whose escrow was derived against a class other than the instance's. */
 export function assertLinkClass(
   params: Pick<PaylinkParams, "classId">,
   instance: { currentContractClassId: Fr },
 ): void {
   if (!instance.currentContractClassId.equals(params.classId)) {
-    throw new Error("This link was made with another version of the app")
+    throw new Error(LINK_CLASS_REFUSAL)
   }
 }
 

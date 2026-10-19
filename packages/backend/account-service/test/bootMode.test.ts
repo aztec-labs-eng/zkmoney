@@ -1,3 +1,4 @@
+import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { configResolvedEvent, resolveBootConfig } from "../app.js"
 import {
@@ -20,9 +21,9 @@ function baseEnv(): NodeJS.ProcessEnv {
     OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: `0x${"1".repeat(64)}`,
     ALLOW_RAW_KEYS: "true",
     // The fixture manifest carries a RegistrationController, which makes both schedules mandatory.
-    ACCOUNT_REGISTRATION_FEE: "10000000000000000000",
-    ACCOUNT_REGISTRATION_MIN: "5000000000000000000",
-    ACCOUNT_REGISTRATION_EARNED_MIN: "4400000000000000000",
+    ACCOUNT_REGISTRATION_FEE: String(REGISTRATION_SCHEDULE_DEFAULTS.standard.fee),
+    ACCOUNT_REGISTRATION_MIN: String(REGISTRATION_SCHEDULE_DEFAULTS.standard.min),
+    ACCOUNT_REGISTRATION_EARNED_MIN: String(REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.min),
   }
 }
 
@@ -149,6 +150,10 @@ describe("resolveBootConfig — golden ticket", () => {
     expect(config.goldenTicket?.token).toBe(MANIFEST_ENTRY.l2Token)
     expect(config.goldenTicket?.nodeUrl).toBe("https://node.staging.example")
     expect(config.goldenTicket?.classIds).toEqual([PAYLINK_DIRECT_CLASS_ID, PAYLINK_EMAIL_CLASS_ID])
+    expect(config.goldenTicket?.artifactManifest).toMatchObject({
+      profileId: "staging-v5",
+      versionId: "0.0.2",
+    })
   })
 
   it("stays off without a threshold, whatever stale token and node values say", async () => {

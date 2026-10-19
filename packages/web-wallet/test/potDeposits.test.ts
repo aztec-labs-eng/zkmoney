@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { deriveStealthKey, type SIPADepositRecord } from "@obsidion/front-core"
-import { deriveSharedSecret, selfSipaNonce } from "@obsidion/sdk"
+import { deriveSelfSipaKey, type SIPADepositRecord } from "@obsidion/front-core"
+import { deriveSelfSipaSecret, selfSipaNonce } from "@obsidion/sdk"
 import {
   PotSaltIndex,
   potDepositTally,
@@ -38,16 +38,13 @@ describe("potMemberStealthSecret", () => {
 })
 
 describe("PotSaltIndex", () => {
-  const resolver = deriveStealthKey(new Fr(99n)).publicKey
   const keys = [
-    deriveStealthKey(new Fr(1n)),
-    deriveStealthKey(new Fr(2n)),
-    deriveStealthKey(new Fr(3n)),
+    deriveSelfSipaKey(new Fr(1n)),
+    deriveSelfSipaKey(new Fr(2n)),
+    deriveSelfSipaKey(new Fr(3n)),
   ]
   const salt = (member: number, day: number, slot: number) =>
-    deriveSharedSecret(resolver, keys[member]!.scalar, day, selfSipaNonce(slot))
-      .toString()
-      .toLowerCase()
+    deriveSelfSipaSecret(keys[member]!, day, selfSipaNonce(slot)).toString().toLowerCase()
 
   it("names the member behind each announced salt across days and slots", () => {
     const today = 20_000
@@ -57,10 +54,7 @@ describe("PotSaltIndex", () => {
       salt(2, today - 3, 0),
       salt(1, today - 59, 0),
     ])
-    const index = new PotSaltIndex(
-      resolver,
-      keys.map((k) => k.scalar),
-    )
+    const index = new PotSaltIndex(keys)
     const owners = index.index(salts, today)
     expect(owners.get(salt(0, today, 0))).toBe(0)
     expect(owners.get(salt(0, today, 1))).toBe(0)
@@ -71,14 +65,9 @@ describe("PotSaltIndex", () => {
 
   it("leaves a salt from outside the roster unmatched, and rescans only when something changed", () => {
     const today = 20_000
-    const stranger = deriveStealthKey(new Fr(4n)).scalar
-    const foreign = deriveSharedSecret(resolver, stranger, today, selfSipaNonce(0))
-      .toString()
-      .toLowerCase()
-    const index = new PotSaltIndex(
-      resolver,
-      keys.map((k) => k.scalar),
-    )
+    const stranger = deriveSelfSipaKey(new Fr(4n))
+    const foreign = deriveSelfSipaSecret(stranger, today, selfSipaNonce(0)).toString().toLowerCase()
+    const index = new PotSaltIndex(keys)
     const salts = new Set([foreign, salt(1, today, 0)])
     const first = index.index(salts, today)
     expect(first.has(foreign)).toBe(false)

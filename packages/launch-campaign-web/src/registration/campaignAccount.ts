@@ -32,6 +32,7 @@ import {
   currentDevicePosture,
   currentMisreportsCrossDevice,
   currentTrustsAttachmentLabel,
+  currentUserAgentInfoSoon,
   deriveMskHexFromPrf,
   recordPasskeyEnvironment,
   runPasskeyAssertion,
@@ -43,6 +44,7 @@ import {
   type PasskeyHint as WebAuthnHint,
   type PasskeyRequestScope,
   type PrfSlot,
+  type UserAgentInfo,
 } from "@obsidion/passkey-web"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import type { Hex } from "viem"
@@ -120,6 +122,7 @@ let ceremony: PasskeyCeremony = passkeyTelemetry.wrap(
 let posture: () => DevicePosture = currentDevicePosture
 let misreportsCrossDevice: () => boolean = currentMisreportsCrossDevice
 let trustsAttachmentLabel: () => boolean = currentTrustsAttachmentLabel
+let userAgent: () => Promise<UserAgentInfo> = currentUserAgentInfoSoon
 /**
  * Chromium's virtual authenticator, admitted on top of the measured providers by an e2e or staging
  * preview build so a headless drive can create passkeys. A prod build refuses the flag: it widens
@@ -142,8 +145,8 @@ export function currentCampaignIdentity(): CampaignIdentity | undefined {
 }
 
 /** Test-only seams: a fake ceremony instead of `navigator.credentials`, wrapped by the tracker like
- * the real one, a fixed posture and fixed answers on the browser's labeling instead of the user
- * agent's, and provider ids admitted on top of the measured set. */
+ * the real one, a fixed posture, fixed answers on the browser's labeling and a fixed user agent
+ * instead of the live ones, and provider ids admitted on top of the measured set. */
 export function __setCeremonyForTests(fake: PasskeyCeremony): void {
   ceremony = passkeyTelemetry.wrap(fake)
   cached = undefined
@@ -159,6 +162,10 @@ export function __setMisreportsCrossDeviceForTests(fixed: boolean | undefined): 
 
 export function __setTrustsAttachmentLabelForTests(fixed: boolean | undefined): void {
   trustsAttachmentLabel = fixed === undefined ? currentTrustsAttachmentLabel : () => fixed
+}
+
+export function __setUserAgentForTests(fixed: (() => Promise<UserAgentInfo>) | undefined): void {
+  userAgent = fixed ?? currentUserAgentInfoSoon
 }
 
 export function __setExtraProvidersForTests(list?: readonly string[]): void {
@@ -191,10 +198,16 @@ async function createIdentity(
   device: DevicePosture,
   asking: PasskeyCeremony,
   laptopHints?: readonly WebAuthnHint[],
+  signal?: AbortSignal,
 ): Promise<CampaignIdentity> {
+  const claims = await userAgent()
+  // A caller gone during the read sends no request.
+  signal?.throwIfAborted()
   const creation = await runPasskeyCreation(asking, {
     posture: device,
     laptopHints,
+    userAgent: claims,
+    ...(signal ? { signal } : {}),
     rpId: rpId(),
     rpName: PASSKEY_RP_NAME,
     // The passkey's display name, as the wallet names its own: the tag it will register.
@@ -235,9 +248,11 @@ async function createIdentity(
 async function assertIdentity(
   device: DevicePosture,
   asking: PasskeyCeremony,
+  signal?: AbortSignal,
 ): Promise<CampaignIdentity> {
   const assertion = await runPasskeyAssertion(asking, {
     posture: device,
+    ...(signal ? { signal } : {}),
     localAllowed: device === "laptop",
     misreportsCrossDevice: misreportsCrossDevice(),
     rpId: rpId(),
@@ -282,14 +297,17 @@ export async function selectCampaignIdentity(
   laptopHints?: readonly WebAuthnHint[],
   /** The attempt this runs as, so its requests are reported as that attempt's. */
   own?: PasskeyRequestScope,
+  /** Ended when the caller's screen is gone: the browser's sheet closes and nothing is published. */
+  signal?: AbortSignal,
 ): Promise<CampaignIdentity> {
   cached = undefined
   const device = posture()
   const asking = own ? own(ceremony) : ceremony
   const identity =
     entry === "create"
-      ? await createIdentity(handle, device, asking, laptopHints)
-      : await assertIdentity(device, asking)
+      ? await createIdentity(handle, device, asking, laptopHints, signal)
+      : await assertIdentity(device, asking, signal)
+  signal?.throwIfAborted()
   storePasskeyHint(identity.passkey)
   cached = identity
   return identity

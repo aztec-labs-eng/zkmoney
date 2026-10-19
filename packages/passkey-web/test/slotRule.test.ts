@@ -4,6 +4,7 @@ import {
   checkAssertionRoute,
   checkCreationRoute,
   creationHintsFor,
+  creationTimeoutMs,
   offerableTransports,
   impliedKeyTransports,
   isPhysicalOnly,
@@ -24,6 +25,11 @@ describe("the slot rule", () => {
   it("asks a laptop for a phone's, and asks a phone for nothing so its sheet can offer a key", () => {
     expect(requestedAttachment("laptop")).toBe("cross-platform")
     expect(requestedAttachment("phone")).toBeUndefined()
+  })
+
+  it("gives a laptop creation five minutes, and names no timeout for a phone", () => {
+    expect(creationTimeoutMs("laptop")).toBe(300_000)
+    expect(creationTimeoutMs("phone")).toBeUndefined()
   })
 })
 
@@ -198,6 +204,26 @@ describe("the creation route rule", () => {
       expect.objectContaining({ providerName: undefined, message: SIGN_UP }),
     )
   })
+
+  it("ends a laptop's refusal with the advice it is given, and only then", () => {
+    const advice = "Add this site to the manager's excluded domains."
+    const named = new PhoneRequiredError({ providerName: "Bitwarden" }).message
+    expect(() =>
+      checkCreationRoute("laptop", "platform", false, "Bitwarden", undefined, advice),
+    ).toThrow(
+      expect.objectContaining({
+        name: "PhoneRequiredError",
+        providerName: "Bitwarden",
+        message: `${named} ${advice}`,
+      }),
+    )
+    expect(() =>
+      checkCreationRoute("laptop", "platform", false, undefined, undefined, advice),
+    ).toThrow(expect.objectContaining({ providerName: undefined, message: `${SIGN_UP} ${advice}` }))
+    expect(() => checkCreationRoute("laptop", "platform", false, "Bitwarden")).toThrow(
+      expect.objectContaining({ message: named }),
+    )
+  })
 })
 
 describe("the assertion route rule", () => {
@@ -227,6 +253,61 @@ describe("the assertion route rule", () => {
     // An unreported attachment is refused even with the opt-in: nothing may pick a slot from it.
     expect(() => checkAssertionRoute("laptop", undefined, true)).toThrow(
       expect.objectContaining({ name: "PhoneRequiredError" }),
+    )
+  })
+})
+
+describe("the laptop's own route", () => {
+  const managers = ["apple", "gpm"] as const
+
+  it("asks for this device, keeps the default timeout, and steers to it, then to a key", () => {
+    expect(requestedAttachment("laptop", true)).toBe("platform")
+    expect(requestedAttachment("laptop")).toBe("cross-platform")
+    expect(requestedAttachment("phone", true)).toBeUndefined()
+    expect(creationTimeoutMs("laptop", true)).toBeUndefined()
+    expect(creationTimeoutMs("laptop")).toBe(300_000)
+    // The key is named so 1Password's extension stands aside.
+    expect(creationHintsFor("laptop", undefined, true)).toEqual(["client-device", "security-key"])
+    expect(creationHintsFor("laptop", [], true)).toEqual(["client-device", "security-key"])
+    // The consumer's hints go as given: `client-device` alone lets the extension answer.
+    expect(creationHintsFor("laptop", ["client-device"], true)).toEqual(["client-device"])
+    expect(creationHintsFor("laptop", null, true)).toBeUndefined()
+    expect(creationHintsFor("phone", undefined, true)).toEqual(["client-device", "security-key"])
+    // Off the local route the consumer's hints still gain the security key.
+    expect(creationHintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+  })
+
+  it("admits the laptop's own passkey, or a security key", () => {
+    expect(() => checkCreationRoute("laptop", "platform", false, undefined, managers)).not.toThrow()
+    expect(() =>
+      checkCreationRoute("laptop", "cross-platform", true, undefined, managers),
+    ).not.toThrow()
+  })
+
+  it("refuses another device's answer that is not a key, naming the managers", () => {
+    expect(() =>
+      checkCreationRoute("laptop", "cross-platform", false, undefined, managers),
+    ).toThrow(
+      expect.objectContaining({
+        name: "LaptopPasskeyRefusedError",
+        kind: "not-local",
+        message: expect.stringContaining("Apple Passwords or Google Password Manager"),
+      }),
+    )
+  })
+
+  it("refuses an unreported attachment with copy that names the managers, not the phone route", () => {
+    expect(() => checkCreationRoute("laptop", undefined, false, undefined, managers)).toThrow(
+      expect.objectContaining({
+        name: "PhoneRequiredError",
+        message: expect.stringContaining("Google Password Manager"),
+      }),
+    )
+    expect(() => checkCreationRoute("laptop", undefined, false, undefined, managers)).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining("skip any offer") }),
+    )
+    expect(() => checkCreationRoute("laptop", "platform", true, undefined, managers)).toThrow(
+      expect.objectContaining({ name: "SecurityKeyRequiredError" }),
     )
   })
 })

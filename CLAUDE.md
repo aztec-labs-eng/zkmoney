@@ -47,6 +47,10 @@ When adding or moving tests:
 
 Changes under `.github/**` run the repository invariants only and never widen package or suite selection; CODEOWNERS review protects that tree. Edit `scripts/ci-plan.mjs` only for a repository-global input, a structural file outside a package mapped to its real package owner, an independently managed external system such as Terraform/Electron, or the stable mapping from a graph-owned CI capability to its workflow. Unknown inputs must continue to fail open. Any planner semantic change must update `docs/conventions/package-graph.md`, run representative local plans, and include the observed plans in the PR description; a plan JSON contract change must also increment its schema version.
 
+## Workflow rule: public wallet export
+
+The public root `package.json` is generated from the private root manifest by `public-export/build.mjs`. `public-export/manifest.json` selects the public scripts and approved wallet and Oxide package closures. When changing a selected package, root build script, Oxide pin, or public deliverable root, run a fresh export, check public-only paths against public `main`, and review the generated diff. Keep genuinely public-owned files in the overlay. Confirm any required edits to the overlay, manifest, or workflow with the user. Do not make autonomous decisions about edits to the overlay or its build mechanism.
+
 ## Style
 
 **US spelling everywhere** — product copy, documentation, comments and identifiers alike. Write
@@ -99,6 +103,7 @@ pnpm codegen               # Re-run codegen alone
 ```shell
 cd packages/core && pnpm build                 # Build dependency-free shared foundations (fast; no upstream)
 pnpm build:contracts                            # From a clean checkout: build core → contracts
+pnpm --filter @obsidion/oxide-build build:refund-circuits  # Compile Oxide's refund circuits (pinned Aztec toolchain; frozen-source refunds)
 cd packages/contracts && pnpm test             # Contract tests (Vitest)
 pnpm build:sdk                                  # From a clean checkout: build the complete SDK closure
 cd packages/sdk && pnpm test                   # SDK sandbox-free unit tests
@@ -138,7 +143,12 @@ curl -s -X POST http://localhost:8080 -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}'
 ```
 
-A JSON response with `l1ContractAddresses` confirms it's up.
+A JSON response with `l1ContractAddresses` confirms it's up. Then remove anvil's block timestamp interval (see `packages/tooling/sandbox-env/README.md`):
+
+```shell
+curl -s -X POST http://localhost:8545 -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","method":"anvil_removeBlockTimestampInterval","params":[],"id":1}'
+```
 
 ## Monorepo Structure
 

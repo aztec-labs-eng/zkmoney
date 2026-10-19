@@ -3,6 +3,7 @@ import { StrictMode, act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { GPM_AAGUID } from "@obsidion/core/constants"
+import type { PasskeyCeremony, PasskeyRequestHook } from "@obsidion/passkey-web"
 import {
   type FakeCeremonyOptions,
   FakePasskeyCeremony,
@@ -93,19 +94,21 @@ afterEach(() => {
 
 /**
  * A fresh page load on `userAgent`: the tracker, the account module and the screen are imported
- * anew, and the ceremony is a fake that signals the page's tracker.
+ * anew, and the ceremony is a fake that signals the page's tracker. `wrap` may stand another
+ * ceremony in front of the fake, with the tracker's hook to signal.
  */
 async function load(
   userAgent: string,
   posture: "phone" | "laptop",
   options: FakeCeremonyOptions = {},
+  wrap?: (fake: FakePasskeyCeremony, hook: PasskeyRequestHook) => PasskeyCeremony,
 ): Promise<FakePasskeyCeremony> {
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
   vi.resetModules()
   const { passkeyTelemetry } = await import("../src/lib/passkeyTelemetry")
   const account = await import("../src/registration/campaignAccount")
   const fake = new FakePasskeyCeremony({ ...options, onRequest: passkeyTelemetry.requestHook })
-  account.__setCeremonyForTests(fake)
+  account.__setCeremonyForTests(wrap ? wrap(fake, passkeyTelemetry.requestHook) : fake)
   account.__setPostureForTests(posture)
   const { Register } = await import("../src/screens/Register")
   await act(async () =>
@@ -171,7 +174,11 @@ describe("the register screen reports each passkey attempt once", () => {
         prompts: "1",
         attempt: "1",
         elapsed: "under_1s",
+        // The test environment answers no platform-authenticator check, so the phone's read could
+        // not tell.
+        platform_authenticator: "unknown",
         device_class: "phone",
+        extension: "none",
         os: "ios",
         os_major: 18,
         browser: "safari",
@@ -183,6 +190,54 @@ describe("the register screen reports each passkey attempt once", () => {
     const raw = pings.find((p) => p.event === "passkey_ceremony")!.raw
     expect(raw).not.toContain(PHONE_SAFARI)
     expect(raw).not.toContain("Mozilla")
+  })
+
+  it("a phone creation the credential manager failed names the browser's error, never its text", async () => {
+    const pings = stubFetch()
+    const message = "An unknown error occurred while talking to the credential manager."
+    await load(PHONE_SAFARI, "phone", {}, (fake, hook) => ({
+      create: (request) => {
+        hook({ phase: "issued", kind: "create", request })
+        return Promise.reject(new DOMException(message, "NotReadableError"))
+      },
+      assert: (request) => fake.assert(request),
+    }))
+    await toName()
+    await signUp()
+    await until(() => passkeyProps(pings).length > 0)
+
+    expect(passkeyProps(pings)).toEqual([
+      expect.objectContaining({
+        ceremony: "create",
+        outcome: "failed",
+        reason: "request_failed",
+        error_name: "NotReadableError",
+        platform_authenticator: "unknown",
+        prompts: "1",
+      }),
+    ])
+    expect(pings.find((p) => p.event === "passkey_ceremony")!.raw).not.toContain(
+      "credential manager",
+    )
+  })
+
+  it("a phone creation that threw a nameless or free-text error reports other", async () => {
+    const pings = stubFetch()
+    await load(PHONE_SAFARI, "phone", {}, (fake, hook) => ({
+      create: (request) => {
+        hook({ phase: "issued", kind: "create", request })
+        return Promise.reject(Object.assign(new Error("tag taken"), { name: "@alice taken" }))
+      },
+      assert: (request) => fake.assert(request),
+    }))
+    await toName()
+    await signUp()
+    await until(() => passkeyProps(pings).length > 0)
+
+    expect(passkeyProps(pings)).toEqual([
+      expect.objectContaining({ outcome: "failed", reason: "request_failed", error_name: "other" }),
+    ])
+    expect(pings.find((p) => p.event === "passkey_ceremony")!.raw).not.toContain("@alice")
   })
 
   it("a laptop below the browser floor sends one refusal and no request, however often it is tried", async () => {
@@ -208,6 +263,7 @@ describe("the register screen reports each passkey attempt once", () => {
       route: "unknown",
       prompts: "0",
       device_class: "laptop",
+      extension: "none",
       os: "macos",
       browser: "safari",
       browser_major: 17,

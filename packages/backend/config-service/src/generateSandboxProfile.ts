@@ -75,6 +75,8 @@ export interface SandboxProfileInputs {
   endpoints: SandboxEndpoints
   /** A Sky deployment beside the DAI one: its portal in the manifest, and the escrow factory it lacks. */
   savings?: { portal: string; skyEscrowFactory: string }
+  /** A profile whose versions stay beside the new current one: the deployments a cutover retired. */
+  retired?: ConfigProfile
   now?: () => Date
   warn?: (message: string) => void
 }
@@ -208,6 +210,9 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   ]
 
   const publishedAt = (input.now?.() ?? new Date()).getTime()
+  const versionId = input.retired
+    ? nextVersionId(Object.keys(input.retired.versions))
+    : SANDBOX_VERSION_ID
   const document = {
     profileId: SANDBOX_PROFILE_ID,
     network: Network.SANDBOX,
@@ -219,9 +224,10 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
       xmtpEnv: "dev",
       rollupVersion: tuple.rollupVersion,
     },
-    current: SANDBOX_VERSION_ID,
+    current: versionId,
     versions: {
-      [SANDBOX_VERSION_ID]: {
+      ...input.retired?.versions,
+      [versionId]: {
         schemaVersion: "1",
         // The deploy's own commit — never HEAD, which a warm relaunch would misattribute.
         gitSha: envelope.gitSha,
@@ -254,6 +260,15 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   }
 }
 
+/** The patch after the highest of `ids`. */
+function nextVersionId(ids: string[]): string {
+  const [major, minor, patch] = ids
+    .map((id) => id.split(".").map(Number))
+    .sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!)
+    .at(-1)!
+  return `${major}.${minor}.${patch! + 1}`
+}
+
 /** serve.ts re-reads per request, so a partial write must never be servable. */
 export function writeProfileFile(path: string, profile: ConfigProfile): void {
   mkdirSync(dirname(path), { recursive: true })
@@ -283,12 +298,14 @@ function parseArgs(argv: string[]): {
   manifestPath: string
   outDir: string
   savings?: { portal: string; skyEscrowFactory: string }
+  retirePrevious: boolean
 } {
   let envelopePath: string | undefined
   let manifestPath = DEFAULT_MANIFEST_PATH
   let outDir = DEFAULT_OUTPUT_DIR
   let savingsPortal: string | undefined
   let skyEscrowFactory: string | undefined
+  let retirePrevious = false
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === "--") continue // pnpm forwards the script-arg separator verbatim
@@ -297,6 +314,7 @@ function parseArgs(argv: string[]): {
     else if (arg === "--out-dir") outDir = argv[++i]
     else if (arg === "--savings-portal") savingsPortal = argv[++i]
     else if (arg === "--sky-escrow-factory") skyEscrowFactory = argv[++i]
+    else if (arg === "--retire-previous") retirePrevious = true
     else throw new Error(`unknown argument: ${arg}`)
   }
   if (!envelopePath) throw new Error("--envelope <path> is required: the sandbox deploy's envelope")
@@ -304,19 +322,22 @@ function parseArgs(argv: string[]): {
     throw new Error("--savings-portal and --sky-escrow-factory name one Sky deployment together")
   const savings =
     savingsPortal && skyEscrowFactory ? { portal: savingsPortal, skyEscrowFactory } : undefined
-  return { envelopePath, manifestPath, outDir, savings }
+  return { envelopePath, manifestPath, outDir, savings, retirePrevious }
 }
 
 async function main() {
-  const { envelopePath, manifestPath, outDir, savings } = parseArgs(process.argv.slice(2))
+  const { envelopePath, manifestPath, outDir, savings, retirePrevious } = parseArgs(
+    process.argv.slice(2),
+  )
+  // The file layer requires `<profileId>.json`, so the name is never an operator's choice.
+  const path = join(outDir, `${SANDBOX_PROFILE_ID}.json`)
   const profile = await buildSandboxProfile({
     envelope: readJson(envelopePath, "deployment manifest envelope"),
     manifest: readJson(manifestPath, "sandbox oxide manifest"),
     endpoints: sandboxEndpoints(),
     savings,
+    ...(retirePrevious ? { retired: parseConfigProfile(readJson(path, "sandbox profile")) } : {}),
   })
-  // The file layer requires `<profileId>.json`, so the name is never an operator's choice.
-  const path = join(outDir, `${profile.profileId}.json`)
   writeProfileFile(path, profile)
   console.log(`wrote ${profile.profileId} profile → ${path} (expires ${profile.expiresAt})`)
 }
