@@ -31,6 +31,8 @@ runs:
           vendor/oxide/noir-projects/frozen_notes_refund/target
           vendor/oxide/noir-projects/frozen_deposit_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
+        # packages/contracts/dist holds copies of the compiled artifacts, so the key names every input
+        # that can change one: the Noir sources and the build script, beside the TS sources.
         key:
           web-wallet-preview-deps-v3-${{ runner.os }}-${{ hashFiles( 'pnpm-lock.yaml',
           'packages/core/src/**', 'packages/core/package.json', 'packages/core/tsconfig.json',
@@ -38,6 +40,9 @@ runs:
           'packages/config-client/tsconfig.json', 'packages/passkey-web/src/**',
           'packages/passkey-web/package.json', 'packages/passkey-web/tsconfig.json',
           'packages/contracts/src/**', 'packages/contracts/package.json',
+          'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
+          'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
+          'scripts/build_contracts.sh',
           'packages/contracts/tsconfig.json', 'packages/proving-progress/src/**',
           'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
           'packages/sdk/src/**', 'packages/sdk/package.json', 'packages/sdk/tsconfig.json',
