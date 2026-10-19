@@ -49,6 +49,7 @@ import emptyArt from "../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "./ChatBubble"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import { TxDetailModal } from "../../ui/screens/TxDetailModal"
+import { SpeedUpWithdrawal } from "../withdraw/SpeedUpWithdrawal"
 import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
 import { buildActivityRows, txNoteFor, type ActivityRowView } from "../../ui/screens/activityView"
 import {
@@ -772,6 +773,7 @@ export function ContactDetailScreen() {
         <WithdrawalDetailModal
           record={withdrawalDetail.record}
           amount={withdrawalDetail.amount}
+          speedUp={<SpeedUpWithdrawal record={withdrawalDetail.record} />}
           onClose={() => setWithdrawalDetail(undefined)}
         />
       )}

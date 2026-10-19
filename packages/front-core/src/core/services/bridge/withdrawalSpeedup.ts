@@ -185,6 +185,25 @@ export function speedsUpEpoch(
   )
 }
 
+/**
+ * The epoch the checkpoint holding a burn sits in, read off the chain.
+ *
+ * A record's `startTime` is stamped when its burn is seeded, before proving, so on a device where
+ * proving crosses an epoch boundary it names the epoch before the one the burn landed in. The
+ * checkpoint's own slot is the only answer that cannot drift.
+ */
+export async function epochOfCheckpoint(
+  node: Pick<WithdrawalSpeedupNode, "getCheckpointsData">,
+  constants: SpeedupRollupConstants,
+  checkpointNumber: number,
+): Promise<EpochNumber | undefined> {
+  const [checkpoint] = await node.getCheckpointsData({
+    from: CheckpointNumber(checkpointNumber),
+    limit: 1,
+  })
+  return checkpoint ? getEpochAtSlot(checkpoint.header.slotNumber, constants) : undefined
+}
+
 export type WithdrawalSpeedupNode = Pick<
   AztecNode,
   "getL1Constants" | "getL1ContractAddresses" | "getCheckpointNumber" | "getCheckpointsData"

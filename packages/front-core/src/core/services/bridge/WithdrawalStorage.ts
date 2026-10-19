@@ -260,7 +260,28 @@ export class WithdrawalStorage {
       }
     })
     this.indexReplace(previousHash, stored!)
+    if (stored!.speedUpOf) await this.refreshSpeedUpTip(stored!.speedUpOf)
     return stored!
+  }
+
+  /**
+   * Recompute `speedUpTip` on the withdrawal that `parentLocalId` names, from the speed-up burns
+   * that have mined for it.
+   *
+   * Recomputed from the burns rather than added to, so a re-mine, a rescan or a second confirmation
+   * cannot count one tip twice. It runs wherever a mine is confirmed, so a burn whose sender lost
+   * its receipt to a reload still has its cost shown: the child is hidden from the feed, and this
+   * is the only place its tip surfaces.
+   */
+  private async refreshSpeedUpTip(parentLocalId: string): Promise<void> {
+    const spent = this.list()
+      .filter((r) => r.speedUpOf === parentLocalId && r.phase !== "failed" && r.blockNumber != null)
+      .reduce((total, r) => total + (r.proverTip != null ? BigInt(r.proverTip) : 0n), 0n)
+    const parent = this.get(parentLocalId)
+    if (!parent || (parent.speedUpTip ?? "0") === spent.toString()) return
+    await this.store.updateRecord(parentLocalId.toLowerCase(), (existing) =>
+      existing ? { ...existing, speedUpTip: spent.toString() } : existing,
+    )
   }
 
   /**

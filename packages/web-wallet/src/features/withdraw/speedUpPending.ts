@@ -7,9 +7,8 @@
  */
 import { useEffect, useState } from "react"
 import {
-  burnPosition,
+  epochOfCheckpoint,
   speedsUpEpoch,
-  type SpeedupRollupConstants,
   type WithdrawalRecord,
   type WithdrawalSpeedupNode,
 } from "@obsidion/front-core"
@@ -22,25 +21,9 @@ import {
 } from "./useFasterWithdrawal"
 import { SWAP_QUOTE_REFRESH_MS } from "./withdrawQuote"
 
-/**
- * The epoch the record's burn landed in, from when it was first seen mined.
- *
- * Undefined where that time is not the burn's: a rebuilt record's `startTime` is the rebuild's
- * clock, which would name the wrong epoch and buy a tip that speeds nothing up.
- */
-export function pendingBurnEpoch(
-  constants: SpeedupRollupConstants,
-  record: Pick<WithdrawalRecord, "startTime" | "startTimeEstimated">,
-): ReturnType<typeof burnPosition>["epoch"] | undefined {
-  if (record.startTimeEstimated) return undefined
-  return burnPosition(constants, record.startTime / 1000).epoch
-}
 
 /** The fields a commitment is read off; `record` is the waiting withdrawal, `all` the whole store. */
-export type SpeedUpRecord = Pick<
-  WithdrawalRecord,
-  "localId" | "proverTip" | "startTime" | "startTimeEstimated"
->
+export type SpeedUpRecord = Pick<WithdrawalRecord, "localId" | "proverTip" | "blockNumber">
 export type SpeedUpSibling = Pick<WithdrawalRecord, "speedUpOf" | "proverTip" | "phase">
 
 /**
@@ -83,9 +66,11 @@ export async function loadSpeedUpOffer(
   all: readonly SpeedUpSibling[] = [],
 ): Promise<FasterWithdrawal | undefined> {
   const { committed, inFlight } = speedUpCommitment(record, all)
-  if (inFlight) return undefined
+  if (inFlight || record.blockNumber == null) return undefined
   const constants = await node.getL1Constants()
-  const epoch = pendingBurnEpoch(constants, record)
+  // Off the checkpoint the burn landed in. `startTime` is stamped before proving, so it names the
+  // wrong epoch wherever proving crossed a boundary.
+  const epoch = await epochOfCheckpoint(node, constants, record.blockNumber)
   if (epoch === undefined) return undefined
   if (!speedsUpEpoch(constants, epoch, Date.now() / 1000, await burnLanding())) return undefined
   const offer = fasterWithdrawalOffer(await loadFasterWithdrawal(node))

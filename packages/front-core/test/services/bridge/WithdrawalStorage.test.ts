@@ -551,3 +551,49 @@ describe("failInterruptedSubmissions", () => {
     expect(await store.failInterruptedSubmissions(NOW)).toEqual([])
   })
 })
+
+describe("speed-up tips on the withdrawal they were spent for", () => {
+  /** A tip-only burn sent to speed `parent` up. It is hidden from the feed, so the parent's
+   *  `speedUpTip` is the only place its cost ever shows. */
+  const speedUp = (localId: string, proverTip: string, over: OverrideableFields = {}) =>
+    makeRecord({ localId, speedUpOf: "local-1", proverTip, phase: "submitting", ...over })
+
+  it("stamps the parent when a speed-up burn mines", async () => {
+    const store = await newStore()
+    await store.create(makeRecord())
+    await store.create(speedUp("su-1", "250"))
+    expect(store.get("local-1")?.speedUpTip).toBeUndefined()
+
+    await store.markMined("su-1", VALID_TX, 100, "250")
+    expect(store.get("local-1")?.speedUpTip).toBe("250")
+  })
+
+  it("counts a tip once however often the mine is confirmed", async () => {
+    const store = await newStore()
+    await store.create(makeRecord())
+    await store.create(speedUp("su-1", "250"))
+
+    await store.markMined("su-1", VALID_TX, 100, "250")
+    // A rescan or a re-verification runs it again; recomputing from the burns keeps it at one.
+    await store.markMined("su-1", VALID_TX, 100, "250")
+    expect(store.get("local-1")?.speedUpTip).toBe("250")
+  })
+
+  it("adds a second speed-up burn to the first", async () => {
+    const store = await newStore()
+    await store.create(makeRecord())
+    await store.create(speedUp("su-1", "250"))
+    await store.create(speedUp("su-2", "40"))
+
+    await store.markMined("su-1", VALID_TX, 100, "250")
+    await store.markMined("su-2", OTHER_TX, 101, "40")
+    expect(store.get("local-1")?.speedUpTip).toBe("290")
+  })
+
+  it("leaves an ordinary withdrawal's mine alone", async () => {
+    const store = await newStore()
+    await store.create(makeRecord())
+    await store.markMined("local-1", VALID_TX, 100, "1000000")
+    expect(store.get("local-1")?.speedUpTip).toBeUndefined()
+  })
+})

@@ -80,6 +80,7 @@ export {
   DEFAULT_PROOF_LATENCY,
   WithdrawalSpeedupEstimator,
   burnPosition,
+  epochOfCheckpoint,
   estimateWithdrawalSpeedup,
   speedsUpEpoch,
 } from "./withdrawalSpeedup"

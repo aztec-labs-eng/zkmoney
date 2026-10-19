@@ -310,7 +310,7 @@ export function submitSpeedUpBurn(
       onStage("building")
       // The recipient is never paid, but the payload commits to one: reuse the parent's.
       const ctx = await burnContext(deps, parent.recipient)
-      const { record, mined } = await runSponsoredBurn(
+      const { record } = await runSponsoredBurn(
         op,
         deps,
         ctx,
@@ -323,22 +323,13 @@ export function submitSpeedUpBurn(
         },
         onStage,
       )
-      // Only a mined burn spent its tip; one left to the chain is stamped by nobody until it lands.
-      if (mined) await addSpeedUpTip(parent.localId, proverTip)
+      // `speedUpTip` is stamped by the store when the burn mines, which also covers a burn this
+      // call never saw land.
       return record
     },
   )
 }
 
-/** Add a spent speed-up tip to the withdrawal it was sent for, leaving that record's phase alone. */
-async function addSpeedUpTip(parentLocalId: string, proverTip: bigint): Promise<void> {
-  const store = getWithdrawalStore()
-  await store.load()
-  const parent = store.get(parentLocalId)
-  if (!parent) return
-  const total = (parent.speedUpTip != null ? BigInt(parent.speedUpTip) : 0n) + proverTip
-  await store.patch(parentLocalId, { phase: parent.phase, speedUpTip: total.toString() })
-}
 
 /** A mined burn: what `markMined` stores. */
 export interface BurnResult {
