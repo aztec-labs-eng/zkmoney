@@ -104,13 +104,8 @@ export interface MetadataMigrationSource {
    * `first` after the source's exit, each later one at least `later`.
    */
   quote?(minimums: { first: bigint; later: bigint }): Promise<MigrationSourceQuote>
-  /** Everything the source holds; `first` is the first batch once its carrier is sent. */
-  holdings?(sentFirst?: () => Promise<string | undefined>): Promise<bigint>
-  /**
-   * The first batch's deposit is imported: it stops counting on the source once the balance shows
-   * it. Whether it is marked received.
-   */
-  received?(id: string): Promise<boolean>
+  /** Everything the source holds for the account. */
+  holdings?(): Promise<bigint>
 }
 
 /** Funds still on the source, read from chain. A refund counts until it executes on L1. */
@@ -149,6 +144,8 @@ export interface MetadataMigrationServiceOptions
   consentPrompts?(): Promise<boolean>
   /** Scan bound captured before publication, persisted with the signed plan. */
   fromBlock?: bigint
+  /** Whether a balance read begun now is stored. Absent: an import is enough. */
+  confirmBalance?(): Promise<boolean>
 }
 
 /** What a preparation saves before it signs, so resuming it asks for the same approvals. */
@@ -508,17 +505,13 @@ export class MetadataMigrationService {
   }
 
   /** What the source holds for the account, or undefined when it can't say. */
-  async holdings(
-    run: () => Promise<{ plan?: string; bootstrapTx?: string; phase?: string } | undefined>,
-  ): Promise<bigint | undefined> {
-    const source = this.options.source
-    if (!source.holdings) return undefined
-    return source.holdings(async () => {
-      const record = await run()
-      const plan = record?.plan ? (JSON.parse(record.plan) as Plan) : undefined
-      // A done run's first deposit is in the balance, stamped or, on an older run, not.
-      return record?.bootstrapTx && record.phase !== "done" ? plan?.sourceBatch : undefined
-    })
+  async holdings(): Promise<bigint | undefined> {
+    return this.options.source.holdings?.()
+  }
+
+  /** Whether the balance holds everything the run imported, so the run may be done. */
+  async confirmBalance(): Promise<boolean> {
+    return (await this.options.confirmBalance?.()) ?? true
   }
 
   private async recurring(): Promise<boolean> {

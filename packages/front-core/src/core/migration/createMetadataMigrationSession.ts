@@ -29,7 +29,6 @@ import { readResolverOperatorRecords } from "../../oxide/resolverOperatorRecords
 import type { IStorageAdapter, StorageLock } from "../storages/adapter"
 import { sipaSweepsReceived, type SIPADepositStore } from "../services/deposits/SIPADepositStore"
 import { MetadataMigrationController } from "./MetadataMigrationController"
-import type { MetadataMigrationRecord } from "./metadataMigrationFlow"
 import { MigrationFundingStore } from "./MigrationFundingStore"
 import { ApprovalGate, savedChallengeSigner, webAuthnAssertionCodec } from "./savedApprovals"
 import type { UpgradeActivity } from "./upgradeActivity"
@@ -52,7 +51,7 @@ export interface MetadataMigrationSessionOptions {
   activity?: UpgradeActivity
   /** The deposit rail's records: the rail observes and claims the migration's SIPAs. */
   deposits: Pick<SIPADepositStore, "load" | "get">
-  /** Whether a balance read begun after an import shows it, stored durably. */
+  /** Whether a balance read begun now is stored: a run is done only once it holds all it imported. */
   confirmBalance?(): Promise<boolean>
   /** Stores what the source holds; `anchor` is the L1 block its read began at, so no older read lands last. */
   holdings?(amount: bigint, anchor: number): Promise<void>
@@ -67,12 +66,7 @@ export interface MetadataMigrationSessionOptions {
       | "owner"
       | "destination"
       | "received"
-    > & {
-      tokenService: TokenService
-      confirmBalance?(): Promise<boolean>
-      /** Reads and stores what the source holds again; false when that failed. Never throws. */
-      holdingsChanged(): Promise<boolean>
-    },
+    > & { tokenService: TokenService },
     batches: MigrationFundingStore,
     /** Wraps the source's refund signer so each approval is asked for once. */
     savedRefundSigner: (sign: RefundChallengeSigner) => RefundChallengeSigner,
@@ -124,10 +118,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     if (!o.holdings) return true
     try {
       const anchor = Number(await o.client.getBlockNumber({ cacheTime: 0 }))
-      const amount = await service.holdings(async () => {
-        const raw = await o.storage.getItem(o.key)
-        return raw ? (JSON.parse(raw) as MetadataMigrationRecord) : undefined
-      })
+      const amount = await service.holdings()
       if (amount !== undefined) await o.holdings(amount, anchor)
       return true
     } catch (error) {
@@ -136,7 +127,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     }
   }
   const source = await o.source(
-    { ...context, confirmBalance: o.confirmBalance, holdingsChanged: holdings },
+    context,
     new MigrationFundingStore(storage, `${o.key}/source`),
     (sign) => savedChallengeSigner(sign, o.storage, approvals, webAuthnAssertionCodec, gate),
   )
@@ -157,6 +148,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     source,
     client: o.client,
     wallet: o.wallet,
+    confirmBalance: o.confirmBalance,
     record: {
       l2Address: o.account.getAddress().toString() as Hex,
       rollupVersion: destination.rollupVersion,

@@ -48,7 +48,6 @@ function fixture(
     deposit("b"),
     deposit("c"),
   ],
-  hooks: { confirmBalance?(): Promise<boolean>; holdingsChanged?(): Promise<boolean> } = {},
 ) {
   const saved = new Map<string, MigrationFundingBatch>()
   const order: string[] = []
@@ -83,7 +82,6 @@ function fixture(
   }
   const options = {
     received: chain.received,
-    ...hooks,
     runtime,
     destinationAsset: "0x0000000000000000000000000000000000000001",
     destination: { portal: "0x01", factory: "0x01", rollupVersion: 5n },
@@ -373,157 +371,5 @@ describe("counting what the source holds", () => {
     const f = fixture([deposit("a"), deposit("dust", TIP)])
 
     expect(await f.make().holdings()).toBe(21n * TIP + 7n)
-  })
-
-  it("counts a sent batch until it is marked refunded, even once its refund leaves the source", async () => {
-    const f = fixture([deposit("a"), deposit("b")])
-    const source = f.make()
-    await source.prepareRemaining(3n)
-    await source.recoverRemaining()
-    f.spent.add("a")
-
-    expect(await source.holdings()).toBe(40n * TIP + 7n)
-    await source.reconcileRemaining()
-    f.spent.add("b")
-    expect(f.saved.get("remaining-0")).toMatchObject({ refunded: true })
-    expect(await source.holdings()).toBe(20n * TIP + 7n)
-  })
-
-  it("counts the first batch, once sent, until it is received", async () => {
-    const f = fixture([deposit("a"), deposit("b")])
-    const source = f.make()
-    const first = (await source.prepare("0x0000000000000000000000000000000000000002", 3n)).id
-    f.spent.add(f.saved.get(first)!.sourceSelection![0]!)
-
-    expect(await source.holdings()).toBe(20n * TIP + 7n)
-    expect(await source.holdings(async () => first)).toBe(40n * TIP + 7n)
-    await source.received(first)
-    expect(await source.holdings(async () => first)).toBe(20n * TIP + 7n)
-  })
-
-  // A run published and refunded while the source was read: the read must still count it.
-  it("asks whether the first batch is sent only after reading the source", async () => {
-    const f = fixture([deposit("a"), deposit("b")])
-    const source = f.make()
-    const first = (await source.prepare("0x0000000000000000000000000000000000000002", 3n)).id
-    let sent = false
-    const read = f.runtime.candidates.getMockImplementation()!
-    f.runtime.candidates.mockImplementationOnce(async () => {
-      const inventory = await read()
-      sent = true
-      f.spent.add(f.saved.get(first)!.sourceSelection![0]!)
-      return { ...inventory, candidates: inventory.candidates.filter((c) => !f.spent.has(c.id)) }
-    })
-
-    expect(await source.holdings(async () => (sent ? first : undefined))).toBe(40n * TIP + 7n)
-  })
-})
-
-describe("handing a batch to the balance", () => {
-  it("reads the source again once a batch is marked refunded, before importing its deposit", async () => {
-    const order: string[] = []
-    const f = fixture([deposit("a")], {
-      holdingsChanged: async () => {
-        order.push(`holdings, refunded ${f.saved.get("remaining-0")?.refunded}`)
-        return true
-      },
-    })
-    chain.received.mockImplementation(async () => (order.push("import"), true))
-    const source = f.make()
-    await source.prepareRemaining(3n)
-    await source.recoverRemaining()
-    f.spent.add("a")
-    order.length = 0
-
-    await source.reconcileRemaining()
-    await source.reconcileRemaining()
-
-    expect(order).toEqual(["holdings, refunded true", "import"])
-  })
-
-  it("marks a batch received only once the balance shows its deposit", async () => {
-    const confirmBalance = vi.fn(async () => false)
-    const f = fixture([deposit("a")], { confirmBalance })
-    const source = f.make()
-    await source.prepareRemaining(3n)
-    await source.recoverRemaining()
-    f.spent.add("a")
-    chain.received.mockResolvedValue(true)
-
-    await source.reconcileRemaining()
-    expect(f.saved.get("remaining-0")).toMatchObject({ refunded: true })
-    expect(f.saved.get("remaining-0")?.received).toBeUndefined()
-
-    confirmBalance.mockResolvedValue(true)
-    await source.reconcileRemaining()
-    expect(f.saved.get("remaining-0")).toMatchObject({ received: true })
-  })
-
-  // The SIPA processor may import the deposit first: the import is then a no-op that still succeeds.
-  it("marks a batch received after the deposit was already imported elsewhere", async () => {
-    const f = fixture([deposit("a")], { confirmBalance: async () => true })
-    const source = f.make()
-    await source.prepareRemaining(3n)
-    await source.recoverRemaining()
-    f.spent.add("a")
-    chain.received.mockResolvedValue(true)
-
-    await source.reconcileRemaining()
-
-    expect(f.saved.get("remaining-0")).toMatchObject({ refunded: true, received: true })
-  })
-
-  it("stamps the first batch once the balance shows it, and only once", async () => {
-    const confirmBalance = vi.fn(async () => false)
-    const holdingsChanged = vi.fn(async () => true)
-    const f = fixture([deposit("a")], { confirmBalance, holdingsChanged })
-    const source = f.make()
-    const first = (await source.prepare("0x0000000000000000000000000000000000000002", 3n)).id
-
-    expect(await source.received(first)).toBe(false)
-    expect(f.saved.get(first)?.received).toBeUndefined()
-    confirmBalance.mockResolvedValue(true)
-    expect(await source.received(first)).toBe(true)
-    expect(await source.received(first)).toBe(true)
-
-    expect(f.saved.get(first)).toMatchObject({ refunded: true, received: true })
-    expect(confirmBalance).toHaveBeenCalledTimes(2)
-    expect(holdingsChanged).toHaveBeenCalledTimes(1)
-  })
-
-  it("reads the source again on each reconcile until a read after a refund succeeds", async () => {
-    const holdingsChanged = vi.fn(async () => true)
-    const f = fixture([deposit("a")], { holdingsChanged })
-    const source = f.make()
-    await source.prepareRemaining(3n)
-    await source.recoverRemaining()
-    f.spent.add("a")
-    holdingsChanged.mockClear()
-    holdingsChanged.mockResolvedValue(false)
-
-    await source.reconcileRemaining()
-    holdingsChanged.mockResolvedValue(true)
-    await source.reconcileRemaining()
-    await source.reconcileRemaining()
-
-    expect(holdingsChanged).toHaveBeenCalledTimes(2)
-  })
-
-  // A read that failed before a reload is owed by the next session's source too.
-  it("reads the source again on a new session's first reconcile", async () => {
-    const holdingsChanged = vi.fn(async () => true)
-    const f = fixture([deposit("a")], { holdingsChanged })
-    const source = f.make()
-    await source.prepareRemaining(3n)
-    await source.recoverRemaining()
-    f.spent.add("a")
-    await source.reconcileRemaining()
-    holdingsChanged.mockClear()
-
-    const next = f.make()
-    await next.reconcileRemaining()
-    await next.reconcileRemaining()
-
-    expect(holdingsChanged).toHaveBeenCalledTimes(1)
   })
 })

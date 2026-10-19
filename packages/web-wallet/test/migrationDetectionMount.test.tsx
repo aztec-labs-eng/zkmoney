@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
   fee: vi.fn(),
   railPending: undefined as boolean | undefined,
   railReadFailed: false,
+  balance: { walletBalance: "0.00", balanceKnown: true },
   registrations: [] as { l2Address: string }[],
   demo: false,
 }))
@@ -47,6 +48,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     useAztecContext: () => h.aztec,
     useAccountContext: () => h.account,
     useAssetContext: () => h.asset.current,
+    useBalance: () => h.balance,
     useContractServiceContext: () => h.contracts,
     bootPriority: { whenReady: async () => {} },
     checkSpentViaPaylinkService: () => async () => new Map(),
@@ -142,6 +144,9 @@ const { oldVersionScope, useOldVersionHoldings } = await import(
   "../src/features/migration/oldVersionBalance"
 )
 const { BalanceStorage } = await import("@obsidion/front-core")
+const { acquireUpgradeLock, showHomeMain, upgradeLock } = await import(
+  "../src/features/migration/upgradeLock"
+)
 
 const incomplete: HistoricResidualSummary = {
   tuple: { portal: "0x" + "01".repeat(20), l2Token: "0x" + "01".repeat(32) } as never,
@@ -171,6 +176,8 @@ beforeEach(() => {
   h.registrations = []
   h.demo = false
   h.account.obsidionAccount = ACCOUNT
+  walletStorage.removeItem("webwallet.upgradeLock/0xabc")
+  walletStorage.removeItem("webwallet.version/0xabc")
   h.probe.mockResolvedValue(null)
   // 0.1 tip, 0.05 old-portal cut, 0.3 arrival fee.
   h.fee.mockResolvedValue({
@@ -2127,5 +2134,132 @@ describe("MigrationDetectionMount — profile repoint", () => {
       later!.click()
     })
     expect(repointModal()).toBeNull()
+  })
+})
+
+describe("MigrationDetectionMount — the upgrade lock", () => {
+  const current = {
+    ...incomplete.tuple,
+    portal: BOOTED_PORTAL,
+    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+  }
+  const source: HistoricResidualSummary = {
+    ...incomplete,
+    tuple: { ...incomplete.tuple, portal: "0x" + "03".repeat(20) } as never,
+    frozen: true,
+    incomplete: false,
+    sweptDeposits: 2,
+  }
+  let needed: Promise<boolean>
+  const session = () =>
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: {
+        quote: async () => ({ movable: 20n * 10n ** 18n, stranded: 0n, waiting: 0n }),
+        needsMigration: () => needed,
+      },
+      holdings: async () => true,
+    })
+  const nothingLeft = () =>
+    h.probe.mockResolvedValue({ current, historic: [], residuals: [], pendingWithdrawals: 0 })
+  const lock = () => upgradeLock("0xabc")
+  const run = `metadata-migration/${BOOTED_PORTAL.toLowerCase()}/${"0x" + "03".repeat(20)}/0xabc`
+
+  beforeEach(() => {
+    needed = Promise.resolve(false)
+    h.railPending = false
+  })
+  afterEach(async () => {
+    await webStorage.removeItem("metadata-migration/runs")
+    await webStorage.removeItem(run)
+  })
+
+  it("holds Home's figure from before the run sends anything", async () => {
+    withTokenService()
+    session()
+    h.probe.mockResolvedValue({
+      current,
+      historic: [source.tuple],
+      residuals: [source],
+      pendingWithdrawals: 0,
+    })
+    showHomeMain("0xabc", 7n)
+    let atStart: unknown
+    h.runMetadata.mockImplementation(async () => {
+      atStart = lock()
+      return new Promise(() => {})
+    })
+    await render()
+    await act(async () => button("Upgrade now")!.click())
+
+    expect(atStart).toEqual({ state: "held", main: 7n })
+  })
+
+  it("opens and marks the account current once nothing is left to upgrade", async () => {
+    await acquireUpgradeLock("0xabc", 7n)
+    withTokenService()
+    session()
+    nothingLeft()
+    await render({ request: false })
+
+    expect(upgradeStatus().state).toBe("none")
+    expect(lock()).toEqual({ state: "released" })
+  })
+
+  it("stays held while a probe reads nothing, as on a sign-out mid-check", async () => {
+    await acquireUpgradeLock("0xabc", 7n)
+    await render({ request: false })
+
+    expect(upgradeStatus().state).toBe("checking")
+    expect(lock()).toEqual({ state: "held", main: 7n })
+  })
+
+  it("stays held until this inventory's registration check answers", async () => {
+    await acquireUpgradeLock("0xabc", 7n)
+    withTokenService()
+    let answer!: (needed: boolean) => void
+    needed = new Promise((resolve) => (answer = resolve))
+    session()
+    nothingLeft()
+    await render({ request: false })
+    expect(lock().state).toBe("held")
+
+    await act(async () => answer(false))
+    expect(lock().state).toBe("released")
+  })
+
+  it("leaves old versions out of Home once the lock is taken, and after it opens", async () => {
+    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    await BalanceStorage.get(webStorage).updateBalance(
+      oldVersionScope(source.tuple.portal, "0xabc"),
+      source.tuple.l2Token,
+      5n,
+    )
+    let total = () => -1n
+    function Holdings() {
+      const held = useOldVersionHoldings().total
+      total = () => held
+      return null
+    }
+    const show = () => act(async () => root.render(<Holdings />))
+    await show()
+    expect(total()).toBe(5n)
+
+    await acquireUpgradeLock("0xabc", 7n)
+    await show()
+    expect(total()).toBe(0n)
+
+    const { releaseUpgradeLock } = await import("../src/features/migration/upgradeLock")
+    await releaseUpgradeLock("0xabc")
+    await show()
+    expect(total()).toBe(0n)
+  })
+
+  it("is taken, with no figure, for a run an older build left unfinished", async () => {
+    await webStorage.setItem("metadata-migration/runs", JSON.stringify([run]))
+    await webStorage.setItem(run, JSON.stringify({ phase: "arriving" }))
+    await render({ request: false })
+
+    expect(lock()).toEqual({ state: "held", main: undefined })
   })
 })

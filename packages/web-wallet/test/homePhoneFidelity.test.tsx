@@ -18,9 +18,11 @@ const state = vi.hoisted(() => ({
   activityReads: 0,
   savingsEntries: [] as { id: string; ts: number; node: ReactNode }[],
   growing: false,
-  arriving: { main: 0n, savings: 0n, upgrading: 0n },
+  arriving: { main: 0n, savings: 0n },
   walletBalance: "0",
   oldHoldings: { total: 0n, pending: false },
+  lock: { state: "pending", checked: true } as { state: string; main?: bigint; checked: boolean },
+  shownMain: [] as unknown[][],
   savingsLedger: undefined as
     | {
         basis: bigint
@@ -103,7 +105,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
-  loadWalletIdentity: () => ({ handle: "alice" }),
+  loadWalletIdentity: () => ({ handle: "alice", address: "0xabc" }),
 }))
 vi.mock("../src/features/onboarding/LostRegistrationNoticeCard", () => ({
   LostRegistrationNoticeCard: () => <div>Recover registration</div>,
@@ -224,6 +226,10 @@ vi.mock("../src/ui/hooks", async (original) => ({
 vi.mock("../src/features/migration/oldVersionBalance", () => ({
   useOldVersionHoldings: () => state.oldHoldings,
 }))
+vi.mock("../src/features/migration/upgradeLock", () => ({
+  useUpgradeLock: () => state.lock,
+  showHomeMain: (...args: unknown[]) => state.shownMain.push(args),
+}))
 vi.mock("../src/ui/screens/useActivityEntries", () => ({
   useActivityEntries: () => {
     state.activityReads++
@@ -256,9 +262,11 @@ beforeEach(() => {
   state.savings = { available: false, position: null, hydrated: false, moves: [] }
   state.savingsLedger = undefined
   state.savingsEntries = []
-  state.arriving = { main: 0n, savings: 0n, upgrading: 0n }
+  state.arriving = { main: 0n, savings: 0n }
   state.walletBalance = "0"
   state.oldHoldings = { total: 0n, pending: false }
+  state.lock = { state: "pending", checked: true }
+  state.shownMain = []
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
   resetRunningClaimsForTests()
 })
@@ -540,7 +548,7 @@ describe("Savings earnings", () => {
   it("counts funds on their way where they land, and keeps them out of the earnings", async () => {
     state.savings = funded
     state.savingsLedger = ledger(950n * WAD, 2)
-    state.arriving = { main: 25n * WAD, savings: (79_937n * WAD) / 100n, upgrading: 0n }
+    state.arriving = { main: 25n * WAD, savings: (79_937n * WAD) / 100n }
     try {
       await renderHome(true, "/savings")
       act(() => host.querySelector<HTMLButtonElement>('[aria-label="Select account"]')!.click())
@@ -549,7 +557,7 @@ describe("Savings earnings", () => {
       expect(host.querySelector(".ww-account-switcher__total b")?.textContent).toBe("$1,824.37")
       expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$50.00 earned")
     } finally {
-      state.arriving = { main: 0n, savings: 0n, upgrading: 0n }
+      state.arriving = { main: 0n, savings: 0n }
     }
   })
 
@@ -792,7 +800,7 @@ describe("Home over an upgrade", () => {
 
   it("shows what the old version holds before the upgrade, with no invitation to deposit", async () => {
     state.oldHoldings = { total: 100n * WAD, pending: false }
-    state.arriving = { main: 100n * WAD, savings: 0n, upgrading: 100n * WAD }
+    state.arriving = { main: 100n * WAD, savings: 0n }
 
     await renderHome(false)
 
@@ -811,24 +819,42 @@ describe("Home over an upgrade", () => {
     expect(host.textContent).not.toContain("Deposit funds")
   })
 
-  it("adds a batch on its way to the balance", async () => {
+  it("holds Main as it stood when the upgrade started, whatever has arrived since", async () => {
+    state.lock = { state: "held", main: 101n * WAD, checked: true }
     state.walletBalance = "40"
-    state.oldHoldings = { total: 2n * WAD, pending: false }
-    state.arriving = { main: 61n * WAD, savings: 0n, upgrading: 61n * WAD }
+    state.arriving = { main: 61n * WAD, savings: 0n }
 
     await renderHome(false)
 
     expect(balance()).toBe("$101.00")
+    expect(host.textContent).not.toContain("Deposit funds")
   })
 
-  it("shows the balance and the dust left once the upgrade is done", async () => {
-    state.walletBalance = "99.6"
-    state.oldHoldings = { total: 2n * WAD, pending: false }
-    state.arriving = { main: 2n * WAD, savings: 0n, upgrading: 2n * WAD }
+  it("shows no figure for an upgrade an older build started", async () => {
+    state.lock = { state: "held", checked: true }
+    state.walletBalance = "40"
 
     await renderHome(false)
 
-    expect(balance()).toBe("$101.60")
+    expect(balance()).toBe("—")
+  })
+
+  it("waits until this page has read the account's upgrade runs", async () => {
+    state.lock = { state: "pending", checked: false }
+
+    await renderHome(false)
+
+    expect(balance()).toBeUndefined()
+  })
+
+  it("offers the figure it shows to an upgrade's start, and none while held", async () => {
+    state.walletBalance = "40"
+    await renderHome(false)
+    expect(state.shownMain.at(-1)).toEqual(["0xabc", 40n * WAD])
+
+    state.lock = { state: "held", main: 7n, checked: true }
+    await renderHome(false)
+    expect(state.shownMain.at(-1)).toEqual(["0xabc", undefined])
   })
 
   it("invites a deposit once nothing is left to move", async () => {

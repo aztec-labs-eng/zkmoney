@@ -1355,7 +1355,7 @@ export function useActivityEntries(): ActivityEntriesState {
         main: activeTokenAddress ? balanceReadAt[activeTokenAddress.toLowerCase()] : undefined,
         savings: savingsPosition?.sharesReadAt,
       },
-      upgrades: upgradeRuns,
+      upgradeRecipients: upgrades.recipients(),
       oldVersions: oldHoldings.total,
     }),
     hydrated:

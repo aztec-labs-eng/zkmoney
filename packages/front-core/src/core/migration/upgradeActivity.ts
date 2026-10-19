@@ -73,6 +73,7 @@ export class UpgradeActivity {
   private static instances = new WeakMap<object, UpgradeActivity>()
   private listeners = new Set<() => void>()
   private cached: UpgradeBatchItem[] = []
+  private cachedRecipients: ReadonlySet<string> = new Set()
   private loads = 0
   private read = false
   private registering = Promise.resolve()
@@ -92,18 +93,23 @@ export class UpgradeActivity {
 
   /** Through the writing session's storage, which refuses another account's namespace. */
   async addRun(key: string, storage = this.storage): Promise<void> {
+    await this.register(key, storage)
+    await this.changed()
+  }
+
+  private register(key: string, storage: Pick<IStorageAdapter, "getItem" | "setItem">) {
     const register = this.registering.then(async () => {
       const runs = await this.runs(storage)
       if (!runs.includes(key)) await storage.setItem(RUNS_KEY, JSON.stringify([...runs, key]))
     })
     this.registering = register.catch(() => {})
-    await register
-    await this.changed()
+    return register
   }
 
   /**
-   * `storage` with each of run `key`'s writes reported here; the record's registers the run. A
-   * failed report never fails the write, which a send may be waiting on.
+   * `storage` with each of run `key`'s writes reported here. The run is listed before its record is
+   * written, or the write fails, so nothing it sends goes unlisted. A failed refresh never fails a
+   * write, which a send may be waiting on.
    */
   reporting(
     key: string,
@@ -112,8 +118,9 @@ export class UpgradeActivity {
     return {
       getItem: (k) => storage.getItem(k),
       setItem: async (k, value) => {
+        if (k === key) await this.register(key, storage)
         await storage.setItem(k, value)
-        void (k === key ? this.addRun(key, storage) : this.changed()).catch((error) =>
+        void this.changed().catch((error) =>
           logger.warn("[upgrade] activity refresh failed:", error),
         )
       },
@@ -125,6 +132,11 @@ export class UpgradeActivity {
     return this.cached
   }
 
+  /** Every deposit address a run's batches pay, lowercase, a live source's included. */
+  recipients(): ReadonlySet<string> {
+    return this.cachedRecipients
+  }
+
   /** A load has finished, so `items` is what storage held rather than nothing yet. */
   loaded(): boolean {
     return this.read
@@ -134,8 +146,11 @@ export class UpgradeActivity {
   async changed(): Promise<void> {
     const load = ++this.loads
     try {
-      const items = await this.load()
-      if (load === this.loads) this.cached = items
+      const { items, recipients } = await this.load()
+      if (load === this.loads) {
+        this.cached = items
+        this.cachedRecipients = recipients
+      }
     } finally {
       if (load === this.loads) {
         this.read = true
@@ -151,20 +166,29 @@ export class UpgradeActivity {
     }
   }
 
-  /** A refund batch: a live source's withdrawals carry no selection. */
-  private async batch(run: string, id: string): Promise<MigrationFundingBatch | undefined> {
+  /** A refund batch: a live source's withdrawals carry no selection, so only their address counts. */
+  private async batch(
+    run: string,
+    id: string,
+    recipients: Set<string>,
+    live = false,
+  ): Promise<MigrationFundingBatch | undefined> {
     const raw = await this.storage.getItem(`${run}/source/${id}`)
     const batch = raw ? (JSON.parse(raw) as MigrationFundingBatch) : undefined
-    return batch?.sourceSelection ? batch : undefined
+    if (batch) recipients.add(batch.recipient.toLowerCase())
+    return batch?.sourceSelection || (live && batch) ? batch : undefined
   }
 
-  private async load(): Promise<UpgradeBatchItem[]> {
+  private async load(): Promise<{ items: UpgradeBatchItem[]; recipients: Set<string> }> {
     const out: UpgradeBatchItem[] = []
+    const recipients = new Set<string>()
     for (const run of await this.runs()) {
       const raw = await this.storage.getItem(run)
       const record = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : undefined
       const plan = record?.plan ? (JSON.parse(record.plan) as { sourceBatch?: string }) : undefined
-      const first = plan?.sourceBatch && (await this.batch(run, plan.sourceBatch))
+      const first = plan?.sourceBatch && (await this.batch(run, plan.sourceBatch, recipients))
+      // A live source's later batches are `remaining`, `remaining-1`, …: only their addresses count.
+      for (let index = 0; await this.batch(run, liveId(index), recipients, true); index++);
       if (first && record) {
         const received = FIRST_RECEIVED.has(record.phase) || !!record.subscriptionTx
         out.push({
@@ -176,7 +200,7 @@ export class UpgradeActivity {
       }
       for (let index = 0; ; index++) {
         const id = `remaining-${index}`
-        const batch = await this.batch(run, id)
+        const batch = await this.batch(run, id, recipients)
         if (!batch) break
         if (batch.abandoned) continue
         out.push({
@@ -193,7 +217,7 @@ export class UpgradeActivity {
         })
       }
     }
-    return out
+    return { items: out, recipients }
   }
 }
 
@@ -208,3 +232,5 @@ function item(run: string, id: string, batch: MigrationFundingBatch, first: bool
     startTime: batch.sentAt ?? batch.createdAt ?? 0,
   }
 }
+
+const liveId = (index: number) => (index === 0 ? "remaining" : `remaining-${index}`)

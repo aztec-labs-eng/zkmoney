@@ -54,6 +54,8 @@ import earnCoin from "../../assets/home/earn-coin.webp"
 import gift from "../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../features/migration/UpgradeIntro"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
+import { showHomeMain, useUpgradeLock } from "../../features/migration/upgradeLock"
+import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import iosApp from "../../assets/home/ios-app.webp"
 import quickFresh from "../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../assets/home/quick-paylink.webp"
@@ -249,7 +251,11 @@ export function HomeScreen() {
   const { walletBalance, balanceKnown, balanceSyncing, balanceSyncProgress } = useBalance()
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
   const oldHoldings = useOldVersionHoldings()
-  const mainKnown = balanceKnown && !oldHoldings.pending
+  const address = loadWalletIdentity()?.address
+  const lock = useUpgradeLock(address)
+  // Held, Main stays as it stood when the upgrade started, with nothing from the new version.
+  const frozen = lock.state === "held"
+  const mainKnown = lock.checked && (frozen || (balanceKnown && !oldHoldings.pending))
   const [hideBal, setHideBal] = useHideBalances()
   const savings = useSavings()
   const { pathname } = useLocation()
@@ -275,13 +281,21 @@ export function HomeScreen() {
     detailModals,
   } = useActivityEntries()
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
-  const mainShown = parseUnits(walletBalance, DEFAULT_DECIMALS) + arriving.main
-  const mainText = hideBal ? HIDDEN : usdAtomicFloor(mainShown)
+  const mainShown = frozen ? lock.main : parseUnits(walletBalance, DEFAULT_DECIMALS) + arriving.main
+  const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)
+  useEffect(() => {
+    if (!address) return
+    showHomeMain(address, mainKnown && !frozen ? mainShown : undefined)
+    return () => showHomeMain(address, undefined)
+  }, [address, mainKnown, frozen, mainShown])
   // The last read value; the ticking figures carry it to now in their own components.
   const estimate = useSavingsEstimate(savings.position, false)
   const savingsShown = estimate.value === undefined ? undefined : estimate.value + arriving.savings
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
-  const totalValue = savingsShown !== undefined && mainKnown ? mainShown + savingsShown : undefined
+  const totalValue =
+    savingsShown !== undefined && mainKnown && mainShown !== undefined
+      ? mainShown + savingsShown
+      : undefined
   const savingsText = hideBal ? HIDDEN : savingsValueText ?? "—"
   // What the shares held now have earned: their value (ticking when it ticks) less what they cost.
   // Shown once the position's value is read, while there is a position or a counted move.
@@ -542,7 +556,11 @@ export function HomeScreen() {
               </div>
             ))}
           {/* Funds an upgrade still moves are the account's: no invitation to deposit over them. */}
-          {hydrated && feedEntries.length === 0 && !oldHoldings.pending && !arriving.upgrading ? (
+          {hydrated &&
+          feedEntries.length === 0 &&
+          !frozen &&
+          !oldHoldings.pending &&
+          oldHoldings.total === 0n ? (
             <div className="ww-home__cta">
               <DepositArt />
               <PrimaryGradientButton title="Deposit funds" onClick={openDeposit} />

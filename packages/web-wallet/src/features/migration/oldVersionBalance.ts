@@ -1,7 +1,8 @@
 /**
  * What the account still holds on retired versions, kept in `BalanceStorage` beside the live balance
- * and never in its scope. Home counts it until it moves. Everything is keyed by the deployment the
- * profile pins, so a repoint never mixes another deployment's old versions in.
+ * and never in its scope. Home counts it until an upgrade starts; what is left once the account is
+ * upgraded is abandoned. Everything is keyed by the deployment the profile pins, so a repoint never
+ * mixes another deployment's old versions in.
  */
 import { useMemo, useSyncExternalStore } from "react"
 import {
@@ -16,6 +17,7 @@ import { createExternalState } from "../../lib/externalState"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useUpgradeLock } from "./upgradeLock"
 
 const pinned = () => getConfig().oxideProfile.portal.toLowerCase()
 const prefix = () => `${pinned()}/old/`
@@ -58,15 +60,17 @@ export function releaseOldHoldingsWait(release: boolean): void {
 
 /**
  * What the signed-in account holds on old versions, and whether Home waits for it: no check has
- * read every old version yet. A record a partial check wrote can be one source of several. The demo
- * has no wallet to check.
+ * read every old version yet. Nothing once the upgrade lock is taken. A record a partial check wrote
+ * can be one source of several. The demo has no wallet to check.
  */
 export function useOldVersionHoldings(): { total: bigint; pending: boolean } {
   const { records } = useCachedRecords(useMemo(() => BalanceStorage.get(webStorage), []))
   const changed = useSyncExternalStore(changes.subscribe, changes.get)
   const free = useSyncExternalStore(released.subscribe, released.get)
   const account = loadWalletIdentity()?.address
+  const lock = useUpgradeLock(account).state
   return useMemo(() => {
+    if (lock !== "pending") return { total: 0n, pending: false }
     const held = account ? oldVersionRecords(records, account) : []
     return {
       total: held.reduce((sum, r) => sum + BigInt(r.balance), 0n),
@@ -74,5 +78,5 @@ export function useOldVersionHoldings(): { total: bigint; pending: boolean } {
     }
     // `changed` re-reads the mark.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, account, free, changed])
+  }, [records, account, free, changed, lock])
 }

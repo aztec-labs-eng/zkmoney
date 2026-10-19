@@ -5,12 +5,9 @@
 import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type {
-  SIPADepositPhase,
   SIPADepositRecord,
   SavingsMoveRecord,
   Transaction,
-  UpgradeBatchItem,
-  UpgradeRun,
   WithdrawalPhase,
   WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -95,7 +92,6 @@ describe("arrivingFunds", () => {
     expect(arrivingFunds({ ...none, burns: mined, moves: [move({})] })).toEqual({
       main: 0n,
       savings: quoted,
-      upgrading: 0n,
     })
     const landed = move({
       deposit: { inboxIndex: "1", amount: (760n * E18).toString(), claimed: false },
@@ -112,7 +108,6 @@ describe("arrivingFunds", () => {
     expect(arrivingFunds({ ...none, burns: mined, moves: [out] })).toEqual({
       main: 500n * E18,
       savings: 0n,
-      upgrading: 0n,
     })
     const landed = {
       ...out,
@@ -172,134 +167,26 @@ describe("arrivingFunds", () => {
   })
 })
 
-/**
- * One upgrade batch of 100 with a 0.1 tip and a 0.3 deposit fee, beside 2 of dust that never moves.
- * Home shows the balance plus what is arriving; it may count a batch twice for a moment, never zero
- * times.
- */
-describe("arrivingFunds over an upgrade", () => {
-  const AMOUNT = 100n * E18
-  const TIP = E18 / 10n
-  const NET = AMOUNT - TIP - (3n * E18) / 10n
-  const DUST = 2n * E18
-  const BEFORE = AMOUNT + DUST
-  const RELEASED = AMOUNT - TIP + DUST
-  const AFTER = NET + DUST
+/** An upgrade's own deposits never count: the upgrade lock holds Home's figure until the balance holds them. */
+describe("arrivingFunds beside an upgrade", () => {
+  const NET = 99n * E18
+  const swept = (patch: Partial<SIPADepositRecord>) =>
+    deposit({ phase: "pendingClaim", netAmount: NET.toString(), ...patch })
 
-  type Step = {
-    old: bigint
-    state: UpgradeBatchItem["state"]
-    arrival?: SIPADepositPhase
-    balance?: bigint
-    first?: boolean
-  }
-
-  const arrival = (phase: SIPADepositPhase) =>
-    deposit({
-      phase,
-      netAmount: phase === "pendingClaim" || phase === "claimed" ? NET.toString() : undefined,
+  it("counts no deposit an upgrade pays, whether its first or a later batch's", () => {
+    const funds = arrivingFunds({
+      ...none,
+      deposits: [
+        swept({ sipaAddress: `0x${"a1".repeat(20)}`, intent: "metadata" }),
+        swept({ sipaAddress: `0x${"b2".repeat(20)}` }),
+      ],
+      upgradeRecipients: new Set([`0x${"b2".repeat(20)}`]),
     })
 
-  const home = ({ old, state, arrival: phase, balance = 0n, first = false }: Step) => {
-    const record = phase && arrival(phase)
-    const batch: UpgradeBatchItem = {
-      run: "run",
-      id: first ? "proof" : "remaining-0",
-      first,
-      recipient: SIPA,
-      amount: AMOUNT.toString(),
-      exitFee: TIP.toString(),
-      state,
-      approved: true,
-      startTime: 1_000,
-    }
-    const run = { run: "run", legs: [{ batch, arrival: record }] } as unknown as UpgradeRun
-    return (
-      balance +
-      arrivingFunds({
-        ...none,
-        deposits: record ? [record] : [],
-        upgrades: [run],
-        oldVersions: old,
-      }).main
-    )
-  }
-
-  // [step, Home exactly, or at least when the step briefly counts the batch twice]
-  const walk: [Step, bigint, "exact" | "at least"][] = [
-    [{ old: BEFORE, state: "planned" }, BEFORE, "exact"],
-    [{ old: BEFORE, state: "sent" }, BEFORE, "exact"],
-    // Refunded on L1: the source's read keeps counting a sent batch until it is marked.
-    [{ old: BEFORE, state: "sent", arrival: "sweeping" }, BEFORE, "exact"],
-    // Marked refunded, before the source is read again.
-    [{ old: BEFORE, state: "refunded" }, RELEASED, "at least"],
-    [{ old: DUST, state: "refunded" }, RELEASED, "exact"],
-    [{ old: DUST, state: "refunded", arrival: "sweeping" }, RELEASED, "exact"],
-    [{ old: DUST, state: "refunded", arrival: "pendingClaim" }, AFTER, "exact"],
-    // The balance holds it before the batch is marked received.
-    [{ old: DUST, state: "refunded", arrival: "pendingClaim", balance: NET }, AFTER, "at least"],
-    [{ old: DUST, state: "received", arrival: "pendingClaim", balance: NET }, AFTER, "exact"],
-    [{ old: DUST, state: "received", arrival: "claimed", balance: NET }, AFTER, "exact"],
-  ]
-
-  it.each(walk)("a run walks through %o, never showing less than it holds", (step, at, how) => {
-    if (how === "exact") expect(home(step)).toBe(at)
-    else expect(home(step)).toBeGreaterThanOrEqual(at)
+    expect(funds.main).toBe(0n)
   })
 
-  it("is exact once the SIPA processor credits the deposit before the batch is marked", () => {
-    expect(home({ old: DUST, state: "refunded", arrival: "claimed", balance: NET })).toBe(AFTER)
-  })
-
-  it("counts nothing for a batch whose deposit went back to Ethereum", () => {
-    expect(home({ old: DUST, state: "refunded", arrival: "recovered" })).toBe(DUST)
-    expect(home({ old: DUST, state: "refunded", arrival: "recoverable" })).toBe(DUST)
-  })
-
-  it("counts a refunded batch whose deposit this device has not seen yet", () => {
-    expect(home({ old: DUST, state: "refunded" })).toBe(RELEASED)
-  })
-
-  // The first batch has no refund mark: the source counts it until it is stamped received.
-  it.each([
-    [{ old: BEFORE, state: "sent", first: true }, BEFORE, "exact"],
-    [{ old: BEFORE, state: "sent", arrival: "pendingClaim", first: true }, BEFORE, "exact"],
-    [{ old: BEFORE, state: "received", arrival: "pendingClaim", first: true }, BEFORE, "exact"],
-    [
-      { old: BEFORE, state: "received", arrival: "pendingClaim", balance: NET, first: true },
-      BEFORE,
-      "at least",
-    ],
-    [
-      { old: DUST, state: "received", arrival: "claimed", balance: NET, first: true },
-      AFTER,
-      "exact",
-    ],
-  ] as [Step, bigint, "exact" | "at least"][])(
-    "a first batch walks through %o, never showing less than it holds",
-    (step, at, how) => {
-      if (how === "exact") expect(home(step)).toBe(at)
-      else expect(home(step)).toBeGreaterThanOrEqual(at)
-    },
-  )
-
-  it("reports the part of Main an upgrade still moves", () => {
-    const run = {
-      run: "run",
-      legs: [
-        {
-          batch: {
-            recipient: SIPA,
-            amount: AMOUNT.toString(),
-            exitFee: TIP.toString(),
-            state: "refunded",
-          },
-        },
-      ],
-    } as unknown as UpgradeRun
-    const funds = arrivingFunds({ ...none, upgrades: [run], oldVersions: DUST })
-
-    expect(funds.upgrading).toBe(RELEASED)
-    expect(funds.main).toBe(RELEASED)
+  it("counts an ordinary deposit and what old versions hold", () => {
+    expect(arrivingFunds({ ...none, deposits: [swept({})], oldVersions: E18 }).main).toBe(NET + E18)
   })
 })

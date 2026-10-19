@@ -2,12 +2,10 @@ import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import {
   isSettledSipaPhase,
-  legOnItsWay,
   savingsValue,
   type SIPADepositRecord,
   type SavingsMoveRecord,
   type Transaction,
-  type UpgradeRun,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { migrationAmounts } from "../../features/migration/migrationFee"
@@ -18,8 +16,6 @@ import { neverCreditsL2 } from "./activityView"
 export interface ArrivingFunds {
   main: bigint
   savings: bigint
-  /** The part of `main` an upgrade still moves: what old versions hold, and batches on their way. */
-  upgrading: bigint
 }
 
 /**
@@ -28,8 +24,8 @@ export interface ArrivingFunds {
  * once its burn has left the source balance, at its quote, then at its deposit once the escrow has
  * run, until its destination's balance is read after this device stored the claim. A move rebuilt
  * from a rescan has no quote and counts only from its deposit: its funds may already be in the
- * balance, claimed and spent before this device existed. An upgrade's funds count on their old
- * version until a batch's refund, then on their way until the balance holds them (`legOnItsWay`).
+ * balance, claimed and spent before this device existed. An upgrade's own deposits never count: the
+ * upgrade lock holds Home's figure until the balance holds them.
  */
 export function arrivingFunds({
   deposits,
@@ -38,7 +34,7 @@ export function arrivingFunds({
   sharePrice,
   transactions,
   balanceReadAt = {},
-  upgrades = [],
+  upgradeRecipients = new Set(),
   oldVersions = 0n,
 }: {
   deposits: readonly SIPADepositRecord[]
@@ -49,7 +45,8 @@ export function arrivingFunds({
   transactions: readonly Transaction[]
   /** When each balance was last written, ms. */
   balanceReadAt?: { main?: number; savings?: number }
-  upgrades?: readonly UpgradeRun[]
+  /** Every deposit address an upgrade's batches pay. */
+  upgradeRecipients?: ReadonlySet<string>
   /** What the account holds on old versions. */
   oldVersions?: bigint
 }): ArrivingFunds {
@@ -61,16 +58,14 @@ export function arrivingFunds({
   // A burn still proving has not left its source yet.
   const left = (burn?: WithdrawalRecord) =>
     !!burn && burn.phase !== "submitting" && burn.phase !== "failed"
-  const legs = upgrades.flatMap((run) => run.legs)
-  // An upgrade batch's deposit counts as its leg.
-  const upgradeArrivals = new Set(legs.map((leg) => leg.batch.recipient.toLowerCase()))
+  // An upgrade's first deposit pays the SIPA that updates the registration.
+  const upgradeDeposit = (record: SIPADepositRecord) =>
+    record.intent === "metadata" || upgradeRecipients.has(record.sipaAddress.toLowerCase())
 
   for (const record of deposits)
-    if (swept(record) && !upgradeArrivals.has(record.sipaAddress.toLowerCase()))
-      main += BigInt(record.netAmount!)
+    if (swept(record) && !upgradeDeposit(record)) main += BigInt(record.netAmount!)
 
-  const upgrading = legs.reduce((sum, leg) => sum + legOnItsWay(leg), oldVersions)
-  main += upgrading
+  main += oldVersions
 
   for (const burn of burns) {
     if (burn.intent !== "migration" || !left(burn)) continue
@@ -117,5 +112,5 @@ export function arrivingFunds({
     main += parseUnits(tx.token.amount.toFixed(DEFAULT_DECIMALS), DEFAULT_DECIMALS)
   }
 
-  return { main, savings, upgrading }
+  return { main, savings }
 }

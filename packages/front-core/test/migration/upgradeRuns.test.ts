@@ -4,7 +4,6 @@ import type { ActivityItem } from "../../src/core/services/bridge/BridgeActivity
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import {
-  legOnItsWay,
   upgradeBatchStatus,
   upgradeLegStatus,
   upgradeRecipients,
@@ -150,40 +149,5 @@ describe("upgrade runs", () => {
     expect(
       upgradeRunStatus(runOf(batch("proof", "received"), deposit("0xproof", "claimed"))),
     ).toBeUndefined()
-  })
-})
-
-describe("what a leg adds on its way", () => {
-  const leg = (state: UpgradeBatchItem["state"], phase?: SIPADepositPhase, net?: bigint) =>
-    ({
-      batch: (batch("remaining-0", state) as Extract<ActivityItem, { kind: "upgrade.batch" }>)
-        .batch,
-      arrival:
-        phase &&
-        (
-          deposit("0xremaining-0", phase, {
-            netAmount: net === undefined ? undefined : net.toString(),
-          }) as Extract<ActivityItem, { kind: "bridge.sipaDeposit" }>
-        ).record,
-    }) as UpgradeLeg
-
-  const NET = (985n * DAI) / 100n
-  const AT_REFUND = 10n * DAI - DAI / 10n
-
-  it.each([
-    ["planned", undefined, undefined, 0n],
-    ["sent", undefined, undefined, 0n],
-    ["sent", "pendingClaim", NET, 0n],
-    ["refunded", undefined, undefined, AT_REFUND],
-    ["refunded", "sweeping", undefined, AT_REFUND],
-    ["refunded", "pendingClaim", NET, NET],
-    ["refunded", "claimed", NET, 0n],
-    ["refunded", "failed", undefined, 0n],
-    ["refunded", "recovered", undefined, 0n],
-    ["refunded", "recoverable", undefined, 0n],
-    ["received", undefined, undefined, 0n],
-    ["received", "pendingClaim", NET, 0n],
-  ] as const)("a %s batch with a %s deposit adds %s", (state, phase, net, adds) => {
-    expect(legOnItsWay(leg(state, phase, net))).toBe(adds)
   })
 })

@@ -168,21 +168,12 @@ type Options = Pick<
 > & {
   runtime: FrozenMigrationRuntime
   destinationAsset: Address
-  /** Whether a balance read begun after an import shows it, stored durably. Absent: the import is enough. */
-  confirmBalance?(): Promise<boolean>
-  /**
-   * A batch stopped counting as held here: what the source holds is read again and stored. False
-   * when that failed, so a later reconcile reads again. Never throws.
-   */
-  holdingsChanged?(): Promise<boolean>
 }
 
 /** Frozen funds are released only by broadcasts on the destination; no old-L2 transaction. */
 export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   readonly identity: string
   private prepared = new Map<string, Awaited<ReturnType<FrozenMigrationRuntime["build"]>>>()
-  /** A batch left the holdings since the last read that succeeded; a new source owes one read. */
-  private holdingsStale = true
 
   constructor(private readonly o: Options) {
     this.identity = keccak256(
@@ -222,50 +213,10 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return !!selectFrozenBatch({ ...candidates, minimumNetAmount, tip: WITHDRAW_RELAYER_TIP })
   }
 
-  /**
-   * Everything the source holds for the account, dust and waiting deposits included. A sent batch
-   * counts at its amount until it is marked refunded or received, so a read that no longer sees its
-   * refunded funds never drops what nothing counts on its way yet. `sentFirst` names the first batch
-   * once its carrier is sent; it is asked after the read, so a carrier sent during it still counts.
-   */
-  async holdings(sentFirst?: () => Promise<string | undefined>): Promise<bigint> {
+  /** Everything the source holds for the account, dust and waiting deposits included. */
+  async holdings(): Promise<bigint> {
     const { candidates, waiting = 0n } = await this.inventory(true)
-    const first = await sentFirst?.()
-    const sent = (await this.remaining()).flatMap(({ batch }) => (batch.broadcastTx ? [batch] : []))
-    const firstBatch = first && (await this.o.batches.get(first))
-    if (firstBatch && firstBatch.binding === this.identity) sent.push(firstBatch)
-    const held = sent.filter((batch) => !batch.refunded && !batch.received)
-    const taken = new Set(held.flatMap((batch) => batch.sourceSelection ?? []))
-    return (
-      candidates.reduce((sum, c) => (taken.has(c.id) ? sum : sum + BigInt(c.amount)), 0n) +
-      held.reduce((sum, batch) => sum + BigInt(batch.amount), 0n) +
-      waiting
-    )
-  }
-
-  /**
-   * The first batch's deposit is imported: once the balance shows it, it stops counting here.
-   * Whether it is marked received.
-   */
-  async received(id: string): Promise<boolean> {
-    const batch = await this.o.batches.get(id)
-    if (!batch) return false
-    if (!batch.received) {
-      if (!(await this.confirmed())) return false
-      await this.o.batches.set(id, { ...batch, refunded: true, received: true })
-      this.holdingsStale = true
-    }
-    await this.readHoldings()
-    return true
-  }
-
-  private confirmed(): Promise<boolean> {
-    return this.o.confirmBalance?.() ?? Promise.resolve(true)
-  }
-
-  /** Reads the holdings again if a batch left them since the last read that succeeded. */
-  private async readHoldings() {
-    if (this.holdingsStale) this.holdingsStale = !((await this.o.holdingsChanged?.()) ?? true)
+    return candidates.reduce((sum, c) => sum + BigInt(c.amount), waiting)
   }
 
   /** Every batch a run takes, chosen as `prepare` and recovery choose them. */

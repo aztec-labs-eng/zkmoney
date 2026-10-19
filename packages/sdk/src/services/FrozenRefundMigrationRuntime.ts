@@ -513,10 +513,7 @@ export async function createLocalMetadataMigrationSource(
     /** The source account's swept deposits on the source portal, read on the source rollup. */
     depositDescriptors(opts: { fresh: boolean }): Promise<FrozenDepositDescriptor[]>
     wrapRefundSigner?: (sign: RefundChallengeSigner) => RefundChallengeSigner
-  } & Pick<
-      ConstructorParameters<typeof FrozenMetadataMigrationSource>[0],
-      "confirmBalance" | "holdingsChanged"
-    >,
+  },
 ) {
   const client = options.client as unknown as ViemClient
   const tuple = options.source.tuple

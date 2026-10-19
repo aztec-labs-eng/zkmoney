@@ -25,6 +25,7 @@ import {
   BalanceStorage,
   bootPriority,
   checkSpentViaPaylinkService,
+  useBalance,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -45,7 +46,7 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { formatUnits } from "viem"
+import { formatUnits, parseUnits } from "viem"
 import { fetchLiveProfilePortal, getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { usd } from "../../ui/format"
@@ -91,7 +92,9 @@ import {
   oldHoldingsRead,
   oldVersionScope,
   releaseOldHoldingsWait,
+  useOldVersionHoldings,
 } from "./oldVersionBalance"
+import { acquireUpgradeLock, checkUpgradeLock, homeMain, releaseUpgradeLock } from "./upgradeLock"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 
@@ -154,9 +157,8 @@ export function MigrationDetectionMount() {
   const [metadataRecord, setMetadataRecord] = useState<MetadataMigrationRecord | null>(null)
   // No unfinished migration record was found for this account.
   const [recordChecked, setRecordChecked] = useState(false)
-  // Nothing on a retired version can move, and the account still has to update its registration.
-  // Undefined while that is being checked.
-  const [registrationOnly, setRegistrationOnly] = useState<boolean>()
+  // What the registration check answered, for the inventory and session it was asked under.
+  const [registrationAnswer, setRegistrationAnswer] = useState<{ ask: object; needed: boolean }>()
   const railPending = useSponsoredRailPending()
   const railReadFailed = useSponsoredRailReadFailed()
   // A failed readiness read is no answer: the account is neither finishing nor settled on it.
@@ -175,6 +177,19 @@ export function MigrationDetectionMount() {
   // The run itself, not the scan that follows it.
   const [runActive, setRunActive] = useState(false)
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
+  useEffect(() => {
+    if (!obsidionAccount) return
+    checkUpgradeLock(obsidionAccount.getAddress().toString()).catch((error) =>
+      console.warn("[migration] upgrade lock check failed:", error),
+    )
+  }, [obsidionAccount])
+  // What Home would show now, for a start Home is not on screen for.
+  const { walletBalance, balanceKnown } = useBalance()
+  const oldHoldings = useOldVersionHoldings()
+  const mainNow =
+    balanceKnown && !oldHoldings.pending
+      ? parseUnits(walletBalance, DEFAULT_DECIMALS) + oldHoldings.total
+      : undefined
 
   const checkSpent = useMemo(
     () =>
@@ -361,13 +376,8 @@ export function MigrationDetectionMount() {
         const portal = tuple.portal.toLowerCase()
         const r = residuals.find((x) => x.tuple.portal.toLowerCase() === portal)
         const quoting = !!r && holdsFunds(r)
-        // A source with a run counts its sent batches until they are refunded, so it is read too.
-        const run = await webStorage.getItem(
-          webMetadataMigrationKey(current, tuple, obsidionAccount),
-        )
-        if (cancelled) return
-        if (r && liveSource(r) && !run) continue
-        if (!quoting && !(r && holdsBalance(r)) && !run) {
+        if (r && liveSource(r)) continue
+        if (!quoting && !(r && holdsBalance(r))) {
           // Only a complete scan says a source holds nothing.
           if (r?.incomplete) {
             unread = true
@@ -450,32 +460,51 @@ export function MigrationDetectionMount() {
   // update, so an unreadable source never reads as an empty one.
   const nothingToMove =
     scanned && recordChecked && !scanFailed && !checkingMovable && !migratable && !resumeSource
+  // The registration check this inventory asks for; none when there is nothing to move.
+  const registrationAsk = useMemo(
+    () =>
+      nothingToMove &&
+      metadataFlow &&
+      obsidionWallet &&
+      obsidionAccount &&
+      current &&
+      tokenService &&
+      contractService
+        ? { obsidionWallet, obsidionAccount, current, tokenService, contractService }
+        : undefined,
+    [
+      nothingToMove,
+      metadataFlow,
+      obsidionWallet,
+      obsidionAccount,
+      current,
+      tokenService,
+      contractService,
+    ],
+  )
+  // Nothing on a retired version can move, and the account still has to update its registration.
+  // Undefined until this inventory's own check answers, so an earlier answer never stands in.
+  const registrationOnly =
+    nothingToMove && metadataFlow
+      ? registrationAnswer?.ask === registrationAsk
+        ? registrationAnswer?.needed
+        : undefined
+      : false
   useEffect(() => {
-    if (
-      !nothingToMove ||
-      !metadataFlow ||
-      !obsidionWallet ||
-      !obsidionAccount ||
-      !current ||
-      !tokenService ||
-      !contractService
-    ) {
-      setRegistrationOnly(false)
-      return
-    }
+    if (!registrationAsk) return
+    const ask = registrationAsk
     let cancelled = false
-    setRegistrationOnly(undefined)
     void (async () => {
       const session = await createWebMetadataMigration({
-        wallet: obsidionWallet,
-        account: obsidionAccount,
-        contractService,
-        toTokenService: tokenService,
-        historic: current,
-        current,
+        wallet: ask.obsidionWallet,
+        account: ask.obsidionAccount,
+        contractService: ask.contractService,
+        toTokenService: ask.tokenService,
+        historic: ask.current,
+        current: ask.current,
       })
       const needed = await session.service.needsMigration()
-      if (!cancelled) setRegistrationOnly(needed)
+      if (!cancelled) setRegistrationAnswer({ ask, needed })
     })().catch((error) => {
       console.warn("[migration] registration check failed:", error)
       if (!cancelled) setCheckFailed(true)
@@ -483,15 +512,7 @@ export function MigrationDetectionMount() {
     return () => {
       cancelled = true
     }
-  }, [
-    nothingToMove,
-    metadataFlow,
-    obsidionWallet,
-    obsidionAccount,
-    current,
-    tokenService,
-    contractService,
-  ])
+  }, [registrationAsk])
   // Only a named account that would otherwise read as finishing needs this browser's records. A
   // nameless one has no registration to finish.
   const askRegisteredHere =
@@ -623,14 +644,14 @@ export function MigrationDetectionMount() {
   // The account's registration is current but not active yet, and nothing here is running it.
   const finishing = askRegisteredHere && registeredHere === false
   // Every check answered, and none found anything to do.
+  // A probe that read nothing (a sign-out mid-check) settles nothing.
   const settled =
     probed &&
-    (!scanned ||
-      (nothingToMove &&
-        (!metadataFlow ||
-          (registrationOnly === false &&
-            !railUnread &&
-            (!askRegisteredHere || registeredHere === true)))))
+    nothingToMove &&
+    (!metadataFlow ||
+      (registrationOnly === false &&
+        !railUnread &&
+        (!askRegisteredHere || registeredHere === true)))
   const state: UpgradeState =
     runActive || followingRun
       ? "running"
@@ -668,6 +689,13 @@ export function MigrationDetectionMount() {
     [state, runPhase, registration],
   )
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
+  // Fully upgraded here: Home shows the live balance again.
+  useEffect(() => {
+    if (state !== "none" || !obsidionAccount) return
+    releaseUpgradeLock(obsidionAccount.getAddress().toString()).catch((error) =>
+      console.warn("[migration] upgrade lock release failed:", error),
+    )
+  }, [state, obsidionAccount])
 
   const movedOn =
     runActive ||
@@ -736,6 +764,8 @@ export function MigrationDetectionMount() {
     left.current = false
     try {
       if (metadataFlow) {
+        const address = obsidionAccount.getAddress().toString()
+        await acquireUpgradeLock(address, homeMain(address) ?? mainNow)
         const session = await createWebMetadataMigration({
           wallet: obsidionWallet,
           account: obsidionAccount,
