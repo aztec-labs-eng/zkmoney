@@ -44,7 +44,6 @@ import {
   useAssetContext,
   useAztecContext,
   useCachedRecords,
-  selectWalletAsset,
   useContactsDirectory,
   withdrawalGroupAmount,
   withdrawalGroupTime,
@@ -589,7 +588,7 @@ function tagPriceOf(record: { registrationFee?: string }): bigint {
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
-  const { tokenService, assets, activeTokenAddress } = useAssetContext()
+  const { tokenService, activeTokenAddress, balanceReadAt } = useAssetContext()
   const { obsidionWallet } = useAztecContext()
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const { records: savingsMoves, hydrated: savingsHydrated } = useCachedRecords(
@@ -1352,7 +1351,7 @@ export function useActivityEntries(): ActivityEntriesState {
       transactions,
       // Each figure's own read: a claim stays on its way until the figure shown holds it.
       balanceReadAt: {
-        main: selectWalletAsset(assets, activeTokenAddress)?.balanceReadAt,
+        main: activeTokenAddress ? balanceReadAt[activeTokenAddress.toLowerCase()] : undefined,
         savings: savingsPosition?.sharesReadAt,
       },
     }),

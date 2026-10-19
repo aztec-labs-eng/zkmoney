@@ -16,8 +16,6 @@ export type Asset = {
   balance: number
   // Exact base-unit balance; `balance` is a lossy Number for display only.
   balanceAtomic: bigint
-  /** When the balance store last wrote this balance, ms; funds on their way count until then. */
-  balanceReadAt?: number
   publicBalance: number
   privateBalance: number
   price: number
