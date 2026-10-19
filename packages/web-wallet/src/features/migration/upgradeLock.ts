@@ -27,6 +27,8 @@ const checked = createExternalState<ReadonlySet<string>>(new Set())
 const shownMain = createExternalState<{ account: string; main: bigint } | undefined>(undefined)
 // Storage shows a write before it is saved: a release reads as held until it is, and a failed one stays held.
 const releasing = new Map<string, { lock: UpgradeLock; saved: Promise<void> }>()
+// A take not saved yet, which a second take waits on rather than reading it as held.
+const acquiring = new Map<string, Promise<void>>()
 
 export function upgradeLock(account: string): UpgradeLock {
   const pending = releasing.get(account.toLowerCase())
@@ -40,33 +42,57 @@ export function upgradeLock(account: string): UpgradeLock {
 }
 
 /** Takes the lock before an upgrade sends anything; a lock already held keeps its figure. */
-export async function acquireUpgradeLock(account: string, main?: bigint): Promise<void> {
-  if (upgradeLock(account).state === "held") return
-  await walletStorage.commitItem(
-    lockKey(account),
-    JSON.stringify({ portal: pinned(), main: main?.toString() }),
-  )
-  changed()
+export function acquireUpgradeLock(account: string, main?: bigint): Promise<void> {
+  const id = account.toLowerCase()
+  const pending = acquiring.get(id)
+  if (pending) return pending
+  if (upgradeLock(account).state === "held") return Promise.resolve()
+  const saved = walletStorage
+    .commitItem(lockKey(account), JSON.stringify({ portal: pinned(), main: main?.toString() }))
+    .finally(() => {
+      acquiring.delete(id)
+      changed()
+    })
+  acquiring.set(id, saved)
+  return saved
 }
 
-/** The account is fully upgraded here: the lock opens and the account is current. */
+/**
+ * The account is fully upgraded here: the lock opens and the account is current. Refused while a
+ * run this account saved on this deployment is unfinished, even one whose source is out of reach.
+ */
 export function releaseUpgradeLock(account: string): Promise<void> {
   const id = account.toLowerCase()
   const pending = releasing.get(id)
   if (pending) return pending.saved
   const lock = upgradeLock(account)
   if (lock.state === "released") return Promise.resolve()
-  const saved = walletStorage
-    .commitTransaction([
+  const saved = (async () => {
+    if (await unfinishedRun(account))
+      throw new Error("An upgrade run on this version is unfinished")
+    await walletStorage.commitTransaction([
       [lockKey(account), null],
       [versionKey(account), pinned()],
     ])
-    .finally(() => {
-      releasing.delete(id)
-      changed()
-    })
+  })().finally(() => {
+    releasing.delete(id)
+    changed()
+  })
   releasing.set(id, { lock, saved })
   return saved
+}
+
+/** A run of the account's on this deployment that has not reached `done`, read from its saved runs. */
+async function unfinishedRun(account: string): Promise<boolean> {
+  const prefix = `metadata-migration/${pinned()}/`
+  for (const run of await UpgradeActivity.get(webStorage).runs()) {
+    const key = run.toLowerCase()
+    if (!key.startsWith(prefix) || !key.endsWith(`/${account.toLowerCase()}`)) continue
+    const raw = await webStorage.getItem(run)
+    const record = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : undefined
+    if (record && record.phase !== "done") return true
+  }
+  return false
 }
 
 /**
@@ -74,16 +100,7 @@ export function releaseUpgradeLock(account: string): Promise<void> {
  * left unfinished, then marks the lock as read for this page. A failed read leaves it unread.
  */
 export async function checkUpgradeLock(account: string): Promise<void> {
-  const prefix = `metadata-migration/${pinned()}/`
-  for (const run of await UpgradeActivity.get(webStorage).runs()) {
-    if (!run.toLowerCase().startsWith(prefix)) continue
-    const raw = await webStorage.getItem(run)
-    const record = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : undefined
-    if (record && record.phase !== "done") {
-      await acquireUpgradeLock(account)
-      break
-    }
-  }
+  if (await unfinishedRun(account)) await acquireUpgradeLock(account)
   checked.set(new Set([...checked.get(), account.toLowerCase()]))
 }
 

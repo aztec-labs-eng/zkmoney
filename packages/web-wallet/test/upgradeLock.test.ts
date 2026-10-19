@@ -13,8 +13,12 @@ const { acquireUpgradeLock, checkUpgradeLock, releaseUpgradeLock, upgradeLock, u
 
 const ACCOUNT = "0xabc"
 
-afterEach(() => {
+const RUN = `metadata-migration/${"0x" + "aa".repeat(20)}/${"0x" + "03".repeat(20)}/${ACCOUNT}`
+
+afterEach(async () => {
   vi.restoreAllMocks()
+  await webStorage.removeItem("metadata-migration/runs")
+  await webStorage.removeItem(RUN)
   walletStorage.removeItem(`webwallet.upgradeLock/${ACCOUNT}`)
   walletStorage.removeItem(`webwallet.version/${ACCOUNT}`)
 })
@@ -36,12 +40,43 @@ describe("the upgrade lock", () => {
     })
 
     const released = releaseUpgradeLock(ACCOUNT)
+    await vi.waitFor(() => expect(walletStorage.commitTransaction).toHaveBeenCalled())
     expect(upgradeLock(ACCOUNT)).toEqual({ state: "held", main: 7n })
     save()
     await expect(released).rejects.toThrow("disk full")
     expect(upgradeLock(ACCOUNT)).toEqual({ state: "held", main: 7n })
 
     vi.mocked(walletStorage.commitTransaction).mockImplementationOnce(commit)
+    await releaseUpgradeLock(ACCOUNT)
+    expect(upgradeLock(ACCOUNT)).toEqual({ state: "released" })
+  })
+
+  it("has a second take wait on the first one's save, so neither holds when it fails", async () => {
+    let save!: () => void
+    vi.spyOn(walletStorage, "commitItem").mockImplementationOnce(async (key, value) => {
+      walletStorage.setItem(key, value)
+      await new Promise<void>((resolve) => (save = resolve))
+      walletStorage.removeItem(key)
+      throw new Error("disk full")
+    })
+
+    const first = acquireUpgradeLock(ACCOUNT, 7n)
+    const second = acquireUpgradeLock(ACCOUNT, 7n)
+    save()
+    await expect(first).rejects.toThrow("disk full")
+    await expect(second).rejects.toThrow("disk full")
+    expect(upgradeLock(ACCOUNT)).toEqual({ state: "pending" })
+  })
+
+  it("stays held while a run the account saved here is unfinished, wherever its source is", async () => {
+    await webStorage.setItem("metadata-migration/runs", JSON.stringify([RUN]))
+    await webStorage.setItem(RUN, JSON.stringify({ phase: "arriving" }))
+    await acquireUpgradeLock(ACCOUNT, 7n)
+
+    await expect(releaseUpgradeLock(ACCOUNT)).rejects.toThrow("unfinished")
+    expect(upgradeLock(ACCOUNT)).toEqual({ state: "held", main: 7n })
+
+    await webStorage.setItem(RUN, JSON.stringify({ phase: "done" }))
     await releaseUpgradeLock(ACCOUNT)
     expect(upgradeLock(ACCOUNT)).toEqual({ state: "released" })
   })
