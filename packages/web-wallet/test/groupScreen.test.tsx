@@ -16,7 +16,12 @@ const PUBKEY = `0x${"11".repeat(64)}`
 const NOW = Date.now()
 
 const navigate = vi.fn()
-const ledgerState: { view: unknown; chat: unknown } = { view: undefined, chat: undefined }
+const ledgerState: { view: unknown; chat: unknown; pots: unknown[] } = {
+  view: undefined,
+  chat: undefined,
+  pots: [],
+}
+const groupPots: { byGroup: Map<string, unknown> } = { byGroup: new Map() }
 const roundState: { value: unknown } = { value: undefined }
 const requests: { rows: unknown[] } = { rows: [] }
 const addExpense = vi.fn(async () => ({}))
@@ -113,7 +118,7 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
 }))
 // Group pots have their own suite.
 vi.mock("../src/features/group/groupPot", () => ({
-  useGroupPots: () => new Map(),
+  useGroupPots: () => groupPots.byGroup,
   GroupPotCard: () => null,
   GroupPotProposals: () => null,
   ProgressBar: () => null,
@@ -122,6 +127,7 @@ vi.mock("../src/features/group/groupActions", () => ({
   ledgerStore: () => ({
     list: async () => ledgerState.view,
     listChat: async () => ledgerState.chat,
+    listPots: async () => ledgerState.pots,
     subscribe: () => () => {},
   }),
   liveRound: () => roundState.value,
@@ -279,6 +285,8 @@ beforeEach(() => {
   xmtpAddresses.byTag = {}
   ledgerState.view = ledger()
   ledgerState.chat = chat()
+  ledgerState.pots = []
+  groupPots.byGroup = new Map()
   roundState.value = undefined
   requests.rows = []
   seed()
@@ -317,6 +325,15 @@ describe("group home", () => {
     await home()
     expect(container.textContent).toContain("@alice paid $60 for Dinner")
     expect(container.textContent).toContain("your share $20")
+  })
+
+  it("shows a pot started in the group among the latest activity", async () => {
+    ledgerState.pots = [
+      { groupId: GROUP_ID, potFragment: "frag", name: "Flights", by: "me", startedAt: NOW },
+    ]
+    await home()
+    await act(async () => button("You started Flights").click())
+    expect(navigate).toHaveBeenCalledWith("/pots/pot#frag")
   })
 
   it("offers no Remove on somebody else's cost", async () => {
@@ -606,6 +623,76 @@ describe("group chat", () => {
     )
     await act(async () => button("React fire").click())
     expect(setReaction.mock.calls[1]!.slice(2)).toEqual(["m1", "fire", "add"])
+  })
+
+  it("weaves the group's pot and its open proposals into the feed, ready to approve", async () => {
+    ledgerState.chat = chat({ messages: [message({ sentAt: NOW - 3000 })] })
+    ledgerState.pots = [
+      {
+        groupId: GROUP_ID,
+        potFragment: "frag",
+        name: "Flights",
+        by: "alice",
+        startedAt: NOW - 2000,
+      },
+    ]
+    groupPots.byGroup = new Map([
+      [
+        GROUP_ID,
+        {
+          ended: false,
+          need: 2,
+          path: "/pots/pot#frag",
+          proposals: [
+            {
+              hash: "0xpay",
+              label: "Pay @bob $5.00",
+              by: "@alice",
+              approvals: 1,
+              mine: false,
+              proposedAt: NOW - 1000,
+            },
+          ],
+        },
+      ],
+    ])
+    await open()
+    const text = container.textContent ?? ""
+    expect(text.indexOf("Dinner was great")).toBeLessThan(text.indexOf("@alice started Flights"))
+    expect(text.indexOf("@alice started Flights")).toBeLessThan(text.indexOf("Pay @bob $5.00"))
+    expect(text).toContain("@alice · 1 of 2")
+    await act(async () => button("Approve").click())
+    expect(navigate).toHaveBeenCalledWith("/pots/pot#frag", { state: { proposal: "0xpay" } })
+    await act(async () => button("@alice started Flights").click())
+    expect(navigate).toHaveBeenCalledWith("/pots/pot#frag")
+  })
+
+  it("reacts to a proposal like any other item", async () => {
+    groupPots.byGroup = new Map([
+      [
+        GROUP_ID,
+        {
+          ended: false,
+          need: 2,
+          path: "/pots/pot#frag",
+          proposals: [
+            {
+              hash: "0xpay",
+              label: "Pay @bob $5.00",
+              by: "@alice",
+              approvals: 1,
+              mine: true,
+              proposedAt: NOW,
+            },
+          ],
+        },
+      ],
+    ])
+    await open()
+    expect(container.textContent).toContain("Approved")
+    await act(async () => button("Add a reaction").click())
+    await act(async () => button("React thumbs").click())
+    expect(setReaction.mock.calls[0]!.slice(2)).toEqual(["0xpay", "thumbs", "add"])
   })
 
   it("adds a cost from the composer", async () => {

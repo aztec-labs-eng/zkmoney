@@ -152,8 +152,10 @@ describe("group pot", () => {
     await render()
     const entry = button("Pay @ada $5.00")!
     expect(entry.textContent).toContain("@maya · 1 of 2")
-    expect(entry.textContent).toContain("Approve")
-    await act(async () => entry.click())
+    const approve = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Approve",
+    )!
+    await act(async () => approve.click())
     expect(navigate).toHaveBeenCalledWith("/pots/pot#frag", { state: { proposal: "0xpay" } })
   })
 })

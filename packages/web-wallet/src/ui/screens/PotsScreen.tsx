@@ -11,6 +11,7 @@ import {
 } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { GroupListRows } from "../../features/group/GroupListRows"
+import { useGroupPotFragments } from "../../features/group/groupPot"
 import { listGroups, type GroupRecord } from "../../features/group/groupStore"
 import { syncGroupsFromRequests } from "../../features/group/groupSync"
 import {
@@ -92,7 +93,11 @@ export function PotsScreen() {
     }))
   const records = [...stored, ...delivered].sort((a, b) => b.createdAt - a.createdAt)
   const totals = useLinkTotals(records)
-  const shared = records.filter(isSharedLink)
+  // A pot started in a group shows on the group's row, once that row shows.
+  const inGroups = useGroupPotFragments(
+    groups.filter((g) => !unanswered.has(g.groupId)).map((g) => g.groupId),
+  )
+  const shared = records.filter((r) => isSharedLink(r) && !inGroups.has(r.fragment))
   const plain = records.filter((r) => !isSharedLink(r))
 
   const remove = (fragment: string) => {

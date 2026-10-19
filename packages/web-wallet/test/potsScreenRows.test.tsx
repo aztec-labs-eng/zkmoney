@@ -15,6 +15,7 @@ const records: { rows: unknown[] } = { rows: [] }
 const requests: { rows: unknown[] } = { rows: [] }
 const splitStatus = vi.fn()
 const ledgers: { byGroup: Record<string, unknown> } = { byGroup: {} }
+const groupPots: { byGroup: Record<string, string[]> } = { byGroup: {} }
 
 const record = (fragment: string, flavor: string, detail: string) => ({
   fragment,
@@ -104,6 +105,8 @@ vi.mock("../src/features/paylink/splitLink", () => ({
 // Group pots have their own suite.
 vi.mock("../src/features/group/groupPot", () => ({
   useGroupPots: () => new Map(),
+  useGroupPotFragments: (ids: string[]) =>
+    new Set(ids.flatMap((id) => groupPots.byGroup[id] ?? [])),
   GroupPotStrip: () => null,
   ProgressBar: () => null,
 }))
@@ -170,6 +173,7 @@ describe("PotsScreen", () => {
     records.rows = []
     requests.rows = []
     ledgers.byGroup = {}
+    groupPots.byGroup = {}
   })
 
   afterEach(async () => {
@@ -222,6 +226,21 @@ describe("PotsScreen", () => {
     )
     expect(sections[0]).toMatch(/^Groups.*Ski trip/)
     expect(sections[1]).toMatch(/^Pots.*Pot ·/)
+  })
+
+  it("leaves a pot started in a group to the group's row", async () => {
+    seedGroup("Ski trip")
+    groupPots.byGroup[GROUP_ID] = ["p1"]
+    records.rows = [
+      { ...record("p1", "split", "4 members"), name: "Flights" },
+      { ...record("p2", "split", "4 members"), name: "Gift" },
+    ]
+    await render()
+    const pots = [...container.querySelectorAll(".ww-contacts__section")]
+      .map((el) => el.textContent ?? "")
+      .find((t) => t.startsWith("Pots"))!
+    expect(pots).toContain("Gift")
+    expect(pots).not.toContain("Flights")
   })
 
   it("calls an empty group settled and counts its members, never a total", async () => {

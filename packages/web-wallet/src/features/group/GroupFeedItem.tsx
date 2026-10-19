@@ -5,8 +5,11 @@ import {
   GROUP_REACTION_SYMBOL_ORDER,
   type GroupFeedItem,
   type GroupReactionSymbol,
+  type ReactionSummary,
 } from "@obsidion/front-core"
 import { expenseShareLine, money } from "./balanceRows"
+import type { GroupChatRow } from "./groupChatRows"
+import type { GroupPotProposalRow } from "./groupPot"
 import { normalizeTag } from "./groupStore"
 
 export const REACTION_FACE: Record<GroupReactionSymbol, string> = {
@@ -136,22 +139,22 @@ export function GroupFeedRow({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {body}
-      <Reactions item={item} side={mine} onReact={onReact} />
+      <Reactions reactions={item.reactions} side={mine} onReact={onReact} />
     </div>
   )
 }
 
 function Reactions({
-  item,
+  reactions,
   side,
   onReact,
 }: {
-  item: GroupFeedItem
+  reactions: ReactionSummary[]
   side: "left" | "right"
   onReact: (symbol: GroupReactionSymbol, action: "add" | "remove") => void
 }) {
   const [picking, setPicking] = useState(false)
-  const held = new Set(item.reactions.filter((r) => r.mine).map((r) => r.symbol))
+  const held = new Set(reactions.filter((r) => r.mine).map((r) => r.symbol))
   return (
     <div
       style={{
@@ -161,7 +164,7 @@ function Reactions({
         justifyContent: side === "right" ? "flex-end" : "flex-start",
       }}
     >
-      {item.reactions.map((r) => (
+      {reactions.map((r) => (
         <button
           key={r.symbol}
           type="button"
@@ -201,4 +204,107 @@ function Reactions({
       )}
     </div>
   )
+}
+
+/** A pot proposal waiting on approvals. Approving happens on the pot, where the funds are checked. */
+export function ProposalCard({
+  proposal,
+  need,
+  onOpen,
+}: {
+  proposal: GroupPotProposalRow
+  need: number
+  onOpen: () => void
+}) {
+  return (
+    <div className="ww-links__row">
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-pressable ww-links__main"
+        aria-label={proposal.label}
+        onClick={onOpen}
+      >
+        <span className="ww-links__text">
+          <span className="ww-links__title">{proposal.label}</span>
+          <span className="ww-links__sub">
+            {proposal.by} · {proposal.approvals} of {need}
+          </span>
+        </span>
+      </button>
+      {proposal.mine ? (
+        <span className="ww-pot-row__status">Approved</span>
+      ) : (
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-pot-row__action"
+          onClick={onOpen}
+        >
+          Approve
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** One row of a group's activity: a feed item, a pot being started, or a proposal. */
+export function GroupActivityRow({
+  row,
+  ctx,
+  need,
+  onOpenPot,
+  onOpenProposal,
+  onVoid,
+  onReact,
+}: {
+  row: GroupChatRow
+  ctx: FeedContext
+  /** Approvals the open pot needs, for its proposal rows. */
+  need?: number
+  onOpenPot: (fragment: string) => void
+  onOpenProposal?: (hash: string) => void
+  onVoid?: (item: Extract<GroupFeedItem, { kind: "expense" }>) => void
+  /** Present on the chat screen, where reactions show and toggle. */
+  onReact?: (targetId: string) => (symbol: GroupReactionSymbol, action: "add" | "remove") => void
+}) {
+  switch (row.kind) {
+    case "feed": {
+      const { item } = row
+      return (
+        <GroupFeedRow
+          item={item}
+          ctx={ctx}
+          {...(onReact ? { onReact: onReact(item.id) } : {})}
+          {...(item.kind === "expense" && onVoid ? { onVoid: () => onVoid(item) } : {})}
+        />
+      )
+    }
+    case "pot": {
+      const by = normalizeTag(row.pot.by)
+      return (
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-chat__date"
+          onClick={() => onOpenPot(row.pot.potFragment)}
+        >
+          {by === ctx.myTag ? "You" : ctx.label(by)} started {row.pot.name ?? "a pot"}
+        </button>
+      )
+    }
+    case "proposal": {
+      const card = (
+        <ProposalCard
+          proposal={row.proposal}
+          need={need ?? 0}
+          onOpen={() => onOpenProposal?.(row.proposal.hash)}
+        />
+      )
+      if (!onReact) return card
+      return (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {card}
+          <Reactions reactions={row.reactions} side="left" onReact={onReact(row.proposal.hash)} />
+        </div>
+      )
+    }
+  }
 }

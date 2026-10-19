@@ -35,6 +35,7 @@ import {
 import { paylinkEscrowAddress } from "../paylink/potRoster"
 import { decodeSplitFragment } from "../paylink/splitLink"
 import { money } from "./balanceRows"
+import { ProposalCard } from "./GroupFeedItem"
 import { announcePayoutSettlement, ledgerStore, pendingRoundId } from "./groupActions"
 import { groupRoute } from "./groupManifest"
 import { listGroups, loadGroup, normalizeTag, rosterTags, type GroupRecord } from "./groupStore"
@@ -49,6 +50,7 @@ export interface GroupPotProposalRow {
   approvals: number
   /** Whether this wallet has approved it. */
   mine: boolean
+  proposedAt: number
 }
 
 export interface GroupPotSummary {
@@ -141,6 +143,7 @@ async function summarise(fragment: string, name?: string): Promise<GroupPotSumma
       by: g.proposer === meIdx ? "You" : tags[g.proposer] ? `@${tags[g.proposer]}` : "someone",
       approvals: mode === "creator-only" ? (g.signers.includes(0) ? 1 : 0) : g.signers.length,
       mine: g.signers.includes(meIdx),
+      proposedAt: g.proposedAt,
     }))
   const savingsUnavailable = !params.potSavingsToken || params.potSavingsToken.isZero()
   return {
@@ -272,22 +275,42 @@ export function GroupPotProposals({ group }: { group: GroupRecord }) {
   return (
     <>
       {pot.proposals.map((p) => (
-        <SettingsRow
+        <ProposalCard
           key={p.hash}
-          label={p.label}
-          labelSize={14}
-          description={`${p.by} · ${p.approvals} of ${pot.need}`}
-          onClick={() => navigate(pot.path, { state: { proposal: p.hash } })}
-          trailing={
-            <span className="ww-pot-row__status">
-              {p.mine ? "Approved" : <span className="ww-pot-row__action">Approve</span>}
-              <RowChevron />
-            </span>
-          }
+          proposal={p}
+          need={pot.need}
+          onOpen={() => navigate(pot.path, { state: { proposal: p.hash } })}
         />
       ))}
     </>
   )
+}
+
+/** Fragments of every pot started in one of `groupIds`; the Pots list leaves those to their group. */
+export function useGroupPotFragments(groupIds: string[]): Set<string> {
+  const [fragments, setFragments] = useState<Set<string>>(() => new Set())
+  const key = groupIds.join("|")
+  useEffect(() => {
+    let live = true
+    const read = async () => {
+      const pots = await Promise.all(
+        groupIds.map((id) =>
+          ledgerStore()
+            .listPots(id)
+            .catch(() => []),
+        ),
+      )
+      if (live) setFragments(new Set(pots.flat().map((p) => p.potFragment)))
+    }
+    void read()
+    const stop = ledgerStore().subscribe(() => void read())
+    return () => {
+      live = false
+      stop()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return fragments
 }
 
 /**

@@ -11,7 +11,8 @@ import { AddCostModal } from "./AddCostModal"
 import { balanceRows, heroPosition, heroSub, plural } from "./balanceRows"
 import type { UnsignedExpense } from "./expenseForm"
 import { addExpense, voidExpense } from "./groupActions"
-import { GroupFeedRow } from "./GroupFeedItem"
+import { groupChatRows } from "./groupChatRows"
+import { GroupActivityRow } from "./GroupFeedItem"
 import { groupRoute } from "./groupManifest"
 import { GroupPotCard, GroupPotProposals } from "./groupPot"
 import { memberJoinStates, needsSetup } from "./groupSetup"
@@ -38,7 +39,8 @@ export function GroupScreen() {
   const navigate = useNavigate()
   const back = useBack("/pots")
   const g = useGroup()
-  const { group, groupId, ledger, chat, requests, myTag, decimals, label, nets, netsError } = g
+  const { group, groupId, ledger, chat, pots, requests, myTag, decimals, label, nets, netsError } =
+    g
   const [busy, setBusy] = useState<Busy>()
   const [adding, setAdding] = useState(false)
   const [showMembers, setShowMembers] = useState(false)
@@ -83,7 +85,9 @@ export function GroupScreen() {
   const hero = heroPosition(nets, decimals, myTag)
   const waiting = unverifiableMembers(group).filter((tag) => tag !== myTag)
   const ctx = { myTag, decimals, label }
-  const latest = buildGroupFeed(ledger, chat, myTag).slice(-HOME_FEED_ITEMS).reverse()
+  const latest = groupChatRows(buildGroupFeed(ledger, chat, myTag), pots, [])
+    .slice(-HOME_FEED_ITEMS)
+    .reverse()
 
   const add = (expense: UnsignedExpense) =>
     void run("add", async () => {
@@ -158,13 +162,17 @@ export function GroupScreen() {
         {latest.length === 0 ? (
           <span className="ww-pot-hint">Nothing yet. Add the first thing someone paid for.</span>
         ) : (
-          latest.map((item) => (
-            <GroupFeedRow
-              key={`${item.kind}:${item.id}`}
-              item={item}
+          latest.map((row) => (
+            <GroupActivityRow
+              key={row.key}
+              row={row}
               ctx={ctx}
-              {...(item.kind === "expense" && !busy
-                ? { onVoid: () => void run("void", () => voidExpense(group, myTag, item.expense)) }
+              onOpenPot={(fragment) => navigate(`/pots/pot#${fragment}`)}
+              {...(!busy
+                ? {
+                    onVoid: (item) =>
+                      void run("void", () => voidExpense(group, myTag, item.expense)),
+                  }
                 : {})}
             />
           ))

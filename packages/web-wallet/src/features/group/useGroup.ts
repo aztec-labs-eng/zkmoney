@@ -1,7 +1,7 @@
 /**
- * One group as every group screen reads it: the record, its ledger and chat, the invite rows that
- * say who has joined, and the arithmetic over them. The route's fragment is either a group id or a
- * roster announcement; opening an announcement is what materialises the group on a new device.
+ * One group as every group screen reads it: the record, its ledger, chat and pots, the invite rows
+ * that say who has joined, and the arithmetic over them. The route's fragment is either a group id
+ * or a roster announcement; opening an announcement is what materialises the group on a new device.
  */
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useLocation } from "react-router-dom"
@@ -12,6 +12,7 @@ import {
   useContactsDirectory,
   type GroupChatView,
   type GroupLedgerView,
+  type GroupPot,
   type MemberNet,
   type PaymentRequest,
 } from "@obsidion/front-core"
@@ -57,6 +58,7 @@ export function useGroup() {
   )
   const [ledger, setLedger] = useState<GroupLedgerView>(emptyLedger)
   const [chat, setChat] = useState<GroupChatView>(emptyChat)
+  const [pots, setPots] = useState<GroupPot[]>([])
   /** Undefined until the first read, so nothing redirects on a list that has not loaded. */
   const [requests, setRequests] = useState<PaymentRequest[]>()
 
@@ -70,6 +72,10 @@ export function useGroup() {
       .listChat(groupId)
       .then(setChat)
       .catch(() => setChat(emptyChat()))
+    void store
+      .listPots(groupId)
+      .then(setPots)
+      .catch(() => setPots([]))
   }, [groupId])
 
   useEffect(() => {
@@ -124,6 +130,7 @@ export function useGroup() {
     group,
     ledger,
     chat,
+    pots,
     requests,
     refresh,
     label,

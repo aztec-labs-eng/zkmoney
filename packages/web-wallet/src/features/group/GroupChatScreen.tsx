@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
+  aggregateReactions,
   buildGroupFeed,
   formatDateLabel,
   sanitizeGroupMessage,
@@ -12,21 +13,22 @@ import { useBack } from "../../ui/hooks"
 import { AddCostModal } from "./AddCostModal"
 import type { UnsignedExpense } from "./expenseForm"
 import { addExpense, sendMessage, setReaction, voidExpense } from "./groupActions"
-import { GroupFeedRow } from "./GroupFeedItem"
+import { groupChatRows } from "./groupChatRows"
+import { GroupActivityRow } from "./GroupFeedItem"
 import { groupRoute } from "./groupManifest"
 import { useGroupPots } from "./groupPot"
 import { GroupShell } from "./GroupScreen"
 import { useGroup } from "./useGroup"
 
 /**
- * Everything the group has said and done in one time-ordered feed: messages, costs, settle-ups and
- * nudges, each with its reactions. Every item is signed by its author and checked against the
- * roster before it lands here.
+ * Everything the group has said and done in one time-ordered feed: messages, costs, settle-ups,
+ * nudges, pots and their open proposals, each with its reactions. Every item is signed by its author
+ * and checked against the roster before it lands here.
  */
 export function GroupChatScreen() {
   const navigate = useNavigate()
   const g = useGroup()
-  const { group, groupId, ledger, chat, myTag, decimals, label } = g
+  const { group, groupId, ledger, chat, pots, myTag, decimals, label } = g
   const back = useBack(groupRoute(groupId))
   const pot = useGroupPots([groupId]).get(groupId)
   const [draft, setDraft] = useState("")
@@ -73,30 +75,36 @@ export function GroupChatScreen() {
     })
 
   const ctx = { myTag, decimals, label }
-  const feed = buildGroupFeed(ledger, chat, myTag)
+  const open = pot && !pot.ended ? pot : undefined
+  const feed = groupChatRows(
+    buildGroupFeed(ledger, chat, myTag),
+    pots,
+    open?.proposals ?? [],
+    aggregateReactions(chat.reactions, myTag),
+  )
 
   return (
     <GroupShell title={group.name ?? "Group"} onBack={back}>
       <div style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 16 }}>
         {feed.length === 0 && <span className="ww-chat__date">Nothing here yet.</span>}
-        {feed.map((item, i) => {
-          const day = formatDateLabel(item.at)
+        {feed.map((row, i) => {
+          const day = formatDateLabel(row.at)
           const newDay = i === 0 || formatDateLabel(feed[i - 1]!.at) !== day
           return (
-            <Fragment key={`${item.kind}:${item.id}`}>
+            <Fragment key={row.key}>
               {newDay && <span className="ww-chat__date">{day}</span>}
-              <GroupFeedRow
-                item={item}
+              <GroupActivityRow
+                row={row}
                 ctx={ctx}
-                onReact={react(item.id)}
-                {...(item.kind === "expense"
-                  ? {
-                      onVoid: () =>
-                        void attempt("group:void-expense", () =>
-                          voidExpense(group, myTag, item.expense),
-                        ),
-                    }
-                  : {})}
+                need={open?.need ?? 0}
+                onOpenPot={(fragment) => navigate(`/pots/pot#${fragment}`)}
+                onOpenProposal={(hash) =>
+                  open && navigate(open.path, { state: { proposal: hash } })
+                }
+                onReact={react}
+                onVoid={(item) =>
+                  void attempt("group:void-expense", () => voidExpense(group, myTag, item.expense))
+                }
               />
             </Fragment>
           )
@@ -115,11 +123,11 @@ export function GroupChatScreen() {
           >
             Add a cost
           </button>
-          {pot && !pot.ended ? (
+          {open ? (
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-bubble__btn"
-              onClick={() => navigate(pot.path, { state: { potScreen: "propose" } })}
+              onClick={() => navigate(open.path, { state: { potScreen: "propose" } })}
             >
               Propose
             </button>
