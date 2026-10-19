@@ -15,6 +15,14 @@ export const requestFromContact: typeof actual.requestFromContact = async (deps,
     asset: "DAI", createdAt: Date.now(), note: args.note, tokenAddress: TOKEN_INFO.address, tokenDecimals: 18, networkId: ROLLUP,
   })
 }
+/** A settle-up payment: the same simulated send, without a request row. */
+export const sendToContact: typeof actual.sendToContact = (deps, args, onStage) => {
+  if (!fixtureState()) return actual.sendToContact(deps, args, onStage)
+  return inOperation("send", `$${args.amountDisplay} to @${args.tag}`, async () => {
+    await operation("send", undefined, true)
+    return { txHash: TX_HASH }
+  }, (r) => r.txHash)
+}
 export const runContactPay: typeof actual.runContactPay = async (args, onStage) => {
   if (!fixtureState()) return actual.runContactPay(args, onStage)
   if (args.mode !== "send") {

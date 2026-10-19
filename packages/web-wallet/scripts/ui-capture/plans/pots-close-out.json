@@ -1,0 +1,55 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=lisbon",
+  "splitLinks": true,
+  "path": "/pots",
+  "ready": {
+    "text": "Lisbon trip",
+    "exact": true
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "click",
+      "text": "Lisbon trip",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "Open chat",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Propose",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "Pay out and close",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "text": "Pay out and close",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "button",
+      "name": "Propose payout",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "CloseOutPhone.png",
+      "state": "Pay out and close, settling the tab"
+    }
+  ]
+}

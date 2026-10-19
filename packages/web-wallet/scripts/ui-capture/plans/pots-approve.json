@@ -1,0 +1,45 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=lisbon",
+  "splitLinks": true,
+  "path": "/pots",
+  "ready": {
+    "text": "Lisbon trip",
+    "exact": true
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "click",
+      "text": "Lisbon trip",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "Open chat",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Approve",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "button",
+      "name": "Decline",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "ApprovePhone.png",
+      "state": "Proposal waiting on this wallet's approval"
+    }
+  ]
+}

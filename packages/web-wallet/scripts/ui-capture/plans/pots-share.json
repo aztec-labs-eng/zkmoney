@@ -1,0 +1,91 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=contacts",
+  "splitLinks": true,
+  "path": "/pots",
+  "ready": {
+    "text": "Lisbon trip",
+    "exact": true
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "New pot",
+      "exact": true
+    },
+    {
+      "action": "fill",
+      "label": "What it's for",
+      "value": "Sam's 30th gift"
+    },
+    {
+      "action": "fill",
+      "label": "Goal",
+      "value": "600"
+    },
+    {
+      "action": "fill",
+      "label": "Date",
+      "value": "2026-11-12"
+    },
+    {
+      "action": "click",
+      "text": "On its own, not in a group",
+      "exact": true
+    },
+    {
+      "action": "fill",
+      "placeholder": "Search @tag to invite",
+      "value": "maya"
+    },
+    {
+      "action": "click",
+      "selector": ".ww-picker__results .ww-picker__row",
+      "first": true
+    },
+    {
+      "action": "fill",
+      "placeholder": "Search @tag to invite",
+      "value": "ada"
+    },
+    {
+      "action": "click",
+      "selector": ".ww-picker__results .ww-picker__row",
+      "first": true
+    },
+    {
+      "action": "click",
+      "text": "Moving money needs",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Just me",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Create pot",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "This link is the pot's key",
+      "first": true
+    },
+    {
+      "action": "screenshot",
+      "file": "PotSharePhone.png",
+      "state": "Pot created, link to share"
+    }
+  ]
+}
