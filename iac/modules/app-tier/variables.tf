@@ -98,13 +98,6 @@ variable "backend_waf_rate_limit_per_5min" {
   nullable    = false
 }
 
-variable "backend_forwarded_viewer_proxy_ips" {
-  description = "Public IPv4 addresses of trusted server-side proxies that send x-obsidion-viewer-ip."
-  type        = list(string)
-  default     = []
-  nullable    = false
-}
-
 variable "backend_waf_log_retention_days" {
   description = "CloudWatch retention for redacted shared-backend WAF logs."
   type        = number
