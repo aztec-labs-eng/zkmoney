@@ -171,6 +171,8 @@ export function useSipaDeposits(): void {
     if (!obsidionWallet || !tokenService) return
     let cancelled = false
     let running = false
+    // A wake that arrived mid-pass: the pass may have listed its records before the new one.
+    let wokenMidPass = false
     let timer: ReturnType<typeof setTimeout>
     gateway.warm().catch((err) => console.warn("[sipa] warming the deposit sync failed:", err))
 
@@ -206,13 +208,19 @@ export function useSipaDeposits(): void {
         running = false
         if (!cancelled) {
           if (clean) bootPriority.depositsReplayed()
+          if (wokenMidPass) nextDelay = 0
+          wokenMidPass = false
           timer = setTimeout(runOnce, nextDelay)
         }
       }
     }
     runOnce()
     wakeSync.current = () => {
-      if (cancelled || running) return
+      if (cancelled) return
+      if (running) {
+        wokenMidPass = true
+        return
+      }
       clearTimeout(timer)
       void runOnce()
     }
