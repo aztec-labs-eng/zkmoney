@@ -8,7 +8,7 @@ import type { ViemClient } from "@aztec/ethereum/types"
 import { createLogger } from "@aztec/foundation/log"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractServiceConfig, OxideEnvTuple } from "@obsidion/core/types"
-import { setupSipaDiscovery } from "@obsidion/front-core"
+import { deriveRefundableSipaSources, setupSipaDiscovery } from "@obsidion/front-core"
 import {
   ContractService,
   createNode,
@@ -150,28 +150,53 @@ function session(o: {
       return (await (await TokenService.create(wallet, account, token)).getBalance()).toString()
     },
 
-    async sipaEvents({ tuple, current, scanHead }) {
-      await setupSipaDiscovery({
-        artifactFor: () => getBroadcasterArtifact(),
-        pxe: wallet.pxe as never,
-        node: wallet.node as never,
-        publicClient: client,
-        tuple,
-        network: o.network as never,
-        resolverFallbackTuple: current,
-        sponsorFpc: tuple.fpcBeneficiary
-          ? AztecAddress.fromStringUnsafe(tuple.fpcBeneficiary)
-          : undefined,
-        scanHead: BigInt(scanHead),
-      })
+    async sipaSources(scan) {
+      const { tuple, current, scanHead, resolverL2Address } = scan
+      if (resolverL2Address) {
+        await wallet.registerSender(AztecAddress.fromStringUnsafe(resolverL2Address))
+        await registerClaimFpc(tuple)
+        if (!tuple.l2Broadcaster) throw new Error("The source deployment has no Broadcaster")
+        const broadcaster = AztecAddress.fromStringUnsafe(tuple.l2Broadcaster)
+        const instance = await wallet.node.getContract(broadcaster)
+        if (!instance) throw new Error(`Broadcaster instance not found at ${tuple.l2Broadcaster}`)
+        await wallet.registerContract(instance, await getBroadcasterArtifact())
+      } else {
+        await setupSipaDiscovery({
+          artifactFor: () => getBroadcasterArtifact(),
+          pxe: wallet.pxe as never,
+          node: wallet.node as never,
+          publicClient: client,
+          tuple,
+          network: o.network as never,
+          resolverFallbackTuple: current,
+          sponsorFpc: tuple.fpcBeneficiary
+            ? AztecAddress.fromStringUnsafe(tuple.fpcBeneficiary)
+            : undefined,
+          scanHead: BigInt(scanHead),
+        })
+      }
       // Registers the token, whose events these are, in this PXE.
       const token = AztecAddress.fromStringUnsafe(tuple.l2Token)
       await TokenService.create(wallet, account, token)
       const events = await fetchSipaEvents(wallet, token, account.getAddress())
-      return events.map((event) => ({
-        messageSecret: event.sharedSecretSalt.toString(),
-        resweepable: event.resweepable,
-        intentHash: event.intentHash,
+      const sources = await deriveRefundableSipaSources({
+        events: events.map((event) => ({
+          messageSecret: event.sharedSecretSalt.toString(),
+          resweepable: event.resweepable,
+          intentHash: event.intentHash,
+        })),
+        recipientL2Address: account.getAddress().toString(),
+        stealthPublicKey: {
+          x: BigInt(scan.stealthPublicKey.x),
+          y: BigInt(scan.stealthPublicKey.y),
+        },
+        tuple,
+        recoveryAccount: scan.recoveryAccount,
+      })
+      return sources.map(({ sipaAddress, recipientL2Address, messageSecret }) => ({
+        sipaAddress,
+        recipientL2Address,
+        messageSecret,
       }))
     },
 

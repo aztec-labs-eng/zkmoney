@@ -67,14 +67,23 @@ export interface SourceGenerationSession {
   readonly address: string
   /** The account's private balance on a live source deployment's token, decimal. */
   balance(o: { tuple: OxideEnvTuple }): Promise<string>
-  /** The `SIPA` events the source deployment sent this account. */
-  sipaEvents(o: {
+  /**
+   * The SIPAs the source deployment sent this account, with their addresses. Only the source
+   * generation knows how its SIPA addresses are formed.
+   */
+  sipaSources(o: {
     tuple: OxideEnvTuple
     /** The live deployment, whose resolver record a same-rollup roll re-points. */
     current: OxideEnvTuple
+    /** The source resolver sender from its deployment receipt. Bypasses live registry discovery. */
+    resolverL2Address?: string
     /** Decimal L1 block that bounds the scan. */
     scanHead: string
-  }): Promise<{ messageSecret: string; resweepable: boolean; intentHash?: string }[]>
+    /** The account's stealth public key, decimal coordinates. */
+    stealthPublicKey: { x: string; y: string }
+    /** The owner's L1 account, which an account-protocol deployment's SIPAs commit to. */
+    recoveryAccount?: string
+  }): Promise<{ sipaAddress: string; recipientL2Address: string; messageSecret: string }[]>
   /** What a frozen portal can still refund, or `undefined` while it is live. Amounts decimal. */
   frozenSummary(o: {
     tuple: OxideEnvTuple
