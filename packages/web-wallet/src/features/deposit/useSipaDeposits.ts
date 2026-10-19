@@ -124,6 +124,7 @@ export function useSipaDeposits(): void {
     if (!obsidionWallet || !tokenService) return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout>
+    gateway.warm().catch((err) => console.warn("[sipa] warming the deposit sync failed:", err))
 
     const runOnce = async () => {
       // Fast unless a pass reports nothing in flight. A locked or failed pass reports
