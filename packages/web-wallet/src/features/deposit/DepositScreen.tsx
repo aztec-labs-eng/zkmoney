@@ -516,11 +516,26 @@ export function DepositScreen({
     capacityView.tone === "ok" || capacityView.tone === "checking"
       ? undefined
       : [capacityView.statusText, capacityView.detailText].filter(Boolean).join(" ")
+  // A swapped coin's credit is set by the swap rate, so no figure is promised for it.
+  // The sweep floors each coin on its own, so only what the address holds in the picked coin counts.
+  const held = token.symbol === settlement.symbol ? (target?.held ?? 0n) : 0n
+  // The least to send, before the address: a target's ask, less what its address holds.
+  const askLeft =
+    target?.ask === undefined
+      ? undefined
+      : held > 0n && held < target.ask
+        ? target.ask - held
+        : target.ask
+  const depositMinimum = !target
+    ? MINIMUM_DEPOSIT
+    : askLeft === undefined
+    ? QUOTE_PENDING
+    : formatDepositDue(askLeft, settlement.decimals).replace(/\.00$/, "")
   const limitsDrawer = (
     <>
       <LimitsRow
         label="Minimum deposit"
-        value={MINIMUM_DEPOSIT}
+        value={depositMinimum}
         info={
           <InfoButton label="About the deposit limit" onClick={() => setAboutLimits("limit")} />
         }
@@ -756,9 +771,6 @@ export function DepositScreen({
       : (capacityKnown && capacityEligibility.zero) || (fitsNow !== undefined && funded > fitsNow)
       ? "capacity"
       : undefined
-  // A swapped coin's credit is set by the swap rate, so no figure is promised for it.
-  // The sweep floors each coin on its own, so only what the address holds in the picked coin counts.
-  const held = token.symbol === settlement.symbol ? (target?.held ?? 0n) : 0n
   // The least the funding sheet may credit, in the picked coin: the floor less what the sweep
   // takes (the sheet adds that fee to what it sends) and less what the address already holds.
   const targetMinimum =
@@ -770,18 +782,6 @@ export function DepositScreen({
           token.decimals,
         )
       : undefined
-  // The least to send, before the address: a target's ask, less what its address holds.
-  const askLeft =
-    target?.ask === undefined
-      ? undefined
-      : held > 0n && held < target.ask
-        ? target.ask - held
-        : target.ask
-  const depositMinimum = !target
-    ? MINIMUM_DEPOSIT
-    : askLeft === undefined
-    ? QUOTE_PENDING
-    : formatDepositDue(askLeft, settlement.decimals).replace(/\.00$/, "")
   const arriving =
     !swap && funded != null && depositFee != null
       ? usdFigureGrouped(
