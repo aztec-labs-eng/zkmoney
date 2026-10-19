@@ -146,7 +146,7 @@ Then [re-roll account-service](#re-roll-a-service). The JWK cron picks the chang
 The wallet bucket is versioned and old hashed assets are never deleted, so restoring the three HTML entry pages restores the whole app.
 
 - **Easiest:** re-run the publish at the last good commit (`Deploy zkMoney` with only `web_wallet`, or `CD — Web Wallet` on staging).
-- **Fast, by hand:** restore the previous versions of `index.html`, `link.html` and `request.html`, then invalidate `/`, `/index.html`, `/link`, `/link.html`, `/request`, `/request.html`. See [Web wallet hosting](web-wallet-hosting.md#roll-back-a-release).
+- **Fast, by hand:** restore the previous versions of `index.html`, `link.html`, `request.html` and `pay.html`, then invalidate `/`, `/index.html`, `/link`, `/link.html`, `/request`, `/request.html`, `/pay/*`, `/pay.html`. See [Web wallet hosting](web-wallet-hosting.md#roll-back-a-release).
 
 ## Show the maintenance page
 
@@ -185,7 +185,7 @@ aws cloudfront-keyvaluestore delete-key --region us-east-1 --kvs-arn "$KVS_ARN" 
   --key basic-auth
 ```
 
-- Even when open, `POST /svc/usage/events` and `/svc/usage/error-reports`, and `GET` of `/link`, `/request`, `/og.png` and `/favicon.png`, are always public.
+- Even when open, `POST /svc/usage/events` and `/svc/usage/error-reports`, and `GET` of `/link`, `/request`, `/pay/<tag>`, `/og.png` and `/favicon.png`, are always public.
 - If the function cannot read the store, it returns 503 (fails closed).
 - `web_wallet_basic_auth_required` in `iac/zkmoney-app/environment.tf` is `false` on every tier, so a missing key means open. Set it to `true` for a tier to make a missing key return 503 instead.
 

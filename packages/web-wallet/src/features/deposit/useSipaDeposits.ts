@@ -111,6 +111,7 @@ export function useSipaDeposits(): void {
     for (const r of reportSweeps.current!(records)) {
       fireEvent("deposit_swept", {
         duration_ms: r.endTime !== undefined ? r.endTime - r.startTime : undefined,
+        ...(r.intent === "registration" && { registration: true }),
       })
     }
   }, [records])

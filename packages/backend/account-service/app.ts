@@ -17,6 +17,7 @@ import dotenv from "dotenv"
 import { randomUUID } from "node:crypto"
 import { pathToFileURL } from "url"
 import type { Address, Hex } from "viem"
+import { createArtifactCatalog } from "@obsidion/config-client"
 import { ELIGIBILITY_ROOT } from "@obsidion/core/constants"
 
 import {
@@ -272,6 +273,9 @@ export async function createApp(config: AccountServiceConfig): Promise<{
           config: config.goldenTicket,
           store: goldenTicketStore,
           chain: aztecNodeChain(config.goldenTicket.nodeUrl, config.goldenTicket.nodeApiKey),
+          reviewedClassIds: config.goldenTicket.artifactManifest
+            ? createArtifactCatalog(config.goldenTicket.artifactManifest).classIds
+            : async () => [],
         },
       ),
     )

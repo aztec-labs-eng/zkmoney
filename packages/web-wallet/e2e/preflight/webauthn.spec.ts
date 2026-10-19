@@ -1,3 +1,4 @@
+import { NATIVE_LOCK_KEY } from "@obsidion/passkey-web"
 import { expect, test, type Page } from "@playwright/test"
 import type { AuthenticatorPosture } from "../support/browser"
 import { addVirtualAuthenticator } from "../support/browser"
@@ -126,6 +127,50 @@ for (const [posture, attachment] of [
     expect(observed.create.prfFirst === null).toBe(observed.create.prfSecond === null)
   })
 }
+
+test("the page freezes the browser's own passkey functions before any script, and they still work", async ({
+  context,
+  page,
+}) => {
+  await addVirtualAuthenticator(context, page, "phone")
+  await page.goto("/claim")
+  const observed = await page.evaluate((key) => {
+    const describe = (container: object, name: string) => {
+      const desc = Object.getOwnPropertyDescriptor(container, name)
+      return (
+        desc && {
+          writable: desc.writable,
+          configurable: desc.configurable,
+          isFunction: typeof desc.value === "function",
+        }
+      )
+    }
+    return {
+      record: (globalThis as Record<string, unknown>)[key],
+      create: describe(navigator.credentials, "create"),
+      get: describe(navigator.credentials, "get"),
+      statics: [
+        "isUserVerifyingPlatformAuthenticatorAvailable",
+        "isConditionalMediationAvailable",
+        "getClientCapabilities",
+      ].map((name) => describe(PublicKeyCredential, name)),
+    }
+  }, NATIVE_LOCK_KEY)
+  const frozen = { writable: false, configurable: false, isFunction: true }
+  expect(observed.record).toEqual({
+    create: "applied",
+    get: "applied",
+    isUserVerifyingPlatformAuthenticatorAvailable: "applied",
+    isConditionalMediationAvailable: "applied",
+    getClientCapabilities: "applied",
+  })
+  expect(observed.create).toEqual(frozen)
+  expect(observed.get).toEqual(frozen)
+  for (const desc of observed.statics) expect(desc).toEqual(frozen)
+  const ceremonies = await createAndGet(page, undefined)
+  expect(ceremonies.create.attachment).toBe("platform")
+  expect(ceremonies.get.prfFirst).toBe(32)
+})
 
 test("a usb virtual authenticator completes a hinted ceremony", async ({ context, page }) => {
   // Product specs run a hint-suppressed build; this pins that the hint alone does not stall the

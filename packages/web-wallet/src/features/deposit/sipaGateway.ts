@@ -24,6 +24,7 @@ import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classA
  */
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Fr } from "@aztec/aztec.js/fields"
+import { BlockNumber } from "@aztec/foundation/branded-types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   getAddress,
@@ -156,6 +157,8 @@ export interface DepositAddress {
   publish?: () => Promise<void>
   /** Owes the broadcast to the ledger, durably, without waiting for it: what funding needs first. */
   owe?: () => Promise<void>
+  /** How `depositAddress` got it: a landed pool entry, a pool fill still proving, or a derivation. */
+  source?: "pool" | "filling" | "derived"
 }
 
 /**
@@ -272,9 +275,15 @@ function writeSipaPool(cacheKey: string, entries: CachedSipa[]): void {
  * so it is never handed out twice and never lost between the two. Resolves once saved: an address
  * whose move failed must not be shown.
  */
-export async function takeFromSipaPool(cacheKey: string): Promise<CachedSipa | null> {
-  const [pick, ...rest] = readSipaPool(cacheKey)
+export async function takeFromSipaPool(
+  cacheKey: string,
+  maxAgeMs: number = SIPA_POOL_MAX_AGE_MS,
+  now: number = Date.now(),
+): Promise<CachedSipa | null> {
+  const pool = readSipaPool(cacheKey, now)
+  const pick = pool.find((e) => e.day > (now - maxAgeMs) / DAY_MS)
   if (!pick) return null
+  const rest = pool.filter((e) => e !== pick)
   await walletStorage.commitTransaction([
     [poolStorageKey(cacheKey), JSON.stringify(rest)],
     [cacheKey, JSON.stringify(pick)],
@@ -416,6 +425,15 @@ export interface SipaDepositGateway {
     opts?: { onStage?: (stage: DepositStage) => void; publishingLimit?: number },
   ): Promise<DepositAddress>
   /**
+   * A pooled address published within `maxAgeMs`, handed out as `depositAddress` hands out a pooled
+   * one, else null. Never derives, so never asks for the passkey; the pool refills behind it.
+   */
+  readyAddress(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    tag: string,
+    maxAgeMs: number,
+  ): Promise<{ address: Address; day: number } | null>
   /** Puts an unfunded record back on the fresh scan lane, so funds just sent to it are seen soon. */
   wakeDeposit(address: string): Promise<void>
   /**
@@ -435,6 +453,8 @@ export interface SipaDepositGateway {
     /** ERC-20 to transfer instead of the manifest token (mainnet USDC/USDT, swapped by the sweep). */
     token?: { address: Address; decimals: number }
     mint?: boolean
+    /** False: a payer funding someone else's address. Nothing is recorded on this device. */
+    record?: boolean
     onStage?: (stage: DepositStage) => void
     /** Fires with the L1 hash once the wallet has broadcast the transfer, before confirmation. */
     onSubmitted?: (txHash: Hex) => void
@@ -711,7 +731,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     if (pooled) {
       await this.wakeDeposit(pooled.address)
       await getBroadcastLedger().markShown(pooled.address)
-      return handedOut({ address: pooled.address, name })
+      return handedOut({ address: pooled.address, name, source: "pool" })
     }
 
     // A pool fill still being proven is as unshown as a landed one: it becomes this view's address,
@@ -732,6 +752,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         name,
         publish: publish(filling),
         owe: owe(filling),
+        source: "filling",
       })
     }
 
@@ -764,7 +785,24 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // relayer it exists — so hand it back now and publish behind it. Funds sent before that
     // lands sit at the counterfactual address (not lost) but are not swept until the relayer is
     // told. Callers that show or fund the address publish it first.
-    return { address, name, publish: publish(entry), owe: owe(entry) }
+    return { address, name, publish: publish(entry), owe: owe(entry), source: "derived" }
+  }
+
+  async readyAddress(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    tag: string,
+    maxAgeMs: number,
+  ): Promise<{ address: Address; day: number } | null> {
+    this.bind(wallet)
+    const tuple = await getOxideTuple(this.config)
+    const cacheKey = this.addressCacheKey(tuple, tag)
+    const pooled = await takeFromSipaPool(cacheKey, maxAgeMs)
+    void this.refillPool(wallet, contractService, tuple, cacheKey, maxAgeMs)
+    if (!pooled) return null
+    await this.wakeDeposit(pooled.address)
+    await getBroadcastLedger().markShown(pooled.address)
+    return { address: pooled.address, day: pooled.day }
   }
 
   /**
@@ -845,6 +883,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     contractService: ContractService,
     tuple: OxideEnvTuple,
     cacheKey: string,
+    /** Pooled entries older than this do not count toward the target. */
+    maxAgeMs: number = SIPA_POOL_MAX_AGE_MS,
   ): Promise<void> {
     void contractService
     if (this.refilling || Date.now() < this.refillBlockedUntil) return
@@ -864,7 +904,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
             j.source.type === "slot" &&
             j.source.cacheKey === cacheKey,
         ).length
-      if (readSipaPool(cacheKey).length + filling >= SIPA_POOL_TARGET) return
+      const now = Date.now()
+      const ready = readSipaPool(cacheKey, now).filter((e) => e.day > (now - maxAgeMs) / DAY_MS)
+      if (ready.length + filling >= SIPA_POOL_TARGET) return
       const day = await chainEpochDay(wallet)
       const { address, nonce } = await this.deriveSipa(
         wallet,
@@ -1048,8 +1090,15 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
   }
 
-  /** Whether the address's broadcast mined: this wallet holds the `SIPA` event its salt names. */
-  private async broadcastLanded(wallet: ObsidionWallet, address: string): Promise<boolean> {
+  /**
+   * Whether the address's broadcast mined: this wallet holds the `SIPA` event its salt names, from
+   * `sinceBlock` on when the address is being published again.
+   */
+  private async broadcastLanded(
+    wallet: ObsidionWallet,
+    address: string,
+    sinceBlock?: number,
+  ): Promise<boolean> {
     await this.store.load()
     const salt = this.store.get(getAddress(address))?.messageSecret
     const keys = await this.unlockedKeys(wallet)
@@ -1060,6 +1109,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       wallet,
       AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
       keys.account.getAddress(),
+      sinceBlock === undefined ? undefined : { fromBlock: BlockNumber(sinceBlock) },
     )
     const wanted = salt.toLowerCase()
     return events.some((event) => event.sharedSecretSalt.toString().toLowerCase() === wanted)
@@ -1068,7 +1118,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   /** What the broadcast ledger runs for a derived deposit address. */
   slotExecutor(wallet: ObsidionWallet): BroadcastExecutor {
     return {
-      landed: (job) => this.broadcastLanded(wallet, job.address),
+      landed: (job) => this.broadcastLanded(wallet, job.address, job.republishSince),
       send: async (job, attempt) => {
         if (job.source.type !== "slot") throw new BroadcastAbandoned("Not a deposit address")
         this.bind(wallet)
@@ -1365,11 +1415,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       onStage("confirming")
       params.onSubmitted?.(txHash)
       await confirmed(this.publicClient, txHash)
-      await this.stampFunding(address, {
-        fundingTxHash: txHash,
-        walletName: params.walletName,
-        tokenSymbol: params.tokenSymbol,
-      })
+      if (params.record !== false)
+        await this.stampFunding(address, {
+          fundingTxHash: txHash,
+          walletName: params.walletName,
+          tokenSymbol: params.tokenSymbol,
+        })
       onStage("done")
       return { txHash, address, name }
     }
@@ -1407,12 +1458,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     onStage("confirming")
     params.onSubmitted?.(txHash)
     await confirmed(this.publicClient, txHash)
-    await this.stampFunding(address, {
-      fundingTxHash: txHash,
-      walletName: params.walletName,
-      walletAddress: account,
-      tokenSymbol: params.tokenSymbol,
-    })
+    if (params.record !== false)
+      await this.stampFunding(address, {
+        fundingTxHash: txHash,
+        walletName: params.walletName,
+        walletAddress: account,
+        tokenSymbol: params.tokenSymbol,
+      })
     onStage("done")
     return { txHash, address, name }
   }
@@ -1475,6 +1527,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       l1ChainId: this.config.l1ChainId,
       registrationScheduleFor: registrationScheduleForSipa,
       onFundingWalletDetected: upsertDepositL1WalletContact,
+      onSweptAddressFunded: async (sipa) => {
+        const since = Number(await wallet.node.getBlockNumber())
+        if (!(await getBroadcastLedger().republish(sipa, since)))
+          console.warn(
+            `[sipaGateway] ${sipa} has no landed broadcast to repeat; stuck exits remain`,
+          )
+      },
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async () =>
         (

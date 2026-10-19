@@ -12,6 +12,9 @@ Scripted, repeatable recipe for proving the wallet's reorg-handling layer (Reorg
 
 ```shell
 AZTEC_DISABLE_ADMIN_API_KEY=1 PROVER_TEST_DELAY_MS=120000 aztec start --local-network
+# In a second terminal, from the repo root: waits for the node, then removes anvil's block timestamp interval
+# (packages/tooling/sandbox-env/README.md)
+.github/scripts/wait-for-sandbox.sh
 ```
 
 Hard-won mechanics baked into the harness (each was a live failure first):
@@ -55,7 +58,7 @@ Driver script: [`scripts/reorg-l1.mjs`](../scripts/reorg-l1.mjs) — zero-dep No
 Exercises: demote on receipt regression, grace-window self-heal, no alert on re-confirm; best-effort
 drop.
 
-1. `aztec start --local-network`; wait for the health check to pass.
+1. `aztec start --local-network`, then `.github/scripts/wait-for-sandbox.sh` (waits for the node and removes anvil's block timestamp interval).
 2. Backend services up per `scripts/dev-env/start-servers-sandbox.sh` (or the sandbox subset you
    normally run). Open the web wallet with a funded account.
 3. Send a payment. Wait for the row to reach **confirmed** — the ReorgMonitor is now polling the

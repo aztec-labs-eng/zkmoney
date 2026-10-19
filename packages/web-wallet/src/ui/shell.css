@@ -11,6 +11,13 @@
   --ww-safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --ww-safe-area-left: env(safe-area-inset-left, 0px);
 }
+/* An app's built-in browser draws its own bar over the bottom of the page and reports no inset for
+   it, so the phone layout keeps the bar's height clear itself. Sized to X's iPhone bar. */
+@media (max-width: 640px) {
+  :root[data-in-app-browser] {
+    --ww-safe-area-bottom: max(env(safe-area-inset-bottom, 0px), 88px);
+  }
+}
 
 :is(.ww-shell, .ww-invite) {
   --ww-notifications-width: 344px;
@@ -321,6 +328,12 @@
   padding: 12px;
   border-radius: 12px;
 }
+/* Stays in view at the foot of the results while they scroll. */
+.ww-shell .ww-search__row--pinned {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface-sheet);
+}
 .ww-shell .ww-search__row:not(.ww-search__row--static):hover {
   background: rgba(255, 255, 255, 0.05);
 }
@@ -473,8 +486,11 @@
   font-size: 0.85em;
 }
 /* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
-   is real but may still rise as replayed deposits land. */
-.ww-home__balance-value--syncing {
+   is real but may still rise as replayed deposits land. A pay method's line waiting on its answer
+   pulses the same way, over its own color: its disabled row already dims it. */
+.ww-home__balance-value--syncing,
+.ww-deposit__connect-text > [aria-busy="true"] {
+  --glyph-shimmer-base: rgba(253, 253, 253, 0.55);
   width: fit-content;
   color: transparent;
   background-image: linear-gradient(
@@ -483,15 +499,19 @@
       var(--text-primary) 50%,
       transparent 100%
     ),
-    linear-gradient(rgba(253, 253, 253, 0.55), rgba(253, 253, 253, 0.55));
+    linear-gradient(var(--glyph-shimmer-base), var(--glyph-shimmer-base));
   background-size: 55% 100%, 100% 100%;
   background-repeat: no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
   animation: zkm-shimmer-sweep 1.4s linear infinite;
 }
+.ww-deposit__connect-text > [aria-busy="true"] {
+  --glyph-shimmer-base: var(--text-secondary);
+}
 @media (prefers-reduced-motion: reduce) {
-  .ww-home__balance-value--syncing {
+  .ww-home__balance-value--syncing,
+  .ww-deposit__connect-text > [aria-busy="true"] {
     animation: none;
   }
 }
@@ -1076,6 +1096,7 @@
   }
 }
 .ww-activation {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -1097,56 +1118,75 @@
     transform: translateY(8px);
   }
 }
+.ww-activation__back {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+}
 .ww-activation__head {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
+/* The font sits here so the chips' row can match the tag's line height. */
 .ww-activation__title {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: 12px;
+  font-size: 28px;
+  line-height: 1.15;
 }
 .ww-activation__welcome {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 28px;
+  font-size: inherit;
   font-weight: 700;
-  line-height: 1.15;
   letter-spacing: -0.02em;
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }
-.ww-activation__status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.ww-activation__lede {
+  max-width: 440px;
+  margin: 0;
   font-size: 14px;
   color: var(--text-secondary);
 }
-.ww-activation__progress {
+/* Shuffle and own-tag chips beside the drawn tag. */
+.ww-activation__tag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 1.15em;
+}
+.zkm-btn-reset.ww-activation__chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-left: auto;
-}
-.ww-activation__segment {
-  width: 28px;
-  height: 6px;
+  padding: 4px 12px;
   border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.12);
-}
-.ww-activation__segment[data-done] {
-  background: var(--gradient-brand);
-  box-shadow: 0 0 12px rgba(160, 0, 255, 0.45);
-}
-.ww-activation__count {
-  margin-left: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: #fff;
   font-size: 12px;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
+  transition: background 200ms ease;
+}
+.ww-activation__chip:disabled {
+  cursor: progress;
+}
+.ww-activation__chip:disabled svg {
+  animation: zkm-spin 0.8s linear infinite;
+}
+.ww-activation__chip:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 3px;
+}
+@media (hover: hover) {
+  .ww-activation__chip:not(:disabled):hover {
+    background: rgba(255, 255, 255, 0.18);
+  }
 }
 .ww-activation__list {
   display: flex;
@@ -1158,17 +1198,13 @@
   display: flex;
   gap: 8px;
 }
-.ww-activation__pair[data-banner-first] {
-  flex-direction: row-reverse;
-}
 .ww-activation__pair > .ww-activation__hero,
 .ww-activation__pair > .ww-activation__step {
   flex: 1;
   min-width: 0;
 }
 @media (max-width: 720px) {
-  .ww-activation__pair,
-  .ww-activation__pair[data-banner-first] {
+  .ww-activation__pair {
     flex-direction: column;
   }
 }
@@ -1186,7 +1222,7 @@
   box-sizing: border-box;
   overflow: hidden;
   border-radius: 12px;
-  box-shadow: inset 0 0 0 1px rgba(253, 253, 253, 0.12), 0 18px 40px -24px rgba(160, 0, 255, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(253, 253, 253, 0.12);
   color: #fff;
   transition: transform 200ms ease, box-shadow 200ms ease;
 }
@@ -1208,14 +1244,13 @@
   position: relative;
 }
 .ww-past-user > b {
-  max-width: 154px;
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 600;
   line-height: 1.2;
 }
 .ww-past-user > span {
-  max-width: 149px;
-  font-size: 11px;
+  max-width: 170px;
+  font-size: 12px;
   line-height: 1.3;
   opacity: 0.75;
 }
@@ -1223,13 +1258,14 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 24px;
+  height: 28px;
   margin-top: 8px;
-  padding: 0 24px;
+  padding: 0 28px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.1);
   color: #fff;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -1248,8 +1284,7 @@
   width: 100%;
   min-height: 188px;
   border-radius: inherit;
-  background: url("../assets/home/paylink-coins.webp") right -28px bottom -18px / 172px no-repeat,
-    radial-gradient(90% 120% at 0% 0%, rgba(160, 0, 255, 0.7) 0%, rgba(160, 0, 255, 0) 70%),
+  background: radial-gradient(90% 120% at 0% 0%, rgba(160, 0, 255, 0.7) 0%, rgba(160, 0, 255, 0) 70%),
     linear-gradient(135deg, #2a0b5c 0%, #1c1a5e 55%, #0a4a8f 100%);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
@@ -1286,116 +1321,10 @@
   gap: 6px;
   padding: 8px 14px;
   border-radius: var(--radius-full);
-  background: #fff;
-  color: #120a24;
-  font-size: 13px;
-  font-weight: 700;
-}
-.ww-activation__ctas {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-/* The drawn tag as the step's subject, with its re-roll inside. */
-.ww-activation__tag-chip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  margin-top: 6px;
-  padding: 6px 6px 6px 14px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
-  font-size: 16px;
-  color: rgba(255, 255, 255, 0.6);
-}
-.ww-activation__tag-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ww-activation__tag-name b {
-  font-weight: 700;
-  color: #fff;
-}
-/* Only the button keeps the tag: the card holds other controls. */
-.ww-activation__hero .ww-activation__cta--local::after {
-  content: none;
-}
-.ww-activation__hero .ww-activation__link {
-  position: relative;
-  z-index: 1;
-  padding: 8px 4px;
-  color: rgba(255, 255, 255, 0.8);
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-color: rgba(255, 255, 255, 0.35);
-}
-@media (hover: hover) {
-  .ww-activation__hero .ww-activation__link:hover {
-    color: #fff;
-    text-decoration-color: currentColor;
-  }
-}
-.ww-activation__link:focus-visible {
-  outline: 2px solid var(--blue-400);
-  outline-offset: 3px;
-  border-radius: 6px;
-}
-/* Above the main CTA's card-wide hit area. */
-.ww-activation__hero .ww-activation__alt {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.14);
+  background: linear-gradient(90deg, #9c04ff, #0693ff);
   color: #fff;
   font-size: 13px;
   font-weight: 700;
-}
-.ww-activation__hero .ww-activation__reroll {
-  position: relative;
-  z-index: 1;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-  transition: background 200ms ease, color 200ms ease;
-}
-.ww-activation__reroll svg {
-  transition: transform 300ms ease;
-}
-.ww-activation__reroll:disabled {
-  cursor: progress;
-  overflow: hidden;
-}
-.ww-activation__reroll:disabled::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
-  animation: ww-reroll-shimmer 1s ease-in-out infinite;
-}
-@keyframes ww-reroll-shimmer {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(100%);
-  }
 }
 .ww-tag-swap {
   display: inline-block;
@@ -1408,32 +1337,11 @@
     filter: blur(4px);
   }
 }
-.ww-activation__reroll:disabled svg {
-  animation: zkm-spin 0.8s linear infinite;
-}
-@media (hover: hover) {
-  .ww-activation__reroll:not(:disabled):hover {
-    background: rgba(255, 255, 255, 0.22);
-    color: #fff;
-  }
-  .ww-activation__reroll:not(:disabled):hover svg {
-    transform: rotate(180deg);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .ww-activation__reroll svg,
-  .ww-activation__reroll:disabled svg,
-  .ww-activation__reroll:disabled::after,
-  .ww-tag-swap {
-    transition: none;
+  .ww-tag-swap,
+  .ww-activation__chip svg {
     animation: none;
   }
-}
-.ww-activation__reroll:focus-visible,
-.ww-activation__alt:focus-visible,
-.ww-activation__reroll:focus-visible {
-  outline: 2px solid var(--blue-400);
-  outline-offset: 3px;
 }
 .ww-activation__cta::after {
   content: "";
@@ -1445,19 +1353,11 @@
   outline: 2px solid var(--blue-400);
   outline-offset: 3px;
 }
-.ww-activation__cta,
-.ww-activation__alt {
+.ww-activation__cta {
   transition: background 200ms ease, color 200ms ease;
 }
 .ww-activation__cta svg {
   transition: transform 200ms ease, width 200ms ease, opacity 200ms ease, margin 200ms ease;
-}
-/* The arrow marks the option under the pointer. */
-.ww-activation__alt svg {
-  width: 0;
-  margin-left: -6px;
-  opacity: 0;
-  transition: width 200ms ease, opacity 200ms ease, margin 200ms ease, transform 200ms ease;
 }
 .ww-activation__note {
   display: block;
@@ -1466,8 +1366,7 @@
   color: rgba(255, 255, 255, 0.6);
 }
 @media (hover: hover) {
-  /* Only a card that is one big button lifts. */
-  .ww-activation__hero:not(:has(.ww-activation__cta--local)):hover {
+  .ww-activation__hero:hover {
     transform: translateY(-2px);
     box-shadow: 0 24px 48px -20px rgba(160, 0, 255, 0.8);
   }
@@ -1478,37 +1377,15 @@
     transform: translateY(-2px);
     box-shadow: inset 0 0 0 1px rgba(253, 253, 253, 0.12), 0 24px 48px -20px rgba(160, 0, 255, 0.8);
   }
-  .ww-activation__hero:not(:has(.ww-activation__cta--local)):hover .ww-activation__cta svg,
-  .ww-activation__cta--local:hover svg {
+  .ww-activation__hero:hover .ww-activation__cta svg {
     transform: translateX(3px);
-  }
-  .ww-activation__hero .ww-activation__alt:hover {
-    background: #fff;
-    color: #120a24;
-  }
-  .ww-activation__alt:hover svg {
-    width: 14px;
-    margin-left: 0;
-    opacity: 1;
-    transform: translateX(3px);
-  }
-  .ww-activation__hero .ww-activation__ctas:has(.ww-activation__alt:hover) .ww-activation__cta {
-    background: rgba(255, 255, 255, 0.14);
-    color: #fff;
-  }
-  .ww-activation__ctas:has(.ww-activation__alt:hover) .ww-activation__cta svg {
-    width: 0;
-    margin-left: -6px;
-    opacity: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .ww-activation__hero,
   .ww-past-user,
   .ww-activation__cta,
-  .ww-activation__alt,
-  .ww-activation__cta svg,
-  .ww-activation__alt svg {
+  .ww-activation__cta svg {
     transition: none;
   }
 }
@@ -1908,7 +1785,7 @@
   background-color: rgba(255, 255, 255, 0.16);
 }
 @media (max-width: 640px) {
-  .ww-activation__welcome {
+  .ww-activation__title {
     font-size: 24px;
   }
 }
@@ -1923,15 +1800,6 @@
   }
 }
 @container (max-width: 420px) {
-  .ww-activation__status {
-    flex-wrap: wrap;
-  }
-  .ww-activation__status > span:nth-child(2) {
-    white-space: nowrap;
-  }
-  .ww-activation__segment {
-    width: 20px;
-  }
   .ww-shell .ww-activation .ww-banner--activate .ww-banner__title {
     font-size: 18px;
   }
@@ -2245,6 +2113,8 @@
 @media (max-width: 640px) {
   .ww-shell {
     flex-direction: column;
+    /* The glow is wider than the screen. clip, not hidden, so the header can stick. */
+    overflow-x: clip;
   }
   .ww-menu-dialog .ww-sidebar {
     position: static;
@@ -2315,10 +2185,11 @@
   .ww-sidebar__menu {
     flex: none;
   }
+  /* The page scrolls here, not the window, so Safari never collapses its toolbar mid-scroll: on a
+     short page that runs out of room while the toolbar animates and jolts the pinned header. */
   .ww-main {
-    height: auto;
-    min-height: 100svh;
-    overflow: visible;
+    flex: none;
+    overscroll-behavior-y: none;
   }
   .ww-content {
     min-height: 100svh;
@@ -2370,6 +2241,70 @@
   .ww-tabbar__item--active {
     opacity: 1;
     background: rgba(255, 255, 255, 0.2);
+  }
+  /* Pinned. Margins cancel padding, so the pill keeps its place until it sticks. Once stuck, the
+     glass shows and the row shrinks by transform and opacity alone, so nothing re-lays out. */
+  .ww-shell-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    margin: calc(-6px - var(--ww-safe-area-top)) calc(-24px - var(--ww-safe-area-right)) -6px
+      calc(-24px - var(--ww-safe-area-left));
+    padding: calc(6px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right)) 6px
+      calc(24px + var(--ww-safe-area-left));
+  }
+  .ww-shell-header::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: rgba(29, 10, 58, 0.6);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    opacity: 0;
+    transition:
+      opacity 200ms ease,
+      transform 200ms ease;
+  }
+  .ww-shell-header :is(.ww-search, .ww-brand, .ww-topbar__actions) {
+    transition: transform 200ms ease;
+  }
+  /* The glass shows at once: a fast flick carries content under the header before a fade ends. */
+  .ww-shell-header[data-stuck]::before {
+    opacity: 1;
+    transform: translateY(-10px);
+    transition-duration: 0ms, 200ms;
+  }
+  /* Where supported the scroll position drives the glass. The stuck flag waits on scroll events,
+     which trail a fast flick by several frames. */
+  @supports (animation-timeline: scroll()) {
+    .ww-shell-header::before {
+      animation: ww-shell-glass linear both;
+      animation-timeline: scroll(nearest block);
+      animation-range: 0 8px;
+    }
+    @keyframes ww-shell-glass {
+      from {
+        opacity: 0;
+        transform: none;
+      }
+      to {
+        opacity: 1;
+        transform: translateY(-10px);
+      }
+    }
+  }
+  /* Full size while the search, the bell's panel or a toast is open, so none is scaled. */
+  .ww-shell-header[data-stuck]:not(:focus-within, :has(.ww-notifications__toast))
+    :is(.ww-search, .ww-brand, .ww-topbar__actions) {
+    transform: translateY(-5px) scale(0.8);
+  }
+  /* Each end shrinks toward its own edge, so the row stays edge to edge. */
+  .ww-shell-header :is(.ww-search, .ww-brand) {
+    transform-origin: left center;
+  }
+  .ww-shell-header .ww-topbar__actions {
+    transform-origin: right center;
   }
   .ww-topbar {
     position: relative;
@@ -2803,23 +2738,35 @@
     width: 489px;
     height: 577px;
     /* Room for the indicator, which sits outside the box. */
-    margin-right: 60px;
+    margin-left: 36px;
   }
+  /* Two halves: the cards centered in the left, the form in the right. */
   .ww-landing {
-    justify-content: flex-start;
-    padding-left: 2vw;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-items: center;
     box-sizing: border-box;
   }
-  /* Centered in the space the cards leave. */
   .ww-landing__form {
-    margin-inline: auto;
     width: 435px;
     align-items: flex-start;
     text-align: left;
   }
-  .ww-landing__form .ww-invite__footer {
+  .ww-landing__form .ww-invite__footer,
+  .ww-landing__form .ww-invite-cancel {
     align-self: center;
   }
+}
+
+/* The landing headline carries a subtitle, with the design's gaps around it. */
+.ww-landing__form .ww-invite__title {
+  margin-bottom: 12px;
+  line-height: 1.12;
+}
+.ww-landing__form .ww-invite__subtitle {
+  margin-bottom: 32px;
+  font-size: 16px;
+  line-height: 1.5;
 }
 
 /* Pinned to the page bottom, centered under the form. */
@@ -2847,7 +2794,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 32px;
+  gap: 40px;
   padding: 24px 50px;
   box-sizing: border-box;
   border: 1px solid rgba(253, 253, 253, 0.12);
@@ -2885,16 +2832,9 @@
   font-size: 16.7px;
   line-height: 1.3;
 }
-.ww-landing-card__caption {
-  color: #bfc2d7;
-  font-size: 12px;
-  text-align: center;
-  white-space: pre-line;
-}
-
 .ww-landing-cards__nav {
   position: absolute;
-  left: calc(100% + 36px);
+  right: calc(100% + 12px);
   top: 50%;
   transform: translateY(-50%);
   display: flex;
@@ -2980,8 +2920,12 @@
   gap: 24px;
   padding: 16px 8px 0;
 }
+/* One line, so a longer stage label never moves the spinner. */
 .ww-invite-spinner__label {
-  max-width: 180px;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--text-primary);
   font-size: 15px;
   font-weight: 500;
@@ -2996,6 +2940,10 @@
   font-size: 14px;
   font-weight: 500;
   line-height: 1.3;
+}
+.zkm-btn-reset.ww-sign-in__alt {
+  display: block;
+  margin: 12px auto 0;
 }
 
 .ww-modal__close {
@@ -3175,29 +3123,6 @@
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-}
-.ww-invite-facts {
-  list-style: none;
-  margin: 24px 0;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-}
-.ww-invite-facts li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 4px 0;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.3;
-}
-.ww-invite-facts li svg {
-  flex: none;
 }
 .ww-invite-field {
   display: flex;
@@ -3481,10 +3406,27 @@
   line-height: 1.4;
   text-align: center;
 }
+/* The paylink visitor page and its tag step: badge, payment and what follows on the 16px rhythm
+   of the onboarding cards, so the header holds still between them. The centered canvas pads the
+   page, so the stack adds no padding above or below. */
+.ww-invite__content--visitor {
+  gap: var(--space-16);
+  padding-block: 0;
+}
+.ww-invite__content--visitor .ww-paylink-summary {
+  padding: var(--space-24);
+}
+.ww-invite__content--landing.ww-invite__content--visitor .ww-paylink-summary__pill {
+  margin-top: calc(-1 * var(--space-8));
+}
 
 @media (max-width: 640px) {
   .ww-invite__topbar {
     padding: 20px 16px;
+  }
+  /* On a phone the visitor page starts under the header instead of floating mid-screen. */
+  .ww-invite__content--visitor {
+    margin-bottom: auto;
   }
   .ww-invite__title {
     font-size: 34px;
@@ -3616,6 +3558,11 @@
 }
 .ww-contacts__head {
   position: relative;
+}
+.ww-contacts__back-desk {
+  position: absolute;
+  top: 36px;
+  left: 40px;
 }
 .ww-shell .ww-contacts__add {
   position: absolute;
@@ -3795,12 +3742,6 @@
 .ww-cancel-confirm__title {
   font-size: 20px;
   font-weight: 700;
-}
-.ww-cancel-confirm__sub {
-  max-width: 260px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-secondary);
 }
 /* Share @tag sheet: centered title block over the QR card, no hero badge. */
 .ww-share-tag {
@@ -4000,10 +3941,6 @@
 .ww-noncontacts__title {
   flex: 1;
   min-width: 0;
-}
-/* Wraps before "non-contacts", never at its hyphen. */
-.ww-noncontacts__title > span {
-  white-space: nowrap;
 }
 .ww-shell .ww-noncontacts__decline-all {
   flex: none;
@@ -5243,14 +5180,6 @@
 .zkm-btn-reset.ww-deposit-sheet__addr:hover:not(:disabled) {
   color: var(--text-primary);
 }
-.ww-deposit-sheet__addr b {
-  font-weight: 500;
-  color: var(--text-primary);
-}
-.ww-deposit-sheet__addr em {
-  font-style: normal;
-  color: var(--text-primary);
-}
 .ww-deposit-sheet__hint {
   font-size: 11px;
   color: var(--text-secondary);
@@ -5321,6 +5250,21 @@
 .ww-deposit-sheet__status--spotted .ww-deposit-sheet__status-text {
   font-size: 12px;
 }
+.zkm-btn-reset.ww-deposit-sheet__wallet {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: color 200ms ease;
+}
+.ww-deposit-sheet__wallet:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (hover: hover) {
+  .ww-deposit-sheet__wallet:not(:disabled):hover {
+    color: var(--text-primary);
+  }
+}
 .zkm-btn-reset.ww-deposit-sheet__check {
   display: inline-flex;
   align-items: center;
@@ -5374,6 +5318,63 @@
   gap: 8px;
   padding: 12px 16px 16px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+/* The coin step before the address: the pick, the fee and the minimum. */
+.ww-deposit-coin__icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--gradient-brand);
+  box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
+}
+.ww-deposit-coin__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+.ww-deposit-coin__field {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+.zkm-btn-reset.ww-deposit-coin__select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  text-align: left;
+}
+.ww-deposit-coin__select .ww-deposit__coin-name {
+  flex: 1;
+}
+.ww-deposit-coin__select:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+.ww-deposit__picker.ww-deposit-coin__list {
+  top: calc(100% + 4px);
+  left: 0;
+  width: 100%;
+}
+.ww-deposit-coin__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #2c2c2c;
 }
 .ww-deposit-sheet__row {
   display: flex;
@@ -5523,7 +5524,34 @@
 /* Pay sheet: the deposit sheet's stack, tightened. The sheet scrolls, so nothing in it may be
    shrunk to fit, and the cards the deposit screen stretches have to be widened here. */
 .ww-deposit-warning.ww-reqpay {
-  gap: 24px;
+  width: min(440px, calc(100vw - 32px));
+  gap: 16px;
+  padding: 32px 24px 24px;
+  border-radius: var(--radius-32);
+}
+/* Keep the sheet's scrollbar clear of its rounded corners. */
+.ww-reqpay::-webkit-scrollbar-track {
+  margin-block: var(--radius-32);
+}
+.ww-reqpay .ww-deposit-warning__close {
+  top: 16px;
+  right: 16px;
+}
+/* Clear of the close button. */
+.ww-reqpay__title {
+  padding-inline: 40px;
+}
+.ww-reqpay .ww-paylink-summary {
+  padding: 16px;
+}
+.ww-reqpay .ww-paylink-summary__amount {
+  font-size: 32px;
+}
+/* The sheet is the one scroller; the stack inside it does not scroll or inset again. */
+.ww-reqpay .ww-deposit__stealth {
+  overflow: visible;
+  padding: 0;
+  gap: 16px;
 }
 .ww-reqpay > * {
   flex: none;
@@ -5533,15 +5561,6 @@
 .ww-reqpay .ww-deposit__or {
   width: 100%;
   box-sizing: border-box;
-}
-.ww-reqpay__heading {
-  width: 100%;
-  margin: 0;
-  color: var(--text-primary);
-  font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 600;
-  text-align: left;
 }
 
 .ww-deposit-disclaimer__body,
@@ -5644,6 +5663,12 @@
 .ww-sheet__fact > span {
   flex-shrink: 0;
 }
+.ww-ens-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ww-sheet__fact b,
 .ww-sheet__fact a {
   display: inline-flex;
@@ -5653,6 +5678,21 @@
   color: #fdfdfd;
   text-decoration: none;
   text-align: right;
+}
+.ww-blockie {
+  flex-shrink: 0;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.ww-l1-addr {
+  overflow-wrap: anywhere;
+}
+.ww-blockie + .ww-l1-addr {
+  margin-left: 4px;
+}
+.ww-l1-addr strong {
+  font-weight: 600;
+  color: var(--text-primary);
 }
 .ww-sheet__fact b[data-tone="pending"] {
   color: #eed04e;
@@ -6114,6 +6154,15 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 8px;
   width: 100%;
 }
+/* Long names (ENS ones especially) truncate rather than push the row wide. */
+.ww-withdraw__saved .ww-deposit__connect-text {
+  min-width: 0;
+}
+.ww-withdraw__saved .ww-deposit__connect-text b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ww-withdraw__saved-title {
   font-size: 12px;
   font-weight: 500;
@@ -6200,6 +6249,12 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 2px;
   min-width: 0;
 }
+.ww-fresh__to > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ww-fresh__to small {
   font-size: 11px;
   font-weight: 500;
@@ -6272,60 +6327,6 @@ details[open] .ww-withdraw__warning-chevron {
   vertical-align: -3px;
   margin-right: 7px;
 }
-
-/* The other routes: links under the card, so the common answer stays the obvious one. Padded to a
-   32px target, since a sheet with three routes stacks two of them. */
-.zkm-btn-reset.ww-phone-steps__alt {
-  min-height: 24px;
-  padding: 0 8px;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: normal;
-  text-align: center;
-  text-decoration: underline;
-  color: var(--text-primary);
-  cursor: pointer;
-}
-.ww-phone-steps__alt + .ww-phone-steps__alt {
-  margin-top: -20px;
-}
-/* The local variant's alternatives: equal-weight outlined pills side by side, wrapping on a narrow
-   sheet, so Continue stays the one filled button. */
-.ww-phone-steps__alts {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-}
-.ww-phone-steps__alts .zkm-btn-reset.ww-phone-steps__alt {
-  flex: 1 1 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 16px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  font-size: 13px;
-  text-decoration: none;
-  white-space: nowrap;
-  color: var(--text-secondary);
-  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
-}
-.ww-phone-steps__alts .zkm-btn-reset.ww-phone-steps__alt:not(:disabled):hover {
-  border-color: rgba(255, 255, 255, 0.28);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-primary);
-}
-.ww-phone-steps__alts .ww-phone-steps__alt + .ww-phone-steps__alt {
-  margin-top: 0;
-}
-.zkm-btn-reset.ww-phone-steps__alt:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
 .ww-phone-steps__hero-title {
   margin: 0;
   font-size: 16px;
@@ -6344,9 +6345,8 @@ details[open] .ww-withdraw__warning-chevron {
   text-align: center;
 }
 
-/* The creation sheet mirrors the campaign's sign-up sheet: a key badge, the title and its promise,
-   the variant's button (the blurred QR preview on the phone variant) with the supported-passkeys
-   label and docs link under it, the links to the other variants, the terms. */
+/* The creation sheet: a key badge, the title, the picker and the picked option's advice, Continue
+   with the supported-passkeys label and docs link under it, the terms. */
 .ww-phone-steps--create {
   gap: 20px;
   padding-top: 0;
@@ -6364,6 +6364,10 @@ details[open] .ww-withdraw__warning-chevron {
   border-radius: 50%;
   background: linear-gradient(135deg, #7c3aed 0%, #3b82f6 100%);
 }
+/* In the signup stepper the step's own key already marks the passkey. */
+.ww-signup-step .ww-phone-steps__badge {
+  display: none;
+}
 .ww-phone-steps__heading {
   display: flex;
   flex-direction: column;
@@ -6374,15 +6378,19 @@ details[open] .ww-withdraw__warning-chevron {
   padding: 4px 12px;
   font-size: 14px;
 }
-/* The local variant: what to do with an extension's pop-up, under the button, and the reason box
-   below; the line wraps at phone width without pushing the button down. */
-.ww-phone-steps__managers {
-  margin: -8px 0 0;
-  width: 100%;
-  font-size: 12px;
-  line-height: 1.4;
-  text-align: center;
+.ww-phone-steps__picker-label {
+  align-self: stretch;
+  margin: 0 0 -12px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--text-secondary);
+}
+/* The picked option's advice, and the key warning's line under it. */
+.ww-phone-steps__advice {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .ww-phone-steps__unfinished {
   box-sizing: border-box;
@@ -6396,106 +6404,30 @@ details[open] .ww-withdraw__warning-chevron {
   line-height: 1.4;
   color: var(--text-primary);
 }
+/* While a creation runs with an extension zk.money cannot use: close its pop-up. */
+.ww-phone-steps__warning {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(254, 112, 139, 0.45);
+  border-radius: 12px;
+  background: var(--surface-pink);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  color: var(--accent-pink);
+}
 /* Footnotes over the legal line, at its size. */
 .ww-phone-steps > .ww-phone-steps__facts {
   justify-content: center;
   margin-bottom: -8px;
 }
-.ww-phone-steps > .ww-phone-steps__facts,
-.ww-phone-steps > .ww-phone-steps__facts .zkm-btn-reset.ww-phone-steps__tiprow-label {
+.ww-phone-steps > .ww-phone-steps__facts {
   font-size: 11px;
 }
-/* Mirrors the close button in the opposite corner. */
-.ww-phone-steps__back {
-  position: absolute;
-  top: 20px;
-  left: 20px;
-  z-index: 1;
-}
-.ww-phone-steps__back button:disabled {
-  opacity: 0.4;
-}
-.ww-phone-steps__preview {
-  box-sizing: border-box;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 12px;
-  background: #303030;
-  text-align: left;
-}
-/* The browser's QR dialog, cropped to the code: a rounded window on the white strip. The strip
-   hides the code's lower part, so it cannot be scanned from the screen. */
-.ww-phone-steps__shot {
-  position: relative;
-  height: 140px;
-  overflow: hidden;
-  /* Rounded once, over the strip and the layer on it, so no white shows at the corners. */
-  clip-path: inset(0 round 8px);
-  background: #fff;
-}
-.ww-phone-steps__crop {
-  position: absolute;
-  left: 50%;
-  top: 8.5px;
-  width: 180px;
-  height: 176px;
-  overflow: hidden;
-  transform: translateX(-50%);
-  border-radius: 17px;
-}
-.ww-phone-steps__crop img {
-  position: absolute;
-  left: -62px;
-  top: -95px;
-  width: 304px;
-  height: 333px;
-  max-width: none;
-}
-/* The phone route. The whole strip is the button, dimmed and blurred so the picture under it is not
-   taken for the code to scan. */
-.zkm-btn-reset.ww-phone-steps__show {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
-  /* The frame's background blur of 6; a design-tool blur is twice the CSS radius. */
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
-}
-/* Drawn inside the strip, which clips anything outside it. */
-.zkm-btn-reset.ww-phone-steps__show:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: -4px;
-}
-.zkm-btn-reset.ww-phone-steps__show:disabled {
-  cursor: default;
-}
-.ww-phone-steps__pill {
-  padding: 6px 16px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #9c04ff 0%, #0693ff 100%);
-  box-shadow: 0 0 8px 8px rgba(0, 0, 0, 0.25);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
-  color: #fff;
-}
-.ww-phone-steps__show:not(:disabled):hover .ww-phone-steps__pill {
-  filter: brightness(1.12);
-}
-.ww-phone-steps__show:disabled .ww-phone-steps__pill {
-  opacity: 0.4;
-}
-/* Under a variant's button: the supported-passkeys label and the docs link, one row. The row is the
-   tip's anchor, so a press opens it above the row, over the blurred preview. */
+/* Under Continue: the docs link. */
 .ww-phone-steps__facts {
-  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -6512,7 +6444,9 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__docs:hover {
   color: var(--text-primary);
 }
+/* Each tip opens over its own line, never against a far ancestor. */
 .ww-phone-steps__tiprow {
+  position: relative;
   display: inline-flex;
 }
 .zkm-btn-reset.ww-phone-steps__tiprow-label {
@@ -6566,25 +6500,6 @@ details[open] .ww-withdraw__warning-chevron {
   font-weight: 700;
   color: var(--accent-green);
 }
-.ww-phone-steps__tip ul {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin: 0 0 8px;
-  padding: 0;
-  list-style: none;
-}
-.ww-phone-steps__tip li {
-  position: relative;
-  padding-left: 18px;
-}
-.ww-phone-steps__tip li::before {
-  content: "✓";
-  position: absolute;
-  left: 1px;
-  font-weight: 700;
-  color: var(--accent-green);
-}
 .ww-phone-steps__tip p {
   margin: 0;
   color: var(--text-secondary);
@@ -6621,6 +6536,10 @@ details[open] .ww-withdraw__warning-chevron {
   flex: none;
   margin-top: 1px;
 }
+.ww-phone-steps__note strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}
 .ww-phone-steps__legal {
   margin: 4px 0 0;
   font-size: 11px;
@@ -6631,6 +6550,122 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__legal a {
   color: var(--text-primary);
   text-decoration: underline;
+}
+
+/* Where the new passkey lives: the chosen option as a card, the options in a list over the content
+   below it. A lone option is the same card, unoutlined, as it is not a control. */
+.ww-choice {
+  position: relative;
+  align-self: stretch;
+}
+.ww-choice__card {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 11px 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+  font-family: var(--font-body);
+  text-align: left;
+  color: var(--text-primary);
+}
+/* Beats `.zkm-btn-reset { border; background; padding }`. */
+.zkm-btn-reset.ww-choice__trigger {
+  padding: 11px 14px;
+  border: 1.5px solid rgba(173, 51, 255, 0.75);
+  background: rgba(160, 0, 255, 0.1);
+  text-align: left;
+}
+.zkm-btn-reset.ww-choice__trigger:focus-visible,
+.ww-choice__list:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.zkm-btn-reset.ww-choice__trigger:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ww-choice__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+}
+.ww-choice__text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.ww-choice__text b {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.ww-choice__text small {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+.ww-choice__chevron,
+.ww-choice__check {
+  flex: none;
+  display: grid;
+  margin-left: auto;
+}
+.ww-choice__chevron {
+  color: var(--text-secondary);
+  transition: transform 0.15s;
+}
+.ww-choice__trigger[aria-expanded="true"] .ww-choice__chevron {
+  transform: rotate(180deg);
+}
+.ww-choice__check {
+  width: 18px;
+  color: #c47bff;
+}
+.ww-choice__list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 18px;
+  background: #2b2b2b;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+.ww-choice__option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: var(--radius-12);
+  cursor: pointer;
+}
+.ww-choice__option[data-active] {
+  background: rgba(255, 255, 255, 0.06);
+}
+.ww-choice__option[aria-selected="true"] {
+  background: rgba(160, 0, 255, 0.12);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-choice__chevron {
+    transition: none;
+  }
 }
 
 /* Sign-in has no modal behind it, so its passkey states take their own sheet instead of sitting
@@ -6794,6 +6829,28 @@ details[open] .ww-withdraw__warning-chevron {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.ww-activity__foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 16px 40px 24px;
+}
+@media (max-width: 640px) {
+  .ww-activity__foot {
+    padding-inline: 16px;
+  }
+}
+.ww-activity__export {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  opacity: 0.8;
+  transition: opacity 120ms ease;
+}
+.ww-activity__export:is(:hover, :focus-visible) {
+  opacity: 1;
 }
 
 /* Send panel: paylink option row + "or select a contact" divider. */
@@ -7109,15 +7166,6 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-txd__actions > :only-child {
   grid-column: 1 / -1;
-}
-.ww-txd__footnote {
-  max-width: 240px;
-  margin: 0 auto;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.3;
-  text-align: center;
-  color: var(--text-secondary);
 }
 .ww-txd__all {
   align-self: center;
@@ -8309,6 +8357,34 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 12px;
 }
 
+/* On a phone a sheet's main action stays in reach while its content fades under it. The fade
+   ends above a clear gap as tall as the sheet's bottom padding, so the group sits centered. */
+@media (max-width: 640px) {
+  .ww-sheet__actions {
+    --sheet-actions-fade: 16px;
+    --sheet-actions-pad: var(--sheet-pad-bottom, var(--space-24));
+    /* The sheet's bottom padding, home indicator included: the bar covers it to the sheet's edge,
+       so nothing scrolls into view below the action. */
+    --sheet-actions-below: calc(var(--sheet-actions-pad) + var(--ww-safe-area-bottom, 0px));
+    position: sticky;
+    bottom: calc(-1 * var(--sheet-actions-below));
+    z-index: 1;
+    margin-top: 0;
+    margin-bottom: calc(-1 * var(--sheet-actions-below));
+    padding-top: calc(var(--sheet-actions-fade) + var(--sheet-actions-pad));
+    padding-bottom: var(--sheet-actions-below);
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      var(--surface-sheet) var(--sheet-actions-fade)
+    );
+  }
+  /* While the keyboard is up the field it scrolled to stays clear: the action waits in place. */
+  .ww-modal:has(input:focus, textarea:focus) .ww-sheet__actions {
+    position: static;
+  }
+}
+
 /* Paylink-funded signup: the three-step modal (Figma 11118:53472 / 53767 / 54014). */
 .ww-signup-step form {
   display: contents;
@@ -8369,9 +8445,6 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-signup-step .ww-invite-modal-head {
   margin-bottom: 24px;
-}
-.ww-signup-step .ww-invite-facts {
-  margin-top: 0;
 }
 .ww-ticket-head {
   display: flex;
@@ -9166,4 +9239,731 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-shell .zkm-btn-reset.ww-calc__reset:focus-visible {
   color: var(--accent-green);
   outline: none;
+}
+
+/* New request: no panel around it, one column the header and button share. */
+.ww-panel.ww-receive {
+  width: 480px;
+  max-width: 100%;
+  max-height: none;
+  background: transparent;
+  box-shadow: none;
+}
+.ww-receive .ww-panel__head {
+  padding: 0 0 var(--space-16);
+  text-align: left;
+}
+/* Desktop: back and title sit over the card's left edge. */
+.ww-receive .ww-panel__head.ww-modal__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  margin-bottom: 0;
+}
+.ww-receive > .ww-panel__head .ww-modal__head-slot:empty {
+  display: none;
+}
+/* One column: the code, then requesting from a contact. */
+.ww-panel__scroll.ww-receive__body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-16);
+  padding: 0;
+  overflow: visible;
+}
+.ww-receive__code {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-12);
+}
+.ww-receive__card {
+  align-self: center;
+  width: 300px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 18px 20px 16px;
+  border-radius: 26px;
+  background: #fff;
+  color: #141413;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  text-align: center;
+}
+.ww-receive__eyebrow {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #6b5cff;
+}
+.ww-receive__amount {
+  font-size: 34px;
+  line-height: 1.1;
+}
+.ww-receive__error {
+  font-size: 12px;
+  color: var(--accent-pink);
+}
+.ww-receive__muted {
+  margin-top: -4px;
+  font-size: 14px;
+  color: #5f6472;
+}
+.zkm-btn-reset.ww-receive__qr {
+  width: 236px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  color: #141413;
+  font-size: 14px;
+  cursor: zoom-in;
+}
+.ww-receive__qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.zkm-btn-reset.ww-receive__qr--empty {
+  padding: 32px;
+  border-radius: 16px;
+  background: #f2f2f4;
+  cursor: pointer;
+}
+.ww-receive__tag {
+  font-size: 21px;
+  line-height: 1.2;
+}
+.ww-receive__actions {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+}
+.ww-receive__actions .zkm-primary-btn {
+  box-sizing: border-box;
+  height: 50px;
+  padding: 0 var(--space-12);
+  font-size: 16px;
+}
+.ww-receive__actions .zkm-primary-btn__label {
+  gap: 6px;
+  white-space: nowrap;
+}
+.ww-receive__actions .zkm-primary-btn__label svg {
+  width: 18px;
+  height: 18px;
+}
+/* A tap leaves no focus ring; the keyboard still gets one. */
+.ww-receive .zkm-primary-btn:focus:not(:focus-visible) {
+  outline: none;
+}
+.zkm-btn-reset.ww-receive__full,
+.zkm-btn-reset.ww-receive__all {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #47b3ff;
+}
+.ww-receive__all {
+  align-self: flex-start;
+}
+.ww-receive .ww-contacts__section {
+  gap: var(--space-16);
+  padding-top: var(--space-8);
+}
+.ww-receive .ww-contacts__label {
+  font-size: 13px;
+}
+.ww-receive__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ww-receive__who {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+/* New request: the amount and note, then who from. */
+.ww-request-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: var(--space-8);
+}
+.zkm-field__box.ww-request-form__amount {
+  height: 60px;
+}
+.ww-request-form__amount .zkm-field__input,
+.ww-request-form__currency {
+  font-size: 26px;
+  font-weight: 700;
+}
+.ww-request-form__currency {
+  color: var(--text-secondary);
+}
+.ww-request-form__unit {
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.ww-request-form__label {
+  display: flex;
+  justify-content: space-between;
+}
+.ww-request-form__label i {
+  font-style: normal;
+  color: var(--text-secondary);
+}
+/* A contact request with no amount shakes the amount. */
+.ww-request-form__amount[data-shake] {
+  animation: ww-request-shake 0.4s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-request-form__amount[data-shake] {
+    animation: none;
+  }
+}
+@keyframes ww-request-shake {
+  20%,
+  60% {
+    transform: translateX(-8px);
+  }
+  40%,
+  80% {
+    transform: translateX(8px);
+  }
+}
+/* Who from: two tabs over a thumb that slides to the chosen one. */
+.ww-request-who {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.ww-request-who::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.12);
+  transition: transform 0.2s ease;
+  will-change: transform;
+}
+.ww-request-who[data-who="anyone"]::before,
+.ww-request-who[data-who="received"]::before {
+  transform: translateX(100%);
+}
+.zkm-btn-reset.ww-request-who__tab {
+  position: relative;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 9999px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: color 0.2s ease;
+}
+.ww-request-who__tab[aria-selected="true"] {
+  color: var(--text-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-request-who::before,
+  .zkm-btn-reset.ww-request-who__tab {
+    transition: none;
+  }
+}
+.ww-request-anyone,
+.ww-request-pick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+.ww-request-anyone__code {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 14px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.zkm-btn-reset.ww-request-anyone__qr {
+  flex: none;
+  width: 176px;
+  height: 176px;
+  box-sizing: border-box;
+  padding: 10px;
+  border-radius: 14px;
+  background: #fff;
+  line-height: 0;
+}
+.ww-request-anyone__qr svg {
+  width: 100%;
+  height: 100%;
+}
+.ww-request-anyone__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.ww-request-anyone__text b {
+  font-size: 17px;
+  color: var(--text-primary);
+}
+.ww-request-pick .zkm-contact-row {
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: 14px;
+}
+.ww-request-pick__ask {
+  padding: 6px 14px;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--gradient-brand);
+}
+.ww-request-pick__ask[data-dimmed] {
+  opacity: 0.4;
+}
+.ww-receive__paid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: var(--space-24) var(--space-16);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.04);
+  text-align: center;
+}
+.ww-receive__check {
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  background: rgba(86, 231, 157, 0.14);
+  box-shadow: 0 0 0 10px rgba(86, 231, 157, 0.06);
+}
+.ww-receive__check--onchain {
+  background: rgba(238, 208, 78, 0.14);
+  box-shadow: 0 0 0 10px rgba(238, 208, 78, 0.06);
+}
+.ww-receive__big {
+  font-size: 46px;
+  line-height: 1.1;
+}
+.ww-receive__sub {
+  font-size: 15px;
+  color: #bfc2d7;
+}
+.ww-receive__ok {
+  color: #56e79d;
+}
+.ww-receive__facts {
+  align-self: stretch;
+  text-align: left;
+}
+.ww-receive__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 8px 8px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 14px;
+  font-weight: 600;
+}
+.ww-receive__mini {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: left;
+}
+.ww-receive__mini > svg {
+  flex: none;
+  padding: 4px;
+  border-radius: 8px;
+  background: #fff;
+}
+@media (min-width: 641px) {
+  .zkm-btn-reset.ww-receive__qr {
+    width: 200px;
+  }
+}
+.ww-receive-full {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  box-sizing: border-box;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-16);
+  padding: var(--space-16);
+  background: radial-gradient(60% 45% at 50% 0%, rgba(120, 40, 200, 0.45), transparent 70%),
+    radial-gradient(40% 35% at 0% 30%, rgba(6, 147, 255, 0.18), transparent 70%), #070707;
+}
+.ww-receive-full__bar {
+  position: absolute;
+  top: calc(var(--space-16) + var(--ww-safe-area-top));
+  right: var(--space-16);
+  left: var(--space-16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+/* Save and Print: under the code when wide, along the foot on a phone. */
+.ww-receive-full__print {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+}
+.ww-receive-full__print .ww-receive__actions {
+  grid-template-columns: auto auto;
+}
+.ww-receive-full__note {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+@media (max-width: 640px) {
+  .ww-receive-full__print {
+    position: absolute;
+    right: var(--space-16);
+    bottom: calc(var(--space-24) + env(safe-area-inset-bottom, 0px));
+    left: var(--space-16);
+    align-items: stretch;
+    text-align: center;
+  }
+  .ww-receive-full__print .ww-receive__actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.ww-receive-full .ww-receive__card {
+  width: auto;
+}
+/* The card's text and the bars take about 400px; the code gets the rest, so nothing scrolls. */
+.ww-receive-full .ww-receive__qr {
+  width: min(360px, calc(100dvh - 400px - var(--ww-safe-area-top)), calc(100vw - 72px));
+  cursor: default;
+}
+@media (max-width: 640px) {
+  .ww-panel.ww-receive {
+    width: 100%;
+  }
+  .ww-receive .ww-panel__head.ww-modal__head {
+    display: grid;
+  }
+  .ww-receive > .ww-panel__head .ww-modal__head-slot:empty {
+    display: flex;
+  }
+  .ww-panel__scroll.ww-receive__body {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-16);
+  }
+  .ww-receive__paid {
+    padding-top: var(--space-8);
+    background: transparent;
+  }
+  /* The rows sit at the foot of the screen, above the tab bar. */
+  .ww-receive__rows {
+    margin-top: auto;
+  }
+}
+
+/* Requests: a row for your code, the Sent and Received chips, then the unpaid requests. */
+@media (min-width: 641px) {
+  .ww-panel.ww-receive.ww-requests {
+    width: 600px;
+  }
+}
+.ww-panel__scroll.ww-requests__body {
+  gap: var(--space-24);
+  padding: 0;
+  overflow: visible;
+}
+.ww-requests .ww-chip-row {
+  margin-bottom: 0;
+}
+.ww-requests .ww-chip-row .ww-activity__chip {
+  padding: 8px 20px;
+  font-size: 15px;
+}
+.ww-requests__code {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--surface-card);
+}
+.ww-requests__qr {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 10px;
+  background: #fff;
+}
+.ww-requests__code-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 16px;
+}
+.ww-requests__code-text span {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ww-chip-row.ww-requests__code-actions {
+  flex: none;
+}
+@media (max-width: 640px) {
+  .ww-requests__code {
+    flex-wrap: wrap;
+  }
+  .ww-chip-row.ww-requests__code-actions {
+    width: 100%;
+  }
+  .ww-requests__code-actions .ww-activity__chip {
+    flex: 1;
+    text-align: center;
+  }
+}
+.ww-requests__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+/* Desktop: a row's buttons show on hover or focus, left of the amount, which keeps its place. */
+.ww-requests__list--hover .zkm-activity-row {
+  position: relative;
+}
+.ww-requests__list--hover .zkm-activity-row__right {
+  min-width: 136px;
+}
+.ww-requests__list--hover .zkm-activity-row__actions {
+  position: absolute;
+  top: 50%;
+  right: 160px;
+  flex-wrap: nowrap;
+  gap: 8px;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.ww-requests__list--hover .zkm-activity-row:hover .zkm-activity-row__actions,
+.ww-requests__list--hover .zkm-activity-row:focus-within .zkm-activity-row__actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* The name gives the buttons their room, and ellipsizes rather than sitting under them. */
+.ww-requests__list--hover .zkm-activity-row:hover .zkm-activity-row__who,
+.ww-requests__list--hover .zkm-activity-row:focus-within .zkm-activity-row__who {
+  padding-right: 176px;
+}
+.ww-requests__list--hover .zkm-activity-action {
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.ww-requests__empty {
+  padding: var(--space-8);
+  font-size: 14px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+/* Activity's Pending: the outside-contacts entry and the way to the full contacts list. */
+.zkm-btn-reset.ww-activity__contacts {
+  align-self: flex-start;
+  padding: 4px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #47b3ff;
+}
+@media (max-width: 640px) {
+  /* The summary takes its own full-width line under the avatars and count. */
+  .ww-shell .ww-noncontacts-entry.ww-activity__requests-entry {
+    flex-wrap: wrap;
+  }
+  .ww-activity__requests-entry .ww-noncontacts-entry__count {
+    margin-left: auto;
+  }
+  .ww-activity__requests-entry .ww-noncontacts-entry__text {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+/* Print your code: dark on white, the only thing on the printed page. */
+.ww-print-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px;
+  border-radius: 16px;
+  background: #fff;
+  color: #141413;
+  text-align: center;
+}
+.ww-print-card__brand {
+  font-weight: 700;
+}
+.ww-print-card__title,
+.ww-print-card__tag {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+}
+.ww-print-card__host {
+  color: #6b6b6b;
+}
+.ww-print-card p {
+  max-width: 260px;
+  margin: 0;
+  font-size: 13px;
+}
+/* Rendered for Save and Print only. */
+.ww-print-card--offscreen {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+}
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .ww-print-card,
+  .ww-print-card * {
+    visibility: visible;
+  }
+  .ww-print-card {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: fit-content;
+    height: fit-content;
+  }
+}
+
+/* Paying a request or a pay page: the amount over the rows, the free fee and the new-contact line. */
+.ww-pay__lead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.ww-pay__free {
+  color: var(--accent-green);
+}
+.ww-pay__notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(86, 231, 157, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(86, 231, 157, 0.16);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* The pay page: the summary unboxed, a green "Free" pill, a blue log-in link, one card when wide. */
+.ww-invite__content--pay .ww-paylink-summary {
+  padding: 0;
+  background: none;
+}
+.ww-invite__content--pay .ww-paymethod--best {
+  overflow: visible;
+}
+.ww-invite__content--pay .ww-deposit__connect.ww-paymethod > svg:last-child {
+  margin-right: 0;
+}
+.ww-invite__content--pay .ww-paymethod__flag {
+  top: -10px;
+  right: 16px;
+  width: auto;
+  z-index: 1;
+  height: auto;
+  overflow: visible;
+}
+.ww-invite__content--pay .ww-paymethod__flag span {
+  position: static;
+  display: block;
+  width: auto;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background: var(--accent-green);
+  color: var(--surface-dark);
+  font-size: 11px;
+  transform: none;
+}
+.ww-invite__content--pay {
+  position: relative;
+}
+.ww-invite__content--pay > .ww-invite__back {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: auto;
+}
+.ww-invite__content--pay .ww-invite__link {
+  color: var(--blue-400);
+  text-decoration: none;
+}
+@media (min-width: 641px) {
+  .ww-invite__content--pay {
+    width: min(560px, 100%);
+    padding: 40px 48px;
+    border-radius: 24px;
+    background: rgba(7, 7, 7, 0.72);
+    box-shadow: inset 0 0 0 1px var(--border-hairline);
+  }
+  .ww-invite__content--pay > .ww-invite__back {
+    top: 16px;
+    left: 16px;
+  }
 }

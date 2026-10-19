@@ -314,6 +314,11 @@ if [ "${AZTEC_STARTING:-0}" = "1" ]; then
   aztec_up || { echo "aztec node did not come up (see $LOG_DIR/aztec.log)"; exit 1; }
 fi
 
+# Drop the L1 block timestamp interval the node's L1 deploy set (packages/tooling/sandbox-env/README.md).
+curl -sf -m 5 -X POST http://127.0.0.1:8545 -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","method":"anvil_removeBlockTimestampInterval","params":[],"id":1}' | grep -q '"result"' \
+  || { echo "could not remove anvil's block timestamp interval on 8545"; exit 1; }
+
 # ── 3b. Oxide sandbox stack (Registry, portal, factories, manifest) ─────────
 # The service launcher would also do this, but the obsidion deploy below runs
 # first and the proven order is oxide-stack-first.
@@ -570,6 +575,7 @@ if [ -n "$UNHEALTHY" ]; then
 fi
 echo "Stack is up. Next:"
 echo "  cd packages/web-wallet"
-echo "  VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \\"
+echo "  ACCOUNT_SERVICE_TARGET=http://localhost:5060 \\"
+echo "    VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \\"
 echo "    VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox pnpm dev   # app on :5173"
 echo "  pnpm test:e2e:onboarding   # or test:e2e:paylink / test:e2e"

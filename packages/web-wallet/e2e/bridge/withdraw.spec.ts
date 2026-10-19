@@ -52,7 +52,7 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
 
   await navigateTo(page, "Withdraw")
   const sheet = await startExistingWithdrawal(page)
-  await sheet.getByPlaceholder("Search or paste an address").fill(L1_RECIPIENT)
+  await sheet.getByLabel("Address", { exact: true }).fill(L1_RECIPIENT)
   await sheet.getByRole("button", { name: "New address" }).click()
   await sheet.getByPlaceholder("e.g. Rainbow").fill(WALLET_NAME)
   await continueToAmount(page, sheet)

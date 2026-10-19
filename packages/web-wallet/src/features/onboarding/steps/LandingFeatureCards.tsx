@@ -2,49 +2,62 @@ import { useEffect, useState } from "react"
 import arrow from "../../../assets/onboarding/landing-arrow.svg"
 import savingsArt from "../../../assets/onboarding/landing-savings.webp"
 import withdrawArt from "../../../assets/onboarding/landing-withdraw.webp"
+import chainsArt from "../../../assets/onboarding/landing-withdraw-chains.webp"
 import paylinksArt from "../../../assets/onboarding/landing-paylinks.webp"
 import { apyPercent } from "../../savings/EarningsCalculator"
-import { readLiveSavingsApy } from "../../savings/savingsGateway"
 
-const CARDS = [
+const CARDS: {
+  eyebrow: string
+  title: string
+  body?: string
+  art: { src: string; width: number; alt?: string }[]
+  gap?: number
+}[] = [
   {
     eyebrow: "SAVINGS",
     title: "Daily rewards",
     body: "Rewards tick into your balance every day. Move funds back to your spending account any time.",
-    art: savingsArt,
-    artWidth: 417,
+    art: [{ src: savingsArt, width: 417 }],
   },
   {
     eyebrow: "WITHDRAW",
     title: "Privately",
-    body: "To a wallet you already use, or to a fresh address on one of the chains below. Top up gas if you need it. No link back to you.",
-    art: withdrawArt,
-    artWidth: 368,
-    caption: "Ethereum · Arbitrum · Optimism · Hyperliquid\nSolana · Arc · EtherFi",
+    art: [
+      { src: withdrawArt, width: 356 },
+      {
+        src: chainsArt,
+        width: 194,
+        alt: "21 available chains, including Ethereum, Arbitrum, Optimism, Hyperliquid, Solana and Arc",
+      },
+    ],
   },
   {
     eyebrow: "GET PAID",
     title: "Paylinks",
     body: "A link, a QR code or your @tag. Anyone can pay you without ever seeing an address.",
-    art: paylinksArt,
-    artWidth: 296,
+    art: [{ src: paylinksArt, width: 299 }],
+    gap: 24,
   },
 ]
 
-/** Desktop landing's feature column: auto-advancing cards, with the indicator as the hold timer. */
-export function LandingFeatureCards() {
+/**
+ * Desktop landing's feature column: auto-advancing cards, with the indicator as the hold timer.
+ * `apy` is Sky's live rate; without one the Savings card names the reward, not a figure.
+ */
+export function LandingFeatureCards({ apy }: { apy: number | undefined }) {
   // Unbounded so each step slides one card in the same direction, wrapping included.
   const [pos, setPos] = useState(0)
   const [paused, setPaused] = useState(false)
   const index = mod(pos)
   const go = (step: number) => setPos((p) => p + step)
   const zoom = useFitZoom()
-  const apy = useLiveSavingsApy()
   const cards =
     apy === undefined
       ? CARDS
-      : CARDS.map((c, i) =>
-          i === 0 ? { ...c, eyebrow: "SAVINGS UP TO", title: `${apyPercent(apy)} APY` } : c,
+      : CARDS.map((c) =>
+          c.eyebrow === "SAVINGS"
+            ? { ...c, eyebrow: "SAVINGS UP TO", title: `${apyPercent(apy)} APY` }
+            : c,
         )
 
   return (
@@ -68,15 +81,16 @@ export function LandingFeatureCards() {
             key={at}
             className="ww-landing-card"
             aria-hidden={offset !== 0}
-            style={{ transform: `translateY(calc(${offset} * (100% + 40px)))` }}
+            style={{ transform: `translateY(calc(${offset} * (100% + 40px)))`, gap: card.gap }}
           >
             <div className="ww-landing-card__head">
               <span className="ww-landing-card__eyebrow">{card.eyebrow}</span>
               <span className="ww-landing-card__title">{card.title}</span>
-              <span className="ww-landing-card__body">{card.body}</span>
+              {card.body && <span className="ww-landing-card__body">{card.body}</span>}
             </div>
-            <img src={card.art} alt="" width={card.artWidth} />
-            {card.caption && <span className="ww-landing-card__caption">{card.caption}</span>}
+            {card.art.map((a) => (
+              <img key={a.src} src={a.src} alt={a.alt ?? ""} width={a.width} />
+            ))}
           </div>
         )
       })}
@@ -120,25 +134,16 @@ export function LandingFeatureCards() {
 
 const mod = (n: number) => ((n % CARDS.length) + CARDS.length) % CARDS.length
 
-/** Sky's rate, as the app reads it; undefined until read or when the read fails. */
-function useLiveSavingsApy() {
-  const [apy, setApy] = useState<number>()
-  useEffect(() => {
-    let live = true
-    readLiveSavingsApy().then(
-      (rate) => live && setApy(rate),
-      () => {},
-    )
-    return () => {
-      live = false
-    }
-  }, [])
-  return apy
-}
+/** Top bar plus the page's vertical padding: what the card must leave for the landing to fit. */
+const LANDING_CHROME_HEIGHT = 204
 
-/** Scales the 489×577 card (plus its indicator) to fill most of the viewport height, capped by width. */
+/**
+ * Scales the 489×577 card (plus its indicator) to the height the landing leaves it, capped by its
+ * half of the width.
+ */
 function useFitZoom() {
-  const fit = () => Math.min((window.innerHeight * 0.8) / 577, (window.innerWidth * 0.42) / 549)
+  const fit = () =>
+    Math.min((window.innerHeight - LANDING_CHROME_HEIGHT) / 577, (window.innerWidth * 0.45) / 549)
   const [zoom, setZoom] = useState(fit)
   useEffect(() => {
     const onResize = () => setZoom(fit())

@@ -8,6 +8,8 @@ export type IconName =
   | "arrow-up"
   | "arrow-down-circle"
   | "arrow-up-circle"
+  | "download"
+  | "print"
   | "arrowshape-right"
   | "arrowshape-left"
   | "reply"
@@ -156,6 +158,8 @@ const SF_ALIASES: Record<string, IconName> = {
   "magnifyingglass": "search",
   "paperplane.fill": "send",
   "square.and.arrow.up": "share",
+  "square.and.arrow.down": "download",
+  "printer": "print",
   "share": "share",
   "trash.fill": "trash",
   "tray.and.arrow.down.fill": "tray-deposit",
@@ -220,6 +224,13 @@ const ICONS: Record<IconName, IconDef> = {
   },
   "arrow-down": { stroke: true, content: <path d="M12 5v14M6 13l6 6 6-6" /> },
   "arrow-up": { stroke: true, content: <path d="M12 19V5M6 11l6-6 6 6" /> },
+  "download": { stroke: true, content: <path d="M12 4v11M7 10l5 5 5-5M5 19h14" /> },
+  "print": {
+    stroke: true,
+    content: (
+      <path d="M7 9V4h10v5M7 14h10v6H7zM7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2" />
+    ),
+  },
   "arrow-down-circle": {
     content: (
       <path

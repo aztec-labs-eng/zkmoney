@@ -78,7 +78,7 @@ flowchart LR
 | oidc-jwk-cron | Copies Google and Apple signing keys into the on-chain `OidcKeyRegistry` | `packages/backend/oidc-jwk-cron` | ECS scheduled task, hourly | none |
 | Config store | Serves the config profile: contract addresses, node URL, service URLs, Oxide pointer | `packages/backend/config-service` (publisher) | S3 + CloudFront | `cdn.zk.money` |
 | Address registry | Frozen address files for old released builds | none (read-only) | S3 + CloudFront | `addresses.zk.money` |
-| Tag redirect | Sends `alice.zk.money` to `invite.zk.money/@alice` | `iac/modules/app-tier/function/tag-redirect.js.tftpl` | CloudFront Function | `*.zk.money` |
+| Tag redirect | Sends `alice.zk.money` to `wallet.zk.money/pay/alice` | `iac/modules/app-tier/function/tag-redirect.js.tftpl` | CloudFront Function | `*.zk.money` |
 | Desktop launcher | Serves the wallet bundle from the user's machine | `packages/web-wallet-desktop` | User's computer | none |
 | Paylink page | Redirects paylinks to the wallet | `packages/paylink-web` | Vercel | `paylink.zk.money` |
 | Cloud console | Internal console that reads error reports | separate repo `aztec-labs-eng/cloud-console` | ECS in the staging account | internal |

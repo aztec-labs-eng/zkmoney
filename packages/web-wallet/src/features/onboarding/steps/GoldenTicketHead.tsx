@@ -33,7 +33,7 @@ export function TicketPaymentCard({
 }) {
   return (
     <div className="ww-ticket-payment">
-      <span className="ww-ticket-payment__label">@sender sent you</span>
+      <span className="ww-ticket-payment__label">Someone sent you</span>
       <span className="ww-ticket-payment__amount" data-testid="paylink-signup-paylink">
         {ticketAmountFigure(amount, tokenDecimals)}{" "}
         <span className="ww-ticket-payment__symbol">{tokenSymbol}</span>
@@ -176,7 +176,7 @@ function GoldenTicket({ amount, tokenDecimals, tokenSymbol, tag }: TicketProps) 
         <span className="ww-golden-ticket__admit">Admit one</span>
       </div>
       <div className="ww-golden-ticket__body">
-        <span className="ww-golden-ticket__label">@sender sent you</span>
+        <span className="ww-golden-ticket__label">Someone sent you</span>
         <span className="ww-golden-ticket__amount">
           {amount === undefined ? "…" : ticketAmountFigure(amount, tokenDecimals)}
           <small>{tokenSymbol}</small>
