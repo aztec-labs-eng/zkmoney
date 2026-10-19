@@ -4,7 +4,7 @@ Reusable Terraform. Roots call `app-tier`; `app-tier` composes its private submo
 
 ```mermaid
 flowchart TB
-  roots["Roots<br/>zkmoney-app, launch-campaign, accounts/*"]
+  roots["Roots<br/>zkmoney-app, accounts/*"]
   tier["app-tier<br/>what a tier is"]
   priv["app-tier/modules/*<br/>tier-private compositions"]
   lib["lib/*<br/>single-purpose building blocks"]
@@ -48,13 +48,13 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 | `ecr-repo` | ECR repo with a lifecycle policy, immutable by default | `name`, `keep_image_count`, `image_tag_mutability` | app-tier |
 | [`ecs-service`](lib/ecs-service/README.md) | One Fargate HTTP service behind the ALB | `name`, `image`, `container_port`, `listener_rule`, `runtime_secret_arns` | app-tier |
 | `eventbridge-cron-task` | Scheduled one-shot Fargate task (EventBridge Scheduler) | `name`, `image`, `command`, `schedule_expression` | app-tier (oidc-jwk-cron) |
-| `geo-policy` | Nothing; outputs the blocked countries and regions | none | app-tier WAFs, campaign WAF |
+| `geo-policy` | Nothing; outputs the blocked countries and regions | none | app-tier WAFs |
 | `github-oidc-role` | IAM role GitHub Actions can assume through OIDC | `role_name`, `repo`, `sub_claim_prefix`, `allowed_refs`, policies, boundary | `accounts/*`, `zkmoney-app` |
 | `kms-signing-key` | secp256k1 signing key, AWS-generated or BYOK; key policy grants the account root only | `name`, `byok` | app-tier (domain owner) |
 | `lambda-function` | Lambda with role and log group; ignores code changes after creation | `zip_path`, `handler`, `runtime`, `runtime_secret_arns`, VPC settings | app-tier (svc proxy) |
-| `observability` | Alarms, log metric filters, RDS event subscriptions, dashboard, its own SNS topic | `alarms`, `actions_enabled`, `notification_topic_arn` | app-tier, launch-campaign |
+| `observability` | Alarms, log metric filters, RDS event subscriptions, dashboard, its own SNS topic | `alarms`, `actions_enabled`, `notification_topic_arn` | app-tier |
 | `service-secret` | Nothing; outputs a service's SSM path and IAM patterns (`path_prefix`, `arn_pattern`, `path_arn`) | `env`, `service` | app-tier |
-| `waf-managed` | WAFv2 ACL with AWS managed rules, geo rules, rate rules and redacted logging | `scope`, `count_mode`, `rate_limit_*`, `geo_*` | app-tier, launch-campaign |
+| `waf-managed` | WAFv2 ACL with AWS managed rules, geo rules, rate rules and redacted logging | `scope`, `count_mode`, `rate_limit_*`, `geo_*` | app-tier |
 
 Check consumers before changing a lib module:
 

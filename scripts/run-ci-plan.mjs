@@ -24,7 +24,7 @@ function taskCommand(tasks, script) {
 }
 
 export function commandsForPlan(plan) {
-  if (plan.version !== 5) throw new Error(`unsupported CI plan version: ${plan.version}`)
+  if (plan.version !== 6) throw new Error(`unsupported CI plan version: ${plan.version}`)
   return taskOrder.map((script) => taskCommand(plan.tasks?.[script] ?? [], script)).filter(Boolean)
 }
 

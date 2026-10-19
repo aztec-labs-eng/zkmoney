@@ -5,7 +5,6 @@
   "description": "Graph-only owner for the Postgres-backed CI capability.",
   "dependencies": {
     "@obsidion/account-service": "workspace:*",
-    "@obsidion/launch-campaign-web": "workspace:*",
     "@obsidion/web-wallet": "workspace:*",
     "@obsidion/zkmoney-api": "workspace:*"
   }

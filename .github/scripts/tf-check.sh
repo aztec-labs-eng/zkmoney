@@ -22,14 +22,8 @@ set -euo pipefail
 # Pins every init below to the committed .terraform.lock.hcl, including any added later.
 export TF_CLI_ARGS_init=-lockfile=readonly
 
-# launch-campaign validates Lambda artifact hashes; this checks configuration shape without
-# building application code.
-# shellcheck source=.github/scripts/campaign-lambda-placeholders.sh
-source "$(dirname "${BASH_SOURCE[0]}")/campaign-lambda-placeholders.sh"
-campaign_lambda_placeholders
-
 terraform fmt -check -diff -recursive iac/
 
-for root in iac/zkmoney-app iac/accounts/dev iac/accounts/staging iac/launch-campaign; do
+for root in iac/zkmoney-app iac/accounts/dev iac/accounts/staging; do
   (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
 done
