@@ -366,6 +366,7 @@ export function MigrationDetectionMount() {
           webMetadataMigrationKey(current, tuple, obsidionAccount),
         )
         if (cancelled) return
+        if (r && liveSource(r) && !run) continue
         if (!quoting && !(r && holdsBalance(r)) && !run) {
           // Only a complete scan says a source holds nothing.
           if (r?.incomplete) {
@@ -431,13 +432,14 @@ export function MigrationDetectionMount() {
   const quoted = checked?.residuals === residuals ? checked : undefined
   const quoteOf = (r: HistoricResidualSummary) =>
     metadataFlow ? quoted?.quotes.get(r.tuple.portal.toLowerCase()) : undefined
-  // Without the metadata flow a live balance moves whole, and nothing moves a frozen source.
+  // Without the metadata flow a live balance moves whole, and nothing moves a frozen source. With it,
+  // only a frozen source moves: the old portal is frozen before this version reaches users.
   const followed = (r: HistoricResidualSummary) =>
     (following.get(r.tuple.portal.toLowerCase()) ?? 0) > 0
   const movableState = (r: HistoricResidualSummary) =>
     !metadataFlow
       ? !r.frozen && r.balance > 0n
-      : holdsFunds(r) && !followed(r)
+      : holdsFunds(r) && r.frozen && !followed(r)
         ? quoteOf(r) && quoteOf(r)!.movable > 0n
         : false
   const migratable = residuals.find((r) => movableState(r) === true)
@@ -1109,6 +1111,11 @@ function planSourceState(record: MetadataMigrationRecord | null): string | undef
   } catch {
     return undefined
   }
+}
+
+/** A source still taking transactions. The metadata flow neither reads nor moves one without a run. */
+function liveSource(r: HistoricResidualSummary): boolean {
+  return !r.frozen && !r.incomplete
 }
 
 /** Funds a source's first batch could move: a balance, or a frozen source's unclaimed deposits. */

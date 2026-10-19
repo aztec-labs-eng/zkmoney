@@ -605,6 +605,8 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     incomplete: false,
     ...over,
   })
+  const frozen = (over: Partial<HistoricResidualSummary>): HistoricResidualSummary =>
+    live({ frozen: true, ...over })
   const needsMigration = vi.fn(async () => true)
   const movable = vi.fn(async () => false)
   const sessionFor = vi.fn()
@@ -664,20 +666,40 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     expect(flag()).toBe(true)
   })
 
-  it("asks for it when a live balance can't pay its own exit", async () => {
+  it("asks for it when an old balance can't pay its own exit", async () => {
     stranded = 10n ** 17n
-    probe(live({ balance: 10n ** 17n }))
+    probe(frozen({ balance: 10n ** 17n }))
     await render()
     expect(movable).toHaveBeenCalledTimes(1)
     expect(registrationPrompt()).toBe(true)
     expect(residualsRow()).toMatchObject({ description: "$0.10 too small to move" })
   })
 
+  // The metadata flow moves only a frozen old version.
+  it("asks for it over a live old version, which it neither reads nor moves", async () => {
+    probe(live({ balance: 85n * 10n ** 18n }))
+    await render()
+    expect(movable).not.toHaveBeenCalled()
+    expect(sessionFor).not.toHaveBeenCalledWith(incomplete.tuple.portal)
+    expect(registrationPrompt()).toBe(true)
+    expect(upgradeStatus()).toMatchObject({ state: "offered", registration: true })
+    expect(residualsRow()).toMatchObject({ description: "$85.00 on another old version" })
+  })
+
+  it("leaves nothing to do over a live old version once the registration is current", async () => {
+    needsMigration.mockResolvedValue(false)
+    h.railPending = false
+    probe(live({ balance: 85n * 10n ** 18n }))
+    await render({ request: false })
+    expect(movable).not.toHaveBeenCalled()
+    expect(upgradeStatus().state).toBe("none")
+  })
+
   it("never reads a failed probe or movability check as nothing to move", async () => {
     probe(incomplete)
     await render()
     expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
-    probe(live({ balance: 10n ** 17n }))
+    probe(frozen({ balance: 10n ** 17n }))
     movable.mockRejectedValue(new Error("source node down"))
     await act(async () => retryButton()!.click())
     expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
@@ -685,12 +707,12 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
   })
 
   it("waits for a retry's own movability before asking", async () => {
-    probe(incomplete, live({ balance: 10n ** 17n }))
+    probe(incomplete, frozen({ balance: 10n ** 17n }))
     await render()
     expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
     let settle!: (movable: boolean) => void
     movable.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
-    probe(live({ balance: 85n * 10n ** 18n }))
+    probe(frozen({ balance: 85n * 10n ** 18n }))
     await act(async () => retryButton()!.click())
     expect(needsMigration).not.toHaveBeenCalled()
     expect(registrationPrompt()).toBeFalsy()
@@ -710,11 +732,11 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
   it("scans again when a run stops, rather than quoting over the scan before it", async () => {
     movable.mockResolvedValue(true)
     const transit = { inTransitDeposits: 1, inTransitAmount: 10n * 10n ** 18n }
-    probe(live({ balance: 85n * 10n ** 18n, ...transit }))
+    probe(frozen({ balance: 85n * 10n ** 18n, ...transit }))
     await render()
     expect(detectedModal()?.textContent).toContain("Also there: $10.00 in transit")
     // The deposit arrives before the run stops.
-    probe(live({ balance: 95n * 10n ** 18n }))
+    probe(frozen({ balance: 95n * 10n ** 18n }))
     h.runMetadata.mockResolvedValue({ plan: "signed-plan", phase: "needsAttention", error: "x" })
     await act(async () => button("Upgrade now")!.click())
     expect(detectedModal()?.textContent).not.toContain("in transit")
@@ -722,7 +744,7 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
 
   it("moves a movable source rather than starting the registration-only session", async () => {
     movable.mockResolvedValue(true)
-    probe(live({ balance: 85n * 10n ** 18n }))
+    probe(frozen({ balance: 85n * 10n ** 18n }))
     await render()
     expect(detectedModal()?.textContent).toContain("Your balance stays safe.")
     await act(async () => button("Upgrade now")!.click())
@@ -1225,16 +1247,19 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(alert).not.toMatch(/migration|metadata/i)
   })
 
-  // A live source still withdraws its later batches when it reaches them, inside the dialog.
-  it("keeps the dialog for a live source", async () => {
+  // A live source is offered no more, but a run saved over one still resumes, inside the dialog.
+  it("resumes a run saved over a live source", async () => {
+    boot({ phase: "needsAttention", plan: "p", error: "x" })
     h.probe.mockResolvedValue({
       current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
       historic: [source],
       residuals: [{ ...incomplete, tuple: source, incomplete: false, balance: 20n * 10n ** 18n }],
       pendingWithdrawals: 0,
     })
-    runTo(null)
-    await move()
+    runTo(null, false)
+    await render()
+    await act(async () => button("Continue upgrade")!.click())
+    expect(h.runMetadata).toHaveBeenCalledTimes(1)
     expect(detectedModal()).not.toBeNull()
     expect(operation()).toBeUndefined()
   })
