@@ -21,11 +21,12 @@ export {
   signedWithoutSchedule,
   termsUnpriced,
   ticketTagCharge,
+  wireTermsFundLink,
   wireTermsFundTicket,
   type RegistrationOffer,
   type RegistrationQuote,
 } from "./registrationAsk"
-import { registrationOffer, wireTermsFundTicket } from "./registrationAsk"
+import { registrationOffer, wireTermsFundLink, wireTermsFundTicket } from "./registrationAsk"
 
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
 export const PAYLINK_TICKET_REFUSED_MESSAGE =
@@ -58,6 +59,9 @@ export interface RegistrationTerms {
   feeWaived?: boolean
   /** A paylink's golden ticket bought this schedule; the link's claim funds the SIPA. */
   paylinkFunded?: boolean
+  /** The link pays the signed deposit as quoted: no ticket priced it, so a renewal it covers keeps
+   *  it bound. */
+  paylinkDeposit?: boolean
   /** That link, as `linkIdentity` names it: never the fragment, whose secret spends the link. Only
    *  a stashed marker for this link continues the signup, on Home or on the pending step. */
   paylinkId?: string
@@ -148,7 +152,7 @@ function ticketBinding(
   terms: RegistrationTerms,
 ): Pick<
   RegistrationTerms,
-  "paylinkFunded" | "paylinkId" | "paylinkBlocked" | "proverTip" | "speed"
+  "paylinkFunded" | "paylinkId" | "paylinkDeposit" | "paylinkBlocked" | "proverTip" | "speed"
 > {
   if (terms.paylinkFunded === false) return {}
   const funded = terms.paylinkFunded === true || previous?.paylinkFunded === true
@@ -159,6 +163,7 @@ function ticketBinding(
   return {
     paylinkFunded: true,
     paylinkId: terms.paylinkId ?? previous?.paylinkId,
+    ...(terms.paylinkDeposit || previous?.paylinkDeposit ? { paylinkDeposit: true } : {}),
     ...(blocked === true ? { paylinkBlocked: true } : {}),
     ...(proverTip !== undefined ? { proverTip } : {}),
     ...(speed !== undefined ? { speed } : {}),
@@ -168,9 +173,11 @@ function ticketBinding(
 /** Readable at once; resolves once saved, for a caller that must not move on before then. */
 export function saveRegistrationTerms(terms: RegistrationTerms): Promise<void> {
   const previous = loadRegistrationTerms(terms.account, terms.tag)
-  const { paylinkFunded, paylinkId, paylinkBlocked, proverTip, speed, ...rest } = terms
+  const { paylinkFunded, paylinkId, paylinkDeposit, paylinkBlocked, proverTip, speed, ...rest } =
+    terms
   void paylinkFunded
   void paylinkId
+  void paylinkDeposit
   void paylinkBlocked
   void proverTip
   void speed
@@ -230,7 +237,9 @@ export function rememberReissuedClaim(
 ): { ticketRefused: boolean } {
   const stored = loadRegistrationTerms(record.account, record.tag)
   const funded = registrationOffer(stored).funding === "paylink"
-  const fundable = wireTermsFundTicket(claim.terms)
+  const fundable = stored?.paylinkDeposit
+    ? wireTermsFundLink(claim.terms)
+    : wireTermsFundTicket(claim.terms)
   if (record.fee !== undefined && claim.terms && BigInt(claim.terms.fee) !== BigInt(record.fee)) {
     // Terms priced for another fee cannot register this address, so the stored quote stands; a
     // link-funded registration is blocked on them all the same, since its link cannot pay them.

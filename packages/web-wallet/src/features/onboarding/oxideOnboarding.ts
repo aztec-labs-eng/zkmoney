@@ -62,6 +62,7 @@ import {
   readRegistrationSchedule,
   resolveBeneficiary,
   saveRegistrationTerms,
+  wireTermsFundLink,
   wireTermsFundTicket,
   type RegistrationTerms,
 } from "./registrationTerms"
@@ -717,6 +718,8 @@ export type ClaimTagOutcome =
       /** The network paused paylink tickets before this signup's was redeemed; `claim.terms` say
        *  whether one redeemed earlier still priced it. */
       ticketUnavailable?: true
+      /** The stashed link funds the signed deposit: its claim on Home pays the registration. */
+      depositLink?: string
     }
 
 /**
@@ -909,7 +912,12 @@ export function checkpointRegistrationTerms(
   account: string,
   tag: string,
   claim: NameClaimResponse,
-  opts: { earnedExpected: boolean; ticket: TicketSignupStash | null },
+  opts: {
+    earnedExpected: boolean
+    ticket: TicketSignupStash | null
+    /** The stashed link, when it covers these terms' deposit (`linkCoversDeposit`). */
+    depositLink?: string
+  },
 ): RegistrationTerms {
   const ticket = opts.ticket && wireTermsFundTicket(claim.terms) ? opts.ticket : null
   return {
@@ -924,8 +932,26 @@ export function checkpointRegistrationTerms(
           ...(ticket.proverTip !== undefined ? { proverTip: ticket.proverTip } : {}),
           ...(ticket.speed !== undefined ? { speed: ticket.speed } : {}),
         }
+      : opts.depositLink
+      ? { paylinkFunded: true, paylinkId: linkIdentity(opts.depositLink), paylinkDeposit: true }
       : {}),
   }
+}
+
+/**
+ * The note covers the signed deposit with something left, at the portal's live cut on both legs
+ * and no prover tip: the rule a ticket's burn is held to. Unpriced terms or an unread cut cover
+ * nothing.
+ */
+export async function linkCoversDeposit(
+  amount: bigint,
+  terms: NameClaimResponse["terms"],
+): Promise<boolean> {
+  if (!terms || !wireTermsFundLink(terms)) return false
+  const cut = await currentFpcFundingCut().catch(() => undefined)
+  if (cut === undefined) return false
+  const schedule = { fee: BigInt(terms.fee), min: BigInt(terms.minDeposit) }
+  return goldenTicketCoverage(amount, schedule, { withdrawalCut: cut, depositCut: cut }, 0n).covers
 }
 
 export async function claimTag(
@@ -940,6 +966,8 @@ export async function claimTag(
   ticket: TicketSignupStash | null = null,
   /** `ticket` is the stashed link's, taken by an ordinary signup (`redeemFollowingTicket`). */
   ticketFollows = false,
+  /** The stashed link, which funds the signed deposit when no ticket did and its note covers it. */
+  linkDeposit?: { fragment: string; amount: bigint },
 ): Promise<ClaimTagOutcome> {
   let ticketUnavailable = false
   let entry: PendingRegistrationRecord["refundedEntry"]
@@ -1019,6 +1047,7 @@ export async function claimTag(
     }
   }
   let quoted: NameClaimResponse | undefined
+  let depositLink: string | undefined
   const accountService = deps.accountService
   deps.accountService = {
     signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
@@ -1038,6 +1067,13 @@ export async function claimTag(
       const claim = await accountService.signDomain(...args)
       if (requireEarnedQuote || refundedRecord)
         assertEarnedQuote(claim.terms, await currentFpcFundingCut().catch(() => undefined))
+      const ticketPriced = !!ticket && wireTermsFundTicket(claim.terms)
+      if (
+        linkDeposit &&
+        !ticketPriced &&
+        (await linkCoversDeposit(linkDeposit.amount, claim.terms))
+      )
+        depositLink = linkDeposit.fragment
       quoted = claim
       return claim
     },
@@ -1050,6 +1086,7 @@ export async function claimTag(
       checkpointRegistrationTerms(record.account, handle, quoted, {
         earnedExpected: requireEarnedQuote,
         ticket,
+        depositLink,
       }),
     )
   }
@@ -1088,6 +1125,7 @@ export async function claimTag(
         oxideAccount: result.oxideAccount,
         claim: result.claim,
         ...(ticketUnavailable ? { ticketUnavailable: true as const } : {}),
+        ...(depositLink ? { depositLink } : {}),
       }
     }
   }

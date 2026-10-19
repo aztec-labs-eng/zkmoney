@@ -7,6 +7,7 @@ import {
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
   loadRegistrationTerms,
+  saveRegistrationTerms,
   PAYLINK_TICKET_REFUSED_MESSAGE,
   quoteExpired,
   registrationOffer,
@@ -94,6 +95,15 @@ export function ticketSignupRegistration(
           loadRegistrationTerms(record.account, record.tag)?.paylinkId === paylinkId,
       ) ?? null
   )
+}
+
+/**
+ * The link closed before its claim paid the deposit it was to fund: the deposit is asked of the
+ * user again. A ticket's registration stays bound, since only its link prices it.
+ */
+export function releaseLinkDeposit(record: { account: string; tag: string }): void {
+  const terms = loadRegistrationTerms(record.account, record.tag)
+  if (terms?.paylinkDeposit) void saveRegistrationTerms({ ...terms, paylinkFunded: false })
 }
 
 /** The loaded account has a registration whose terms name this link. */

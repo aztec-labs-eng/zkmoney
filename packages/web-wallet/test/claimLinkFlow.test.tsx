@@ -147,7 +147,9 @@ const ticketSignupContinuation = vi.fn(
 )
 /** Listeners on the open registrations; a test fires them as the store would. */
 const registrationListeners = new Set<() => void>()
+const releaseLinkDeposit = vi.fn()
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
+  releaseLinkDeposit: (record: unknown) => releaseLinkDeposit(record),
   ticketSignupContinuation: (f: string, l2: string | undefined, w: unknown) =>
     ticketSignupContinuation(f, l2, w),
   ticketSignupCommitted: () => committed.value,
@@ -956,6 +958,25 @@ describe("useClaimLinkFlow", () => {
       } finally {
         committed.value = false
       }
+    })
+
+    it("hands a deposit the link was to pay back to the user once a fresh read finds the link closed", async () => {
+      entered({ ...directLink, status: "claimed", claimableFrom: 0 })
+      decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
+      await render()
+      await settle()
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+      expect(releaseLinkDeposit).toHaveBeenCalledWith(ready.record)
+    })
+
+    it("keeps an open link's funding, and a closing claim of its own", async () => {
+      entered()
+      claimSponsoredLink.mockReturnValueOnce(new Promise(() => {}))
+      await render()
+      await settle()
+      viewLink.mockResolvedValue({ ...directLink, status: "claimed", claimableFrom: 0 })
+      await settle()
+      expect(releaseLinkDeposit).not.toHaveBeenCalled()
     })
 
     it("shows the review, not a claim, for a link that closed before Home's first try", async () => {

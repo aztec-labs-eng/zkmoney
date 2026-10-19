@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   canSelfFinalizeWithdrawal,
@@ -23,7 +23,12 @@ import { SwapExitModal } from "../withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../withdraw/swapRecovery"
 import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
-import { clearTicketSignup, stashClaimLink, stashTicketSignup } from "./claimStash"
+import {
+  clearTicketSignup,
+  receivesToAccount,
+  stashClaimLink,
+  stashTicketSignup,
+} from "./claimStash"
 import { useGoldenTicketOffer, type GoldenTicketOffer } from "./goldenTicketOffer"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
 import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
@@ -71,6 +76,7 @@ export function PaylinkVisitorScreen({
   onRetryStatus: () => void
 }) {
   const navigate = useNavigate()
+  const { state: routeState } = useLocation()
   const { obsidionWallet } = useAztecContext()
   // A claim is offered only once the window is known to be open; the chain refuses one before.
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)
@@ -208,11 +214,13 @@ export function PaylinkVisitorScreen({
   }
 
   // A link whose ticket signup already holds a passkey or a registration goes straight back into
-  // it, as after the reload that follows the passkey's creation; the choice was already made.
+  // it, as after the reload that follows the passkey's creation; the choice was already made. So
+  // does an eligible link a signup elsewhere sent here to pick its free tag.
   const resumable = ticketSignupResumable(link.fragment)
+  const chosen = receivesToAccount(routeState) && eligibility === "eligible"
   const resumed = useRef(false)
   useEffect(() => {
-    if (resumed.current || signup || tracking || !resumable) return
+    if (resumed.current || signup || tracking || !(resumable || chosen)) return
     if (offer === undefined || ticketUnread) return
     resumed.current = true
     startSignup()

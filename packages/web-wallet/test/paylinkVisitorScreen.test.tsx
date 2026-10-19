@@ -44,7 +44,9 @@ const offer: {
   failed: false,
   retry: vi.fn(),
 }
-vi.mock("../src/features/paylink/claimStash", () => ({
+vi.mock("../src/features/paylink/claimStash", async (importOriginal) => ({
+  receivesToAccount: (await importOriginal<typeof import("../src/features/paylink/claimStash")>())
+    .receivesToAccount,
   stashClaimLink,
   stashTicketSignup: (...args: unknown[]) => {
     ticketStashed = true
@@ -73,7 +75,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => aztec,
 }))
-vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
+/** The router state the page opened with: a signup elsewhere may have chosen its account. */
+const route = vi.hoisted(() => ({ state: null as unknown }))
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => vi.fn(),
+  useLocation: () => ({ state: route.state }),
+}))
 vi.mock("../src/features/paylink/ClaimProgressModal", () => ({
   ClaimProgressModal: ({ record }: { record: { localId: string } }) => (
     <div data-testid="receipt">{record.localId}</div>
@@ -185,6 +192,7 @@ beforeEach(() => {
   ticketStashed = false
   committed.value = false
   resumable.value = false
+  route.state = null
   offer.value = null
   offer.failed = false
   voucher.error = undefined
@@ -679,6 +687,29 @@ describe("PaylinkVisitorScreen", () => {
         expect(testId("ticket-signup")).toBeTruthy()
       },
     )
+
+    it("a signup elsewhere that sent an eligible link here opens its ticket signup at once", () => {
+      voucher.uses = 1
+      offer.value = ticketOffer(20n * ONE)
+      route.state = { receive: "account" }
+      render({ link: link() })
+      expect(stashTicketSignup).toHaveBeenCalledOnce()
+      expect(testId("ticket-signup")).toBeTruthy()
+    })
+
+    it.each([
+      ["below the threshold", () => (offer.value = ticketOffer(30n * ONE))],
+      ["with no voucher", () => (voucher.uses = 0)],
+      ["with no ticket on offer", () => (offer.value = null)],
+    ])("a link sent here with the note %s starts no ticket signup", (_, arrange) => {
+      voucher.uses = 1
+      offer.value = ticketOffer(20n * ONE)
+      route.state = { receive: "account" }
+      arrange()
+      render({ link: link() })
+      expect(stashTicketSignup).not.toHaveBeenCalled()
+      expect(testId("ticket-signup")).toBeNull()
+    })
 
     it("without tickets on offer the ordinary signup needs no amount", () => {
       voucher.uses = 1

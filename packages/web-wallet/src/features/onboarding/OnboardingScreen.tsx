@@ -91,9 +91,9 @@ import {
   peekTicketSignup,
   stashTicketSignup,
   updateTicketSignup,
-  type TicketSignupStash,
+  RECEIVE_TO_ACCOUNT,
 } from "../paylink/claimStash"
-import { stashedLinkTicket } from "../paylink/stashedLinkTicket"
+import { stashedLinkFunding, type StashedLinkFunding } from "../paylink/stashedLinkFunding"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { endClaim, startClaim } from "../paylink/runningClaims"
 import { OperationHandOff } from "../operations/OperationHandOff"
@@ -877,6 +877,16 @@ export function OnboardingScreen({
       attempt: ++createAttempts.current === 1 ? "1" : "2+",
     })
     try {
+      // A stashed link whose golden ticket is on offer picks its free tag on the link's own signup.
+      const funding = await readLinkFunding()
+      if (gen !== inviteGen.current) return
+      if (funding?.ticket && funding.fragment === peekClaimStash()) {
+        navigate(`/link#${funding.fragment}`, {
+          replace: true,
+          state: RECEIVE_TO_ACCOUNT,
+        })
+        return
+      }
       const { tag, grantToken } = await drawTag()
       if (gen !== inviteGen.current) return
       fireOnboardingEvent("onboarding_tag_drawn")
@@ -1307,29 +1317,36 @@ export function OnboardingScreen({
     }, "create")
   }
 
-  const linkTicket = useRef<Promise<TicketSignupStash | null>>(undefined)
-  const readLinkTicket = () => {
-    if (!obsidionWallet || !contractService) return Promise.resolve(null)
-    linkTicket.current ??= stashedLinkTicket({ wallet: obsidionWallet, contractService })
-    return linkTicket.current
+  const linkFunding = useRef<Promise<StashedLinkFunding | null>>(undefined)
+  const readLinkFunding = () => {
+    if (fromPaylink || !obsidionWallet || !contractService) return Promise.resolve(null)
+    linkFunding.current ??= stashedLinkFunding({ wallet: obsidionWallet, contractService })
+    return linkFunding.current
   }
   /**
    * The stashed link's ticket follows an ordinary signup onto its new passkey, as the visitor
    * page's ticket signup takes it, when the tag is one the claim server prices: a granted or
-   * earned tag is priced by what earned it, and a ticket redeemed for it buys nothing.
+   * earned tag is priced by what earned it, and a ticket redeemed for it buys nothing. Where no
+   * ticket applies, a note that covers the signed deposit pays it.
    */
-  const ticketFollows = async (): Promise<boolean> => {
-    if (fromPaylink || expectedEarned || !handle || nameGrantToken(handle)) return false
-    const stash = await readLinkTicket()
-    if (!stash || stash.fragment !== peekClaimStash()) return false
-    stashTicketSignup(stash)
-    return true
+  const stashedLink = async () => {
+    const funding = await readLinkFunding()
+    if (!funding || funding.fragment !== peekClaimStash()) return { follows: false }
+    const priced = !expectedEarned && !!handle && !nameGrantToken(handle)
+    const follows = priced && funding.ticket !== null
+    if (follows) stashTicketSignup(funding.ticket!)
+    return {
+      follows,
+      ...(funding.amount !== undefined
+        ? { deposit: { fragment: funding.fragment, amount: funding.amount } }
+        : {}),
+    }
   }
-  /** The running claim spends the stashed link's ticket (`ticketFollows`). */
+  /** The running claim spends the stashed link's ticket (`stashedLink`). */
   const followsRef = useRef(false)
 
   const claimWithAnalytics = async (keys: OnboardingKeys) => {
-    const follows = await ticketFollows()
+    const { follows, deposit } = await stashedLink()
     followsRef.current = follows
     const elapsed = lapTimer()
     const lap = lapTimer()
@@ -1349,6 +1366,7 @@ export function OnboardingScreen({
       undefined,
       fromPaylink || follows ? peekTicketSignup() : null,
       follows,
+      deposit,
     ).then((outcome) => {
       // `onboarding_tag_claimed` means CONFIRMED on-chain — an already-registered name proves it
       // here; a submitted op fires it from the detection tick once the Registry read settles, with
@@ -1498,7 +1516,8 @@ export function OnboardingScreen({
     }
     let ticket = fromPaylink || followsRef.current ? peekTicketSignup() : null
     if (ticket && !wireTermsFundTicket(outcome.claim.terms) && followsRef.current) {
-      // The quote did not honor the ticket this passkey took: the link is claimed on Home.
+      // The quote did not honor the ticket this passkey took: the link pays the deposit it covers,
+      // else Home claims it as any other.
       clearTicketSignup()
       ticket = null
     } else if (ticket && !wireTermsFundTicket(outcome.claim.terms)) {
@@ -1517,6 +1536,7 @@ export function OnboardingScreen({
       checkpointRegistrationTerms(outcome.oxideAccount, handle, outcome.claim, {
         earnedExpected: expectedEarned,
         ticket,
+        depositLink: outcome.depositLink,
       }),
     )
     setFreshClaim(outcome.claim)
@@ -2084,7 +2104,7 @@ export function OnboardingScreen({
   // the tag is chosen, so the claim after the passkey finds the answer.
   useEffect(() => {
     if (fromPaylink || mock || !peekClaimStash()) return
-    void readLinkTicket()
+    void readLinkFunding()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once the reads' deps are up
   }, [obsidionWallet, contractService])
   const readChain = (step === "terms" || step === "pending") && !mock

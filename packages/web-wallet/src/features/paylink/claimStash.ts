@@ -13,6 +13,12 @@ export const CLAIM_STASH_KEY = "obsidion.pending-claim"
  */
 export const TICKET_STASH_KEY = "obsidion.pending-claim.ticket"
 
+/** Router state that opens a link's page on its ticket signup: "Receive to zk.money" is chosen. */
+export const RECEIVE_TO_ACCOUNT = { receive: "account" } as const
+
+export const receivesToAccount = (state: unknown): boolean =>
+  (state as { receive?: unknown } | null)?.receive === RECEIVE_TO_ACCOUNT.receive
+
 export interface TicketSignupStash {
   fragment: string
   /** What the link must hold, base units, as `/domain/info` advertised it. Absent on a marker

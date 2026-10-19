@@ -50,7 +50,9 @@ import {
 import {
   peekClaimStash,
   peekTicketSignup,
+  stashClaimLink,
   stashTicketSignup,
+  type TicketSignupStash,
 } from "../src/features/paylink/claimStash"
 import {
   loadTicketSignupAccount,
@@ -1209,5 +1211,79 @@ describe("a stashed link's ticket on an ordinary signup's new passkey", () => {
     // The retry decides again; a signup left here leaves the link for Home.
     expect(peekTicketSignup()).toBeNull()
     expect(peekClaimStash()).toBe(LINK)
+  })
+})
+
+describe("a stashed link that pays the deposit no ticket bought", () => {
+  const LINK = "deposit-link"
+  beforeEach(() => {
+    sessionStorage.clear()
+    stashClaimLink(LINK)
+  })
+  /** A drawn tag's claim: free, so no ticket applies, with the link's note handed in. */
+  const register = (amount: bigint, ticket: TicketSignupStash | null = null, earned = true) =>
+    claimTag(
+      "demo",
+      keys,
+      h.config,
+      {} as never,
+      undefined,
+      earned,
+      undefined,
+      undefined,
+      ticket,
+      ticket !== null,
+      { fragment: LINK, amount },
+    )
+
+  it("binds the registration to the link when its note covers the signed deposit", async () => {
+    const outcome = await register(20n * DAI)
+    expect(outcome).toMatchObject({ kind: "pending", depositLink: LINK })
+    expect(h.redeem).not.toHaveBeenCalled()
+    expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
+      paylinkFunded: true,
+      paylinkDeposit: true,
+      paylinkId: `id:${LINK}`,
+    })
+    // Home's claim of the link pays the registration.
+    expect(ticketSignupContinuation(LINK, L2, [])?.activation.state).toBe("ready")
+  })
+
+  it.each([
+    ["only equals the deposit", RANDOM.fee + RANDOM.min, true],
+    ["is short of it", DAI / 2n, true],
+    // A paid tag's quote, which needs no cut of its own to be signed.
+    ["is priced while the cut is unread", 20n * DAI, false],
+  ])("asks for the deposit as before when the note %s", async (_, amount, earned) => {
+    if (!earned) {
+      h.sign.mockResolvedValue(standardClaim())
+      h.cut.mockRejectedValue(new Error("rpc down"))
+    }
+    const outcome = await register(amount, null, earned)
+    expect(outcome).toMatchObject({ kind: "pending" })
+    expect(outcome).not.toHaveProperty("depositLink")
+    expect(loadRegistrationTerms(OWNER, "demo")).not.toHaveProperty("paylinkId")
+    expect(ticketSignupContinuation(LINK, L2, [])).toBeNull()
+  })
+
+  it("pays the deposit when the ticket it tried was already spent", async () => {
+    h.redeem.mockRejectedValue(new AccountServiceError(409, "ticket_spent"))
+    const ticket = { fragment: LINK, schedule: { fee: "500000000000000000", minDeposit: "0" } }
+    stashTicketSignup(ticket)
+    const outcome = await claimTag(
+      "demo",
+      keys,
+      h.config,
+      {} as never,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      ticket,
+      true,
+      { fragment: LINK, amount: 20n * DAI },
+    )
+    expect(outcome).toMatchObject({ depositLink: LINK })
+    expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({ paylinkDeposit: true })
   })
 })

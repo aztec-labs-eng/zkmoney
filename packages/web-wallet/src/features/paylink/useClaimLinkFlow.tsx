@@ -69,6 +69,7 @@ import {
 } from "./sponsoredPaylink"
 import {
   onTicketRegistrationsChanged,
+  releaseLinkDeposit,
   ticketHoldNotice,
   ticketSignupCommitted,
   ticketSignupContinuation,
@@ -336,6 +337,14 @@ export function useClaimLinkFlow(
   // the note do: on the re-read. A later answer still lands. A claim of this link holds the PXE the
   // reads queue behind, so that time runs only while none does.
   const claimBusy = running || claiming
+  // A fresh read found the link closed while its claim had yet to fund the registration.
+  const closedUnclaimed =
+    !seedOnly && link?.status !== undefined && link.status !== "unclaimed" && !claimBusy
+  const readyRecord = continuation?.activation.state === "ready" ? continuation.record : undefined
+  useEffect(() => {
+    if (closedUnclaimed && readyRecord) releaseLinkDeposit(readyRecord)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the registration
+  }, [closedUnclaimed, readyRecord?.account, readyRecord?.tag])
   useEffect(() => {
     if (!statusDeps || !fragment || readSettled || claimBusy) return
     const stalled = setTimeout(() => {

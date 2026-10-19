@@ -26,6 +26,7 @@ import {
 import { stashClaimLink, stashTicketSignup } from "../src/features/paylink/claimStash"
 import {
   boundTicketSignup,
+  releaseLinkDeposit,
   ticketActivation,
   ticketSignupCommitted,
   ticketSignupRegistration,
@@ -322,5 +323,24 @@ describe("ticketActivation", () => {
     expect(ticketActivation(full(), loadRegistrationTerms(ACCOUNT, "taga"), [])).toMatchObject({
       state: "renew",
     })
+  })
+})
+
+describe("releaseLinkDeposit", () => {
+  it("asks a closed link's deposit of the user again, and leaves a ticket's binding alone", async () => {
+    stashClaimLink("paylink-frag")
+    const rec = record()
+    await PendingRegistrationStore.get(webStorage).upsert(ACCOUNT, {}, rec)
+    terms({ feeWaived: true, minDeposit: String(ONE), paylinkDeposit: true })
+    expect(ticketActivation(rec, loadRegistrationTerms(ACCOUNT, "taga"), [])?.state).toBe("ready")
+    releaseLinkDeposit(rec)
+    const released = loadRegistrationTerms(ACCOUNT, "taga")
+    expect(released).not.toHaveProperty("paylinkId")
+    expect(released).toMatchObject({ minDeposit: String(ONE), feeWaived: true })
+    expect(ticketActivation(rec, released, [])).toBeNull()
+
+    terms()
+    releaseLinkDeposit(rec)
+    expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({ paylinkFunded: true })
   })
 })
