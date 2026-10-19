@@ -23,6 +23,7 @@
     "test:e2e:payments": "playwright test payments/",
     "test:e2e:bridge": "playwright test bridge/",
     "test:e2e:migration": "playwright test migration/",
+    "test:e2e:savings": "playwright test savings/",
     "test:e2e:qa:two-rollup": "playwright test --config playwright.qa.config.ts frozenTwoRollup",
     "test:iac:viewer": "node --test ../../iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs",
     "ui:capture": "node scripts/ui-capture/capture.mjs",
