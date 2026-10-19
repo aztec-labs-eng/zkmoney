@@ -28,7 +28,6 @@ vi.mock("../src/platform/storage/walletStorage", async (importOriginal) => ({
   reloadPage: h.reloadPage,
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ proverEnabled: false }) }))
-vi.mock("../src/platform/storage/walletStorage", () => ({ reloadPage: h.reloadPage }))
 
 function deferred() {
   let resolve!: () => void
