@@ -473,6 +473,8 @@ export interface SipaDepositGateway {
      */
     beforeApprove?: (submission: string) => Promise<void>
   }): Promise<{ txHash: Hex; address: Address; name: string }>
+  /** Starts the L1 reads a sync pass opens with, which need no PXE. */
+  warm(): Promise<void>
   /** Run discovery (once) + a claim sync pass. Returns null while locked. */
   sync(
     wallet: ObsidionWallet,
@@ -1483,6 +1485,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     await getBroadcastLedger()
       .markFunded(address)
       .catch(() => {})
+  }
+
+  /** They run while the first balance is read, and the pass finds them cached. */
+  async warm(): Promise<void> {
+    const tuple = await getOxideTuple(this.config)
+    await Promise.all([
+      this.tokenMeta(),
+      deploymentScanRange(this.publicClient, tuple),
+      this.depositImplementation(tuple),
+    ])
   }
 
   async sync(
