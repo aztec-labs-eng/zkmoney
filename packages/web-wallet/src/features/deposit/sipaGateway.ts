@@ -1550,7 +1550,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const tag = loadWalletIdentity()?.handle
     if (tag) {
       void bootPriority
-        .whenBalanceSettled()
+        .whenReady("depositPool")
         .then(() =>
           this.refillPool(
             wallet,
