@@ -5,7 +5,7 @@
  * with the new account at once, and the sweep's return deposit lands later. The rows sum to the
  * note: the burn's fixed dust slice, cents the sweep returns, is folded into the network fee rather
  * than shown as money owed back; a signed minimum's excess above the cut is real money held until
- * the sweep, and shows as returned.
+ * the sweep, and counts in the balance after.
  */
 import { GOLDEN_TICKET_BRIDGE_REMAINDER, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
