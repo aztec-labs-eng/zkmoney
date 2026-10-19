@@ -18,6 +18,7 @@ export function demoCodeDeps(tag: string): CodeDeps {
       mintRequestLink({
         requestId: randomCodeRequestId(),
         compact: true,
+        sipaDeployment: "0x0de70de7",
         requesterTag: tag,
         tokenAddress: `0x0${"5c".repeat(31)}c`,
         tokenDecimals: 6,

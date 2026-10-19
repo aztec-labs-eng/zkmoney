@@ -462,6 +462,7 @@ describe("requestInlineCodec", () => {
       networkId: "",
       expiresAt: 1_750_000_000_000,
       sipaAddress: SIPA_ADDRESS_HEX,
+      sipaDeployment: "0x0a0b0c0d",
       compact: true,
       ...over,
     })
@@ -477,7 +478,28 @@ describe("requestInlineCodec", () => {
     it("is a fraction of the full request it replaces", () => {
       const blank = encodeRequestInline(code())
       expect(blank.length).toBeLessThan(110)
-      expect(blank.length * 3).toBeLessThan(encodeRequestInline(fullPacket()).length)
+      expect(blank.length * 2).toBeLessThan(encodeRequestInline(fullPacket()).length)
+    })
+
+    it("carries the address only with its deployment tag", () => {
+      expect(() => encodeRequestInline(code({ sipaDeployment: undefined }))).toThrow(
+        RequestEncodeError,
+      )
+      expect(() =>
+        decodeRequestInline(
+          rawFragment([
+            [1, 4],
+            [2, Buffer.alloc(16, 1)],
+            [3, "alice"],
+            [12, Buffer.from(SIPA_ADDRESS_HEX.slice(2), "hex")],
+          ]),
+        ),
+      ).toThrow(RequestDecodeError)
+      expect(
+        decodeRequestInline(
+          encodeRequestInline(code({ sipaAddress: undefined, sipaDeployment: undefined })),
+        ).sipaAddress,
+      ).toBeUndefined()
     })
 
     it("refuses an id too wide for a code, and an amount without decimals", () => {

@@ -79,6 +79,8 @@ export interface RequestInlinePacket {
    * address or preimage. Its token and network are the payer's own; it decodes with `networkId: ""`.
    */
   compact?: boolean
+  /** A code's stand-in for the preimage: `sipaDeploymentTag` of the deployment `sipaAddress` is from. */
+  sipaDeployment?: string
 }
 
 /**
@@ -116,6 +118,7 @@ const KEY_TOKEN_ADDRESS = 10
 const KEY_REQUESTER_ADDRESS = 11
 const KEY_SIPA_ADDRESS = 12
 const KEY_SIPA_PREIMAGE = 13
+const KEY_SIPA_DEPLOYMENT = 14
 
 /** Every key a given wire format knows. An unknown key fails closed. */
 const KNOWN_KEYS_LEGACY = new Set<number>([
@@ -146,6 +149,7 @@ const KNOWN_KEYS_CODE = new Set<number>([
   KEY_EXPIRES_AT,
   KEY_DECIMALS,
   KEY_SIPA_ADDRESS,
+  KEY_SIPA_DEPLOYMENT,
 ])
 
 const MAX_FRAGMENT_BYTES = 512 // DoS guard before decode.
@@ -153,6 +157,7 @@ const AMOUNT_BYTES = 16 // u128
 const FIELD_BYTES = 32 // BN254 field / L2 address
 const ETH_ADDRESS_BYTES = 20 // L1 SIPA
 const HASH_BYTES = 32 // keccak / commitment
+const DEPLOYMENT_TAG_BYTES = 4
 const BN254_FR_MODULUS = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001n
 
 /* -------------------------------------------------------------------------- */
@@ -243,8 +248,12 @@ function encodeCode(packet: RequestInlinePacket): string {
     map.set(KEY_AMOUNT, amount.subarray(amount.findIndex((b) => b !== 0)))
     map.set(KEY_DECIMALS, packet.tokenDecimals)
   }
-  if (packet.sipaAddress !== undefined)
+  if (packet.sipaAddress !== undefined) {
+    if (packet.sipaDeployment === undefined)
+      throw new RequestEncodeError("A code's address needs its deployment")
     map.set(KEY_SIPA_ADDRESS, hexToAddressBytes(packet.sipaAddress))
+    map.set(KEY_SIPA_DEPLOYMENT, hexToBytes(packet.sipaDeployment, DEPLOYMENT_TAG_BYTES))
+  }
   if (packet.note !== undefined) map.set(KEY_NOTE, packet.note)
   if (packet.expiresAt !== undefined) {
     if (!isWireTime(packet.expiresAt)) throw new RequestEncodeError("Invalid expiresAt")
@@ -362,7 +371,12 @@ function decodeCode(decoded: unknown): RequestInlinePacket {
     throw new RequestDecodeError()
   }
   const sipaAddress = readField(decoded, KEY_SIPA_ADDRESS)
-  if (sipaAddress !== undefined) packet.sipaAddress = addressBytesToHex(sipaAddress)
+  const deployment = readField(decoded, KEY_SIPA_DEPLOYMENT)
+  if ((sipaAddress === undefined) !== (deployment === undefined)) throw new RequestDecodeError()
+  if (sipaAddress !== undefined) {
+    packet.sipaAddress = addressBytesToHex(sipaAddress)
+    packet.sipaDeployment = bytesToHex(deployment, DEPLOYMENT_TAG_BYTES)
+  }
   const note = readOptional(decoded, KEY_NOTE)
   if (note !== undefined) packet.note = plainText(asString(note))
   const expiresAt = readOptional(decoded, KEY_EXPIRES_AT)
