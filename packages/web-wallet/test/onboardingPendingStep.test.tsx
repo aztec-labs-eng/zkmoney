@@ -2053,8 +2053,9 @@ describe("signup in an app's built-in browser", () => {
       expect(notice()?.textContent).toContain("Passkeys don't work in this app's browser")
       expect(cta()).toBeUndefined()
       expect(container.textContent).not.toContain("Deposit")
-      // X's app drops the link: Copy link leads, the app's own menu follows.
+      // X's app drops the link: the app's own menu leads, Copy link follows.
       expect(container.querySelector('[data-testid="open-in-browser-link"]')).toBeNull()
+      expect(escape()?.textContent).toContain("Tap ⋮ next to the web address")
       expect(escape()?.textContent).toContain("Copy link")
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(container.querySelector('[data-testid="create-in-app-back"]')).not.toBeNull()

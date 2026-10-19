@@ -11,6 +11,13 @@
   --ww-safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --ww-safe-area-left: env(safe-area-inset-left, 0px);
 }
+/* An app's built-in browser draws its own bar over the bottom of the page and reports no inset for
+   it, so the phone layout keeps the bar's height clear itself. Sized to X's iPhone bar. */
+@media (max-width: 640px) {
+  :root[data-in-app-browser] {
+    --ww-safe-area-bottom: max(env(safe-area-inset-bottom, 0px), 88px);
+  }
+}
 
 :is(.ww-shell, .ww-invite) {
   --ww-notifications-width: 344px;

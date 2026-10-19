@@ -3,6 +3,7 @@ import bakedProfile from "virtual:baked-config-profile"
 import { resolveBootConfig, type ResolveBootConfigInput, type WebBootConfig } from "./config/env"
 import { profileFetch } from "./config/profilePrefetch"
 import { demoScenario } from "./dev/demoFlag"
+import { markInAppBrowser } from "./features/identity/inAppHost"
 import { warmBoot } from "./bootWarmup"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
@@ -11,6 +12,7 @@ import "../../design-system/src/styles/styles.css"
 import "../../design-system/src/styles/cards-modals.css"
 
 void warmBoot(location.pathname)
+markInAppBrowser()
 
 /**
  * Profile first, fixtures last: `seedDemo` reads `getConfig()`, which exists only once
