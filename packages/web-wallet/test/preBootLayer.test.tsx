@@ -162,6 +162,22 @@ describe("the landing before the wallet is up", () => {
     expect(host.childNodes.length).toBe(0)
   })
 
+  it("does not wait for the rate on a screen too narrow for the cards", async () => {
+    h.apy = { settled: false }
+    // Narrower than the cards' 960px, wider than a phone: no query matches.
+    vi.stubGlobal("matchMedia", () => ({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    try {
+      await mountAt("/")
+      expect(host.textContent).toContain("Money that moves privately")
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("never shows where something is stored, or until that is known", async () => {
     h.fresh = false
     await mountAt("/")
