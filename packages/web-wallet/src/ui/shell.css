@@ -2069,52 +2069,14 @@
     animation: ww-fade-in 0.18s ease;
   }
 }
-/* Phone sheets slide up whole and opaque over a dim that fades on its own layer. A blur behind them
-   would repaint the screen every frame. */
-@media (max-width: 640px) {
-  .ww-modal-overlay {
-    background: transparent;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    animation: none;
-  }
-  .ww-modal-overlay::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    background: rgba(7, 7, 7, 0.65);
-  }
-  .ww-modal {
-    animation: none;
-  }
-}
-@media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
-  .ww-modal-overlay::before {
-    animation: ww-fade-in 0.36s ease-out;
-  }
-  .ww-modal {
-    animation: ww-sheet-up 0.36s cubic-bezier(0.32, 0.72, 0, 1);
-  }
-  /* A sequence's next card replaces the last in the same sheet, so it does not slide in again. */
-  .ww-modal-overlay[data-settled] > .ww-modal.ww-modal {
-    animation: none;
-  }
-  /* The sheet glides above the keyboard instead of snapping once the viewport reports it. */
-  dialog.ww-modal-overlay {
-    transition: padding-bottom 0.3s cubic-bezier(0.32, 0.72, 0, 1);
-  }
-  /* Centered cards scale in where they stand. */
-  @keyframes ww-modal-in {
-    from {
-      opacity: 0;
-      transform: scale(0.96);
-    }
-  }
-}
-@keyframes ww-sheet-up {
+@keyframes ww-sheet-in {
   from {
-    transform: translateY(100%);
+    opacity: 0;
+    transform: translateY(32px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 /* The phone menu is a drawer: it slides in from the menu button's edge and back out to it. */
@@ -2465,6 +2427,7 @@
     width: 100%;
     max-height: 92dvh;
     border-radius: var(--radius-32) var(--radius-32) 0 0;
+    animation: ww-sheet-in 0.26s ease;
   }
   /* Doubled class: sheets that set their own padding (.ww-pay, .ww-txd, .ww-modal--create) are
      declared later in the file and would silently drop the home-indicator inset. They opt into

@@ -194,20 +194,6 @@ export function ModalFrame({ label, role = "dialog", onClose, overlayClassName, 
 }) {
   const { overlay, closing, opened, paused, cleanupCloseEvents, suspended } = useDialogFocus()
   useKeyboardInset(overlay)
-  // Once the first card has slid in, later cards and reopens of this sheet appear in place.
-  useEffect(() => {
-    const dialog = overlay.current
-    const animations = dialog?.querySelector(":scope > .ww-modal")?.getAnimations?.() ?? []
-    let live = true
-    const settle = () => {
-      if (live) dialog?.setAttribute("data-settled", "")
-    }
-    if (animations.length === 0) settle()
-    else void Promise.all(animations.map((animation) => animation.finished)).then(settle, settle)
-    return () => {
-      live = false
-    }
-  }, [overlay])
   useLayoutEffect(() => {
     const dialog = overlay.current
     // Native dismissal may change the step while keeping this frame mounted.
