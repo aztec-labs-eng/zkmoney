@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react"
+import { createPortal } from "react-dom"
 import { floorToCents } from "../../../ui/format"
 import { deviceStorage } from "../../../platform/storage/rollupStorage"
 import { senderLine } from "../../paylink/senderLine"
@@ -158,8 +159,15 @@ export function GoldenTicketIntro({
     return () => wide.removeEventListener("change", widened)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `gone` guards itself
   }, [])
+  // Inside the sheet, a fixed intro takes the sheet's box until its slide-in ends, then jumps to the
+  // screen's: it renders in the dialog itself, which never moves, so it covers the screen from its
+  // first frame. Outside a dialog it stays where it is.
+  const anchor = useRef<HTMLSpanElement>(null)
+  const [host, setHost] = useState<HTMLElement | null>()
+  useLayoutEffect(() => setHost(anchor.current?.closest("dialog") ?? null), [])
   if (state === "gone") return null
-  return (
+  if (host === undefined) return <span ref={anchor} hidden />
+  const intro = (
     <button
       type="button"
       className="zkm-btn-reset ww-ticket-intro"
@@ -178,6 +186,7 @@ export function GoldenTicketIntro({
       </span>
     </button>
   )
+  return host ? createPortal(intro, host) : intro
 }
 
 function GoldenTicket({ amount, tokenDecimals, tokenSymbol, senderTag, tag, paid }: TicketProps) {
