@@ -49,7 +49,6 @@ const TITLES: Record<ActivationStep["id"], string> = {
 const TAG_PITCH = "Complete these 2 steps to use private payments."
 const PASSKEY_PITCH = "No password, syncs across your devices."
 const depositPitch = (amount: string) => `Activate your account with a ${amount} deposit.`
-const LINK_PAYS_PITCH = "The payment you were sent funds it."
 
 /**
  * The welcome card: done steps and the ones after it as rows, the current step as `current`.
@@ -260,8 +259,6 @@ export function ActivationDraft(props: {
   onReroll: () => Promise<void>
   /** Drops the drawn tag and returns to the landing. */
   onBack: () => void
-  /** The stashed link's split, when the link pays the deposit: shown in place of the ask. */
-  linkPays?: ReactNode
 }) {
   const verifying = useVerifyOpen()
   // Verified and not yet spent: the own tag is free.
@@ -293,11 +290,8 @@ export function ActivationDraft(props: {
       steps={steps}
       detail={{
         passkey: PASSKEY_PITCH,
-        deposit: props.linkPays
-          ? LINK_PAYS_PITCH
-          : depositPitch(props.chosen && !earned ? PAID_TAG_DEPOSIT : RANDOM_TAG_DEPOSIT),
+        deposit: depositPitch(props.chosen && !earned ? PAID_TAG_DEPOSIT : RANDOM_TAG_DEPOSIT),
       }}
-      beside={{ deposit: props.linkPays }}
       current={
         <>
           {props.notice?.kind === "error" && (

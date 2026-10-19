@@ -127,8 +127,6 @@ export async function redeemGoldenTicketForLink(args: {
   ) => Promise<boolean> | boolean
   /** Called as the proof starts, once every check has passed. */
   onProving?: () => void
-  /** Called as the redeem request goes out: from then on the ticket may be spent. */
-  onRequest?: () => void
 }): Promise<GoldenTicketRedeemed> {
   const [info, head] = await Promise.all([
     args.accountService.domainInfo(),
@@ -157,7 +155,6 @@ export async function redeemGoldenTicketForLink(args: {
   try {
     const { proof } = await proveGoldenTicketInBrowser(ticket.inputs)
     await settled
-    args.onRequest?.()
     const { status } = await args.accountService.redeemGoldenTicket({
       proof: `0x${Buffer.from(proof).toString("hex")}`,
       root: ticket.publicInputs.root.toString() as Hex,
@@ -177,11 +174,3 @@ export async function redeemGoldenTicketForLink(args: {
 
 const ticketsPaused = (err: unknown): boolean =>
   err instanceof AccountServiceError && err.status === 503 && err.message === "ticket_paused"
-
-/** Another passkey redeemed this link's ticket first. */
-export const ticketSpent = (err: unknown): boolean =>
-  err instanceof AccountServiceError && err.status === 409 && err.message === "ticket_spent"
-
-/** The service answered the redeem with a refusal, so it spent nothing. */
-export const redeemRefused = (err: unknown): boolean =>
-  err instanceof AccountServiceError && err.status >= 400 && err.status < 500

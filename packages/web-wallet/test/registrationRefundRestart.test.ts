@@ -12,7 +12,6 @@ import {
 } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
-  AccountServiceError,
   goldenTicketBurn,
   NameClaimStore,
   SIPADepositStore,
@@ -48,17 +47,7 @@ import {
   ticketSignupContinuation,
   ticketSignupRegistration,
 } from "../src/features/paylink/ticketContinuation"
-import {
-  peekClaimStash,
-  peekTicketSignup,
-  stashClaimLink,
-  stashTicketSignup,
-  type TicketSignupStash,
-} from "../src/features/paylink/claimStash"
-import {
-  loadTicketSignupAccount,
-  saveTicketSignupAccount,
-} from "../src/features/paylink/ticketSignupAccount"
+import { stashClaimLink } from "../src/features/paylink/claimStash"
 import {
   DAI,
   earnedTerms,
@@ -111,8 +100,7 @@ vi.mock("@obsidion/front-core", async (original) => ({
     getCode: async () => undefined,
   }),
 }))
-vi.mock("../src/features/onboarding/goldenTicket", async (original) => ({
-  ...(await original<object>()),
+vi.mock("../src/features/onboarding/goldenTicket", () => ({
   redeemGoldenTicketForLink: h.redeem,
 }))
 // Fake fragments never decode; the checkpoint only needs a stable identity for one.
@@ -1134,196 +1122,28 @@ describe("ticket redemption after registration preflight", () => {
   })
 })
 
-describe("a stashed link's ticket on an ordinary signup's new passkey", () => {
-  const LINK = "ticket-link"
-  /** The binding an abandoned attempt on another passkey left for the link. */
-  const ABANDONED = {
-    credentialId: "abandoned-passkey",
-    l2Address: `0x${"99".repeat(32)}`,
-    tag: "other",
-  }
-  beforeEach(() => {
-    sessionStorage.clear()
-    stashTicketSignup({ fragment: LINK, schedule: { fee: "500000000000000000", minDeposit: "0" } })
-    saveTicketSignupAccount("localhost", `id:${LINK}`, ABANDONED)
-  })
-  const register = () =>
-    claimTag(
-      "demo",
-      keys,
-      h.config,
-      {} as never,
-      undefined,
-      false,
-      undefined,
-      undefined,
-      peekTicketSignup(),
-      true,
-    )
-
-  it("redeems it for this passkey over another's binding, and Home claims the link into this account", async () => {
-    h.sign.mockResolvedValue(nameClaim({ terms: earnedTerms({ ticket: true }) }))
-    h.redeem.mockImplementation(async () => {
-      // Bound before the ticket is spent, so reopening the link resumes this account.
-      expect(loadTicketSignupAccount("localhost", `id:${LINK}`)).toEqual({
-        credentialId: "cred-demo",
-        l2Address: L2,
-        tag: "demo",
-      })
-      return { status: "created", amount: 20n * DAI }
-    })
-    await expect(register()).resolves.toMatchObject({ kind: "pending" })
-    expect(h.redeem).toHaveBeenCalledWith(expect.objectContaining({ fragment: LINK }))
-    expect(loadTicketSignupAccount("localhost", `id:${LINK}`)?.credentialId).toBe("cred-demo")
-    expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
-      paylinkFunded: true,
-      paylinkId: `id:${LINK}`,
-    })
-    expect(ticketSignupContinuation(LINK, L2, [])?.activation.state).toBe("ready")
-    expect(ticketSignupContinuation(LINK, ABANDONED.l2Address, [])).toBeNull()
-  })
-
-  it.each([
-    [
-      "another passkey redeemed it",
-      () => h.redeem.mockRejectedValue(new AccountServiceError(409, "ticket_spent")),
-    ],
-    [
-      "the note is below the threshold",
-      () => h.redeem.mockResolvedValue({ status: "below_threshold" }),
-    ],
-    ["tickets are paused", () => h.redeem.mockResolvedValue({ status: "unavailable" })],
-  ])(
-    "when %s, the signup goes on at the ordinary price and Home claims the link as any other",
-    async (_, refuse) => {
-      refuse()
-      h.sign.mockResolvedValue(standardClaim())
-      await expect(register()).resolves.toMatchObject({ kind: "pending" })
-      expect(h.sign).toHaveBeenCalledTimes(1)
-      expect(loadRegistrationTerms(OWNER, "demo")).not.toHaveProperty("paylinkId")
-      // The link's own signup is where it was, and the link waits for an ordinary claim on Home.
-      expect(loadTicketSignupAccount("localhost", `id:${LINK}`)).toEqual(ABANDONED)
-      expect(peekTicketSignup()).toBeNull()
-      expect(peekClaimStash()).toBe(LINK)
-      expect(ticketSignupContinuation(LINK, L2, [])).toBeNull()
-    },
-  )
-
-  it("holds the ticket's cover to the tip the split committed", async () => {
-    stashTicketSignup({
-      fragment: LINK,
-      schedule: { fee: "500000000000000000", minDeposit: "0" },
-      proverTip: String(DAI),
-    })
-    let covers: ((amount: bigint, advertised: { fee: bigint; min: bigint }) => unknown) | undefined
-    h.redeem.mockImplementation(async (args: { covers: typeof covers }) => {
-      covers = args.covers
-      return { status: "unavailable" }
-    })
-    h.sign.mockResolvedValue(standardClaim())
-    await register()
-    const advertised = { fee: DAI / 2n, min: 0n }
-    const noTip = goldenTicketBurn(advertised, { withdrawalCut: 0n, depositCut: 0n }, 0n).burn
-    expect(await covers!(noTip + 1n, advertised)).toBe(false)
-    expect(await covers!(noTip + DAI + 1n, advertised)).toBe(true)
-  })
-
-  /** The redeem request goes out, and its answer is `answer`. */
-  const requestAnswers = (answer: () => unknown) =>
-    h.redeem.mockImplementationOnce(async (args: { onRequest?: () => void }) => {
-      args.onRequest?.()
-      return answer()
-    })
-  const NEW_BINDING = { credentialId: "cred-demo", l2Address: L2, tag: "demo" }
-
-  it("keeps the link on the new passkey when the redeem's answer is lost, and the retry settles it", async () => {
-    requestAnswers(() => {
-      throw new Error("network down")
-    })
-    await expect(register()).rejects.toThrow("network down")
-    // The ticket may be spent for this passkey: the link resumes it, not the abandoned one.
-    expect(loadTicketSignupAccount("localhost", `id:${LINK}`)).toEqual(NEW_BINDING)
-    expect(peekTicketSignup()).not.toBeNull()
-    expect(h.sign).not.toHaveBeenCalled()
-
-    // The retry redeems again, and the service answers a ticket it already spent as a repeat.
-    h.sign.mockResolvedValue(nameClaim({ terms: earnedTerms({ ticket: true }) }))
-    requestAnswers(() => ({ status: "repeat", amount: 20n * DAI }))
-    await expect(register()).resolves.toMatchObject({ kind: "pending" })
-    expect(loadTicketSignupAccount("localhost", `id:${LINK}`)).toEqual(NEW_BINDING)
-    expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({ paylinkId: `id:${LINK}` })
-  })
-
-  it.each([
-    ["a 5xx", () => new AccountServiceError(500, "internal")],
-    ["a timeout", () => new Error("The operation was aborted due to timeout")],
-  ])("treats %s after the request as unknown, keeping the new binding", async (_, failure) => {
-    requestAnswers(() => {
-      throw failure()
-    })
-    await expect(register()).rejects.toThrow()
-    expect(loadTicketSignupAccount("localhost", `id:${LINK}`)).toEqual(NEW_BINDING)
-  })
-
-  it("restores the abandoned binding once the service answers a refusal, even on a retry after a lost answer", async () => {
-    requestAnswers(() => {
-      throw new Error("network down")
-    })
-    await expect(register()).rejects.toThrow("network down")
-    requestAnswers(() => {
-      throw new AccountServiceError(400, "ticket_invalid")
-    })
-    await expect(register()).rejects.toThrow("ticket_invalid")
-    expect(loadTicketSignupAccount("localhost", `id:${LINK}`)).toEqual(ABANDONED)
-    expect(peekTicketSignup()).toBeNull()
-  })
-
-  it("still surfaces a redeem failure that says nothing about the ticket", async () => {
-    h.redeem.mockRejectedValue(new Error("prover crashed"))
-    await expect(register()).rejects.toThrow("prover crashed")
-    expect(h.sign).not.toHaveBeenCalled()
-    expect(loadTicketSignupAccount("localhost", `id:${LINK}`)).toEqual(ABANDONED)
-    // The retry decides again; a signup left here leaves the link for Home.
-    expect(peekTicketSignup()).toBeNull()
-    expect(peekClaimStash()).toBe(LINK)
-  })
-})
-
-describe("a stashed link that pays the deposit no ticket bought", () => {
+describe("a link with no ticket for this signup, which pays the name's own deposit", () => {
   const LINK = "deposit-link"
   beforeEach(() => {
     sessionStorage.clear()
     stashClaimLink(LINK)
   })
-  /** A drawn tag's claim: free, so no ticket applies, with the link's note handed in. */
-  const register = (
-    amount: bigint,
-    ticket: TicketSignupStash | null = null,
-    earned = true,
-    proverTip = 0n,
-  ) =>
-    claimTag(
-      "demo",
-      keys,
-      h.config,
-      {} as never,
-      undefined,
-      earned,
-      undefined,
-      undefined,
-      ticket,
-      ticket !== null,
-      { fragment: LINK, amount, proverTip, speed: "faster" },
-    )
+  /** A random tag's claim with the link's note and committed tip handed in. */
+  const register = (amount: bigint, proverTip = 0n, earned = true) =>
+    claimTag("demo", keys, h.config, {} as never, undefined, earned, undefined, undefined, null, {
+      fragment: LINK,
+      amount,
+      proverTip,
+      speed: "faster",
+    })
   /** What the claim burns for the random tag's signed deposit at a zero cut. */
   const burn = (proverTip: bigint) =>
     goldenTicketBurn(RANDOM, { withdrawalCut: 0n, depositCut: 0n }, proverTip).burn
 
-  it("binds the registration to the link when its note covers the signed deposit", async () => {
-    const outcome = await register(20n * DAI, null, true, DAI / 10n)
+  it("binds the registration to the link, with its tip, when the note covers the signed deposit", async () => {
+    const outcome = await register(20n * DAI, DAI / 10n)
     expect(outcome).toMatchObject({ kind: "pending", depositLink: { fragment: LINK } })
     expect(h.redeem).not.toHaveBeenCalled()
-    // The burn carries the tip the split committed.
     expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
       paylinkFunded: true,
       paylinkDeposit: true,
@@ -1336,47 +1156,21 @@ describe("a stashed link that pays the deposit no ticket bought", () => {
   })
 
   it.each([
-    ["only equals the deposit", RANDOM.fee + RANDOM.min, true],
-    ["is short of it", DAI / 2n, true],
-    // A paid tag's quote, which needs no cut of its own to be signed.
-    ["is priced while the cut is unread", 20n * DAI, false],
-  ])("asks for the deposit as before when the note %s", async (_, amount, earned) => {
-    if (!earned) {
-      h.sign.mockResolvedValue(standardClaim())
-      h.cut.mockRejectedValue(new Error("rpc down"))
-    }
-    const outcome = await register(amount, null, earned)
+    ["covers the deposit but not the tip", () => register(burn(DAI / 10n), DAI / 10n)],
+    ["only equals the deposit", () => register(burn(0n))],
+    [
+      "is priced while the cut is unread",
+      () => {
+        h.sign.mockResolvedValue(standardClaim())
+        h.cut.mockRejectedValue(new Error("rpc down"))
+        return register(20n * DAI, 0n, false)
+      },
+    ],
+  ])("leaves the registration on its own deposit when the note %s", async (_, run) => {
+    const outcome = await run()
     expect(outcome).toMatchObject({ kind: "pending" })
     expect(outcome).not.toHaveProperty("depositLink")
     expect(loadRegistrationTerms(OWNER, "demo")).not.toHaveProperty("paylinkId")
     expect(ticketSignupContinuation(LINK, L2, [])).toBeNull()
-  })
-
-  it("prices the committed tip into the cover: a note that covers the deposit alone is not enough", async () => {
-    const outcome = await register(burn(DAI / 10n), null, true, DAI / 10n)
-    expect(outcome).not.toHaveProperty("depositLink")
-    expect(loadRegistrationTerms(OWNER, "demo")).not.toHaveProperty("paylinkId")
-    expect(burn(0n)).toBeLessThan(burn(DAI / 10n))
-  })
-
-  it("pays the deposit when the ticket it tried was already spent", async () => {
-    h.redeem.mockRejectedValue(new AccountServiceError(409, "ticket_spent"))
-    const ticket = { fragment: LINK, schedule: { fee: "500000000000000000", minDeposit: "0" } }
-    stashTicketSignup(ticket)
-    const outcome = await claimTag(
-      "demo",
-      keys,
-      h.config,
-      {} as never,
-      undefined,
-      false,
-      undefined,
-      undefined,
-      ticket,
-      true,
-      { fragment: LINK, amount: 20n * DAI, proverTip: 0n },
-    )
-    expect(outcome).toMatchObject({ depositLink: { fragment: LINK } })
-    expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({ paylinkDeposit: true })
   })
 })

@@ -21,15 +21,12 @@ export function PaylinkSignupRows({
   tokenSymbol,
   tokenDecimals,
   speed,
-  freeLabel = "Free with ticket",
 }: {
   quote?: PaylinkSignupQuote
   tokenSymbol: string
   tokenDecimals: number
   /** The speed choice, on a surface that offers one. */
   speed?: React.ReactNode
-  /** The waived name price, named for what waived it. */
-  freeLabel?: string
 }) {
   const amount = (v: bigint | undefined) =>
     v === undefined ? DEPOSIT_TERMS_PENDING : centsAmount(v, tokenDecimals, tokenSymbol)
@@ -47,7 +44,7 @@ export function PaylinkSignupRows({
         quote?.tagWaived === undefined ? (
           DEPOSIT_TERMS_PENDING
         ) : quote.tagWaived ? (
-          <span style={{ color: "var(--accent-green)" }}>{freeLabel}</span>
+          <span style={{ color: "var(--accent-green)" }}>Free with ticket</span>
         ) : (
           amount(quote.tagFee)
         ),

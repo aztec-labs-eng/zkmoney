@@ -7,7 +7,6 @@ import {
   loadTicketSignupAttempt,
   restartTicketSignupAccount,
   saveTicketSignupAccount,
-  takeTicketSignupAccount,
 } from "../src/features/paylink/ticketSignupAccount"
 
 const account = { credentialId: "created-passkey", l2Address: `0x${"ab".repeat(32)}` }
@@ -97,55 +96,5 @@ describe("boundToTicketSignup", () => {
     expect(boundToTicketSignup("rp", account.credentialId)).toBe(true)
     expect(boundToTicketSignup("rp", "another-passkey")).toBe(false)
     expect(boundToTicketSignup("other-rp", account.credentialId)).toBe(false)
-  })
-})
-
-describe("takeTicketSignupAccount", () => {
-  beforeEach(() => localStorage.clear())
-  const taker = { credentialId: "new-passkey", l2Address: `0x${"cd".repeat(32)}`, tag: "bob" }
-
-  it("replaces another passkey's binding, so the link resumes the new account", async () => {
-    saveTicketSignupAccount("rp", "link", { ...account, tag: "alice" })
-    await takeTicketSignupAccount("rp", "link", taker)
-    expect(loadTicketSignupAccount("rp", "link")).toEqual(taker)
-    expect(boundToTicketSignup("rp", account.credentialId)).toBe(false)
-  })
-
-  it("replaces an unfinished attempt, whose late completion then cannot overwrite it", async () => {
-    const attempt = await beginTicketSignupAccount("rp", "link", "alice")
-    await takeTicketSignupAccount("rp", "link", taker)
-    await expect(
-      completeTicketSignupAccount("rp", "link", attempt.attemptId, account),
-    ).rejects.toThrow("no longer active")
-    expect(loadTicketSignupAccount("rp", "link")).toEqual(taker)
-  })
-
-  it("restore puts the earlier record back, or none, while the taken binding stands", async () => {
-    saveTicketSignupAccount("rp", "link", { ...account, tag: "alice" })
-    ;(await takeTicketSignupAccount("rp", "link", taker)).restore()
-    expect(loadTicketSignupAccount("rp", "link")).toEqual({ ...account, tag: "alice" })
-    ;(await takeTicketSignupAccount("rp", "fresh-link", taker)).restore()
-    expect(loadTicketSignupAttempt("rp", "fresh-link")).toBeNull()
-
-    const late = await takeTicketSignupAccount("rp", "late-link", taker)
-    saveTicketSignupAccount("rp", "late-link", { ...account, tag: "carol" })
-    late.restore()
-    expect(loadTicketSignupAccount("rp", "late-link")).toEqual({ ...account, tag: "carol" })
-  })
-
-  it("a retry after an unknown outcome still restores the record the first take replaced", async () => {
-    saveTicketSignupAccount("rp", "link", { ...account, tag: "alice" })
-    await takeTicketSignupAccount("rp", "link", taker)
-    // The redeem's answer was lost: nothing settled, and the retry takes again.
-    ;(await takeTicketSignupAccount("rp", "link", taker)).restore()
-    expect(loadTicketSignupAccount("rp", "link")).toEqual({ ...account, tag: "alice" })
-  })
-
-  it("settle keeps the new binding for good: a later take replaces it, not the old one", async () => {
-    saveTicketSignupAccount("rp", "link", { ...account, tag: "alice" })
-    ;(await takeTicketSignupAccount("rp", "link", taker)).settle()
-    expect(loadTicketSignupAccount("rp", "link")).toEqual(taker)
-    ;(await takeTicketSignupAccount("rp", "link", taker)).restore()
-    expect(loadTicketSignupAccount("rp", "link")).toEqual(taker)
   })
 })

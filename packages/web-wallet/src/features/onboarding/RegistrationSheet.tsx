@@ -93,7 +93,6 @@ export interface RegistrationSheetProps {
     tokenSymbol: string
     tokenDecimals: number
     speed?: ReactNode
-    freeLabel?: string
   }
   /** Inline feedback under the payment block. */
   notices?: ReactNode
@@ -370,13 +369,11 @@ function RegistrationSheetPayment({
   )
 }
 
-/** A paylink-funded signup's split of the note, in place of an L1 deposit ask. */
-export function PaylinkSettlementBlock({
+function PaylinkSettlementBlock({
   quote,
   tokenSymbol,
   tokenDecimals,
   speed,
-  freeLabel,
 }: NonNullable<RegistrationSheetProps["settlement"]>) {
   return (
     <>
@@ -394,7 +391,6 @@ export function PaylinkSettlementBlock({
             tokenSymbol={tokenSymbol}
             tokenDecimals={tokenDecimals}
             speed={speed}
-            freeLabel={freeLabel}
           />
         </div>
       </div>

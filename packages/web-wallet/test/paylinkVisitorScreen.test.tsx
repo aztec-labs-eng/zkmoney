@@ -709,16 +709,43 @@ describe("PaylinkVisitorScreen", () => {
 
     it.each([
       ["below the threshold", () => (offer.value = ticketOffer(30n * ONE))],
-      ["with no voucher", () => (voucher.uses = 0)],
       ["with no ticket on offer", () => (offer.value = null)],
-    ])("a link sent here with the note %s starts no ticket signup", (_, arrange) => {
+    ])(
+      "a link sent here with the note %s opens the same modal, at the name's own price",
+      (_, arrange) => {
+        voucher.uses = 1
+        offer.value = ticketOffer(20n * ONE)
+        route.state = { receive: "account" }
+        arrange()
+        render({ link: link() })
+        expect(stashTicketSignup).toHaveBeenCalledWith(
+          expect.objectContaining({
+            fragment: "frag",
+            paid: true,
+            amount: (25n * ONE).toString(),
+          }),
+        )
+        expect(stashTicketSignup.mock.calls[0][0]).not.toHaveProperty("threshold")
+        expect(testId("ticket-signup")).toBeTruthy()
+      },
+    )
+
+    it("a voucherless link sent here opens its ordinary signup, which it cannot pay for", () => {
+      voucher.uses = 0
+      offer.value = ticketOffer(20n * ONE)
+      route.state = { receive: "account" }
+      render({ link: link() })
+      expect(stashTicketSignup).not.toHaveBeenCalled()
+      expect(testId("signup")).toBeTruthy()
+    })
+
+    it("a link sent here waits for its amount before choosing the signup", () => {
       voucher.uses = 1
       offer.value = ticketOffer(20n * ONE)
       route.state = { receive: "account" }
-      arrange()
-      render({ link: link() })
-      expect(stashTicketSignup).not.toHaveBeenCalled()
+      render({ link: link({ amount: undefined }), statusSettled: false })
       expect(testId("ticket-signup")).toBeNull()
+      expect(testId("signup")).toBeNull()
     })
 
     it("without tickets on offer the ordinary signup needs no amount", () => {

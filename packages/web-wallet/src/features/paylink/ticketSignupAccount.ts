@@ -129,50 +129,6 @@ export function saveTicketSignupAccount(
   walletStorage.setItem(keyFor(rpId, paylinkId), JSON.stringify(account))
 }
 
-/** What a take replaced, while it is held on that account's binding; undefined when none is. */
-function heldReplacement(raw: string | null, credentialId: string): string | null | undefined {
-  if (raw === null) return undefined
-  try {
-    const record = JSON.parse(raw)
-    return record.credentialId === credentialId && "replaced" in record
-      ? record.replaced
-      : undefined
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * Binds the link's signup to the account an ordinary signup is about to spend its ticket on, over
- * any attempt another passkey made. The record it replaced is held on the binding until the redeem
- * settles, so a retry after an unknown outcome can still put it back. Resolves once saved. Both
- * actions apply only while this binding still stands: `restore` puts the replaced record back, for
- * a ticket this account did not get, and `settle` drops it, for one it did.
- */
-export async function takeTicketSignupAccount(
-  rpId: string,
-  paylinkId: string,
-  account: Required<TicketSignupAccount>,
-): Promise<{ restore: () => void; settle: () => void }> {
-  const key = keyFor(rpId, paylinkId)
-  const current = walletStorage.getItem(key)
-  const held = heldReplacement(current, account.credentialId)
-  const prior = held !== undefined ? held : current
-  const taken = JSON.stringify({ ...account, replaced: prior })
-  await walletStorage.commitItem(key, taken)
-  const standing = () => walletStorage.getItem(key) === taken
-  return {
-    restore: () => {
-      if (!standing()) return
-      if (prior === null) walletStorage.removeItem(key)
-      else walletStorage.setItem(key, prior)
-    },
-    settle: () => {
-      if (standing()) walletStorage.setItem(key, JSON.stringify(account))
-    },
-  }
-}
-
 /** A payment link's signup bound this passkey: only that link's signup continues its account. */
 export function boundToTicketSignup(rpId: string, credentialId: string): boolean {
   const prefix = keyFor(rpId, "")

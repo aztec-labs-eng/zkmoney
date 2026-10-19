@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   canSelfFinalizeWithdrawal,
   useAztecContext,
@@ -47,6 +47,12 @@ import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
 import { CLOSED_LINK_COPY } from "./claimWindow"
 import { senderLine } from "./senderLine"
 import type { PaymentLink } from "./types"
+
+/** A typed name's own schedule, base units: what a link with no ticket pays for it. */
+const NAME_SCHEDULE = {
+  fee: REGISTRATION_SCHEDULE_DEFAULTS.standard.fee.toString(),
+  minDeposit: REGISTRATION_SCHEDULE_DEFAULTS.standard.min.toString(),
+}
 
 /**
  * `/link#…` for a visitor with no account. A link whose escrow holds a voucher offers two ways to
@@ -190,16 +196,18 @@ export function PaylinkVisitorScreen({
   const accountChecking =
     !accountRetry && (offer === undefined || ticketUnread || eligibility === "unknown")
 
-  const startSignup = () => {
+  /** `paid`: no ticket applies, and the link pays the name's own price when its note covers it. */
+  const startSignup = (paid = false) => {
     if (offer === undefined || ticketUnread) return
-    const ticket = !!offer && canCashOut
-    if (eligibility !== undefined && eligibility !== "eligible") return
-    fireEvent("paylink_visitor_chose", { choice: "account", ticket: ticketOffered })
+    const ticket = canCashOut && (paid || !!offer)
+    if (!paid && eligibility !== undefined && eligibility !== "eligible") return
+    fireEvent("paylink_visitor_chose", { choice: "account", ticket: !paid && ticketOffered })
     if (ticket) {
       stashTicketSignup({
         fragment: link.fragment,
-        threshold: offer.threshold,
-        schedule: offer.schedule,
+        ...(paid || !offer
+          ? { paid: true as const, schedule: NAME_SCHEDULE }
+          : { threshold: offer.threshold, schedule: offer.schedule }),
         ...(link.memo ? { memo: link.memo } : {}),
         ...(link.senderTag ? { senderTag: link.senderTag } : {}),
         amount,
@@ -217,15 +225,21 @@ export function PaylinkVisitorScreen({
 
   // A link whose ticket signup already holds a passkey or a registration goes straight back into
   // it, as after the reload that follows the passkey's creation; the choice was already made. So
-  // does an eligible link a signup elsewhere sent here to pick its free tag.
+  // does a link a signup elsewhere sent here to pick a name: its free tag when the ticket is
+  // eligible, else the name's own price.
   const resumable = ticketSignupResumable(link.fragment)
-  const chosen = receivesToAccount(routeState) && eligibility === "eligible"
+  const sentHere = receivesToAccount(routeState)
   const resumed = useRef(false)
   useEffect(() => {
-    if (resumed.current || signup || tracking || !(resumable || chosen)) return
+    if (resumed.current || signup || tracking) return
     if (offer === undefined || ticketUnread) return
-    resumed.current = true
-    startSignup()
+    if (resumable || (sentHere && eligibility === "eligible")) {
+      resumed.current = true
+      startSignup()
+    } else if (sentHere && eligibility !== "unknown") {
+      resumed.current = true
+      startSignup(true)
+    }
   })
 
   const closed = link.status === "unclaimed" ? undefined : CLOSED_LINK_COPY[link.status]
@@ -307,7 +321,7 @@ export function PaylinkVisitorScreen({
               // here would have to pick the paid signup for a visitor the link may be about to pay
               // for. A read that failed is not a confirmed absence, so the click retries it.
               disabled: signup || accountChecking || thresholdNote !== undefined,
-              onClick: accountRetry ?? startSignup,
+              onClick: accountRetry ?? (() => startSignup()),
               pending: accountChecking,
               note: accountRetry
                 ? "Couldn't check what this link pays for. Tap to try again."
@@ -370,7 +384,7 @@ export function PaylinkVisitorScreen({
             planSwap={(recipient, receiveAsset, quote, amount) =>
               planCashOutSwap(deps, link.fragment, amount, recipient, receiveAsset, quote)
             }
-            onClaimInstead={thresholdNote ? undefined : startSignup}
+            onClaimInstead={thresholdNote ? undefined : () => startSignup()}
           />
         )}
       </InvitationChrome>
