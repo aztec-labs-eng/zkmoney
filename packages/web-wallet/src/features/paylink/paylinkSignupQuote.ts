@@ -41,10 +41,13 @@ export function paylinkSignupQuote(args: {
   cuts: GoldenTicketCuts
   sweepFee?: bigint
   proverTip: bigint
+  /** A golden ticket's schedule: the tag is free whatever the live sweep fee, and the whole signed
+   *  fee is the network's. */
+  ticket?: boolean
 }): PaylinkSignupQuote {
-  const { paylink, schedule, cuts, sweepFee, proverTip } = args
+  const { paylink, schedule, cuts, sweepFee, proverTip, ticket } = args
   const burn = goldenTicketBurn(schedule, cuts, proverTip)
-  const tagFee = ticketTagCharge(schedule, sweepFee)
+  const tagFee = ticket && sweepFee !== undefined ? 0n : ticketTagCharge(schedule, sweepFee)
   const sweepPart = tagFee === undefined ? schedule.fee : schedule.fee - tagFee
   const coverage =
     paylink === undefined ? undefined : goldenTicketCoverage(paylink, schedule, cuts, proverTip)

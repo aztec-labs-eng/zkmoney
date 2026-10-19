@@ -336,12 +336,13 @@ export function ActivationHome() {
   const pastUser = route === "past_user"
   const verifiedAccount = verified?.tag === record.tag ? verified.account : undefined
   const decimals = tokenDecimalsForNetwork(getConfig().network)
-  // A paid tag waiting on activation: a past-user pass makes it free.
-  const paidPending = route === "paid" && !confirmed
+  const linkFunded = registrationOffer(terms).funding === "paylink"
+  // A paid tag waiting on activation: a past-user pass makes it free. A ticket already did.
+  const paidPending = route === "paid" && !confirmed && !(linkFunded && !terms?.paylinkDeposit)
   const steps = activationSteps({
     account: true,
     deposited: !depositOwed(open.stage),
-    ticket: registrationOffer(terms).funding === "paylink",
+    ticket: linkFunded,
   })
   // Whole dollars read as "$5", as the deposit screen's ask does.
   const total =

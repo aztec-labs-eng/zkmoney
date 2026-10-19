@@ -771,6 +771,7 @@ export function useClaimLinkFlow(
           cuts: fundCuts,
           sweepFee,
           proverTip: fundSpeed.proverTip,
+          ticket: !!waiver,
         })
       : undefined
   // Which modal applies is decided before any shows: the plain prompt never flashes ahead of the
@@ -903,6 +904,7 @@ export function useClaimLinkFlow(
                 cuts: { withdrawalCut: deductions.fpcCut, depositCut: deductions.fpcCut },
                 sweepFee,
                 proverTip,
+                ticket: !reviewTerms?.paylinkDeposit,
               })
         }
         tokenSymbol={WALLET_TOKEN_SYMBOL}

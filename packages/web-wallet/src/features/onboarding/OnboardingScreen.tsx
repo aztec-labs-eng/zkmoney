@@ -2274,6 +2274,7 @@ export function OnboardingScreen({
           cuts: ticketCuts,
           sweepFee: relayerFee,
           proverTip: ticketProverTip,
+          ticket: !ticketStash.paid,
         })
       : undefined
   const chainLabel = depositChainLabel(config)

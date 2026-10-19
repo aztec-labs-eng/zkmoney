@@ -4540,6 +4540,23 @@ describe("deposit terms step — before any passkey prompt", () => {
       }
     })
 
+    it("shows the ticket's tag free though its fee is above the live sweep fee", async () => {
+      ticketStash({ amount: 20n * ONE })
+      const skim = h.skim
+      h.skim = ONE / 4n
+      try {
+        await render("/claim")
+        await typeTag("taga")
+        await clickClaimTag()
+        await settleReads()
+        expect(
+          container.querySelector('[data-testid="paylink-signup-tag-price"]')?.textContent,
+        ).toBe("Free with ticket")
+      } finally {
+        h.skim = skim
+      }
+    })
+
     it("prices the split at the tip it commits, keeps that tip for the terms, and at Standard while it is quoted", async () => {
       ticketStash({ amount: 20n * ONE })
       const split = (id: string) =>

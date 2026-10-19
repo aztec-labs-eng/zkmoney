@@ -712,6 +712,30 @@ describe("ActivationHome", () => {
     expect(lede).toContain("Your own tag, free as a past zk.money user.")
     expect(lede).toContain("Verified 0x")
   })
+
+  it.each([
+    ["offers a paid tag the past-user pass", false],
+    ["offers no pass for a paid tag a golden ticket waived", true],
+  ])("%s", async (_, waived) => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({
+      ...registrationTerms({ deadline: Math.floor((Date.now() + 3 * DAY) / 1000) }),
+      ...(waived ? { paylinkFunded: true, paylinkId: "id:paylink-frag" } : {}),
+    })
+    rememberRegistrationRoute("taga", "paid")
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record({ broadcast: false }))
+    })
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <ActivationHome />
+        </MemoryRouter>,
+      )
+    })
+    await settleReads()
+    expect(container.querySelector('[data-testid="past-user-verify"]') !== null).toBe(!waived)
+  })
 })
 
 describe("formatRemaining", () => {

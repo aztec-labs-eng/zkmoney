@@ -1048,6 +1048,14 @@ describe("useClaimLinkFlow", () => {
       )
     })
 
+    it("shows the tag free when the ticket's fee is above the live sweep fee", async () => {
+      opened()
+      ticketOffer.value = { ...TICKET, schedule: { fee: "7", minDeposit: "0" } }
+      await render()
+      await settle()
+      expect(container.textContent).toContain("Free with ticket")
+    })
+
     it("shows no modal while it learns whether the ticket applies, then the review", async () => {
       opened()
       let answer!: (offer: unknown) => void
@@ -1220,6 +1228,14 @@ describe("useClaimLinkFlow", () => {
       expect(container.textContent).toContain("Claiming")
       expect(container.textContent).toContain("proving 0")
       expect(button("Claim")).toBeUndefined()
+    })
+
+    it("reviews the ticket's tag as free though its fee is above the live sweep fee", async () => {
+      entered()
+      await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
+      await settle()
+      expect(review()).not.toBeNull()
+      expect(container.textContent).toContain("Free with ticket")
     })
 
     it("lets the link go once its registration has moved past the claim", async () => {
