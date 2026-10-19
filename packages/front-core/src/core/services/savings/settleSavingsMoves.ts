@@ -6,6 +6,7 @@ import {
   settleSavingsMove,
   type SavingsMoveSettleDeps,
 } from "../../../oxide/savingsMoves"
+import { logger } from "src/utils/logger"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { SavingsMoveStorage } from "./SavingsMoveStorage"
 import type { SavingsMoveRecord } from "./types"
@@ -63,8 +64,8 @@ function scanRange(current: ScanRange, pass: ScanRange): ScanRange {
 }
 
 export interface SavingsSettlePassDeps extends SavingsMoveSettleDeps {
-  /** What a quote-less move should land; see `expectedSavingsNet`. */
-  expectedNet?: (move: SavingsMoveRecord, burn: WithdrawalRecord) => Promise<bigint>
+  /** Re-reads the balances a claim lands in, so a move reads claimed only once they hold it. */
+  refreshBalance?: () => Promise<void>
 }
 
 /** The pass running on each store, so a caller during a pass joins it. */
@@ -73,7 +74,9 @@ const passes = new WeakMap<SavingsMoveStorage, Promise<void>>()
 /**
  * One pass over every pending move: adopt the ones only the burn records know, then find and claim
  * each one's deposit. A burn that failed is left alone; it funded nothing. Each pass leaves what it
- * found on the record, so a row can say why the move still waits. One pass runs per store at a time.
+ * found on the record, so a row can say why the move still waits; a claim's record is written after
+ * one balance read covers every claim of the pass, as the deposit pass does. One pass runs per store
+ * at a time.
  */
 export function settleSavingsMoves(
   store: SavingsMoveStorage,
@@ -101,19 +104,6 @@ async function settlePass(
 ): Promise<void> {
   await store.load()
   await adoptSavingsMoves(store, withdrawals)
-  // A move adopted from a rescan has no quote: what it should land is priced from its burn. A read
-  // that fails is tried again next pass.
-  if (deps.expectedNet)
-    for (const record of store.list()) {
-      const priced = record.net !== undefined || record.expectedNet !== undefined
-      if (priced || record.deposit || !isSavingsMovePending(record)) continue
-      const burn = withdrawals.find((w) => w.localId === record.withdrawalLocalId)
-      if (!burn?.skyMove || burn.phase === "failed") continue
-      const expectedNet = await deps.expectedNet(record, burn).catch(() => undefined)
-      const current = store.get(record.withdrawalLocalId)
-      if (expectedNet !== undefined && current)
-        await store.put({ ...current, expectedNet: expectedNet.toString() })
-    }
   // A rebuilt burn whose block time could not be read carries the rebuild's clock, which is after
   // the deposit: the search's floor must come from the destination instead.
   const startedAtOf = (record: SavingsMoveRecord) =>
@@ -166,6 +156,8 @@ async function settlePass(
             : {}),
         })
     }
+  const writes: (() => Promise<unknown>)[] = []
+  let claims = 0
   for (const record of store.list()) {
     if (!isSavingsMovePending(record)) continue
     const burn = withdrawals.find((w) => w.localId === record.withdrawalLocalId)
@@ -186,31 +178,40 @@ async function settlePass(
     }
     const { move, claimError } = settled
     if (claimError) onClaimError(record, claimError)
-    // A claim another writer recorded meanwhile stands, and so does a better search range: neither
-    // is written back. A move removed meanwhile stays removed.
-    const current = store.get(record.withdrawalLocalId)
-    if (!current) continue
-    const deposit = current.deposit?.claimed ? current.deposit : move.deposit
-    const range = scanRange(current, move)
-    const lastCheck = {
-      at: now(),
-      message: deposit?.claimed
-        ? "claimed"
-        : claimError
-        ? `claim refused: ${claimRefusalMessage(claimError)}`
-        : deposit
-        ? "deposit found, claim pending"
-        : `no deposit on the destination portal yet, searched to block ${
-            range.depositScanFrom ?? "0"
-          }`,
-    }
-    await store.put({
-      ...current,
-      ...move,
-      ...(deposit ? { deposit } : {}),
-      ...range,
-      lastCheck,
-      ...(deposit?.claimed ? { endTime: current.endTime ?? now() } : {}),
+    if (move.deposit?.claimed) claims += 1
+    const at = now()
+    writes.push(async () => {
+      // A claim another writer recorded meanwhile stands, and so does a better search range: neither
+      // is written back. A move removed meanwhile stays removed.
+      const current = store.get(record.withdrawalLocalId)
+      if (!current) return
+      const deposit = current.deposit?.claimed ? current.deposit : move.deposit
+      const range = scanRange(current, move)
+      const lastCheck = {
+        at,
+        message: deposit?.claimed
+          ? "claimed"
+          : claimError
+          ? `claim refused: ${claimRefusalMessage(claimError)}`
+          : deposit
+          ? "deposit found, claim pending"
+          : `no deposit on the destination portal yet, searched to block ${
+              range.depositScanFrom ?? "0"
+            }`,
+      }
+      await store.put({
+        ...current,
+        ...move,
+        ...(deposit ? { deposit } : {}),
+        ...range,
+        lastCheck,
+        ...(deposit?.claimed ? { endTime: current.endTime ?? at } : {}),
+      })
     })
   }
+  if (claims > 0)
+    await deps
+      .refreshBalance?.()
+      .catch((err: unknown) => logger.warn("[settleSavingsMoves] balance refresh failed:", err))
+  for (const write of writes) await write()
 }

@@ -21,8 +21,9 @@ export interface ArrivingFunds {
 /**
  * What each balance is owed but does not hold yet, at what will land, so a balance never drops when
  * funds arrive. A deposit counts once its sweep fixes the net; a migration or a Savings move counts
- * once its burn has left the source balance, at its quote (or, rebuilt from a rescan, what its burn
- * should land), then at its deposit once the escrow has run.
+ * once its burn has left the source balance, at its quote, then at its deposit once the escrow has
+ * run. A move rebuilt from a rescan has no quote and counts only from its deposit: its funds may
+ * already be in the balance, claimed and spent before this device existed.
  */
 export function arrivingFunds({
   deposits,
@@ -66,15 +67,14 @@ export function arrivingFunds({
     if (!left(burn) || isSavingsMoveSettled(move, burn)) continue
     const into = move.direction === "in"
     const landed = move.deposit && BigInt(move.deposit.amount)
-    const expected = move.net ?? move.expectedNet
     const figure =
       landed !== undefined && (!into || sharePrice !== undefined)
         ? into
           ? savingsValue(landed, sharePrice!)
           : landed
-        : expected === undefined
+        : move.net === undefined
         ? 0n
-        : BigInt(expected)
+        : BigInt(move.net)
     if (into) savings += figure
     else main += figure
   }
