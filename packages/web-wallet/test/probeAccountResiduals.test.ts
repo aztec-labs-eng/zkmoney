@@ -29,7 +29,7 @@ vi.mock("@obsidion/front-core", () => ({
   AppNotificationStore: { get: () => ({}) },
   TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
   WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },
-  deriveStealthKey: () => ({ publicKey: "pk" }),
+  deriveStealthKey: () => ({ publicKey: { x: 1n, y: 2n } }),
   deriveRefundableSipaSources: h.derive,
   setupSipaDiscovery: h.setupSipaDiscovery,
 }))
@@ -153,7 +153,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
   const session = {
     address: "0xv5acct",
     frozenSummary: vi.fn(),
-    sipaEvents: vi.fn(),
+    sipaSources: vi.fn(),
   }
 
   beforeEach(() => {
@@ -213,14 +213,19 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     expect(h.frozenSourceSummary).not.toHaveBeenCalled()
   })
 
-  it("derives the source's SIPAs from the session's events and its own address", async () => {
+  it("takes the source's SIPAs from the generation, which derives them by its own rules", async () => {
     h.detect.mockResolvedValue({ current, historic: [tuple] })
-    const events = [{ messageSecret: "0x05", resweepable: false }]
-    session.sipaEvents.mockResolvedValue(events)
+    const source = { sipaAddress: "0xsipa", recipientL2Address: "0xv5acct", messageSecret: "0x05" }
+    session.sipaSources.mockResolvedValue([source])
     await probeAccountResiduals(wallet, account)
-    await h.probe.mock.calls[0]![0].sipaDiscovery.sources(tuple)
+    await expect(h.probe.mock.calls[0]![0].sipaDiscovery.sources(tuple)).resolves.toEqual([
+      { ...source, origin: "sipa-event" },
+    ])
+    expect(session.sipaSources).toHaveBeenCalledWith(
+      expect.objectContaining({ tuple, stealthPublicKey: { x: "1", y: "2" } }),
+    )
     expect(h.setupSipaDiscovery).not.toHaveBeenCalled()
-    expect(h.derive.mock.calls[0]![0]).toMatchObject({ events, recipientL2Address: "0xv5acct" })
+    expect(h.derive).not.toHaveBeenCalled()
   })
 })
 
