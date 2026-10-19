@@ -1,7 +1,7 @@
 /**
- * GroupLedgerNotificationProducer — what other members do to a group's shared ledger: a cost
- * recorded, a cost retracted, a settle-up round proposed, and a settlement transfer that landed on
- * the viewer.
+ * GroupLedgerNotificationProducer — what other members do in a group: a cost recorded, a cost
+ * retracted, a settle-up round proposed, a settlement transfer that landed on the viewer, a chat
+ * message, and a nudge aimed at the viewer.
  *
  * The ledger re-ingests on every XMTP sync and local writes go through the same store as remote
  * ones, so two guards carry the weight. Every entry is keyed on the record's own identity, so a
@@ -14,10 +14,14 @@
  * The roster and the viewer's tag live above this layer, so both arrive as injected readers.
  */
 
-import { normalizeGroupTag, type GroupExpense } from "../groups/ledgerTypes"
+import { normalizeGroupTag, sanitizeGroupMessage, type GroupExpense } from "../groups/ledgerTypes"
 import { memberSettlementEdges, settledEdgeKey } from "../groups/settlementPlan"
 import { sanitizePotName } from "../../potName"
-import type { GroupLedgerStore, GroupLedgerView } from "../../storages/GroupLedgerStore"
+import type {
+  GroupChatView,
+  GroupLedgerStore,
+  GroupLedgerView,
+} from "../../storages/GroupLedgerStore"
 import { money } from "src/utils/money"
 import { logger } from "src/utils/logger"
 
@@ -40,7 +44,7 @@ export interface GroupNotificationContext {
 
 export interface GroupLedgerNotificationProducerOptions {
   notificationStore: AppNotificationStore
-  ledger: Pick<GroupLedgerStore, "list" | "subscribe">
+  ledger: Pick<GroupLedgerStore, "list" | "listChat" | "subscribe">
   /** Groups this device belongs to. Drives the startup pass and names each one. */
   groups: () => Promise<GroupNotificationContext[]>
   /** The viewer's own tag. Nothing they recorded is ever notified back to them. */
@@ -123,8 +127,10 @@ export class GroupLedgerNotificationProducer implements NotificationProducer {
     if (me.length === 0) return
 
     let view: GroupLedgerView
+    let chat: GroupChatView
     try {
       view = await this.opts.ledger.list(group.groupId)
+      chat = await this.opts.ledger.listChat(group.groupId)
     } catch (err) {
       logger.warn("[GroupLedgerNotificationProducer] ledger read failed:", err)
       return
@@ -212,6 +218,38 @@ export class GroupLedgerNotificationProducer implements NotificationProducer {
         }
       })
 
+    const messages = chat.messages
+      .filter((m) => normalizeGroupTag(m.sentBy) !== me && m.sentAt >= cutoff)
+      .map(
+        (m): CreateAppNotificationInput => ({
+          ...base(
+            `group:message:${group.groupId}:${normalizeGroupTag(m.sentBy)}:${m.id}`,
+            m.sentAt,
+          ),
+          title: name,
+          description: `@${normalizeGroupTag(m.sentBy)}: ${preview(sanitizeGroupMessage(m.text))}`,
+          systemIcon: "envelope",
+          severity: "info",
+        }),
+      )
+
+    const nudges = chat.nudges
+      .filter((n) => {
+        const from = normalizeGroupTag(n.fromTag)
+        return normalizeGroupTag(n.toTag) === me && from !== me && n.nudgedAt >= cutoff
+      })
+      .map((n): CreateAppNotificationInput => {
+        const from = normalizeGroupTag(n.fromTag)
+        const what = n.amount !== undefined ? money(n.amount, decimals) : "up"
+        return {
+          ...base(`group:nudge:${group.groupId}:${from}:${n.id}`, n.nudgedAt),
+          title: "Nudge",
+          description: `@${from} asked you to settle ${what} in ${name}`,
+          systemIcon: "arrow.left.arrow.right",
+          severity: "info",
+        }
+      })
+
     const byTime = (a: CreateAppNotificationInput, b: CreateAppNotificationInput) =>
       a.timestampMs - b.timestampMs
 
@@ -247,6 +285,17 @@ export class GroupLedgerNotificationProducer implements NotificationProducer {
         `${items.length} settlement payments landed in ${name}`,
       ),
     )
+    await this.mint(messages.sort(byTime), (items) =>
+      summary(items, `group:messages:${group.groupId}`, name, `${items.length} new messages`),
+    )
+    await this.mint(nudges.sort(byTime), (items) =>
+      summary(
+        items,
+        `group:nudges:${group.groupId}`,
+        "Nudge",
+        `${items.length} members asked you to settle up in ${name}`,
+      ),
+    )
   }
 
   private mint(
@@ -257,6 +306,13 @@ export class GroupLedgerNotificationProducer implements NotificationProducer {
       logger.warn("[GroupLedgerNotificationProducer] mint failed:", err)
     })
   }
+}
+
+const PREVIEW_CHARS = 80
+
+function preview(text: string): string {
+  const chars = [...text]
+  return chars.length <= PREVIEW_CHARS ? text : `${chars.slice(0, PREVIEW_CHARS - 1).join("")}…`
 }
 
 /** The collapsed form of a run of same-kind entries, keyed on the newest one it stands for. */

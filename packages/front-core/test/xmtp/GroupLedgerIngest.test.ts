@@ -79,6 +79,10 @@ function harness(options: HarnessOptions = {}) {
     verifyVoid: async (_v, pubkey) => (checked.push(pubkey), options.valid ?? true),
     verifyRound: async (_r, pubkey) => (checked.push(pubkey), options.valid ?? true),
     verifySettledEdge: async (_s, pubkey) => (checked.push(pubkey), options.valid ?? true),
+    verifyMessage: async (_m, pubkey) => (checked.push(pubkey), options.valid ?? true),
+    verifyReaction: async (_r, pubkey) => (checked.push(pubkey), options.valid ?? true),
+    verifyNudge: async (_n, pubkey) => (checked.push(pubkey), options.valid ?? true),
+    verifyPot: async (_p, pubkey) => (checked.push(pubkey), options.valid ?? true),
   }
   const ingest = new GroupLedgerIngest(
     store,

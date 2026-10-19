@@ -313,3 +313,73 @@ describe("GroupLedgerStore — rounds and settled edges", () => {
     expect(await s.listExpenses("g2")).toHaveLength(1)
   })
 })
+
+describe("GroupLedgerStore chat", () => {
+  const message = {
+    groupId: GROUP,
+    id: "m1",
+    text: "hi",
+    sentBy: "alice",
+    sentAt: 2,
+    signature: "0xs",
+  }
+  const nudge = {
+    groupId: GROUP,
+    id: "n1",
+    fromTag: "alice",
+    toTag: "bob",
+    amount: 5n,
+    nudgedAt: 3,
+    signature: "0xs",
+  }
+  const reaction = {
+    groupId: GROUP,
+    targetId: "e1",
+    symbol: "heart" as const,
+    action: "add" as const,
+    reactedBy: "bob",
+    reactedAt: 4,
+    signature: "0xs",
+  }
+
+  it("dedupes messages and nudges per author and id, and keeps them through ledger writes", async () => {
+    const s = store()
+    expect(await s.addMessage(GROUP, message)).toEqual({ inserted: true })
+    expect(await s.addMessage(GROUP, { ...message, sentBy: "@Alice" })).toEqual({ inserted: false })
+    // Another author reusing the id is a different message.
+    expect(await s.addMessage(GROUP, { ...message, sentBy: "bob" })).toEqual({ inserted: true })
+    expect(await s.addNudge(GROUP, nudge)).toEqual({ inserted: true })
+    expect(await s.addNudge(GROUP, nudge)).toEqual({ inserted: false })
+    await s.addExpense(GROUP, expense())
+
+    const chat = await s.listChat(GROUP)
+    expect(chat.messages).toHaveLength(2)
+    expect(chat.nudges).toEqual([nudge])
+    expect((await s.list(GROUP)).expenses).toHaveLength(1)
+  })
+
+  it("holds one reaction per member and symbol, replaced only by a newer event", async () => {
+    const s = store()
+    expect(await s.addReaction(GROUP, reaction)).toEqual({ inserted: true })
+    expect(await s.addReaction(GROUP, { ...reaction, reactedAt: 3 })).toEqual({ inserted: false })
+    expect(await s.addReaction(GROUP, { ...reaction, action: "remove" })).toEqual({
+      inserted: true,
+    })
+    expect(await s.addReaction(GROUP, reaction)).toEqual({ inserted: false })
+    expect((await s.listChat(GROUP)).reactions).toEqual([{ ...reaction, action: "remove" }])
+  })
+
+  it("drops a malformed chat row on its own and reads a pre-chat ledger as empty chat", async () => {
+    const adapter = new InMemoryStorageAdapter()
+    await adapter.setItem(key, JSON.stringify({ expenses: [], messages: [message, { id: 7 }] }))
+    const chat = await new GroupLedgerStore(adapter).listChat(GROUP)
+    expect(chat.messages).toEqual([message])
+    expect(chat.malformed).toBe(1)
+    expect(await store().listChat(GROUP)).toEqual({
+      messages: [],
+      reactions: [],
+      nudges: [],
+      malformed: 0,
+    })
+  })
+})

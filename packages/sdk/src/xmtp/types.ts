@@ -139,6 +139,17 @@ export const GROUP_SETTLEMENT_EDGE_MAX = GROUP_BETWEEN_MAX - 1
 /** Max accepted length of a settle-up round identifier. */
 export const GROUP_ROUND_ID_MAX_LEN = 64
 
+/** BYTES, not characters, like the expense description. */
+export const GROUP_MESSAGE_TEXT_MAX_BYTES = 280
+
+/** A reaction target: an expense, message, nudge or round id, or a pot proposal hash. */
+export const GROUP_REACTION_TARGET_MAX_LEN = 128
+
+/** The fixed reaction set. A symbol outside it does not decode. */
+export const GROUP_REACTION_SYMBOLS = ["heart", "thumbs", "laugh", "fire"] as const
+
+export const GROUP_REACTION_ACTIONS = ["add", "remove"] as const
+
 /** A decimal integer in the token's base units. */
 const DECIMAL = /^[0-9]+$/
 
@@ -166,6 +177,80 @@ const expenseDescriptionSchema = z
   .refine((v) => new TextEncoder().encode(v).length <= GROUP_EXPENSE_DESCRIPTION_MAX_BYTES, {
     message: `description must be at most ${GROUP_EXPENSE_DESCRIPTION_MAX_BYTES} UTF-8 bytes`,
   })
+
+/** A group chat message. Signed as written; the sender sanitizes before signing. */
+const groupMessageTextSchema = z
+  .string()
+  .min(1)
+  .refine((v) => new TextEncoder().encode(v).length <= GROUP_MESSAGE_TEXT_MAX_BYTES, {
+    message: `text must be at most ${GROUP_MESSAGE_TEXT_MAX_BYTES} UTF-8 bytes`,
+  })
+
+/** Pot proposal actions, mirroring split_link_note's ACTION_* codes in order. Savings is set when the
+ * pot is created, so no proposal changes it. */
+export const POT_ACTIONS = [
+  "pay",
+  "close",
+  "refund",
+  "savings-in",
+  "savings-out",
+  "sweep",
+  "cancel",
+] as const
+
+const ETH_ADDRESS_HEX = /^0x[0-9a-f]{40}$/
+const FIELD_HEX = /^0x[0-9a-f]{64}$/
+const decimalSchema = z.string().regex(DECIMAL)
+const MAX_POT_SLOTS = 10
+const POT_PROPOSAL_LEGS = 2
+/** BYTES, mirroring the proposal memo cap. */
+const POT_MEMO_MAX_BYTES = 48
+
+/** What a signer rebuilds a savings move's escrow from. Not hashed: the rebuild must match the
+ * hashed fields. */
+const potSavingsBuildSchema = z.object({
+  direction: z.enum(["in", "out"]),
+  nonce: decimalSchema,
+  escrowTip: decimalSchema,
+  releaseTip: decimalSchema,
+  fpcCut: decimalSchema,
+  factory: z.string().regex(ETH_ADDRESS_HEX),
+  recoveryAccount: z.string().regex(ETH_ADDRESS_HEX),
+})
+
+/** One pot proposal, as every member hashes it. Shares and debits are roster length. */
+const potProposalSchema = z.object({
+  action: z.enum(POT_ACTIONS),
+  salt: z.string().regex(FIELD_HEX),
+  /** Unix seconds. */
+  validUntil: z.number().int().positive(),
+  memo: z
+    .string()
+    .refine((v) => new TextEncoder().encode(v).length <= POT_MEMO_MAX_BYTES)
+    .optional(),
+  supersedes: z.string().regex(FIELD_HEX).optional(),
+  legs: z
+    .array(z.object({ to: z.string().regex(AZTEC_ADDRESS_HEX), amountAtomic: decimalSchema }))
+    .max(POT_PROPOSAL_LEGS),
+  shares: z.array(decimalSchema).min(2).max(MAX_POT_SLOTS),
+  debits: z.array(decimalSchema).min(2).max(MAX_POT_SLOTS),
+  savings: z
+    .object({
+      l1Executor: z.string().regex(ETH_ADDRESS_HEX),
+      userPayloadHash: z.string().regex(FIELD_HEX),
+      amountAtomic: decimalSchema,
+      meta: z.array(z.string().regex(FIELD_HEX)).min(1).max(16),
+      build: potSavingsBuildSchema.optional(),
+    })
+    .optional(),
+  settles: z
+    .object({ groupId: groupIdSchema, round: z.string().min(1).max(GROUP_ROUND_ID_MAX_LEN) })
+    .optional(),
+})
+
+export type PotAction = (typeof POT_ACTIONS)[number]
+export type PotProposalWire = z.infer<typeof potProposalSchema>
+export type PotSavingsBuildWire = z.infer<typeof potSavingsBuildSchema>
 
 /**
  * Cross-field gate on an expense's split. Fails closed: a weight list that does not line up with
@@ -208,8 +293,10 @@ function splitInconsistency(v: {
  *   - `request-accepted`  — the recipient accepts a no-payment request (a pot invite: joining
  *                           needs no tx, so there is nothing to fulfill). Carries the joiner's
  *                           pot-signing pubkey, which the creator commits into the pot at setup.
- *   - `pot-signature`     — a member's off-chain Schnorr signature over one payout proposal of a
- *                           deployed pot, gossiped to the other members so any of them can execute.
+ *   - `pot-signature`     — a member's off-chain Schnorr signature over one proposal of a pot,
+ *                           carrying the proposal, gossiped so any member can run it.
+ *   - `pot-join`          — a member attests it holds the pot at this address and names its L1
+ *                           account; a pot opens once every slot has attested.
  *   - `group-expense`     — one real-world cost recorded against a group's shared ledger. No money
  *                           moves: it is a signed claim about what someone paid and who shares it.
  *   - `group-expense-void`— the recorder retracts one of their own entries. Corrections are voids
@@ -217,6 +304,10 @@ function splitInconsistency(v: {
  *   - `group-settlement`  — one signed settle-up plan: the whole netted edge list for a round, so
  *                           every device can recompute it and refuse a plan that disagrees.
  *   - `group-settled`     — announces one of that round's transfers as paid, with its tx hash.
+ *   - `group-message`     — one signed chat line in a group.
+ *   - `group-reaction`    — adds or removes one member's reaction on a feed entry.
+ *   - `group-nudge`       — asks one member to settle up.
+ *   - `group-pot`         — a pot started inside a group: its fragment, sent to the roster.
  *
  * Fulfillment has no signal: the fulfilling send carries `requestId` in the on-chain
  * `Transfer.meta`, and the requester joins it there. `requestId` is a `0x`-hex BN254 field (it
@@ -294,12 +385,11 @@ const AztecPaymentRequestContentUnion = z.discriminatedUnion("kind", [
     networkId: z.string().min(1),
     /** Poseidon2 commitment to the proposal; receivers recompute it. */
     proposalHash: z.string().regex(/^0x[0-9a-f]{64}$/),
-    /** Payout amounts in ROSTER order, base units — one entry per roster slot, zero where a member
-     * is paid nothing. */
-    amountsAtomic: z
-      .array(z.string().regex(/^[0-9]+$/))
-      .min(2)
-      .max(10),
+    /** The whole proposal, so a receiver can recompute the hash and run it. Replaces the
+     * `amountsAtomic` payout list: a signature in the old shape no longer decodes. */
+    proposal: potProposalSchema,
+    /** Set on proposals approved together in one click (a savings move and the action it funds). */
+    bundleId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN).optional(),
     /** Which flavor the signature authorizes. Absent means pot. */
     potKind: z.enum(POT_KINDS).optional(),
     /** The pot's display name, so a signature bubble can name it. Display-only. */
@@ -310,6 +400,22 @@ const AztecPaymentRequestContentUnion = z.discriminatedUnion("kind", [
      * address is the roster member at `memberIndex`. */
     senderTag: z.string().min(1),
     /** Schnorr (s || e) over the pot-approval message. */
+    signature: z.string().regex(HEX_64_BYTES),
+  }),
+  z.object({
+    kind: z.literal("pot-join"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    potAddress: z.string().regex(AZTEC_ADDRESS_HEX),
+    networkId: z.string().min(1),
+    /** The joiner's roster slot. */
+    memberIndex: z.number().int().min(0).max(9),
+    /** The joiner's L2 address; must be the roster member at `memberIndex`. */
+    member: z.string().regex(AZTEC_ADDRESS_HEX),
+    /** The joiner's own Oxide L1 account, where its deposit addresses recover to. */
+    l1Account: z.string().regex(ETH_ADDRESS_HEX),
+    /** Gated against the DM peer's published binding, as on `pot-signature`. */
+    senderTag: z.string().min(1),
+    /** Schnorr (s || e) over the pot-join message. */
     signature: z.string().regex(HEX_64_BYTES),
   }),
   z
@@ -403,6 +509,67 @@ const AztecPaymentRequestContentUnion = z.discriminatedUnion("kind", [
     /** Schnorr (s || e) over the canonical settlement hash. */
     signature: z.string().regex(HEX_64_BYTES),
   }),
+  z.object({
+    kind: z.literal("group-message"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    groupId: groupIdSchema,
+    /** Minted by the author; reactions address it. */
+    messageId: groupIdSchema,
+    text: groupMessageTextSchema,
+    /** Whose key signed. */
+    sentBy: groupTagSchema,
+    /** Epoch ms the author stamped. Signed, so the feed order cannot be rewritten in flight. */
+    sentAt: z.number().int().nonnegative(),
+    /** The claimed sender, gated against the DM peer's published binding. */
+    senderTag: groupTagSchema,
+    /** Schnorr (s || e) over the canonical message hash. */
+    signature: z.string().regex(HEX_64_BYTES),
+  }),
+  z.object({
+    kind: z.literal("group-reaction"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    groupId: groupIdSchema,
+    targetId: z.string().min(1).max(GROUP_REACTION_TARGET_MAX_LEN),
+    symbol: z.enum(GROUP_REACTION_SYMBOLS),
+    action: z.enum(GROUP_REACTION_ACTIONS),
+    /** Whose key signed. */
+    reactedBy: groupTagSchema,
+    /** Signed: the newest add or remove per (target, symbol, member) wins. */
+    reactedAt: z.number().int().nonnegative(),
+    senderTag: groupTagSchema,
+    /** Schnorr (s || e) over the canonical reaction hash. */
+    signature: z.string().regex(HEX_64_BYTES),
+  }),
+  z.object({
+    kind: z.literal("group-nudge"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    groupId: groupIdSchema,
+    nudgeId: groupIdSchema,
+    /** Who is nudging, and whose key signed. */
+    fromTag: groupTagSchema,
+    /** Who is being asked to settle. */
+    toTag: groupTagSchema,
+    /** What they owe, when the nudger names it. */
+    amountAtomic: positiveAtomicSchema.optional(),
+    nudgedAt: z.number().int().nonnegative(),
+    senderTag: groupTagSchema,
+    /** Schnorr (s || e) over the canonical nudge hash. */
+    signature: z.string().regex(HEX_64_BYTES),
+  }),
+  z.object({
+    kind: z.literal("group-pot"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    groupId: groupIdSchema,
+    /** The pot's link fragment. It is the pot's key, so it goes only to the roster. */
+    potFragment: z.string().min(1).max(PAYMENT_REQUEST_LINK_MAX_LEN),
+    name: potNameSchema.optional(),
+    /** Who started the pot, and whose key signed. */
+    by: groupTagSchema,
+    startedAt: z.number().int().nonnegative(),
+    senderTag: groupTagSchema,
+    /** Schnorr (s || e) over the canonical group-pot hash. */
+    signature: z.string().regex(HEX_64_BYTES),
+  }),
 ])
 
 /** A plain bill (no `invite`, no `link`) is the one kind a transfer fulfils, so only its id must be a field. */
@@ -430,10 +597,23 @@ export type AztecGroupSettledContent = Extract<
   AztecPaymentRequestContent,
   { kind: "group-settled" }
 >
+export type GroupReactionSymbolWire = (typeof GROUP_REACTION_SYMBOLS)[number]
+export type GroupReactionActionWire = (typeof GROUP_REACTION_ACTIONS)[number]
+export type AztecGroupMessageContent = Extract<
+  AztecPaymentRequestContent,
+  { kind: "group-message" }
+>
+export type AztecGroupReactionContent = Extract<
+  AztecPaymentRequestContent,
+  { kind: "group-reaction" }
+>
+export type AztecGroupNudgeContent = Extract<AztecPaymentRequestContent, { kind: "group-nudge" }>
+export type AztecGroupPotContent = Extract<AztecPaymentRequestContent, { kind: "group-pot" }>
 export type AztecPotSignatureContent = Extract<
   AztecPaymentRequestContent,
   { kind: "pot-signature" }
 >
+export type AztecPotJoinContent = Extract<AztecPaymentRequestContent, { kind: "pot-join" }>
 
 export type AztecPaymentRequestContent = z.infer<typeof AztecPaymentRequestContentSchema>
 

@@ -97,11 +97,19 @@ export class AztecPaymentRequestCodec implements ContentCodec<AztecPaymentReques
         return "Group settle-up plan"
       case "group-settled":
         return "Group settled up"
+      case "group-message":
+        return "Group message"
+      case "group-reaction":
+        return "Group reaction"
+      case "group-nudge":
+        return "Group nudge"
+      case "group-pot":
+        return "Group pot"
       default:
         return "Payment request"
     }
   }
 
   /** Trigger push delivery at notification-server level when push is wired up. */
-  shouldPush = (_content: AztecPaymentRequestContent): boolean => true
+  shouldPush = (content: AztecPaymentRequestContent): boolean => content.kind !== "group-reaction"
 }

@@ -1,6 +1,7 @@
 /**
  * The local copy of one group's IOU ledger: what each member recorded, what was retracted, which
- * settle-up rounds were proposed and which of their edges were paid. One key per group id.
+ * settle-up rounds were proposed and which of their edges were paid, the group's chat (messages,
+ * reactions, nudges), and the pots started in it. One key per group id.
  *
  * Rows are append-only. An expense is never edited — a correction is the recorder voiding their own
  * entry and adding a new one — so the file is a history, not a current state, and voids are applied
@@ -13,9 +14,16 @@
  */
 
 import {
+  GROUP_REACTION_SYMBOL_ORDER,
   normalizeGroupTag,
+  reactionSlot,
+  reactionSupersedes,
   type GroupExpense,
   type GroupExpenseVoid,
+  type GroupMessage,
+  type GroupNudge,
+  type GroupPot,
+  type GroupReaction,
   type GroupSettledEdge,
   type GroupSettlementRound,
   type GroupSplitKind,
@@ -40,17 +48,41 @@ export interface GroupLedgerView {
   malformed: number
 }
 
+/** One group's chat as callers see it. */
+export interface GroupChatView {
+  /** Oldest first. */
+  messages: GroupMessage[]
+  /** The newest add or remove per (target, symbol, member). */
+  reactions: GroupReaction[]
+  /** Oldest first. */
+  nudges: GroupNudge[]
+  malformed: number
+}
+
 interface StoredLedger {
   expenses: unknown[]
   voids: unknown[]
   rounds: unknown[]
   settled: unknown[]
+  messages: unknown[]
+  reactions: unknown[]
+  nudges: unknown[]
+  pots: unknown[]
 }
 
 const DECIMAL = /^[0-9]+$/
 const SPLIT_KINDS: GroupSplitKind[] = ["equal", "shares", "exact"]
 
-const emptyLedger = (): StoredLedger => ({ expenses: [], voids: [], rounds: [], settled: [] })
+const emptyLedger = (): StoredLedger => ({
+  expenses: [],
+  voids: [],
+  rounds: [],
+  settled: [],
+  messages: [],
+  reactions: [],
+  nudges: [],
+  pots: [],
+})
 
 function str(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null
@@ -165,6 +197,70 @@ function decodeSettled(row: unknown): GroupSettledEdge | null {
   }
 }
 
+function decodeMessage(row: unknown): GroupMessage | null {
+  if (!row || typeof row !== "object") return null
+  const r = row as Record<string, unknown>
+  const groupId = str(r.groupId)
+  const id = str(r.id)
+  const text = str(r.text)
+  const sentBy = str(r.sentBy)
+  const signature = str(r.signature)
+  const sentAt = timestamp(r.sentAt)
+  if (!groupId || !id || !text || !sentBy || !signature || sentAt === null) return null
+  return { groupId, id, text, sentBy, sentAt, signature }
+}
+
+function decodeReaction(row: unknown): GroupReaction | null {
+  if (!row || typeof row !== "object") return null
+  const r = row as Record<string, unknown>
+  const groupId = str(r.groupId)
+  const targetId = str(r.targetId)
+  const symbol = GROUP_REACTION_SYMBOL_ORDER.find((s) => s === r.symbol)
+  const action = r.action === "add" || r.action === "remove" ? r.action : null
+  const reactedBy = str(r.reactedBy)
+  const reactedAt = timestamp(r.reactedAt)
+  const signature = str(r.signature)
+  if (!groupId || !targetId || !symbol || !action || !reactedBy || !signature) return null
+  if (reactedAt === null) return null
+  return { groupId, targetId, symbol, action, reactedBy, reactedAt, signature }
+}
+
+function decodeNudge(row: unknown): GroupNudge | null {
+  if (!row || typeof row !== "object") return null
+  const r = row as Record<string, unknown>
+  const groupId = str(r.groupId)
+  const id = str(r.id)
+  const fromTag = str(r.fromTag)
+  const toTag = str(r.toTag)
+  const nudgedAt = timestamp(r.nudgedAt)
+  const signature = str(r.signature)
+  if (!groupId || !id || !fromTag || !toTag || !signature || nudgedAt === null) return null
+  const value = r.amount === undefined ? undefined : amount(r.amount)
+  if (value === null) return null
+  return {
+    groupId,
+    id,
+    fromTag,
+    toTag,
+    ...(value !== undefined ? { amount: value } : {}),
+    nudgedAt,
+    signature,
+  }
+}
+
+function decodePot(row: unknown): GroupPot | null {
+  if (!row || typeof row !== "object") return null
+  const r = row as Record<string, unknown>
+  const groupId = str(r.groupId)
+  const potFragment = str(r.potFragment)
+  const by = str(r.by)
+  const startedAt = timestamp(r.startedAt)
+  const signature = str(r.signature)
+  if (!groupId || !potFragment || !by || startedAt === null || !signature) return null
+  const name = str(r.name)
+  return { groupId, potFragment, ...(name ? { name } : {}), by, startedAt, signature }
+}
+
 function encode(value: unknown): unknown {
   if (typeof value === "bigint") return value.toString()
   if (Array.isArray(value)) return value.map(encode)
@@ -217,6 +313,10 @@ export class GroupLedgerStore {
         voids: list(parsed?.voids),
         rounds: list(parsed?.rounds),
         settled: list(parsed?.settled),
+        messages: list(parsed?.messages),
+        reactions: list(parsed?.reactions),
+        nudges: list(parsed?.nudges),
+        pots: list(parsed?.pots),
       }
     } catch {
       return emptyLedger()
@@ -330,6 +430,85 @@ export class GroupLedgerStore {
       const existing = decodeSettled(row)
       return !!existing && settledEdgeKey({ round: existing.round ?? "", ...existing }) === key
     })
+  }
+
+  async listChat(groupId: string): Promise<GroupChatView> {
+    const stored = await this.readRaw(groupId)
+    let malformed = 0
+    const keep = <T>(rows: unknown[], decode: (row: unknown) => T | null): T[] =>
+      rows.flatMap((row) => {
+        const decoded = decode(row)
+        if (decoded === null) malformed += 1
+        return decoded === null ? [] : [decoded]
+      })
+    const byTime =
+      <T extends { id: string }>(at: (row: T) => number) =>
+      (a: T, b: T) =>
+        at(a) - at(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    return {
+      messages: keep(stored.messages, decodeMessage).sort(byTime((m) => m.sentAt)),
+      reactions: keep(stored.reactions, decodeReaction),
+      nudges: keep(stored.nudges, decodeNudge).sort(byTime((n) => n.nudgedAt)),
+      malformed,
+    }
+  }
+
+  /** Insert unless this author already sent a message with this id. */
+  async addMessage(groupId: string, message: GroupMessage): Promise<{ inserted: boolean }> {
+    const by = normalizeGroupTag(message.sentBy)
+    return this.append(groupId, "messages", message, (row) => {
+      const existing = decodeMessage(row)
+      return !!existing && existing.id === message.id && normalizeGroupTag(existing.sentBy) === by
+    })
+  }
+
+  /** Insert unless this nudger already sent a nudge with this id. */
+  async addNudge(groupId: string, nudge: GroupNudge): Promise<{ inserted: boolean }> {
+    const by = normalizeGroupTag(nudge.fromTag)
+    return this.append(groupId, "nudges", nudge, (row) => {
+      const existing = decodeNudge(row)
+      return !!existing && existing.id === nudge.id && normalizeGroupTag(existing.fromTag) === by
+    })
+  }
+
+  /** Keeps only the newest event per (target, symbol, member). `inserted: false` when the event is
+   * a replay or older than the state held. */
+  async addReaction(groupId: string, reaction: GroupReaction): Promise<{ inserted: boolean }> {
+    const slot = reactionSlot(reaction)
+    return this.mutate(async () => {
+      const stored = await this.readRaw(groupId)
+      const at = stored.reactions.findIndex((row) => {
+        const existing = decodeReaction(row)
+        return !!existing && reactionSlot(existing) === slot
+      })
+      if (at >= 0) {
+        const held = decodeReaction(stored.reactions[at])!
+        if (!reactionSupersedes(reaction, held)) return { inserted: false }
+        stored.reactions.splice(at, 1)
+      }
+      stored.reactions.push(encode(reaction))
+      await this.write(groupId, stored)
+      return { inserted: true }
+    })
+  }
+
+  /** Pots started in this group, oldest first. */
+  async listPots(groupId: string): Promise<GroupPot[]> {
+    const stored = await this.readRaw(groupId)
+    return stored.pots
+      .map(decodePot)
+      .filter((pot): pot is GroupPot => pot !== null)
+      .sort((a, b) => a.startedAt - b.startedAt)
+  }
+
+  /** Insert unless this pot is already attached. */
+  async addPot(groupId: string, pot: GroupPot): Promise<{ inserted: boolean }> {
+    return this.append(
+      groupId,
+      "pots",
+      pot,
+      (row) => decodePot(row)?.potFragment === pot.potFragment,
+    )
   }
 
   async clear(groupId: string): Promise<void> {

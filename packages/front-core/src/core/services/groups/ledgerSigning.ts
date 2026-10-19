@@ -1,11 +1,10 @@
 /**
- * Signing and verifying ledger entries. The canonical byte encodings live in `@obsidion/sdk`'s
- * `potSigning` alongside the per-account key they are signed with; this module adapts them to the
- * stored `GroupExpense` / `GroupExpenseVoid` / `GroupSettledEdge` shapes so a record signs and
- * verifies exactly as it sits on disk.
+ * Signing and verifying ledger and chat entries. The canonical byte encodings live in
+ * `@obsidion/sdk` alongside the per-account key they are signed with; this module adapts them to the
+ * stored shapes so a record signs and verifies exactly as it sits on disk.
  *
- * The signature covers the strings as written, so nothing here normalizes a tag or a description.
- * Sanitize a description before signing it — never after.
+ * The signature covers the strings as written, so nothing here normalizes a tag or a text. Sanitize
+ * a description or a message before signing it — never after.
  */
 
 import { Fr } from "@aztec/aztec.js/fields"
@@ -14,22 +13,41 @@ import {
   canonicalGroupExpenseVoidHash,
   canonicalGroupSettlementHash,
   canonicalGroupSettlementRoundHash,
+  canonicalGroupMessageHash,
+  canonicalGroupNudgeHash,
+  canonicalGroupReactionHash,
   signGroupExpense,
   signGroupExpenseVoid,
+  signGroupMessage,
+  signGroupNudge,
+  signGroupPot,
+  signGroupReaction,
   signGroupSettlement,
   signGroupSettlementRound,
   verifyGroupExpense,
   verifyGroupExpenseVoid,
+  verifyGroupMessage,
+  verifyGroupNudge,
+  verifyGroupPot,
+  verifyGroupReaction,
   verifyGroupSettlement,
   verifyGroupSettlementRound,
   type GroupExpenseSigningInput,
   type GroupExpenseVoidSigningInput,
+  type GroupMessageSigningInput,
+  type GroupNudgeSigningInput,
+  type GroupPotSigningInput,
+  type GroupReactionSigningInput,
   type GroupSettlementRoundSigningInput,
   type GroupSettlementSigningInput,
 } from "@obsidion/sdk"
 import type {
   GroupExpense,
   GroupExpenseVoid,
+  GroupMessage,
+  GroupNudge,
+  GroupPot,
+  GroupReaction,
   GroupSettledEdge,
   GroupSettlementRound,
 } from "./ledgerTypes.js"
@@ -163,4 +181,94 @@ export async function verifySettlementRoundSignature(
     round: roundInput(round),
     signature: round.signature,
   })
+}
+
+const messageInput = (message: Unsigned<GroupMessage>): GroupMessageSigningInput => ({
+  groupId: message.groupId,
+  id: message.id,
+  text: message.text,
+  sentBy: message.sentBy,
+  sentAt: message.sentAt,
+})
+
+const reactionInput = (reaction: Unsigned<GroupReaction>): GroupReactionSigningInput => ({
+  groupId: reaction.groupId,
+  targetId: reaction.targetId,
+  symbol: reaction.symbol,
+  action: reaction.action,
+  reactedBy: reaction.reactedBy,
+  reactedAt: reaction.reactedAt,
+})
+
+const nudgeInput = (nudge: Unsigned<GroupNudge>): GroupNudgeSigningInput => ({
+  groupId: nudge.groupId,
+  id: nudge.id,
+  fromTag: nudge.fromTag,
+  toTag: nudge.toTag,
+  ...(nudge.amount !== undefined ? { amount: nudge.amount } : {}),
+  nudgedAt: nudge.nudgedAt,
+})
+
+export function canonicalMessageHash(message: Unsigned<GroupMessage>): string {
+  return canonicalGroupMessageHash(messageInput(message))
+}
+
+export function canonicalReactionHash(reaction: Unsigned<GroupReaction>): string {
+  return canonicalGroupReactionHash(reactionInput(reaction))
+}
+
+export function canonicalNudgeHash(nudge: Unsigned<GroupNudge>): string {
+  return canonicalGroupNudgeHash(nudgeInput(nudge))
+}
+
+export function signMessage(masterSecret: Fr, message: Unsigned<GroupMessage>): Promise<string> {
+  return signGroupMessage({ masterSecret, message: messageInput(message) })
+}
+
+/** False for any malformed input; never throws. */
+export function verifyMessageSignature(message: GroupMessage, pubkey: string): Promise<boolean> {
+  return verifyGroupMessage({
+    pubkey,
+    message: messageInput(message),
+    signature: message.signature,
+  })
+}
+
+export function signReaction(masterSecret: Fr, reaction: Unsigned<GroupReaction>): Promise<string> {
+  return signGroupReaction({ masterSecret, reaction: reactionInput(reaction) })
+}
+
+/** False for any malformed input; never throws. */
+export function verifyReactionSignature(reaction: GroupReaction, pubkey: string): Promise<boolean> {
+  return verifyGroupReaction({
+    pubkey,
+    reaction: reactionInput(reaction),
+    signature: reaction.signature,
+  })
+}
+
+export function signNudge(masterSecret: Fr, nudge: Unsigned<GroupNudge>): Promise<string> {
+  return signGroupNudge({ masterSecret, nudge: nudgeInput(nudge) })
+}
+
+/** False for any malformed input; never throws. */
+export function verifyNudgeSignature(nudge: GroupNudge, pubkey: string): Promise<boolean> {
+  return verifyGroupNudge({ pubkey, nudge: nudgeInput(nudge), signature: nudge.signature })
+}
+
+const potInput = (pot: Unsigned<GroupPot>): GroupPotSigningInput => ({
+  groupId: pot.groupId,
+  potFragment: pot.potFragment,
+  ...(pot.name ? { name: pot.name } : {}),
+  by: pot.by,
+  startedAt: pot.startedAt,
+})
+
+export function signGroupPotEntry(masterSecret: Fr, pot: Unsigned<GroupPot>): Promise<string> {
+  return signGroupPot({ masterSecret, pot: potInput(pot) })
+}
+
+/** False for any malformed input; never throws. */
+export function verifyGroupPotSignature(pot: GroupPot, pubkey: string): Promise<boolean> {
+  return verifyGroupPot({ pubkey, pot: potInput(pot), signature: pot.signature })
 }

@@ -95,6 +95,81 @@ export interface GroupSettledEdge {
   settledAt?: number
 }
 
+/** One chat line in a group. Signed by its author, never edited. */
+export interface GroupMessage {
+  groupId: string
+  /** Minted by the author; reactions address it. `messageId` on the wire. */
+  id: string
+  /** Sanitize before signing, never after. */
+  text: string
+  sentBy: string
+  sentAt: number
+  /** Schnorr (s || e) over `canonicalMessageHash`. */
+  signature: string
+}
+
+export type GroupReactionSymbol = "heart" | "thumbs" | "laugh" | "fire"
+
+/** The fixed reaction set, in display order. */
+export const GROUP_REACTION_SYMBOL_ORDER: readonly GroupReactionSymbol[] = [
+  "heart",
+  "thumbs",
+  "laugh",
+  "fire",
+]
+
+/** One member adding or removing one symbol on one target. The newest per (target, symbol, member)
+ * is the state. */
+export interface GroupReaction {
+  groupId: string
+  /** An expense, message or nudge id, a round id, or a pot proposal hash. */
+  targetId: string
+  symbol: GroupReactionSymbol
+  action: "add" | "remove"
+  reactedBy: string
+  reactedAt: number
+  /** Schnorr (s || e) over `canonicalReactionHash`. */
+  signature: string
+}
+
+/** One member's reaction slot: the newest event in it is the state. */
+export function reactionSlot(r: Pick<GroupReaction, "targetId" | "symbol" | "reactedBy">): string {
+  return `${r.targetId}\u0000${r.symbol}\u0000${normalizeGroupTag(r.reactedBy)}`
+}
+
+/** Later wins; on a tie a remove wins, so every device lands on the same state. */
+export function reactionSupersedes(next: GroupReaction, current: GroupReaction): boolean {
+  if (next.reactedAt !== current.reactedAt) return next.reactedAt > current.reactedAt
+  return next.action === "remove" && current.action === "add"
+}
+
+/** One member asking another to settle up. */
+export interface GroupNudge {
+  groupId: string
+  /** `nudgeId` on the wire. */
+  id: string
+  fromTag: string
+  toTag: string
+  /** What `toTag` owes, when the nudger named it. */
+  amount?: bigint
+  nudgedAt: number
+  /** Schnorr (s || e) over `canonicalNudgeHash`. */
+  signature: string
+}
+
+/** A pot started inside a group, as announced to the roster. */
+export interface GroupPot {
+  groupId: string
+  /** The pot's link fragment, which is also its key. */
+  potFragment: string
+  name?: string
+  /** Who started it, and whose key signed. */
+  by: string
+  startedAt: number
+  /** Schnorr (s || e) over `canonicalGroupPotHash`. */
+  signature: string
+}
+
 /** Paid minus owed for one roster member. `net = paid - owed + settled`. */
 export interface MemberNet {
   tag: string
@@ -114,27 +189,37 @@ export const MAX_LEDGER_AMOUNT = 1n << 128n
 /** Cap on an expense description as measured on the wire. */
 export const EXPENSE_DESCRIPTION_MAX_BYTES = 64
 
+/** Cap on a chat message as measured on the wire. */
+export const GROUP_MESSAGE_MAX_BYTES = 280
+
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g
 
 /**
- * Normalizes a peer-supplied description for display and hashing. Over-long text is truncated on a
- * codepoint boundary rather than rejected, so a fat-fingered description never costs the whole
- * entry. Never throws.
+ * Normalizes peer-supplied text for display and hashing. Over-long text is truncated on a codepoint
+ * boundary rather than rejected, so a fat-fingered entry is never lost whole. Never throws.
  */
-export function sanitizeExpenseDescription(value: unknown): string {
+function sanitizeGroupText(value: unknown, maxBytes: number): string {
   if (typeof value !== "string") return ""
   const text = value.replace(CONTROL_CHARS, " ").trim().replace(/\s+/g, " ")
   const encoder = new TextEncoder()
-  if (encoder.encode(text).length <= EXPENSE_DESCRIPTION_MAX_BYTES) return text
+  if (encoder.encode(text).length <= maxBytes) return text
   let kept = ""
   let bytes = 0
   for (const char of text) {
     const width = encoder.encode(char).length
-    if (bytes + width > EXPENSE_DESCRIPTION_MAX_BYTES) break
+    if (bytes + width > maxBytes) break
     kept += char
     bytes += width
   }
   return kept.trimEnd()
+}
+
+export function sanitizeExpenseDescription(value: unknown): string {
+  return sanitizeGroupText(value, EXPENSE_DESCRIPTION_MAX_BYTES)
+}
+
+export function sanitizeGroupMessage(value: unknown): string {
+  return sanitizeGroupText(value, GROUP_MESSAGE_MAX_BYTES)
 }
 
 /**

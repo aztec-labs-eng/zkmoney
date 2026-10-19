@@ -10,21 +10,30 @@
  * is dropped on its own.
  */
 
-import type {
-  GroupExpense,
-  GroupExpenseVoid,
-  GroupSettledEdge,
-  GroupSettlementRound,
-  GroupSplitKind,
-  Settlement,
+import {
+  GROUP_REACTION_SYMBOL_ORDER,
+  type GroupExpense,
+  type GroupExpenseVoid,
+  type GroupMessage,
+  type GroupNudge,
+  type GroupPot,
+  type GroupReaction,
+  type GroupSettledEdge,
+  type GroupSettlementRound,
+  type GroupSplitKind,
+  type Settlement,
 } from "./ledgerTypes.js"
 
-/** The wire kinds a group ledger rides on. `group-settlement` carries a whole settle-up round. */
+/** The wire kinds a group rides on. `group-settlement` carries a whole settle-up round. */
 export const GROUP_LEDGER_WIRE_KINDS = [
   "group-expense",
   "group-expense-void",
   "group-settlement",
   "group-settled",
+  "group-message",
+  "group-reaction",
+  "group-nudge",
+  "group-pot",
 ] as const
 
 export type GroupLedgerWireKind = (typeof GROUP_LEDGER_WIRE_KINDS)[number]
@@ -80,9 +89,19 @@ function when(source: unknown, ...names: string[]): number | null {
 
 /** The tag whose signature and XMTP binding a message stands on. */
 export function ledgerAuthorTag(content: unknown): string | null {
-  const kind = field(content, "kind")
-  if (kind === "group-settled") return text(content, "senderTag", "fromTag")
-  return text(content, "senderTag", "recordedBy")
+  switch (field(content, "kind")) {
+    case "group-settled":
+    case "group-nudge":
+      return text(content, "senderTag", "fromTag")
+    case "group-message":
+      return text(content, "senderTag", "sentBy")
+    case "group-reaction":
+      return text(content, "senderTag", "reactedBy")
+    case "group-pot":
+      return text(content, "senderTag", "by")
+    default:
+      return text(content, "senderTag", "recordedBy")
+  }
 }
 
 export function parseGroupExpenseWire(content: unknown): GroupExpense | null {
@@ -172,4 +191,66 @@ export function parseGroupSettledWire(content: unknown): GroupSettledEdge | null
     ...(round ? { round } : {}),
     ...(settledAt !== null ? { settledAt } : {}),
   }
+}
+
+export function parseGroupMessageWire(content: unknown): GroupMessage | null {
+  const groupId = text(content, "groupId")
+  const id = text(content, "messageId", "id")
+  const body = text(content, "text")
+  const sentBy = text(content, "sentBy")
+  const sentAt = when(content, "sentAt")
+  const signature = text(content, "signature")
+  if (!groupId || !id || !body || !sentBy || sentAt === null || !signature) return null
+  return { groupId, id, text: body, sentBy, sentAt, signature }
+}
+
+export function parseGroupReactionWire(content: unknown): GroupReaction | null {
+  const groupId = text(content, "groupId")
+  const targetId = text(content, "targetId")
+  const symbol = GROUP_REACTION_SYMBOL_ORDER.find((s) => s === field(content, "symbol"))
+  const rawAction = field(content, "action")
+  const action = rawAction === "add" || rawAction === "remove" ? rawAction : null
+  const reactedBy = text(content, "reactedBy")
+  const reactedAt = when(content, "reactedAt")
+  const signature = text(content, "signature")
+  if (!groupId || !targetId || !symbol || !action || !reactedBy || reactedAt === null) return null
+  if (!signature) return null
+  return { groupId, targetId, symbol, action, reactedBy, reactedAt, signature }
+}
+
+export function parseGroupNudgeWire(content: unknown): GroupNudge | null {
+  const groupId = text(content, "groupId")
+  const id = text(content, "nudgeId", "id")
+  const fromTag = text(content, "fromTag")
+  const toTag = text(content, "toTag")
+  const nudgedAt = when(content, "nudgedAt")
+  const signature = text(content, "signature")
+  if (!groupId || !id || !fromTag || !toTag || nudgedAt === null || !signature) return null
+  const rawAmount = field(content, "amountAtomic")
+  let amount: bigint | undefined
+  if (rawAmount !== undefined) {
+    const parsed = money(content, "amountAtomic")
+    if (parsed === null || parsed <= 0n) return null
+    amount = parsed
+  }
+  return {
+    groupId,
+    id,
+    fromTag,
+    toTag,
+    ...(amount !== undefined ? { amount } : {}),
+    nudgedAt,
+    signature,
+  }
+}
+
+export function parseGroupPotWire(content: unknown): GroupPot | null {
+  const groupId = text(content, "groupId")
+  const potFragment = text(content, "potFragment")
+  const by = text(content, "by")
+  const startedAt = when(content, "startedAt")
+  const signature = text(content, "signature")
+  if (!groupId || !potFragment || !by || startedAt === null || !signature) return null
+  const name = text(content, "name")
+  return { groupId, potFragment, ...(name ? { name } : {}), by, startedAt, signature }
 }

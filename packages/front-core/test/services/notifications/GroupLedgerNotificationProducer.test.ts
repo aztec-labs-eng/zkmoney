@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach } from "vitest"
 import {
   AppNotificationStore,
   GroupLedgerNotificationProducer,
+  type GroupChatView,
   type GroupExpense,
   type GroupLedgerView,
   type GroupSettledEdge,
@@ -50,11 +51,17 @@ function emptyView(): GroupLedgerView {
   return { expenses: [], voided: [], voids: [], rounds: [], settled: [], malformed: 0 }
 }
 
-function build(view: Partial<GroupLedgerView>, myTag = "me", name: string | null = "Ski trip") {
+function build(
+  view: Partial<GroupLedgerView>,
+  myTag = "me",
+  name: string | null = "Ski trip",
+  chat: Partial<GroupChatView> = {},
+) {
   let listeners: ((groupId: string) => void)[] = []
   const store = new AppNotificationStore(new InMemoryStorage())
   const ledger = {
     list: async () => ({ ...emptyView(), ...view }),
+    listChat: async () => ({ messages: [], reactions: [], nudges: [], malformed: 0, ...chat }),
     subscribe: (listener: (groupId: string) => void) => {
       listeners.push(listener)
       return () => {
@@ -268,5 +275,59 @@ describe("GroupLedgerNotificationProducer", () => {
   it("stays silent while the viewer's own tag is unknown", async () => {
     const list = await run(build({ expenses: [expense({ id: "e1" })] }, ""))
     expect(list).toHaveLength(0)
+  })
+})
+
+describe("GroupLedgerNotificationProducer chat", () => {
+  const message = (id: string, sentBy: string, text = "Booked the cabin") => ({
+    groupId: GROUP,
+    id,
+    text,
+    sentBy,
+    sentAt: NOW - 1000,
+    signature: "0xsig",
+  })
+
+  it("mints for another member's message and not for the viewer's own", async () => {
+    const list = await run(
+      build({}, "me", "Ski trip", { messages: [message("m1", "bob"), message("m2", "@Me")] }),
+    )
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({
+      title: "Ski trip",
+      description: "@bob: Booked the cabin",
+      target: { type: "group.activity", groupId: GROUP },
+    })
+  })
+
+  it("does not mint twice when the same message is re-read", async () => {
+    const setup = build({}, "me", "Ski trip", { messages: [message("m1", "bob")] })
+    setup.producer.start()
+    await setup.producer.flush()
+    setup.notify()
+    await setup.producer.flush()
+    setup.producer.stop()
+    expect(await setup.store.list()).toHaveLength(1)
+  })
+
+  it("mints a nudge only for the member nudged", async () => {
+    const nudge = (id: string, toTag: string, amount?: bigint) => ({
+      groupId: GROUP,
+      id,
+      fromTag: "bob",
+      toTag,
+      ...(amount !== undefined ? { amount } : {}),
+      nudgedAt: NOW - 1000,
+      signature: "0xsig",
+    })
+    const list = await run(
+      build({}, "me", "Ski trip", {
+        nudges: [nudge("n1", "me", $(20)), nudge("n2", "carol"), nudge("n3", "me")],
+      }),
+    )
+    expect(list.map((n) => n.description).sort()).toEqual([
+      "@bob asked you to settle $20 in Ski trip",
+      "@bob asked you to settle up in Ski trip",
+    ])
   })
 })
