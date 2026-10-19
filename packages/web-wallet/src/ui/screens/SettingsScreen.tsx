@@ -30,6 +30,7 @@ import { useHideBalances } from "../prefs"
 import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/onboarding/openRegistration"
 import { ChooseNameSheet } from "../../features/onboarding/ChooseNameSheet"
+import { BrowserNotificationsRow } from "../../features/notifications/browserNotifications"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"
@@ -142,6 +143,7 @@ export function SettingsScreen() {
             label="Share anonymous usage data"
             trailing={<GradientToggle isOn={consent} onChange={(on) => void setConsent(on)} />}
           />
+          <BrowserNotificationsRow />
           <SettingsRow
             icon="at"
             label="Tag"

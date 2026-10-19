@@ -25,6 +25,7 @@ import {
   useOperationsInProgress,
 } from "../features/operations/operations"
 import { getWithdrawalStore } from "../features/withdraw/withdrawGateway"
+import { BrowserNotificationsCard } from "../features/notifications/browserNotifications"
 
 const panelOpen = createExternalState(false)
 
@@ -303,6 +304,7 @@ export function NotificationsPanel({
         </span>
       </div>
       <div className="ww-notifications__list">
+        {!scope && <BrowserNotificationsCard />}
         {rows.length === 0 && <p className="ww-notifications__empty">No notifications yet</p>}
         {rows.map(({ key, op, entry }) =>
           op ? (
