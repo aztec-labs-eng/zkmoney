@@ -24,3 +24,21 @@ To move the pin, change `walletCommit` to a v5 commit and rebuild. The adapter i
 A push to `next` that changes the bundle publishes it to the `source-generations` release as `generation-v5-<manifest sha256>.tar.zst`. The CI never replaces a published bundle. The deploys run `fetch:bundle` to download the pinned bundle, and build it only when the release has none.
 
 `manifest.json` records `protocol`, the `SOURCE_GENERATION_PROTOCOL` that the bundle speaks. The web wallet refuses a bundle of another protocol. Change the constant in `packages/core/src/types/sourceGeneration.ts` on any boundary change that a built bundle cannot serve.
+
+## Recover a retired resolver sender
+
+A retired version's profile can set `oxide.resolverL2Address` or an asset's `resolverL2Address`. The value is the resolver's L2 sender for that portal. The v5 bundle registers this sender without reading the live operator registry. Profiles without this field retain registry discovery.
+
+Use the operator artifacts from the retired deployment, not the current operator revision. Confirm the environment, source rollup, and portal against the deployment selection and receipt. Read the sender from that deployment's `watcher-account.json`:
+
+```shell
+jq -er '.account | select(test("^0x[0-9a-fA-F]{64}$"))' watcher-account.json
+```
+
+If the deployment retained `operator-entry.json`, read the same value from its recorded entry:
+
+```shell
+jq -er '.entry.l2Address | select(test("^0x[0-9a-fA-F]{64}$"))' operator-entry.json
+```
+
+Publish the value on the retired version's matching portal pin. Copy it to the matching asset pin if both pins name that portal. Do not substitute the current resolver's sender. Historical Oxide manifests do not contain this sender, so the manifest alone cannot supply it.
