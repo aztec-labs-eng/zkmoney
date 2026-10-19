@@ -1,6 +1,6 @@
 import { erc20Abi, formatUnits, type Address } from "viem"
 import { Network, readDepositFee } from "@obsidion/sdk"
-import { depositSipaImplementation, type SipaFundingToken } from "@obsidion/front-core"
+import { deploymentSipaRoute, type SipaFundingToken } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -86,7 +86,7 @@ export interface DepositDisplayFacts {
 }
 
 /**
- * Quote a deposit: the sweep fee read live off the portal's deposit implementation, and the portal's cap. The fee is
+ * Quote a deposit: the sweep fee read live off the deployment table's deposit row, and the portal's cap. The fee is
  * stamped on the record a deposit creates, so the detail sheet can reproduce it.
  */
 export async function loadDepositDisplayFacts(): Promise<DepositDisplayFacts> {
@@ -96,11 +96,7 @@ export async function loadDepositDisplayFacts(): Promise<DepositDisplayFacts> {
   const token = requireTupleField(tuple, "token") as Address
   const [decimals, sweepFeeAtomic, cap] = await Promise.all([
     publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
-    depositSipaImplementation(
-      publicClient,
-      requireTupleField(tuple, "sipaFactory") as Address,
-      requireTupleField(tuple, "portal") as Address,
-    ).then((implementation) => readDepositFee(publicClient, implementation)),
+    readDepositFee(publicClient, deploymentSipaRoute(tuple)),
     txAmountCap(publicClient, requireTupleField(tuple, "portal") as Address),
   ])
   return {

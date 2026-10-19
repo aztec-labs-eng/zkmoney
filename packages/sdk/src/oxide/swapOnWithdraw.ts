@@ -112,6 +112,8 @@ export function swapOutputForRoute(route: number): SwapEscrowOutput | undefined 
 
 /** Everything the portal, the executor and the escrow take out of a burn before the swap runs. */
 export interface SwapDeductions {
+  /** The plain withdrawal executor's `FEE()`. */
+  withdrawalFee: bigint
   /** The relayer tip the plain withdrawal executor pays out of the burn. */
   withdrawalRelayerTip: bigint
   proverTip: bigint
@@ -121,12 +123,18 @@ export interface SwapDeductions {
 
 /**
  * What the escrow actually swaps: the burn minus every deduction ahead of it. The portal takes the
- * prover tip, the executor pays the withdrawal relayer tip, then the escrow holds
+ * prover tip, the executor takes its fee and pays the withdrawal relayer tip, then the escrow holds
  * back its own relayer tip, so this — not the typed amount — is the quote's exact input and the
  * amount the route must be able to fill.
  */
 export function swapInputAmount(amount: bigint, deductions: SwapDeductions): bigint {
-  return amount - deductions.withdrawalRelayerTip - deductions.proverTip - deductions.relayerTip
+  return (
+    amount -
+    deductions.withdrawalFee -
+    deductions.withdrawalRelayerTip -
+    deductions.proverTip -
+    deductions.relayerTip
+  )
 }
 
 export function planSwapOnWithdraw(args: {
@@ -140,6 +148,7 @@ export function planSwapOnWithdraw(args: {
   recovery: SwapRecovery
   /** The gross burn amount, raw token units. */
   amount: bigint
+  withdrawalFee: bigint
   withdrawalRelayerTip: bigint
   proverTip: bigint
   /** DAI the escrow pays whoever completes the swap. */
@@ -156,8 +165,8 @@ export function planSwapOnWithdraw(args: {
   const swapInput = swapInputAmount(args.amount, args)
   if (swapInput <= daiForGas) {
     throw new Error(
-      `planSwapOnWithdraw: nothing left to swap — amount ${args.amount} minus withdrawalRelayerTip ` +
-        `${args.withdrawalRelayerTip}, proverTip ${args.proverTip} ` +
+      `planSwapOnWithdraw: nothing left to swap — amount ${args.amount} minus withdrawalFee ` +
+        `${args.withdrawalFee}, withdrawalRelayerTip ${args.withdrawalRelayerTip}, proverTip ${args.proverTip} ` +
         `and relayerTip ${args.relayerTip} leaves ${swapInput}, with ${daiForGas} of it for gas`,
     )
   }

@@ -51,6 +51,7 @@ import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
 import { LINK_READ_BUDGET_MS, readBefore, seededLink, watchLink } from "./linkStatus"
 import { paylinkSignupQuote } from "./paylinkSignupQuote"
+import { useActiveWithdrawalFee } from "../withdraw/withdrawalFee"
 import { useRegistrationSpeed } from "./registrationProverTip"
 import { SpeedRow } from "../withdraw/speedChoice"
 import {
@@ -634,11 +635,13 @@ export function useClaimLinkFlow(
     !submitted
   const reviewRecord = continuation?.record
   const reviewTerms = useRegistrationTerms(reviewRecord?.account, reviewRecord?.tag)
+  const reviewWithdrawalFee = useActiveWithdrawalFee(reviewShown)
   const reviewSpeed = useRegistrationSpeed({
     active: reviewShown,
     node: obsidionWallet?.node,
     noteAmount: paylinkAmount,
     schedule: reviewSchedule,
+    withdrawalFee: reviewWithdrawalFee,
     initialSpeed: reviewTerms?.speed,
     onCommit: (tip, speed) => {
       if (reviewRecord)
@@ -687,13 +690,14 @@ export function useClaimLinkFlow(
       // background, its status the review's word.
       <ClaimReviewStep
         quote={
-          !reviewSchedule || proverTip === undefined
+          !reviewSchedule || proverTip === undefined || reviewWithdrawalFee === undefined
             ? undefined
             : paylinkSignupQuote({
                 ...(paylinkAmount !== undefined ? { paylink: paylinkAmount } : {}),
                 schedule: reviewSchedule,
                 sweepFee,
                 proverTip,
+                withdrawalFee: reviewWithdrawalFee,
               })
         }
         tokenSymbol={WALLET_TOKEN_SYMBOL}

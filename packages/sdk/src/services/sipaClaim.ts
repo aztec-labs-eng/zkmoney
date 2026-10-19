@@ -46,6 +46,7 @@ import {
   type SipaRecoveryArgs,
 } from "@oxide/l1-contracts/sipa_recovery.js"
 import { chunkedContractEvents } from "./l1Logs.js"
+import { readSipaPortalTerms, type SipaRoute } from "../oxide/sipaPortalTerms.js"
 import { readSipaEvents, type SipaEvent } from "@oxide/oxide-client/sipa_event_calls.js"
 import type { PrivateEventFilter, Wallet } from "@aztec-labs/aztec.js/wallet"
 import { OxideTokenContract } from "@obsidion/contracts"
@@ -436,7 +437,7 @@ export interface SipaFundingStatus {
   balance: bigint
   /** `balance` in the fee's denomination: the figure to compare with `fee` and the cap. */
   scaledBalance: bigint
-  /** The implementation's `depositFee()`: the floor a sweep pays the relayer. */
+  /** The route's fee: the floor a sweep pays. */
   fee: bigint
   sweepable: boolean
 }
@@ -448,10 +449,9 @@ export interface SipaFundingStatus {
  * measures that credited amount. `recoverERC20` is the only exit outside the window.
  * `balance = 0` after a sweep is normal.
  *
- * `implementation` is the SIPA's intent implementation — the one the address commits to, whose
- * `depositFee()` the sweep charges. It is read only without `params.fee`, which supplies the floor
- * when the caller already holds it, so one read serves every SIPA of that implementation.
- * `txAmountCap` is the portal's `TX_AMOUNT_CAP()`.
+ * `route` is the forwarding-table row the sweep charges. It is read only without `params.fee`,
+ * which supplies the floor when the caller already holds it. `txAmountCap` is the portal's
+ * `TX_AMOUNT_CAP()`.
  *
  * `params.balanceScale` normalizes the balance into the fee's denomination when the sent token's
  * decimals differ (mainnet: the sweep swaps USDC/USDT ~1:1 into 18-dec DAI, which the fee and the
@@ -466,7 +466,7 @@ export async function readSipaFundingStatus(
     balanceScale?: bigint
     /** The balance when the caller already read it; skips the `balanceOf` read. */
     balance?: bigint
-  } & ({ fee: bigint; implementation?: Address } | { fee?: undefined; implementation: Address }),
+  } & ({ fee: bigint; route?: SipaRoute } | { fee?: undefined; route: SipaRoute }),
 ): Promise<SipaFundingStatus> {
   const [balance, fee] = await Promise.all([
     params.balance ??
@@ -476,7 +476,7 @@ export async function readSipaFundingStatus(
         functionName: "balanceOf",
         args: [params.sipa],
       } as never) as Promise<bigint>),
-    params.fee !== undefined ? params.fee : readDepositFee(publicClient, params.implementation),
+    params.fee !== undefined ? params.fee : readDepositFee(publicClient, params.route),
   ])
   const scaledBalance = balance * (params.balanceScale ?? 1n)
   return {
@@ -488,24 +488,18 @@ export async function readSipaFundingStatus(
 }
 
 /**
- * The deposit fee an intent implementation charges — a `SIPABase` immutable, so each intent family
- * prices its own sweep and a registration (which registers a name on the way through) costs more
- * than a plain deposit. It is the deposit floor. The receive UX pre-checks the send against it: a
- * sweep at or below it hard-reverts, and a third-party sender has no client guard, which is why the
- * recovery affordance exists.
+ * The fee a sweep on `route` pays: the row's sweep tip plus its beneficiary fee. Each intent has
+ * its own row, so a registration costs more than a plain deposit. It is the deposit floor. The
+ * receive UX pre-checks the send against it: a sweep at or below it hard-reverts, and a third-party
+ * sender has no client guard, which is why the recovery affordance exists.
  *
- * Read off the IMPLEMENTATION, never a clone: the quote a payer is shown exists before any SIPA is
- * deployed, and a clone only delegatecalls back to this same immutable.
+ * Read off the table, never a clone: the quote a payer is shown exists before any SIPA is deployed.
  */
 export async function readDepositFee(
   publicClient: PublicClient,
-  implementation: Address,
+  route: SipaRoute,
 ): Promise<bigint> {
-  return (await publicClient.readContract({
-    address: implementation,
-    abi: SIPAAbi,
-    functionName: "depositFee",
-  } as never)) as bigint
+  return (await readSipaPortalTerms(publicClient, route)).depositFee
 }
 
 /** The L1 transaction target + calldata for a recipient-self-sweep. */

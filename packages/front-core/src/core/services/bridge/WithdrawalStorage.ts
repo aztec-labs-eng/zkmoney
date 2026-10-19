@@ -74,6 +74,7 @@ function mergeWithdrawalRecords(
     blockNumber: incoming.blockNumber ?? existing.blockNumber,
     rawAmount: incoming.rawAmount ?? existing.rawAmount,
     relayerTip: incoming.relayerTip ?? existing.relayerTip,
+    withdrawalFee: incoming.withdrawalFee ?? existing.withdrawalFee,
     withdrawalId: incoming.withdrawalId ?? existing.withdrawalId,
     l1TxHash: incoming.l1TxHash ?? existing.l1TxHash,
     receivedAmount: incoming.receivedAmount ?? existing.receivedAmount,

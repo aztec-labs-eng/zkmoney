@@ -3,7 +3,8 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxHash, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { OxidePortalContract } from "@oxide/l1-contracts"
-import { withdrawalExecutionAmount } from "@oxide/oxide-lib/executor.js"
+import { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
+import { plainWithdrawalNetAmount } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { keccak256, toHex, type Address } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch, OxideEnvTuple } from "@obsidion/core/types"
@@ -132,7 +133,10 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
 
   /** What leaves a withdrawal of `amount` before it reaches its recipient. */
   private async exitFee(amount: bigint): Promise<bigint> {
-    return amount - withdrawalExecutionAmount(amount, 0n) + WITHDRAW_RELAYER_TIP
+    const executor = this.options.source.tuple.plainWithdrawalExecutor
+    if (!executor) throw new Error("The source deployment has no plain withdrawal executor")
+    const fee = await readPlainWithdrawalFee(this.options.client, EthAddress.fromString(executor))
+    return amount - plainWithdrawalNetAmount(amount, 0n, fee) + WITHDRAW_RELAYER_TIP
   }
 
   private async ordinaryFee() {
@@ -208,7 +212,7 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
       {
         userAccount: o.account,
         useRawAmount: true,
-        withdrawal: { tuple: o.source.tuple },
+        withdrawal: { tuple: o.source.tuple, l1: o.client },
         onTxHash: async (hash) => {
           signal?.throwIfAborted()
           batch.burnTx = hash

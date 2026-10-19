@@ -42,6 +42,7 @@ export function useRegistrationSpeed({
   node,
   noteAmount,
   schedule,
+  withdrawalFee,
   initialSpeed = "faster",
   onCommit,
   commitKey,
@@ -51,6 +52,8 @@ export function useRegistrationSpeed({
   node?: WithdrawalSpeedupNode
   noteAmount?: bigint
   schedule?: RegistrationSchedule
+  /** The source executor's withdrawal fee. */
+  withdrawalFee?: bigint
   initialSpeed?: WithdrawalSpeed
   onCommit: (tip: bigint, speed: WithdrawalSpeed) => void
   commitKey?: string
@@ -65,8 +68,8 @@ export function useRegistrationSpeed({
   })
   const offer = choice.offer
   const covers =
-    offer && noteAmount !== undefined && schedule
-      ? goldenTicketCoverage(noteAmount, schedule, offer.proverTip).covers
+    offer && noteAmount !== undefined && schedule && withdrawalFee !== undefined
+      ? goldenTicketCoverage(noteAmount, schedule, offer.proverTip, withdrawalFee).covers
       : undefined
   const outcome = useSpeedOutcome(choice, covers, REGISTRATION_TIP_BLOCKED_COPY)
   const unread = !schedule || choice.loading || (offer !== undefined && noteAmount === undefined)

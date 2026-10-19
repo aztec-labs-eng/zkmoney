@@ -1,5 +1,11 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { quoteSkyEscrowTip, quoteSkyReleaseTip, SkyTipExceedsFundingError } from "@obsidion/sdk"
+import {
+  quoteSkyEscrowTip,
+  quoteSkyReleaseTip,
+  readPlainWithdrawalFee,
+  SkyTipExceedsFundingError,
+} from "@obsidion/sdk"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { SkyEscrowFactoryAbi, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { erc4626Abi, type Address, type PublicClient } from "viem"
 import type { SavingsDirection, SavingsQuote } from "./types"
@@ -77,7 +83,23 @@ export interface SavingsQuoteDeps {
   factory: SkyFactory
 }
 
-/** The burn's value and the tip its release offers. */
+/**
+ * What the source's withdrawal executor takes from the burn. A move in releases through main's plain
+ * executor; a move out through the Sky withdrawal executor, which charges no fee.
+ */
+export function readSavingsWithdrawalFee(
+  client: Pick<PublicClient, "readContract">,
+  deployments: SavingsDeployments,
+  direction: SavingsDirection,
+): Promise<bigint> {
+  if (direction === "out") return Promise.resolve(0n)
+  return readPlainWithdrawalFee(
+    client,
+    EthAddress.fromString(tupleField(deployments.main, "plainWithdrawalExecutor")),
+  )
+}
+
+/** The burn's value, the executor's fee and the tip its release offers. */
 async function releaseLeg(
   deps: SavingsQuoteDeps,
   direction: SavingsDirection,
@@ -95,19 +117,20 @@ async function releaseLeg(
       functionName: "convertToAssets",
       args: [shares],
     })
-  const [releaseTip, value] = await Promise.all([
+  const [releaseTip, value, withdrawalFee] = await Promise.all([
     paid.releaseTip ??
       quoteSkyReleaseTip(client, tupleField(source, "withdrawalSubsidy"), route).then(
         (release) => release.relayerTip,
       ),
     direction === "in" ? amount : toDai(amount),
+    readSavingsWithdrawalFee(client, deps.deployments, direction),
   ])
-  return { source, route, releaseTip, value }
+  return { source, route, releaseTip, value, withdrawalFee }
 }
 
 /**
- * Prices a move the way the escrow settles it: the release tip comes off the burn and the escrow's
- * run pays its tip.
+ * Prices a move the way the escrow settles it: the executor's fee and the release tip come off the
+ * burn and the escrow's run pays its tip.
  */
 export async function quoteSavingsMove(
   deps: SavingsQuoteDeps,
@@ -116,9 +139,14 @@ export async function quoteSavingsMove(
 ): Promise<SavingsQuote> {
   const { client, factory } = deps
   const { main } = deps.deployments
-  const { source, route, releaseTip, value } = await releaseLeg(deps, direction, amount)
-  const escrowFunding = value - releaseTip
-  if (escrowFunding <= 0n) throw new SavingsFeeError(releaseTip)
+  const { source, route, releaseTip, value, withdrawalFee } = await releaseLeg(
+    deps,
+    direction,
+    amount,
+  )
+  const released = withdrawalFee + releaseTip
+  const escrowFunding = value - released
+  if (escrowFunding <= 0n) throw new SavingsFeeError(released)
   const tip = await quoteSkyEscrowTip(
     client,
     {
@@ -130,15 +158,16 @@ export async function quoteSavingsMove(
     { route, escrowFunding, sender: factory.address },
   ).catch((err: unknown) => {
     if (err instanceof SkyTipExceedsFundingError)
-      throw new SavingsFeeError(releaseTip + err.tip.relayerTip)
+      throw new SavingsFeeError(released + err.tip.relayerTip)
     throw err
   })
   const net = escrowFunding - tip.relayerTip
-  if (net <= 0n) throw new SavingsFeeError(releaseTip + tip.relayerTip)
+  if (net <= 0n) throw new SavingsFeeError(released + tip.relayerTip)
   return {
     direction,
     amount,
     value,
+    withdrawalFee,
     releaseTip,
     escrowTip: tip.relayerTip,
     escrowFunding,
@@ -158,7 +187,7 @@ export async function expectedSavingsNet(
   amount: bigint,
   paid: { escrowTip: bigint; releaseTip?: bigint },
 ): Promise<bigint> {
-  const { releaseTip, value } = await releaseLeg(deps, direction, amount, paid)
-  const net = value - releaseTip - paid.escrowTip
+  const { releaseTip, value, withdrawalFee } = await releaseLeg(deps, direction, amount, paid)
+  const net = value - withdrawalFee - releaseTip - paid.escrowTip
   return net > 0n ? net : 0n
 }

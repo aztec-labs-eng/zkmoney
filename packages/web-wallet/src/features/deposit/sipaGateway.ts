@@ -67,7 +67,6 @@ import {
 } from "@obsidion/sdk"
 import {
   deploymentScanRange,
-  depositSipaImplementation,
   deriveSelfSipaKey,
   deriveStealthKey,
   deriveBootstrapKey,
@@ -583,25 +582,18 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return this.meta
   }
 
-  /** This portal's deposit implementation — the one every address this gateway hands out clones,
-   *  and whose `depositFee()` their sweep pays. */
-  private async depositImplementation(tuple: OxideEnvTuple): Promise<Address> {
-    return depositSipaImplementation(
-      this.publicClient,
-      requireTupleField(tuple, "sipaFactory") as Address,
-      requireTupleField(tuple, "portal") as Address,
-    )
-  }
-
   async depositFee(): Promise<string> {
     const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
     return formatUnits(await this.quotedFee(tuple), meta.decimals)
   }
 
-  /** What a deposit costs: the sweep fee. */
+  /** What a deposit costs: the fee of the deployment table's deposit row. */
   private async quotedFee(tuple: OxideEnvTuple): Promise<bigint> {
-    const implementation = await this.depositImplementation(tuple)
-    return readDepositFee(this.publicClient, implementation)
+    return readDepositFee(this.publicClient, {
+      forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
+      token: requireTupleField(tuple, "token") as Address,
+      intent: OxideSipaIntent.Deposit,
+    })
   }
 
   /**
@@ -981,7 +973,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       nonce,
       publicClient: this.publicClient,
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-      portal: requireTupleField(tuple, "portal") as Address,
+      forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
       rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
     })
     await this.store.load()

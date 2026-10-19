@@ -356,6 +356,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         amount: formatUnits(amount, DEFAULT_DECIMALS),
         rawAmount: amount.toString(),
         relayerTip: priced.releaseTip.toString(),
+        ...(priced.withdrawalFee ? { withdrawalFee: priced.withdrawalFee.toString() } : {}),
         tokenSymbol: token.symbol,
         phase: "submitting",
         startTime: Date.now(),

@@ -118,12 +118,15 @@ export async function setupSipaDiscovery(deps: {
   // shared per-network anti-squatter policy — a squatter can copy every record
   // field except the owner key (testnet prefers the known operator; mainnet
   // fails closed on ambiguity).
-  const select = (t: OxideEnvTuple) =>
-    selectManifestResolverOperator(records, {
-      portal: t.portal,
+  const select = (t: OxideEnvTuple) => {
+    if (!t.forwardingTable)
+      throw new Error(`oxide manifest entry ${t.version} lacks forwardingTable`)
+    return selectManifestResolverOperator(records, {
+      forwardingTable: t.forwardingTable,
       resolverGatewayUrl: t.resolverGatewayUrl,
       ...resolverSelectionPolicy(network),
     })
+  }
   let resolver: SipaResolverOperatorRecord
   try {
     resolver = select(tuple)

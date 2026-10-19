@@ -13,12 +13,15 @@ import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { tokenAmount, usdFigure } from "../../ui/format"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
+import { activeWithdrawalFee, withdrawalExecutorFee } from "./withdrawalFee"
 
 /** The market fee a swap's relayer tip was priced at. */
 export type SwapGas = Pick<RelayerTipEstimate, "baseFee" | "priorityFee">
 
 /** The DAI a route takes off the burn, priced live. */
 export interface WithdrawalFee {
+  /** What the plain withdrawal executor keeps from the burn. */
+  withdrawalFee: bigint
   /** What the plain withdrawal executor pays whoever finalizes the release on L1. */
   withdrawalRelayerTip: bigint
   /** DAI the escrow commits to paying whoever runs the swap: 1.1x the relayer's simulated floor.
@@ -117,14 +120,19 @@ function swapSimulator(client: PublicClient, tuple: OxideEnvTuple): SwapOnWithdr
   return simulatorCache.simulator
 }
 
-function routeFee(proverTip: bigint, tip?: RelayerTipEstimate): WithdrawalFee {
+function routeFee(
+  proverTip: bigint,
+  withdrawalFee: bigint,
+  tip?: RelayerTipEstimate,
+): WithdrawalFee {
   const swapRelayerTip = tip?.relayerTip ?? 0n
   return {
+    withdrawalFee,
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     swapRelayerTip,
     ...(tip ? { swapGas: { baseFee: tip.baseFee, priorityFee: tip.priorityFee } } : {}),
     proverTip,
-    floorAtomic: WITHDRAW_RELAYER_TIP + proverTip + swapRelayerTip,
+    floorAtomic: withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip + swapRelayerTip,
   }
 }
 
@@ -143,19 +151,20 @@ export async function simulateSwapForTuple(
   const simulator = swapSimulator(l1PublicClient(getConfig()), tuple)
   const proverTip = args.proverTip ?? 0n
   const daiForGas = args.daiForGas ?? 0n
-  const fee = (tip: RelayerTipEstimate): WithdrawalFee => routeFee(proverTip, tip)
-  // An amount the withdrawal's tips and the gas swap consume cannot be simulated; price the route
-  // instead.
+  const withdrawalFee = await withdrawalExecutorFee(tuple)
+  const fee = (tip: RelayerTipEstimate): WithdrawalFee => routeFee(proverTip, withdrawalFee, tip)
+  // An amount the withdrawal's fee, its tips and the gas swap consume cannot be simulated; price
+  // the route instead.
   const exact =
     args.amountAtomic !== undefined &&
-    args.amountAtomic > WITHDRAW_RELAYER_TIP + proverTip + daiForGas
+    args.amountAtomic > withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip + daiForGas
       ? args.amountAtomic
       : undefined
   try {
     const simulation = await simulator.simulate({
       output: args.output,
       amount: exact ?? REFERENCE_AMOUNT,
-      deductions: { withdrawalRelayerTip: WITHDRAW_RELAYER_TIP, proverTip },
+      deductions: { withdrawalFee, withdrawalRelayerTip: WITHDRAW_RELAYER_TIP, proverTip },
       recipient: args.recipient ?? REFERENCE_RECIPIENT,
       daiForGas,
     })
@@ -178,7 +187,7 @@ export async function simulateSwapForTuple(
 
 /**
  * Live pricing for one receive asset: the route's fee and, for an amount, its output estimate. The
- * direct route's fee is the fixed tips, so it reads nothing. A swap route, and DAI with a gas swap,
+ * direct route's fee is the executor's fee and the fixed tips, so it reads only the executor's fee. A swap route, and DAI with a gas swap,
  * runs the simulator on the debounced amount and re-runs it every
  * {@link SWAP_QUOTE_REFRESH_MS} while it stays selected. A simulation that fails leaves the route
  * unavailable — there is no fallback tip to offer the relayer.
@@ -190,6 +199,7 @@ export function useSwapSimulation({
   network,
   sourceKey = "active",
   simulate = simulateSwap,
+  readFee = activeWithdrawalFee,
   proverTip = 0n,
   daiForGas = 0n,
   debounceMs = 300,
@@ -202,6 +212,8 @@ export function useSwapSimulation({
   network: Network
   sourceKey?: string
   simulate?: SimulateSwap
+  /** The source executor's withdrawal fee. */
+  readFee?: () => Promise<bigint>
   /** Offered on the burn; every route's fee includes it. */
   proverTip?: bigint
   /** DAI the escrow swaps to ETH for the recipient; the route then always rides an escrow. */
@@ -229,6 +241,28 @@ export function useSwapSimulation({
     route: string
     state: WithdrawalQuoteState
   }>({ key: requestKey, scope, route, state: { status: "idle" } })
+  const [executorFee, setExecutorFee] = useState<{ scope: string; fee?: bigint }>()
+  useEffect(() => {
+    let active = true
+    readFee().then(
+      (fee) => active && setExecutorFee({ scope, fee }),
+      () => active && setExecutorFee({ scope }),
+    )
+    return () => {
+      active = false
+    }
+  }, [readFee, scope])
+  const feeRead = executorFee?.scope === scope ? executorFee : undefined
+  const directState = (amount?: bigint): WithdrawalQuoteState =>
+    !feeRead
+      ? { status: "loading" }
+      : feeRead.fee === undefined
+      ? { status: "unavailable" }
+      : {
+          status: "ready",
+          fee: routeFee(proverTip, feeRead.fee),
+          estimate: echoEstimate(amount),
+        }
 
   useEffect(() => {
     const setState = (state: WithdrawalQuoteState) =>
@@ -237,8 +271,8 @@ export function useSwapSimulation({
       current.scope === scope && current.route === route ? current.state.fee : undefined
     const amount = amountAtomic !== undefined && amountAtomic > 0n ? amountAtomic : undefined
     if (direct) {
-      // The typed amount is what lands and the fee is the fixed tips, so both are answered outright.
-      setState({ status: "ready", fee: routeFee(proverTip), estimate: echoEstimate(amount) })
+      // The typed amount is what lands and the fee is the executor's fee plus the fixed tips.
+      setState(directState(amount))
       return
     }
     // Testnet has no swap stack; sandbox and mainnet both deploy one.
@@ -286,6 +320,7 @@ export function useSwapSimulation({
     daiForGas,
     debounceMs,
     direct,
+    feeRead,
     network,
     proverTip,
     receiveAsset,
@@ -300,16 +335,15 @@ export function useSwapSimulation({
   // Effects in consumers run before this hook's state reset is rendered. Never expose a ready
   // quote from the previous inputs during that render, even if its simulation already finished.
   // The direct route's quote is the new inputs themselves, so it answers without waiting.
+  if (direct) return directState(amountAtomic)
   if (snapshot.key === requestKey) return snapshot.state
-  if (direct)
-    return { status: "ready", fee: routeFee(proverTip), estimate: echoEstimate(amountAtomic) }
   const fee = snapshot.scope === scope && snapshot.route === route ? snapshot.state.fee : undefined
   return { status: "loading", fee }
 }
 
 /**
- * The atomic floor an amount has to clear to leave anything behind: the withdrawal relayer tip and the
- * prover tip on any route, plus the relayer tip a swap commits to, so `planSwapOnWithdraw`
+ * The atomic floor an amount has to clear to leave anything behind: the executor's fee, the withdrawal
+ * relayer tip and the prover tip on any route, plus the relayer tip a swap commits to, so `planSwapOnWithdraw`
  * has something left to swap. Zero until the route is priced — the form then only applies its own
  * minimum, and a too-small swap would still be caught at plan time.
  */

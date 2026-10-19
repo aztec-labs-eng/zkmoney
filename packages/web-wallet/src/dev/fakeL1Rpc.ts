@@ -16,13 +16,19 @@ export const DEMO_L1_ACCOUNT = "0x7c4a1b9d2ef3a5b60c81de4f72a93b5c6d0e8f14" as H
  *  balance guards pass. */
 export const DEMO_SIPA_BALANCE = 2_500_000_000_000_000_000n
 
-/** The implementation's `depositFee()` — the relayer's sweep fee, at the deployed figure. */
+/** The forwarding-table deposit row's sweep tip — the relayer's sweep fee, at the deployed figure. */
 export const DEMO_DEPOSIT_FEE = 250_000_000_000_000_000n
+
+/** The plain withdrawal executor's `FEE()`, at the deployed figure. */
+export const DEMO_WITHDRAWAL_FEE = 100_000_000_000_000_000n
+
+/** The portal every forwarding-table row names. */
+export const DEMO_PORTAL = "0xde1100000000000000000000000000000000da01" as Address
 
 /** The portal's `TX_AMOUNT_CAP()`: the most one sweep may deposit. */
 export const DEMO_TX_AMOUNT_CAP = 5166n * 10n ** 18n
 
-/** What `SIPAFactory.{deposit,registration}ImplementationFor` answers; only its shape matters here. */
+/** What `SIPAFactory.implementationFor` answers for every intent; only its shape matters here. */
 const DEMO_SIPA_IMPLEMENTATION = 0x5117a0000000000000000000000000000000119en
 
 /** The deposit token: the portal's underlying. */
@@ -53,13 +59,15 @@ const GAS_PRICE = 1_500_000_000n
 const BLOCK_TIME_MS = 2_000
 
 const SELECTOR = {
-  depositFee: toFunctionSelector("depositFee()"),
+  rowFor: toFunctionSelector("rowFor(address,uint8)"),
+  withdrawalFee: toFunctionSelector("FEE()"),
   txAmountCap: toFunctionSelector("TX_AMOUNT_CAP()"),
   underlying: toFunctionSelector("UNDERLYING()"),
   teeRegistry: toFunctionSelector("TEE_REGISTRY()"),
   name: toFunctionSelector("name()"),
-  implementationFor: toFunctionSelector("implementationFor(address,uint8)"),
-  predictSIPA: toFunctionSelector("predictSIPA(address,bytes32,address,uint256,bool)"),
+  implementationFor: toFunctionSelector("implementationFor(uint8)"),
+  predictSIPA: toFunctionSelector("predictSIPA(address,bytes32,bytes32,uint256,bool,address)"),
+  predictLegacySIPA: toFunctionSelector("predictSIPA(address,bytes32,address,uint256,bool)"),
   isWithdrawalSpent: toFunctionSelector("$isWithdrawalSpent(bytes32)"),
   decimals: toFunctionSelector("decimals()"),
   symbol: toFunctionSelector("symbol()"),
@@ -128,7 +136,14 @@ function contractRead(data?: Hex, to?: string): Hex {
       return encodeAbiParameters([{ type: "string" }], [token.symbol])
     if (selector === SELECTOR.balanceOf) return word(token.balance)
   }
-  if (selector === SELECTOR.depositFee) return word(DEMO_DEPOSIT_FEE)
+  // Every token and intent routes to the one portal, at the deposit tip and no beneficiary fee.
+  if (selector === SELECTOR.rowFor) {
+    return encodeAbiParameters(
+      [{ type: "address" }, { type: "address" }, { type: "uint128" }, { type: "uint128" }],
+      [DEMO_PORTAL, `0x${"00".repeat(20)}`, 0n, DEMO_DEPOSIT_FEE],
+    )
+  }
+  if (selector === SELECTOR.withdrawalFee) return word(DEMO_WITHDRAWAL_FEE)
   if (selector === SELECTOR.txAmountCap) return word(DEMO_TX_AMOUNT_CAP)
   // The token immutables read the portal's underlying and TEE registry, and the underlying's name.
   if (selector === SELECTOR.underlying) {
@@ -157,7 +172,7 @@ function contractRead(data?: Hex, to?: string): Hex {
   if (selector === SELECTOR.inbox) {
     return encodeAbiParameters([{ type: "address" }], [DEMO_INBOX_ADDRESS])
   }
-  if (selector === SELECTOR.predictSIPA) {
+  if (selector === SELECTOR.predictSIPA || selector === SELECTOR.predictLegacySIPA) {
     // `intentHash` is the second argument: skip the selector and the `implementation` word.
     const sipa = predictions.get(commitmentKey(data!.slice(74, 138)))
     return word(BigInt(sipa ?? `0x${"00".repeat(20)}`))

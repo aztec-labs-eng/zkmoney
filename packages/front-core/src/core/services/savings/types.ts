@@ -25,6 +25,8 @@ export interface SavingsQuote {
   amount: bigint
   /** The DAI value of `amount`. */
   value: bigint
+  /** The DAI the source's withdrawal executor takes from the burn. */
+  withdrawalFee: bigint
   /** The DAI the release pays the relayer. */
   releaseTip: bigint
   /** The DAI the escrow pays whoever runs it. */

@@ -52,6 +52,8 @@ import {
   readBlockTimeMs,
   readDepositFee,
   readDepositMessageKey,
+  readDepositSIPAImplementation,
+  readRegistrationSIPAImplementation,
   readFundingTransfersMany,
   readRecoveredEvents,
   readRecoveredEventsMany,
@@ -66,13 +68,13 @@ import {
 } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
-import { OxidePortalAbi } from "@oxide/l1-contracts"
+import { OxidePortalAbi, type SipaIntent } from "@oxide/l1-contracts"
 import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
 import { isAlreadyClaimedError } from "./depositClaimErrors"
+import { deploymentSipaRoute, sipaRecordIntent } from "./sipaRoute"
 export { isAlreadyClaimedError }
-import { depositSipaImplementation, registrationSipaImplementation } from "./sipaImplementations"
 import {
   firstFunding,
   NATIVE_ETH,
@@ -280,16 +282,12 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   }
 
   // A received deposit is the deposit intent, so its clone delegates to the factory's deposit
-  // implementation; the offline address derivation needs it. The portal's pointer is read rather than
-  // the tuple's `depositSIPAImplementation` on purpose: this rail follows the live generation, and
-  // the pointer is what the deposit-address side sent the payer to. Retired generations are the
-  // historic probe's job, and it must not read this pointer at all.
+  // implementation; the offline address derivation needs it. The factory's pointer is read rather
+  // than the tuple's `depositSIPAImplementation` on purpose: the pointer is what the deposit-address
+  // side sent the payer to. Retired generations are the historic probe's job, and it must not read
+  // this pointer at all.
   const depositImplementation = EthAddress.fromString(
-    await depositSipaImplementation(
-      deps.publicClient,
-      tuple.sipaFactory as Address,
-      tuple.portal as Address,
-    ),
+    await readDepositSIPAImplementation(deps.publicClient, tuple.sipaFactory as Address),
   )
 
   const events = await fetchSipaEvents(
@@ -322,27 +320,26 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   const head = await deps.publicClient.getBlockNumber({ cacheTime: 0 })
   const now = Date.now()
 
-  // Priced off the implementation the address derives from, one read per implementation per run —
-  // and none at all if no SIPA reaches the probe. A failed read is dropped from the map, so one
+  // Priced off the table row the address's intent sweeps through, one read per intent per run — and
+  // none at all if no SIPA reaches the probe. A failed read is dropped from the map, so one
   // transient RPC error leaves only its own event unpriced.
-  const fees = new Map<string, Promise<bigint>>()
-  const feeFor = (implementation: EthAddress) => {
-    const key = implementation.toString() as Address
-    const cached = fees.get(key)
+  const fees = new Map<SipaIntent, Promise<bigint>>()
+  const feeFor = (intent: SipaIntent) => {
+    const cached = fees.get(intent)
     if (cached) return cached
-    const pending = readDepositFee(deps.publicClient, key)
-    fees.set(key, pending)
+    const pending = readDepositFee(deps.publicClient, deploymentSipaRoute(tuple, intent))
+    fees.set(intent, pending)
     pending.catch(() => {
-      if (fees.get(key) === pending) fees.delete(key)
+      if (fees.get(intent) === pending) fees.delete(intent)
     })
     return pending
   }
+  let registrationRead: Promise<EthAddress> | undefined
   const registrationImplementation = () =>
-    registrationSipaImplementation(
+    (registrationRead ??= readRegistrationSIPAImplementation(
       deps.publicClient,
       tuple.sipaFactory as Address,
-      tuple.portal as Address,
-    ).then((address) => EthAddress.fromString(address))
+    ).then((address) => EthAddress.fromString(address)))
   // The sweep window's ceiling. A per-portal immutable, so one lazy read per run.
   let capRead: Promise<bigint> | undefined
   const txAmountCap = () => {
@@ -681,7 +678,7 @@ async function readDueScans(
 interface SyncRunContext {
   head: bigint
   now: number
-  feeFor: (implementation: EthAddress) => Promise<bigint>
+  feeFor: (intent: SipaIntent) => Promise<bigint>
   registrationImplementation: () => Promise<EthAddress>
   /** `OxidePortal.TX_AMOUNT_CAP()`: the most one sweep may credit. */
   txAmountCap: () => Promise<bigint>
@@ -711,6 +708,8 @@ async function syncOneEvent(
   const accountProtocol = tuple.sipaRecoveryProtocol === "account"
   if (accountProtocol && (!deps.recoveryAccount || !tuple.accountFactory))
     throw new Error("SIPA discovery needs the recovery account")
+  if (accountProtocol && !tuple.forwardingTable)
+    throw new Error("SIPA discovery needs the deployment's forwarding table")
   const recoveryCommitment = accountProtocol
     ? deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(deps.recoveryAccount!))
     : undefined
@@ -724,7 +723,11 @@ async function syncOneEvent(
       resweepable: sipaEvent.resweepable,
     }
     return accountProtocol
-      ? computeAccountSIPAAddress({ ...inputs, recoveryCommitment: recoveryCommitment! })
+      ? computeAccountSIPAAddress({
+          ...inputs,
+          recoveryCommitment: recoveryCommitment!,
+          forwardingTable: EthAddress.fromString(tuple.forwardingTable!),
+        })
       : computeSIPAAddress({ ...inputs, recoveryAddress })
   }
   // The intent comes from the record when it holds one, else the event. A record that may be a
@@ -762,6 +765,7 @@ async function syncOneEvent(
       ? {
           protocol: "account" as const,
           accountFactory: tuple.accountFactory! as Address,
+          forwardingTable: tuple.forwardingTable! as Address,
           recoveryAccount: deps.recoveryAccount!,
           recoveryCommitment: recoveryCommitment!.toString() as Hex,
         }
@@ -921,7 +925,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
   const feeBreakdown = async (): Promise<Partial<SIPADepositRecord>> => {
     const stored = deps.store.get(sipaAddress) ?? record
     if (stored?.fee != null) return {}
-    const [sweepFee] = await Promise.allSettled([run.feeFor(implementation)])
+    const [sweepFee] = await Promise.allSettled([run.feeFor(sipaRecordIntent(intent))])
     if (sweepFee.status !== "fulfilled") return {}
     return { fee: bigMax(sweepFee.value, BigInt(stored?.registrationFee ?? 0)).toString() }
   }
@@ -966,7 +970,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
     // The floor and the ceiling at once, and settled: an RPC failure on either must not cost the
     // event its funding and sweep reads.
     const [feeRead, capRead] = await Promise.allSettled([
-      run.feeFor(implementation),
+      run.feeFor(sipaRecordIntent(intent)),
       run.txAmountCap(),
     ])
     const priced = feeRead.status === "fulfilled" && capRead.status === "fulfilled"

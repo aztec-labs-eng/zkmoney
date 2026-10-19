@@ -16,6 +16,7 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { paylinkIdentity } from "@obsidion/front-core"
+import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
   trackSubmission,
   trackWithdrawalSubmission,
@@ -942,6 +943,7 @@ export interface RegistrationSlice {
   l1Recipient: EthAddress
   /** The gross the batch burns. */
   amount: bigint
+  withdrawalFee: bigint
   relayerTip: bigint
   proverTip: bigint
   /** What the SIPA holds once the portal releases the burn. */
@@ -1052,7 +1054,13 @@ export async function registrationSlice(
       `the portal's ${what} could not be read: ${err instanceof Error ? err.message : String(err)}`,
     )
   const proverTip = committedProverTip(terms)
-  const coverage = goldenTicketCoverage(noteAmount, schedule, proverTip)
+  let withdrawalFee: bigint
+  try {
+    withdrawalFee = await withdrawalExecutorFee(tuple)
+  } catch (err) {
+    throw unpriced("withdrawal fee", err)
+  }
+  const coverage = goldenTicketCoverage(noteAmount, schedule, proverTip, withdrawalFee)
   if (!coverage.covers) {
     throw new RegistrationFundingError(
       "uncovered",
@@ -1068,6 +1076,7 @@ export async function registrationSlice(
   return {
     l1Recipient: EthAddress.fromString(record.sipaAddress),
     amount: coverage.burn,
+    withdrawalFee,
     relayerTip: WITHDRAW_RELAYER_TIP,
     proverTip,
     target: coverage.sipaTarget,
@@ -1207,6 +1216,7 @@ async function seedRegistrationBurn(
     amount: formatUnits(slice.amount, tokenDecimalsForNetwork(getConfig().network)),
     rawAmount: slice.amount.toString(),
     relayerTip: slice.relayerTip.toString(),
+    ...(slice.withdrawalFee ? { withdrawalFee: slice.withdrawalFee.toString() } : {}),
     ...(slice.proverTip ? { proverTip: slice.proverTip.toString() } : {}),
     tokenSymbol: token.symbol,
     phase: "submitting",
@@ -1388,7 +1398,8 @@ async function claimLinkToL1Flow(
     "link",
     decimals,
   )
-  const fee = WITHDRAW_RELAYER_TIP + proverTip
+  const withdrawalFee = await withdrawalExecutorFee(tuple)
+  const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
   if (amount <= fee) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
@@ -1427,6 +1438,7 @@ async function claimLinkToL1Flow(
       amount: formatUnits(amount - fee, decimals),
       rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
       ...(proverTip ? { proverTip: proverTip.toString() } : {}),
       tokenSymbol: token.symbol,
       phase: "submitting",

@@ -55,7 +55,7 @@ export function resolveMigrationDeposit(
     nonce,
     publicClient: c.client,
     sipaFactory: c.destination.factory,
-    portal: c.destination.portal,
+    forwardingTable: c.destination.forwardingTable,
     rollupVersion: c.destination.rollupVersion,
   })
 }

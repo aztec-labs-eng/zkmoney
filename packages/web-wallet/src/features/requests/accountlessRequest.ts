@@ -16,7 +16,7 @@
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  depositSipaImplementation,
+  deploymentSipaRoute,
   type RegistryTagResolution,
   type RequestInlinePacket,
   type SipaLinkPreimage,
@@ -24,6 +24,7 @@ import {
 import {
   Network,
   readDepositFee,
+  readDepositSIPAImplementation,
   resolveSipaAddress,
   SELF_BROADCAST_RESWEEPABLE,
 } from "@obsidion/sdk"
@@ -88,7 +89,11 @@ function predictActiveSipa(
       : {
           protocol: "account",
           sipaFactory,
-          args: { ...common, recoveryCommitment: preimage.recovery as Hex },
+          args: {
+            ...common,
+            recoveryCommitment: preimage.recovery as Hex,
+            forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
+          },
         },
   )
 }
@@ -114,14 +119,13 @@ export async function resolveAccountlessRequest(
 ): Promise<AccountlessResolveResult> {
   const token = requireTupleField(deps.tuple, "token") as Address
   // The payee is a deposit SIPA either way — embedded or CCIP-resolved — so the amount this URI
-  // asks for is priced off what its sweep costs: this portal's sweep fee.
-  const implementation = await depositSipaImplementation(
-    deps.publicClient,
-    requireTupleField(deps.tuple, "sipaFactory") as Address,
-    requireTupleField(deps.tuple, "portal") as Address,
-  )
-  const [feeAtomic, decimals] = await Promise.all([
-    readDepositFee(deps.publicClient, implementation),
+  // asks for is priced off what its sweep costs: the deployment's deposit row fee.
+  const [implementation, feeAtomic, decimals] = await Promise.all([
+    readDepositSIPAImplementation(
+      deps.publicClient,
+      requireTupleField(deps.tuple, "sipaFactory") as Address,
+    ),
+    readDepositFee(deps.publicClient, deploymentSipaRoute(deps.tuple)),
     deps.publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
   ])
   const fixed = packet.amountAtomic > 0n

@@ -165,9 +165,9 @@ Expect the upgrade to settle about two and a half minutes after **Upgrade now**,
 ```shell
 RPC=http://127.0.0.1:8545
 M=packages/backend/config-service/generated/oxide
-A=$(jq -r '.deployments[0].portal' $M/sandbox.historic.json)
-B=$(jq -r '.deployments[-1].portal' $M/sandbox.json)
-DAI=$(jq -r '.deployments[-1].token' $M/sandbox.json)
+A=$(jq -r '.deployments[0].bridges[0].portal' $M/sandbox.historic.json)
+B=$(jq -r '.deployments[-1].bridges[0].portal' $M/sandbox.json)
+DAI=$(jq -r '.deployments[-1].bridges[0].token' $M/sandbox.json)
 
 cast logs --from-block 0 --address $A 'Frozen(uint256 indexed,uint256 indexed,bytes32,uint256)' --rpc-url $RPC
 cast logs --from-block 0 --address $A 'Deposit(bytes32 indexed,uint256,bytes32,uint256)' --rpc-url $RPC

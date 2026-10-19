@@ -34,6 +34,7 @@ import {
   withdrawalFeeDisplay,
   type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
+import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { paylinkTuple } from "./paylinkSource"
 import { requireTupleField } from "../../config/oxideTuple"
 import { claimWindowRevertCopy } from "./claimWindow"
@@ -233,6 +234,10 @@ export function ClaimToL1Modal({
     async (args) => simulateSwapForTuple(args, await readSource()),
     [readSource],
   )
+  const readSourceFee = useCallback(
+    async () => withdrawalExecutorFee(await readSource()),
+    [readSource],
+  )
   // The proof binds a tipped leg's escrow, so the leg keeps its tip and offer until the user
   // picks Standard, whatever later quotes say.
   const speedChoice = useSpeedChoice({
@@ -248,6 +253,7 @@ export function ClaimToL1Modal({
     network: config.network,
     sourceKey: link.tokenAddress ?? "unresolved-paylink",
     simulate: simulateSourceSwap,
+    readFee: readSourceFee,
     proverTip: speedChoice.pricedTip,
   })
   // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that

@@ -8,6 +8,7 @@ import {
   type OxideSandboxOutputs,
   sandboxDeployment,
   sandboxManifest,
+  sandboxManifestDocument,
   sandboxTuple,
 } from "./sandboxManifest.js"
 import {
@@ -81,8 +82,11 @@ import {
   RegistrationControllerAbi,
   EntryPointAbi,
   DEPOSIT_SWEEP_FEE,
+  METADATA_UPDATE_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
+  SipaIntent,
   deployEntryPoint,
+  deployForwardingTable,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployOxideAccountFactory,
@@ -146,7 +150,7 @@ const DEFAULT_BUNDLER_KEY = "0x7c852118294e51e653712a81e05800f419141751be58f605c
 /** Stand-in FPC funder seeded as fee beneficiary 1: anvil account 1, unused by any other sandbox role. */
 const DEFAULT_FEE_BENEFICIARY = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 
-/** The relayer's cut each registration sweep pays, pinned as an immutable on the RegistrationSIPA. */
+/** The relayer's cut each registration sweep pays: the sweep tip of the table's registration row. */
 const registrationSweepFee = () =>
   BigInt(env("OXIDE_SANDBOX_REGISTRATION_SWEEP_FEE", String(REGISTRATION_SWEEP_FEE)))
 
@@ -225,6 +229,7 @@ const REQUIRED: RequiredSpec[] = [
     pattern: L1_ADDRESS,
   },
   { env: "OXIDE_SANDBOX_PORTAL", field: "portal", pattern: L1_ADDRESS },
+  { env: "OXIDE_SANDBOX_FORWARDING_TABLE", field: "forwardingTable", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_DEPOSIT_SUBSIDY", field: "depositSubsidy", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_WITHDRAWAL_SUBSIDY", field: "withdrawalSubsidy", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_PROVER_SUBSIDY", field: "proverSubsidy", pattern: L1_ADDRESS },
@@ -419,6 +424,8 @@ function envOutputs(): OxideSandboxOutputs {
     sipaFactory: req("OXIDE_SANDBOX_SIPA_FACTORY"),
     resolverProofVerifier: req("OXIDE_SANDBOX_RESOLVER_PROOF_VERIFIER"),
     portal: req("OXIDE_SANDBOX_PORTAL"),
+    forwardingTable: req("OXIDE_SANDBOX_FORWARDING_TABLE"),
+    feeToken: req("OXIDE_SANDBOX_TOKEN"),
     depositSubsidy: req("OXIDE_SANDBOX_DEPOSIT_SUBSIDY"),
     withdrawalSubsidy: req("OXIDE_SANDBOX_WITHDRAWAL_SUBSIDY"),
     proverSubsidy: req("OXIDE_SANDBOX_PROVER_SUBSIDY"),
@@ -782,12 +789,12 @@ async function deployCanonicalEntryPoint(params: {
 export async function ensureSandboxResolver(params: {
   l1RpcUrl: string
   accountMetadataRegistry: Address
-  portal: Address
+  forwardingTable: Address
   resolverGatewayUrl: string
   /**
-   * The registry is shared across bands (adopted). The existing resolver record is the v4 band's,
-   * with a per-generation portal + gateway URL. Post-cutover the shared resolver should point at the
-   * canonical (v5) portal, so re-point it in place instead of failing on the mismatch.
+   * The registry is shared across bands (adopted). The existing resolver record is the earlier
+   * band's, with a per-generation table + gateway URL. Post-cutover the shared resolver should point
+   * at the current table, so re-point it in place instead of failing on the mismatch.
    */
   adoptingShared?: boolean
 }): Promise<void> {
@@ -809,7 +816,7 @@ export async function ensureSandboxResolver(params: {
     publicKey: secp256k1PublicKeyPoint(resolverPrivateKey),
     l2Address,
     url: params.resolverGatewayUrl,
-    oxidePortal: params.portal,
+    forwardingTable: params.forwardingTable,
   }
   // The record is keyed by msg.sender and written as a whole struct, so there is no enumeration to
   // check membership against: an unwritten record reads back with an empty url.
@@ -821,24 +828,24 @@ export async function ensureSandboxResolver(params: {
   if (existing.url.length > 0) {
     const matches =
       existing.url === desired.url &&
-      sameAddress(existing.oxidePortal, desired.oxidePortal) &&
+      sameAddress(existing.forwardingTable, desired.forwardingTable) &&
       existing.l2Address.toLowerCase() === l2Address.toLowerCase()
     if (matches) {
       console.log(`Sandbox resolver-operator record already registered for ${account.address}.`)
       return
     }
     const staticFieldsMatch =
-      existing.url === desired.url && sameAddress(existing.oxidePortal, desired.oxidePortal)
+      existing.url === desired.url && sameAddress(existing.forwardingTable, desired.forwardingTable)
     if (!staticFieldsMatch && !params.adoptingShared) {
       throw new Error(
         `Sandbox resolver-operator record for ${account.address} already exists but does not match the manifest ` +
-          `(url=${existing.url}, portal=${existing.oxidePortal}). ` +
+          `(url=${existing.url}, forwardingTable=${existing.forwardingTable}). ` +
           "Restart the sandbox or use a fresh L1_PRIVATE_KEY before regenerating sandbox.json.",
       )
     }
-    // Shared registry (adopt path): re-point the operator at this band's portal + gateway URL. The
-    // portal is the SIPA-derivation input; the URL must match the manifest or
-    // selectManifestResolverOperator fails closed (the portal can match and still throw).
+    // Shared registry (adopt path): re-point the operator at this band's table + gateway URL. The
+    // table is the SIPA-derivation input; the URL must match the manifest or
+    // selectManifestResolverOperator fails closed (the table can match and still throw).
     console.log(`Re-pointing shared resolver-operator record for ${account.address}...`)
   } else {
     console.log(`Registering sandbox resolver-operator record for ${account.address}...`)
@@ -1236,20 +1243,45 @@ export async function deployLocalOxideSandbox(params: {
     })
 
     console.log("Deploying the portal's L1 periphery (per-generation)...")
-    // Each SIPA implementation pins this generation's portal as an immutable, so the implementations
-    // are per-generation: they can only be built once the portal exists. `bless` admits them to the
-    // shared factory. Each also pins its own sweep fee — the registration one registers a name on
-    // the way through, so it charges more than a plain deposit.
+    // A forwarding table routes this generation's SIPAs to its portal, at each intent's sweep tip —
+    // the registration one registers a name on the way through, so it charges more than a plain
+    // deposit. The factory approves the table and blesses fresh implementations for it.
+    const forwardingTable = await deployForwardingTable(walletClient, publicClient, {
+      owner: deployer.address,
+      rollupVersion,
+      beneficiary: deployer.address,
+      rows: [
+        {
+          token: token as Address,
+          portal: portalContract.address.toString() as Address,
+          intents: [
+            {
+              intent: SipaIntent.Deposit,
+              beneficiaryFee: 0n,
+              sweepTip: BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE))),
+            },
+            {
+              intent: SipaIntent.Registration,
+              beneficiaryFee: 0n,
+              sweepTip: registrationSweepFee(),
+            },
+            {
+              intent: SipaIntent.UpdateMetadata,
+              beneficiaryFee: 0n,
+              sweepTip: METADATA_UPDATE_SWEEP_FEE,
+            },
+          ],
+        },
+      ],
+    })
     const {
       depositSIPAImplementation,
       registrationSIPAImplementation,
       updateMetadataSIPAImplementation,
     } = await deploySIPAImplementations(walletClient, publicClient, {
       sipaFactory: shared.sipaFactory as Address,
-      portal: portalContract.address.toString() as Address,
+      forwardingTable,
       nameRegistry: shared.registry as Address,
-      depositFee: BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE))),
-      registrationFee: registrationSweepFee(),
     })
     const priceFeed = await deployMockPriceFeed(extendedClient)
     await etchRelayerPriceFeed(publicClient, priceFeed)
@@ -1262,8 +1294,17 @@ export async function deployLocalOxideSandbox(params: {
       priceFeed,
       EthAddress.fromString(shared.sipaFactory),
     )
+    // Fee-free by default, as oxide's e2e portals are; OXIDE_SANDBOX_WITHDRAWAL_FEE charges one.
+    const withdrawalFee = BigInt(env("OXIDE_SANDBOX_WITHDRAWAL_FEE", "0"))
     const { executor: plainWithdrawalExecutor, withdrawalSubsidy } =
-      await deployPlainWithdrawalExecutor(extendedClient, portalContract.address, owner, priceFeed)
+      await deployPlainWithdrawalExecutor(
+        extendedClient,
+        portalContract.address,
+        withdrawalFee,
+        withdrawalFee > 0n ? owner : EthAddress.ZERO,
+        owner,
+        priceFeed,
+      )
     const proverSubsidy = await deployProverSubsidy(extendedClient, owner, portalContract.address)
     // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
     // manifest entry at boot.
@@ -1298,6 +1339,8 @@ export async function deployLocalOxideSandbox(params: {
       frozenDepositRefundVerifier: frozenDepositRefundVerifier.toString(),
       unprocessedDepositRefundVerifier: unprocessedDepositRefundVerifier.toString(),
       portal: portalContract.address.toString(),
+      forwardingTable,
+      feeToken: shared.token,
       depositSIPAImplementation,
       registrationSIPAImplementation,
       depositSubsidy: depositSubsidy.toString(),
@@ -1355,7 +1398,7 @@ export function resolverDeploymentEnv(
     OXIDE_RESOLVER_AZTEC_NODE_URL: aztecNodeUrl,
     OXIDE_RESOLVER_OPERATION_EXECUTOR: outputs.operationExecutor,
     OXIDE_RESOLVER_BROADCASTER_ADDRESS: outputs.l2Broadcaster,
-    OXIDE_RESOLVER_DEPOSIT_SUBSIDY: outputs.depositSubsidy,
+    OXIDE_RESOLVER_DEPOSIT_SUBSIDIES: `${outputs.token}=${outputs.depositSubsidy}`,
     // The watcher persists an L1 scan cursor here, and a fresh chain's tip sits behind the old
     // deployment's cursor — the watcher then refuses to scan ("chain tip N is over 64 blocks behind
     // the scan cursor M").
@@ -1389,7 +1432,7 @@ async function main(): Promise<void> {
     console.log(`Usage:
   pnpm oxide:sandbox:deploy [--manifestPath <path>]   (default ${SANDBOX_MANIFEST_PATH})
 
-This command deploys/configures the local oxide sandbox stack and writes the schema 4
+This command deploys/configures the local oxide sandbox stack and writes the schema 5
 sandbox manifest (one deployment, label "sandbox"). If every OXIDE_SANDBOX_* output env var
 is already set, it skips deployment and only writes config from those supplied addresses.`)
     return
@@ -1433,7 +1476,7 @@ is already set, it skips deployment and only writes config from those supplied a
   await ensureSandboxResolver({
     l1RpcUrl,
     accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
-    portal: outputs.portal as Address,
+    forwardingTable: outputs.forwardingTable as Address,
     resolverGatewayUrl,
     adoptingShared: Boolean(adoptShared),
   })
@@ -1456,7 +1499,7 @@ is already set, it skips deployment and only writes config from those supplied a
   })
   const manifest = sandboxManifest([entry])
   sandboxTuple(manifest, entry.portal)
-  atomicWrite(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+  atomicWrite(manifestPath, `${JSON.stringify(sandboxManifestDocument(manifest), null, 2)}\n`)
 
   if (values.writeEnv) {
     atomicWrite(

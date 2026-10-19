@@ -43,6 +43,7 @@ import {
   readSandboxManifest,
   sandboxDeployment,
   sandboxManifest,
+  sandboxManifestDocument,
   sandboxPortal,
   sandboxTuple,
   upsertDeployment,
@@ -140,7 +141,7 @@ Wait until Home shows the notes, then run this.`)
   atomicWrite(
     historicPath,
     `${JSON.stringify(
-      sandboxManifest([{ ...retiring, portal: retiringTuple.portal }]),
+      sandboxManifestDocument(sandboxManifest([{ ...retiring, portal: retiringTuple.portal }])),
       null,
       2,
     )}\n`,
@@ -163,7 +164,7 @@ Wait until Home shows the notes, then run this.`)
   await ensureSandboxResolver({
     l1RpcUrl,
     accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
-    portal: outputs.portal as Address,
+    forwardingTable: outputs.forwardingTable as Address,
     resolverGatewayUrl,
     adoptingShared: true,
   })
@@ -184,7 +185,7 @@ Wait until Home shows the notes, then run this.`)
   })
   const rolled = upsertDeployment(live, rolledIn)
   sandboxTuple(rolled, rolledIn.portal)
-  atomicWrite(manifestPath, `${JSON.stringify(rolled, null, 2)}\n`)
+  atomicWrite(manifestPath, `${JSON.stringify(sandboxManifestDocument(rolled), null, 2)}\n`)
   for (const [key, value] of [
     ["OXIDE_PORTAL", rolledIn.portal],
     ["AZTEC_NODE_URL", aztecNodeUrl],

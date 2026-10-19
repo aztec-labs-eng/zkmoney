@@ -7,6 +7,7 @@ import {
   type SkyEscrowArgs,
 } from "@oxide/experiments/sky/sky_savings.js"
 import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
+import { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
 import {
   assertSwapEscrowDeployable,
   buildSwapOnWithdraw,
@@ -41,18 +42,16 @@ export type WithdrawalDeployment = Pick<
 export interface WithdrawalOptions {
   /** The source deployment. Absent: the contract service's current tuple. */
   tuple?: WithdrawalDeployment
-  /**
-   * Swap-on-withdraw: the burn pays this escrow, and the escrow's swap broadcast rides the burn tx.
-   * `l1` reads the factory, which must confirm the escrow before the burn is planned.
-   */
-  swap?: Pick<SwapOnWithdrawPlan, "escrowArgs" | "recovery"> & {
-    l1: Pick<PublicClient, "readContract">
-  }
+  /** Reads the executor's fee, and a swap factory, which must confirm the escrow before the burn is planned. */
+  l1: Pick<PublicClient, "readContract">
+  /** Swap-on-withdraw: the burn pays this escrow, and the escrow's swap broadcast rides the burn tx. */
+  swap?: Pick<SwapOnWithdrawPlan, "escrowArgs" | "recovery">
   /**
    * An escrow oxide-client built (Sky savings): the burn pays `escrow` under its `userPayload`,
    * and the escrow's `l1Operation` rides the burn tx. `broadcaster` is the L2 broadcaster of the
    * deployment whose relayer runs it; absent, the source's. `sky` is what the escrow address
-   * commits to, checked against `escrow`.
+   * commits to, checked against `escrow`. `withdrawalFee` is what the source's executor takes, as
+   * the escrow was priced with: a Sky withdrawal executor takes none.
    */
   escrow?: {
     escrow: EthAddress
@@ -60,6 +59,7 @@ export interface WithdrawalOptions {
     l1Operation: BroadcastL1Operation
     broadcaster?: string
     sky?: SkyEscrowArgs & { factory: Address }
+    withdrawalFee: bigint
   }
 }
 
@@ -115,11 +115,14 @@ export async function planPayout(
   }
   const executor = EthAddress.fromString(tuple.plainWithdrawalExecutor)
   const dai = EthAddress.fromString(tuple.token)
-  const broadcaster = await registerBroadcaster(wallet, service, tuple.l2Broadcaster)
+  const [broadcaster, fee] = await Promise.all([
+    registerBroadcaster(wallet, service, tuple.l2Broadcaster),
+    options.escrow?.withdrawalFee ?? readPlainWithdrawalFee(options.l1, executor),
+  ])
 
   const portal = EthAddress.fromString(tuple.portal)
   const finalizationRequest = { broadcaster, portal, payoutToken: dai }
-  const plainWithdrawal = { executor }
+  const plainWithdrawal = { executor, fee }
 
   if (options.escrow) {
     const { escrow, userPayload, l1Operation: run, broadcaster: runner, sky } = options.escrow
@@ -155,7 +158,7 @@ export async function planPayout(
     }
   }
 
-  const { escrowArgs: swap, recovery, l1 } = options.swap
+  const { escrowArgs: swap, recovery } = options.swap
   if (!tuple.swapEscrowFactoryV2) throw new Error("The source deployment has no swap factory")
   const output = swapOutputForRoute(swap.route)
   if (!output) throw new Error(`Unknown swap route ${swap.route}`)
@@ -164,7 +167,7 @@ export async function planPayout(
     swapEscrowFactoryV2: EthAddress.fromString(tuple.swapEscrowFactoryV2),
     dai,
     from: burn.from,
-    plainWithdrawalExecutor: executor,
+    plainWithdrawalExecutor: { address: executor, fee },
     amount: burn.amount,
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     proverTip: burn.proverTip ?? 0n,
@@ -183,7 +186,7 @@ export async function planPayout(
   }
   if (built.operation.kind !== "withdraw") throw new Error("The swap built no withdrawal")
   // A factory with another `Args` layout could never deploy the escrow, and the burned DAI would be lost.
-  await assertSwapEscrowDeployable(l1, built)
+  await assertSwapEscrowDeployable(options.l1, built)
   return {
     plainWithdrawal,
     userPayload: built.operation.userPayload,

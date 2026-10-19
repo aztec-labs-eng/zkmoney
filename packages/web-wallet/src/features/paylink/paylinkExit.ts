@@ -35,6 +35,7 @@ import {
   type AddressScreener,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { runOperation, type OperationHandle } from "../operations/operations"
@@ -118,9 +119,9 @@ export function linkWithdrawalIdentity(fragment: string) {
   return { id: linkIdentity(fragment) }
 }
 
-/** What the recipient is left with after the withdrawal fee: the relayer tip. */
-export function cashOutNet(amountAtomic: bigint): bigint {
-  const net = amountAtomic - WITHDRAW_RELAYER_TIP
+/** What the recipient is left with after the executor's fee and the relayer tip. */
+export function cashOutNet(amountAtomic: bigint, withdrawalFee: bigint): bigint {
+  const net = amountAtomic - withdrawalFee - WITHDRAW_RELAYER_TIP
   return net > 0n ? net : 0n
 }
 
@@ -209,7 +210,8 @@ async function cashOutLinkFlow(
     "link",
     decimals,
   )
-  if (amount <= WITHDRAW_RELAYER_TIP) {
+  const withdrawalFee = await withdrawalExecutorFee(tuple)
+  if (amount <= withdrawalFee + WITHDRAW_RELAYER_TIP) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
   const tokenAddress = note.tokenAddress
@@ -221,7 +223,7 @@ async function cashOutLinkFlow(
   assertPaylinkSwapSource(swap, tuple)
   const withdrawal = withdrawalOptions(tuple, swap)
 
-  const net = formatUnits(cashOutNet(amount), decimals)
+  const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
   op.describe(`$${net} to Ethereum`)
   const paylinkId = paylinkIdentity(params)
   if (deps.rollupAddress) {
@@ -247,6 +249,7 @@ async function cashOutLinkFlow(
       amount: net,
       rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
       tokenSymbol: WALLET_TOKEN_SYMBOL,
       phase: "submitting",
       startTime: Date.now(),

@@ -39,13 +39,17 @@ export function paylinkSignupQuote(args: {
   schedule: RegistrationSchedule
   sweepFee?: bigint
   proverTip: bigint
+  /** The source executor's withdrawal fee. */
+  withdrawalFee: bigint
 }): PaylinkSignupQuote {
-  const { paylink, schedule, sweepFee, proverTip } = args
-  const burn = goldenTicketBurn(schedule, proverTip)
+  const { paylink, schedule, sweepFee, proverTip, withdrawalFee } = args
+  const burn = goldenTicketBurn(schedule, proverTip, withdrawalFee)
   const tagFee = ticketTagCharge(schedule, sweepFee)
   const sweepPart = tagFee === undefined ? schedule.fee : schedule.fee - tagFee
   const coverage =
-    paylink === undefined ? undefined : goldenTicketCoverage(paylink, schedule, proverTip)
+    paylink === undefined
+      ? undefined
+      : goldenTicketCoverage(paylink, schedule, proverTip, withdrawalFee)
   const dust = burn.returned <= GOLDEN_TICKET_BRIDGE_REMAINDER
   return {
     paylink,
@@ -53,7 +57,7 @@ export function paylinkSignupQuote(args: {
     eventual: coverage?.eventual,
     tagFee,
     tagWaived: tagFee === undefined ? undefined : tagFee === 0n,
-    networkFee: sweepPart + WITHDRAW_RELAYER_TIP + (dust ? burn.returned : 0n),
+    networkFee: sweepPart + withdrawalFee + WITHDRAW_RELAYER_TIP + (dust ? burn.returned : 0n),
     provingFee: proverTip,
     returned: dust ? 0n : burn.returned,
     burn: burn.burn,

@@ -97,7 +97,11 @@ export function sipaDeployArgCandidates(
         ? {
             protocol: "account",
             sipaFactory: origin.sipaFactory,
-            args: { ...args, recoveryCommitment: origin.recoveryCommitment },
+            args: {
+              ...args,
+              recoveryCommitment: origin.recoveryCommitment,
+              forwardingTable: origin.forwardingTable,
+            },
           }
         : {
             protocol: "legacy-eoa",

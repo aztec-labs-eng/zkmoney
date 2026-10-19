@@ -21,6 +21,8 @@ export interface WithdrawalRescanDeps {
   tokenSymbol: string
   /** Stamped on every rebuilt record: the deployment whose token the events came from. */
   deployment?: WithdrawalDeployment
+  /** The fee that deployment's withdrawal executor takes from each burn. */
+  withdrawalFee?: bigint
   /** First block to scan. Default 1, the lowest PXE accepts. */
   fromBlock?: number
   /** Stands in for a burn whose block time cannot be read. Defaults to Date.now. */
@@ -91,6 +93,7 @@ function rebuiltRecord(
     amount: formatUnits(event.amount, DEFAULT_DECIMALS),
     rawAmount: event.amount.toString(),
     relayerTip: event.relayerTip.toString(),
+    ...(deps.withdrawalFee ? { withdrawalFee: deps.withdrawalFee.toString() } : {}),
     ...(event.proverTip > 0n ? { proverTip: event.proverTip.toString() } : {}),
     tokenSymbol: deps.tokenSymbol,
     phase: "l2_mined",

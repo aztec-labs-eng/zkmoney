@@ -241,6 +241,12 @@ export interface WithdrawalRecord {
    */
   relayerTip?: string
 
+  /**
+   * The fee the withdrawal executor took (raw token units), ahead of the relayer tip. Absent for an
+   * executor that takes none.
+   */
+  withdrawalFee?: string
+
   /** Token ticker for display. */
   tokenSymbol: string
 

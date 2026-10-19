@@ -70,9 +70,12 @@ export const SIPA_SWAP_MAX_SLIPPAGE_BPS = 100n
 
 /**
  * The deductions a golden-ticket registration pays beyond its schedule. The link's note is burned
- * to L1 through the registration SIPA; the tips pay the withdrawal's relayer and prover.
+ * to L1 through the registration SIPA; the executor takes its fee and the tips pay the withdrawal's
+ * relayer and prover.
  */
 export interface GoldenTicketDeductions {
+  /** The plain withdrawal executor's `FEE()`. */
+  withdrawalFee: bigint
   relayerTip: bigint
   proverTip: bigint
   bridgeRemainder: bigint
@@ -103,7 +106,7 @@ export function goldenTicketQuote(
   const sipaTarget = floor > withRemainder ? floor : withRemainder
   return {
     sipaTarget,
-    burn: sipaTarget + deductions.relayerTip + deductions.proverTip,
+    burn: sipaTarget + deductions.withdrawalFee + deductions.relayerTip + deductions.proverTip,
     returned: sipaTarget - schedule.fee,
   }
 }

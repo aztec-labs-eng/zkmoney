@@ -52,6 +52,8 @@ export interface AccountServiceConfig {
   accountFactory?: Address
   /** The wire domain the resolved manifest pins. Unset where the entry leaves it to the app. */
   ensDomain?: string
+  /** The deployment executor's `FEE()`, which a golden ticket's burn pays. Unset where it was not read. */
+  withdrawalFee?: bigint
 
   /**
    * domainOwner signer material. Exactly one of privateKey / kmsKeyArn when
@@ -291,6 +293,7 @@ export interface ProfileSuppliedConfig {
   registrationController?: Address
   accountFactory?: Address
   ensDomain?: string
+  withdrawalFee?: bigint
   l2Token: string
   nodeUrl: string
   paylinkDirectClassId?: string
@@ -334,10 +337,16 @@ function assertGoldenTicketFundable(config: AccountServiceConfig): void {
         "ticket holder's OxideAccount against it, so a ticket redeemed without one could never be spent",
     )
   }
+  if (config.withdrawalFee === undefined) {
+    throw new Error(
+      "golden tickets need the deployment executor's withdrawal fee, which every ticket burn pays",
+    )
+  }
   const { burn } = goldenTicketQuote(
     { fee: config.ticketFee, min: config.ticketMin },
     {
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
+      withdrawalFee: config.withdrawalFee,
       relayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: 0n,
     },
@@ -346,7 +355,8 @@ function assertGoldenTicketFundable(config: AccountServiceConfig): void {
     throw new Error(
       `ACCOUNT_GOLDEN_TICKET_THRESHOLD=${ticket.threshold} must exceed the registration burn ` +
         `${burn} (ticket fee ${config.ticketFee}, ticket min ${config.ticketMin}, ` +
-        `bridge remainder ${GOLDEN_TICKET_BRIDGE_REMAINDER}, relayer tip ${WITHDRAW_RELAYER_TIP})`,
+        `bridge remainder ${GOLDEN_TICKET_BRIDGE_REMAINDER}, withdrawal fee ${config.withdrawalFee}, ` +
+        `relayer tip ${WITHDRAW_RELAYER_TIP})`,
     )
   }
 }
@@ -418,6 +428,7 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     registrationController,
     accountFactory: profile.accountFactory,
     ensDomain: profile.ensDomain,
+    withdrawalFee: profile.withdrawalFee,
     domainOwnerPrivateKey,
     domainOwnerKmsKeyArn,
     domainValidityWindowSeconds: parseInt(

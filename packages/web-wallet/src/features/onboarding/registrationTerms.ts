@@ -3,8 +3,8 @@ import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network } from "@obsidion/core/constants"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import type { WebWalletConfig } from "../../config/env"
-import { readDepositFee } from "@obsidion/sdk"
-import { registrationSipaImplementation } from "@obsidion/front-core"
+import { OxideSipaIntent, readDepositFee } from "@obsidion/sdk"
+import { deploymentSipaRoute } from "@obsidion/front-core"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 
@@ -549,12 +549,7 @@ export function useDepositSkim(
     const publicClient = l1PublicClient(config)
     readWithRetry(async () => {
       const tuple = await getOxideTuple(config)
-      const implementation = await registrationSipaImplementation(
-        publicClient,
-        requireTupleField(tuple, "sipaFactory") as Address,
-        requireTupleField(tuple, "portal") as Address,
-      )
-      return readDepositFee(publicClient, implementation)
+      return readDepositFee(publicClient, deploymentSipaRoute(tuple, OxideSipaIntent.Registration))
     })
       .then((fee) => {
         if (live) setSkim(fee)

@@ -1,17 +1,25 @@
 /**
- * What a SIPA implementation's sweep deposits into: the portal it is bound to, the fee taken off the balance, and the
- * portal's per-transaction cap. All four are immutables, so a caller can cache them per implementation. A deposit made
- * under an earlier deployment keeps its own portal here, whichever deployment the wallet has selected now.
+ * What a SIPA's sweep of one token deposits into: the portal its forwarding-table row names, the fee taken off the
+ * balance, and the portal's per-transaction cap. The table owner can change a row, so a caller re-reads the terms
+ * rather than keeping them for the life of a deposit.
  */
 import type { Address, PublicClient } from "viem"
-import { OxidePortalAbi, readSipaPlumbing, SIPAAbi } from "@oxide/l1-contracts"
+import { OxidePortalAbi, readForwardingTableRow, type SipaIntent } from "@oxide/l1-contracts"
+
+/** The forwarding-table row a sweep routes through. */
+export interface SipaRoute {
+  forwardingTable: Address
+  /** The token the sweep settles in: the row's key. */
+  token: Address
+  intent: SipaIntent
+}
 
 export interface SipaPortalTerms {
-  /** `PORTAL()`. */
+  /** The row's portal. */
   portal: Address
-  /** `UNDERLYING()`: the portal's settlement token. */
+  /** The portal's settlement token. */
   token: Address
-  /** `DEPOSIT_FEE()`: paid to the relayer out of every sweep. */
+  /** The row's sweep tip plus its beneficiary fee: taken off every sweep. */
   depositFee: bigint
   /** The portal's `TX_AMOUNT_CAP()`: the most one sweep may deposit. */
   txAmountCap: bigint
@@ -19,16 +27,28 @@ export interface SipaPortalTerms {
 
 export async function readSipaPortalTerms(
   client: PublicClient,
-  implementation: Address,
+  route: SipaRoute,
 ): Promise<SipaPortalTerms> {
-  const [{ portal, depositFee }, token] = await Promise.all([
-    readSipaPlumbing(client as never, implementation),
-    client.readContract({ address: implementation, abi: SIPAAbi, functionName: "UNDERLYING" }),
-  ])
+  const row = await readForwardingTableRow(
+    client as never,
+    route.forwardingTable,
+    route.token,
+    route.intent,
+  )
+  if (!row) {
+    throw new Error(
+      `Forwarding table ${route.forwardingTable} routes no sweep of ${route.token} for this intent`,
+    )
+  }
   const txAmountCap = await client.readContract({
-    address: portal,
+    address: row.portal,
     abi: OxidePortalAbi,
     functionName: "TX_AMOUNT_CAP",
   })
-  return { portal, token: token as Address, depositFee, txAmountCap }
+  return {
+    portal: row.portal,
+    token: route.token,
+    depositFee: row.sweepTip + row.beneficiaryFee,
+    txAmountCap,
+  }
 }

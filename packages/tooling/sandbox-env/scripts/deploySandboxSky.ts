@@ -48,6 +48,7 @@ import { envFile } from "./sandboxEnvFiles.js"
 import {
   reusableSky,
   readSandboxManifest,
+  sandboxManifestDocument,
   sandboxPortal,
   sandboxTuple,
   skyDeployment,
@@ -224,7 +225,7 @@ async function main(): Promise<void> {
     const next = withSkyDeployment(manifest, daiPortal, entry, sky.skyEscrowFactory)
     sandboxTuple(next, daiPortal)
     sandboxTuple(next, sky.portal)
-    atomicWrite(manifestPath, `${JSON.stringify(next, null, 2)}\n`)
+    atomicWrite(manifestPath, `${JSON.stringify(sandboxManifestDocument(next), null, 2)}\n`)
     console.log(`Wrote Sky savings (portal ${sky.portal}) into ${manifestPath}`)
   }
   atomicWrite(

@@ -449,6 +449,7 @@ export class MetadataMigrationService {
       resolution.recoveryCommitment.toString() as Hex,
       o.destination.rollupVersion,
       false,
+      o.destination.forwardingTable,
     )
     return { plan, resolution, sipa, metadata: undefined }
   }

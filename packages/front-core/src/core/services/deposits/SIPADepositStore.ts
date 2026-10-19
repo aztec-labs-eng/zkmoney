@@ -33,6 +33,8 @@ export type SipaOrigin = {
       recoveryAccount: Address
       recoveryCommitment: Hex
       accountFactory: Address
+      /** The ForwardingTable the address commits to; its rows route each sweep. */
+      forwardingTable: Address
     }
 )
 

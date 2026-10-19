@@ -53,6 +53,7 @@ import {
   type OxideSignDeps,
   goldenTicketCoverage,
 } from "@obsidion/front-core"
+import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
@@ -799,16 +800,17 @@ async function registrationSessionDeps(
 }
 
 /**
- * The link's note covers the ticket burn on the advertised ticket schedule, with no prover tip:
+ * The link's note covers the ticket burn on the advertised ticket schedule and the executor's fee, with no prover tip:
  * registration does not need one, so gas never fails a link here. An unadvertised schedule prices
  * nothing, and nothing is spent on a guess.
  */
 export function linkCoversTicketBurn(
   amount: bigint,
   advertised: RegistrationSchedule | undefined,
+  withdrawalFee: bigint,
 ): boolean {
   if (!advertised) return false
-  return goldenTicketCoverage(amount, advertised, 0n).covers
+  return goldenTicketCoverage(amount, advertised, 0n, withdrawalFee).covers
 }
 
 /** How a ticket-funded signup's redemption went before its claim was signed. */
@@ -844,7 +846,8 @@ export async function redeemLinkedGoldenTicket(
     accountService: accountServiceFor(config, keys),
     secretKey: keys.secretKey,
     fragment: ticket.fragment,
-    covers: linkCoversTicketBurn,
+    covers: async (amount, advertised) =>
+      linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee()),
     onProving,
   })
   if (outcome.amount !== undefined) updateTicketSignup({ amount: outcome.amount.toString() })

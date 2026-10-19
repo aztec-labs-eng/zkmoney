@@ -118,6 +118,7 @@ import {
 import { obtainEmailClaimProof } from "../paylink/emailClaim"
 import type { PaylinkKit } from "../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
+import { useActiveWithdrawalFee } from "../withdraw/withdrawalFee"
 import { useRegistrationSpeed } from "../paylink/registrationProverTip"
 import { SpeedRow } from "../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../paylink/ticketThreshold"
@@ -2171,12 +2172,14 @@ export function OnboardingScreen({
         min: BigInt(ticketStash.schedule.minDeposit),
       }
     : undefined
+  const ticketWithdrawalFee = useActiveWithdrawalFee(!mock && ticketStash !== null)
   // Before the terms exist the stash holds the tip, and the terms take it once signed.
   const ticketSpeed = useRegistrationSpeed({
     active: !mock && ticketStash !== null,
     node: obsidionWallet?.node,
     noteAmount: ticketStash?.amount !== undefined ? BigInt(ticketStash.amount) : undefined,
     schedule: ticketSchedule,
+    withdrawalFee: ticketWithdrawalFee,
     initialSpeed: ticketStash?.speed ?? terms?.speed,
     onCommit: (tip, speed) => {
       updateTicketSignup({ proverTip: tip.toString(), speed })
@@ -2193,13 +2196,15 @@ export function OnboardingScreen({
   const ticketProverTip = mock
     ? 0n
     : ticketSpeed.proverTip ?? (ticketBeforePasskey ? 0n : undefined)
+  const ticketFee = mock ? 0n : ticketWithdrawalFee
   const paylinkQuote =
-    ticketStash && ticketSchedule && ticketProverTip !== undefined
+    ticketStash && ticketSchedule && ticketProverTip !== undefined && ticketFee !== undefined
       ? paylinkSignupQuote({
           ...(ticketStash.amount !== undefined ? { paylink: BigInt(ticketStash.amount) } : {}),
           schedule: ticketSchedule,
           sweepFee: relayerFee,
           proverTip: ticketProverTip,
+          withdrawalFee: ticketFee,
         })
       : undefined
   const chainLabel = depositChainLabel(config)

@@ -67,6 +67,7 @@ import { RAIL_REGISTERED } from "../onboarding/rails"
 import { slowWhenHidden } from "../../platform/visibilityScheduler"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
+import { withdrawalExecutorFee } from "./withdrawalFee"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 
 /** Progress stages the modal's proving view renders. */
@@ -203,6 +204,8 @@ async function rescanToken(
     }),
     store: getWithdrawalStore(),
     tokenSymbol: token.symbol,
+    // A Savings burn releases through the Sky withdrawal executor, which takes no fee.
+    ...(tuple ? {} : { withdrawalFee: await withdrawalExecutorFee(deployment) }),
     deployment: tuple
       ? { portal: tuple.portal as Hex, l2Token: tuple.l2Token }
       : await currentDeployment(),
@@ -416,12 +419,16 @@ export async function planSwapLeg(
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
   const nonce = Fr.random().toString() as Hex
-  const { account, secret } = recoverer ?? (await ownSwapRecoverer(tuple))
+  const [{ account, secret }, withdrawalFee] = await Promise.all([
+    recoverer ?? ownSwapRecoverer(tuple),
+    withdrawalExecutorFee(tuple),
+  ])
   const plan = planSwapOnWithdraw({
     swapEscrowFactoryV2,
     output: receiveAsset,
     l1Recipient: recipient,
     amount,
+    withdrawalFee,
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     proverTip,
     relayerTip: commit.relayerTip,
@@ -441,7 +448,7 @@ export async function planSwapLeg(
 /** How a burn from `tuple` settles: the deployment, and the swap leg the burn pays. */
 export function withdrawalOptions(tuple: OxideEnvTuple, swap?: SwapLeg): WithdrawalOptions {
   const l1 = l1PublicClient(getConfig())
-  return { tuple, ...(swap ? { swap: { ...swap.plan, l1 } } : {}) }
+  return { tuple, l1, ...(swap ? { swap: swap.plan } : {}) }
 }
 
 /** What a swap leg writes on the record before its burn is sent, plus the confirm-time quote for the detail sheet. */
@@ -568,7 +575,10 @@ export async function runSponsoredBurn(
   onStage: (stage: WithdrawStage) => void,
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
   const { recipient, recipientAlias, amount, swap, swapCommit } = input
-  const exit = await sponsoredExit(tuple, input)
+  const [exit, withdrawalFee] = await Promise.all([
+    sponsoredExit(tuple, input),
+    withdrawalExecutorFee(tuple),
+  ])
 
   const { record, result } = await runBurn({
     op,
@@ -580,6 +590,7 @@ export async function runSponsoredBurn(
       amount: formatUnits(amount, DEFAULT_DECIMALS),
       rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
       ...(exit.proverTip ? { proverTip: exit.proverTip.toString() } : {}),
       tokenSymbol,
       phase: "submitting",

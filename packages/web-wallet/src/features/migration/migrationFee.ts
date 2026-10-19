@@ -1,34 +1,36 @@
 /**
  * What moving funds to a new version costs, and what the new balance receives. The exit pays the
- * relayer tip on release; the arrival pays the new deployment's deposit fee as the relayer sweeps
- * it in. A deposit subsidy may credit part of it back, so the net is an estimate.
+ * source executor's fee and the relayer tip on release; the arrival pays the new deployment's
+ * deposit fee as the relayer sweeps it in. A deposit subsidy may credit part of it back, so the net is an estimate.
  */
-import { formatUnits, type Address } from "viem"
+import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import {
-  depositSipaImplementation,
-  withdrawalAmounts,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+import { deploymentSipaRoute, withdrawalAmounts, type WithdrawalRecord } from "@obsidion/front-core"
 import { readDepositFee } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
+import { l1PublicClient } from "../../config/oxideTuple"
 
 /** The fee fields a migration's withdrawal record carries, base units as strings. */
-export type MigrationFeeFields = Required<Pick<WithdrawalRecord, "relayerTip" | "arrivalFee">>
+export type MigrationFeeFields = Required<
+  Pick<WithdrawalRecord, "relayerTip" | "arrivalFee" | "withdrawalFee">
+>
 
-/** Read off the new deployment: its deposit fee. */
-export async function loadMigrationFee(current: OxideEnvTuple): Promise<MigrationFeeFields> {
+/** Read off both deployments: the source executor's fee and the new deployment's deposit fee. */
+export async function loadMigrationFee(
+  current: OxideEnvTuple,
+  source: OxideEnvTuple,
+): Promise<MigrationFeeFields> {
   const publicClient = l1PublicClient(getConfig())
-  const implementation = await depositSipaImplementation(
-    publicClient,
-    requireTupleField(current, "sipaFactory") as Address,
-    requireTupleField(current, "portal") as Address,
-  )
+  const [arrivalFee, withdrawalFee] = await Promise.all([
+    readDepositFee(publicClient, deploymentSipaRoute(current)),
+    withdrawalExecutorFee(source),
+  ])
   return {
     relayerTip: WITHDRAW_RELAYER_TIP.toString(),
-    arrivalFee: (await readDepositFee(publicClient, implementation)).toString(),
+    withdrawalFee: withdrawalFee.toString(),
+    arrivalFee: arrivalFee.toString(),
   }
 }
 

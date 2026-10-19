@@ -42,6 +42,7 @@ import {
   deriveSharedSecret,
   fetchSipaResolverOperators,
   readDepositFee,
+  type SipaRoute,
   readRegistrationSIPAImplementation,
   readSweepEvents,
   resolverSelectionPolicy,
@@ -70,7 +71,7 @@ import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
 /**
  * The operator EOA to record into `UserRecord.resolverOperator` at signup, read from the live
  * AccountMetadataRegistry: the `ResolverOperatorUpdated` history → the record matching the
- * manifest's portal (+ gateway URL), preferring the known operator EOA among matches.
+ * manifest's forwarding table (+ gateway URL), preferring the known operator EOA among matches.
  * Same selection the SIPA discovery path uses, so signup and discovery always agree on the operator.
  */
 export async function fetchSignupResolverOperator(
@@ -87,10 +88,10 @@ export async function fetchSignupResolverRecord(
   tuple: OxideEnvTuple,
   network: Network,
 ): Promise<SipaResolverOperatorRecord> {
-  const { accountMetadataRegistry, portal } = tuple
-  if (!accountMetadataRegistry || !portal) {
+  const { accountMetadataRegistry, forwardingTable } = tuple
+  if (!accountMetadataRegistry || !forwardingTable) {
     throw new Error(
-      "oxide manifest lacks the resolver-selection surface (accountMetadataRegistry / portal) — " +
+      "oxide manifest lacks the resolver-selection surface (accountMetadataRegistry / forwardingTable) — " +
         "signup needs it to record a live resolver operator",
     )
   }
@@ -100,7 +101,7 @@ export async function fetchSignupResolverRecord(
     await deploymentScanRange(publicClient, tuple),
   )
   const record = selectManifestResolverOperator(records, {
-    portal,
+    forwardingTable,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
     ...resolverSelectionPolicy(network),
   })
@@ -208,11 +209,11 @@ export function createRegistrationSipaDeriver(deps: {
   env: OxideRegistrationEnv
   tuple: OxideEnvTuple
 }): RegistrationSipaDeriver {
-  const { portal } = deps.tuple
-  if (!portal) {
-    throw new Error("oxide manifest lacks portal — registration SIPA derivation needs it")
-  }
   const sipaFactory = requireNonZeroL1Address(deps.tuple.sipaFactory, "sipaFactory") as Address
+  const forwardingTable = requireNonZeroL1Address(
+    deps.tuple.forwardingTable,
+    "forwardingTable",
+  ) as Address
 
   return async (input) => {
     const stealth = deriveStealthKey(input.masterSecret)
@@ -247,11 +248,7 @@ export function createRegistrationSipaDeriver(deps: {
     // committed word is intentHash = keccak256(registrationData). Derivation is the deposit path's
     // (predictSIPA), delegating to the registration implementation and non-resweepable.
     const registration = registrationCommitment(intent)
-    const implementation = await readRegistrationSIPAImplementation(
-      deps.publicClient,
-      sipaFactory,
-      portal as Address,
-    )
+    const implementation = await readRegistrationSIPAImplementation(deps.publicClient, sipaFactory)
     const recoveryCommitment = resolution.recoveryCommitment.toString() as Hex
     const common = {
       implementation,
@@ -268,7 +265,7 @@ export function createRegistrationSipaDeriver(deps: {
               resolution.messageSecret,
             ).toString() as Address,
           }
-        : { ...common, recoveryCommitment }
+        : { ...common, recoveryCommitment, forwardingTable }
     const sipaAddress =
       "recoveryAddress" in sipaArgs
         ? await predictLegacySIPA(deps.publicClient, sipaFactory, sipaArgs)
@@ -280,6 +277,7 @@ export function createRegistrationSipaDeriver(deps: {
             recoveryCommitment,
             deps.env.rollupVersion,
             false,
+            forwardingTable,
           )
     return {
       sipaAddress,
@@ -340,8 +338,8 @@ const REGISTRATION_IMMUTABLES_ABI = [
  */
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
-  /** The blessed RegistrationSIPA implementation, the one a registration address derives from. */
-  registrationImplementation: Address
+  /** The forwarding-table row a registration sweep pays. */
+  registrationRoute: SipaRoute
   /** NameRegistry. Deployments older than the RegistrationController keep the schedule immutables here. */
   registry: Address
   /** The blessed RegistrationController, which holds the schedule immutables on deployments that
@@ -388,15 +386,13 @@ export function createRegistrationDepositReader(deps: {
     ))
   let sweepFee: Promise<bigint | undefined> | undefined
   const implementationSweepFee = () =>
-    (sweepFee ??= readDepositFee(deps.publicClient, deps.registrationImplementation).catch(
-      (err) => {
-        sweepFee = undefined
-        logger.warn("registration sweep fee read failed; the floor stays unknown", {
-          error: String(err),
-        })
-        return undefined
-      },
-    ))
+    (sweepFee ??= readDepositFee(deps.publicClient, deps.registrationRoute).catch((err) => {
+      sweepFee = undefined
+      logger.warn("registration sweep fee read failed; the floor stays unknown", {
+        error: String(err),
+      })
+      return undefined
+    }))
   return {
     readFunding: async (sipa, token) => {
       const found = await readFirstFunding(deps.publicClient, sipa, acceptedTokens(token))

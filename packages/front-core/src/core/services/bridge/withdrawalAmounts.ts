@@ -7,10 +7,10 @@ import type { WithdrawalRecord } from "./types"
  *
  * Gross is what the burn removed from the L2 balance and what the row shows; net is what reaches
  * the recipient on L1. The fee is everything the recipient does not receive: the prover tip where
- * the burn offered one, and the relayer tip the plain withdrawal executor pays out of the rest.
+ * the burn offered one, the executor's fee, and the relayer tip the executor pays out of the rest.
  *
- * Encoding is per-field: `amount` is a human-decimal string, `rawAmount`, `relayerTip` and
- * `proverTip` are raw base-unit strings.
+ * Encoding is per-field: `amount` is a human-decimal string, `rawAmount`, `relayerTip`,
+ * `withdrawalFee` and `proverTip` are raw base-unit strings.
  */
 export interface WithdrawalAmounts {
   grossAtomic: bigint
@@ -18,7 +18,9 @@ export interface WithdrawalAmounts {
   tipAtomic: bigint
   /** Prover tip, 0 where the burn offered none. */
   proverTipAtomic: bigint
-  /** Both tips — the whole deduction. */
+  /** The executor's fee, 0 where the record carries none. */
+  withdrawalFeeAtomic: bigint
+  /** The tips and the fee — the whole deduction. */
   feeAtomic: bigint
   netAtomic: bigint
   /** False on records written without a relayer tip — hide the breakdown. */
@@ -30,19 +32,21 @@ export interface WithdrawalAmounts {
 
 type WithdrawalAmountFields = Pick<
   WithdrawalRecord,
-  "amount" | "rawAmount" | "relayerTip" | "proverTip"
+  "amount" | "rawAmount" | "relayerTip" | "proverTip" | "withdrawalFee"
 >
 
 export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmounts {
   const feeKnown = record.relayerTip != null
   const tipAtomic = feeKnown ? BigInt(record.relayerTip as string) : 0n
   const proverTipAtomic = feeKnown && record.proverTip != null ? BigInt(record.proverTip) : 0n
+  const withdrawalFeeAtomic =
+    feeKnown && record.withdrawalFee != null ? BigInt(record.withdrawalFee) : 0n
 
   const grossAtomic =
     record.rawAmount != null ? BigInt(record.rawAmount) : parseAmount(record.amount)
 
-  // The portal takes the prover tip; the executor pays the relayer tip out of the rest.
-  const feeAtomic = proverTipAtomic + tipAtomic
+  // The portal takes the prover tip; the executor takes its fee and pays the relayer tip out of the rest.
+  const feeAtomic = proverTipAtomic + withdrawalFeeAtomic + tipAtomic
   const diff = grossAtomic - feeAtomic
   const netAtomic = diff > 0n ? diff : 0n
 
@@ -50,6 +54,7 @@ export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmo
     grossAtomic,
     tipAtomic,
     proverTipAtomic,
+    withdrawalFeeAtomic,
     feeAtomic,
     netAtomic,
     feeKnown,

@@ -27,8 +27,8 @@ import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import { epochDay } from "../utils/helper.js"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import type { ClaimSponsorContext } from "./claimSponsor.js"
-import { readDepositFee } from "./sipaClaim.js"
-import { readDepositSIPAImplementation } from "./sipaIntents.js"
+import { readSipaPortalTerms } from "../oxide/sipaPortalTerms.js"
+import { OxideSipaIntent } from "./sipaIntents.js"
 import { SipaSelfResolver, type SelfResolvedSipa } from "./sipaSelfResolve.js"
 import type { TokenService } from "./TokenService.js"
 import type { WithdrawalDeployment } from "./plainWithdrawal.js"
@@ -53,9 +53,10 @@ export interface IntraRollupMigrationDeps {
   recoveryAccount: Address
   /** New deployment's SIPA wiring (the sweep itself is the relayer's job, so no subsidy manager). */
   to: {
-    /** Also the key the factory serves this deployment's implementations under. */
     portal: Hex
     sipaFactory: Hex
+    /** Routes the SIPA's sweep; its deposit row must name `portal`. */
+    forwardingTable: Hex
     /** The tuple's decimal rollup version; keys the SIPA's CREATE2 preimage. */
     rollupVersion: string
     recoveryProtocol?: "legacy-eoa" | "account"
@@ -324,20 +325,11 @@ export class IntraRollupMigrationService {
     const { node, fromTokenService, to, publicClient, selfResolver } = this.deps
 
     const amount = args.amount ?? (await fromTokenService.getBalance(args.account))
-    // The fee floor and the address must price off the same implementation, so resolve it once
-    // here and hand it to both — the factory read is keyed by the destination portal.
-    const [implementation, portalRollupVersion] = await Promise.all([
-      readDepositSIPAImplementation(
-        publicClient as unknown as PublicClient,
-        to.sipaFactory as Address,
-        to.portal as Address,
-      ),
-      (publicClient as unknown as PublicClient).readContract({
-        address: to.portal as Address,
-        abi: OxidePortalAbi,
-        functionName: "ROLLUP_VERSION",
-      }),
-    ])
+    const portalRollupVersion = await (publicClient as unknown as PublicClient).readContract({
+      address: to.portal as Address,
+      abi: OxidePortalAbi,
+      functionName: "ROLLUP_VERSION",
+    })
     // The SIPA commits to this version, and the burn after it is irreversible: a manifest that
     // disagrees with the portal would send the funds where no sweep can land.
     if (portalRollupVersion.toString() !== String(to.rollupVersion)) {
@@ -346,12 +338,12 @@ export class IntraRollupMigrationService {
           `portal ${to.portal} says ${portalRollupVersion}`,
       )
     }
-    const underlying = await this.assertMigratable(amount, implementation)
+    const underlying = await this.assertMigratable(amount)
 
     // Self-resolve the deployment-B SIPA — the same helper as the receive flow's deposit
     // addresses, so the address is standard-shaped: derived message secret, derived recovery
-    // key, and the resweepable flag self-broadcast commits to. It delegates to B's own deposit
-    // implementation, which bakes in B's portal, so funds arriving there can only enter portal B.
+    // key, and the resweepable flag self-broadcast commits to. It commits to B's table, whose
+    // deposit row names portal B, so funds arriving there can only enter portal B.
     const block = await node.getBlock("latest" as never)
     if (!block) throw new Error("IntraRollupMigrationService: no L2 block — is the node running?")
     const day = epochDay(block.header.globalVariables.timestamp)
@@ -363,7 +355,7 @@ export class IntraRollupMigrationService {
       nonce: await args.nonceForDay(day),
       publicClient,
       sipaFactory: to.sipaFactory as Address,
-      portal: to.portal as Address,
+      forwardingTable: to.forwardingTable as Address,
       rollupVersion: BigInt(to.rollupVersion),
     })
 
@@ -388,7 +380,7 @@ export class IntraRollupMigrationService {
     const { sipaAddress, sipaArgs, resolution } = resolved
     const exitOptions = {
       userAccount: args.account,
-      withdrawal: { tuple: this.deps.from },
+      withdrawal: { tuple: this.deps.from, l1: publicClient },
       useRawAmount: true,
       resolveSpendMetadata: args.resolveSpendMetadata,
       resolveDepositSpendMetadata: args.resolveDepositSpendMetadata,
@@ -519,7 +511,7 @@ export class IntraRollupMigrationService {
   }
 
   /** Value continuity + fee floor, checked before anything moves. */
-  private async assertMigratable(amount: bigint, implementation: Address): Promise<Address> {
+  private async assertMigratable(amount: bigint): Promise<Address> {
     const { from, to, publicClient } = this.deps
     if (amount <= 0n) throw new Error("IntraRollupMigrationService: nothing to migrate")
 
@@ -537,7 +529,17 @@ export class IntraRollupMigrationService {
     }
     const underlying = underlyingA.toString() as Address
 
-    const fee = await readDepositFee(publicClient as unknown as PublicClient, implementation)
+    const terms = await readSipaPortalTerms(publicClient as unknown as PublicClient, {
+      forwardingTable: to.forwardingTable as Address,
+      token: underlying,
+      intent: OxideSipaIntent.Deposit,
+    })
+    if (terms.portal.toLowerCase() !== to.portal.toLowerCase()) {
+      throw new Error(
+        `IntraRollupMigrationService: the table routes deposits to ${terms.portal}, not ${to.portal}`,
+      )
+    }
+    const fee = terms.depositFee
     // A sweep at or below the fee hard-reverts and strands the funds at the SIPA.
     if (amount <= fee) {
       throw new Error(

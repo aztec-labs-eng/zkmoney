@@ -440,8 +440,8 @@ export function MigrationDetectionMount() {
   const amount = moving > 0n ? usd(dollars(moving)) : ""
   // Read per deployment pair; a failed read shows no fee and blocks nothing.
   const fee = useQuery({
-    queryKey: ["migration-fee", current?.portal],
-    queryFn: () => loadMigrationFee(current!),
+    queryKey: ["migration-fee", current?.portal, migratable?.tuple.portal],
+    queryFn: () => loadMigrationFee(current!, migratable!.tuple),
     enabled: !!migratable && !!current && !metadataFlow,
     staleTime: Infinity,
     retry: false,
