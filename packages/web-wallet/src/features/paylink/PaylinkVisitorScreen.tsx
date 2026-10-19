@@ -45,6 +45,7 @@ import { claimWaitSeconds, useClaimCountdown } from "./claimWindow"
 import { cashOutLink, planCashOutSwap } from "./paylinkExit"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
 import { CLOSED_LINK_COPY } from "./claimWindow"
+import { senderLine } from "./senderLine"
 import type { PaymentLink } from "./types"
 
 /**
@@ -200,6 +201,7 @@ export function PaylinkVisitorScreen({
         threshold: offer.threshold,
         schedule: offer.schedule,
         ...(link.memo ? { memo: link.memo } : {}),
+        ...(link.senderTag ? { senderTag: link.senderTag } : {}),
         amount,
         // Home claims off this read rather than waiting on its own.
         ...(link.claimableFrom != null ? { claimableFrom: link.claimableFrom } : {}),
@@ -467,7 +469,7 @@ function VisitorSummary({
       </span>
       <div className="ww-paylink-summary">
         <span className="ww-paylink-summary__label">
-          {withdrawal ? "You withdrew" : closed ? closed.title : "Someone sent you"}
+          {withdrawal ? "You withdrew" : closed ? closed.title : senderLine(link.senderTag)}
         </span>
         {/* A cash-out spends the escrow note the link's amount is read from; the record keeps it,
             gross of the fee the receipt itemizes. */}
