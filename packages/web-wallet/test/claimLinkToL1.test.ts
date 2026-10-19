@@ -16,6 +16,8 @@ const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 // The claimer's Oxide account, as the stubbed account factory predicts it.
 const ACCOUNT = `0x${"ac".repeat(20)}` as Address
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
+/** The source executor's withdrawal fee. */
+const FEE = parseUnits("0.1", 18)
 const SWAP_TUPLE = {
   l2Token: `0x${"11".repeat(32)}`,
   swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
@@ -56,6 +58,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   }),
 }))
 vi.mock("../src/features/token/oxideToken", () => ({ txAmountCap: async () => TX_AMOUNT_CAP }))
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({ withdrawalExecutorFee: async () => FEE }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
@@ -125,7 +128,7 @@ const burnArgs = () => {
   const [, recipient, opts] = claimToL1.mock.calls[0]! as unknown as [
     unknown,
     { toString(): string },
-    { proverTip: bigint; withdrawal: { tuple: unknown; portal: unknown; swap?: unknown } },
+    { proverTip: bigint; withdrawal: { tuple: unknown; l1: unknown; swap?: unknown } },
   ]
   return { recipient: recipient.toString().toLowerCase(), opts }
 }
@@ -178,14 +181,18 @@ describe("claimLinkToL1", () => {
     expect(record.phase).toBe("l2_mined")
     expect(record.swapOutput).toBeUndefined()
     expect(record.swapEscrow).toBeUndefined()
-    // The fee is on the record, and the display amount is net of it.
+    // The fees are on the record, and the display amount is net of them.
     expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
+    expect(record.withdrawalFee).toBe(FEE.toString())
     expect(record.proverTip).toBeUndefined()
-    expect(record.amount).toBe(formatUnits(escrowAmount - WITHDRAW_RELAYER_TIP, 18))
+    expect(record.amount).toBe(formatUnits(escrowAmount - FEE - WITHDRAW_RELAYER_TIP, 18))
     const { recipient, opts } = burnArgs()
     expect(recipient).toBe(RECIPIENT.toLowerCase())
     // The sdk builds the release broadcast and the meta; the flow passes where the burn settles.
-    expect(opts).toEqual({ proverTip: 0n, withdrawal: { tuple: PORTAL_ONLY } })
+    expect(opts).toEqual({
+      proverTip: 0n,
+      withdrawal: { tuple: PORTAL_ONLY, l1: expect.anything() },
+    })
   })
 
   it("burns the chosen prover tip, records it, and nets it off the amount", async () => {
@@ -205,14 +212,14 @@ describe("claimLinkToL1", () => {
     )
     expect(burnArgs().opts.proverTip).toBe(tip)
     expect(record.proverTip).toBe(tip.toString())
-    expect(record.amount).toBe(formatUnits(escrowAmount - WITHDRAW_RELAYER_TIP - tip, 18))
+    expect(record.amount).toBe(formatUnits(escrowAmount - FEE - WITHDRAW_RELAYER_TIP - tip, 18))
     expect(recordBurnDuration).toHaveBeenCalledTimes(1)
     expect(recordBurnDuration.mock.calls[0]![0]).toBeGreaterThanOrEqual(0)
   })
 
   it("refuses a link the fee and the tip would consume, before any record exists", async () => {
     const tip = parseUnits("0.5", 18)
-    escrowAmount = WITHDRAW_RELAYER_TIP + tip
+    escrowAmount = FEE + WITHDRAW_RELAYER_TIP + tip
     await expect(
       claimLinkToL1(
         deps(),
@@ -356,6 +363,7 @@ describe("claimLinkToL1", () => {
     // The claimer's own account recovers the escrow, not the link's destination.
     expect(opts.withdrawal).toEqual({
       tuple: SWAP_TUPLE,
+      l1: expect.anything(),
       swap: expect.objectContaining({
         escrowArgs: expect.objectContaining({ relayerTip: RELAYER_TIP }),
         recovery: expect.objectContaining({ account: ACCOUNT }),
@@ -405,6 +413,7 @@ describe("claimLinkToL1", () => {
     expect(recipient).toBe(escrow)
     expect(opts.withdrawal).toEqual({
       tuple: PORTAL_ONLY,
+      l1: expect.anything(),
       swap: expect.objectContaining({
         escrowArgs: expect.objectContaining({ relayerTip: RELAYER_TIP }),
       }),
@@ -415,7 +424,7 @@ describe("claimLinkToL1", () => {
 
   it("refuses a link that leaves the escrow nothing to swap, before any record exists", async () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
-    escrowAmount = WITHDRAW_RELAYER_TIP + RELAYER_TIP
+    escrowAmount = FEE + WITHDRAW_RELAYER_TIP + RELAYER_TIP
     await expect(
       claimLinkToL1(
         deps(),
@@ -436,7 +445,7 @@ describe("claimLinkToL1", () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
     const tip = parseUnits("0.5", 18)
     // Enough for the swap without the tip; the tip leaves the escrow nothing.
-    escrowAmount = WITHDRAW_RELAYER_TIP + RELAYER_TIP + tip
+    escrowAmount = FEE + WITHDRAW_RELAYER_TIP + RELAYER_TIP + tip
     await expect(
       claimLinkToL1(
         deps(),

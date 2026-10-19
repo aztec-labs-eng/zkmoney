@@ -75,6 +75,7 @@ function fixture() {
     metadataRegistry: addr(2),
     controller: addr(3),
     factory: addr(4),
+    forwardingTable: addr(73),
     portal: addr(5),
     implementation: addr(6),
     namePortal: addr(7),
@@ -98,30 +99,25 @@ function fixture() {
     included: false,
   }
   const readContract = vi.fn(
-    async ({
-      address,
-      functionName,
-      args,
-    }: {
-      address: Address
-      functionName: string
-      args?: any[]
-    }) => {
+    async ({ functionName, args }: { functionName: string; args?: any[] }) => {
       switch (functionName) {
         case "accountMetadataRegistry":
           return state.registry
         case "registrationController":
           return destination.controller
         case "implementationFor":
-          return args?.[1] === 3 ? destination.implementation : addr(8)
+          return args?.[0] === 3 ? destination.implementation : addr(8)
         case "nameOf":
           return field(9)
         case "metadataStateHash":
           return state.hash
         case "predictSIPA":
           return args?.[0] === destination.implementation ? metadataSipa : depositSipa
-        case "depositFee":
-          return address === destination.implementation ? 5n : 2n
+        // The table routes every intent to the destination portal; a metadata update tips more.
+        case "rowFor":
+          return [destination.portal, addr(0), 0n, args?.[1] === 3 ? 5n : 2n]
+        case "TX_AMOUNT_CAP":
+          return 10n ** 30n
         // The deposit subsidy deploys and sweeps the SIPA it derives from these.
         case "PORTAL":
           return destination.portal

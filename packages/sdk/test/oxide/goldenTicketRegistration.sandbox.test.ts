@@ -66,7 +66,10 @@ import {
   readDepositMessageKey,
   readSweepEvents,
 } from "../../src/services/sipaClaim.js"
-import { readRegistrationSIPAImplementation } from "../../src/services/sipaIntents.js"
+import {
+  OxideSipaIntent,
+  readRegistrationSIPAImplementation,
+} from "../../src/services/sipaIntents.js"
 import { SipaSelfResolver } from "../../src/services/sipaSelfResolve.js"
 import { TokenService } from "../../src/services/TokenService.js"
 import { epochDay, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
@@ -228,10 +231,11 @@ describe.skipIf(!dockerAvailable())(
       const { wallet, tokenContract, teeSigner, contractService } = sandbox
       tokenAddress = tokenContract.address
       const l1 = sandbox.oxideStack.l1Deployment
-      sweepFee = await readDepositFee(
-        sandbox.oxideStack.publicClient,
-        l1.registrationSIPAImplementation,
-      )
+      sweepFee = await readDepositFee(sandbox.oxideStack.publicClient, {
+        forwardingTable: l1.forwardingTable,
+        token: l1.testToken,
+        intent: OxideSipaIntent.Registration,
+      })
 
       // The creator: a registered account with an allowance on the registered rail, as in production.
       const provider = new EcdsaK256AlphaAuthProvider(
@@ -500,7 +504,6 @@ describe.skipIf(!dockerAvailable())(
         const implementation = await readRegistrationSIPAImplementation(
           publicClient,
           l1.sipaFactory,
-          l1.tokenPortal,
         )
         const sipaArgs: SipaDeployArgs = {
           implementation,
@@ -508,6 +511,7 @@ describe.skipIf(!dockerAvailable())(
           recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
           rollupVersion: sandbox.rollupVersion,
           resweepable: false,
+          forwardingTable: l1.forwardingTable,
         }
         const sipaAddress = await predictSIPA(
           publicClient,
@@ -517,6 +521,7 @@ describe.skipIf(!dockerAvailable())(
           sipaArgs.recoveryCommitment,
           sandbox.rollupVersion,
           false,
+          l1.forwardingTable,
         )
         const consentSig = await bootstrap.sign({
           hash: keccak256(
@@ -539,10 +544,11 @@ describe.skipIf(!dockerAvailable())(
 
         // The burn funds the whole round trip: the withdrawal's tips, then the SIPA target the
         // sweep needs, which is the fee and the remainder that bridges back. Priced exactly as the
-        // wallet prices it.
+        // wallet prices it; the harness executor takes no fee.
         const quote = goldenTicketQuote(
           { fee: BigInt(claim.terms.fee), min: BigInt(claim.terms.minDeposit) },
           {
+            withdrawalFee: 0n,
             relayerTip: WITHDRAW_RELAYER_TIP,
             proverTip: PROVER_TIP,
             bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,

@@ -68,8 +68,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   readFundingTransfers: async () => [],
   readSweepEvents: async () => [],
-  readSipaPortalTerms: async (_client: unknown, implementation: string) => {
-    h.termsReads.push(implementation)
+  readSipaPortalTerms: async (_client: unknown, route: { forwardingTable: string }) => {
+    h.termsReads.push(route.forwardingTable)
     if (h.termsFail) throw new Error("terms read failed")
     return (await import("./recordedRegistration")).originalTerms(TOKEN)
   },
@@ -421,7 +421,7 @@ describe("RegistrationDepositDetailModal", () => {
     let next = 0xd0
     const openFor = async (
       over: {
-        implementation?: `0x${string}`
+        forwardingTable?: `0x${string}`
         withoutOrigin?: boolean
         total?: bigint
         recovered?: boolean
@@ -430,14 +430,14 @@ describe("RegistrationDepositDetailModal", () => {
       } = {},
     ) => {
       const sipaAddress = `0x${(next++).toString(16).padStart(40, "0")}`
-      const implementation =
-        over.implementation ?? (`0x${"77".repeat(18)}${sipaAddress.slice(-4)}` as `0x${string}`)
+      const forwardingTable =
+        over.forwardingTable ?? (`0x${"77".repeat(18)}${sipaAddress.slice(-4)}` as `0x${string}`)
       await seedRecordedRegistration({
         sipaAddress,
         token: TOKEN,
         registrationFee: 10n ** 18n,
         l1ChainId: 11155111,
-        implementation,
+        forwardingTable,
         withoutOrigin: over.withoutOrigin,
         recovered: over.recovered,
       })
@@ -449,7 +449,7 @@ describe("RegistrationDepositDetailModal", () => {
         />,
       )
       await settle()
-      return implementation
+      return forwardingTable
     }
 
     beforeEach(() => {
@@ -516,9 +516,9 @@ describe("RegistrationDepositDetailModal", () => {
       })
     })
 
-    it("reads the bucket of the portal its recorded implementation names, never the active one", async () => {
-      const implementation = await openFor()
-      expect(h.termsReads).toEqual([implementation])
+    it("reads the bucket of the portal its recorded table names, never the active one", async () => {
+      const forwardingTable = await openFor()
+      expect(h.termsReads).toEqual([forwardingTable])
       expect(capacity.keys.some((id) => id.includes(ORIGINAL_PORTAL.toLowerCase()))).toBe(true)
       expect(capacity.keys.some((id) => id.includes(FAKE_ACTIVE_KEY.portal))).toBe(false)
       expect(panel()?.className).toContain("ww-capacity--quiet")
@@ -633,14 +633,14 @@ describe("RegistrationDepositDetailModal", () => {
 
       it("retries a failed original-terms read through the address's own reader", async () => {
         h.termsFail = true
-        const implementation = await openFor()
+        const forwardingTable = await openFor()
         const { section, retry } = await openSheet()
         expect(section.dataset.state).toBe("unavailable")
         expect(retry()).not.toBeNull()
         h.termsFail = false
         await act(async () => retry()!.click())
         await settle()
-        expect(h.termsReads).toEqual([implementation, implementation])
+        expect(h.termsReads).toEqual([forwardingTable, forwardingTable])
         expect(section.dataset.state).toBe("fresh")
         expect(readOriginal()).toBe(true)
         expect(readActive()).toBe(false)
@@ -658,7 +658,7 @@ describe("RegistrationDepositDetailModal", () => {
 
     it("offers Check again after the original terms fail to read, and reads them again", async () => {
       h.termsFail = true
-      const implementation = await openFor()
+      const forwardingTable = await openFor()
       expect(panel()?.textContent).toContain("Capacity could not be checked.")
       expect(capacity.keys).toEqual([])
       h.termsFail = false
@@ -668,7 +668,7 @@ describe("RegistrationDepositDetailModal", () => {
           .click(),
       )
       await settle()
-      expect(h.termsReads).toEqual([implementation, implementation])
+      expect(h.termsReads).toEqual([forwardingTable, forwardingTable])
       expect(panel()?.className).toContain("ww-capacity--quiet")
     })
   })

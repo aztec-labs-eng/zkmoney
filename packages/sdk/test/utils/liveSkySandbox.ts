@@ -2,14 +2,14 @@
 import { createPublicClient, erc20Abi, http, type Address } from "viem"
 import { foundry } from "viem/chains"
 import { SkyEscrowFactoryAbi } from "@oxide/experiments/sky/sky_savings.js"
-import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple, oxideManifestEntries } from "@obsidion/core/oxide"
 
 export async function liveSkySandbox() {
   const url = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Sandbox manifest ${url}: HTTP ${response.status}`)
   const manifest = await response.json()
-  const deployments: { label?: string; portal: string }[] = manifest.deployments ?? []
+  const deployments = oxideManifestEntries(manifest) as { label?: string; portal: string }[]
   const skyPortal = deployments.find((d) => d.label === "sky")?.portal
   if (!skyPortal)
     throw new Error(

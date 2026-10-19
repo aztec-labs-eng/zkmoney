@@ -81,8 +81,10 @@ describe("TokenService (OxideToken)", () => {
     deployerAccount = sandbox.accounts[0]!
     recipientAccount = sandbox.accounts[1]!
     userAccount = sandbox.accounts[2]!
+    // The harness executor takes no fee.
     plainWithdrawal = {
       executor: EthAddress.fromString(sandbox.oxideStack.l1Deployment.plainWithdrawalExecutor),
+      fee: 0n,
     }
     networkTxGasLimits = Gas.from((await node.getNodeInfo()).txsLimits.gas)
   })

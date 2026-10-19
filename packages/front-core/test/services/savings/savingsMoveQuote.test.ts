@@ -5,6 +5,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 const sdk = vi.hoisted(() => ({
   quoteSkyReleaseTip: vi.fn(),
   quoteSkyEscrowTip: vi.fn(),
+  readPlainWithdrawalFee: vi.fn(),
 }))
 vi.mock("@obsidion/sdk", () => ({
   ...sdk,
@@ -29,6 +30,8 @@ const MAIN_PORTAL = "0x00000000000000000000000000000000000000aa" as Address
 const SKY_PORTAL = "0x00000000000000000000000000000000000000bb" as Address
 const FACTORY = "0x00000000000000000000000000000000000000ff" as Address
 const ONE = 10n ** 18n
+/** Main's plain withdrawal executor fee; the Sky withdrawal executor takes none. */
+const FEE = ONE / 10n
 
 const tuple = (portal: Address, extra: Partial<OxideEnvTuple> = {}): OxideEnvTuple =>
   ({
@@ -69,6 +72,7 @@ const factory = { address: FACTORY, dai: DAI, sUsds: SUSDS }
 beforeEach(() => {
   sdk.quoteSkyReleaseTip.mockResolvedValue({ relayerTip: ONE, subsidy: 0n })
   sdk.quoteSkyEscrowTip.mockResolvedValue({ relayerTip: ONE / 2n })
+  sdk.readPlainWithdrawalFee.mockReset().mockResolvedValue(FEE)
 })
 
 describe("resolveSkyFactory", () => {
@@ -88,10 +92,14 @@ describe("resolveSkyFactory", () => {
 })
 
 describe("quoteSavingsMove", () => {
-  it("prices a move in: the release tip off the burn, the escrow tip off the run", async () => {
+  it("prices a move in: main's executor fee and the release tip off the burn, the escrow tip off the run", async () => {
     const quote = await quoteSavingsMove({ client, deployments, factory }, "in", 100n * ONE)
     expect(quote.value).toBe(100n * ONE)
-    expect(quote.escrowFunding).toBe(100n * ONE - ONE)
+    expect(quote.withdrawalFee).toBe(FEE)
+    expect(sdk.readPlainWithdrawalFee.mock.calls[0][1].toString()).toBe(
+      deployments.main.plainWithdrawalExecutor,
+    )
+    expect(quote.escrowFunding).toBe(100n * ONE - FEE - ONE)
     expect(quote.net).toBe(quote.escrowFunding - ONE / 2n)
     expect(quote.fee).toBe(quote.value - quote.net)
     expect(sdk.quoteSkyReleaseTip).toHaveBeenCalledWith(
@@ -110,6 +118,8 @@ describe("quoteSavingsMove", () => {
   it("prices a move out in DAI: the shares' value less both tips", async () => {
     const quote = await quoteSavingsMove({ client, deployments, factory }, "out", 100n * ONE)
     expect(quote.value).toBe(105n * ONE)
+    expect(quote.withdrawalFee).toBe(0n)
+    expect(sdk.readPlainWithdrawalFee).not.toHaveBeenCalled()
     expect(quote.escrowFunding).toBe(105n * ONE - ONE)
     expect(quote.net).toBe(105n * ONE - ONE - ONE / 2n)
     expect(sdk.quoteSkyReleaseTip).toHaveBeenCalledWith(
@@ -124,7 +134,7 @@ describe("quoteSavingsMove", () => {
       (e: unknown) => e,
     )
     expect(short).toBeInstanceOf(SavingsFeeError)
-    expect((short as SavingsFeeError).fee).toBe(ONE)
+    expect((short as SavingsFeeError).fee).toBe(FEE + ONE)
     sdk.quoteSkyEscrowTip.mockRejectedValueOnce(
       new SkyTipExceedsFundingError({ relayerTip: 3n * ONE } as never, 2n * ONE),
     )
@@ -132,7 +142,7 @@ describe("quoteSavingsMove", () => {
       (e: unknown) => e,
     )
     expect(err).toBeInstanceOf(SavingsFeeError)
-    expect((err as SavingsFeeError).fee).toBe(ONE + 3n * ONE)
+    expect((err as SavingsFeeError).fee).toBe(FEE + ONE + 3n * ONE)
   })
 })
 

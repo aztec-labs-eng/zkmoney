@@ -804,19 +804,29 @@ describe("fake L1", () => {
     expect(await read(DEMO_L1_TOKEN, "function decimals() view returns (uint8)", "uint8")).toBe(
       DEMO_TOKEN_DECIMALS,
     )
-    const implementation = await read(
-      DEMO_OXIDE_TUPLE.sipaFactory!,
-      "function implementationFor(address portal, uint8 intent) view returns (address)",
-      "address",
-      [DEMO_OXIDE_TUPLE.portal, 1],
-    )
     expect(
       await read(
-        implementation as string,
-        "function depositFee() view returns (uint256)",
-        "uint256",
+        DEMO_OXIDE_TUPLE.sipaFactory!,
+        "function implementationFor(uint8 intent) view returns (address)",
+        "address",
+        [1],
       ),
-    ).toBe(DEMO_DEPOSIT_FEE)
+    ).not.toBe(`0x${"00".repeat(20)}`)
+    const row = decodeAbiParameters(
+      [{ type: "address" }, { type: "address" }, { type: "uint128" }, { type: "uint128" }],
+      await call(
+        DEMO_OXIDE_TUPLE.forwardingTable!,
+        encodeFunctionData({
+          abi: parseAbi([
+            "function rowFor(address token, uint8 intent) view returns (address, address, uint128, uint128)",
+          ]),
+          args: [DEMO_L1_TOKEN, 1],
+        }),
+      ),
+    )
+    // The deposit row routes to the demo portal at the deposit fee, with no beneficiary fee.
+    expect(row[0].toLowerCase()).toBe(DEMO_OXIDE_TUPLE.portal.toLowerCase())
+    expect(row[2] + row[3]).toBe(DEMO_DEPOSIT_FEE)
     expect(
       await read(
         DEMO_OXIDE_TUPLE.portal!,
@@ -879,7 +889,9 @@ describe("fake L1", () => {
     const { SIPADepositStore } = await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
     const { getConfig } = await import("../src/config/env")
-    const { DEMO_DEPOSIT_FEE, DEMO_SIPA_BALANCE } = await import("../src/dev/fakeL1Rpc")
+    const { DEMO_DEPOSIT_FEE, DEMO_L1_TOKEN, DEMO_SIPA_BALANCE } = await import(
+      "../src/dev/fakeL1Rpc"
+    )
     await SIPADepositStore.get(new WebStorageAdapter()).load()
     const stuck = SIPADepositStore.get()
       .list()
@@ -894,14 +906,20 @@ describe("fake L1", () => {
     }
     const uint = (hex: `0x${string}`) => decodeAbiParameters([{ type: "uint256" }], hex)[0]
 
-    const feeAbi = parseAbi(["function depositFee() view returns (uint256)"])
+    const rowAbi = parseAbi([
+      "function rowFor(address token, uint8 intent) view returns (address, address, uint128, uint128)",
+    ])
     const balanceAbi = parseAbi(["function balanceOf(address owner) view returns (uint256)"])
     const predictAbi = parseAbi([
       "function predictSIPA(address implementation, bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, bool resweepable) view returns (address)",
     ])
 
     // Balance strictly above the sweep fee — the funding guard reads the deposit as sweepable.
-    const fee = uint(await call(encodeFunctionData({ abi: feeAbi })))
+    const [, , beneficiaryFee, sweepTip] = decodeAbiParameters(
+      [{ type: "address" }, { type: "address" }, { type: "uint128" }, { type: "uint128" }],
+      await call(encodeFunctionData({ abi: rowAbi, args: [DEMO_L1_TOKEN, 1] })),
+    )
+    const fee = beneficiaryFee + sweepTip
     const balance = uint(
       await call(encodeFunctionData({ abi: balanceAbi, args: [stuck.sipaAddress] })),
     )

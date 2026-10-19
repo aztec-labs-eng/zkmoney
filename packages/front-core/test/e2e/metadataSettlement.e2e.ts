@@ -7,7 +7,7 @@ import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/sdk"
-import { setResolverOperator } from "@oxide/l1-contracts"
+import { SipaIntent, setResolverOperator } from "@oxide/l1-contracts"
 import { createWalletClient, erc20Abi, getContractAddress, http, keccak256, toBytes, toHex, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
@@ -31,7 +31,6 @@ import {
   readDepositMessageKey,
   readSweepEvents,
 } from "../../../sdk/src/services/sipaClaim.js"
-import { readDepositSIPAImplementation } from "../../../sdk/src/services/sipaIntents.js"
 import {
   migrationDepositCalls,
   resolveMigrationDeposit,
@@ -158,7 +157,7 @@ describe("funded metadata migration through the real relayer", () => {
         publicKey: deriveStealthKey(new Fr(654321n)).publicKey,
         l2Address: admin.getAddress().toString() as Hex,
         url: "http://localhost:9999",
-        oxidePortal: d.tokenPortal,
+        forwardingTable: d.forwardingTable,
       })
     await operator(d.accountMetadataRegistry)
     const bootstrapKey = toHex(Fr.random().toBigInt(), { size: 32 })
@@ -476,10 +475,11 @@ describe("funded metadata migration through the real relayer", () => {
       const exits = [
         ...new Map([...stored].map(([id, b]) => [b.sourceSelection?.join() ?? id, BigInt(b.exitFee)])).values(),
       ].reduce((sum, fee) => sum + fee, 0n)
-      const ordinaryFee = await readDepositFee(
-        publicClient,
-        await readDepositSIPAImplementation(publicClient, d.sipaFactory, d.tokenPortal),
-      )
+      const ordinaryFee = await readDepositFee(publicClient, {
+        forwardingTable: d.forwardingTable,
+        token: d.testToken,
+        intent: SipaIntent.Deposit,
+      })
       expect(await sandbox.tokenService.getBalance(user)).toBe(
         sourceFunds!.total - exits - funding.fee - ordinaryFee * BigInt(remainders),
       )

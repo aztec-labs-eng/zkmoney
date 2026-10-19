@@ -1,6 +1,6 @@
 /**
- * A swap route has to leave the escrow something to swap after the withdrawal relayer tip and the
- * escrow's relayer tip. That floor rides on top of the typed amount, so the escrow
+ * A swap route has to leave the escrow something to swap after the executor's fee, the withdrawal
+ * relayer tip and the escrow's relayer tip. That floor rides on top of the typed amount, so the escrow
  * always has the typed amount to swap. The relayer tip comes from a live simulation, so the floor
  * is whatever the simulator answers — here a fake with the sdk's contract — and the burn derives
  * from it.
@@ -15,10 +15,16 @@ import { usdFigure } from "../src/ui/format"
 import type { FakeSwapControl } from "./fixtures/fakeSwapSimulator"
 
 const RELAYER_TIP = 3n * 10n ** 18n
-const FLOOR = WITHDRAW_RELAYER_TIP + RELAYER_TIP
+/** The source executor's withdrawal fee. */
+const FEE = 10n ** 17n
+const FLOOR = FEE + WITHDRAW_RELAYER_TIP + RELAYER_TIP
 
 const control = vi.hoisted<FakeSwapControl>(() => ({ relayerTip: 3n * 10n ** 18n, calls: [] }))
 
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({
+  withdrawalExecutorFee: async () => FEE,
+  activeWithdrawalFee: async () => FEE,
+}))
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const sdk = await importOriginal<typeof import("@obsidion/sdk")>()
   const { fakeSwapSimulator } = await import("./fixtures/fakeSwapSimulator")
@@ -165,7 +171,11 @@ describe("WithdrawToWalletModal — swap floor", () => {
     const last = control.calls.at(-1)!
     expect(last.recipient).toBe(RECIPIENT)
     expect(last.amount).toBe(10n ** 18n + FLOOR)
-    expect(last.deductions).toEqual({ withdrawalRelayerTip: WITHDRAW_RELAYER_TIP, proverTip: 0n })
+    expect(last.deductions).toEqual({
+      withdrawalFee: FEE,
+      withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+      proverTip: 0n,
+    })
   })
 
   // The floor doubles as the swap route's all-in fee; the row must show it whole, not the

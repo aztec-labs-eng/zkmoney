@@ -166,6 +166,7 @@ const NEW = `0x${"33".repeat(20)}` as Address
 const TOKEN = `0x${"44".repeat(20)}` as Address
 const IMPL = `0x${"77".repeat(20)}` as Address
 const PORTAL = `0x${"88".repeat(20)}` as Address
+const TABLE = `0x${"99".repeat(20)}` as Address
 const L2 = `0x${"55".repeat(32)}` as Hex
 const HASH = `0x${"66".repeat(32)}` as Hex
 /** Answers the recovery's holding read: `balance` of the first token asked for. */
@@ -285,13 +286,16 @@ beforeEach(async () => {
     sharedSecretSalt: HASH,
     stealthScalar: 1n,
     origin: {
-      protocol: "legacy-eoa",
+      protocol: "account",
       sipaFactory: OWNER,
       implementation: IMPL,
       intentHash: HASH,
       rollupVersion: "1",
       resweepable: false,
-      recoveryAddress: OWNER,
+      recoveryAccount: OWNER,
+      recoveryCommitment: HASH,
+      accountFactory: OWNER,
+      forwardingTable: TABLE,
     },
   })
   h.broadcast.mockRejectedValue(new Error("one-use registration broadcast already spent"))
@@ -466,7 +470,8 @@ describe("refund then restart the earned registration", () => {
       const sweep = manualRegistrationSweep(record, { keys })
       await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
       await expect(sweep).rejects.toThrow(/stopped before signing/)
-      expect(readTerms).toHaveBeenCalledWith(IMPL)
+      // The registration row of the table the address commits to.
+      expect(readTerms).toHaveBeenCalledWith({ forwardingTable: TABLE, intent: 2 })
       expect(read).toHaveBeenCalledWith(
         expect.objectContaining({ chainId: 11155111, portal: PORTAL, token: TOKEN }),
       )
@@ -530,13 +535,16 @@ describe("refund then restart the earned registration", () => {
           recipientHash: HASH,
           recoveryAddress: OWNER,
           origin: {
-            protocol: "legacy-eoa",
+            protocol: "account",
             sipaFactory: OWNER,
             implementation: IMPL,
             intentHash: HASH,
             rollupVersion: "1",
             resweepable: false,
-            recoveryAddress: OWNER,
+            recoveryAccount: OWNER,
+            recoveryCommitment: HASH,
+            accountFactory: OWNER,
+            forwardingTable: TABLE,
           },
           l1ChainId: 11155111,
           amount: patch.amount,

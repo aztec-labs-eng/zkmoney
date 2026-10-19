@@ -18,6 +18,12 @@ import {
 
 const PORTAL = `0x${"11".repeat(20)}`
 const h = vi.hoisted(() => ({ tuple: vi.fn() }))
+// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({
+  withdrawalExecutorFee: async () => 0n,
+  activeWithdrawalFee: async () => 0n,
+  useActiveWithdrawalFee: () => 0n,
+}))
 vi.mock("../src/config/env", async (original) => ({
   ...(await original<typeof import("../src/config/env")>()),
   getConfig: () => ({ network: "sandbox" }),
@@ -90,7 +96,7 @@ describe("paylink registration funding", () => {
     expect(slice?.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
     expect(slice?.proverTip).toBe(0n)
     expect(slice?.target).toBe(dai(0.51))
-    expect(slice?.withdrawal).toEqual({ tuple: { portal: PORTAL } })
+    expect(slice?.withdrawal).toEqual({ tuple: { portal: PORTAL }, l1: expect.anything() })
   })
 
   it("refuses lapsed terms before pricing anything", async () => {

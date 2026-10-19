@@ -94,6 +94,8 @@ import type { WithdrawalOptions } from "../../../src/services/plainWithdrawal.js
 
 const recipient = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const withdrawal: WithdrawalOptions = {
+  // An executor that takes no fee.
+  l1: { readContract: async () => 0n } as never,
   tuple: {
     portal: `0x${"11".repeat(20)}`,
     token: `0x${"22".repeat(20)}`,

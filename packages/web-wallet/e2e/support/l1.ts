@@ -6,6 +6,7 @@
  * deployer: anvil #0 — `mint` is owner-gated). Addresses come from the manifest the config-service
  * serves, never from a constant that can drift from the deployment under test.
  */
+import { oxideManifestEntries } from "@obsidion/core/oxide"
 import { execFileSync, execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -37,9 +38,9 @@ export interface ManifestDeployment {
 
 /** The pinned sandbox deployment: `OXIDE_PORTAL` when set, else the newest entry the launcher wrote. */
 export async function pinnedDeployment(): Promise<ManifestDeployment> {
-  const { deployments } = (await (await fetch(MANIFEST_URL)).json()) as {
-    deployments: ManifestDeployment[]
-  }
+  const deployments = oxideManifestEntries(
+    await (await fetch(MANIFEST_URL)).json(),
+  ) as unknown as ManifestDeployment[]
   const pin = process.env.OXIDE_PORTAL?.toLowerCase()
   const entry = pin ? deployments.find((d) => d.portal.toLowerCase() === pin) : deployments.at(-1)
   if (!entry) throw new Error(`no sandbox deployment ${pin ?? "(newest)"} in ${MANIFEST_URL}`)

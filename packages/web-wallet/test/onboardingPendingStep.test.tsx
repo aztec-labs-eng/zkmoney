@@ -161,6 +161,12 @@ const h = vi.hoisted(() => ({
   },
 }))
 
+// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({
+  withdrawalExecutorFee: async () => 0n,
+  activeWithdrawalFee: async () => 0n,
+  useActiveWithdrawalFee: () => 0n,
+}))
 vi.mock("react-router-dom", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router-dom")>()
   return {
@@ -492,6 +498,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
       registry: "0x00000000000000000000000000000000000000e4",
       accountMetadataRegistry: "0x00000000000000000000000000000000000000e8",
       sipaFactory: "0x00000000000000000000000000000000000000e7",
+      forwardingTable: "0x00000000000000000000000000000000000000e9",
       rollupVersion: "3",
       ensDomain: "zk.money",
     },

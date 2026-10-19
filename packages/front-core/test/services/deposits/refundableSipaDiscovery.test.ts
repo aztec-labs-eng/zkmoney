@@ -22,6 +22,7 @@ import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 const RECIPIENT = AztecAddress.fromStringUnsafe("0x" + "00".repeat(30) + "1234")
 const SIPA_FACTORY = EthAddress.fromString("0x" + "11".repeat(20))
 const IMPLEMENTATION = EthAddress.fromString("0x" + "22".repeat(20))
+const FORWARDING_TABLE = EthAddress.fromString("0x" + "fb".repeat(20))
 const STEALTH_KEY = deriveStealthKey(new Fr(5)).publicKey
 
 const tuple = (over: Record<string, unknown> = {}) => ({
@@ -35,6 +36,7 @@ const tuple = (over: Record<string, unknown> = {}) => ({
   pcr0: "",
   rollupVersion: "5",
   sipaFactory: SIPA_FACTORY.toString(),
+  forwardingTable: FORWARDING_TABLE.toString(),
   depositSIPAImplementation: IMPLEMENTATION.toString(),
   ...over,
 })
@@ -134,9 +136,22 @@ describe("deriveRefundableSipaSources", () => {
         recoveryCommitment: deriveRecoveryCommitment(secret, recoveryAccount),
         rollupVersion: 5n,
         resweepable: false,
+        forwardingTable: FORWARDING_TABLE,
       }).toString(),
     ])
     expect(vi.mocked(computeSIPAAddress)).not.toHaveBeenCalled()
+  })
+
+  it("fails closed on an account deployment that publishes no forwarding table", async () => {
+    await expect(
+      deriveRefundableSipaSources({
+        events: [{ messageSecret: new Fr(1).toString(), resweepable: true }],
+        recipientL2Address: RECIPIENT.toString(),
+        stealthPublicKey: STEALTH_KEY,
+        tuple: tuple({ sipaRecoveryProtocol: "account", forwardingTable: undefined }) as never,
+        recoveryAccount: "0x" + "cd".repeat(20),
+      }),
+    ).rejects.toThrow(/publishes no forwardingTable/)
   })
 
   it("fails closed on an account deployment without the recovery account", async () => {
@@ -177,6 +192,7 @@ describe("deriveRefundableSipaSources", () => {
         recoveryCommitment: deriveRecoveryCommitment(secret, recoveryAccount),
         rollupVersion: 5n,
         resweepable,
+        forwardingTable: FORWARDING_TABLE,
       }).toString()
 
     it("derives a registration or metadata-update SIPA from the carried intent hash", async () => {

@@ -106,6 +106,7 @@ const quoteOf = (net: bigint): SavingsQuote => ({
   direction: "in",
   amount: 100n,
   value: 100n,
+  withdrawalFee: 0n,
   releaseTip: 1n,
   escrowTip: 1n,
   escrowFunding: 1n,

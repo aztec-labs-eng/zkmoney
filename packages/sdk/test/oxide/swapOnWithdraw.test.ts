@@ -46,6 +46,7 @@ const plan = (overrides: Partial<Parameters<typeof planSwapOnWithdraw>[0]> = {})
     l1Recipient: RECIPIENT,
     recovery: RECOVERY,
     amount: 100n * 10n ** 18n,
+    withdrawalFee: 2n * 10n ** 17n,
     withdrawalRelayerTip: 10n ** 17n,
     proverTip: 0n,
     relayerTip: 0n,
@@ -66,8 +67,8 @@ describe("planSwapOnWithdraw", () => {
     const withGas = plan({ output: "DAI", daiForGas })
     expect(withGas.escrowArgs).toMatchObject({ route: SwapRoute.DAI, daiForGas, minEthForGas: 0n })
     expect(withGas.escrow).not.toBe(plan({ output: "DAI" }).escrow)
-    // input = 100 - 0.1 - tip; the route must keep more than the gas share.
-    const tip = 100n * 10n ** 18n - 10n ** 17n - daiForGas
+    // input = 100 - 0.2 - 0.1 - tip; the route must keep more than the gas share.
+    const tip = 100n * 10n ** 18n - 3n * 10n ** 17n - daiForGas
     expect(() => plan({ daiForGas, relayerTip: tip })).toThrow(/nothing left/)
     expect(() => plan({ daiForGas, relayerTip: tip - 1n })).not.toThrow()
   })
@@ -116,9 +117,9 @@ describe("planSwapOnWithdraw", () => {
   })
 
   it("rejects deductions that leave nothing to swap", () => {
-    // input = 100 - 0.1 - tip; the factory executes only above zero, so the boundary is <= 0.
-    expect(() => plan({ relayerTip: 100n * 10n ** 18n - 10n ** 17n })).toThrow(/nothing left/)
-    expect(() => plan({ relayerTip: 100n * 10n ** 18n - 10n ** 17n - 1n })).not.toThrow()
+    // input = 100 - 0.2 - 0.1 - tip; the factory executes only above zero, so the boundary is <= 0.
+    expect(() => plan({ relayerTip: 100n * 10n ** 18n - 3n * 10n ** 17n })).toThrow(/nothing left/)
+    expect(() => plan({ relayerTip: 100n * 10n ** 18n - 3n * 10n ** 17n - 1n })).not.toThrow()
   })
 })
 

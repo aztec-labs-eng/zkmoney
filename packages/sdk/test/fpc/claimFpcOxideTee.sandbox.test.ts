@@ -135,8 +135,10 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
   const PAYLINK_AMOUNT = 10n ** 18n
   const L1_RECIPIENT = EthAddress.fromString(`0x${"ab".repeat(20)}`)
 
+  // The harness executor takes no fee.
   const plainWithdrawal = (): PlainWithdrawalContext => ({
     executor: EthAddress.fromString(sandbox.oxideStack.l1Deployment.plainWithdrawalExecutor),
+    fee: 0n,
   })
 
   beforeAll(async () => {
@@ -1064,6 +1066,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         recovery: { account: marker("ab"), salt: Fr.random() },
         l1Recipient: L1_RECIPIENT.toString() as Address,
         amount: PAYLINK_AMOUNT,
+        withdrawalFee: 0n,
         withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
         proverTip: 0n,
         relayerTip: 10n ** 16n,
@@ -1079,7 +1082,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
               withdrawal: {
                 ...sandbox.withdrawal,
                 tuple: { ...sandbox.withdrawal.tuple!, swapEscrowFactoryV2: swapEscrowFactory },
-                swap: { ...plan, l1: publicClient as never },
+                l1: publicClient as never,
+                swap: plan,
               },
             },
             sponsor,

@@ -19,6 +19,12 @@ import type { FakeSwapControl } from "./fixtures/fakeSwapSimulator"
 const control = vi.hoisted<FakeSwapControl>(() => ({ relayerTip: 3n * 10n ** 18n, calls: [] }))
 const submit = vi.hoisted(() => vi.fn())
 
+// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({
+  withdrawalExecutorFee: async () => 0n,
+  activeWithdrawalFee: async () => 0n,
+  useActiveWithdrawalFee: () => 0n,
+}))
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const sdk = await importOriginal<typeof import("@obsidion/sdk")>()
   const { fakeSwapSimulator } = await import("./fixtures/fakeSwapSimulator")

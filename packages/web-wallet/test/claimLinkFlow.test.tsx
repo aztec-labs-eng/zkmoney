@@ -36,8 +36,13 @@ vi.mock("@obsidion/front-core", async () => {
   const { GOLDEN_TICKET_BRIDGE_REMAINDER, goldenTicketQuote, WITHDRAW_RELAYER_TIP } = await import(
     "@obsidion/core/constants"
   )
-  const goldenTicketBurn = (schedule: { fee: bigint; min: bigint }, proverTip: bigint) =>
+  const goldenTicketBurn = (
+    schedule: { fee: bigint; min: bigint },
+    proverTip: bigint,
+    withdrawalFee: bigint,
+  ) =>
     goldenTicketQuote(schedule, {
+      withdrawalFee,
       relayerTip: WITHDRAW_RELAYER_TIP,
       proverTip,
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
@@ -48,8 +53,9 @@ vi.mock("@obsidion/front-core", async () => {
       noteAmount: bigint,
       schedule: { fee: bigint; min: bigint },
       proverTip: bigint,
+      withdrawalFee: bigint,
     ) => {
-      const quote = goldenTicketBurn(schedule, proverTip)
+      const quote = goldenTicketBurn(schedule, proverTip, withdrawalFee)
       const immediate = noteAmount - quote.burn
       return {
         ...quote,
@@ -180,6 +186,8 @@ vi.mock("../src/features/onboarding/registrationTerms", () => ({
 /** The tip the review decides; its quote and decision have a suite of their own. */
 const reviewTip: { value: bigint | undefined } = { value: 10n ** 18n }
 vi.mock("../src/features/withdraw/speedChoice", () => ({ SpeedRow: () => null }))
+// The executor fee is priced in the quote's own suite; here it costs nothing so the figures stay the tips'.
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({ useActiveWithdrawalFee: () => 0n }))
 vi.mock("../src/features/paylink/registrationProverTip", () => ({
   useRegistrationSpeed: ({
     active,

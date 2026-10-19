@@ -241,6 +241,8 @@ const linkParams = {
 
 const EXECUTOR = EthAddress.fromString(`0x${"33".repeat(20)}`)
 const withdrawal: WithdrawalOptions = {
+  // An executor that takes no fee.
+  l1: { readContract: async () => 0n } as never,
   tuple: {
     portal: `0x${"11".repeat(20)}`,
     token: `0x${"22".repeat(20)}`,
@@ -359,7 +361,7 @@ describe("sponsored paylink dispatch — tag sender", () => {
     const args = vi.mocked(buildSponsoredTeeOperation).mock.calls[0]![1]
     // A plain burn broadcasts nothing of its own; the TEE batch appends its finalization request.
     expect(args.teeUnsignedInteractions).toEqual([])
-    expect(args.plainWithdrawal).toEqual({ executor: EXECUTOR })
+    expect(args.plainWithdrawal).toEqual({ executor: EXECUTOR, fee: 0n })
     expect(args.operations[0]).toMatchObject({
       kind: "outerCall",
       withdrawals: [

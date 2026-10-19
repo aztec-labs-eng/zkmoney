@@ -135,7 +135,18 @@ describe("rebuildWithdrawals", () => {
       recipientProvenance: "saved-recipient",
     })
     expect(direct.swapOutput).toBeUndefined()
+    // A rescan told no executor fee records none.
+    expect(direct.withdrawalFee).toBeUndefined()
     expect(withdrawalRecipients(direct).viaEscrow).toBe(false)
+  })
+
+  it("stamps every rebuilt record with the fee its deployment's executor took", async () => {
+    const store = await newStore()
+
+    await rebuildWithdrawals({ source: makeSource(), store, tokenSymbol: "DAI", withdrawalFee: TIP })
+
+    expect(store.getByL2TxHash(DIRECT_TX)?.withdrawalFee).toBe(TIP.toString())
+    expect(store.getByL2TxHash(ESCROW_TX)?.withdrawalFee).toBe(TIP.toString())
   })
 
   it("rebuilds a swap record from the escrow args of the burn's memo", async () => {
@@ -147,6 +158,7 @@ describe("rebuildWithdrawals", () => {
       l1Recipient: RECIPIENT,
       recovery: RECOVERY,
       amount: 100n * 10n ** 18n,
+      withdrawalFee: 0n,
       withdrawalRelayerTip: 0n,
       proverTip: 0n,
       relayerTip: 5n * TIP,

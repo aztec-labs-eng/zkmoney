@@ -14,6 +14,10 @@ const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 /** The escrow's whole balance; the burn takes all of it and the portal's fee comes out of it. */
 const ESCROW = parseUnits("25", 18)
 const SOURCE = { portal: `0x${"70".repeat(20)}`, l2Token: `0x${"11".repeat(32)}` }
+/** The source executor's withdrawal fee. */
+const FEE = parseUnits("0.1", 18)
+/** The L1 client every burn's sdk options carry. */
+const L1 = { l1: true }
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -25,9 +29,10 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => SOURCE,
-  l1PublicClient: () => ({}),
+  l1PublicClient: () => L1,
 }))
 vi.mock("../src/features/token/oxideToken", () => ({ txAmountCap: async () => 5166n * 10n ** 18n }))
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({ withdrawalExecutorFee: async () => FEE }))
 const { claimSponsorRail } = vi.hoisted(() => ({
   claimSponsorRail: vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } })),
 }))
@@ -148,11 +153,12 @@ describe("cashOutLink", () => {
     )
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
-      withdrawal: { tuple: unknown; swap?: unknown }
+      withdrawal: { tuple: unknown; l1: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
     expect(args.withdrawal).toEqual({
       tuple: SOURCE,
+      l1: L1,
       swap: expect.objectContaining({
         escrowArgs: expect.objectContaining({ relayerTip: 5n }),
         recovery: expect.objectContaining({ account: RECIPIENT }),
@@ -190,11 +196,12 @@ describe("cashOutLink", () => {
     expect(planSwapLeg).not.toHaveBeenCalled()
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
-      withdrawal: { tuple: unknown; swap?: unknown }
+      withdrawal: { tuple: unknown; l1: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
     expect(args.withdrawal).toEqual({
       tuple: SOURCE,
+      l1: L1,
       swap: expect.objectContaining({ escrowArgs: expect.objectContaining({ nonce: "0x01" }) }),
     })
     expect(record.swapEscrow).toBe(SWAP_ESCROW)
@@ -206,10 +213,10 @@ describe("cashOutLink", () => {
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
       meta?: unknown
-      withdrawal: { tuple: unknown; swap?: unknown }
+      withdrawal: { tuple: unknown; l1: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(RECIPIENT)
-    expect(args.withdrawal).toEqual({ tuple: SOURCE })
+    expect(args.withdrawal).toEqual({ tuple: SOURCE, l1: L1 })
     expect(args.meta).toBeUndefined()
   })
 
@@ -225,10 +232,12 @@ describe("cashOutLink", () => {
     // The escrow the burn spent — how the link page finds this record again.
     expect(record.paylinkId).toMatch(/^0x[0-9a-f]{64}$/)
     expect(record.l2TxHash).toBe(L2_TX)
-    // Gross is the escrow; the display amount is what lands once the relayer tip comes out.
+    // Gross is the escrow; the display amount is what lands once the executor's fee and the relayer
+    // tip come out.
     expect(record.rawAmount).toBe(ESCROW.toString())
     expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
-    expect(record.amount).toBe(formatUnits(ESCROW - WITHDRAW_RELAYER_TIP, 18))
+    expect(record.withdrawalFee).toBe(FEE.toString())
+    expect(record.amount).toBe(formatUnits(ESCROW - FEE - WITHDRAW_RELAYER_TIP, 18))
   })
 
   it("burns through the voucher rail with the link's escrow as the only identity", async () => {
@@ -409,10 +418,11 @@ describe("linkVoucherUses", () => {
 })
 
 describe("cashOutNet", () => {
-  it("takes the relayer tip off the top, and never goes negative", () => {
-    expect(cashOutNet(ESCROW)).toBe(ESCROW - WITHDRAW_RELAYER_TIP)
-    expect(cashOutNet(WITHDRAW_RELAYER_TIP)).toBe(0n)
+  it("takes the executor's fee and the relayer tip off the top, and never goes negative", () => {
+    expect(cashOutNet(ESCROW, FEE)).toBe(ESCROW - FEE - WITHDRAW_RELAYER_TIP)
+    expect(cashOutNet(ESCROW, 0n)).toBe(ESCROW - WITHDRAW_RELAYER_TIP)
+    expect(cashOutNet(FEE + WITHDRAW_RELAYER_TIP, FEE)).toBe(0n)
     // The sdk refuses such a link outright; the sheet must still render a figure.
-    expect(cashOutNet(WITHDRAW_RELAYER_TIP / 2n)).toBe(0n)
+    expect(cashOutNet(WITHDRAW_RELAYER_TIP, FEE)).toBe(0n)
   })
 })

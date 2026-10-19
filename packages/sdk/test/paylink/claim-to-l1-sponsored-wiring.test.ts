@@ -202,6 +202,8 @@ const PORTAL = EthAddress.fromString(`0x${"11".repeat(20)}`)
 const DAI = EthAddress.fromString(`0x${"22".repeat(20)}`)
 const EXECUTOR = EthAddress.fromString(`0x${"33".repeat(20)}`)
 const withdrawal: WithdrawalOptions = {
+  // An executor that takes no fee.
+  l1: { readContract: async () => 0n } as never,
   tuple: {
     portal: PORTAL.toString(),
     token: DAI.toString(),
@@ -251,7 +253,7 @@ describe("claimSponsoredPaylinkToL1 wiring", () => {
     // A plain burn broadcasts nothing of its own; the TEE batch appends its finalization request.
     expect(args.teeUnsignedInteractions).toEqual([])
     expect(runSpy).not.toHaveBeenCalled()
-    expect(args.plainWithdrawal).toEqual({ executor: EXECUTOR })
+    expect(args.plainWithdrawal).toEqual({ executor: EXECUTOR, fee: 0n })
     expect(args.operations).toMatchObject([
       {
         kind: "outerCall",
@@ -283,7 +285,10 @@ describe("claimSponsoredPaylinkToL1 wiring", () => {
       ESCROW,
       {
         proverTip: 7n,
-        withdrawal: { ...withdrawal, escrow: { escrow: ESCROW, userPayload, l1Operation } },
+        withdrawal: {
+          ...withdrawal,
+          escrow: { escrow: ESCROW, userPayload, l1Operation, withdrawalFee: 0n },
+        },
       },
       sponsor,
     )
@@ -367,7 +372,7 @@ describe("claimPaylinkToL1 wiring", () => {
     expect(args.teeUnsignedInteractions).toEqual([])
     expect(args.withdrawal).toEqual({
       declared: escrowBurn(userPayload, 7n),
-      plainWithdrawal: { executor: EXECUTOR },
+      plainWithdrawal: { executor: EXECUTOR, fee: 0n },
     })
   })
 })
@@ -396,7 +401,7 @@ describe("claimSponsoredPaylink with a same-batch withdraw", () => {
       finalizationRequestBroadcastParams: FINALIZATION_REQUEST,
       authwitNonce: expect.any(Fr),
     })
-    expect(args.plainWithdrawal).toEqual({ executor: EXECUTOR })
+    expect(args.plainWithdrawal).toEqual({ executor: EXECUTOR, fee: 0n })
     expect(args.teeUnsignedInteractions).toEqual([])
   })
 })

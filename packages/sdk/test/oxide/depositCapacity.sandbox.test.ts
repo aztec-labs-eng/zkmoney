@@ -38,6 +38,7 @@ import {
   buildSipaSweepCall,
   classifyPortalCapError,
   epochDay,
+  OxideSipaIntent,
   readDepositFee,
   readDepositMessageKey,
   readPortalCapacity,
@@ -115,7 +116,7 @@ function portalFixture(sandbox: OxideTokenSandbox) {
       nonce,
       publicClient,
       sipaFactory: l1Deployment.sipaFactory,
-      portal,
+      forwardingTable: l1Deployment.forwardingTable,
       rollupVersion: sandbox.rollupVersion,
     })
 
@@ -215,7 +216,12 @@ function portalFixture(sandbox: OxideTokenSandbox) {
     fundCredit,
     depositDirect,
     failSweep,
-    depositFee: () => readDepositFee(publicClient, l1Deployment.depositSIPAImplementation),
+    depositFee: () =>
+      readDepositFee(publicClient, {
+        forwardingTable: l1Deployment.forwardingTable,
+        token,
+        intent: OxideSipaIntent.Deposit,
+      }),
   }
 }
 

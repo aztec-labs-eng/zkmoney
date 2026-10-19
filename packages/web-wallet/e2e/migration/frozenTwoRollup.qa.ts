@@ -3,6 +3,7 @@
 // and a fresh `pnpm sandbox:down --wipe && pnpm sandbox:up --no-ticker`. Run it with
 // `pnpm test:e2e:qa:two-rollup`; `QA_PAUSE=1` runs headed and pauses before teardown, both
 // accounts' browsers still open, for a manual pass.
+import { oxideManifestEntries } from "@obsidion/core/oxide"
 import { execSync, spawn, type ChildProcess } from "node:child_process"
 import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
@@ -163,8 +164,9 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       AZTEC_NODE_ADMIN_URL: DESTINATION_ADMIN,
     })
     const manifest = await (await page.request.get(MANIFEST_URL)).json()
-    const portalB = manifest.deployments.at(-1).portal as string
-    expect(manifest.deployments.at(-1).updateMetadataSIPAImplementation).toBeTruthy()
+    const entryB = oxideManifestEntries(manifest).at(-1)!
+    const portalB = entryB.portal as string
+    expect(entryB.updateMetadataSIPAImplementation).toBeTruthy()
     const profile = await (
       await page.request.get("http://localhost:8083/profiles/sandbox.json")
     ).json()
@@ -413,7 +415,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     // The notes, about $80, and the four $10 deposits, less the tips and fees.
     await pollBalance(page, 1_200_000).toBeGreaterThan(99)
     stamp("balance on B")
-    const portalA = JSON.parse(readFileSync(HISTORIC_MANIFEST, "utf8")).deployments[0]
+    const portalA = oxideManifestEntries(JSON.parse(readFileSync(HISTORIC_MANIFEST, "utf8")))[0]!
       .portal as Address
     const refunds = async (flow: number) =>
       (

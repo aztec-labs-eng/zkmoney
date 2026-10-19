@@ -23,8 +23,10 @@ declare global {
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 const NODE = {} as WithdrawalSpeedupNode
 const TICKET = { fee: dai(0.5), min: 0n }
+/** The source executor's withdrawal fee. */
+const FEE = dai(0.1)
 /** The burn with no tip. */
-const BURN = dai(0.61)
+const BURN = dai(0.71)
 const TIP = dai(0.4)
 const loaded = (worstSpeedupSeconds: number, proverTip = TIP) => ({
   estimate: {
@@ -52,6 +54,7 @@ describe("useRegistrationSpeed", () => {
       node: NODE,
       noteAmount: dai(3),
       schedule: TICKET,
+      withdrawalFee: FEE,
       onCommit,
       ...props,
     })

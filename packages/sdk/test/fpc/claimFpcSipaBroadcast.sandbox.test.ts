@@ -46,6 +46,7 @@ import {
   epochDay,
   fetchSipaEvents,
   getBroadcasterArtifact,
+  OxideSipaIntent,
   readDepositFee,
   readDepositMessageKey,
   readSweepEvents,
@@ -128,7 +129,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       nonce,
       publicClient: sandbox.oxideStack.publicClient,
       sipaFactory,
-      portal: sandbox.oxideStack.l1Deployment.tokenPortal,
+      forwardingTable: sandbox.oxideStack.l1Deployment.forwardingTable,
       rollupVersion: sandbox.rollupVersion,
     })
   }
@@ -540,8 +541,12 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       const sweeps = await readSweepEvents(publicClient, sipa)
       expect(sweeps).toHaveLength(1)
       expect(sweeps[0]!.blockNumber).toBe(sweepReceipt.blockNumber)
-      // The sweep forwards amount minus the deposit implementation's fee (paid to the relayer).
-      const fee = await readDepositFee(publicClient, l1Deployment.depositSIPAImplementation)
+      // The sweep forwards amount minus the table's deposit fee (paid to the relayer).
+      const fee = await readDepositFee(publicClient, {
+        forwardingTable: l1Deployment.forwardingTable,
+        token: l1Deployment.testToken,
+        intent: OxideSipaIntent.Deposit,
+      })
       expect(sweeps[0]!.amount).toBe(DEPOSIT_AMOUNT - fee)
 
       const messageKey = await readDepositMessageKey(

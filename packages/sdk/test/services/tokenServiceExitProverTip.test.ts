@@ -57,7 +57,8 @@ const tuple = {
   plainWithdrawalExecutor: `0x${"44".repeat(20)}`,
   l2Broadcaster: AztecAddress.fromBigIntUnsafe(11n).toString(),
 } as OxideEnvTuple
-const withdrawal: WithdrawalOptions = { tuple }
+// An executor that takes no fee.
+const withdrawal: WithdrawalOptions = { tuple, l1: { readContract: async () => 0n } as never }
 const AMOUNT = 1_000n * 10n ** 18n
 
 function makeService() {

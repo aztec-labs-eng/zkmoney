@@ -24,6 +24,7 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import {
   OxidePortalEventsAbi,
+  SipaIntent,
   encodeDeploySIPA,
   encodeRegistrationProofs,
   encodeSweep,
@@ -352,19 +353,26 @@ describe("readFundingTransfers", () => {
 })
 
 describe("readSipaFundingStatus", () => {
+  // The fee is the route row's sweep tip; the row names a portal whose cap the read also takes.
   function client(balance: bigint, fee: bigint): PublicClient {
     return {
       readContract: async (params: { functionName: string }) => {
         if (params.functionName === "balanceOf") return balance
-        if (params.functionName === "depositFee") return fee
+        if (params.functionName === "rowFor") return [SIPA, SIPA, 0n, fee]
+        if (params.functionName === "TX_AMOUNT_CAP") return TX_AMOUNT_CAP
         throw new Error(`unexpected read: ${params.functionName}`)
       },
     } as unknown as PublicClient
   }
+  const token = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address
   const params = {
     sipa: SIPA,
-    token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address,
-    implementation: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3" as Address,
+    token,
+    route: {
+      forwardingTable: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3" as Address,
+      token,
+      intent: SipaIntent.Deposit,
+    },
     txAmountCap: TX_AMOUNT_CAP,
   }
 
@@ -493,6 +501,7 @@ describe("buildSipaRecoverCall", () => {
       recoveryCommitment: `0x${"44".repeat(32)}`,
       rollupVersion: 1n,
       resweepable: false,
+      forwardingTable: "0x5a7b1e0000000000000000000000000000005a7b",
     }
     const call = buildSipaRecoverCall({
       deployed: false,
@@ -519,16 +528,22 @@ describe("buildSipaRecoverCall", () => {
 })
 
 describe("readDepositFee", () => {
-  it("reads depositFee() off the intent implementation, not a clone", async () => {
-    const implementation = "0x6f94c6c6014199ae899e086ec75b6a2245371ce3"
+  it("adds the route row's sweep tip and beneficiary fee, read off the table, not a clone", async () => {
+    const forwardingTable = "0x6f94c6c6014199ae899e086ec75b6a2245371ce3"
+    const portal = "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b"
+    const token = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
     const client = {
-      readContract: async (params: { functionName: string; address: string }) => {
-        expect(params.functionName).toBe("depositFee")
-        expect(params.address).toBe(implementation)
-        return 250_000n
+      readContract: async (params: { functionName: string; address: string; args?: unknown[] }) => {
+        if (params.functionName === "TX_AMOUNT_CAP") return TX_AMOUNT_CAP
+        expect(params.functionName).toBe("rowFor")
+        expect(params.address).toBe(forwardingTable)
+        expect(params.args).toEqual([token, SipaIntent.Registration])
+        return [portal, portal, 50_000n, 250_000n]
       },
     } as unknown as PublicClient
-    expect(await readDepositFee(client, implementation)).toBe(250_000n)
+    expect(
+      await readDepositFee(client, { forwardingTable, token, intent: SipaIntent.Registration }),
+    ).toBe(300_000n)
   })
 })
 
@@ -540,6 +555,7 @@ describe("buildSipaSweepCall", () => {
     recoveryCommitment: `0x${"44".repeat(32)}`,
     rollupVersion: 4127419662n,
     resweepable: false,
+    forwardingTable: "0x5a7b1e0000000000000000000000000000005a7b",
   }
   const sweepArgs: SweepArgs = {
     token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
@@ -591,6 +607,7 @@ describe("buildRegistrationSweepCall", () => {
     recoveryCommitment: `0x${"44".repeat(32)}`,
     rollupVersion: 4127419662n,
     resweepable: false,
+    forwardingTable: "0x5a7b1e0000000000000000000000000000005a7b",
   }
   const sipaFactory = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
   const token = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address

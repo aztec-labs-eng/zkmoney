@@ -86,7 +86,7 @@ const { assertWalletWithdrawals } = await import("../../oxide/plainWithdrawal.js
 
 const RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const EXECUTOR = EthAddress.fromString("0x3333333333333333333333333333333333333333")
-const PLAIN_WITHDRAWAL = { executor: EXECUTOR }
+const PLAIN_WITHDRAWAL = { executor: EXECUTOR, fee: 0n }
 const FINALIZATION_REQUEST = { __fake: "finalizationRequest" }
 const RELEASE = { __fake: "releaseBroadcast" }
 const WITHDRAWAL = { tuple: { l2Token: AztecAddress.ZERO.toString() } }

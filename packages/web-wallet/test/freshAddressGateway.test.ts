@@ -36,6 +36,12 @@ const INPUT = {
 const GAS = parseUnits("5", 18)
 const BURN = parseUnits("120", 18) + GAS + QUOTE.floorAtomic
 
+// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({
+  withdrawalExecutorFee: async () => 0n,
+  activeWithdrawalFee: async () => 0n,
+  useActiveWithdrawalFee: () => 0n,
+}))
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => ({ l1ChainId: 11155111 }),

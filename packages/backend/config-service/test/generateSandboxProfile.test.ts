@@ -201,6 +201,20 @@ describe("sandbox profile document", () => {
     await expect(build({ manifest })).rejects.toThrow(/newest sandbox deployment/)
   })
 
+  it("reads a schema 5 manifest, its newest bridge the envelope's", async () => {
+    const [entry] = manifestDoc().deployments
+    const bridge = ({ portal, token, l2Token }: typeof entry) => ({ portal, token, l2Token })
+    const shared = ({ portal: _p, token: _t, l2Token: _l, ...rest }: typeof entry) => rest
+    const older = { ...entry, label: "v3", portal: "0x" + "9".repeat(40) }
+    const manifest = {
+      schemaVersion: "5",
+      deployments: [older, entry].map((d) => ({ ...shared(d), bridges: [bridge(d)] })),
+    }
+    expect(liveVersion(await build({ manifest })).oxide.portal).toBe(PORTAL)
+    manifest.deployments.reverse()
+    await expect(build({ manifest })).rejects.toThrow(/newest sandbox deployment/)
+  })
+
   it("refuses a manifest without the envelope's portal, naming it", async () => {
     const manifest = manifestDoc()
     manifest.deployments[0].portal = "0x" + "9".repeat(40)

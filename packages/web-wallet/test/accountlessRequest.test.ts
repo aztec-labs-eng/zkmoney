@@ -29,11 +29,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   resolveSipaAddress: (...args: unknown[]) => resolveSipaAddressMock(...args),
   readDepositFee: (...args: unknown[]) => readDepositFeeMock(...args),
-}))
-
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  depositSipaImplementation: async () => IMPLEMENTATION,
+  readDepositSIPAImplementation: async () => IMPLEMENTATION,
 }))
 
 const tuple = {
@@ -43,6 +39,7 @@ const tuple = {
   sipaResolver: `0x${"66".repeat(20)}`,
   ensDomain: "sandbox.oxide",
   sipaFactory: `0x${"55".repeat(20)}`,
+  forwardingTable: `0x${"99".repeat(20)}`,
   portal: PORTAL,
   rollupVersion: "4127419662",
 } as OxideEnvTuple
@@ -262,7 +259,7 @@ describe("linkDeployment", () => {
 describe("resolveAccountlessRequest deployment", () => {
   beforeEach(() => resolveSipaAddressMock.mockClear())
 
-  it("re-predicts the link's address from the active factory, implementation and rollup", async () => {
+  it("re-predicts the link's address from the active factory, implementation, rollup and table", async () => {
     const calls: unknown[][] = []
     const result = await resolveAccountlessRequest(
       packet({ sipaAddress: SIPA, sipaPreimage: PREIMAGE }),
@@ -282,6 +279,7 @@ describe("resolveAccountlessRequest deployment", () => {
         PREIMAGE.recovery,
         4127419662n,
         true,
+        tuple.forwardingTable,
       ],
     ])
     expect(result.deployment).toBe("active")

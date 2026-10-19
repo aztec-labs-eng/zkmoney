@@ -11,6 +11,10 @@ const h = vi.hoisted(() => ({
   redeem: vi.fn(),
 }))
 
+// The executor's withdrawal fee: 0.1 DAI.
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({
+  activeWithdrawalFee: async () => 10n ** 17n,
+}))
 vi.mock("../src/features/onboarding/goldenTicket", () => ({
   redeemGoldenTicketForLink: h.redeem,
 }))
@@ -108,15 +112,15 @@ describe("redeemLinkedGoldenTicket", () => {
     ticket()
     h.redeem.mockImplementationOnce(
       async (args: {
-        covers: (amount: bigint, advertised?: { fee: bigint; min: bigint }) => boolean
+        covers: (amount: bigint, advertised?: { fee: bigint; min: bigint }) => Promise<boolean>
       }) => {
         const advertised = { fee: DAI / 2n, min: 0n }
-        // 0.5 fee + 0.01 remainder + 0.1 relayer = 0.61 DAI. No prover tip: gas never fails a link
-        // here.
-        expect(args.covers((61n * DAI) / 100n, advertised)).toBe(false)
-        expect(args.covers((61n * DAI) / 100n + 1n, advertised)).toBe(true)
+        // 0.5 fee + 0.01 remainder + 0.1 executor fee + 0.1 relayer = 0.71 DAI. No prover tip: gas
+        // never fails a link here.
+        expect(await args.covers((71n * DAI) / 100n, advertised)).toBe(false)
+        expect(await args.covers((71n * DAI) / 100n + 1n, advertised)).toBe(true)
         // An unadvertised schedule prices nothing, so nothing is spent on it.
-        expect(args.covers(20n * DAI, undefined)).toBe(false)
+        expect(await args.covers(20n * DAI, undefined)).toBe(false)
         return { status: "created", amount: 20n * DAI }
       },
     )

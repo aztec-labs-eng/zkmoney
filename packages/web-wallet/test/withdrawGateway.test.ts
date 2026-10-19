@@ -32,6 +32,12 @@ const SWAP_TUPLE = {
   l2Broadcaster: `0x${"1b".repeat(32)}`,
 }
 
+// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({
+  withdrawalExecutorFee: async () => 0n,
+  activeWithdrawalFee: async () => 0n,
+  useActiveWithdrawalFee: () => 0n,
+}))
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => ({ l1ChainId: 11155111 }),
@@ -254,7 +260,7 @@ describe("submitSponsoredWithdrawal", () => {
       d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>
     ).mock.calls[0]! as [{ toString(): string }, unknown, unknown, { withdrawal: unknown }]
     expect(burnRecipient.toString().toLowerCase()).toBe(RECIPIENT)
-    expect(exitOpts.withdrawal).toEqual({ tuple: PORTAL_ONLY })
+    expect(exitOpts.withdrawal).toEqual({ tuple: PORTAL_ONLY, l1: expect.anything() })
   })
 
   it("burns and records the prover tip it is given, and none by default", async () => {
@@ -356,6 +362,8 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     // The sdk pairs the escrow's swap with the release.
     expect((exitCall[3] as { withdrawal?: unknown }).withdrawal).toEqual({
       tuple: SWAP_TUPLE,
+      // The sdk reads the executor's fee, and asks the factory to confirm the escrow before the burn.
+      l1: expect.objectContaining({ readContract: expect.any(Function) }),
       swap: expect.objectContaining({
         escrow: record.swapEscrow,
         escrowArgs: {
@@ -367,8 +375,6 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
           relayerTip: RELAYER_TIP,
           nonce: record.swapNonce,
         },
-        // The sdk asks the factory to confirm the escrow through this client before the burn.
-        l1: expect.objectContaining({ readContract: expect.any(Function) }),
         recovery: {
           account: ACCOUNT,
           salt: deriveSwapEscrowRecoverySalt(MASTER_SECRET, record.swapNonce!),

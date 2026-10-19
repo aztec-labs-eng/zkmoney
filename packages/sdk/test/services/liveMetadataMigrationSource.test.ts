@@ -5,6 +5,7 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 
 const SIPA = "0x00000000000000000000000000000000000000aa"
+const EXECUTOR = "0x00000000000000000000000000000000000000e0"
 /** The source portal's `TX_AMOUNT_CAP()`. */
 const TX_AMOUNT_CAP = 5_166n * 10n ** 18n
 const sweeps = vi.hoisted(() => ({ received: vi.fn(async () => false) }))
@@ -32,7 +33,8 @@ import {
   type LiveMetadataMigrationSourceOptions,
 } from "../../src/services/LiveMetadataMigrationSource.js"
 
-function fixture() {
+/** `withdrawalFee` is the source executor's `FEE()`. */
+function fixture(withdrawalFee = 0n) {
   const recipient = "0x0000000000000000000000000000000000000001" as const
   const txHash = `0x${"11".repeat(32)}`
   const account = { getAddress: () => AztecAddress.ZERO }
@@ -55,7 +57,11 @@ function fixture() {
     executionResult: undefined as TxExecutionResult | undefined,
   }))
   const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
-    functionName === "TX_AMOUNT_CAP" ? TX_AMOUNT_CAP : false,
+    functionName === "TX_AMOUNT_CAP"
+      ? TX_AMOUNT_CAP
+      : functionName === "FEE"
+      ? withdrawalFee
+      : false,
   )
   const balance = vi.fn(async () => 0n)
   const sendTx = vi.fn()
@@ -64,7 +70,7 @@ function fixture() {
     wallet: { node: { getTxReceipt: receipt }, sendTx },
     account,
     source: {
-      tuple: { portal: recipient },
+      tuple: { portal: recipient, plainWithdrawalExecutor: EXECUTOR },
       tokenService: {
         tokenAddress: AztecAddress.ZERO,
         exitToL1PrivateSponsored: withdraw,
@@ -263,6 +269,15 @@ describe("live migration quote", () => {
       waiting: 0n,
     })
     await expect(f.source.prepare(f.recipient, 100n)).rejects.toThrow("do not cover")
+  })
+
+  it("counts the source executor's fee in the exit", async () => {
+    const withdrawalFee = 7n
+    const f = fixture(withdrawalFee)
+    f.balance.mockResolvedValue(100n + exit + withdrawalFee)
+    expect((await f.source.quote(minimums)).movable).toBe(100n + exit + withdrawalFee)
+    f.balance.mockResolvedValue(99n + exit + withdrawalFee)
+    expect((await f.source.quote(minimums)).movable).toBe(0n)
   })
 
   it("quotes a balance above the withdrawal cap in full", async () => {

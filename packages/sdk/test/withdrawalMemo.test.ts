@@ -58,6 +58,7 @@ const PLAN = planSwapOnWithdraw({
   l1Recipient: SWAP.recipient,
   recovery: RECOVERY,
   amount: 100n * 10n ** 18n,
+  withdrawalFee: 0n,
   withdrawalRelayerTip: 0n,
   proverTip: 0n,
   relayerTip: SWAP.relayerTip,

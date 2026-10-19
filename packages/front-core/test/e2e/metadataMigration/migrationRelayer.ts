@@ -65,6 +65,12 @@ const entry = (d: RelayerDeployment) => ({
   rollupVersion: String(d.rollupVersion),
 })
 
+/** An entry as a schema 5 deployment: its one bridge's portal and tokens under `bridges`. */
+const deploymentOf = ({ portal, token, l2Token, ...shared }: ReturnType<typeof entry>) => ({
+  ...shared,
+  bridges: [{ portal, token, l2Token }],
+})
+
 /** Oxide's relayer in its own process, restartable over the same SQLite state. */
 export class MigrationRelayer {
   private worker?: ChildProcess
@@ -80,11 +86,11 @@ export class MigrationRelayer {
     await writeFile(
       manifest,
       JSON.stringify({
-        schemaVersion: "4",
+        schemaVersion: "5",
         deployments: [
-          entry(options.deployment),
+          deploymentOf(entry(options.deployment)),
           ...(options.historical ?? []).map((d) => ({
-            ...entry(d),
+            ...deploymentOf(entry(d)),
             withdrawalProtocol: "l1-operation",
           })),
         ],

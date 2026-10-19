@@ -78,7 +78,6 @@ const tuple = {
   l2Broadcaster: AztecAddress.fromBigIntUnsafe(11n).toString(),
   swapEscrowFactoryV2: `0x${"55".repeat(20)}`,
 } as OxideEnvTuple
-const options: WithdrawalOptions = { tuple }
 const wallet = { pxe: {}, node: {} } as never
 const service = { getOxideClient: () => null, getArtifactForInstance: async () => ({}) } as never
 const recovery = { account: `0x${"88".repeat(20)}` as const, salt: new Fr(42n) }
@@ -97,11 +96,16 @@ const escrowArgs: SwapEscrowArgs = {
 const escrow = EthAddress.fromString(
   predictSwapEscrowAddressLocally(tuple.swapEscrowFactoryV2 as `0x${string}`, escrowArgs),
 )
-const swap = {
-  escrowArgs,
-  recovery,
-  l1: { readContract: vi.fn(async () => escrow.toString()) } as never,
+/** The executor's `FEE()`. */
+const FEE = 7n
+// Answers the executor's fee, and the swap factory's prediction of the escrow.
+const l1 = {
+  readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
+    functionName === "FEE" ? FEE : escrow.toString(),
+  ),
 }
+const options: WithdrawalOptions = { tuple, l1: l1 as never }
+const swap = { escrowArgs, recovery }
 const burn = { from, recipient, amount: 1_000n * 10n ** 18n }
 
 const hex = (buf: Buffer) => `0x${buf.toString("hex")}`
@@ -119,6 +123,7 @@ function escrowRun(target: EthAddress, to: EthAddress) {
 beforeEach(() => {
   f.calls.length = 0
   f.register.mockClear()
+  l1.readContract.mockClear()
 })
 
 describe("plainUserPayload", () => {
@@ -135,7 +140,11 @@ describe("planPayout", () => {
 
     expect(planned.plainWithdrawal).toEqual({
       executor: EthAddress.fromString(tuple.plainWithdrawalExecutor!),
+      fee: FEE,
     })
+    expect(l1.readContract).toHaveBeenCalledWith(
+      expect.objectContaining({ address: tuple.plainWithdrawalExecutor, functionName: "FEE" }),
+    )
     expect(planned.userPayload).toEqual(plainUserPayload(recipient))
     expect(f.register.mock.calls.map((call) => call[2].toString())).toEqual([tuple.l2Broadcaster])
     expect(planned.finalizationRequest.broadcaster).toBe(broadcasterAt(tuple.l2Broadcaster!))
@@ -184,7 +193,7 @@ describe("planPayout", () => {
   it("pays an escrow oxide-client built and broadcasts only the escrow's own run", async () => {
     const factory = EthAddress.fromString(`0x${"aa".repeat(20)}`)
     const userPayload = encodePlainWithdrawalPayload({ recipient: escrow, relayerTip: 3n })
-    const run = { escrow, userPayload, l1Operation: escrowRun(factory, escrow) }
+    const run = { escrow, userPayload, l1Operation: escrowRun(factory, escrow), withdrawalFee: 0n }
 
     const planned = await planPayout(
       wallet,
@@ -195,6 +204,9 @@ describe("planPayout", () => {
     )
 
     expect(planned.userPayload).toBe(userPayload)
+    // The escrow was priced with its executor's fee, so the executor is not read again.
+    expect(planned.plainWithdrawal.fee).toBe(0n)
+    expect(l1.readContract).not.toHaveBeenCalled()
     expect(planned.broadcasts).toHaveLength(1)
     const call = planned.broadcasts[0] as unknown as Call
     expect(call).toMatchObject({
@@ -226,6 +238,7 @@ describe("planPayout", () => {
       userPayload: Buffer.alloc(0),
       l1Operation: escrowRun(EthAddress.fromString(sky.factory), skyEscrow),
       sky,
+      withdrawalFee: 0n,
     }
 
     const planned = await planPayout(
@@ -257,6 +270,7 @@ describe("planPayout", () => {
       userPayload: Buffer.alloc(0),
       l1Operation: escrowRun(factory, escrow),
       broadcaster: runner,
+      withdrawalFee: 0n,
     }
 
     const planned = await planPayout(
@@ -294,21 +308,21 @@ describe("planPayout", () => {
     const client = { initialize: vi.fn(async () => {}), getCurrentTuple: () => tuple }
     const current = { ...(service as object), getOxideClient: () => client } as never
 
-    const planned = await planPayout(wallet, current, token, burn, {})
+    const planned = await planPayout(wallet, current, token, burn, { l1: l1 as never })
 
     expect(client.initialize).toHaveBeenCalledOnce()
     expect(planned.plainWithdrawal.executor.toString()).toBe(tuple.plainWithdrawalExecutor)
   })
 
   it("refuses an unknown or incomplete source deployment before registering anything", async () => {
-    await expect(planPayout(wallet, service, token, burn, {})).rejects.toThrow(
+    await expect(planPayout(wallet, service, token, burn, { l1: l1 as never })).rejects.toThrow(
       "source deployment tuple",
     )
     const unavailable = {
       ...(service as object),
       getOxideClient: () => ({ initialize: async () => {}, getCurrentTuple: () => null }),
     } as never
-    await expect(planPayout(wallet, unavailable, token, burn, {})).rejects.toThrow(
+    await expect(planPayout(wallet, unavailable, token, burn, { l1: l1 as never })).rejects.toThrow(
       "deployment is unavailable",
     )
     await expect(
@@ -358,7 +372,7 @@ describe("planPayout", () => {
   it("asks the factory to confirm the escrow before the burn is planned", async () => {
     await planPayout(wallet, service, token, { ...burn, recipient: escrow }, { ...options, swap })
 
-    expect((swap.l1 as { readContract: unknown }).readContract).toHaveBeenCalledWith(
+    expect(l1.readContract).toHaveBeenCalledWith(
       expect.objectContaining({
         address: tuple.swapEscrowFactoryV2,
         functionName: "predictEscrowAddress",
@@ -368,11 +382,14 @@ describe("planPayout", () => {
   })
 
   it("refuses a factory that cannot deploy the escrow, as one with the legacy layout", async () => {
-    const reverts = {
-      readContract: vi.fn(async () => Promise.reject(new Error("execution reverted"))),
-    }
-    const other = { readContract: vi.fn(async () => `0x${"ab".repeat(20)}`) }
-    for (const [l1, error] of [
+    const factory = (answer: () => Promise<string>) => ({
+      readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
+        functionName === "FEE" ? FEE : answer(),
+      ),
+    })
+    const reverts = factory(() => Promise.reject(new Error("execution reverted")))
+    const other = factory(async () => `0x${"ab".repeat(20)}`)
+    for (const [factoryL1, error] of [
       [reverts, /did not confirm/],
       [other, /predicts/],
     ] as const) {
@@ -382,7 +399,7 @@ describe("planPayout", () => {
           service,
           token,
           { ...burn, recipient: escrow },
-          { ...options, swap: { ...swap, l1: l1 as never } },
+          { ...options, l1: factoryL1 as never, swap },
         ),
       ).rejects.toThrow(error)
     }

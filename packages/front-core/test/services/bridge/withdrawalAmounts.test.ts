@@ -80,6 +80,21 @@ describe("withdrawalAmounts", () => {
     ).toBe(0n)
   })
 
+  it("adds the executor's fee to the tips", () => {
+    const a = withdrawalAmounts({
+      amount: "1.8",
+      rawAmount: parseUnits("2", 18).toString(),
+      relayerTip: TIP,
+      withdrawalFee: parseUnits("0.1", 18).toString(),
+    })
+    expect(a.withdrawalFeeAtomic).toBe(parseUnits("0.1", 18))
+    expect(a.feeAtomic).toBe(parseUnits("0.2", 18))
+    expect(a.netDisplay).toBe("1.8")
+
+    // A record without an executor fee splits on the tips alone.
+    expect(withdrawalAmounts({ amount: "1", relayerTip: TIP }).withdrawalFeeAtomic).toBe(0n)
+  })
+
   it("clamps net to zero when the fee takes the whole amount", () => {
     expect(withdrawalAmounts({ amount: "0.1", relayerTip: TIP }).netAtomic).toBe(0n)
     expect(withdrawalAmounts({ amount: "0.05", relayerTip: TIP }).netAtomic).toBe(0n)

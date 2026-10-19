@@ -65,7 +65,7 @@ const args = (over: Record<string, unknown> = {}) =>
     buildOperationCall: () => interaction("withdraw"),
     operationClassWitnesses: [undefined],
     accountCall: { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } },
-    plainWithdrawal: { executor: EXECUTOR },
+    plainWithdrawal: { executor: EXECUTOR, fee: 0n },
     ...over,
   } as never)
 
@@ -126,7 +126,24 @@ describe("buildSponsoredTeeOperation plain withdrawals", () => {
     // 1_000 minus a 995 prover tip leaves the executor 5, below the 10 relayer tip.
     await expect(
       buildSponsoredTeeOperation(ctx, args({ operations: [withdrawOp(10n, 995n)] })),
-    ).rejects.toThrow(/relayer tip 10 exceeds executor amount 5/)
+    ).rejects.toThrow(/relayer tip 10 exceeds the amount after the fee 5/)
+  })
+
+  it("refuses a relayer tip the executor's fee leaves it unable to pay", async () => {
+    // 1_000 minus a 985 prover tip leaves the executor 15; its 6 fee leaves 9, below the 10 tip.
+    const plainWithdrawal = { executor: EXECUTOR, fee: 6n }
+    await expect(
+      buildSponsoredTeeOperation(
+        ctx,
+        args({ operations: [withdrawOp(10n, 985n)], plainWithdrawal }),
+      ),
+    ).rejects.toThrow(/relayer tip 10 exceeds the amount after the fee 9/)
+    await expect(
+      buildSponsoredTeeOperation(
+        ctx,
+        args({ operations: [withdrawOp(9n, 985n)], plainWithdrawal }),
+      ),
+    ).resolves.toBeDefined()
   })
 
   it("refuses a withdrawal that does not broadcast its finalization request", async () => {
@@ -150,7 +167,7 @@ describe("buildSponsoredTeeOperation plain withdrawals", () => {
     ).rejects.toThrow(/needs the deployment's plain withdrawal executor/)
     await expect(
       buildSponsoredTeeOperation(ctx, args({ operations: [outerCall] })),
-    ).rejects.toThrow(/relayer tip 2000 exceeds executor amount 1000/)
+    ).rejects.toThrow(/relayer tip 2000 exceeds the amount after the fee 1000/)
   })
 
   it("leaves a withdrawal through another executor unchecked", async () => {

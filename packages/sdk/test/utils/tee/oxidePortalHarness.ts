@@ -15,7 +15,10 @@ import {
   deployPortalFactory,
   deployTeeRegistry,
   DEPOSIT_SWEEP_FEE,
+  METADATA_UPDATE_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
+  SipaIntent,
+  deployForwardingTable,
   deploySIPAImplementations,
   deployRegistrationController,
   deployUnprocessedDepositRefundVerifier,
@@ -50,8 +53,8 @@ const CAPS_RATE = ONE_ETH
 const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
 /** Each harness portal's default `TX_AMOUNT_CAP()`, and its token's `maxNoteAmount`. */
 export const HARNESS_TX_AMOUNT_CAP = 5166n * ONE_ETH
-/** The sweep fees the two intent implementations pin — oxide's own defaults, so a harness sweep
- *  costs what a deployed one does. */
+/** The sweep tips the table's deposit and registration rows charge — oxide's own defaults, so a
+ *  harness sweep costs what a deployed one does. */
 export const HARNESS_DEPOSIT_FEE = DEPOSIT_SWEEP_FEE
 export const HARNESS_REGISTRATION_FEE = REGISTRATION_SWEEP_FEE
 
@@ -146,11 +149,12 @@ export interface DeploymentResultWithNitro {
   accountFactory?: Address
   /** The NamePortal the controller notifies a claimed name through — present only with `registration`. */
   namePortal?: Address
-  /** Every withdrawal settles into it; it pays the relayer tip and forwards the rest. */
+  /** Every withdrawal settles into it; it takes no fee, pays the relayer tip and forwards the rest. */
   plainWithdrawalExecutor: Address
   registrationController?: Address
-  /** Blessed on `sipaFactory` and served under this stack's rollup version. Each pins its own
-   *  `depositFee()`; the harness gives the registration one the heavier fee. */
+  /** Routes this stack's SIPAs to `portal`; its registration row charges the heavier tip. */
+  forwardingTable: Address
+  /** Blessed on `sipaFactory` for `forwardingTable`. */
   depositSIPAImplementation: Address
   registrationSIPAImplementation: Address
   updateMetadataSIPAImplementation: Address
@@ -333,16 +337,38 @@ export async function deploySandboxOxidePortalStack(
     waitForReceipt: true,
   })
 
+  const forwardingTable = await deployForwardingTable(walletClient, publicClient, {
+    owner: account.address,
+    rollupVersion: aztec.rollupVersion,
+    beneficiary: account.address,
+    rows: [
+      {
+        token: testToken,
+        portal: portal.address.toString() as Address,
+        intents: [
+          { intent: SipaIntent.Deposit, beneficiaryFee: 0n, sweepTip: HARNESS_DEPOSIT_FEE },
+          {
+            intent: SipaIntent.Registration,
+            beneficiaryFee: 0n,
+            sweepTip: HARNESS_REGISTRATION_FEE,
+          },
+          {
+            intent: SipaIntent.UpdateMetadata,
+            beneficiaryFee: 0n,
+            sweepTip: METADATA_UPDATE_SWEEP_FEE,
+          },
+        ],
+      },
+    ],
+  })
   const {
     depositSIPAImplementation,
     registrationSIPAImplementation,
     updateMetadataSIPAImplementation,
   } = await deploySIPAImplementations(walletClient, publicClient, {
     sipaFactory,
-    portal: portal.address.toString() as Address,
+    forwardingTable,
     nameRegistry,
-    depositFee: HARNESS_DEPOSIT_FEE,
-    registrationFee: HARNESS_REGISTRATION_FEE,
   })
   // The executor's own subsidy prices its payout off an ETH/USD feed: 8 decimals, $3000.
   const { address: priceFeed } = await deployL1Contract(
@@ -354,6 +380,8 @@ export async function deploySandboxOxidePortalStack(
   const { executor: plainWithdrawalExecutor } = await deployPlainWithdrawalExecutor(
     extendedClient,
     portal.address,
+    0n,
+    EthAddress.ZERO,
     owner,
     priceFeed,
   )
@@ -370,6 +398,7 @@ export async function deploySandboxOxidePortalStack(
     namePortal,
     registrationController,
     plainWithdrawalExecutor: plainWithdrawalExecutor.toString() as Address,
+    forwardingTable,
     depositSIPAImplementation,
     registrationSIPAImplementation,
     updateMetadataSIPAImplementation,

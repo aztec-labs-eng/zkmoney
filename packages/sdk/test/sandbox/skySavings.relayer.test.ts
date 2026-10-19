@@ -32,6 +32,7 @@ import {
   loadTeeSigner,
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
+  readPlainWithdrawalFee,
 } from "../../src/index.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
@@ -135,7 +136,15 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
             functionName: "convertToAssets",
             args: [amount],
           })
-      const escrowFunding = released - releaseTip
+      // A stake releases through main's plain executor; an unstake through the Sky executor, which
+      // charges no fee.
+      const withdrawalFee = staking
+        ? await readPlainWithdrawalFee(
+            client,
+            EthAddress.fromString(source.plainWithdrawalExecutor!),
+          )
+        : 0n
+      const escrowFunding = released - withdrawalFee - releaseTip
       const { relayerTip } = await quoteSkyEscrowTip(
         client as never,
         {
@@ -152,7 +161,10 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
         skyEscrowFactory: EthAddress.fromString(factory),
         dai: EthAddress.fromString(dai.token),
         from: account.getAddress(),
-        withdrawalExecutor: EthAddress.fromString(source.plainWithdrawalExecutor!),
+        withdrawalExecutor: {
+          address: EthAddress.fromString(source.plainWithdrawalExecutor!),
+          fee: withdrawalFee,
+        },
         amount,
         withdrawalRelayerTip: releaseTip,
         proverTip: 0n,
@@ -176,12 +188,14 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
           proverTip: 0n,
           withdrawal: {
             tuple: source,
+            l1: client,
             escrow: {
               escrow: built.escrow,
               userPayload: built.operation.userPayload,
               l1Operation: built.l1Operation,
               broadcaster: dai.l2Broadcaster!,
               sky: { ...built.escrowArgs, factory },
+              withdrawalFee,
             },
           },
         },

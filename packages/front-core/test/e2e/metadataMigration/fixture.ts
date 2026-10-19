@@ -150,6 +150,7 @@ export function migrationDestination(
     metadataRegistry: d.accountMetadataRegistry,
     controller: d.registrationController!,
     factory: d.sipaFactory,
+    forwardingTable: d.forwardingTable,
     portal: d.tokenPortal,
     implementation: d.updateMetadataSIPAImplementation,
     namePortal: d.namePortal!,

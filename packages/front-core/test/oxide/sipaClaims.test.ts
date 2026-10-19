@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeEventTopics, erc20Abi, pad, toHex, type Address } from "viem"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { SipaIntent } from "@oxide/l1-contracts"
 
 const ZERO = "0x0000000000000000000000000000000000000000"
 
@@ -20,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   computeStealthRecipientHash: vi.fn(),
   deriveRecoveryAddress: vi.fn(),
   computeSIPAAddress: vi.fn(),
+  computeAccountSIPAAddress: vi.fn(),
+  deriveRecoveryCommitment: vi.fn(),
   isL1ToL2MessageReady: vi.fn(),
   canonicalGenerationStack: vi.fn(() => "v5"),
 }))
@@ -86,6 +89,12 @@ vi.mock("@obsidion/sdk", async () => ({
 vi.mock("../../src/core/services/deposits/sipa/sipaAddress", () => ({
   computeSIPAAddress: mocks.computeSIPAAddress,
 }))
+vi.mock("@oxide/oxide-lib/sipa_address.js", () => ({
+  computeSIPAAddress: mocks.computeAccountSIPAAddress,
+}))
+vi.mock("@oxide/oxide-lib/sipa_recovery.js", () => ({
+  deriveRecoveryCommitment: mocks.deriveRecoveryCommitment,
+}))
 vi.mock("../../src/core/services/deposits/sipa/stealth", () => ({
   computeStealthRecipientHash: mocks.computeStealthRecipientHash,
   deriveRecoveryAddress: mocks.deriveRecoveryAddress,
@@ -121,7 +130,18 @@ const TX_HASH = `0x${"ab".repeat(32)}`
 const TOKEN = "0x6b175474e89094c44da98b954eedeac495271d0f" as Address
 const TARGET = "0x45e6000000000000000000000000000000000ed64" as Address
 
+/** The deployment's ForwardingTable and settlement token: every fee read is a row of the one. */
+const FORWARDING_TABLE = "0xfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfb" as Address
+const SETTLEMENT_TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address
+const route = (intent: SipaIntent) => ({
+  forwardingTable: FORWARDING_TABLE,
+  token: SETTLEMENT_TOKEN,
+  intent,
+})
+
 const TUPLE = {
+  forwardingTable: FORWARDING_TABLE,
+  token: SETTLEMENT_TOKEN,
   registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
   sipaFactory: "0x239474855dff1eb58dca3ee877d599e3c6bd0bd2",
   l2Token: "0x0f1c7a8b2b8a1f6de4b6a2c1c7e8d9f0a1b2c3d4e5f60718293a4b5c6d7e8f90",
@@ -1597,7 +1617,7 @@ describe("syncSipaDeposits self-initiated records", () => {
 
     expect(mocks.readDepositFee).toHaveBeenCalledWith(
       deps.publicClient,
-      REGISTRATION_IMPLEMENTATION,
+      route(SipaIntent.Registration),
     )
     expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
       deps.publicClient,
@@ -1621,7 +1641,7 @@ describe("syncSipaDeposits self-initiated records", () => {
 
     expect(mocks.readDepositFee).toHaveBeenCalledWith(
       deps.publicClient,
-      REGISTRATION_IMPLEMENTATION,
+      route(SipaIntent.Registration),
     )
   })
 
@@ -2445,13 +2465,58 @@ describe("syncSipaDeposits funding attribution", () => {
   })
 })
 
-describe("deposit-implementation memo", () => {
-  /** Distinct factory per case: the memo is module-level and keyed by factory + portal. */
-  const withFactory = (sipaFactory: string) => ({ ...TUPLE, sipaFactory } as OxideEnvTuple)
+describe("account recovery protocol", () => {
+  it("derives a SIPA under the deployment's table and records the table on its origin", async () => {
+    const { deps, store } = makeDeps()
+    const account = {
+      ...deps,
+      tuple: {
+        ...TUPLE,
+        sipaRecoveryProtocol: "account",
+        accountFactory: "0xacc0acc0acc0acc0acc0acc0acc0acc0acc0acc0",
+      } as OxideEnvTuple,
+      recoveryAccount: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a" as Address,
+    }
+    mocks.deriveRecoveryCommitment.mockReturnValue(fr(`0x${"c0".repeat(31)}`))
+    mocks.computeAccountSIPAAddress.mockReturnValue({ toString: () => SIPA_A })
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
 
+    await syncSipaDeposits(account)
+
+    const [inputs] = mocks.computeAccountSIPAAddress.mock.calls[0]!
+    expect(inputs.forwardingTable.toString()).toBe(FORWARDING_TABLE)
+    expect(store.records.get(SIPA_A)?.origin).toMatchObject({
+      protocol: "account",
+      forwardingTable: FORWARDING_TABLE,
+    })
+  })
+
+  it("refuses discovery on a deployment that names no table", async () => {
+    const { deps } = makeDeps()
+    const account = {
+      ...deps,
+      tuple: {
+        ...TUPLE,
+        forwardingTable: undefined,
+        sipaRecoveryProtocol: "account",
+        accountFactory: "0xacc0acc0acc0acc0acc0acc0acc0acc0acc0acc0",
+      } as OxideEnvTuple,
+      recoveryAccount: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a" as Address,
+    }
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+
+    const result = await syncSipaDeposits(account)
+
+    expect(result).toMatchObject({ failed: 1, discovered: 0 })
+    expect(mocks.computeAccountSIPAAddress).not.toHaveBeenCalled()
+  })
+})
+
+describe("deposit implementation", () => {
   it("re-reads after a failed read instead of serving the rejection forever", async () => {
     const first = makeDeps()
-    first.deps.tuple = withFactory("0x1111111111111111111111111111111111111111")
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([])
     mocks.readDepositSIPAImplementation.mockRejectedValueOnce(new Error("rpc down"))
@@ -2459,24 +2524,22 @@ describe("deposit-implementation memo", () => {
     await expect(syncSipaDeposits(first.deps)).rejects.toThrow("rpc down")
 
     const second = makeDeps()
-    second.deps.tuple = first.deps.tuple
     await expect(syncSipaDeposits(second.deps)).resolves.toMatchObject({ discovered: 1 })
     expect(mocks.readDepositSIPAImplementation).toHaveBeenCalledTimes(2)
   })
 
-  it("reads once per factory + portal across syncs", async () => {
-    const tuple = withFactory("0x2222222222222222222222222222222222222222")
+  it("reads the factory's pointer on every sync, since its owner can repoint it", async () => {
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([])
 
-    const first = makeDeps()
-    first.deps.tuple = tuple
-    await syncSipaDeposits(first.deps)
-    const second = makeDeps()
-    second.deps.tuple = tuple
-    await syncSipaDeposits(second.deps)
+    await syncSipaDeposits(makeDeps().deps)
+    await syncSipaDeposits(makeDeps().deps)
 
-    expect(mocks.readDepositSIPAImplementation).toHaveBeenCalledTimes(1)
+    expect(mocks.readDepositSIPAImplementation).toHaveBeenCalledTimes(2)
+    expect(mocks.readDepositSIPAImplementation).toHaveBeenCalledWith(
+      expect.anything(),
+      TUPLE.sipaFactory,
+    )
   })
 })
 
@@ -2852,7 +2915,10 @@ describe("syncSipaDeposits upgrade SIPAs", () => {
 
     expect(store.records.get(SIPA_UPGRADE)).toMatchObject({ intent: "metadata" })
     expect(store.records.get(SIPA_C)).toBeUndefined()
-    expect(mocks.readDepositFee).toHaveBeenCalledWith(deps.publicClient, UPGRADE_IMPLEMENTATION)
+    expect(mocks.readDepositFee).toHaveBeenCalledWith(
+      deps.publicClient,
+      route(SipaIntent.UpdateMetadata),
+    )
   })
 
   it("reads a non-deposit event as a registration until its upgrade address is swept", async () => {

@@ -578,6 +578,7 @@ export async function setupOxideTokenSandbox(
     accounts,
     tokenService,
     withdrawal: {
+      l1: oxideStack.publicClient,
       tuple: {
         portal: oxideStack.l1Deployment.tokenPortal,
         token: oxideStack.l1Deployment.testToken,

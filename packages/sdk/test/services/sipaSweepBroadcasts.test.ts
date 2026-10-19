@@ -38,6 +38,7 @@ const params = {
     recoveryCommitment: `0x${"00".repeat(32)}` as Hex,
     rollupVersion: 7n,
     resweepable: true,
+    forwardingTable: address("99"),
   },
   intentData: `0x${"55".repeat(32)}` as Hex,
   proofs: "0x" as Hex,
@@ -125,6 +126,7 @@ describe("SIPA sweep broadcasts", () => {
         expect(
           decoded.args?.map((value) => (typeof value === "string" ? value.toLowerCase() : value)),
         ).toEqual([
+          params.deployArgs.forwardingTable,
           intent,
           params.deployArgs.recoveryCommitment,
           params.deployArgs.resweepable,
@@ -177,7 +179,11 @@ describe("SIPA sweep broadcasts", () => {
 
   it("deploys a legacy SIPA through the legacy factory selector", () => {
     const { token, broadcaster, broadcasts } = stubs()
-    const { recoveryCommitment: _commitment, ...common } = params.deployArgs
+    const {
+      recoveryCommitment: _commitment,
+      forwardingTable: _table,
+      ...common
+    } = params.deployArgs
     buildSipaSweepBroadcasts(token, broadcaster, {
       ...params,
       tokens: [params.sipa],
@@ -231,6 +237,7 @@ describe("assertSubsidySweepsSipa", () => {
       target.deployArgs.recoveryCommitment,
       target.deployArgs.rollupVersion,
       target.deployArgs.resweepable,
+      target.deployArgs.forwardingTable,
     ])
   })
 

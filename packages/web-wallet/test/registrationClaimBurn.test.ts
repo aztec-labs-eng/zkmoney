@@ -33,6 +33,12 @@ const h = vi.hoisted(() => ({
   voucherUses: vi.fn(async (..._args: unknown[]) => 1),
   note: vi.fn(async (..._args: unknown[]) => ({ amount: 3n * 10n ** 18n })),
 }))
+// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({
+  withdrawalExecutorFee: async () => 0n,
+  activeWithdrawalFee: async () => 0n,
+  useActiveWithdrawalFee: () => 0n,
+}))
 vi.mock("../src/features/broadcasts/registrationExecutor", () => ({
   registrationBroadcastPayload: h.payload,
 }))
@@ -216,7 +222,10 @@ describe("a registration-funding claim's burn record", () => {
     ])
     expect(withdraw?.amount).toBe(BURN + TIP)
     expect(withdraw?.proverTip).toBe(TIP)
-    expect(withdraw?.withdrawal).toEqual({ tuple: { portal: h.portal.address } })
+    expect(withdraw?.withdrawal).toEqual({
+      tuple: { portal: h.portal.address },
+      l1: expect.anything(),
+    })
     expect(String(withdraw?.l1Recipient).toLowerCase()).toBe(sipaAddress)
 
     const [mined] = withdrawals()

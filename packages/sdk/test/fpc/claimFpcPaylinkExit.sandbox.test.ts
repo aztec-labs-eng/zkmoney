@@ -514,6 +514,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
           rollupVersion: sandbox.rollupVersion,
           resweepable: false,
+          forwardingTable: l1Deployment.forwardingTable,
         }
         const sipaAddress = await predictSIPA(
           publicClient,
@@ -523,6 +524,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           sipaArgs.recoveryCommitment,
           sipaArgs.rollupVersion,
           sipaArgs.resweepable,
+          sipaArgs.forwardingTable,
         )
         return { sipaAddress, sipaArgs, intentData, messageSecret: resolution.messageSecret }
       }

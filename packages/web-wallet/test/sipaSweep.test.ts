@@ -30,6 +30,7 @@ const TYPED = `0x${"55".repeat(20)}` as Address
 const REGISTRY = `0x${"66".repeat(20)}` as Address
 const SIPA_FACTORY = `0x${"77".repeat(20)}` as Address
 const PORTAL = `0x${"cc".repeat(20)}` as Address
+const FORWARDING_TABLE = `0x${"fb".repeat(20)}` as Address
 const SUBSIDY = `0x${"aa".repeat(20)}` as Address
 const COMMITMENT = `0x${"1f".repeat(32)}` as Hex
 const RECOVERY_ADDRESS = `0x${"bb".repeat(20)}` as Address
@@ -96,6 +97,7 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
 
 const manifest = {
   sipaFactory: SIPA_FACTORY,
+  forwardingTable: FORWARDING_TABLE,
   portal: PORTAL,
   rollupVersion: 4127419662n,
   token: TUPLE_TOKEN,
@@ -114,6 +116,7 @@ const tuple = {
   rollupVersion: "4127419662",
   registry: REGISTRY,
   sipaFactory: SIPA_FACTORY,
+  forwardingTable: FORWARDING_TABLE,
   depositSubsidy: SUBSIDY,
 } satisfies OxideEnvTuple
 
@@ -164,7 +167,7 @@ describe("canSelfSweep", () => {
 })
 
 describe("sweepManifestFrom", () => {
-  it("reads the four fields the derivation and the sweep bind to", () => {
+  it("reads the fields the derivation and the sweep bind to", () => {
     expect(sweepManifestFrom(tuple)).toEqual(manifest)
   })
 
@@ -195,6 +198,29 @@ describe("sweepDeployArgs", () => {
       recoveryAddress: RECOVERY_ADDRESS,
       rollupVersion: 4127419662n,
       resweepable: SELF_BROADCAST_RESWEEPABLE,
+    })
+  })
+
+  it("keeps an account origin's forwarding table, which the address commits to", () => {
+    const origin = {
+      protocol: "account" as const,
+      sipaFactory: SIPA_FACTORY,
+      implementation: IMPL,
+      intentHash: HASH,
+      rollupVersion: "4127419662",
+      resweepable: true,
+      recoveryAccount: WALLET,
+      recoveryCommitment: COMMITMENT,
+      accountFactory: REGISTRY,
+      forwardingTable: FORWARDING_TABLE,
+    }
+    expect(sweepDeployArgs(record({ origin }), manifest, IMPL)).toEqual({
+      implementation: IMPL,
+      intentHash: HASH,
+      recoveryCommitment: COMMITMENT,
+      rollupVersion: 4127419662n,
+      resweepable: true,
+      forwardingTable: FORWARDING_TABLE,
     })
   })
 })
@@ -472,6 +498,12 @@ describe("selfSweepDeposit", () => {
         visibility: { isVisible: () => true, onResume: () => () => {} },
         policy: { maxHeadAgeMs: Infinity },
       })
+      const readTerms = vi.fn(async () => ({
+        portal: PORTAL,
+        token: TUPLE_TOKEN,
+        depositFee: FEE,
+        txAmountCap: TX_AMOUNT_CAP,
+      }))
       const observer = createSipaProcessingObserver({
         deposits: {
           get: () => stored,
@@ -479,12 +511,7 @@ describe("selfSweepDeposit", () => {
           onListChanged: () => () => {},
         } as never,
         capacity: (key) => registry.store(key),
-        readTerms: async () => ({
-          portal: PORTAL,
-          token: TUPLE_TOKEN,
-          depositFee: FEE,
-          txAmountCap: TX_AMOUNT_CAP,
-        }),
+        readTerms,
         l1ChainId: 11155111,
       })
       const sweep = selfSweepDeposit(stored, {
@@ -492,19 +519,25 @@ describe("selfSweepDeposit", () => {
         checkCapacity: (live) => observer.refreshForSweep(SIPA, live),
       })
       await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+      // The deposit row of the table the address commits to.
+      expect(readTerms).toHaveBeenCalledWith({ forwardingTable: FORWARDING_TABLE, intent: 1 })
       expect(read).toHaveBeenCalledWith(
         expect.objectContaining({ portal: PORTAL, token: TUPLE_TOKEN }),
       )
       expect(channel.sendTransaction).not.toHaveBeenCalled()
     }
+    // An account origin names the table the observer reads the deposit's portal from.
     const origin = {
-      protocol: "legacy-eoa" as const,
+      protocol: "account" as const,
       sipaFactory: SIPA_FACTORY,
       implementation: IMPL,
       intentHash: HASH,
       rollupVersion: "4127419662",
       resweepable: true,
-      recoveryAddress: RECOVERY_ADDRESS,
+      recoveryAccount: WALLET,
+      recoveryCommitment: COMMITMENT,
+      accountFactory: REGISTRY,
+      forwardingTable: FORWARDING_TABLE,
     }
 
     it("reads capacity for a funded deposit the rail still records as unfunded", async () => {

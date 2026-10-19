@@ -223,11 +223,14 @@ describe("SwapOnWithdrawSimulator", () => {
     })
 
   const deductions = {
+    withdrawalFee: 2n * 10n ** 17n,
     withdrawalRelayerTip: 10n ** 17n,
     proverTip: 0n,
   }
+  /** What the executor keeps from the burn before the escrow sees it. */
+  const EXECUTOR_DEDUCTIONS = deductions.withdrawalFee + deductions.withdrawalRelayerTip
   const AMOUNT = 100n * 10n ** 18n
-  const FUNDING = AMOUNT - deductions.withdrawalRelayerTip
+  const FUNDING = AMOUNT - EXECUTOR_DEDUCTIONS
 
   const minPayout = gasCostAtQuotePrice(
     GAS_USED + 2n * UINT256_EXTRA_CALLDATA_GAS,
@@ -387,7 +390,7 @@ describe("SwapOnWithdrawSimulator", () => {
 
   it("refuses a gas share the escrow funding cannot cover, before and after the tip", async () => {
     const daiForGas = 5n * 10n ** 18n
-    const fees = deductions.withdrawalRelayerTip
+    const fees = EXECUTOR_DEDUCTIONS
     await expect(
       simulator(fakeClient()).simulate({
         output: "USDC",
@@ -449,7 +452,7 @@ describe("SwapOnWithdrawSimulator", () => {
 
   it("reports the tip when the amount leaves nothing to swap after paying it", async () => {
     const client = fakeClient()
-    const amount = deductions.withdrawalRelayerTip + expectedTip.relayerTip
+    const amount = EXECUTOR_DEDUCTIONS + expectedTip.relayerTip
     const attempt = simulator(client).simulate({
       output: "USDC",
       amount,
@@ -469,7 +472,7 @@ describe("SwapOnWithdrawSimulator", () => {
     await expect(
       simulator(client).simulate({
         output: "USDC",
-        amount: deductions.withdrawalRelayerTip,
+        amount: EXECUTOR_DEDUCTIONS,
         deductions,
         recipient: RECIPIENT,
       }),

@@ -69,19 +69,17 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live SIPAFactory predictSIPA", (
       transport: http(process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com"),
     }) as PublicClient
 
-    const implementation = await readDepositSIPAImplementation(
-      client,
-      tuple.sipaFactory as Address,
-      tuple.portal as Address,
-    )
+    if (!tuple.forwardingTable) throw new Error("live manifest lacks the forwarding table")
+    const implementation = await readDepositSIPAImplementation(client, tuple.sipaFactory as Address)
     const predicted = await predictSIPA(
       client,
       tuple.sipaFactory as Address,
       implementation,
       `0x${"11".repeat(32)}`,
-      `0x${"22".repeat(20)}`,
+      `0x${"22".repeat(32)}`,
       BigInt(tuple.rollupVersion),
       false,
+      tuple.forwardingTable as Address,
     )
     expect(predicted).toMatch(/^0x[0-9a-fA-F]{40}$/)
     expect(predicted.toLowerCase()).not.toBe(`0x${"0".repeat(40)}`)

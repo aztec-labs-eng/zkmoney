@@ -24,6 +24,8 @@ vi.mock("../src/config/oxideTuple", () => ({
     portal: `0x${"b1".repeat(20)}`,
     registry: `0x${"b2".repeat(20)}`,
     sipaFactory: `0x${"b3".repeat(20)}`,
+    forwardingTable: `0x${"b5".repeat(20)}`,
+    token: `0x${"b6".repeat(20)}`,
     pool: `0x${"b4".repeat(20)}`,
   }),
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],

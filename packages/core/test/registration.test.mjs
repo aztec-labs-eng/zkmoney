@@ -14,20 +14,25 @@ test("a zero minimum still needs one wei over the fee", () => {
   assert.equal(registrationFloor({ min: 1n, fee: dai(0.5) }), dai(0.5) + 1n)
 })
 
-const TIPS = { relayerTip: dai(0.1), proverTip: dai(1), bridgeRemainder: dai(0.01) }
+const TIPS = {
+  withdrawalFee: dai(0.2),
+  relayerTip: dai(0.1),
+  proverTip: dai(1),
+  bridgeRemainder: dai(0.01),
+}
 const ticket = (min) => goldenTicketQuote({ min, fee: dai(0.5) }, TIPS)
 
-test("a ticket burn funds the fee, the remainder and the tips", () => {
+test("a ticket burn funds the fee, the remainder, the executor's fee and the tips", () => {
   const quote = ticket(0n)
   assert.equal(quote.sipaTarget, dai(0.51))
-  assert.equal(quote.burn, dai(1.61))
+  assert.equal(quote.burn, dai(1.81))
   assert.equal(quote.returned, dai(0.01))
 })
 
 test("a minimum above the remainder is funded once, not on top of it", () => {
   const quote = ticket(dai(1))
   assert.equal(quote.sipaTarget, dai(1.5))
-  assert.equal(quote.burn, dai(2.6))
+  assert.equal(quote.burn, dai(2.8))
   assert.equal(quote.returned, dai(1))
 })
 

@@ -25,13 +25,19 @@ import {
 import type { WithdrawalReceiveAsset } from "../src/features/withdraw/withdrawAssets"
 
 const TIP = 3n * 10n ** 18n
+/** The source executor's withdrawal fee. */
+const FEE = 10n ** 17n
+const readFee = async () => FEE
+/** What every route takes before its own tips: the executor's fee and the release's relayer tip. */
+const RELEASE = FEE + WITHDRAW_RELAYER_TIP
 const SWAP_GAS = { baseFee: parseGwei("2.4"), priorityFee: parseGwei("1") }
 const fee = (swapRelayerTip = TIP) => ({
+  withdrawalFee: FEE,
   withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
   swapRelayerTip,
   swapGas: SWAP_GAS,
   proverTip: 0n,
-  floorAtomic: WITHDRAW_RELAYER_TIP + swapRelayerTip,
+  floorAtomic: RELEASE + swapRelayerTip,
 })
 const usdc = (amountOut: bigint): SwapQuote => ({
   fee: fee(),
@@ -45,6 +51,7 @@ function Harness({
   network = Network.MAINNET,
   sourceKey,
   simulate,
+  readExecutorFee = readFee,
   proverTip,
   onState,
 }: {
@@ -53,6 +60,7 @@ function Harness({
   network?: Network
   sourceKey?: string
   simulate: SimulateSwap
+  readExecutorFee?: () => Promise<bigint>
   proverTip?: bigint
   /** Every render's status, so a one-frame flash the DOM no longer holds is still catchable. */
   onState?: (state: WithdrawalQuoteState) => void
@@ -64,6 +72,7 @@ function Harness({
     network,
     sourceKey,
     simulate,
+    readFee: readExecutorFee,
     proverTip,
     debounceMs: 300,
   })
@@ -145,27 +154,34 @@ describe("useSwapSimulation", () => {
     expect(container.textContent).toContain("1.99912 USDC")
     expect(container.textContent).toContain("current pool state")
     expect(container.textContent).toContain("Includes $3 for L1 gas at 3.4 gwei.")
-    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + TIP)
+    expect(floor()).toBe(RELEASE + TIP)
   })
 
-  it("prices the direct DAI route off its fixed tips, with no simulation", async () => {
+  it("prices the direct DAI route off the executor's fee and its fixed tips, with no simulation", async () => {
     const simulate = vi.fn()
     await render({ receiveAsset: "DAI", simulate })
     // The route is priced before an amount exists: the fee does not depend on one.
     expect(state()).toBe("ready")
-    expect(floor()).toBe(WITHDRAW_RELAYER_TIP)
+    expect(floor()).toBe(RELEASE)
 
     await render({ receiveAsset: "DAI", amountAtomic: parseUnits("2", 18), simulate })
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("2 DAI")
-    expect(floor()).toBe(WITHDRAW_RELAYER_TIP)
+    expect(floor()).toBe(RELEASE)
     expect(simulate).not.toHaveBeenCalled()
+  })
+
+  it("closes the direct route while the executor's fee cannot be read", async () => {
+    const failing = vi.fn(async () => Promise.reject(new Error("rpc down")))
+    await render({ receiveAsset: "DAI", simulate: vi.fn(), readExecutorFee: failing })
+    expect(state()).toBe("unavailable")
+    expect(floor()).toBe(0n)
   })
 
   it("adds a prover tip to the direct route's floor", async () => {
     await render({ receiveAsset: "DAI", simulate: vi.fn(), proverTip: 2n })
     await tick(0)
-    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + 2n)
+    expect(floor()).toBe(RELEASE + 2n)
   })
 
   it("simulates a swap net of the prover tip, and re-simulates when it changes", async () => {
@@ -185,10 +201,10 @@ describe("useSwapSimulation", () => {
     const props = { receiveAsset: "DAI" as const, simulate: vi.fn() }
     await render({ ...props, amountAtomic: parseUnits("2", 18), onState: (s) => seen.push(s) })
 
-    // The typed amount is what lands, and the fee is the fixed tips.
+    // The typed amount is what lands, and the fee is the executor's fee and the fixed tips.
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("2 DAI")
-    expect(floor()).toBe(WITHDRAW_RELAYER_TIP)
+    expect(floor()).toBe(RELEASE)
 
     // A new amount re-keys the hook, and the direct route answers the new one outright.
     seen.length = 0
@@ -286,7 +302,7 @@ describe("useSwapSimulation", () => {
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("0.9 USDC")
     expect(container.textContent).toContain("Includes $4 for L1 gas")
-    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + TIP + 10n ** 18n)
+    expect(floor()).toBe(RELEASE + TIP + 10n ** 18n)
   })
 
   it("carries the fee through a reload, so the floor never flickers away while the amount changes", async () => {
@@ -297,7 +313,7 @@ describe("useSwapSimulation", () => {
 
     await render({ receiveAsset: "USDC", amountAtomic: parseUnits("6", 18), simulate })
     expect(state()).toBe("loading")
-    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + TIP)
+    expect(floor()).toBe(RELEASE + TIP)
     expect(container.textContent).toContain("Includes $3 for L1 gas")
   })
 
@@ -305,7 +321,7 @@ describe("useSwapSimulation", () => {
     const simulate = vi.fn(async () => usdc(1_000_000n))
     await render({ receiveAsset: "USDC", amountAtomic: parseUnits("5", 18), simulate })
     await tick(300)
-    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + TIP)
+    expect(floor()).toBe(RELEASE + TIP)
 
     const seen: WithdrawalQuoteState[] = []
     await render({
@@ -316,7 +332,7 @@ describe("useSwapSimulation", () => {
     })
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("5 DAI")
-    expect(floor()).toBe(WITHDRAW_RELAYER_TIP)
+    expect(floor()).toBe(RELEASE)
     expect(seen.some((s) => s.fee?.swapRelayerTip)).toBe(false)
   })
 
@@ -324,7 +340,7 @@ describe("useSwapSimulation", () => {
     const pending = deferred<SwapQuote>()
     const simulate = vi.fn(() => pending.promise)
     await render({ receiveAsset: "DAI", amountAtomic: parseUnits("5", 18), simulate })
-    expect(floor()).toBe(WITHDRAW_RELAYER_TIP)
+    expect(floor()).toBe(RELEASE)
 
     const seen: WithdrawalQuoteState[] = []
     await render({
@@ -341,7 +357,7 @@ describe("useSwapSimulation", () => {
     await tick(300)
     await act(async () => pending.resolve(usdc(4_990_000n)))
     expect(state()).toBe("ready")
-    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + TIP)
+    expect(floor()).toBe(RELEASE + TIP)
   })
 
   it("shows the fee without an estimate for an amount the tip leaves nothing of", async () => {
@@ -350,7 +366,7 @@ describe("useSwapSimulation", () => {
     await tick(300)
     expect(state()).toBe("ready")
     expect(container.querySelector(".ww-withdraw__estimate b")?.textContent).toBe("—")
-    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + TIP)
+    expect(floor()).toBe(RELEASE + TIP)
   })
 
   it("warns when the tip would eat more than a fifth of the amount", async () => {
@@ -372,7 +388,7 @@ describe("swap fee helpers", () => {
     expect(withdrawalFeeDisplay({ status: "idle" })).toBeUndefined()
     expect(withdrawalFeeDisplay({ status: "loading" })).toBeUndefined()
     expect(withdrawalFeeDisplay({ status: "unavailable" })).toBeUndefined()
-    expect(withdrawalFeeDisplay(priced)).toBe(formatUnits(WITHDRAW_RELAYER_TIP + TIP, 18))
+    expect(withdrawalFeeDisplay(priced)).toBe(formatUnits(RELEASE + TIP, 18))
   })
 
   it("flags a tip above 20% of the amount, and only with both figures known", () => {

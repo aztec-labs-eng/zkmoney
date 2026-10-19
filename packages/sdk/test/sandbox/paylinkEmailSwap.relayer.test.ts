@@ -31,6 +31,7 @@ import {
   plainUserPayload,
   fetchWithdrawalIds,
   planSwapOnWithdraw,
+  readPlainWithdrawalFee,
   SwapOnWithdrawSimulator,
 } from "../../src/index.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -150,7 +151,14 @@ it("account holder claims an email paylink as USDC through the running relayer",
     const l1Recipient =
       (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
       privateKeyToAccount(generatePrivateKey()).address
-    const deductions = { withdrawalRelayerTip: WITHDRAW_RELAYER_TIP, proverTip: 0n }
+    const deductions = {
+      withdrawalFee: await readPlainWithdrawalFee(
+        client,
+        EthAddress.fromString(tuple.plainWithdrawalExecutor!),
+      ),
+      withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+      proverTip: 0n,
+    }
     const { amount, quote } = await quoteFundedSandboxSwap(
       new SwapOnWithdrawSimulator(client, {
         swapEscrowFactoryV2: factory,
@@ -228,7 +236,7 @@ it("account holder claims an email paylink as USDC through the running relayer",
       recipient.paylink.claimSponsoredPaylinkToL1(
         link,
         EthAddress.fromString(l1Recipient),
-        { proverTip: deductions.proverTip, withdrawal: { tuple } },
+        { proverTip: deductions.proverTip, withdrawal: { tuple, l1: client } },
         recipient.sponsor,
         { zkProof },
       ),
@@ -241,7 +249,7 @@ it("account holder claims an email paylink as USDC through the running relayer",
       EthAddress.fromString(plan.escrow),
       {
         proverTip: deductions.proverTip,
-        withdrawal: { tuple, swap: { ...plan, l1: client } },
+        withdrawal: { tuple, l1: client, swap: plan },
       },
       recipient.sponsor,
       { zkProof },

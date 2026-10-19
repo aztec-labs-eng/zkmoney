@@ -18,7 +18,8 @@ export async function quoteFundedSandboxSwap(
   simulator: Simulator,
   args: SwapSimulationArgs,
 ): Promise<{ amount: bigint; quote: SwapSimulation }> {
-  const deductions = args.deductions.withdrawalRelayerTip + args.deductions.proverTip
+  const deductions =
+    args.deductions.withdrawalFee + args.deductions.withdrawalRelayerTip + args.deductions.proverTip
   let amount = args.amount
   let lastError: SwapTipExceedsInputError | undefined
 

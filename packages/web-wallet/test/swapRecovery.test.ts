@@ -123,6 +123,7 @@ const planFor = (account: Address, secret = SECRET) =>
     l1Recipient: RECIPIENT,
     recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, NONCE) },
     amount: 210n * 10n ** 18n,
+    withdrawalFee: 0n,
     withdrawalRelayerTip: 0n,
     proverTip: 0n,
     relayerTip: RELAYER_TIP,
