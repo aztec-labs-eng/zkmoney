@@ -20,11 +20,15 @@ import {
   type PublicClient,
   type TransactionReceipt,
 } from "viem"
+import { REGISTRATION_SIGNED_FEES } from "@obsidion/core/constants"
 import {
+  claimRefusalReason,
   composeWireNameHash,
   createRegistrationSipaDeriver,
   deriveRegistrationAddress,
   depositAmounts,
+  fetchSignupResolverRecord,
+  legacyRegistrationSalt,
   isNameBlocked,
   isNameReserved,
   deriveStealthKey,
@@ -565,8 +569,9 @@ export async function readStrandedToken(
 
 /**
  * Seeds this wallet's registration address when it is `sipa`, as on a device with no registration
- * record. The schedule fee is tried before a claim's: a claim can be refused once the name is
- * reserved elsewhere, and a refusal means this name's address is not found here.
+ * record. The address commits to its fee and salt, and a re-sign can quote another fee, so every
+ * fee ever signed is tried under the self-SIPA key's salt, then the resolver's earlier one, before
+ * a claim's. A refused claim means this name's address is not found here.
  */
 async function rederiveRegistrationDeposit(config: WebWalletConfig, sipa: Address) {
   const identity = loadWalletIdentity()
@@ -583,18 +588,28 @@ async function rederiveRegistrationDeposit(config: WebWalletConfig, sipa: Addres
     deriveBootstrapKey(secret).address as Address,
   )
   const nameHash = composeWireNameHash(identity.handle, deps.env.ensDomain)
-  const seededAt = async (fee: bigint) => {
-    const { derivation, seed } = await deriveRegistrationAddress(deps, owner, nameHash, fee)
-    if (derivation.sipaAddress.toLowerCase() !== sipa.toLowerCase()) return false
-    await deps.seedSipaDeposit(seed)
-    return true
+  const seededAt = async (fees: readonly bigint[], salt?: Hex) => {
+    const derived = await Promise.all(
+      fees.map((fee) => deriveRegistrationAddress(deps, owner, nameHash, fee, salt)),
+    )
+    const found = derived.find((d) => d.derivation.sipaAddress.toLowerCase() === sipa.toLowerCase())
+    if (found) await deps.seedSipaDeposit(found.seed)
+    return found !== undefined
   }
-  if (await seededAt(await deps.scheduleFee())) return
+  const fees = [...new Set([await deps.scheduleFee(), ...REGISTRATION_SIGNED_FEES])]
+  if (await seededAt(fees)) return
+  const { tuple, publicClient } = await oxideEnvFor(config)
+  const resolver = await fetchSignupResolverRecord(publicClient, tuple, config.network)
+  const legacySalt = legacyRegistrationSalt(secret, resolver.resolverPublicKey, nameHash)
+  if (await seededAt(fees, legacySalt)) return
   const claim = await deps.accountService
     .signDomain({ nameHash, userAddress: owner })
     .catch((err: unknown) => {
       if (isNameReserved(err) || isNameBlocked(err)) return undefined
+      if (claimRefusalReason(err) === "name_registered") return undefined
       throw err
     })
-  if (claim?.terms) await seededAt(BigInt(claim.terms.fee))
+  if (!claim?.terms) return
+  const quoted = [BigInt(claim.terms.fee)]
+  if (!(await seededAt(quoted))) await seededAt(quoted, legacySalt)
 }

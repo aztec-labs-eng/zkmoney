@@ -548,7 +548,8 @@ function serialize<T>(run: () => Promise<T>): Promise<T> {
 
 /**
  * This wallet's registration address for `nameHash` at the committed `fee`, with its deposit
- * record's claim inputs. The session commits to it; recovery finds it again with the same call.
+ * record's claim inputs. The session commits to it; recovery finds it again with the same call,
+ * passing `sharedSecretSalt` for an address salted before the self-SIPA key.
  */
 export async function deriveRegistrationAddress(
   deps: Pick<
@@ -558,6 +559,7 @@ export async function deriveRegistrationAddress(
   owner: Address,
   nameHash: Hex,
   fee: bigint,
+  sharedSecretSalt?: Hex,
 ): Promise<{ derivation: RegistrationDerivation; seed: RegistrationSipaSeed }> {
   const derivation = await deps.deriveRegistrationSipa({
     owner,
@@ -566,6 +568,7 @@ export async function deriveRegistrationAddress(
     fee,
     beneficiary: deps.beneficiary,
     masterSecret: deps.masterSecret,
+    sharedSecretSalt,
   })
   return {
     derivation,

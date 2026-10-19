@@ -39,6 +39,7 @@ import {
   deriveRecoveryAddress,
   Network,
   SipaSelfResolver,
+  deriveSharedSecret,
   fetchSipaResolverOperators,
   readDepositFee,
   readFpcFundingCut,
@@ -46,6 +47,8 @@ import {
   readSweepEvents,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
+  type SipaK1Point,
+  type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
@@ -57,7 +60,7 @@ import type {
   RegistrationDepositReader,
   RegistrationSipaDeriver,
 } from "./oxideRegistration"
-import { deriveStealthKey, selfSipaResolverKeys } from "./oxideAccountKeys"
+import { deriveStealthKey, selfSipaResolverKeys, type FieldLike } from "./oxideAccountKeys"
 import {
   encodeRegistrationData,
   encodeUserRecord,
@@ -76,6 +79,15 @@ export async function fetchSignupResolverOperator(
   tuple: OxideEnvTuple,
   network: Network,
 ): Promise<Address> {
+  return (await fetchSignupResolverRecord(publicClient, tuple, network)).owner as Address
+}
+
+/** The resolver operator record {@link fetchSignupResolverOperator} selects. */
+export async function fetchSignupResolverRecord(
+  publicClient: PublicClient,
+  tuple: OxideEnvTuple,
+  network: Network,
+): Promise<SipaResolverOperatorRecord> {
   const { accountMetadataRegistry, portal } = tuple
   if (!accountMetadataRegistry || !portal) {
     throw new Error(
@@ -98,7 +110,7 @@ export async function fetchSignupResolverOperator(
     record.owner,
     `(${records.length} records)`,
   )
-  return record.owner as Address
+  return record
 }
 
 /**
@@ -171,6 +183,20 @@ export function oxideEnvFromTuple(
 function registrationDayNonce(nameHash: Hex): { day: number; nonce: number } {
   const n = BigInt(nameHash)
   return { day: Number((n / BigInt(MAX_NONCE)) % 100_000n), nonce: Number(n % BigInt(MAX_NONCE)) }
+}
+
+/**
+ * The salt of a registration address shown before the self-SIPA key: the resolver ECDH over the
+ * wallet's stealth key. Recovery replays it for an address no record holds.
+ */
+export function legacyRegistrationSalt(
+  masterSecret: FieldLike,
+  resolverPublicKey: SipaK1Point,
+  nameHash: Hex,
+): Hex {
+  const { day, nonce } = registrationDayNonce(nameHash)
+  const scalar = deriveStealthKey(masterSecret).scalar
+  return deriveSharedSecret(resolverPublicKey, scalar, day, nonce).toString() as Hex
 }
 
 /**
