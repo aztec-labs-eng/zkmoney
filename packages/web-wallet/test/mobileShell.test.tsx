@@ -485,7 +485,7 @@ describe("phone shell", () => {
     await act(async () =>
       root.render(
         <StrictMode>
-          <MobileMenu onClose={close}>
+          <MobileMenu open onClose={close}>
             <button aria-label="Close menu" />
             <dialog aria-label="Nested test" />
           </MobileMenu>

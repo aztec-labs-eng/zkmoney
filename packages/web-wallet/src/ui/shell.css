@@ -2073,6 +2073,36 @@
     transform: none;
   }
 }
+/* The phone menu slides in from the menu button's side and back out. */
+@media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
+  .ww-menu-dialog .ww-sidebar {
+    animation: ww-menu-in 0.26s ease;
+  }
+  .ww-menu-dialog::backdrop {
+    animation: ww-fade-in 0.26s ease;
+  }
+  .ww-menu-dialog[data-closing] .ww-sidebar {
+    animation: ww-menu-out 0.26s ease forwards;
+  }
+  .ww-menu-dialog[data-closing]::backdrop {
+    animation: ww-fade-out 0.26s ease forwards;
+  }
+}
+@keyframes ww-menu-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes ww-menu-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes ww-fade-out {
+  to {
+    opacity: 0;
+  }
+}
 
 /* Mid-width layouts retain desktop navigation without compressing the content below phone width. */
 @media (min-width: 641px) and (max-width: 960px) {
@@ -2116,11 +2146,12 @@
     /* The glow is wider than the screen. clip, not hidden, so the header can stick. */
     overflow-x: clip;
   }
-  /* On the right, the menu button's side. */
+  .ww-menu-dialog {
+    overflow: hidden;
+  }
   .ww-menu-dialog .ww-sidebar {
     position: static;
-    width: min(402px, 100%);
-    margin-left: auto;
+    width: 100%;
     height: 100%;
     padding: calc(40px + var(--ww-safe-area-top)) calc(40px + var(--ww-safe-area-right))
       calc(24px + var(--ww-safe-area-bottom)) calc(40px + var(--ww-safe-area-left));
