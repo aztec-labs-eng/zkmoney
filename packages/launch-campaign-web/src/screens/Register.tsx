@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react"
 import {
-  PHONE_STEPS_COPY,
   type PasskeyAttemptHandle,
   type PasskeyHint as WebAuthnHint,
   PhoneUnreachableError,
@@ -25,11 +24,12 @@ import {
   PasskeyRefusal,
   type RefusalState,
   UNSUPPORTED_ALGORITHM_REFUSAL,
+  phoneFixes,
 } from "../components/PasskeyRefusal"
 import { LeftoverPasskeyLine } from "../components/LeftoverPasskeyLine"
 import { PhoneHelp } from "../components/PhoneHelp"
 import { PhoneLink } from "../components/PhoneLink"
-import { PasskeyWarn, PhoneSteps } from "../components/PhoneSteps"
+import { PhoneSteps } from "../components/PhoneSteps"
 import { ReportErrorLink } from "../components/ReportError"
 import { currentPhoneLinkUrl } from "../lib/browserEscapeUrl"
 import { pingOncePerVisit, type PhoneHelpControl } from "../lib/metrics"
@@ -74,16 +74,20 @@ type RunFacts = {
 /** A request open this long before it closed reads as a try that did not finish. */
 const TRIED_MS = 10_000
 
+type PhoneHelpStep = { id: "phoneHelp"; card: PhoneHelpCard }
+type RefusedStep = { id: "refused"; reason: RefusalState; cause?: unknown; leftover?: boolean }
+
 type Step =
   | { id: "pick" }
   | { id: "phoneSteps"; reach: PhoneReach; handle: string; keyFirst?: boolean }
-  | { id: "phoneHelp"; card: PhoneHelpCard }
-  | { id: "phoneLink"; card: PhoneHelpCard; url: string }
+  | PhoneHelpStep
+  /** `from` is the card that offered the link, and where Back returns. */
+  | { id: "phoneLink"; from: PhoneHelpStep | RefusedStep; url: string }
   | { id: "busy"; label: string; cancellable?: boolean }
   | { id: "taken"; handle: string }
   | { id: "blocked"; handle: string }
   | { id: "retry"; handle: string }
-  | { id: "refused"; reason: RefusalState; cause?: unknown; leftover?: boolean }
+  | RefusedStep
   | { id: "error"; message?: string; cause?: unknown; leftover?: boolean }
 
 function normalizeHandle(raw: string): string {
@@ -161,13 +165,18 @@ export function Register({ onClose }: { onClose: () => void }) {
   /** Bumped per ceremony run, so a run that settles after another started shows no card. */
   const runToken = useRef(0)
   const mounted = useRef(true)
+  /** Ends with the screen, and any passkey request still open with it. */
+  const leaving = useRef<AbortController | undefined>(undefined)
   /** What "Try again" re-runs, set by whichever stage failed. */
   const resume = useRef<() => void>(() => {})
   useEffect(() => {
     mounted.current = true
+    const scope = new AbortController()
+    leaving.current = scope
     return () => {
       mounted.current = false
       attempt.current?.passkey.unmounted()
+      scope.abort()
     }
   }, [])
 
@@ -361,7 +370,8 @@ export function Register({ onClose }: { onClose: () => void }) {
     const run: RunFacts = { token: ++runToken.current, hints: laptopHints, created: false }
     try {
       await a.passkey.run(
-        (own) => selectCampaignIdentity(a.entry, a.handle, laptopHints, own),
+        (own) =>
+          selectCampaignIdentity(a.entry, a.handle, laptopHints, own, leaving.current?.signal),
         undefined,
         (signal) => {
           if (signal.kind !== "create") return
@@ -370,6 +380,8 @@ export function Register({ onClose }: { onClose: () => void }) {
         },
       )
     } catch (err) {
+      // The screen is gone and its request ended with it: nothing failed.
+      if (!mounted.current) return
       onCeremonyError(err, r, run)
       return
     }
@@ -464,7 +476,7 @@ export function Register({ onClose }: { onClose: () => void }) {
   if (inApp) {
     return (
       <Modal className="lcw-sheet--result" onClose={onClose}>
-        <InAppBrowserNotice onBack={onClose} />
+        <InAppBrowserNotice mode={inApp} onBack={onClose} />
       </Modal>
     )
   }
@@ -513,7 +525,7 @@ export function Register({ onClose }: { onClose: () => void }) {
           onSecurityKey={() => keyFromCard(card)}
           onPhoneLink={() => {
             phoneHelpTapped(card, "phone_link")
-            setStep({ id: "phoneLink", card, url: currentPhoneLinkUrl() })
+            setStep({ id: "phoneLink", from: step, url: currentPhoneLinkUrl() })
           }}
           onBack={() => setStep({ id: "pick" })}
         />
@@ -522,19 +534,27 @@ export function Register({ onClose }: { onClose: () => void }) {
   }
 
   if (step.id === "phoneLink") {
-    const { card } = step
+    const { from } = step
     return (
       <Modal className="lcw-sheet--result" onClose={() => setStep({ id: "pick" })}>
         <PhoneLink
           url={step.url}
-          onCopy={() => phoneHelpTapped(card, "copy_link")}
-          onBack={() => setStep({ id: "phoneHelp", card })}
+          // The tap counts are the help card's; a refusal's link sends none.
+          onCopy={() => {
+            if (from.id === "phoneHelp") phoneHelpTapped(from.card, "copy_link")
+          }}
+          onBack={() => setStep(from)}
         />
       </Modal>
     )
   }
 
   if (step.id === "refused") {
+    // A laptop sign-up only: a sign-in's passkey already exists, on whichever device holds it.
+    const phoneLink =
+      attempt.current?.entry !== "passkey" &&
+      currentDevicePosture() === "laptop" &&
+      phoneFixes(step.reason)
     return (
       <Modal className="lcw-sheet--result" onClose={() => setStep({ id: "pick" })}>
         <PasskeyRefusal
@@ -543,6 +563,11 @@ export function Register({ onClose }: { onClose: () => void }) {
           leftover={step.leftover}
           onRetry={() => resume.current()}
           onBack={() => setStep({ id: "pick" })}
+          onPhoneLink={
+            phoneLink
+              ? () => setStep({ id: "phoneLink", from: step, url: currentPhoneLinkUrl() })
+              : undefined
+          }
         />
       </Modal>
     )
@@ -691,12 +716,6 @@ export function Register({ onClose }: { onClose: () => void }) {
           {live.status === "blocked" && <p className="lcw-field__error">Tag not available</p>}
         </div>
         <IosFloorNotice />
-        {/* A laptop reads this on its sheet; a phone has no sheet, so it reads it here. */}
-        {currentDevicePosture() === "phone" && (
-          <PasskeyWarn testId="passkey-loss-notice">
-            <p>{PHONE_STEPS_COPY.loss.line}</p>
-          </PasskeyWarn>
-        )}
         <div className="lcw-sheet-form__actions">
           <GradientButton
             onClick={() => void beginEntry("create")}

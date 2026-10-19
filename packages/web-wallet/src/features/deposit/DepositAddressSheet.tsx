@@ -11,9 +11,11 @@ import { StyledQr } from "../../ui/StyledQr"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useTabBoundOperation } from "../operations/operations"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
+import { DepositFact } from "../../ui/screens/DepositFact"
 import { tokenAmountLabel } from "./AddressLimits"
 import type { DepositTokenOption } from "./loadDepositFacts"
 import { WaitingBlock } from "./WaitingBlock"
+import { L1AddressText } from "../../ui/L1AddressText"
 import ethBadge from "../../assets/deposit/eth-fill.svg"
 
 /** Creating: no address to show yet. Waiting: copied, watching the address. Spotted: funds seen. */
@@ -62,19 +64,6 @@ export function LimitsRow({
   )
 }
 
-/** `0x7b3E` and the last four stand out, the middle is muted; a short fixture address stays plain. */
-function AddressText({ address }: { address: string }) {
-  if (address.length < 14) return <>{address}</>
-  return (
-    <>
-      <b>{address.slice(0, 6)}</b>
-      {address.slice(6, -6)}
-      <em>{address.slice(-6, -4)}</em>
-      <b>{address.slice(-4)}</b>
-    </>
-  )
-}
-
 /**
  * The address for one coin, from its creation to the funds being spotted. The screen owns the
  * address, the balance reads and the phase; the sheet only shows them and asks for copies and reads.
@@ -102,11 +91,12 @@ export function DepositAddressSheet({
   capacityNote,
   arrivalMinutes,
   onPayWithWallet,
-  walletLabel = "Pay with wallet",
+  walletLabel = "Or connect a wallet to fund",
   readError = false,
   problem,
   limitLabel,
   onOpenActivity,
+  ask,
   onClose,
 }: {
   token: DepositTokenOption
@@ -135,8 +125,8 @@ export function DepositAddressSheet({
   swapInto?: string
   /** The `$` figure that fits right now, on the limits row. */
   limitNow: string
-  /** The limits drawer's rows. */
-  limits: ReactNode
+  /** The limits drawer's rows; no drawer without them. */
+  limits?: ReactNode
   /** Why capacity holds a deposit sent now: zero, short, or unreadable. */
   capacityNote?: string
   /** Minutes from spotted to credited; unknown until the chain's timing is read. */
@@ -150,6 +140,8 @@ export function DepositAddressSheet({
   /** The per-transaction limit as a `$` figure, named when the spotted amount is over it. */
   limitLabel?: string
   onOpenActivity?: () => void
+  /** How much to send, when the address asks for a set amount. */
+  ask?: ReactNode
   onClose: () => void
 }) {
   const phone = usePhoneLayout()
@@ -184,18 +176,57 @@ export function DepositAddressSheet({
       : `Your funds are on their way to your private balance and should arrive in about ${arrivalPhrase}.`
 
   const showQr = !phone && !!paymentUri
-  /** The address card; while waiting it also carries the live status, one card for one address. */
-  const card = (live?: ReactNode) => (
-    <div className={`ww-deposit-sheet__card${live ? " ww-deposit-sheet__card--live" : ""}`}>
-      <span className="ww-deposit-sheet__pill">
-        <span>Network</span>
-        <b>{chainName}</b>
-      </span>
-      {phase === "creating"
-        ? !phone && (
-            <div className="ww-deposit-sheet__qr ww-deposit-sheet__qr--pulse" aria-hidden="true" />
-          )
-        : showQr && (
+  const copyButton = (className: string, children: ReactNode) =>
+    address ? (
+      <button
+        type="button"
+        className={className}
+        data-testid="deposit-address"
+        title={address}
+        aria-label={copied ? "Address copied" : "Copy address"}
+        disabled={!canCopy}
+        onClick={onCopy}
+      >
+        {children}
+      </button>
+    ) : (
+      <span className="ww-deposit-sheet__hint">Waiting for address...</span>
+    )
+  /**
+   * The address card; while waiting it also carries the live status, one card for one address. A
+   * phone has no code, so its card is the sheets' fact card: Network, the address on one row
+   * shortened in the middle, and the broadcast as a Status row. Desktop keeps the compact card with
+   * the code and the full address under it.
+   */
+  const card = (live?: ReactNode) =>
+    phone ? (
+      <div className="ww-sheet__facts ww-deposit-sheet__rows">
+        <DepositFact label="Network">
+          <b>{chainName}</b>
+        </DepositFact>
+        <DepositFact label="Address">
+          {copyButton(
+            "zkm-btn-reset ww-deposit-sheet__addr ww-deposit-sheet__addr--row",
+            address && <L1AddressText address={address} cut />,
+          )}
+        </DepositFact>
+        {publishing && address && (
+          <DepositFact label="Status">
+            <BroadcastStatusRow address={address} />
+          </DepositFact>
+        )}
+        {live}
+      </div>
+    ) : (
+      <div className={`ww-deposit-sheet__card${live ? " ww-deposit-sheet__card--live" : ""}`}>
+        <span className="ww-deposit-sheet__pill">
+          <span>Network</span>
+          <b>{chainName}</b>
+        </span>
+        {phase === "creating" ? (
+          <div className="ww-deposit-sheet__qr ww-deposit-sheet__qr--pulse" aria-hidden="true" />
+        ) : (
+          showQr && (
             <div className="ww-deposit-sheet__qr-wrap">
               <div
                 className={`ww-deposit-sheet__qr${
@@ -214,26 +245,16 @@ export function DepositAddressSheet({
                 </span>
               )}
             </div>
-          )}
-      {address ? (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit-sheet__addr"
-          data-testid="deposit-address"
-          title={address}
-          aria-label={copied ? "Address copied" : "Copy address"}
-          disabled={!canCopy}
-          onClick={onCopy}
-        >
-          <AddressText address={address} />
-        </button>
-      ) : (
-        <span className="ww-deposit-sheet__hint">Waiting for address...</span>
-      )}
-      {publishing && address && <BroadcastStatusRow address={address} />}
-      {live}
-    </div>
-  )
+          )
+        )}
+        {copyButton(
+          "zkm-btn-reset ww-deposit-sheet__addr",
+          address && <L1AddressText address={address} />,
+        )}
+        {publishing && address && <BroadcastStatusRow address={address} />}
+        {live}
+      </div>
+    )
 
   return (
     <Modal
@@ -264,6 +285,7 @@ export function DepositAddressSheet({
         <p className={phase === "creating" || phase === "ready" ? "" : "ww-deposit-sheet__sub--sm"}>
           {subtitle}
         </p>
+        {phase !== "spotted" && ask}
       </div>
 
       {phase === "spotted" ? (
@@ -355,12 +377,11 @@ export function DepositAddressSheet({
               {onPayWithWallet && (
                 <button
                   type="button"
-                  className="zkm-btn-reset ww-deposit-sheet__check"
+                  className="zkm-btn-reset ww-deposit-sheet__wallet"
                   disabled={!canCopy}
                   onClick={onPayWithWallet}
                   data-testid="deposit-pay-with-wallet"
                 >
-                  <Icon name="wallet" size={11} />
                   {walletLabel}
                 </button>
               )}
@@ -376,7 +397,7 @@ export function DepositAddressSheet({
               </button>
             </>
           )}
-          {phase !== "waiting" && (
+          {phase !== "waiting" && limits && (
             <div className="ww-deposit-sheet__limits" data-testid="address-limits">
               <button
                 type="button"

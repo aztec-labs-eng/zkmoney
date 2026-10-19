@@ -13,8 +13,8 @@ import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { rowTimestamp } from "./format"
 import { Modal } from "./Modal"
 import { usePhoneLayout } from "./usePhoneLayout"
-import { openActivationPrompt } from "../features/onboarding/activationPrompt"
 import { flowCopy } from "../features/operations/operationCopy"
+import { openMigrationDialog } from "../features/migration/migrationDialog"
 import { operationEntry, operationIdOf } from "../features/operations/operationEntries"
 import { openTicketClaimReview } from "../features/paylink/claimPrompt"
 import { pendingTicketRegistration } from "../features/paylink/ticketContinuation"
@@ -24,7 +24,6 @@ import {
   useEndedOperations,
   useOperationsInProgress,
 } from "../features/operations/operations"
-import { groupEntryId, groupOfOperation } from "../features/withdraw/freshAddressGateway"
 import { getWithdrawalStore } from "../features/withdraw/withdrawGateway"
 
 const panelOpen = createExternalState(false)
@@ -46,20 +45,28 @@ const ICON: Record<string, string> = {
   "lock.shield": "lock-shield",
   "arrow.uturn.backward": "reply",
   "person.crop.circle.badge.plus": "user-follow",
+  "clock.arrow.circlepath": "history-clock",
 }
 
 export interface NotificationRoute {
-  to: string
+  /** Where the tap lands; unset when it opens something over the current screen. */
+  to?: string
   /** Router state the activity feed opens a detail modal from. */
   state?: Record<string, string>
-  /** Open the pending name's review on Home: the claim's step and status, or the activation sheet. */
+  /** Open the pending name's claim review on Home. */
   activate?: boolean
+  /** Open the migration dialog. */
+  migration?: boolean
 }
 
-/** Where a row tap lands: a mutual add opens the contact, everything else the matching activity detail. */
+/**
+ * Where a row tap lands: a mutual add opens the contact, funds on an old version the migration
+ * dialog, everything else the matching activity detail.
+ */
 export function notificationRoute(entry: AppNotificationEntry): NotificationRoute | null {
   const t = entry.target as {
     type: string
+    run?: string
     txHash?: string
     bridgeKind?: string
     sourceId?: string
@@ -68,7 +75,7 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
   if (t.type === "contact.added") {
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
   }
-  if (t.type === "migration.residuals") return { to: "/activity" }
+  if (t.type === "migration.residuals" || t.type === "migration.run") return { migration: true }
   if (t.type === "registration.pending") {
     // A payment link's registration is Home's: its claim runs there and its review reports it, so
     // the wizard's deposit ask is never the place to land.
@@ -83,6 +90,9 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
     t.type === "reorg.txDetail" || (t.bridgeKind === "withdrawal" && /:failed(:|$)/.test(entry.id))
   const noticeStale: Record<string, string> =
     failure && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
+  if (t.type === "upgrade.run" && t.run) {
+    return { to: "/activity", state: { openUpgradeRun: t.run, notice } }
+  }
   if (t.type === "bridge.txDetail" && t.sourceId) {
     return {
       to: "/activity",
@@ -108,8 +118,9 @@ export function useRouteOpener(): EntryOpener {
       const route = notificationRoute(entry)
       return route
         ? () => {
-            if (route.activate && !openTicketClaimReview()) openActivationPrompt()
-            navigate(route.to, route.state ? { state: route.state } : undefined)
+            if (route.migration) openMigrationDialog()
+            if (route.activate) openTicketClaimReview()
+            if (route.to) navigate(route.to, route.state ? { state: route.state } : undefined)
           }
         : null
     },
@@ -158,12 +169,11 @@ export function useNotificationList(scope?: NotificationScope) {
       (op.state !== "sent" || flowCopy(op.flow).outcome !== "record"),
   )
   const entries = useMemo(() => {
-    // A running leg stands for its group, in place of the live row the bridge producer mints. On a
-    // page that did not start the leg, its record names the group.
+    // A running leg of a legacy fresh-address withdrawal stands for its group, in place of the live
+    // row the bridge producer mints; its record names the group.
     const stoodFor = running.flatMap(({ operationId }) => {
-      const record = withdrawals.find((w) => w.operationId === operationId)
-      const group = groupOfOperation(operationId) ?? record?.groupId
-      return group ? groupEntryId(group, "inflight") : []
+      const group = withdrawals.find((w) => w.operationId === operationId)?.groupId
+      return group ? `bridge:withdrawal-group:${group.toLowerCase()}:inflight` : []
     })
     return [
       ...app.entries.filter((e) => !stoodFor.includes(e.id)),
@@ -181,14 +191,19 @@ export function useNotificationList(scope?: NotificationScope) {
     },
     [dismissEntry],
   )
-  /** Opening an entry: an operation's is marked read, any other is cleared. */
+  /**
+   * Opening an entry: an operation's is marked read, and so are the old-version funds row and a
+   * waiting upgrade's, which stay while those do. Any other is cleared.
+   */
   const opened = useCallback(
     (entry: AppNotificationEntry) => {
       const operationId = operationIdOf(entry.id)
       if (operationId) void getOperationStore().markRead([operationId]).catch(console.warn)
+      else if (entry.target.type === "migration.residuals" || entry.target.type === "migration.run")
+        void markRead(entry.id)
       else if (!entry.pending) void dismissEntry(entry.id)
     },
-    [dismissEntry],
+    [dismissEntry, markRead],
   )
   const markAllRead = useCallback(() => {
     if (scope) {
@@ -336,9 +351,16 @@ function EntryRow({
   )
 }
 
+/** Where a running operation is, off its record: the tab line says once it is sent. */
+function stageOf(operation: OperationRecord): string | undefined {
+  if (operation.state !== "local") return undefined
+  return operation.provingStartedAt === undefined ? "Preparing" : "Proving"
+}
+
 /** A transaction still in progress, read off its operation. */
 function OperationRow({ operation, place }: { operation: OperationRecord; place?: TabPlace }) {
   const copy = flowCopy(operation.flow)
+  const stage = stageOf(operation)
   return (
     <div className="ww-notifications__item" role="status">
       <div className="ww-notifications__row">
@@ -347,7 +369,9 @@ function OperationRow({ operation, place }: { operation: OperationRecord; place?
         </div>
         <span className="ww-notifications__body">
           <span className="ww-notifications__title">{copy.live}</span>
-          <span className="ww-notifications__desc">{operation.summary}</span>
+          <span className="ww-notifications__desc">
+            {stage && stage !== copy.live ? `${operation.summary} · ${stage}` : operation.summary}
+          </span>
           <TabLine operationId={operation.operationId} place={place} />
         </span>
         <span className="ww-notifications__time">

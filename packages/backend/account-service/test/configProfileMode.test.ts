@@ -1,3 +1,4 @@
+import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import { beforeEach, describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { loadConfig, type ProfileSuppliedConfig } from "../src/config.js"
@@ -35,9 +36,11 @@ beforeEach(() => {
   process.env.ALLOW_RAW_KEYS = "true"
   process.env.ENABLED_SERVICES = "domain"
   // A resolved controller makes both schedules' amounts mandatory.
-  process.env.ACCOUNT_REGISTRATION_FEE = "10000000000000000000"
-  process.env.ACCOUNT_REGISTRATION_MIN = "5000000000000000000"
-  process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
+  process.env.ACCOUNT_REGISTRATION_FEE = String(REGISTRATION_SCHEDULE_DEFAULTS.standard.fee)
+  process.env.ACCOUNT_REGISTRATION_MIN = String(REGISTRATION_SCHEDULE_DEFAULTS.standard.min)
+  process.env.ACCOUNT_REGISTRATION_EARNED_MIN = String(
+    REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.min,
+  )
 })
 
 describe("loadConfig — profile mode", () => {

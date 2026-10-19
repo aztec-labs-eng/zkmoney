@@ -58,7 +58,7 @@ variable "web_wallet_waf_rate_limit_per_5min" {
 # ─── Service image tags ──────────────────────────────────────────────────────
 
 variable "oidc_jwk_cron_track_deployed_image" {
-  description = "Reuse the live task-def image (true) or pin oidc_jwk_cron_image_tag (false). true is the steady state — CI roll jobs own the image. Only set false temporarily when bringing up a brand-new task-def family from scratch, since the track data source fails on its first apply before any revision exists. See iac/docs/staging-deploy-runbook.md."
+  description = "Reuse the live task-def image (true) or pin oidc_jwk_cron_image_tag (false). true is the steady state — CI roll jobs own the image. Only set false temporarily when bringing up a brand-new task-def family from scratch, since the track data source fails on its first apply before any revision exists. See iac/docs/stand-up-a-tier.md."
   type        = bool
   default     = true
 }
@@ -76,7 +76,7 @@ variable "account_service_image_tag" {
 }
 
 variable "account_service_track_deployed_image" {
-  description = "Reuse the live task-def image (true) or pin account_service_image_tag (false). true is the steady state — CI roll jobs own the image. Only set false temporarily when bringing up a brand-new task-def family from scratch, since the track data source fails on its first apply before any revision exists. See iac/docs/staging-deploy-runbook.md."
+  description = "Reuse the live task-def image (true) or pin account_service_image_tag (false). true is the steady state — CI roll jobs own the image. Only set false temporarily when bringing up a brand-new task-def family from scratch, since the track data source fails on its first apply before any revision exists. See iac/docs/stand-up-a-tier.md."
   type        = bool
   default     = true
 }
@@ -88,7 +88,7 @@ variable "zkmoney_api_image_tag" {
 }
 
 variable "zkmoney_api_track_deployed_image" {
-  description = "Reuse the live task-def image (true) vs pin zkmoney_api_image_tag (false). Null defaults to true in both tiers so CI roll jobs own the image. Set false only when bringing up a brand-new task-def family before any revision exists, then restore image tracking after the first backend roll. See iac/docs/staging-deploy-runbook.md."
+  description = "Reuse the live task-def image (true) vs pin zkmoney_api_image_tag (false). Null defaults to true in both tiers so CI roll jobs own the image. Set false only when bringing up a brand-new task-def family before any revision exists, then restore image tracking after the first backend roll. See iac/docs/stand-up-a-tier.md."
   type        = bool
   default     = null
 }

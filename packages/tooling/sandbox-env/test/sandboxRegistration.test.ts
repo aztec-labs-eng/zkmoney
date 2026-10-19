@@ -19,6 +19,8 @@ const defaults: SandboxRegistrationAmounts = {
   earnedAsk: REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag,
 }
 
+const overAskMin = defaults.ask - SANDBOX_REGISTRATION_FEE + 1n
+
 describe("assertSandboxRegistrationPricing", () => {
   it("passes on the schedule the deploy uses unaltered", () => {
     expect(() => assertSandboxRegistrationPricing(defaults)).not.toThrow()
@@ -30,18 +32,22 @@ describe("assertSandboxRegistrationPricing", () => {
     const amounts = { ...defaults, sweepFee: 10n ** 18n }
 
     expect(() => assertSandboxRegistrationPricing(amounts)).toThrow(
-      /earned_tag registration floor \(5400000000000000000\) exceeds .*5000000000000000000/,
+      new RegExp(
+        `earned_tag registration floor \\(${
+          10n ** 18n + SANDBOX_REGISTRATION_EARNED_MIN
+        }\\) exceeds .*${defaults.earnedAsk}`,
+      ),
     )
   })
 
-  it("refuses a standard minimum that lifts its floor over the 15 the wallets ask for", () => {
-    const amounts = { ...defaults, min: SANDBOX_REGISTRATION_MIN + 10n ** 18n }
+  it("refuses a standard minimum that lifts its floor over the ask", () => {
+    const amounts = { ...defaults, min: overAskMin }
 
     expect(() => assertSandboxRegistrationPricing(amounts)).toThrow(/standard registration floor/)
   })
 
   it("takes a raised ask on a schedule its default ask could not carry", () => {
-    const raised = { ...defaults, min: SANDBOX_REGISTRATION_MIN + 10n ** 18n }
+    const raised = { ...defaults, min: overAskMin }
 
     expect(() => assertSandboxRegistrationPricing(raised)).toThrow()
     expect(() =>

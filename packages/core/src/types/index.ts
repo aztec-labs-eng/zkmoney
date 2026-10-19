@@ -28,6 +28,9 @@ export type NetworkMap<T> = Record<Network, Record<string, T>>
 /** What a swap-on-withdraw delivers on L1 in place of the withdrawn DAI. */
 export type SwapOnWithdrawOutput = (typeof SWAP_ON_WITHDRAW_OUTPUTS)[number]
 
+/** What a swap escrow's route pays: a swap output, or the DAI itself when the escrow only swaps some DAI for gas. */
+export type SwapEscrowOutput = "DAI" | SwapOnWithdrawOutput
+
 // ── Contracts ────────────────────────────────────────────────────────
 
 export type ContractName = (typeof DEFAULT_CONTRACTS_NAME)[number]
@@ -65,6 +68,8 @@ export interface ContractServiceOptions {
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
   resolveClassArtifact?: (classId: string) => Promise<ContractArtifact>
+  /** Every class id the reviewed artifact manifest holds under an artifact name, e.g. "PaylinkDirect". */
+  listClassIds?: (artifactName: string) => Promise<string[]>
   onL1AddressesLoaded?: (addresses: { token: string; portal: string }) => void
 }
 
@@ -207,14 +212,16 @@ export interface OxideEnvTuple {
   plainWithdrawalExecutor?: string
   /** L2 Broadcaster the wallet broadcasts L1 operations through. */
   l2Broadcaster?: string
+  updateMetadataSIPAImplementation?: string
   frozenNotesRefundVerifier?: string
   frozenDepositRefundVerifier?: string
   unprocessedDepositRefundVerifier?: string
   frozenNotesRefundVkSha256?: string
   frozenDepositRefundVkSha256?: string
-  /** L1 SwapEscrowFactory for swap-on-withdraw. Deployment-coupled (`current` only); a swap
-   *  withdrawal fails loudly at submit where the manifest hasn't published one yet. */
-  swapEscrowFactory?: string
+  /** L1 SwapEscrowFactory for swap-on-withdraw: the factory whose `Args` carry `daiForGas`. The manifest's older
+   *  `swapEscrowFactory` key names a factory with another layout and is never read. Without this key the wallet offers
+   *  no swap routes. */
+  swapEscrowFactoryV2?: string
   /** L1 SkyEscrowFactory that moves funds between this deployment and its Sky savings deployment. */
   skyEscrowFactory?: string
   /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. The swap-on-withdraw
@@ -457,28 +464,8 @@ export interface ZkProofClaimInput {
   }
 }
 
-// ── Exit-bundle protocol + generation manifest ──────────────────────
-// Cross-generation migration wire types. Pure data; the runtime GENERATIONS
-// manifest lives in constants and the wire version in front-core's
-// exitBundleCodec.
-export type {
-  ExitBundleRequest,
-  ExitBundleProceed,
-  ExitBundleHostMessage,
-  ExitBundleStage,
-  ExitBundleStatus,
-  ExitBundleNotesEnumerated,
-  ExitBundleResult,
-  ExitBundleError,
-  ExitBundleMessage,
-  GenerationStatus,
-  GenerationManifestEntry,
-  GenerationServices,
-} from "./exitBundle.js"
-
-// ── Generation stack (migration seam) ────────────────────────────────
-// Version-agnostic contract each generation's adapter implements.
-export type { GenerationStack, FrozenNotesEnumeration } from "./generationStack.js"
+// ── Generation manifest ──────────────────────────────────────────────
+export type { GenerationStatus, GenerationManifestEntry, GenerationServices } from "./generations.js"
 
 export type {
   RegistrationIntent,
@@ -490,6 +477,7 @@ export type {
   SignedTermsResponse,
   NameHold,
   NameClaimResponse,
+  DrawnNameResponse,
   NameReservationResponse,
 } from "./registration.js"
 
@@ -525,7 +513,7 @@ export type WithdrawalPhase =
   | "done" // L1 payout observed (the release on a direct withdrawal, the swap on a swap). Never demotable.
   | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
 
-/** The two burns of a fresh-address withdrawal: ETH for gas, then the funds. */
+/** The two burns of a legacy fresh-address withdrawal: ETH for gas, then the funds. */
 export type WithdrawalGroupLeg = "gas" | "funds"
 
 /** SIPA deposit lifecycle (L1→L2). */
@@ -540,3 +528,8 @@ export type SIPADepositPhase =
   | "failed" // Terminal.
   | "recoverable" // sweep cannot proceed (e.g. sub-fee funding, or ETH) — recoverERC20/recoverETH is the exit
   | "recovered" // recoverERC20/recoverETH completed. Terminal.
+export type {
+  FrozenDepositDescriptor,
+  FrozenRefundKind,
+  MigrationFundingBatch,
+} from "./metadataMigration.js"

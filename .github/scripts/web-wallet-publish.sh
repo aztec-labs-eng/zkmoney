@@ -7,7 +7,7 @@
 # and index.html last of all, so a live page never references a missing asset. The
 # viewer-request function serves /link and /request from link.html and request.html, so a bundle
 # without them is refused. A missing asset must 404, never SPA-fallback: index.html served
-# where sqlite3.wasm was expected hangs the PXE boot (docs/deploy-runbook.md Part 3).
+# where sqlite3.wasm was expected hangs the PXE boot (iac/docs/web-wallet-hosting.md).
 #
 # With a preview handle the bundle lands under previews/<handle>/ instead of the bucket root and
 # the distribution serves it at https://<handle>.<zone> (viewer-request host routing). Previews
@@ -31,7 +31,7 @@ case "${3:-}" in
 esac
 DIST="packages/web-wallet/dist"
 # index.html's copies with a link card (packages/web-wallet/socialPreview.ts).
-ROUTE_PAGES=(link.html request.html)
+ROUTE_PAGES=(link.html request.html pay.html)
 LAMBDA_SRC="iac/modules/app-tier/modules/web-wallet/lambda"
 
 if [ -n "${PREVIEW}" ]; then
@@ -122,12 +122,19 @@ fi
 echo "== hashed assets (immutable)"
 aws s3 sync "${DIST}/assets" "s3://${BUCKET}/${KEY_PREFIX}assets" \
   --cache-control "public,max-age=31536000,immutable" \
-  --exclude "*.wasm" --exclude "sqlite3-opfs-async-proxy.js"
+  --exclude "*.wasm" --exclude "*.wasm.gz" --exclude "sqlite3-opfs-async-proxy.js"
 for wasm in "${DIST}"/assets/*.wasm; do
   base="$(basename "${wasm}")"
   [ "${base}" != "sqlite3.wasm" ] || continue
   aws s3 cp "${wasm}" "s3://${BUCKET}/${KEY_PREFIX}assets/${base}" \
     --content-type application/wasm --cache-control "public,max-age=31536000,immutable"
+done
+# bb.js's gzipped wasm, which the browser decodes so bb.js need not.
+for wasm in "${DIST}"/assets/*.wasm.gz; do
+  [ -e "${wasm}" ] || continue
+  aws s3 cp "${wasm}" "s3://${BUCKET}/${KEY_PREFIX}assets/$(basename "${wasm}")" \
+    --content-type application/wasm --content-encoding gzip \
+    --cache-control "public,max-age=31536000,immutable"
 done
 
 echo "== unhashed sqlite runtime pair (${RUNTIME_CACHE_CONTROL} — same names every release)"
@@ -144,6 +151,10 @@ for page in "${ROUTE_PAGES[@]}" index.html; do
   aws s3 cp "${DIST}/${page}" "s3://${BUCKET}/${KEY_PREFIX}${page}" \
     --content-type "text/html; charset=utf-8" --cache-control "${RUNTIME_CACHE_CONTROL}"
 done
+# A release ends any under-load swap (web-wallet-maintenance.sh); its parked pages are now stale.
+if [ -z "${PREVIEW}" ]; then
+  for page in "${ROUTE_PAGES[@]}" index.html; do aws s3 rm "s3://${BUCKET}/${page%.html}.live.html" >/dev/null; done
+fi
 
 echo "== invalidate"
 if [ -n "${PREVIEW}" ]; then
@@ -152,7 +163,7 @@ if [ -n "${PREVIEW}" ]; then
   echo "preview publish needs no invalidation"
 else
   aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
-    --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" \
+    --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" "/pay/*" "/pay.html" \
     "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
     --no-cli-pager >/dev/null
 fi

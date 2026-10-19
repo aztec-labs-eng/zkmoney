@@ -1,6 +1,6 @@
 /**
  * The faster option is offered whenever a nonzero tip can be quoted, whatever it saves; it hides when a
- * read fails or the tip is zero, and it re-quotes while open.
+ * read fails, the tip is zero or the burn may land past the tip cutoff, and it re-quotes while open.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -51,6 +51,7 @@ const speedup = (speedupSeconds: number): WithdrawalSpeedupEstimate => ({
   worstSpeedupSeconds: speedupSeconds,
   speedupSeconds,
   confidence: "measured",
+  pastTipCutoff: false,
 })
 const tipQuote = (proverTip: bigint): ProverTipQuote => ({
   proverTip,
@@ -131,6 +132,17 @@ describe("useFasterWithdrawal", () => {
     expect(loading).toBe(false)
   })
 
+  it("hides the tip when the burn may land past the tip cutoff", async () => {
+    await render({
+      load: async () => ({
+        estimate: { ...speedup(1_200), pastTipCutoff: true },
+        quote: tipQuote(TIP),
+      }),
+    })
+    expect(offer).toBeUndefined()
+    expect(loading).toBe(false)
+  })
+
   it("hides a zero tip: the subsidy already pays for the early proof", async () => {
     await render({ load: resolves(1_200, 0n) })
     expect(offer).toBeUndefined()
@@ -139,13 +151,6 @@ describe("useFasterWithdrawal", () => {
   it("hides when the quote fails", async () => {
     await render({ load: async () => Promise.reject(new Error("feed stale")) })
     expect(offer).toBeUndefined()
-  })
-
-  it("quotes for the number of burns it is given", async () => {
-    const load = vi.fn(resolves(1_200))
-    await render({ load })
-    await render({ load, legs: 2 })
-    expect(load.mock.calls.map(([, legs]) => legs)).toEqual([1, 2])
   })
 
   it("hides and reads nothing while the step is closed", async () => {
@@ -214,18 +219,5 @@ describe("loadFasterWithdrawal", () => {
       checkpointCount: 3n,
     })
     expect(result.quote.proverTip).toBe(TIP)
-  })
-
-  it("estimates the last burn's landing when burns go one after another", async () => {
-    estimate.mockResolvedValue(speedup(1_200))
-    sdkQuote.mockResolvedValue(tipQuote(TIP))
-
-    await loadFasterWithdrawal(NODE, 2)
-
-    expect(estimate).toHaveBeenCalledWith({
-      earliest: 2 * DEFAULT_BURN_LANDING.earliest,
-      expected: DEFAULT_BURN_LANDING.expected * 2,
-      latest: DEFAULT_BURN_LANDING.latest * 2,
-    })
   })
 })

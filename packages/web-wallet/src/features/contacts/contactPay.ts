@@ -92,7 +92,10 @@ export function sendToContact(
     note?: string
     /** Payment request this send fulfills; rides the on-chain `Transfer.meta`. */
     requestId?: string
-    /** Save the resolved tag as a contact before the row is written, so the send shows its name. */
+    /**
+     * Save the resolved tag as a contact. It is saved as `autoAdded` before the row is written, so
+     * the send shows its name, and becomes a contact for requests only once the send lands.
+     */
     saveContact?: boolean
   },
   onStage: (stage: PayStage) => void,
@@ -132,11 +135,30 @@ async function sendToContactFlow(
   ) {
     throw new Error(`@${args.tag} no longer matches this payment request — payment cancelled`)
   }
+  const contact = { name: args.tag, address: resolved.l2Address, verified: true, tag: args.tag }
+  let added = false
   if (args.saveContact) {
-    await ContactStorage.get()
-      .addEntry({ name: args.tag, address: resolved.l2Address, verified: true, tag: args.tag })
-      .catch(console.warn)
+    const unapproved = { ...contact, autoAdded: true }
+    added =
+      (await ContactStorage.get().addOrMergeContact(unapproved).catch(console.warn)) === unapproved
   }
+  return sendResolved(operationId, deps, args, resolved.l2Address, onStage).catch(async (err) => {
+    // A send that may still land keeps the row; one that cannot takes back the row it added.
+    if (added && !(err instanceof TxInFlightError)) {
+      await ContactStorage.get().removeEntry({ address: contact.address }).catch(console.warn)
+    }
+    throw err
+  })
+}
+
+async function sendResolved(
+  operationId: string,
+  deps: ContactPayDeps,
+  args: Parameters<typeof sendToContactFlow>[2],
+  l2Address: string,
+  onStage: (stage: PayStage) => void,
+): Promise<{ txHash: string }> {
+  const contact = { name: args.tag, address: l2Address, verified: true, tag: args.tag }
   const [sponsor, token, resolveSpendMetadata] = await Promise.all([
     claimSponsorContext(deps, RAIL_REGISTERED),
     deps.tokenService.fetchTokenInformation(),
@@ -163,7 +185,7 @@ async function sendToContactFlow(
     rowToken,
     "pending",
     undefined,
-    resolved.l2Address,
+    l2Address,
     operationId,
     undefined,
     args.note,
@@ -190,7 +212,7 @@ async function sendToContactFlow(
   let result
   try {
     result = await deps.tokenService.sendTokenSponsored(
-      AztecAddress.fromStringUnsafe(resolved.l2Address),
+      AztecAddress.fromStringUnsafe(l2Address),
       args.amountDisplay,
       sponsor,
       {
@@ -233,6 +255,7 @@ async function sendToContactFlow(
     tx.txHash = txHash
     tx.detailedStatus = QueueStatus.SUCCESS
   }).catch(console.warn)
+  if (args.saveContact) void ContactStorage.get().addEntry(contact).catch(console.warn)
   return { txHash }
 }
 

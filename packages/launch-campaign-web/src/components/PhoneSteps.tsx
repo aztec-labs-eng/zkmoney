@@ -1,13 +1,15 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import {
+  PHONE_HELP_COPY,
   PHONE_STEPS_COPY,
+  currentUserAgentInfoSync,
+  extensionAnswersPasskeys,
   stepsCopyFor,
   type PasskeyHint,
   type PhoneReach,
 } from "@obsidion/passkey-web"
 import iconAlert from "../assets/icon-alert-triangle.svg"
 import iconKey from "../assets/icon-key.svg"
-import iconShield from "../assets/icon-shield-check.svg"
 import qrPreview from "../assets/passkey-qr-preview.png"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../links"
 import { GradientButton } from "./Chrome"
@@ -24,83 +26,73 @@ function InfoMark() {
   )
 }
 
-/** A label under the reason for the phone; its tooltip opens above the card while hovered or focused. */
-function TipRow({
-  mark,
-  label,
-  gold,
-  children,
-}: {
-  mark: ReactNode
-  label: string
-  /** The loss row: gold, as the warn box is. */
-  gold?: boolean
-  children: ReactNode
-}) {
-  const id = useId()
+function CheckMark() {
   return (
-    <div className="lcw-phone-steps__tiprow">
+    <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden focusable="false">
+      <circle cx="8" cy="8" r="6.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M5 8.2l2 2 4-4.4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+/**
+ * The managers and key that work, behind a label under the QR button. The tooltip opens above the
+ * preview on hover or keyboard focus, and a click pins it for a touch screen.
+ */
+function SupportedPasskeys() {
+  const { label, title, providers, refused } = PHONE_STEPS_COPY.supported
+  const id = useId()
+  const [pinned, setPinned] = useState(false)
+  return (
+    <div className="lcw-phone-steps__tiprow" data-testid="phone-steps-supported">
       <button
         type="button"
-        className={
-          gold
-            ? "lcw-phone-steps__tiprow-label lcw-phone-steps__tiprow-label--gold"
-            : "lcw-phone-steps__tiprow-label"
-        }
+        className="lcw-phone-steps__tiprow-label"
         aria-describedby={id}
+        aria-expanded={pinned}
+        onClick={() => setPinned((open) => !open)}
+        onBlur={() => setPinned(false)}
       >
-        {mark}
+        <InfoMark />
         {label}
       </button>
       <div className="lcw-phone-steps__tip" role="tooltip" id={id}>
-        {children}
+        <strong>{title}</strong>
+        <ul>
+          {providers.map((name) => (
+            <li key={name}>
+              <CheckMark />
+              {name}
+            </li>
+          ))}
+        </ul>
+        <p>{refused}</p>
       </div>
     </div>
   )
 }
 
-/** The managers and keys that work. */
-function SupportedPasskeys() {
-  const { label, title, providers, refused } = PHONE_STEPS_COPY.supported
+/** One sentence the user acts on in the browser's prompt, shown only where it applies. */
+function StepsNote({ testId, children }: { testId: string; children: string }) {
   return (
-    <TipRow mark={<InfoMark />} label={label}>
-      <strong>{title}</strong>
-      <ul>
-        {providers.map((name) => (
-          <li key={name}>{name}</li>
-        ))}
-      </ul>
-      <p>{refused}</p>
-    </TipRow>
+    <p className="lcw-phone-steps__note" data-testid={testId}>
+      <InfoMark />
+      {children}
+    </p>
   )
 }
 
-/** Why the passkey is the only way in, for a synced passkey and for a key. */
-function PasskeyLoss() {
-  const { label, title, body } = PHONE_STEPS_COPY.loss
+/** The gold box on the security-key sheet: what the key means for the wallet. Announced when it appears. */
+function PasskeyWarn({ children }: { children: ReactNode }) {
   return (
-    <TipRow gold mark={<img src={iconAlert} alt="" width={14} height={14} />} label={label}>
-      <strong>{title}</strong>
-      {body.map((line) => (
-        <p key={line}>{line}</p>
-      ))}
-    </TipRow>
-  )
-}
-
-/** The gold box on a sign-up step: what losing the passkey, or the key, means. */
-export function PasskeyWarn({
-  alert,
-  testId,
-  children,
-}: {
-  /** Announced to assistive technology when it appears. */
-  alert?: boolean
-  testId?: string
-  children: ReactNode
-}) {
-  return (
-    <div className="lcw-passkey-warn" role={alert ? "alert" : undefined} data-testid={testId}>
+    <div className="lcw-passkey-warn" role="alert">
       <img src={iconAlert} alt="" width={16} height={16} />
       <div className="lcw-passkey-warn__body">{children}</div>
     </div>
@@ -110,11 +102,12 @@ export function PasskeyWarn({
 /**
  * What a laptop sign-up gets before its ceremony. The words and routes come from the package, so
  * both web fronts say the same thing. The phone variant: the button drawn over a blurred picture of
- * the browser's QR step, so the picture is not taken for the code to scan, and under the card a link
- * that swaps the sheet to its key variant. The key variant: what a key means for the wallet, the
- * button that opens the browser's sheet on the key, and a way back. Only the two buttons open the
- * browser's sheet. Where the browser reports no phone route the key variant is all there is, with
- * no way back. `keyFirst` opens on the key variant: the help card's key link lands here.
+ * the browser's QR step, so the picture is not taken for the code to scan, a label whose tooltip
+ * lists the passkeys that work, and a link that swaps the sheet to its key variant. The key variant: what a key
+ * means for the wallet, the button that opens the browser's sheet on the key, and a way back. Only
+ * the two buttons open the browser's sheet. Where the browser reports no phone route the key
+ * variant is all there is, with no way back. `keyFirst` opens on the key variant: the help card's
+ * key link lands here.
  */
 export function PhoneSteps({
   reach,
@@ -143,6 +136,8 @@ export function PhoneSteps({
   const copy = keyPicked ? PHONE_STEPS_COPY.noPhone : reachCopy
   const [route, alt] = copy.routes
   const phone = route.hint === "hybrid"
+  const extension = extensionAnswersPasskeys("create")
+  const windows = currentUserAgentInfoSync().osFamily === "windows"
   return (
     <div
       ref={root}
@@ -154,7 +149,6 @@ export function PhoneSteps({
       </span>
       <div className="lcw-phone-steps__heading">
         <h2 className="lcw-sheet-form__title">{copy.title}</h2>
-        <p className="lcw-phone-steps__sub">{copy.subtitle}</p>
       </div>
       {phone ? (
         <div className="lcw-phone-steps__preview">
@@ -170,28 +164,28 @@ export function PhoneSteps({
               <span className="lcw-phone-steps__pill">{route.label}</span>
             </button>
           </div>
-          <div className="lcw-phone-steps__why">
-            <p className="lcw-phone-steps__why-title">
-              <img src={iconShield} alt="" width={16} height={16} />
-              {PHONE_STEPS_COPY.why.title}
-            </p>
-            <p className="lcw-phone-steps__why-body">
-              {PHONE_STEPS_COPY.why.body}{" "}
-              <a href={PASSKEYS_DOCS_URL} target="_blank" rel="noreferrer">
-                {PHONE_STEPS_COPY.why.link}
-              </a>
-              .
-            </p>
+          {windows && <StepsNote testId="phone-steps-windows">{PHONE_HELP_COPY.windows}</StepsNote>}
+          <div className="lcw-phone-steps__facts">
             <SupportedPasskeys />
-            <PasskeyLoss />
+            <a
+              className="lcw-phone-steps__docs"
+              href={PASSKEYS_DOCS_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {PHONE_STEPS_COPY.docsLink}
+            </a>
           </div>
         </div>
       ) : (
         <>
-          <PasskeyWarn alert>
+          <PasskeyWarn>
             <p>{PHONE_STEPS_COPY.noPhone.note}</p>
             <p>{PHONE_STEPS_COPY.noPhone.models}</p>
           </PasskeyWarn>
+          {extension && (
+            <StepsNote testId="phone-steps-extension">{PHONE_STEPS_COPY.extension}</StepsNote>
+          )}
           <GradientButton
             onClick={() => onChoose([route.hint])}
             className="lcw-phone-steps__continue lcw-phone-steps__primary"

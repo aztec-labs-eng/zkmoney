@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
+import { BlockNumber } from "@aztec/foundation/branded-types"
 import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
 import type { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
 import type { ChainIdentity } from "@obsidion/core/types"
@@ -17,9 +18,11 @@ import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { stashInboundNameGrant } from "./features/onboarding/oxideOnboarding"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { discardIncompatiblePasskeyState } from "./platform/auth/discardIncompatiblePasskeyState"
+import { warmBarretenberg } from "./platform/bbWasm"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "./platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "./platform/storage/activeTabLifecycle"
 import { createPxeStore, opfsAvailable } from "./platform/storage/createPxeStore"
+import { originWasFresh } from "./platform/storage/freshOrigin"
 import { activeRollup, removeOldWalletKeys } from "./platform/storage/rollupStorage"
 import {
   closeWalletStore,
@@ -32,7 +35,10 @@ import { BootErrorScreen } from "./ui/BootErrorScreen"
 import {
   BootSplash,
   assertCustomL1RpcSimulates,
+  bootWaitsForDemand,
   describeBootError,
+  identityReads,
+  isPayPath,
   reportBootFailure,
   verifiedIdentity,
   type PxeBootTarget,
@@ -88,6 +94,7 @@ async function openPxeStore(
 function walletDeps(): ActiveTabDeps<OpenedWallet> {
   const config = getConfig()
   const node = sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey))
+  let reads: ReturnType<typeof identityReads> | undefined
   let identity: Promise<ChainIdentity> | undefined
   let l1RpcSimulates: Promise<void> | undefined
   return {
@@ -95,14 +102,27 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
     // The wallet database first: the PXE store is only worth opening for a wallet this tab holds.
     open: async () => {
       const startedAt = (bootStartedAt ??= performance.now())
+      // None of these needs a store, so they load while the stores open: the chain reads the
+      // identity check judges, and the genesis block and hashing WASM the PXE starts with.
+      reads ??= identityReads(config, node)
+      const warmPxe = () => {
+        void node.getBlock(BlockNumber.ZERO)
+        void warmBarretenberg()
+      }
+      // Whether the PXE boot waits needs the wallet database; only a pay page can wait.
+      const payPage = isPayPath(location.pathname)
+      if (!payPage) warmPxe()
+      // The fresh-origin check must not see this page's own database.
+      await originWasFresh()
       await openWalletStore(activeRollup(), { persistent: await opfsAvailable() })
+      if (payPage && !bootWaitsForDemand()) warmPxe()
       try {
         await bindStoredConsent()
         // Checked once per page, after consent is bound so the check's events are sent. The wallet
         // database is named after the profile's rollup, which the check holds to L1's.
-        identity ??= verifiedIdentity(config, node)
-        const verified = await identity
-        await (l1RpcSimulates ??= assertCustomL1RpcSimulates(config))
+        identity ??= verifiedIdentity(config, node, reads)
+        l1RpcSimulates ??= assertCustomL1RpcSimulates(config)
+        const [verified] = await Promise.all([identity, l1RpcSimulates])
         const store = await openPxeStore(verified, config.nodeEndpointDigest)
         return {
           node,

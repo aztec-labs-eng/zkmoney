@@ -1,10 +1,7 @@
 import type { IStorageAdapter } from "@obsidion/front-core"
 import type { RecoveryMetadata } from "@obsidion/sdk"
-import {
-  PASSKEY_IDENTITY_MAP_KEY as STORAGE_KEY,
-  WEB_STORAGE_PREFIX,
-} from "../storage/WebStorageAdapter"
-import { walletStorage } from "../storage/walletStorage"
+import { PASSKEY_IDENTITY_MAP_KEY as STORAGE_KEY, WEB_STORAGE_PREFIX } from "../storage/storageKeys"
+import { readFromOtherDatabases, walletStorage } from "../storage/walletStorage"
 import { withWebLock } from "../storage/webLock"
 const MAP_VERSION = 1
 const LOCK_NAME = "webwallet.passkey-identity-map"
@@ -12,22 +9,33 @@ const LOCK_NAME = "webwallet.passkey-identity-map"
 /** Every mutation of the map runs under one lock, so two tabs cannot erase each other's writes. */
 const withMapLock = <T>(fn: () => Promise<T>) => withWebLock(LOCK_NAME, fn)
 
-/** The record as a reader sees it. */
-export type StoredRecoveryMetadata = RecoveryMetadata
+/** The record as a reader sees it. `userHandle` is the passkey's `user.id`, base64url, from its creation. */
+export type StoredRecoveryMetadata = RecoveryMetadata & { userHandle?: string }
+
+/** Where a synced passkey answered a laptop's prompt from: a phone over QR, or this computer. */
+export type PasskeyAnswer = "remote" | "local"
 
 /** `usertag` is the claimed tag in the exact form that hashes to the on-chain nameHash. */
-type StoredEntry = StoredRecoveryMetadata & { rpId: string; createdAt: number; usertag?: string }
+type StoredEntry = StoredRecoveryMetadata & {
+  rpId: string
+  createdAt: number
+  usertag?: string
+  answered?: PasskeyAnswer
+}
 type StoredMap = { version: number; entries: Record<string, StoredEntry> }
 
-function readMap(): StoredMap | undefined {
+function parseMap(raw: string | null): StoredMap | undefined {
   try {
-    const raw = walletStorage.getItem(WEB_STORAGE_PREFIX + STORAGE_KEY)
     if (!raw) return undefined
     const parsed = JSON.parse(raw) as StoredMap
-    return parsed.entries ? parsed : undefined
+    return parsed?.entries && typeof parsed.entries === "object" ? parsed : undefined
   } catch {
     return undefined
   }
+}
+
+function readMap(): StoredMap | undefined {
+  return parseMap(walletStorage.getItem(WEB_STORAGE_PREFIX + STORAGE_KEY))
 }
 
 /**
@@ -47,6 +55,21 @@ export function hasRecordFor(rpId: string, credentialId: string): boolean {
   return entry?.rpId === rpId && Boolean(entry.l2Address)
 }
 
+/** What the payment screen's passkey advice reads from a record. */
+export type AnswerRecord = Pick<
+  StoredEntry,
+  "answered" | "prfAaguid" | "transports" | "inferredTransports"
+>
+
+/**
+ * Sync probe: where this credential's passkey answered from, and what is known of its
+ * authenticator. Takes no RP: it is asked about the session's own credential, and `answered` is
+ * only ever written under the entry's RP.
+ */
+export function answerRecordFor(credentialId: string): AnswerRecord | undefined {
+  return readMap()?.entries[credentialId]
+}
+
 /**
  * The tag this credential claimed, so /enter can name a recovered claim without
  * asking for it. Only ever a HINT: the caller re-hashes it against the on-chain
@@ -57,6 +80,12 @@ export function hasRecordFor(rpId: string, credentialId: string): boolean {
 export function usertagFor(rpId: string, credentialId: string): string | undefined {
   const entry = readMap()?.entries[credentialId]
   return entry?.rpId === rpId ? entry.usertag : undefined
+}
+
+/** The handle this credential was created under on this browser; the key a rename needs. */
+export function userHandleFor(rpId: string, credentialId: string): string | undefined {
+  const entry = readMap()?.entries[credentialId]
+  return entry?.rpId === rpId ? entry.userHandle : undefined
 }
 
 /** A remembered account for the sign-in screen: a root record that names the tag it claimed. */
@@ -74,16 +103,35 @@ export type RememberedAccount = {
  * frame. No cap — the screen shows five rows and scrolls the rest.
  */
 export function listUsertagCandidates(rpId: string): RememberedAccount[] {
-  return Object.values(readMap()?.entries ?? {})
+  return candidatesIn(readMap(), rpId)
+}
+
+/**
+ * The same rows from this browser's other rollups' databases. A move to a new rollup starts an empty
+ * database there, so its accounts are found in the ones before it. Hints only, as on the active
+ * rollup: nothing is copied over, and a malformed map lists nothing.
+ */
+export async function listRetiredUsertagCandidates(rpId: string): Promise<RememberedAccount[]> {
+  const maps = await readFromOtherDatabases(WEB_STORAGE_PREFIX + STORAGE_KEY)
+  return maps.flatMap((raw) => candidatesIn(parseMap(raw), rpId))
+}
+
+const createdAt = (e: StoredEntry) => (typeof e.createdAt === "number" ? e.createdAt : 0)
+
+function candidatesIn(map: StoredMap | undefined, rpId: string): RememberedAccount[] {
+  return Object.values(map?.entries ?? {})
     .filter(
       (e): e is StoredEntry & { usertag: string; l2Address: string } =>
         e?.rpId === rpId &&
         Boolean(e.isMskRoot) &&
+        typeof e.credentialId === "string" &&
+        typeof e.usertag === "string" &&
         Boolean(e.usertag) &&
+        typeof e.l2Address === "string" &&
         Boolean(e.l2Address) &&
         typeof e.pubkey === "string",
     )
-    .sort((a, b) => b.createdAt - a.createdAt)
+    .sort((a, b) => createdAt(b) - createdAt(a))
     .map((e) => ({
       credentialId: e.credentialId,
       pubkeyHex: e.pubkey.toLowerCase().replace(/^0x/, ""),
@@ -139,7 +187,7 @@ export class WebPasskeyIdentityMap {
   }
 
   /** `stillOwns` is asked under the lock, before the write: a caller whose operation ended writes nothing. */
-  async upsert(meta: RecoveryMetadata, stillOwns?: () => boolean): Promise<void> {
+  async upsert(meta: StoredRecoveryMetadata, stillOwns?: () => boolean): Promise<void> {
     await withMapLock(async () => {
       if (stillOwns && !stillOwns()) return
       const map = await this.load()
@@ -189,6 +237,27 @@ export class WebPasskeyIdentityMap {
         const { inferredTransports: _, ...rest } = entry
         map.entries[credentialId] = rest
       }
+      await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
+    })
+  }
+
+  /**
+   * Record where the passkey last answered from, on an entry that exists for this RP. `stillOwns`
+   * is asked under the lock, as in `setInferredTransports`.
+   */
+  async setAnswered(
+    credentialId: string,
+    where: PasskeyAnswer,
+    stillOwns?: () => boolean,
+  ): Promise<void> {
+    await withMapLock(async () => {
+      if (stillOwns && !stillOwns()) return
+      const map = await this.load()
+      if (stillOwns && !stillOwns()) return
+      const entry = map.entries[credentialId]
+      if (entry?.rpId !== this.rpId) return
+      if (entry.answered === where) return
+      map.entries[credentialId] = { ...entry, answered: where }
       await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
     })
   }

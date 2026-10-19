@@ -53,7 +53,11 @@ const { depositSpy, claimSpy, claimToL1Spy, releaseSpy, syncNoteSpy, TAG_SECRET,
     })),
     TAG_SECRET: { __fake: "escrowTagSecret" },
     FBPK: { __fake: "fallbackKeyHash" },
-    CLASS_ID: { __fake: "classId", equals: (o: unknown) => o === CLASS_ID },
+    CLASS_ID: {
+      __fake: "classId",
+      equals: (o: unknown) => o === CLASS_ID,
+      toString: () => "0xc1a55",
+    },
   }))
 
 // The deployment's broadcaster: registration is a PXE write, and the release rides the smallest tier.
@@ -138,13 +142,15 @@ vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
 
 vi.mock("../../src/feePaymentMethod/sponsoredCall.js", () => ({
   computeIntentsOnlyAuthWitHash: vi.fn(async () => Fr.ZERO),
+  MAX_SPONSORED_CALLS: 5,
 }))
 
 vi.mock("@aztec/aztec.js/authorization", () => ({
   computeAuthWitMessageHash: vi.fn(async () => Fr.fromString("0xa11ce")),
 }))
 
-import { PaylinkService } from "../../src/services/PaylinkService.js"
+import { ClaimBatchFullError, PaylinkService } from "../../src/services/PaylinkService.js"
+import { KIND_BY_ANY } from "../../src/feePaymentMethod/claimSponsoredCall.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import {
   computeEscrowTagSecret,
@@ -152,6 +158,8 @@ import {
 } from "../../src/services/paylink/paylinkKeys.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
+import { authorizeSponsoredBatch } from "../../src/services/claimSponsor.js"
+import { Contract } from "@aztec/aztec.js/contracts"
 import { plainUserPayload, type WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
 
 function paylinkKeyMaterial() {
@@ -195,6 +203,12 @@ function makeService() {
     tokenService,
     {
       getArtifactForContract: vi.fn(async () => ({ __fake: "artifact" })),
+      getArtifactForClass: vi.fn(async (classId: string) => {
+        if (classId !== String(CLASS_ID))
+          throw new Error(`No artifact for contract class ${classId}`)
+        return { __fake: "artifact" }
+      }),
+      getKnownClassIds: vi.fn(async () => [String(CLASS_ID)]),
       getArtifactForInstance: vi.fn(async () => ({ __fake: "broadcasterArtifact" })),
       getConfiguredClassId: vi.fn(() => undefined),
     } as any,
@@ -296,7 +310,7 @@ describe("sponsored paylink dispatch — tag sender", () => {
     const { service, sendTx } = makeService()
     await expect(
       service.claimSponsoredPaylink(
-        { ...linkParams, classId: { __fake: "other" } as any },
+        { ...linkParams, classId: { __fake: "other", toString: () => "0x07e4" } as any },
         sponsor,
       ),
     ).rejects.toThrow(/another version/)
@@ -353,6 +367,114 @@ describe("sponsored paylink dispatch — tag sender", () => {
     expect(registerEscrowTagSecret).toHaveBeenCalledWith(
       expect.objectContaining({ escrow: INSTANCE_ADDR, secret: TAG_SECRET }),
     )
+  })
+
+  it("a voucher claim burning a registration slice lets the escrow pay it, with no account call", async () => {
+    const { service, sendTx } = makeService()
+    const claimWithWithdrawal = vi.fn(() => ({ __fake: "claimWithWithdrawalInteraction" }))
+    const defaultAt = vi.mocked(Contract.at).getMockImplementation()!
+    vi.mocked(Contract.at).mockImplementation(
+      () =>
+        ({
+          address: INSTANCE_ADDR,
+          methods: {
+            claim: claimSpy,
+            claim_with_withdrawal: claimWithWithdrawal,
+            sync_note: syncNoteSpy,
+          },
+        } as never),
+    )
+    const sipa = EthAddress.fromString(`0x${"44".repeat(20)}`)
+
+    try {
+      await service.claimSponsoredPaylink(linkParams, sponsor, {
+        operationId: "op-ticket",
+        voucher: {
+          railId: sponsor.railId,
+          withdraw: { l1Recipient: sipa, amount: 7n, proverTip: 2n, withdrawal },
+        },
+      })
+    } finally {
+      vi.mocked(Contract.at).mockImplementation(defaultAt)
+    }
+
+    expect(claimWithWithdrawal).toHaveBeenCalledWith(
+      USER_ADDR,
+      7n,
+      EXECUTOR,
+      getUserPayloadHash(plainUserPayload(sipa)),
+      2n,
+      [],
+    )
+    expect(claimSpy).not.toHaveBeenCalled()
+    expect(authorizeSponsoredBatch).not.toHaveBeenCalled()
+    const args = vi.mocked(buildSponsoredTeeOperation).mock.calls[0]![1]
+    expect(args.user).toBe(INSTANCE_ADDR)
+    expect(args.intentsAccount).toBeUndefined()
+    expect(args.operations).toEqual([
+      expect.objectContaining({
+        kind: "outerCall",
+        withdrawals: [expect.objectContaining({ executor: EXECUTOR, amount: 7n, proverTip: 2n })],
+      }),
+    ])
+    expect(args.expectedWithdrawalAmount).toBe(7n)
+    expect((sendTx.mock.calls[0]![1] as any).sendMessagesAs).toBe(USER_ADDR)
+  })
+
+  describe("a registration broadcast riding the claim", () => {
+    const openSponsor = {
+      ...sponsor,
+      policy: { witnesses: [{ entry: { kind: KIND_BY_ANY } }] } as any,
+    }
+    const perCallSponsor = { ...sponsor, policy: { witnesses: [] } as any }
+    const notify = { __fake: "notifySipa" }
+    const sweep = { __fake: "sipaSweep" }
+    const sipa = EthAddress.fromString(`0x${"44".repeat(20)}`)
+    const claim = async (
+      on: typeof sponsor,
+      methods: Record<string, unknown> = { claim_with_withdrawal: vi.fn(() => ({})) },
+    ) => {
+      const { service, sendTx } = makeService()
+      const defaultAt = vi.mocked(Contract.at).getMockImplementation()!
+      vi.mocked(Contract.at).mockImplementation(
+        () =>
+          ({
+            address: INSTANCE_ADDR,
+            methods: { claim: claimSpy, sync_note: syncNoteSpy, ...methods },
+          } as never),
+      )
+      try {
+        await service.claimSponsoredPaylink(linkParams, on, {
+          voucher: {
+            railId: on.railId,
+            withdraw: { l1Recipient: sipa, amount: 7n, proverTip: 0n, withdrawal },
+          },
+          broadcasts: [notify, sweep] as never,
+        })
+      } finally {
+        vi.mocked(Contract.at).mockImplementation(defaultAt)
+      }
+      return sendTx
+    }
+
+    it("rides between the release and publish_da, unsigned by the enclave", async () => {
+      const sendTx = await claim(openSponsor)
+      const args = vi.mocked(buildSponsoredTeeOperation).mock.calls[0]![1]
+      // [claim_with_withdrawal, release, notify_sipa_recipient, sweep, publish_da]: five calls.
+      expect(args.operations).toHaveLength(1)
+      expect(args.teeUnsignedInteractions).toEqual([{ __fake: "releaseBroadcast" }, notify, sweep])
+      expect(args.user).toBe(INSTANCE_ADDR)
+      expect(authorizeSponsoredBatch).not.toHaveBeenCalled()
+      expect(sendTx).toHaveBeenCalledOnce()
+    })
+
+    it("is refused before anything is built where the batch has no room for it", async () => {
+      // An escrow class without claim_with_withdrawal claims with the five-call account batch.
+      await expect(claim(openSponsor, {})).rejects.toBeInstanceOf(ClaimBatchFullError)
+      // A per-call policy budgets the five calls above the flat caps.
+      await expect(claim(perCallSponsor)).rejects.toBeInstanceOf(ClaimBatchFullError)
+      expect(buildSponsoredTeeOperation).not.toHaveBeenCalled()
+    })
   })
 
   it("claimSponsoredPaylinkToL1 requires a proof for an email link", async () => {

@@ -19,7 +19,7 @@ const ACCOUNT = `0x${"ac".repeat(20)}` as Address
 const CUT = 250_000_000_000_000_000n
 const SWAP_TUPLE = {
   l2Token: `0x${"11".repeat(32)}`,
-  swapEscrowFactory: `0x${"fa".repeat(20)}`,
+  swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
   accountFactory: `0x${"af".repeat(20)}`,
   portal: `0x${"70".repeat(20)}`,
   token: `0x${"da".repeat(20)}`,
@@ -309,6 +309,46 @@ describe("claimLinkToL1", () => {
     })
   })
 
+  it("puts back to pending an earlier withdrawal the node still holds, and keeps no refused burn", async () => {
+    const EARLIER = `0x${"0e".repeat(32)}` as Hex
+    await getWithdrawalStore().create({
+      localId: "earlier",
+      l2TxHash: EARLIER,
+      recipient: RECIPIENT,
+      recipientProvenance: "saved-recipient",
+      amount: "1",
+      tokenSymbol: "DAI",
+      phase: "failed",
+      error: "The withdrawal transaction was dropped or reverted. You can try again.",
+      startTime: 1,
+      endTime: 2,
+    })
+    claimToL1.mockImplementationOnce(async (...args: unknown[]) => {
+      const { operationId } = args[4] as { operationId: string }
+      provingProgress.emitStageStart(ProvingStage.Mining, operationId, L2_TX)
+      throw new Error(
+        `Nullifier conflict with existing tx ${EARLIER}. Minimum required fee: 1, got: 0`,
+      )
+    })
+    await expect(
+      claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
+    ).rejects.toThrow("An earlier withdrawal of these funds is still pending.")
+    expect(getWithdrawalStore().list()).toHaveLength(1)
+    const earlier = getWithdrawalStore().get("earlier")
+    expect(earlier).toMatchObject({ phase: "submitting", l2TxHash: EARLIER })
+    expect(earlier?.error).toBeUndefined()
+  })
+
+  it("says the funds are held when the node's pending transaction is no withdrawal", async () => {
+    claimToL1.mockImplementationOnce(async () => {
+      throw new Error(`Nullifier conflict with existing tx 0x${"0f".repeat(32)}`)
+    })
+    await expect(
+      claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
+    ).rejects.toThrow("These funds are held by a transaction that is still pending.")
+    expect(getWithdrawalStore().list()).toHaveLength(0)
+  })
+
   it("stores nothing owed when the burn published less than the fee", async () => {
     const published = parseUnits("0.2", 18)
     publishedBurn.mockResolvedValue({
@@ -382,7 +422,7 @@ describe("claimLinkToL1", () => {
         },
         recovery: { account: ACCOUNT, salt: { toString: () => "0x5a" } },
       },
-      factory: SWAP_TUPLE.swapEscrowFactory,
+      factory: SWAP_TUPLE.swapEscrowFactoryV2,
     } as never
     // No factory in the tuple: planning here would throw, so the leg must be taken as given.
     const record = await claimLinkToL1(
@@ -465,7 +505,7 @@ describe("claimLinkToL1", () => {
         "ETH",
         SWAP_COMMIT,
       ),
-    ).rejects.toThrow(/swapEscrowFactory/)
+    ).rejects.toThrow(/swapEscrowFactoryV2/)
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 })

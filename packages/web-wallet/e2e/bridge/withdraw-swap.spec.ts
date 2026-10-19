@@ -78,8 +78,8 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   // sandbox mock USDC is read off the escrow implementation, the way the wallet reads it.
   const l1 = createPublicClient({ transport: http(L1_RPC) })
   const deployment = await pinnedDeployment()
-  const factory = deployment.swapEscrowFactory as Address | undefined
-  expect(factory, "the pinned sandbox deployment must publish a swapEscrowFactory").toBeTruthy()
+  const factory = deployment.swapEscrowFactoryV2 as Address | undefined
+  expect(factory, "the pinned sandbox deployment must publish a swapEscrowFactoryV2").toBeTruthy()
   const implementation = await l1.readContract({
     address: factory!,
     abi: SWAP_ESCROW_FACTORY_ABI,
@@ -99,7 +99,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
 
   await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()
   const sheet = await startExistingWithdrawal(page)
-  await sheet.getByPlaceholder("Search or paste an address").fill(RECIPIENT)
+  await sheet.getByLabel("Address", { exact: true }).fill(RECIPIENT)
   await continueToAmount(page, sheet)
 
   const amountDialog = page.getByRole("dialog", { name: "Withdraw", exact: true })

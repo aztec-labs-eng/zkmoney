@@ -20,7 +20,7 @@
 # directory is deliberately NOT a pnpm workspace member for the same reason.
 #
 # Usage:
-#   ./run.sh [--rebuild | --build-only] [extra relayer args…]
+#   ./run.sh [--rebuild | --build-only] [--build-test-signer] [extra relayer args…]
 #   OXIDE_RELAYER_DRY=1 ./run.sh   (pnpm start:dry) runs the relayer with submission disabled
 #   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts,
 #   which sets OXIDE_RELAYER_MODES=l1-operations — the mode submits broadcast L1
@@ -77,9 +77,11 @@ RUNTIME_RESOLVER_PINNED_VK="$WORKDIR/noir-projects/resolver_circuit/pinned/vk"
 
 REBUILD=0
 BUILD_ONLY=0
-while [[ "${1:-}" == "--rebuild" || "${1:-}" == "--build-only" ]]; do
+BUILD_TEST_SIGNER=0
+while [[ "${1:-}" == "--rebuild" || "${1:-}" == "--build-only" || "${1:-}" == "--build-test-signer" ]]; do
   [[ "$1" == "--rebuild" ]] && REBUILD=1
   [[ "$1" == "--build-only" ]] && BUILD_ONLY=1
+  [[ "$1" == "--build-test-signer" ]] && BUILD_TEST_SIGNER=1
   shift
 done
 
@@ -140,6 +142,10 @@ if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$
 fi
 
 if [[ "$BUILD_ONLY" == "1" ]]; then
+  # front-core's metadata-migration e2e worker builds its withdrawal signer in this module realm.
+  if [[ "$BUILD_TEST_SIGNER" == "1" ]]; then
+    (cd "$WORKDIR/yarn-project" && yarn workspace @oxide/tee-enclave build)
+  fi
   echo "== build complete: $WORKDIR/yarn-project/oxide-relayer/dest =="
   exit 0
 fi
@@ -178,7 +184,7 @@ echo "== state db tag: $DEPLOYMENT_TAG =="
 # still in flight. That call is a balance-gated no-op, mines successfully, and the operation is
 # marked `executed` for good — so the swap never runs once the funds land. The fix is upstream (defer
 # a zero-payout operation under every policy); until the pin carries it, complete a sandbox swap by
-# calling SwapEscrowFactory.deploy yourself. Without the flag, the relayer prices each minPayout off
+# calling SwapEscrowFactory.deploy yourself. Without the flag, the relayer prices each operation off
 # the ETH/USD stub deploySandboxOxide.ts etches at the mainnet feed address. That stub answers $1
 # while the swap escrow's own feed answers $3,000, so align the two before such a run.
 #

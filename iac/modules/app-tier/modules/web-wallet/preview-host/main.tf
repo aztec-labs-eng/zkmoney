@@ -1,7 +1,7 @@
 # Prod-backed preview host for both front ends (a wildcard alias belongs to one distribution):
 # wallet-pr-<n> → previews/<handle>/ + /svc/* on the tier's svc-proxy; launch-pr-<n> →
-# campaign/previews/<handle>/ + /api/*, /invite/* on the prod campaign API. Every host stays behind
-# the preview-basic-auth key; per-host response headers come from the viewer-response function.
+# campaign/previews/<handle>/ + /api/*, /invite/* on the prod campaign API. The preview-basic-auth
+# key gates both hosts while present; per-host response headers come from the viewer-response function.
 
 resource "aws_s3_bucket" "this" {
   bucket = var.bucket_name
@@ -35,18 +35,20 @@ resource "aws_cloudfront_origin_access_control" "this" {
   signing_protocol                  = "sigv4"
 }
 
-# Written out-of-band: "preview-basic-auth" (503 everywhere without it) and "origin-secret" (the prod
-# campaign API's CAMPAIGN_PREVIEW_ORIGIN_SECRET; 503 on campaign API paths without it).
+# Written out-of-band: "preview-basic-auth" (optional when basic_auth_required is false) and
+# "origin-secret" (the prod campaign API's CAMPAIGN_PREVIEW_ORIGIN_SECRET; required on campaign API paths).
 resource "aws_cloudfront_key_value_store" "auth" {
   name    = "${var.bucket_name}-auth"
   comment = "preview-basic-auth + origin-secret for ${var.bucket_name}"
 }
 
 resource "aws_cloudfront_function" "viewer_request" {
-  name                         = "${var.bucket_name}-viewer-request"
-  runtime                      = "cloudfront-js-2.0"
-  publish                      = true
-  code                         = file("${path.module}/function/viewer-request.js")
+  name    = "${var.bucket_name}-viewer-request"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code = templatefile("${path.module}/function/viewer-request.js", {
+    basic_auth_required = var.basic_auth_required
+  })
   key_value_store_associations = [aws_cloudfront_key_value_store.auth.arn]
 }
 

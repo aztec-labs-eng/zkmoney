@@ -112,7 +112,8 @@ variable "origin_custom_headers" {
     name  = string
     value = string
   }))
-  default = []
+  default   = []
+  sensitive = true
   # nullable=false: callers pass null to mean "use this default".
   nullable = false
 }

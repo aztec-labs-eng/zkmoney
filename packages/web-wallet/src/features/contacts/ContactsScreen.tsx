@@ -5,15 +5,17 @@ import {
   useContactsDirectory,
   type ContactRow as DirectoryRow,
 } from "@obsidion/front-core"
-import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
+import { ContactRow, GradientText, Icon, TopNavIconButton, avatarColors } from "@obsidion/web-ds"
 import { PhoneIcon } from "../../ui/PhoneIcon"
 import { useShellActions } from "../../ui/AppShell"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack } from "../../ui/hooks"
+import { REQUESTS_PATH } from "../requests/nonContactView"
 import { TagSearchBar } from "./TagSearchBar"
 import { useContactActivity } from "./useContactActivity"
 import emptyArt from "../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
+import { NonContactRequestsEntry } from "../requests/NonContactRequestsScreen"
 
 function ContactGroup({ label, contacts, phone }: {
   label: string
@@ -49,19 +51,23 @@ export function ContactsScreen() {
   const { contacts } = useContactsDirectory()
   const phone = usePhoneLayout()
   const { openScanner, scannerAvailable } = useShellActions()
-  const back = useBack("/")
+  const back = useBack(REQUESTS_PATH)
   const sources = useContactActivity(phone)
   const recent = useMemo(() => recentContacts(contacts, sources), [contacts, sources])
 
   return (
     <div className="ww-panel ww-contacts">
       <div className="ww-panel__head ww-contacts__head">
-        {phone && (
+        {phone ? (
           <button type="button" className="zkm-btn-reset zkm-pressable ww-contacts__back" aria-label="Back" onClick={back}>
             <span className="zkm-glass-circle zkm-glass-circle--faint ww-contacts__back-disc">
               <PhoneIcon name="arrow-left" size={24} color="#fff" />
             </span>
           </button>
+        ) : (
+          <span className="ww-contacts__back-desk">
+            <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={back} />
+          </span>
         )}
         <GradientText size={24} weight={700}>
           Contacts
@@ -90,15 +96,19 @@ export function ContactsScreen() {
       )}
       <MessagingBanner />
       {contacts.length === 0 ? (
-        <div className="ww-empty">
-          <img src={emptyArt} alt="" width={88} height={86} />
-          <GradientText size={18} weight={700}>
-            No contacts yet
-          </GradientText>
-          <span>Add contacts by searching for your friends @tags</span>
-        </div>
+        <>
+          <NonContactRequestsEntry className="ww-contacts__requests-entry" />
+          <div className="ww-empty">
+            <img src={emptyArt} alt="" width={88} height={86} />
+            <GradientText size={18} weight={700}>
+              No contacts yet
+            </GradientText>
+            <span>Add contacts by searching for your friends @tags</span>
+          </div>
+        </>
       ) : (
         <div className="ww-panel__scroll">
+          <NonContactRequestsEntry />
           {phone && recent.length > 0 && <ContactGroup label="Recent contacts" contacts={recent} phone={phone} />}
           <ContactGroup label="All contacts" contacts={contacts} phone={phone} />
         </div>

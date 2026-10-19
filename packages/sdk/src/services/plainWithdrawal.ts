@@ -8,7 +8,10 @@ import {
   broadcastL1Operation,
   broadcastL1OperationPair,
 } from "@oxide/oxide-client/broadcaster_calls.js"
-import { buildSwapOnWithdraw } from "@oxide/oxide-client/withdraw_escrows/swap.js"
+import {
+  assertSwapEscrowDeployable,
+  buildSwapOnWithdraw,
+} from "@oxide/oxide-client/withdraw_escrows/swap.js"
 import {
   L1OperationCondition,
   type BroadcastL1Operation,
@@ -22,7 +25,7 @@ import {
 } from "@obsidion/contracts"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { getAddress } from "viem"
+import { getAddress, type PublicClient } from "viem"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type {
   PlainWithdrawalContext,
@@ -30,11 +33,16 @@ import type {
   WithdrawOperation,
 } from "../oxide/plainWithdrawal.js"
 import { swapOutputForRoute, type SwapOnWithdrawPlan } from "../oxide/swapOnWithdraw.js"
-import { buildWithdrawMeta, type SkyWithdrawMeta, type WithdrawGroupMeta } from "./withdrawMeta.js"
+import { buildWithdrawMeta, type SkyWithdrawMeta } from "./withdrawMeta.js"
 
 export type WithdrawalDeployment = Pick<
   OxideEnvTuple,
-  "portal" | "token" | "l2Token" | "plainWithdrawalExecutor" | "l2Broadcaster" | "swapEscrowFactory"
+  | "portal"
+  | "token"
+  | "l2Token"
+  | "plainWithdrawalExecutor"
+  | "l2Broadcaster"
+  | "swapEscrowFactoryV2"
 >
 
 export interface WithdrawalOptions {
@@ -42,8 +50,13 @@ export interface WithdrawalOptions {
   tuple?: WithdrawalDeployment
   /** The portal state at the burn; the relayer-tip check reads it. */
   portal: PortalWithdrawalState
-  /** Swap-on-withdraw: the burn pays this escrow, and the escrow's swap broadcast rides the burn tx. */
-  swap?: Pick<SwapOnWithdrawPlan, "escrowArgs" | "recovery">
+  /**
+   * Swap-on-withdraw: the burn pays this escrow, and the escrow's swap broadcast rides the burn tx.
+   * `l1` reads the factory, which must confirm the escrow before the burn is planned.
+   */
+  swap?: Pick<SwapOnWithdrawPlan, "escrowArgs" | "recovery"> & {
+    l1: Pick<PublicClient, "readContract">
+  }
   /**
    * An escrow oxide-client built (Sky savings): the burn pays `escrow` under its `userPayload`,
    * and the escrow's `l1Operation` rides the burn tx. `broadcaster` is the L2 broadcaster of the
@@ -57,8 +70,6 @@ export interface WithdrawalOptions {
     broadcaster?: string
     sky?: SkyWithdrawMeta
   }
-  /** Fresh-address withdrawal: which leg this burn is, stamped in its meta so a rescan pairs the legs. */
-  group?: WithdrawGroupMeta
 }
 
 /** Where a burn settles and what rides its tx; the burn itself is a direct withdraw or a nested one. */
@@ -138,7 +149,6 @@ export async function planPayout(
       meta: buildWithdrawMeta({
         recipient: getAddress(escrow.toString()),
         sky,
-        group: options.group,
       }),
       broadcasts: paired
         ? [broadcastL1OperationPair(broadcaster, [release, run])]
@@ -153,21 +163,18 @@ export async function planPayout(
     return {
       plainWithdrawal,
       userPayload: plainUserPayload(burn.recipient),
-      meta: buildWithdrawMeta({
-        recipient: getAddress(burn.recipient.toString()),
-        group: options.group,
-      }),
+      meta: buildWithdrawMeta({ recipient: getAddress(burn.recipient.toString()) }),
       broadcasts: [broadcastL1Operation(broadcaster, release)],
     }
   }
 
-  const { escrowArgs: swap, recovery } = options.swap
-  if (!tuple.swapEscrowFactory) throw new Error("The source deployment has no swap factory")
+  const { escrowArgs: swap, recovery, l1 } = options.swap
+  if (!tuple.swapEscrowFactoryV2) throw new Error("The source deployment has no swap factory")
   const output = swapOutputForRoute(swap.route)
   if (!output) throw new Error(`Unknown swap route ${swap.route}`)
   const built = buildSwapOnWithdraw({
     broadcaster,
-    swapEscrowFactory: EthAddress.fromString(tuple.swapEscrowFactory),
+    swapEscrowFactoryV2: EthAddress.fromString(tuple.swapEscrowFactoryV2),
     dai,
     from: burn.from,
     plainWithdrawalExecutor: executor,
@@ -177,6 +184,8 @@ export async function planPayout(
     fpcFundingCut: options.portal.fpcFundingCut,
     route: swap.route,
     l1Recipient: EthAddress.fromString(swap.recipient),
+    daiForGas: swap.daiForGas,
+    minEthForGas: swap.minEthForGas,
     recoveryAccount: EthAddress.fromString(recovery.account),
     relayerTip: swap.relayerTip,
     nonce: swap.nonce,
@@ -186,6 +195,8 @@ export async function planPayout(
     throw new Error("The swap escrow differs from the withdrawal destination")
   }
   if (built.operation.kind !== "withdraw") throw new Error("The swap built no withdrawal")
+  // A factory with another `Args` layout could never deploy the escrow, and the burned DAI would be lost.
+  await assertSwapEscrowDeployable(l1, built)
   return {
     plainWithdrawal,
     userPayload: built.operation.userPayload,
@@ -194,12 +205,13 @@ export async function planPayout(
       swap: {
         output,
         recipient: getAddress(swap.recipient),
-        factory: getAddress(tuple.swapEscrowFactory),
+        factory: getAddress(tuple.swapEscrowFactoryV2),
         recoveryCommitment: swap.recoveryCommitment,
         relayerTip: swap.relayerTip,
         nonce: swap.nonce,
+        daiForGas: swap.daiForGas,
+        minEthForGas: swap.minEthForGas,
       },
-      group: options.group,
     }),
     broadcasts: [broadcastL1OperationPair(broadcaster, [release, built.l1Operation])],
   }
@@ -245,7 +257,8 @@ async function currentDeployment(service: ContractService): Promise<WithdrawalDe
   return tuple
 }
 
-async function registerBroadcaster(
+/** The Broadcaster at `l2Broadcaster`, registered in the PXE, for building its calls. */
+export async function registerBroadcaster(
   wallet: ObsidionWallet,
   service: ContractService,
   l2Broadcaster: string,

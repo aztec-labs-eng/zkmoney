@@ -9,16 +9,15 @@ import { type Contract, type ContractFunctionInteraction } from "@aztec/aztec.js
 import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
+import { isAlreadyClaimedDepositError } from "./depositReceipt.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "./teeOperation.js"
 import { buildSponsoredTeeOperation } from "./sponsoredTeeOperation.js"
 import {
   type ClaimSponsorContext,
   authorizeSponsoredBatch,
-  buildAccountBatchCall,
   chainInfoFields,
   registerSponsorFpc,
 } from "./claimSponsor.js"
-import { computeIntentsOnlyAuthWitHash } from "../feePaymentMethod/sponsoredCall.js"
 import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import {
   DEFAULT_CONTRACTS,
@@ -50,16 +49,6 @@ export interface SponsoredExitPlanOptions {
   withdrawal: WithdrawalOptions
   /** Paid to the first prover of the burn's checkpoint, out of `amount`. */
   proverTip?: bigint
-}
-
-/** One exit's share of a signature taken over several ({@link TokenService.authorizeSponsoredExits}). */
-export interface SponsoredExitAuthorization {
-  /** Salts this exit's authwit; its intent was computed with it. */
-  authwitNonce: Fr
-  /** Every intent the signature covers, in the signed order. */
-  intentHashes: Fr[]
-  /** On the exit that writes the account's intents note; the others read that note. */
-  combinedAuthWitness?: AuthWitness
 }
 
 export type Token = {
@@ -154,6 +143,7 @@ export class TokenService extends ServiceContractBase {
         service.contractService.getArtifactForContract(
           DEFAULT_CONTRACTS.oxideToken,
           contractAddress,
+          wallet,
         ),
       )
       service.contractAddress = contractAddress
@@ -303,6 +293,17 @@ export class TokenService extends ServiceContractBase {
         params.sharedSecretSalt,
       )
       .simulate({ from: params.recipient })
+  }
+
+  /** Reconcile a chain-verified deposit after restart, including one already spent by this account. */
+  public async ensureSweptDeposit(
+    params: Parameters<TokenService["claimSweptDeposit"]>[0],
+  ): Promise<void> {
+    try {
+      await this.claimSweptDeposit(params)
+    } catch (error) {
+      if (!isAlreadyClaimedDepositError(error)) throw error
+    }
   }
 
   /**
@@ -879,9 +880,8 @@ export class TokenService extends ServiceContractBase {
    * user via a delegated authwit (`withdraw` is `#[authorize_once]`; msg_sender is the FPC), so
    * an `authorize_intents` account call rides the batch:
    * `[authorize_intents, withdraw, broadcast, publish_da]`, where the broadcast releases the burn
-   * on L1 (paired with the swap on a swap-on-withdraw). An exit whose `authorization` carries no
-   * signature leaves the account call out and reads the intents note an earlier exit wrote. The
-   * calls match the FPC's policy (the shipped `ByAny` entry matches any non-FPC private call).
+   * on L1 (paired with the swap on a swap-on-withdraw). The calls match the FPC's policy (the
+   * shipped `ByAny` entry matches any non-FPC private call).
    *
    * The published withdrawal log and downstream finalization (oxide relayer, the client's
    * `WithdrawalTrackingService` watcher) are identical to the self-paid path.
@@ -896,10 +896,10 @@ export class TokenService extends ServiceContractBase {
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
       withdrawal: WithdrawalOptions
-      /** A signature taken earlier over this exit's intent; the exit asks for none of its own. */
-      authorization?: SponsoredExitAuthorization
       /** See {@link exitToL1Private}. */
       proverTip?: bigint
+      /** Awaited with the proven tx's hash before the node takes it; a rejection sends nothing. */
+      onTxHash?: (txHash: string) => Promise<void>
     }>,
   ): Promise<{
     txHash: string
@@ -908,7 +908,6 @@ export class TokenService extends ServiceContractBase {
     humanReadableAmount: string
     l1Recipient: string
   }> {
-    const { authorization } = options
     const {
       userAccount,
       user,
@@ -918,16 +917,7 @@ export class TokenService extends ServiceContractBase {
       chainInfo,
       planned,
       intentHash,
-    } = await this.planSponsoredExit(
-      l1Recipient,
-      amount,
-      sponsor,
-      options,
-      authorization?.authwitNonce ?? Fr.random(),
-    )
-    if (authorization && !authorization.intentHashes.some((hash) => hash.equals(intentHash))) {
-      throw new Error("this exit is not among the authorized intents")
-    }
+    } = await this.planSponsoredExit(l1Recipient, amount, sponsor, options, Fr.random())
 
     this.emitInit()
     const humanReadableAmount = await this.formatAmount(rawAmount)
@@ -940,29 +930,15 @@ export class TokenService extends ServiceContractBase {
     )
 
     const withdrawOp: Operation = planned.operation
-    const authorized = authorization
-      ? {
-          intentHashes: authorization.intentHashes,
-          combinedAuthWitness: authorization.combinedAuthWitness,
-          // The batch carrying the signature writes the account's intents note; one without reads it.
-          accountCall: authorization.combinedAuthWitness
-            ? await buildAccountBatchCall(
-                this.wallet,
-                this.contractService,
-                user,
-                authorization.intentHashes,
-              )
-            : undefined,
-        }
-      : await authorizeSponsoredBatch(
-          this.wallet,
-          this.contractService,
-          sponsor,
-          user,
-          userAccount.getAuthProvider(),
-          [intentHash],
-          chainInfo,
-        )
+    const authorized = await authorizeSponsoredBatch(
+      this.wallet,
+      this.contractService,
+      sponsor,
+      user,
+      userAccount.getAuthProvider(),
+      [intentHash],
+      chainInfo,
+    )
 
     const op = await buildSponsoredTeeOperation(
       {
@@ -1000,6 +976,7 @@ export class TokenService extends ServiceContractBase {
       fee: op.sendOpts.fee,
       operationId: options?.operationId,
       kind: "withdraw",
+      onTxHash: options?.onTxHash,
     })
     const receipt = (
       sent as { receipt?: { txHash?: { toString(): string }; blockNumber?: number } }
@@ -1014,47 +991,6 @@ export class TokenService extends ServiceContractBase {
       humanReadableAmount,
       l1Recipient: l1Recipient.toString(),
     }
-  }
-
-  /**
-   * One signature over several sponsored exits, run in the order given: the first carries the
-   * signature and writes the account's intents note, the rest read it. Pass each result to its
-   * exit as `authorization`.
-   */
-  public async authorizeSponsoredExits(
-    exits: {
-      l1Recipient: EthAddress
-      amount: string
-      withdrawal: WithdrawalOptions
-      proverTip?: bigint
-    }[],
-    sponsor: ClaimSponsorContext,
-    options: Omit<SponsoredExitPlanOptions, "withdrawal" | "proverTip"> = {},
-  ): Promise<SponsoredExitAuthorization[]> {
-    const nonces = exits.map(() => Fr.random())
-    const plans = []
-    for (const [i, exit] of exits.entries()) {
-      const planOptions = { ...options, withdrawal: exit.withdrawal, proverTip: exit.proverTip }
-      plans.push(
-        await this.planSponsoredExit(
-          exit.l1Recipient,
-          exit.amount,
-          sponsor,
-          planOptions,
-          nonces[i]!,
-        ),
-      )
-    }
-    const intentHashes = plans.map((plan) => plan.intentHash)
-    const { userAccount, user, chainInfo } = plans[0]!
-    const combinedAuthWitness = await userAccount
-      .getAuthProvider()
-      .createAuthWit(await computeIntentsOnlyAuthWitHash(user, chainInfo, intentHashes))
-    return nonces.map((authwitNonce, i) => ({
-      authwitNonce,
-      intentHashes,
-      combinedAuthWitness: i === 0 ? combinedAuthWitness : undefined,
-    }))
   }
 
   /**

@@ -2,7 +2,7 @@
  * Same-rollup portal migration across successive oxide deployments A → B → C, via withdraw-to-SIPA.
  *
  * Only the oxide DEPLOYMENT rolls, not the rollup — same rollup, same node, same PXE, same
- * artifacts — so no `GenerationStack` seam is involved and this is a plain sandbox spec.
+ * artifacts — so this is a plain sandbox spec.
  *
  * What forces a new L2 token on a new portal: the oxide token's `portal_address` is a
  * `PublicImmutable` set in its constructor, and it is read for both directions (`message_portal` on
@@ -52,7 +52,6 @@ import type { Address, Hex } from "viem"
 import { L1_CHAIN_ID, L1_RPC_URL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 
 import { Fr } from "@aztec/aztec.js/fields"
-import { secp256k1 } from "@noble/curves/secp256k1"
 
 import {
   type OxideTokenContract,
@@ -68,7 +67,6 @@ import {
   readSweepEvents,
   SIPABroadcasterContract,
   type SelfResolvedSipa,
-  type SipaK1Point,
   selfSipaNonce,
   SipaSelfResolver,
   TokenService,
@@ -289,10 +287,8 @@ describe("same-rollup portal migration: A → B → C", () => {
     to: Deployment,
     amount?: bigint,
   ): Promise<IntraRollupMigrationResult> {
-    // Self-resolution keys, as the receive flow builds them: the account's stealth scalar × the
-    // new deployment's resolver public key (a fresh keypair here — the spec claims directly).
-    const resolverPoint = secp256k1.ProjectivePoint.BASE.multiply(Fr.random().toBigInt()).toAffine()
-    const resolverPub: SipaK1Point = { x: resolverPoint.x, y: resolverPoint.y }
+    // Self-resolution keys, as the receive flow builds them: the account's stealth scalar plus its
+    // self-SIPA key (fresh ones here — the spec claims directly).
     const service = new IntraRollupMigrationService({
       node,
       fromTokenService: from.tokenService,
@@ -302,7 +298,10 @@ describe("same-rollup portal migration: A → B → C", () => {
         token: underlying,
         l2Token: from.token.address.toString(),
       },
-      selfResolver: new SipaSelfResolver(Fr.random().toBigInt(), resolverPub),
+      selfResolver: new SipaSelfResolver({
+        stealthScalar: Fr.random().toBigInt(),
+        selfSipaKey: Fr.random(),
+      }),
       to: {
         portal: to.stack.l1Deployment.tokenPortal as Hex,
         sipaFactory: to.stack.l1Deployment.sipaFactory as Hex,
@@ -325,10 +324,7 @@ describe("same-rollup portal migration: A → B → C", () => {
       resolveSpendMetadata,
       resolveDepositSpendMetadata,
       waitForL1ToL2Message: (messageHash, timeoutSeconds) =>
-        waitForSandboxL1ToL2Message(wallet, holder, messageHash, {
-          timeoutSeconds,
-          feePaymentMethod: sponsoredFeePaymentMethod,
-        }),
+        waitForSandboxL1ToL2Message(wallet.node, messageHash, { timeoutSeconds }),
       timeoutMs: STEP_TIMEOUT,
     })
     await relayerRun
@@ -382,12 +378,9 @@ describe("same-rollup portal migration: A → B → C", () => {
     // ---- Independent refundable deposit: broadcast + sweep into A, but never claim it. ----
     // This happens before B is deployed, so it is genuinely old-portal inbox state rather than
     // the migration exit SIPA created by IntraRollupMigrationService below.
-    const refundableResolverPoint = secp256k1.ProjectivePoint.BASE.multiply(
-      Fr.random().toBigInt(),
-    ).toAffine()
-    const refundableSipaResolver = new SipaSelfResolver(Fr.random().toBigInt(), {
-      x: refundableResolverPoint.x,
-      y: refundableResolverPoint.y,
+    const refundableSipaResolver = new SipaSelfResolver({
+      stealthScalar: Fr.random().toBigInt(),
+      selfSipaKey: Fr.random(),
     })
     const preMigrationBlock = await node.getBlock("latest" as never)
     if (!preMigrationBlock) throw new Error("portal migration test: no L2 block")

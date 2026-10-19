@@ -27,6 +27,7 @@ import {
 } from "@obsidion/front-core"
 import { readNameClaimLog } from "@obsidion/sdk"
 import { loadRegistrationTerms, scheduleSource, signedSchedule } from "./registrationTerms"
+import { claimPublishesAddress } from "../paylink/ticketContinuation"
 import type { Address, Hex, PublicClient } from "viem"
 
 import {
@@ -36,10 +37,9 @@ import {
   requireTupleField,
 } from "../../config/oxideTuple"
 import { getConfig, type WebWalletConfig } from "../../config/env"
-import { fireEvent } from "../../lib/analytics"
+import { fireOnboardingEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { oweCampaignClaimNotice } from "../identity/campaignClaimNotice"
 import {
   confirmWalletIdentity,
   loadWalletIdentity,
@@ -47,7 +47,7 @@ import {
   type WalletIdentity,
 } from "../identity/walletIdentity"
 import { syncRegistrationRail } from "./registrationRailSync"
-import { oweRegistrationBroadcast } from "../broadcasts/broadcasts"
+import { oweRegistrationBroadcast, rememberRegistrationPayload } from "../broadcasts/broadcasts"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 
 export function getPendingStore(): PendingRegistrationStore {
@@ -224,8 +224,12 @@ export async function buildWebDetectionDeps(
     }),
     pendingStore: getPendingStore(),
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
-    // Owing is a ledger write; the ledger proves it once the wallet is up.
-    oweBroadcast: (record, owed) => oweRegistrationBroadcast(record, owed),
+    // Owing is a ledger write; the ledger proves it once the wallet is up. A ticket's claim on this
+    // tab publishes the address itself, so it only keeps the fresh payload for that claim.
+    oweBroadcast: async (record, owed) => {
+      if (!claimPublishesAddress(record)) return oweRegistrationBroadcast(record, owed)
+      if (owed?.payload) rememberRegistrationPayload(record.sipaAddress, owed.payload)
+    },
     // The boot tick passes no extras and stays unlock-free; the wallet-bound loop and the pending
     // step's forced retry supply the sign deps a spent-rail renewal needs.
     ...extras,
@@ -274,10 +278,9 @@ function warnRailSync(err: unknown): void {
 }
 
 /**
- * What a confirmation owes beyond settling the identity: the funnel event, the NameClaim cache the
- * first sponsored batch subscribes with, and the campaign's claim notice. All are best-effort —
- * identity settlement is authoritative, a missing cache entry costs only a recovery log scan at
- * subscribe time, and the notice is durable once owed.
+ * What a confirmation owes beyond settling the identity: the funnel event and the NameClaim cache
+ * the first sponsored batch subscribes with. Both are best-effort — identity settlement is
+ * authoritative, and a missing cache entry costs only a recovery log scan at subscribe time.
  */
 function applyConfirmedSideEffects(
   deps: WebDetectionDeps,
@@ -286,10 +289,11 @@ function applyConfirmedSideEffects(
   // Deposit → confirmed comes from the durable record, so it survives the reload that a per-tab
   // analytics session does not. `fundedAt` is the closest custody marker in the deposit model.
   if (record.fundedAt !== undefined) {
-    fireEvent("onboarding_tag_claimed", { custody_to_confirmed_ms: Date.now() - record.fundedAt })
+    fireOnboardingEvent("onboarding_tag_claimed", {
+      custody_to_confirmed_ms: Date.now() - record.fundedAt,
+    })
   }
   void cacheNameClaimFromLog(deps.publicClient, deps.env.registry, record).catch(warnCacheFailure)
-  void oweCampaignClaimNotice(record)
 }
 
 /** The subject of a cache write: which account to read the log from, and who to file it under. */

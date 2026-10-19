@@ -55,6 +55,10 @@ function buildApp(): Express {
     signer,
     new PgClaimStore(pool, hasher),
     new PgNamePolicyStore(pool),
+    undefined,
+    undefined,
+    undefined,
+    async () => false,
   )
   const app = express()
   app.use(express.json())

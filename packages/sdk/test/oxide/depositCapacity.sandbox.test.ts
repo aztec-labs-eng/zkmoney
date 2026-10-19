@@ -19,7 +19,6 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { secp256k1 } from "@noble/curves/secp256k1"
 import {
   createPublicClient,
   erc20Abi,
@@ -85,10 +84,9 @@ function portalFixture(sandbox: OxideTokenSandbox) {
   const account = relayerWallet.account!
   const portal = l1Deployment.tokenPortal as Address
   const token = l1Deployment.testToken as Address
-  const resolverPoint = secp256k1.ProjectivePoint.BASE.multiply(Fr.random().toBigInt()).toAffine()
-  const resolver = new SipaSelfResolver(Fr.random().toBigInt(), {
-    x: resolverPoint.x,
-    y: resolverPoint.y,
+  const resolver = new SipaSelfResolver({
+    stealthScalar: Fr.random().toBigInt(),
+    selfSipaKey: Fr.random(),
   })
 
   const capacity = (): Promise<PortalCapacitySnapshot> =>
@@ -451,10 +449,7 @@ describe("deposit capacity: positive-rate portal, funded race and real refill", 
         sweeps[0]!.index,
       )
       expect(messageKey).not.toBeNull()
-      await waitForSandboxL1ToL2Message(sandbox.wallet, admin, messageKey!, {
-        timeoutSeconds: 300,
-        feePaymentMethod: sandbox.sponsoredFeePaymentMethod,
-      })
+      await waitForSandboxL1ToL2Message(sandbox.node, messageKey!, { timeoutSeconds: 300 })
       const before = await sandbox.tokenService.getBalance(recipient)
       await sandbox.tokenContract
         .withWallet(sandbox.wallet)

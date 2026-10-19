@@ -9,6 +9,9 @@ import express, { type RequestHandler } from "express"
 import { createPool, type Pool } from "../src/db/pool.js"
 import { PgRateLimitStore } from "../src/gating/PgRateLimitStore.js"
 import {
+  AVAILABILITY_MAX,
+  DRAW_MAX,
+  DRAW_REPLICA_MAX,
   ONBOARDING_GATED_MAX,
   ONBOARDING_REQUEST_MAX,
   createLimiters,
@@ -162,6 +165,62 @@ describe("request ceiling alone", () => {
       expect((await post(base, "/sign", { nameHash: name(0) })).status).toBe(200)
       expect((await post(base, "/reservation", { keyId: "k" })).status).toBe(429)
       expect((await post(base, "/sign", { nameHash: name(0) })).status).toBe(429)
+    })
+  })
+})
+
+describe("draw budget", () => {
+  it("refuses draws past its own budget without spending the availability budget", async () => {
+    const limiters = liveLimiters(pool)
+    const app = express()
+    app.get("/draw", limiters.draw, ok)
+    app.get("/available", limiters.availability, ok)
+    await withServer(app, async (base) => {
+      expect(await hammer(`${base}/draw`, DRAW_MAX + 1)).toEqual([
+        ...Array<number>(DRAW_MAX).fill(200),
+        429,
+      ])
+      expect(await hammer(`${base}/available`, AVAILABILITY_MAX + 1)).toEqual([
+        ...Array<number>(AVAILABILITY_MAX).fill(200),
+        429,
+      ])
+    })
+  })
+})
+
+describe("draw budget across addresses", () => {
+  const TOKEN = "shared-proxy-token"
+  const asViewer = (ip: string) => ({
+    "x-obsidion-proxy-token": TOKEN,
+    "x-obsidion-viewer-ip": ip,
+  })
+
+  it("shares one budget across an IPv6 /64", async () => {
+    const app = express()
+    app.get("/draw", liveLimiters(pool, TOKEN).draw, ok)
+    await withServer(app, async (base) => {
+      const draw = (ip: string) => fetch(`${base}/draw`, { headers: asViewer(ip) })
+      for (let i = 1; i <= DRAW_MAX; i++)
+        expect((await draw(`2001:db8:1:2::${i}`)).status).toBe(200)
+      expect((await draw("2001:db8:1:2::ff")).status).toBe(429)
+      expect((await draw("2001:db8:1:3::1")).status).toBe(200)
+    })
+  })
+
+  it("caps draws per replica while the limiter store is down", async () => {
+    const broken = {
+      query: async () => {
+        throw new Error("connection terminated")
+      },
+    } as unknown as Pool
+    const limiters = createLimiters(new PgRateLimitStore({ pool: broken, pepper: "test-pepper" }))
+    const app = express()
+    app.get("/draw", limiters.draw, ok)
+    await withServer(app, async (base) => {
+      expect(await hammer(`${base}/draw`, DRAW_REPLICA_MAX + 1)).toEqual([
+        ...Array<number>(DRAW_REPLICA_MAX).fill(200),
+        429,
+      ])
     })
   })
 })

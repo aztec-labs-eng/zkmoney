@@ -27,7 +27,7 @@ const DEPLOYMENT = {
 }
 
 const plan = planSwapOnWithdraw({
-  swapEscrowFactory: FACTORY,
+  swapEscrowFactoryV2: FACTORY,
   output: "USDC",
   l1Recipient: RECIPIENT,
   recovery: RECOVERY,
@@ -52,6 +52,9 @@ const EVENTS: ScannedWithdrawEvent[] = [
       recoveryCommitment: plan.escrowArgs.recoveryCommitment,
       relayerTip: TIP,
       nonce: NONCE,
+      daiForGas: 0n,
+      minEthForGas: 0n,
+      layout: "v2",
     },
   },
   { txHash: DIRECT_TX, blockNumber: 10, l1Recipient: RECIPIENT, amount: 25n * 10n ** 17n },
@@ -156,6 +159,7 @@ describe("rebuildWithdrawals", () => {
       swapOutput: "USDC",
       swapEscrow: plan.escrow,
       swapEscrowFactory: FACTORY,
+      swapEscrowLayout: "v2",
       swapNonce: NONCE,
       swapRecoveryCommitment: plan.escrowArgs.recoveryCommitment,
       swapRelayerTip: TIP.toString(),
@@ -171,8 +175,23 @@ describe("rebuildWithdrawals", () => {
     expect(swapEscrowTarget(swap)).toEqual({
       factory: FACTORY,
       escrow: plan.escrow,
+      layout: "v2",
       args: plan.escrowArgs,
     })
+  })
+
+  it("keeps a legacy escrow's layout, so its exits use the legacy factory calls", async () => {
+    const store = await newStore()
+    const legacy = { ...EVENTS[0]!, swap: { ...EVENTS[0]!.swap!, layout: "legacy" as const } }
+    await rebuildWithdrawals({ source: makeSource([legacy]), store, tokenSymbol: "DAI" })
+
+    const swap = store.getByL2TxHash(SWAP_TX)!
+    expect(swap.swapEscrowLayout).toBe("legacy")
+    expect(swapEscrowTarget(swap)).toMatchObject({
+      layout: "legacy",
+      args: { route: 0, recipient: RECIPIENT, relayerTip: TIP, nonce: NONCE },
+    })
+    expect(swapEscrowTarget(swap)!.args).not.toHaveProperty("daiForGas")
   })
 
   it("regroups the legs of a fresh-address withdrawal", async () => {
@@ -235,12 +254,11 @@ describe("rebuildWithdrawals", () => {
       direction: "out",
       withdrawalLocalId: record.localId,
       escrow,
+      factory: FACTORY,
       nonce: NONCE,
       recipientCommitment: sky.recipientCommitment,
       amount: (6n * 10n ** 18n).toString(),
-      escrowTip: TIP.toString(),
     })
-    expect(savingsMoveOfWithdrawal(store.getByL2TxHash(SKY_TX)!)?.releaseTip).toBeUndefined()
   })
 
   it("rebuilds no move from a plain burn", async () => {
@@ -266,8 +284,18 @@ describe("rebuildWithdrawals", () => {
   it("stamps the fallback time on a burn whose block cannot be read, and creates nothing twice", async () => {
     const store = await newStore()
     const source = makeSource(EVENTS, {})
-    const first = await rebuildWithdrawals({ source, store, tokenSymbol: "DAI", now: () => 4_242 })
-    expect(first.every((r) => r.startTime === 4_242)).toBe(true)
+    const report = vi.fn()
+    const first = await rebuildWithdrawals({
+      source,
+      store,
+      tokenSymbol: "DAI",
+      now: () => 4_242,
+      report,
+    })
+    expect(first.every((r) => r.startTime === 4_242 && r.startTimeEstimated)).toBe(true)
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ tokenSymbol: "DAI", unknown: first.length, created: first }),
+    )
 
     const again = await rebuildWithdrawals({ source, store, tokenSymbol: "DAI", now: () => 4_242 })
     expect(again).toEqual([])

@@ -9,17 +9,22 @@ import { expectRegistrationSheet } from "../support/onboarding"
 // None of them sends a transaction, but every page sits behind the PXE gate, and the saved-node
 // boot needs L1 to vouch for the node.
 
-test("invitation page gates Unlock access on a valid handle", async ({ page }) => {
+test("the landing offers one way in, and a claim link's field gates on a valid handle", async ({
+  page,
+}) => {
   await page.goto("/claim")
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByText("EARLY ACCESS")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Money that moves privately" })).toBeVisible({
+    timeout: 15_000,
+  })
+  await expect(page.getByRole("textbox", { name: "Your tag" })).toHaveCount(0)
+  await expect(page.getByTestId("create-wallet")).toBeEnabled()
 
+  await page.goto("/claim/honktheg00se")
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   const input = page.getByRole("textbox", { name: "Your tag" })
   const unlock = page.getByTestId("unlock-access")
-  await expect(page.getByText("Create your zk.money account")).toBeVisible()
-  await expect(unlock).toBeDisabled()
 
-  // Invalid handle: inline error, no silent failure, still gated.
+  // Invalid handle: inline error, no silent failure, gated.
   await input.fill("not a handle!")
   // tagError names the one rule the tag broke; a space and a "!" break the charset rule.
   await expect(page.getByText("Letters, numbers and hyphens only")).toBeVisible()
@@ -41,8 +46,10 @@ test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", 
     navigator.credentials.get = () => new Promise(() => {})
   })
   await page.goto("/claim")
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
-  await page.getByRole("button", { name: "Log in" }).click()
+  await expect(page.getByRole("heading", { name: "Money that moves privately" })).toBeVisible({
+    timeout: 15_000,
+  })
+  await page.getByTestId("have-wallet").click()
   await expect(page).toHaveURL(/\/enter$/)
   await continueSignIn(page, 120_000)
   await expect(page.getByTestId("enter-passkey")).toBeVisible({ timeout: 120_000 })
@@ -104,7 +111,7 @@ test("the invitation pill saves a node, and the wallet boots on it after the rel
   page,
 }) => {
   await page.goto("/claim")
-  const heading = page.getByRole("heading", { name: "You're in!" })
+  const heading = page.getByRole("heading", { name: "Money that moves privately" })
   await expect(heading).toBeVisible({ timeout: 15_000 })
   const pill = page.getByTestId("invite-endpoints")
   await expect(pill).toHaveText("ENDPOINTS")

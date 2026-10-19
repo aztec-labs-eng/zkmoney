@@ -10,13 +10,15 @@ const env = vi.hoisted(() => ({
 }))
 /** Every contract a fresh-address quote or burn reads. */
 const STACK = {
-  swapEscrowFactory: "0x11",
+  swapEscrowFactoryV2: "0x11",
   operationExecutor: "0x12",
   accountFactory: "0x13",
   l2Broadcaster: "0x14",
   plainWithdrawalExecutor: "0x15",
 }
 
+const fireEvent = vi.hoisted(() => vi.fn())
+vi.mock("../src/lib/analytics", () => ({ fireEvent }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: env.network }) }))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: () => env.tuple?.() ?? new Promise(() => {}),
@@ -66,10 +68,19 @@ describe("WithdrawMethodScreen", () => {
     container.remove()
   })
 
-  it("offers both methods, fresh framed, with the how-to when the manifest names the stack", async () => {
+  it("offers every method, fresh framed, with the how-to when the manifest names the stack", async () => {
     await render()
-    expect(titles()).toEqual(["Withdraw to a fresh address", "Withdraw to an existing address"])
-    expect(options().map((o) => o.classList.contains("ww-paymethod--best"))).toEqual([true, false])
+    expect(titles()).toEqual([
+      "Withdraw to a fresh address",
+      "Withdraw to an existing address",
+      "Withdraw to ether.fi",
+    ])
+    expect(options().map((o) => o.classList.contains("ww-paymethod--best"))).toEqual([
+      true,
+      false,
+      false,
+    ])
+    expect(options()[2]!.textContent).toContain("USDC or USDT on Ethereum only")
 
     expect(text()).not.toContain("Open MetaMask")
     await click(button("Need a fresh address? See how to create one."))
@@ -98,10 +109,28 @@ describe("WithdrawMethodScreen", () => {
     expect(location()).toBe("/withdraw/existing")
   })
 
+  it("offers ether.fi with the existing address when only the swap factory and executor are named", async () => {
+    env.tuple = () => Promise.resolve({ swapEscrowFactoryV2: "0x11", operationExecutor: "0x12" })
+    await render()
+    expect(titles()).toEqual(["Withdraw to an existing address", "Withdraw to ether.fi"])
+  })
+
   it("keeps the cards under the sheet on /withdraw/existing", async () => {
     await render("/withdraw/existing")
-    expect(titles()).toHaveLength(2)
+    expect(titles()).toHaveLength(3)
     expect(container.querySelector("[data-sheet]")).not.toBeNull()
+  })
+
+  it("reports the picker open once it shows on its own, never under a branch's sheet", async () => {
+    fireEvent.mockClear()
+    await render("/withdraw/existing")
+    expect(fireEvent).not.toHaveBeenCalled()
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await render()
+    await click(options().find((o) => o.textContent!.includes("existing address"))!)
+    expect(location()).toBe("/withdraw/existing")
+    expect(fireEvent.mock.calls).toEqual([["withdraw_opened", { method: "picker" }]])
   })
 
   it("shows the frame with no options while the tuple is pending", async () => {
@@ -114,6 +143,7 @@ describe("WithdrawMethodScreen", () => {
   it.each([
     ["fresh address", "/withdraw/fresh"],
     ["existing address", "/withdraw/existing"],
+    ["ether.fi", "/withdraw/etherfi"],
   ])("opens the %s branch from its card", async (name, route) => {
     await render()
     await click(options().find((o) => o.textContent!.includes(name))!)
