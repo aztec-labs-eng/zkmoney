@@ -8,10 +8,10 @@
  *      reads) and pick the one matching the live manifest portal,
  *   2. register the broadcast account as a discovery sender (v5:
  *      `registerTaggingSecretSource`; 4.3.0: `registerSender` — duck-typed),
- *   3. `pxe.registerContract(Broadcaster)` — instance from the node at the
- *      manifest's `l2Broadcaster`, artifact bundled via `@obsidion/contracts`
- *      (class-id parity pinned by the drift sentinel test there) — so the
- *      wallet can broadcast its own SIPAs' sweeps.
+ *   3. register the Broadcaster at the manifest's `l2Broadcaster` unless the PXE
+ *      already holds it, artifact bundled via `@obsidion/contracts` (class-id
+ *      parity pinned by the drift sentinel test there) — so the wallet can
+ *      broadcast its own SIPAs' sweeps.
  *
  * Pure over injected collaborators (narrow PXE/node surfaces, viem client,
  * resolved tuple, network) so the sequence is testable without a PXE or RPC.
@@ -25,6 +25,7 @@ import type { PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   Network,
+  ensureContractRegisteredInPXE,
   fetchSipaResolverOperators,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
@@ -32,7 +33,6 @@ import {
 } from "@obsidion/sdk"
 import { deploymentScanRange } from "./deploymentScanRange"
 import { getGenerationBroadcasterArtifact } from "./generationBroadcasterArtifact"
-import { canonicalGenerationStack } from "src/core"
 
 /** The narrow PXE surface the setup drives. Registration shape is per-generation:
  * the 4.3.0 PXE takes the combined `{ instance, artifact }`, the v5 PXE splits
@@ -50,6 +50,8 @@ export interface SipaDiscoveryPxe {
       | ContractInstanceWithAddress
       | { instance: ContractInstanceWithAddress; artifact: ContractArtifact },
   ): Promise<unknown>
+  getContractInstance?(address: AztecAddress): Promise<unknown>
+  getContractArtifact?(classId: unknown): Promise<unknown>
 }
 
 /** The narrow node surface the setup drives. */
@@ -135,19 +137,9 @@ export async function setupSipaDiscovery(deps: {
   if (deps.sponsorFpc) await registerSender(pxe, deps.sponsorFpc)
 
   const broadcaster = AztecAddress.fromStringUnsafe(l2Broadcaster)
-  const instance = await node.getContract(broadcaster)
-  if (!instance) {
-    throw new Error(`Broadcaster instance not found at ${l2Broadcaster}`)
-  }
-  const artifact = deps.artifactFor
-    ? await deps.artifactFor(broadcaster)
-    : await getGenerationBroadcasterArtifact()
-  if (canonicalGenerationStack() === "v4") {
-    await pxe.registerContract({ instance, artifact })
-  } else {
-    await pxe.registerContractClass(artifact)
-    await pxe.registerContract(instance)
-  }
+  await ensureContractRegisteredInPXE(pxe, node, broadcaster, () =>
+    deps.artifactFor ? deps.artifactFor(broadcaster) : getGenerationBroadcasterArtifact(),
+  )
 
   return { resolver, broadcaster }
 }
