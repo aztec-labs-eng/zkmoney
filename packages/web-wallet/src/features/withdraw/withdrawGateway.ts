@@ -284,6 +284,62 @@ export function submitSponsoredWithdrawal(
   )
 }
 
+/**
+ * Send a tip-only burn to speed up `parent`, a withdrawal already waiting on its epoch's proof.
+ *
+ * A partial proof covers its epoch's prefix from the first checkpoint, so a tipped burn landing
+ * later in the same epoch pulls the parent in with it. The whole amount is the prover tip: nothing
+ * reaches a recipient, nobody settles the burn, and the prover collects through `claimProverTips`,
+ * which needs no release. `speedUpOf` keeps the burn out of the activity feed.
+ *
+ * Caller's job to check the tip still buys something; see `speedsUpEpoch` and `fasterWithdrawalOffer`.
+ */
+export function submitSpeedUpBurn(
+  deps: WithdrawDeps,
+  parent: Pick<WithdrawalRecord, "localId" | "recipient">,
+  proverTip: bigint,
+  onStage: (stage: WithdrawStage) => void,
+): Promise<WithdrawalRecord> {
+  return runOperation(
+    {
+      operationId: nextOperationId("withdraw"),
+      flow: "withdraw",
+      summary: `Speeding up ${usdBalance(formatUnits(proverTip, DEFAULT_DECIMALS))}`,
+    },
+    async (op) => {
+      onStage("building")
+      // The recipient is never paid, but the payload commits to one: reuse the parent's.
+      const ctx = await burnContext(deps, parent.recipient)
+      const { record, mined } = await runSponsoredBurn(
+        op,
+        deps,
+        ctx,
+        {
+          recipient: parent.recipient,
+          amount: proverTip,
+          proverTip,
+          tipOnly: true,
+          record: { speedUpOf: parent.localId },
+        },
+        onStage,
+      )
+      // Only a mined burn spent its tip; one left to the chain is stamped by nobody until it lands.
+      if (mined) await addSpeedUpTip(parent.localId, proverTip)
+      return record
+    },
+  )
+}
+
+/** Add a spent speed-up tip to the withdrawal it was sent for, leaving that record's phase alone. */
+async function addSpeedUpTip(parentLocalId: string, proverTip: bigint): Promise<void> {
+  const store = getWithdrawalStore()
+  await store.load()
+  const parent = store.get(parentLocalId)
+  if (!parent) return
+  const total = (parent.speedUpTip != null ? BigInt(parent.speedUpTip) : 0n) + proverTip
+  await store.patch(parentLocalId, { phase: parent.phase, speedUpTip: total.toString() })
+}
+
 /** A mined burn: what `markMined` stores. */
 export interface BurnResult {
   txHash: string
@@ -574,6 +630,11 @@ export interface SponsoredBurnInput {
   options?: Partial<WithdrawalOptions>
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip?: bigint
+  /**
+   * This burn carries nothing but its prover tip, so it offers the relayer nothing and nobody
+   * settles it. Requires `amount === proverTip`.
+   */
+  tipOnly?: boolean
 }
 
 /** What a sponsored burn hands the sdk, off the fields its record is seeded with. */
@@ -585,6 +646,7 @@ async function sponsoredExit(tuple: OxideEnvTuple, input: SponsoredBurnInput) {
     amount: seed.rawAmount ?? amount.toString(),
     withdrawal: { ...(await withdrawalOptions(tuple, swap)), ...input.options },
     proverTip: input.proverTip,
+    tipOnly: input.tipOnly,
   }
 }
 
@@ -630,6 +692,7 @@ export async function runSponsoredBurn(
         useRawAmount: true,
         withdrawal: exit.withdrawal,
         proverTip: exit.proverTip,
+        tipOnly: exit.tipOnly,
       })
     },
     minedFigures: async (burned) => ({

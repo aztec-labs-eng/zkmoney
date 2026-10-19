@@ -36,6 +36,8 @@ export interface WithdrawalAmounts {
   feeKnown: boolean
   grossDisplay: string
   feeDisplay: string
+  /** `speedUpTipAtomic` for display; "0" where nothing sped the withdrawal up. */
+  speedUpTipDisplay: string
   netDisplay: string
 }
 
@@ -75,6 +77,7 @@ export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmo
     feeKnown,
     grossDisplay: formatUnits(grossAtomic, DEFAULT_DECIMALS),
     feeDisplay: formatUnits(feeAtomic, DEFAULT_DECIMALS),
+    speedUpTipDisplay: formatUnits(speedUpTipAtomic, DEFAULT_DECIMALS),
     netDisplay: formatUnits(netAtomic, DEFAULT_DECIMALS),
   }
 }

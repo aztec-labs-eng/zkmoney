@@ -49,6 +49,8 @@ export interface SponsoredExitPlanOptions {
   withdrawal: WithdrawalOptions
   /** Paid to the first prover of the burn's checkpoint, out of `amount`. */
   proverTip?: bigint
+  /** This burn carries nothing but its prover tip; requires `amount === proverTip`. */
+  tipOnly?: boolean
 }
 
 export type Token = {
@@ -607,6 +609,8 @@ export class TokenService extends ServiceContractBase {
       withdrawal: WithdrawalOptions
       /** Paid to the first prover of the burn's checkpoint, out of `amount`. */
       proverTip?: bigint
+      /** This burn carries nothing but its prover tip; requires `amount === proverTip`. */
+      tipOnly?: boolean
       userAccount?: Account
       useRawAmount?: boolean
       /**
@@ -674,6 +678,7 @@ export class TokenService extends ServiceContractBase {
             recipient: l1Recipient,
             amount: rawAmount,
             proverTip: options.proverTip,
+            tipOnly: options.tipOnly,
           },
           options.withdrawal,
         )
@@ -898,6 +903,8 @@ export class TokenService extends ServiceContractBase {
       withdrawal: WithdrawalOptions
       /** See {@link exitToL1Private}. */
       proverTip?: bigint
+      /** See {@link exitToL1Private}. */
+      tipOnly?: boolean
       /** Awaited with the proven tx's hash before the node takes it; a rejection sends nothing. */
       onTxHash?: (txHash: string) => Promise<void>
     }>,
@@ -1025,6 +1032,7 @@ export class TokenService extends ServiceContractBase {
         recipient: l1Recipient,
         amount: rawAmount,
         proverTip: options.proverTip,
+        tipOnly: options.tipOnly,
         authwitNonce,
       },
       options.withdrawal,

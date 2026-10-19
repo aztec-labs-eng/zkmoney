@@ -109,6 +109,11 @@ export interface PlannedBurn {
   recipient: EthAddress
   amount: bigint
   proverTip?: bigint
+  /**
+   * This burn exists only to carry its prover tip, so it offers the relayer nothing and nobody
+   * settles it. Requires `amount === proverTip`: see {@link tipOnlyUserPayload}.
+   */
+  tipOnly?: boolean
 }
 
 /**
@@ -173,7 +178,9 @@ export async function planPayout(
   if (!options.swap) {
     return {
       plainWithdrawal,
-      userPayload: plainUserPayload(burn.recipient),
+      userPayload: burn.tipOnly
+        ? tipOnlyUserPayload(burn.recipient)
+        : plainUserPayload(burn.recipient),
       meta: buildWithdrawMeta({ recipient: getAddress(burn.recipient.toString()) }),
       broadcasts: [broadcastL1Operation(broadcaster, release)],
     }

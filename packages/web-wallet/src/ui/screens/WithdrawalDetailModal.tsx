@@ -18,6 +18,7 @@ import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { getConfig } from "../../config/env"
 import { migrationAmounts } from "../../features/migration/migrationFee"
+import { SpeedUpWithdrawal } from "../../features/withdraw/SpeedUpWithdrawal"
 import { TabLine } from "../../features/operations/TabLine"
 import { waitingNote } from "../../features/withdraw/waitingNote"
 import {
@@ -226,6 +227,13 @@ export function WithdrawalDetailModal({
             <b>-{usdFigure(amounts.feeDisplay)}</b>
           </DepositFact>
         )}
+        {amounts.speedUpTipAtomic > 0n && !unpaid && (
+          // Paid by its own burn, so it sits beside the fee rather than inside it: the recipient
+          // still receives the net above.
+          <DepositFact label="Speed-up">
+            <b>-{usdFigure(amounts.speedUpTipDisplay)}</b>
+          </DepositFact>
+        )}
         {showMigration && (
           <>
             <DepositFact label="Old version fee">
@@ -314,6 +322,7 @@ export function WithdrawalDetailModal({
           onClick={onCheckAgain}
         />
       )}
+      <SpeedUpWithdrawal record={record} />
       {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
     </Modal>
   )
