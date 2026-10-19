@@ -142,6 +142,29 @@ with_retry() {
   done
 }
 
+# One `aztec compile` attempt for the contract in the current directory. bb writes the transpiled
+# artifact before it derives the VKs, and `aztec compile` skips both nargo and bb when target/ holds
+# a transpiled artifact newer than the sources. So an attempt after a bb abort would exit 0 with no
+# VKs: each attempt starts from an empty target/, and fails unless every private function has a VK.
+compile_contract() {
+  rm -rf ./target
+  env VERSION="$VERSION" aztec compile --silence-warnings "$@" || return 1
+  node -e '
+    const fs = require("fs")
+    const missing = []
+    for (const f of fs.readdirSync("target").filter((n) => n.endsWith(".json"))) {
+      const artifact = JSON.parse(fs.readFileSync(`target/${f}`, "utf8"))
+      for (const fn of artifact.functions ?? []) {
+        if (fn.custom_attributes?.includes("abi_private") && !fn.verification_key) missing.push(`${f}:${fn.name}`)
+      }
+    }
+    if (missing.length) {
+      console.error(`ERROR: private functions without a verification key: ${missing.join(", ")}`)
+      process.exit(1)
+    }
+  '
+}
+
 # Construct the paths
 REPO_ROOT=$(git rev-parse --show-toplevel)
 ARTIFACTS_DIR="$REPO_ROOT/packages/contracts/src/artifacts"
@@ -223,9 +246,9 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
     # contract with `--inliner-aggressiveness 0` (`build_contract` in
     # vendor/oxide/noir-projects/bootstrap.sh, invoked by deploy/build.sh).
     if [[ "$CONTRACT_NAME" == "oxide_token_contract" || "$CONTRACT_NAME" == "broadcaster_contract" ]]; then
-      with_retry env VERSION=$VERSION aztec compile --silence-warnings --inliner-aggressiveness 0
+      with_retry compile_contract --inliner-aggressiveness 0
     else
-      with_retry env VERSION=$VERSION aztec compile --silence-warnings
+      with_retry compile_contract
     fi
 
     # Postprocess the Noir contract, generates the VKEYS
