@@ -33,31 +33,37 @@ export interface SourceSipaScan {
 
 export async function sourceSipaSources(o: SourceSipaScan) {
   const { chain, tuple, publicClient } = o
-  const { recipient, events } =
-    chain.kind === "generation"
-      ? {
-          recipient: chain.session.address,
-          events: await chain.session.sipaEvents({
-            tuple,
-            current: o.current,
-            scanHead: o.scanHead.toString(),
-          }),
-        }
-      : await pxeSipaEvents({ ...o, chain })
+  const stealthPublicKey = deriveStealthKey(o.masterSecret).publicKey
+  // An account-protocol deployment commits its SIPAs to the owner's L1 account.
+  const recoveryAccount =
+    tuple.sipaRecoveryProtocol === "account" && tuple.accountFactory
+      ? await predictAccountAddress(
+          publicClient,
+          tuple.accountFactory as Address,
+          deriveBootstrapKey(o.masterSecret).address,
+        )
+      : undefined
+  if (chain.kind === "generation") {
+    const sources = await chain.session.sipaSources({
+      tuple,
+      current: o.current,
+      resolverL2Address: getConfig()
+        .sourceRollups?.flatMap((rollup) => rollup.pins)
+        .find((pin) => pin.portal.toLowerCase() === tuple.portal.toLowerCase())
+        ?.resolverL2Address,
+      scanHead: o.scanHead.toString(),
+      stealthPublicKey: { x: stealthPublicKey.x.toString(), y: stealthPublicKey.y.toString() },
+      recoveryAccount,
+    })
+    return sources.map((source) => ({ ...source, origin: "sipa-event" as const }))
+  }
+  const { recipient, events } = await pxeSipaEvents({ ...o, chain })
   return deriveRefundableSipaSources({
     events,
     recipientL2Address: recipient,
-    stealthPublicKey: deriveStealthKey(o.masterSecret).publicKey,
+    stealthPublicKey,
     tuple,
-    // An account-protocol deployment commits its SIPAs to the owner's L1 account.
-    recoveryAccount:
-      tuple.sipaRecoveryProtocol === "account" && tuple.accountFactory
-        ? await predictAccountAddress(
-            publicClient,
-            tuple.accountFactory as Address,
-            deriveBootstrapKey(o.masterSecret).address,
-          )
-        : undefined,
+    recoveryAccount,
   })
 }
 
