@@ -106,6 +106,45 @@ export function releaseLinkDeposit(record: { account: string; tag: string }): vo
   if (terms?.paylinkDeposit) void saveRegistrationTerms({ ...terms, paylinkFunded: false })
 }
 
+/**
+ * This account's registration that still waits for its whole deposit, on live signed terms no link
+ * funds yet: a link opened on Home may pay it (`bindLinkDeposit`). Null for anything else.
+ */
+export function unfundedRegistration(
+  l2Address: string,
+  withdrawals: readonly { recipient: string; phase: string }[],
+  nowMs: number = Date.now(),
+): { record: PendingRegistrationRecord; schedule: RegistrationSchedule } | null {
+  const record = PendingRegistrationStore.get(webStorage).current(l2Address)
+  if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) return null
+  if (readRegistrationStage(record, withdrawals) !== "reserved") return null
+  const terms = loadRegistrationTerms(record.account, record.tag)
+  const schedule = signedSchedule(terms)
+  if (!schedule || quoteExpired(terms, nowMs) || registrationOffer(terms).funding === "paylink")
+    return null
+  return { record, schedule }
+}
+
+/** The link pays the registration's deposit, with the tip its review committed: Home's claim of it
+ *  burns that slice to the deposit address. */
+export function bindLinkDeposit(
+  record: { account: string; tag: string },
+  fragment: string,
+  proverTip: bigint,
+  speed: "standard" | "faster",
+): Promise<void> | undefined {
+  const terms = loadRegistrationTerms(record.account, record.tag)
+  if (!terms) return undefined
+  return saveRegistrationTerms({
+    ...terms,
+    paylinkFunded: true,
+    paylinkDeposit: true,
+    paylinkId: linkIdentity(fragment),
+    proverTip: proverTip.toString(),
+    speed,
+  })
+}
+
 /** The loaded account has a registration whose terms name this link. */
 export function ticketSignupCommitted(fragment: string): boolean {
   return ticketSignupRegistration(fragment) !== null

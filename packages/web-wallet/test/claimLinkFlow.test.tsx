@@ -128,8 +128,12 @@ vi.mock("../src/features/paylink/chainTime", () => ({
   usePolledChainSeconds: () => chainNowRef.now,
 }))
 let paylinkDeps: unknown
+/** The link's voucher read, which a registration it funds needs for the claim batch. */
+const linkVoucher: { uses: number | undefined; error?: string } = { uses: 1 }
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => paylinkDeps,
+  useLinkVoucher: (link: unknown) =>
+    link ? linkVoucher : { uses: 0, deps: undefined, error: undefined, retry: () => {} },
 }))
 const clearClaimStash = vi.fn()
 /** The visitor page's read of the link, as the ticket marker carries it to Home. */
@@ -148,8 +152,13 @@ const ticketSignupContinuation = vi.fn(
 /** Listeners on the open registrations; a test fires them as the store would. */
 const registrationListeners = new Set<() => void>()
 const releaseLinkDeposit = vi.fn()
+/** This account's registration still waiting for its deposit, or null. */
+const unfunded: { value: unknown } = { value: null }
+const bindLinkDeposit = vi.fn()
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   releaseLinkDeposit: (record: unknown) => releaseLinkDeposit(record),
+  unfundedRegistration: () => unfunded.value,
+  bindLinkDeposit: (...a: unknown[]) => bindLinkDeposit(...a),
   ticketSignupContinuation: (f: string, l2: string | undefined, w: unknown) =>
     ticketSignupContinuation(f, l2, w),
   ticketSignupCommitted: () => committed.value,
@@ -211,6 +220,7 @@ vi.mock("../src/features/paylink/registrationProverTip", () => ({
       },
       outcome: { proverTip: 0n },
       proverTip: tip,
+      settle: () => {},
     }
   },
 }))
@@ -370,6 +380,9 @@ describe("useClaimLinkFlow", () => {
     chainNowRef.now = 1_000
     isWindowRevert.mockReturnValue(false)
     continuation.value = null
+    unfunded.value = null
+    linkVoucher.uses = 1
+    linkVoucher.error = undefined
     ticketMarker.value = null
     fireEvent.mockClear()
     resetRunningClaimsForTests()
@@ -869,6 +882,70 @@ describe("useClaimLinkFlow", () => {
     })
     expect(showReportableError).not.toHaveBeenCalled()
     expect(button("Accept")).toBeDefined()
+  })
+
+  describe("an account whose registration still waits for its deposit", () => {
+    const ONE = 10n ** 18n
+    const record = { phase: "awaiting_deposit", account: "0xacct", tag: "brisk-otter" }
+    /** A drawn tag's signed deposit: the sweep fee and its minimum. */
+    const waiting = { record, schedule: { fee: ONE / 2n, min: ONE } }
+    const opened = (link: Record<string, unknown> = directLink) => {
+      paylinkDeps = { account: { getAddress: () => "0xme" } }
+      aztec.obsidionWallet = {}
+      contracts.contractService = {}
+      chainNowRef.now = 1_800_000_000
+      viewLink.mockResolvedValue(link)
+      unfunded.value = waiting
+    }
+    const settle = () => act(async () => new Promise((r) => setTimeout(r)))
+
+    it("shows the split the link pays before the claim, then funds the registration with its tip", async () => {
+      opened()
+      await render()
+      await settle()
+      // The review, not the plain prompt: what the registration takes and what the wallet keeps.
+      expect(container.querySelector('[data-testid="claim-review"]')).not.toBeNull()
+      expect(button("Accept")).toBeUndefined()
+      expect(container.textContent).toContain(`paylink ${100n * ONE}`)
+      expect(container.textContent).toContain(`proving ${ONE}`)
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+      await act(async () => button("Claim")!.click())
+      expect(bindLinkDeposit).toHaveBeenCalledWith(record, "frag", ONE, "faster")
+      expect(claimSponsoredLink).toHaveBeenCalledWith(
+        paylinkDeps,
+        "frag",
+        expect.any(Function),
+        undefined,
+        { fundRegistration: true },
+      )
+    })
+
+    it.each([
+      [
+        "the note cannot cover the deposit and the tip",
+        () => opened({ ...directLink, amount: "1" }),
+      ],
+      [
+        "the link holds no voucher",
+        () => {
+          opened()
+          linkVoucher.uses = 0
+        },
+      ],
+    ])("claims as an ordinary payment when %s, and the deposit step stays", async (_, arrange) => {
+      arrange()
+      await render()
+      await settle()
+      expect(container.querySelector('[data-testid="claim-review"]')).toBeNull()
+      await act(async () => button("Accept")!.click())
+      expect(bindLinkDeposit).not.toHaveBeenCalled()
+      expect(claimSponsoredLink).toHaveBeenCalledWith(
+        paylinkDeps,
+        "frag",
+        expect.any(Function),
+        undefined,
+      )
+    })
   })
 
   describe("a ticket-funded signup entering Home", () => {

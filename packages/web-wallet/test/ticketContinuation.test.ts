@@ -25,12 +25,14 @@ import {
 } from "../src/features/onboarding/registrationTerms"
 import { stashClaimLink, stashTicketSignup } from "../src/features/paylink/claimStash"
 import {
+  bindLinkDeposit,
   boundTicketSignup,
   releaseLinkDeposit,
   ticketActivation,
   ticketSignupCommitted,
   ticketSignupRegistration,
   ticketSignupContinuation,
+  unfundedRegistration,
 } from "../src/features/paylink/ticketContinuation"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 
@@ -342,5 +344,55 @@ describe("releaseLinkDeposit", () => {
     terms()
     releaseLinkDeposit(rec)
     expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({ paylinkFunded: true })
+  })
+})
+
+describe("an entered account's registration a link funds", () => {
+  /** A drawn tag's live signed deposit, with nothing at its address yet. */
+  const waiting = async (over: Partial<PendingRegistrationRecord> = {}) => {
+    const rec = record(over)
+    await PendingRegistrationStore.get(webStorage).upsert(ACCOUNT, {}, rec)
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor(Date.now() / 1000) + 7200,
+      fee: String(ONE / 2n),
+      minDeposit: String(ONE),
+      feeWaived: true,
+    })
+    return rec
+  }
+
+  it("offers the registration still waiting for its deposit, at its signed schedule", async () => {
+    await waiting()
+    expect(unfundedRegistration(L2_ADDRESS, [])).toMatchObject({
+      record: { account: ACCOUNT, tag: "taga" },
+      schedule: { fee: ONE / 2n, min: ONE },
+    })
+  })
+
+  it.each([
+    ["funded already", { fundedAt: 1 }],
+    ["past its deposit", { phase: "confirmed" as const }],
+  ])("offers nothing for a registration %s", async (_, over) => {
+    await waiting(over)
+    expect(unfundedRegistration(L2_ADDRESS, [])).toBeNull()
+  })
+
+  it("offers nothing once a link funds it, and the binding makes Home's claim of that link fund it", async () => {
+    stashClaimLink("paylink-frag")
+    const rec = await waiting()
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).toBeNull()
+    await bindLinkDeposit(rec, "paylink-frag", ONE / 10n, "faster")
+    expect(unfundedRegistration(L2_ADDRESS, [])).toBeNull()
+    expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
+      paylinkFunded: true,
+      paylinkDeposit: true,
+      paylinkId: "id:paylink-frag",
+      proverTip: String(ONE / 10n),
+    })
+    // The hero reads it as claiming, not as waiting for a deposit.
+    expect(ticketActivation(rec, loadRegistrationTerms(ACCOUNT, "taga"), [])?.state).toBe("ready")
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])?.activation.state).toBe("ready")
   })
 })
