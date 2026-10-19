@@ -989,6 +989,8 @@ describe("useClaimLinkFlow", () => {
       viewLink.mockResolvedValue(directLink)
       unfunded.value = { record, schedule: { fee: 10n * ONE, min: ONE } }
       ticketOffer.value = TICKET
+      // The record every registration seeds for its address, before any deposit.
+      depositAt.set("0xsipa", { amount: "0" })
     }
     const settle = () => act(async () => new Promise((r) => setTimeout(r)))
     const tap = async () => {
@@ -1048,7 +1050,7 @@ describe("useClaimLinkFlow", () => {
 
     it("pays the full price as before when a deposit already reached the old address", async () => {
       opened()
-      depositAt.set("0xsipa", {})
+      depositAt.set("0xsipa", { amount: "1" })
       await tap()
       expect(container.textContent).not.toContain("Free with ticket")
       expect(claimTag).not.toHaveBeenCalled()

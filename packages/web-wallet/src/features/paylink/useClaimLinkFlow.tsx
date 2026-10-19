@@ -95,6 +95,10 @@ import {
 import type { PaymentLink } from "./types"
 import { useLinkVoucher, usePaylinkDeps } from "./usePaylinkDeps"
 
+/** A deposit reached the address: every registration seeds its address's record at zero. */
+const depositSeen = (sipaAddress: string) =>
+  Number(SIPADepositStore.get(webStorage).get(sipaAddress as Address)?.amount) > 0
+
 export interface ClaimLinkFlow {
   /** The claim prompt, or the sheet for the beats that need the user, when one is on screen. */
   modal: ReactNode
@@ -721,7 +725,7 @@ export function useClaimLinkFlow(
     paylinkAmount !== undefined &&
     ticketEligibility(paylinkAmount.toString(), offer.threshold) === "eligible" &&
     !!ticketTagCharge(unfunded.schedule, sweepFee) &&
-    !SIPADepositStore.get(webStorage).get(unfunded.record.sipaAddress as Address)
+    !depositSeen(unfunded.record.sipaAddress)
       ? offer
       : undefined
   const fundSchedule = waiver
