@@ -1,7 +1,7 @@
 /**
  * Orchestrator for the payment-request lifecycle over XMTP: announce a request or a pot invite to a
- * contact, signal a decline or an accept back to the requester, and gossip a pot payout signature
- * to the roster. (Fulfillment rides the on-chain `Transfer.meta`, not XMTP.)
+ * contact, signal a decline or an accept back to the requester, and gossip a pot proposal approval
+ * or join attestation to the roster. (Fulfillment rides the on-chain `Transfer.meta`, not XMTP.)
  *
  * Every entry point follows one pipeline: resolve `canMessage`, build the codec content, ship it
  * through the injected `IXmtpSender`, and return a discriminated `BroadcastStatus`. **Never
@@ -17,8 +17,10 @@ import {
   buildPaymentRequest,
   buildPaymentRequestAccepted,
   buildPaymentRequestDeclined,
+  buildPotJoin,
   buildPotSignature,
   type PotPayoutModeWire,
+  type PotProposalWire,
 } from "@obsidion/sdk"
 
 import type { PotKind } from "../core/potKind.js"
@@ -84,13 +86,16 @@ export interface SignalAcceptedInput {
   potKind?: PotKind
 }
 
-/** Inputs to `broadcastPotSignature` — one member's payout signature, sent to another member. */
+/** Inputs to `broadcastPotSignature` — one member's approval of a proposal, sent to another member. */
 export interface BroadcastPotSignatureInput {
   recipientXmtpAddress: string | null | undefined
   potAddress: string
   networkId: string
   proposalHash: string
-  amountsAtomic: (string | bigint)[]
+  /** `potProposalToWire` form. */
+  proposal: PotProposalWire
+  /** Shared by proposals approved together in one click. */
+  bundleId?: string
   memberIndex: number
   senderTag: string
   signature: string
@@ -98,6 +103,18 @@ export interface BroadcastPotSignatureInput {
   potKind?: PotKind
   /** The pot's or group's user-given name, for the receiver's display. */
   potName?: string
+}
+
+/** Inputs to `broadcastPotJoin` — one member's join attestation, sent to another member. */
+export interface BroadcastPotJoinInput {
+  recipientXmtpAddress: string | null | undefined
+  potAddress: string
+  networkId: string
+  memberIndex: number
+  member: string
+  l1Account: string
+  senderTag: string
+  signature: string
 }
 
 export class RequestBroadcaster {
@@ -151,7 +168,8 @@ export class RequestBroadcaster {
         potAddress: input.potAddress,
         networkId: input.networkId,
         proposalHash: input.proposalHash,
-        amountsAtomic: input.amountsAtomic,
+        proposal: input.proposal,
+        bundleId: input.bundleId,
         memberIndex: input.memberIndex,
         senderTag: input.senderTag,
         signature: input.signature,
@@ -160,6 +178,20 @@ export class RequestBroadcaster {
       }
       return buildPotSignature(args)
     })
+  }
+
+  async broadcastPotJoin(input: BroadcastPotJoinInput): Promise<BroadcastStatus> {
+    return this.send(input.recipientXmtpAddress, () =>
+      buildPotJoin({
+        potAddress: input.potAddress,
+        networkId: input.networkId,
+        memberIndex: input.memberIndex,
+        member: input.member,
+        l1Account: input.l1Account,
+        senderTag: input.senderTag,
+        signature: input.signature,
+      }),
+    )
   }
 
   /**

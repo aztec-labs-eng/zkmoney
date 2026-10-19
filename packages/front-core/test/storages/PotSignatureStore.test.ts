@@ -7,7 +7,14 @@ const POT = "0x" + "AB".repeat(32)
 function row(overrides: Partial<PotSignatureRow> = {}): PotSignatureRow {
   return {
     proposalHash: "0x" + "11".repeat(32),
-    amountsAtomic: ["100", "400"],
+    proposal: {
+      action: "close" as const,
+      salt: "0x" + "33".repeat(32),
+      validUntil: 1_790_000_000,
+      legs: [],
+      shares: ["100", "400"],
+      debits: ["0", "0"],
+    },
     memberIndex: 0,
     pubkey: "0x" + "22".repeat(64),
     signature: "0x" + "33".repeat(64),
@@ -52,7 +59,7 @@ describe("PotSignatureStore", () => {
 
   it("reads malformed storage as empty", async () => {
     const adapter = new InMemoryStorageAdapter()
-    await adapter.setItem("obsidion.pot-signatures.v1:" + POT.toLowerCase(), "{nope")
+    await adapter.setItem("obsidion.pot-signatures.v2:" + POT.toLowerCase(), "{nope")
     expect(await new PotSignatureStore(adapter).list(POT)).toEqual([])
   })
 })

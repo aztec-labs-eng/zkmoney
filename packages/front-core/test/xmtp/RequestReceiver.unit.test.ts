@@ -196,7 +196,14 @@ describe("RequestReceiver", () => {
       potAddress: "0x" + "11".repeat(32),
       networkId: "aztec-sandbox",
       proposalHash: "0x" + "22".repeat(32),
-      amountsAtomic: ["1", "2"],
+      proposal: {
+        action: "close",
+        salt: "0x" + "33".repeat(32),
+        validUntil: 1_790_000_000,
+        legs: [],
+        shares: ["1", "2"],
+        debits: ["0", "0"],
+      },
       memberIndex: 1,
       senderTag: "bob",
       signature: "0x" + "ab".repeat(64),
@@ -215,11 +222,54 @@ describe("RequestReceiver", () => {
           return { status: "accepted", kind: "pot-signature" } as const
         },
       }
-      const result = await new RequestReceiver(new FakeStore(), undefined, undefined, undefined, ingest).process(
-        { content, senderXmtpAddresses: ["0xpeer"] },
-      )
+      const result = await new RequestReceiver(
+        new FakeStore(),
+        undefined,
+        undefined,
+        undefined,
+        ingest,
+      ).process({ content, senderXmtpAddresses: ["0xpeer"] })
       expect(result).toEqual({ status: "accepted", kind: "pot-signature" })
       expect(calls).toEqual([[content, ["0xpeer"]]])
+    })
+
+    it("routes pot-join attestations to their own ingest, and ignores them without one", async () => {
+      const join: AztecPaymentRequestContent = {
+        kind: "pot-join",
+        requestId: "pot-join-1",
+        potAddress: "0x" + "11".repeat(32),
+        networkId: "aztec-sandbox",
+        memberIndex: 1,
+        member: "0x" + "22".repeat(32),
+        l1Account: "0x" + "33".repeat(20),
+        senderTag: "bob",
+        signature: "0x" + "ab".repeat(64),
+      }
+      expect(await new RequestReceiver(new FakeStore()).process({ content: join })).toEqual({
+        status: "ignored",
+        reason: "pot-joins-unavailable",
+      })
+      const calls: unknown[] = []
+      const joins = {
+        ingest: async (c: unknown) => {
+          calls.push(c)
+          return { status: "accepted", kind: "pot-join" } as const
+        },
+      }
+      const receiver = new RequestReceiver(
+        new FakeStore(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        joins,
+      )
+      expect(await receiver.process({ content: join })).toEqual({
+        status: "accepted",
+        kind: "pot-join",
+      })
+      expect(calls).toEqual([join])
     })
   })
 

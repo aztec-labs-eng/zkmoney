@@ -1,7 +1,7 @@
 /**
  * PotActivityNotificationProducer — what changed in a pot between two reads of the chain: another
- * member's contribution, the payout, the expiry. The viewer's own contributions are never an
- * event. A deposit by address is the bridge producer's, as any deposit is.
+ * member's contribution, the payout or refund, the refund date passing. The viewer's own
+ * contributions are never an event. A deposit by address is the bridge producer's, as any deposit is.
  */
 import { formatUnits } from "viem"
 import { logger } from "src/utils/logger"
@@ -115,14 +115,18 @@ export class PotActivityNotificationProducer implements NotificationProducer {
       }))
 
       if (!previous.settled && next.settled) {
+        // Payouts are pushed to each member; a share still credited is on its way.
         const mine = sumBy(next.pendingPayouts, me)
+        const refunded = next.ended === "refunded"
         await store.createIfAbsent({
           ...base,
           id: `pot:settled:${pot}`,
-          title: "Pot paid out",
+          title: refunded ? "Pot refunded" : "Pot paid out",
           description:
             mine > 0n
-              ? `Your ${this.money(mine)} share of ${name} is ready to claim`
+              ? `Your ${this.money(mine)} from ${name} is on its way`
+              : refunded
+              ? `${name} refunded everyone`
               : `${name} paid out`,
           timestampMs: next.seenAt,
           systemIcon: "checkmark.circle.fill",
@@ -130,18 +134,20 @@ export class PotActivityNotificationProducer implements NotificationProducer {
         })
       }
 
+      // Only a pot that refunds a missed goal has a refund date; 0 means none.
       const nowSec = BigInt(Math.floor(this.now() / 1000))
-      const expired = (s: PotStatusSnapshot) => !s.settled && nowSec > BigInt(s.expiresAt)
+      const expired = (s: PotStatusSnapshot) =>
+        !s.settled && BigInt(s.expiresAt) > 0n && nowSec > BigInt(s.expiresAt)
       if (!expired(previous) && expired(next)) {
         const mine = sumBy(next.contributions, me)
         await store.createIfAbsent({
           ...base,
           id: `pot:expired:${pot}`,
-          title: "Pot expired",
+          title: "Refund date passed",
           description:
             mine > 0n
-              ? `Reclaim your ${this.money(mine)} from ${name}`
-              : `${name} expired with no payout`,
+              ? `Your ${this.money(mine)} comes back from ${name}`
+              : `${name} refunds everyone`,
           timestampMs: next.seenAt,
           systemIcon: "clock",
           severity: "info",

@@ -11,7 +11,6 @@ export { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
 export {
   SplitPaylinkProcessor,
   padSplitMembers,
-  computeSplitProposalHash,
   splitModeFromCode,
   SPLIT_MODE_CODES,
 } from "./processors/SplitPaylinkProcessor.js"
@@ -24,7 +23,30 @@ export {
   MAX_PAYLINK_NAME_BYTES,
 } from "./paylinkInlineCodec.js"
 export {
-  buildDistributeSignatures,
+  buildPotSignatures,
+  computePotJoinMessage,
+  computePotMemoHash,
+  computePotMetaHash,
+  computePotProposalHash,
+  computePotProposalHashFields,
+  newPotProposal,
+  padPotProposal,
+  POT_ACTION_CODES,
+  POT_LEGS,
+  POT_MEMO_MAX_BYTES,
+  POT_PROPOSAL_TTL_SECONDS,
+  potProposalFromWire,
+  potProposalNullifier,
+  potProposalProblem,
+  potProposalToWire,
+  potTerminalNullifier,
+  signPotJoin,
+  verifyPotJoin,
+  type PotAction,
+  type PotJoinInput,
+  type PotLeg,
+  type PotProposal,
+  type PotSavingsMove,
   computeSplitImmutablesHash,
   computeSplitMembersHash,
   packSplitConfigData,
@@ -67,7 +89,23 @@ export {
   type PaylinkExitArgs,
   type PaylinkVoucherDeps,
 } from "./paylinkVoucher.js"
-export { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
+export {
+  makePaylinkDepositSpendMetadataResolver,
+  makePaylinkSpendMetadataResolver,
+} from "./paylinkSpendMetadata.js"
+export {
+  estimatePotBatch,
+  estimatePotPush,
+  maxInlinePotPushes,
+  maxPotPushes,
+  planPotPushBatches,
+  potFrameProblem,
+  POT_FRAME_LIMITS,
+  POT_SLOT_FRAME,
+  type PotBatchContext,
+  type PotBatchEstimate,
+  type PotFrameEffects,
+} from "./potBatch.js"
 export {
   buildPaylinkNoteView,
   unpackPaylinkData,

@@ -3,7 +3,7 @@
  * two reads: a contribution, the payout, the expiry. The pot screen and the background poll both
  * write; the producer diffs.
  */
-import type { SplitLinkStatus } from "@obsidion/core/types"
+import type { SplitLinkEnded, SplitLinkStatus } from "@obsidion/core/types"
 import type { IStorageAdapter } from "./adapter"
 
 export const POT_STATUS_STORAGE_PREFIX = "@obsidion/pot-status:"
@@ -13,6 +13,8 @@ export interface PotStatusSnapshot {
   name?: string
   memberCount: number
   settled: boolean
+  /** How the pot ended; absent on a snapshot taken before it was recorded. */
+  ended?: SplitLinkEnded | null
   /** Seconds, decimal. */
   expiresAt: string
   /** Atomic units, decimal. */
@@ -33,6 +35,7 @@ export function potStatusSnapshot(
     ...(pot.name ? { name: pot.name } : {}),
     memberCount: status.memberCount,
     settled: status.settled,
+    ended: status.ended,
     expiresAt: status.expiresAt.toString(),
     potTotal: status.potTotal.toString(),
     held: status.held.toString(),

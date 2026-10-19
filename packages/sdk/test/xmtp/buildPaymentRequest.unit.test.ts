@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   buildPaymentRequest,
   buildPaymentRequestAccepted,
+  buildPotJoin,
   buildPotSignature,
   potSignatureRequestId,
 } from "../../src/xmtp/buildPaymentRequest.js"
@@ -91,11 +92,19 @@ describe("pot payout mode and signing pubkey on the wire", () => {
 })
 
 describe("buildPotSignature", () => {
+  const proposal = {
+    action: "close" as const,
+    salt: "0x" + "33".repeat(32),
+    validUntil: 1_790_000_000,
+    legs: [{ to: "0x" + "44".repeat(32), amountAtomic: "50" }],
+    shares: ["100000", "400000"],
+    debits: ["0", "0"],
+  }
   const args = {
     potAddress: "0x" + "11".repeat(32),
     networkId: "aztec-sandbox",
     proposalHash: "0x" + "22".repeat(32),
-    amountsAtomic: ["100000", 400000n],
+    proposal,
     memberIndex: 1,
     senderTag: "bob",
     signature: HEX64,
@@ -105,19 +114,93 @@ describe("buildPotSignature", () => {
     const content = buildPotSignature(args)
     expect(content).toMatchObject({
       kind: "pot-signature",
-      amountsAtomic: ["100000", "400000"],
+      proposal,
       memberIndex: 1,
       senderTag: "bob",
       requestId: potSignatureRequestId(args.potAddress, args.proposalHash, 1),
     })
     expect(AztecPaymentRequestContentSchema.parse(content)).toEqual(content)
     expect(buildPotSignature(args).requestId).toBe(content.requestId)
+    expect(buildPotSignature({ ...args, bundleId: "b1" })).toMatchObject({ bundleId: "b1" })
   })
 
-  it("rejects out-of-range slots, non-numeric amounts, and short signatures", () => {
+  it("carries a savings move with its build inputs and a group settle binding", () => {
+    const savings = {
+      ...proposal,
+      action: "savings-out" as const,
+      legs: [],
+      shares: ["0", "0"],
+      savings: {
+        l1Executor: "0x" + "ab".repeat(20),
+        userPayloadHash: "0x" + "55".repeat(32),
+        amountAtomic: "1000",
+        meta: ["0x" + "00".repeat(32)],
+        build: {
+          direction: "out" as const,
+          nonce: "3",
+          escrowTip: "1",
+          releaseTip: "2",
+          fpcCut: "3",
+          factory: "0x" + "cd".repeat(20),
+          recoveryAccount: "0x" + "00".repeat(20),
+        },
+      },
+    }
+    expect(buildPotSignature({ ...args, proposal: savings })).toMatchObject({ proposal: savings })
+    const settles = { ...proposal, settles: { groupId: "g1", round: "r1" } }
+    expect(buildPotSignature({ ...args, proposal: settles })).toMatchObject({ proposal: settles })
+  })
+
+  it("rejects out-of-range slots, malformed proposals, and short signatures", () => {
     expect(() => buildPotSignature({ ...args, memberIndex: 10 })).toThrow()
-    expect(() => buildPotSignature({ ...args, amountsAtomic: ["1.5", "2"] })).toThrow()
-    expect(() => buildPotSignature({ ...args, amountsAtomic: ["1"] })).toThrow()
+    expect(() =>
+      buildPotSignature({ ...args, proposal: { ...proposal, shares: ["1.5", "2"] } }),
+    ).toThrow()
+    expect(() => buildPotSignature({ ...args, proposal: { ...proposal, shares: ["1"] } })).toThrow()
+    const leg = proposal.legs[0]!
+    expect(() =>
+      buildPotSignature({ ...args, proposal: { ...proposal, legs: [leg, leg, leg] } }),
+    ).toThrow()
+    expect(() =>
+      buildPotSignature({ ...args, proposal: { ...proposal, action: "distribute" as never } }),
+    ).toThrow()
     expect(() => buildPotSignature({ ...args, signature: "0xab" })).toThrow()
+  })
+
+  it("no longer decodes the payout-list shape", () => {
+    const { proposal: _, ...rest } = buildPotSignature(args) as Record<string, unknown>
+    expect(
+      AztecPaymentRequestContentSchema.safeParse({ ...rest, amountsAtomic: ["1", "2"] }).success,
+    ).toBe(false)
+  })
+})
+
+describe("buildPotJoin", () => {
+  const args = {
+    potAddress: "0x" + "11".repeat(32),
+    networkId: "aztec-sandbox",
+    memberIndex: 2,
+    member: "0x" + "AA".repeat(32),
+    l1Account: "0x" + "BB".repeat(20),
+    senderTag: "carol",
+    signature: HEX64,
+  }
+
+  it("builds a lowercased attestation with one request id per pot and slot", () => {
+    const content = buildPotJoin(args)
+    expect(content).toMatchObject({
+      kind: "pot-join",
+      memberIndex: 2,
+      member: "0x" + "aa".repeat(32),
+      l1Account: "0x" + "bb".repeat(20),
+    })
+    expect(buildPotJoin(args).requestId).toBe(content.requestId)
+    expect(buildPotJoin({ ...args, memberIndex: 1 }).requestId).not.toBe(content.requestId)
+  })
+
+  it("rejects a bad slot, L1 account or signature", () => {
+    expect(() => buildPotJoin({ ...args, memberIndex: 10 })).toThrow()
+    expect(() => buildPotJoin({ ...args, l1Account: "0x1234" })).toThrow()
+    expect(() => buildPotJoin({ ...args, signature: "0xab" })).toThrow()
   })
 })

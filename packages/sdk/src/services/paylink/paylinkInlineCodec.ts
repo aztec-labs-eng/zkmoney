@@ -53,6 +53,16 @@ const KEY_NAME = 12
 const KEY_POT_MODE = 13
 const KEY_POT_THRESHOLD = 14
 const KEY_POT_EXPIRES_AT = 15
+// Roster flavors, display only: the goal in base units and the date it is for.
+const KEY_POT_GOAL = 16
+const KEY_POT_DATE = 17
+// Roster flavors: whether savings start on. Display-grade, like the name.
+const KEY_POT_SAVINGS = 18
+// Roster flavors: the savings token. Part of the immutables, so the address binds it; absent = none.
+const KEY_POT_SAVINGS_TOKEN = 19
+// Roster flavors: the group a pot was started from. Display only.
+const KEY_POT_GROUP = 20
+const MAX_GROUP_ID_LEN = 64
 const MAX_TAG_LEN = 64
 /** BYTES, not characters — a 48-char name of astral emoji is ~192 bytes. */
 export const MAX_PAYLINK_NAME_BYTES = 48
@@ -93,6 +103,10 @@ function fromBase64Url(b64url: string): string {
 
 function isPositiveInt(v: unknown): v is number {
   return typeof v === "number" && Number.isSafeInteger(v) && v > 0
+}
+
+function isNonNegativeInt(v: unknown): v is number {
+  return typeof v === "number" && Number.isSafeInteger(v) && v >= 0
 }
 
 /** Encode paylink params into the URL-fragment payload (base64url CBOR). */
@@ -176,7 +190,18 @@ function readPoint(m: Map<number, unknown>, key: number): Point {
 
 type RosterFields = Pick<
   PaylinkParams,
-  "members" | "signerPubkeys" | "memberTags" | "name" | "potMode" | "potThreshold" | "potExpiresAt"
+  | "members"
+  | "signerPubkeys"
+  | "memberTags"
+  | "name"
+  | "potMode"
+  | "potThreshold"
+  | "potExpiresAt"
+  | "potGoal"
+  | "potDate"
+  | "potSavings"
+  | "potSavingsToken"
+  | "potGroupId"
 >
 
 function encodeRoster(m: Map<number, unknown>, params: PaylinkParams): void {
@@ -207,13 +232,29 @@ function encodeRoster(m: Map<number, unknown>, params: PaylinkParams): void {
   if (!isPositiveInt(params.potThreshold) || params.potThreshold > members.length) {
     throw new Error("bad pot threshold")
   }
-  if (typeof params.potExpiresAt !== "bigint" || params.potExpiresAt <= 0n) {
-    throw new Error("bad pot expiry")
-  }
-  if (params.potExpiresAt >= 1n << 53n) throw new Error("bad pot expiry")
+  const expiresAt = params.potExpiresAt ?? 0n
+  if (expiresAt < 0n || expiresAt >= 1n << 53n) throw new Error("bad pot expiry")
   m.set(KEY_POT_MODE, modeIndex)
   m.set(KEY_POT_THRESHOLD, params.potThreshold)
-  m.set(KEY_POT_EXPIRES_AT, Number(params.potExpiresAt))
+  m.set(KEY_POT_EXPIRES_AT, Number(expiresAt))
+  if (params.potGoal !== undefined) {
+    if (params.potGoal <= 0n) throw new Error("bad pot goal")
+    m.set(KEY_POT_GOAL, params.potGoal.toString())
+  }
+  if (params.potDate !== undefined) {
+    if (!isPositiveInt(params.potDate)) throw new Error("bad pot date")
+    m.set(KEY_POT_DATE, params.potDate)
+  }
+  if (params.potSavings !== undefined) m.set(KEY_POT_SAVINGS, params.potSavings)
+  if (params.potSavingsToken && !params.potSavingsToken.isZero()) {
+    m.set(KEY_POT_SAVINGS_TOKEN, params.potSavingsToken.toBuffer())
+  }
+  if (params.potGroupId !== undefined) {
+    if (params.potGroupId.length === 0 || params.potGroupId.length > MAX_GROUP_ID_LEN) {
+      throw new Error("bad pot group")
+    }
+    m.set(KEY_POT_GROUP, params.potGroupId)
+  }
 }
 
 function decodeRoster(m: Map<number, unknown>): RosterFields {
@@ -265,7 +306,32 @@ function decodeRoster(m: Map<number, unknown>): RosterFields {
   const potThreshold = m.get(KEY_POT_THRESHOLD)
   if (!isPositiveInt(potThreshold) || potThreshold > count) throw new Error("potThreshold")
   const expiresVal = m.get(KEY_POT_EXPIRES_AT)
-  if (!isPositiveInt(expiresVal)) throw new Error("potExpiresAt")
+  if (!isNonNegativeInt(expiresVal)) throw new Error("potExpiresAt")
+  const goalVal = m.get(KEY_POT_GOAL)
+  if (
+    goalVal !== undefined &&
+    (typeof goalVal !== "string" || !/^[1-9][0-9]{0,77}$/.test(goalVal))
+  ) {
+    throw new Error("potGoal")
+  }
+  const dateVal = m.get(KEY_POT_DATE)
+  if (dateVal !== undefined && !isPositiveInt(dateVal)) throw new Error("potDate")
+  const savingsVal = m.get(KEY_POT_SAVINGS)
+  if (savingsVal !== undefined && typeof savingsVal !== "boolean") throw new Error("potSavings")
+  const savingsTokenVal = m.get(KEY_POT_SAVINGS_TOKEN)
+  if (
+    savingsTokenVal !== undefined &&
+    (!(savingsTokenVal instanceof Uint8Array) || savingsTokenVal.length !== FIELD_BYTES)
+  ) {
+    throw new Error("potSavingsToken")
+  }
+  const groupVal = m.get(KEY_POT_GROUP)
+  if (
+    groupVal !== undefined &&
+    (typeof groupVal !== "string" || groupVal.length === 0 || groupVal.length > MAX_GROUP_ID_LEN)
+  ) {
+    throw new Error("potGroupId")
+  }
   return {
     members,
     signerPubkeys,
@@ -274,6 +340,13 @@ function decodeRoster(m: Map<number, unknown>): RosterFields {
     potMode,
     potThreshold,
     potExpiresAt: BigInt(expiresVal),
+    ...(goalVal !== undefined && { potGoal: BigInt(goalVal as string) }),
+    ...(dateVal !== undefined && { potDate: dateVal as number }),
+    ...(savingsVal !== undefined && { potSavings: savingsVal as boolean }),
+    ...(savingsTokenVal !== undefined && {
+      potSavingsToken: AztecAddress.fromBuffer(Buffer.from(savingsTokenVal as Uint8Array)),
+    }),
+    ...(groupVal !== undefined && { potGroupId: groupVal as string }),
   }
 }
 
@@ -287,6 +360,11 @@ function rejectRoster(m: Map<number, unknown>): RosterFields {
     KEY_POT_MODE,
     KEY_POT_THRESHOLD,
     KEY_POT_EXPIRES_AT,
+    KEY_POT_GOAL,
+    KEY_POT_DATE,
+    KEY_POT_SAVINGS,
+    KEY_POT_SAVINGS_TOKEN,
+    KEY_POT_GROUP,
   ]) {
     if (m.has(key)) throw new Error("members")
   }

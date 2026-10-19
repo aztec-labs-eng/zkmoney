@@ -102,7 +102,7 @@ describe("PotActivityNotificationProducer", () => {
     ])
   })
 
-  it("announces the payout with my share, and the expiry with what I can reclaim", async () => {
+  it("announces the payout with my share on its way, and the refund date passing", async () => {
     const { notifications, statuses, producer } = build()
     await statuses.put(POT, snapshot({ contributions: [{ memberIndex: 0, amount: "3000000" }] }))
     await statuses.put(
@@ -111,7 +111,7 @@ describe("PotActivityNotificationProducer", () => {
     )
     await producer.flush()
     expect(notifications.list().map((r) => [r.title, r.description])).toEqual([
-      ["Pot paid out", "Your $7.25 share of Ski trip is ready to claim"],
+      ["Pot paid out", "Your $7.25 from Ski trip is on its way"],
     ])
 
     const other = "0xOtherPot"
@@ -127,7 +127,21 @@ describe("PotActivityNotificationProducer", () => {
     )
     await producer.flush()
     expect(notifications.list().map((r) => r.description)).toContain(
-      "Reclaim your $2 from Dinner",
+      "Your $2 comes back from Dinner",
     )
+  })
+
+  it("names a refund, and never calls a pot with no refund date past it", async () => {
+    const { notifications, statuses, producer } = build()
+    await statuses.put(POT, snapshot({ expiresAt: "0" }))
+    await statuses.put(POT, snapshot({ expiresAt: "0", contributions: [] }))
+    await producer.flush()
+    expect(notifications.list()).toEqual([])
+
+    await statuses.put(POT, snapshot({ expiresAt: "0", settled: true, ended: "refunded" }))
+    await producer.flush()
+    expect(notifications.list().map((r) => [r.title, r.description])).toEqual([
+      ["Pot refunded", "Ski trip refunded everyone"],
+    ])
   })
 })

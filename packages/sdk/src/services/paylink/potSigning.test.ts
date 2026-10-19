@@ -1,25 +1,192 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
+import { EthAddress } from "@aztec/aztec.js/addresses"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Point } from "@aztec/foundation/curves/grumpkin"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import {
-  buildDistributeSignatures,
+  buildPotSignatures,
+  canonicalHash,
   computePotApprovalMessage,
+  computePotJoinMessage,
+  computePotMemoHash,
+  computePotProposalHash,
+  computePotProposalHashFields,
+  computeSplitImmutablesHash,
+  computeSplitMembersHash,
   decodePotPubkey,
   decodePotSignature,
   derivePotSigningKey,
   derivePotSigningPubkey,
   encodePotPubkey,
   encodePotSignature,
+  newPotProposal,
+  packSplitConfigData,
   padSplitSignerPubkeys,
+  potProposalFromWire,
+  potProposalNullifier,
+  potProposalProblem,
+  potProposalToWire,
+  potTerminalNullifier,
+  signPotJoin,
   signPotProposal,
+  verifyOver,
+  verifyPotJoin,
   verifyPotSignature,
+  type PotProposal,
 } from "./potSigning.js"
-import { computeSplitProposalHash } from "./processors/SplitPaylinkProcessor.js"
 
 // pnpm test src/services/paylink/potSigning.test.ts
 
 const CHAIN = { chainId: new Fr(31337n), version: new Fr(1n) }
+
+// Pinned in libs/split_link_note/src/test.nr, produced by packages/contracts/scripts/pot-vectors.ts.
+const VEC = {
+  pot: AztecAddress.fromBigIntUnsafe(0x1234n),
+  salt: new Fr(0x5a17n),
+  validUntil: 1790000000n,
+  memoHash: new Fr(0x6d656d6fn),
+  supersedes: new Fr(0xabcdn),
+  meta: [1n, 2n, 3n, 4n, 5n, 6n, 7n].map((v) => new Fr(v)),
+  pks: [
+    [
+      "0x0763b9280ea548fd4c51aa177f5575494b4c54966e3c7c12cbbdd5206d020671",
+      "0x16411ef8119daf367f44d67370d294964a7f8913057e0dc86b4564ecd6ac02b5",
+    ],
+    [
+      "0x0c4020a2f4a3d44b1c4ed08e3e6155fa9a78154f5e2e5f8b29c69a1073e386fb",
+      "0x0268f0b8f765135cdd2b41d4b2b6edf0c895be0c928e3a33cce66efb90420c66",
+    ],
+    [
+      "0x046563cec84c3b7fcc7c4e4894fba28a0245edadcdf26987525be186ac746bd5",
+      "0x260f0d842b5e759c809c4cc926ffec5f06e81beba74608ec602820d087735ba9",
+    ],
+  ].map(([x, y]) => new Point(Fr.fromString(x!), Fr.fromString(y!))),
+  hashes: {
+    PAY: "0x240a7453c49a65c0381ac42e2503f5dfa302d31074b737bfbc437721aa872779",
+    CLOSE: "0x2241da3ff64de92147cd4070b0278a929aab9b7b22803ddce0cf6cf2bbd34c27",
+    REFUND: "0x23748e800a7547b7c09156cfecb9d58582588b46e4692b9da50c0435ca18faa7",
+    SAVINGS_IN: "0x005b60e8988e25ec59a4d8e520a5d7e112a3985c082e738223f92cd76b5369c6",
+    SAVINGS_OUT: "0x133d141224ce00e9893aecf4beccb1d2d647d05479d4bb322c18dddae9ac2dc5",
+    SWEEP: "0x0b3ffa1002e96d48ecdde791edf74f29e2b78db52daf01db3d2a7d9974f06841",
+    CANCEL: "0x29dfe234397f52181d30d20903ca37a244b2f7bcdd842dc332cf931f7f6050ce",
+  },
+  sigs: {
+    PAY: [
+      [
+        "0x56483525db76fb260e7dbe6b10a4f94b",
+        "0x020ef2409b108bf69135868d73d31e52",
+        "0xac86012a594b9510add5ca599e928aeb",
+        "0x15fad98fc74c58d7e0c188ea7b622fd4",
+      ],
+      [
+        "0xfb8da05a24a61999228dcfff17ae5024",
+        "0x1dfe360119d355d152fa7ca42c5195ff",
+        "0x4148c968cbeae11fef31504ae9b588a0",
+        "0x0cdc6e915499e9f90b0170055ff465c7",
+      ],
+      [
+        "0x101a808eb9721d96dde4e78cc14014d8",
+        "0x0eeb835cba54f80ab11157f7876cfc39",
+        "0x4ee826cc05d33d6e37dff78e6ad291e5",
+        "0x0779cc9c00cae053d05836a3aae87401",
+      ],
+    ],
+    CLOSE: [
+      "0x6c9dede70e1bf60f45e479f6f1d3ff30",
+      "0x2e711a1af2a4e9392238135cf1ebde73",
+      "0x5eb4def19d39b4caf4cd880980c4f081",
+      "0x27a921c06c144ef69b3a84ffe351799f",
+    ],
+    REFUND: [
+      "0x2eb2436a1c1e3f31a8b2e5f1e89c7549",
+      "0x0a16bce6a59982e6fdb12157a5a65af1",
+      "0x95326cc6037eb9d2b1277d9d97b78c4e",
+      "0x15160cb691d0f2f7c93797798cab4487",
+    ],
+    SAVINGS_IN: [
+      "0x98b22e467fd609b1196ab9f89374f761",
+      "0x0ebe2c09f3ee9d0a73424bc2e1463ff5",
+      "0xb8c3f3d5712b270696f840c2024d5949",
+      "0x07b570cce2a51136e822e46208f29ff8",
+    ],
+    SAVINGS_OUT: [
+      "0x7c1c1fd893b654d7466515e06d84d535",
+      "0x2372ff9bd658bd5cd048b0c769d8cf7a",
+      "0x9247502aa0373a543d3298cda87bbc9c",
+      "0x0367462c19ea1c46588595a8ff9a6db2",
+    ],
+    SWEEP: [
+      "0xccd0f3964a57022c39d53ddd09c50e1f",
+      "0x0958bf120bbc40923c7371c6318895f9",
+      "0xce35a36ebf4dca9c62f08ea616148d05",
+      "0x0476feeeee29b2efcf3864e4adee96a2",
+    ],
+    CANCEL: [
+      "0x557e58652c6bae6323b2ce288e118f77",
+      "0x25b226b5a4b5d1be1f44534693d22aac",
+      "0x7647443c7f046ec510585fa3f944c722",
+      "0x1a5ed3aa1033fec2bbb5f7418a7a8629",
+    ],
+  },
+}
+
+/** `[s.lo, s.hi, e.lo, e.hi]` limbs as the `encodePotSignature` wire form. */
+function sigFromLimbs(limbs: string[]): string {
+  const [slo, shi, elo, ehi] = limbs.map((l) => BigInt(l))
+  const s = (shi! << 128n) | slo!
+  const e = (ehi! << 128n) | elo!
+  return `0x${s.toString(16).padStart(64, "0")}${e.toString(16).padStart(64, "0")}`
+}
+
+const addr = (v: bigint) => AztecAddress.fromBigIntUnsafe(v)
+const eth = (v: bigint) => EthAddress.fromString(`0x${v.toString(16).padStart(40, "0")}`)
+const pad = (values: bigint[], n = 3) => [
+  ...values,
+  ...Array.from({ length: n - values.length }, () => 0n),
+]
+
+function vectorProposal(partial: Partial<PotProposal> & Pick<PotProposal, "action">): PotProposal {
+  return newPotProposal(partial.action, 3, {
+    salt: VEC.salt,
+    validUntil: VEC.validUntil,
+    ...partial,
+  })
+}
+
+const VECTOR_PROPOSALS: Record<Exclude<keyof typeof VEC.hashes, "PAY">, PotProposal> = {
+  CLOSE: vectorProposal({
+    action: "close",
+    legs: [{ to: addr(0x2000n), amount: 50n }],
+    shares: [500n, 300n, 150n],
+  }),
+  REFUND: vectorProposal({ action: "refund", shares: [0n, 40n, 0n] }),
+  SAVINGS_IN: vectorProposal({
+    action: "savings-in",
+    savings: {
+      l1Executor: eth(0xabn),
+      userPayloadHash: new Fr(0x77n),
+      amount: 1000n,
+      meta: VEC.meta,
+    },
+  }),
+  SAVINGS_OUT: vectorProposal({
+    action: "savings-out",
+    supersedes: VEC.supersedes,
+    savings: {
+      l1Executor: eth(0xabn),
+      userPayloadHash: new Fr(0x77n),
+      amount: 1000n,
+      meta: VEC.meta,
+    },
+  }),
+  SWEEP: vectorProposal({
+    action: "sweep",
+    legs: [{ to: addr(0x101n), amount: 9n }],
+    shares: [7n, 8n, 0n],
+  }),
+  CANCEL: vectorProposal({ action: "cancel", supersedes: VEC.supersedes }),
+}
 
 describe("potSigning", () => {
   it("derives a stable per-account key and pubkey from the master secret", async () => {
@@ -33,60 +200,236 @@ describe("potSigning", () => {
 
   it("mirrors the noir pot-approval message: Poseidon2([4814, pot, chain, version, proposal])", async () => {
     const pot = await AztecAddress.random()
-    const amounts = [100n, 400n]
-    const proposalHash = computeSplitProposalHash(amounts)
+    const proposalHash = VEC.hashes.CLOSE
     const msg = computePotApprovalMessage({ potAddress: pot, ...CHAIN, proposalHash })
-    const expected = poseidon2Hash([
-      4814n,
-      pot.toBigInt(),
-      31337n,
-      1n,
-      Fr.fromString(proposalHash).toBigInt(),
-    ])
+    const expected = poseidon2Hash([4814n, pot.toBigInt(), 31337n, 1n, BigInt(proposalHash)])
     expect(msg.toBigInt()).toBe(expected)
   })
 
-  it("signs and verifies a proposal; wrong pot, chain, amounts, or key fail", async () => {
+  describe("noir vectors", () => {
+    it("reproduces the PAY hash field for field and verifies its three signatures", async () => {
+      const hash = computePotProposalHashFields({
+        action: 1,
+        salt: VEC.salt,
+        validUntil: VEC.validUntil,
+        memoHash: VEC.memoHash,
+        supersedes: Fr.ZERO,
+        recipients: [addr(0x2000n), addr(0x2001n)],
+        legAmounts: [300n, 200n],
+        shares: pad([], 10),
+        debits: pad([100n, 100n, 50n], 10),
+        savings: [Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO],
+      })
+      expect(hash).toBe(VEC.hashes.PAY)
+      const msg = computePotApprovalMessage({ potAddress: VEC.pot, ...CHAIN, proposalHash: hash })
+      for (const [i, limbs] of VEC.sigs.PAY.entries()) {
+        expect(await verifyOver(VEC.pks[i]!, sigFromLimbs(limbs), () => msg)).toBe(true)
+        expect(await verifyOver(VEC.pks[(i + 1) % 3]!, sigFromLimbs(limbs), () => msg)).toBe(false)
+      }
+    })
+
+    it.each(Object.entries(VECTOR_PROPOSALS))(
+      "reproduces the %s hash and verifies its signature",
+      async (name, proposal) => {
+        const key = name as keyof typeof VECTOR_PROPOSALS
+        expect(computePotProposalHash(proposal)).toBe(VEC.hashes[key])
+        const signature = sigFromLimbs(VEC.sigs[key])
+        const verify = (p: PotProposal) =>
+          verifyPotSignature({
+            pubkey: VEC.pks[0]!,
+            potAddress: VEC.pot,
+            ...CHAIN,
+            proposal: p,
+            signature,
+          })
+        expect(await verify(proposal)).toBe(true)
+        expect(await verify({ ...proposal, salt: new Fr(0x5a18n) })).toBe(false)
+      },
+    )
+
+    it("never verifies an approval as another action", async () => {
+      const signature = sigFromLimbs(VEC.sigs.REFUND)
+      const asClose = { ...VECTOR_PROPOSALS.REFUND, action: "close" as const }
+      expect(
+        await verifyPotSignature({
+          pubkey: VEC.pks[0]!,
+          potAddress: VEC.pot,
+          ...CHAIN,
+          proposal: asClose,
+          signature,
+        }),
+      ).toBe(false)
+      const inAsOut = { ...VECTOR_PROPOSALS.SAVINGS_IN, action: "savings-out" as const }
+      expect(computePotProposalHash(inAsOut)).not.toBe(VEC.hashes.SAVINGS_IN)
+    })
+  })
+
+  it("signs and verifies a proposal; wrong pot, chain, any field, or key fail", async () => {
     const master = Fr.random()
     const pubkey = await derivePotSigningPubkey(master)
     const potAddress = await AztecAddress.random()
-    const amounts = [250000n, 250000n]
+    const proposal = newPotProposal("pay", 2, {
+      legs: [{ to: await AztecAddress.random(), amount: 250n }],
+      debits: [125n, 125n],
+      memo: "dinner",
+    })
     const { signature, proposalHash } = await signPotProposal({
       masterSecret: master,
       potAddress,
       ...CHAIN,
-      amounts,
+      proposal,
     })
-    expect(proposalHash).toBe(computeSplitProposalHash(amounts))
+    expect(proposalHash).toBe(computePotProposalHash(proposal))
     expect(signature).toMatch(/^0x[0-9a-f]{128}$/)
     const ok = (over: Partial<Parameters<typeof verifyPotSignature>[0]>) =>
-      verifyPotSignature({ pubkey, potAddress, ...CHAIN, amounts, signature, ...over })
+      verifyPotSignature({ pubkey, potAddress, ...CHAIN, proposal, signature, ...over })
     expect(await ok({})).toBe(true)
     expect(await ok({ pubkey: encodePotPubkey(pubkey) })).toBe(true)
     expect(await ok({ potAddress: await AztecAddress.random() })).toBe(false)
     expect(await ok({ chainId: new Fr(1n) })).toBe(false)
     expect(await ok({ version: new Fr(2n) })).toBe(false)
-    expect(await ok({ amounts: [250001n, 249999n] })).toBe(false)
+    expect(await ok({ proposal: { ...proposal, debits: [126n, 124n] } })).toBe(false)
+    expect(await ok({ proposal: { ...proposal, memo: "lunch" } })).toBe(false)
+    expect(await ok({ proposal: { ...proposal, validUntil: proposal.validUntil + 1n } })).toBe(
+      false,
+    )
+    expect(await ok({ proposal: { ...proposal, supersedes: Fr.random() } })).toBe(false)
+    expect(await ok({ proposal: { ...proposal, legs: [] } })).toBe(false)
     expect(await ok({ pubkey: await derivePotSigningPubkey(Fr.random()) })).toBe(false)
     expect(await ok({ signature: "0xzz" })).toBe(false)
   })
 
-  it("round-trips the signature encoding and lays limbs into the distribute calldata", async () => {
+  it("hashes legs in order", () => {
+    const [a, b] = [addr(1n), addr(2n)]
+    const p = newPotProposal("pay", 2, {
+      legs: [
+        { to: a, amount: 1n },
+        { to: b, amount: 2n },
+      ],
+    })
+    const swapped = { ...p, legs: [p.legs[1]!, p.legs[0]!] }
+    expect(computePotProposalHash(p)).not.toBe(computePotProposalHash(swapped))
+  })
+
+  it("derives memo_hash from the memo, a settle binding or the savings setting; a cancel hashes 0", () => {
+    const base = newPotProposal("close", 2)
+    expect(computePotMemoHash(base).isZero()).toBe(true)
+    expect(computePotMemoHash({ ...base, memo: "a" }).isZero()).toBe(false)
+    const settles = { groupId: "g1", round: "r1" }
+    expect(computePotMemoHash({ ...base, settles })).toEqual(
+      canonicalHash("obsidion/pot-settles-round:1", ["g1", "r1"]),
+    )
+    const setting = { on: false, seq: 3 }
+    expect(
+      computePotMemoHash({ ...newPotProposal("savings-setting", 2), setting }).toBigInt(),
+    ).toBe(poseidon2Hash([0n, 3n]))
+    expect(computePotMemoHash({ ...newPotProposal("cancel", 2), memo: "x" }).isZero()).toBe(true)
+  })
+
+  it("names what is wrong with a proposal", () => {
+    const leg = { to: addr(5n), amount: 1n }
+    const problem = (p: PotProposal, n = 2) => potProposalProblem(p, n)
+    expect(problem(newPotProposal("pay", 2, { legs: [leg] }))).toBeNull()
+    expect(problem(newPotProposal("pay", 2))).toMatch(/recipient/)
+    expect(problem(newPotProposal("pay", 2, { legs: [leg, leg, leg] }))).toMatch(/legs/)
+    expect(problem(newPotProposal("pay", 2, { legs: [leg] }), 3)).toMatch(/one share/)
+    expect(problem(newPotProposal("refund", 2, { legs: [leg] }))).toMatch(/members only/)
+    expect(problem(newPotProposal("refund", 2))).toBeNull()
+    expect(problem(newPotProposal("close", 2))).toMatch(/nothing to pay/)
+    expect(problem(newPotProposal("close", 2, { shares: [1n, 0n], debits: [1n, 0n] }))).toMatch(
+      /debits/,
+    )
+    expect(problem(newPotProposal("cancel", 2))).toMatch(/nothing to cancel/)
+    expect(problem(newPotProposal("savings-in", 2))).toMatch(/savings/)
+    expect(
+      problem(newPotProposal("pay", 2, { legs: [leg], settles: { groupId: "g", round: "r" } })),
+    ).toMatch(/settles/)
+    expect(problem(newPotProposal("close", 2, { shares: [1n, 1n], memo: "x".repeat(49) }))).toMatch(
+      /memo/,
+    )
+  })
+
+  it("round-trips the wire form", () => {
+    for (const proposal of [
+      ...Object.values(VECTOR_PROPOSALS),
+      newPotProposal("close", 3, {
+        shares: [1n, 2n, 3n],
+        memo: "trip",
+        settles: undefined,
+      }),
+      newPotProposal("close", 2, { shares: [1n, 1n], settles: { groupId: "g", round: "7" } }),
+      newPotProposal("savings-setting", 2, { setting: { on: true, seq: 2 } }),
+    ]) {
+      const back = potProposalFromWire(JSON.parse(JSON.stringify(potProposalToWire(proposal))))
+      expect(computePotProposalHash(back)).toBe(computePotProposalHash(proposal))
+    }
+  })
+
+  it("keeps proposal and terminal nullifiers in disjoint domains", () => {
+    const nhk = Fr.random()
+    const hash = VEC.hashes.CLOSE
+    expect(potProposalNullifier(hash, nhk).toBigInt()).toBe(
+      poseidon2Hash([4820n, BigInt(hash), nhk.toBigInt()]),
+    )
+    expect(potTerminalNullifier("close", nhk).toBigInt()).toBe(
+      poseidon2Hash([4821n, 2n, nhk.toBigInt()]),
+    )
+    expect(potTerminalNullifier("refund", nhk).equals(potTerminalNullifier("close", nhk))).toBe(
+      false,
+    )
+    expect(potProposalNullifier(new Fr(2n), nhk).equals(potTerminalNullifier("close", nhk))).toBe(
+      false,
+    )
+  })
+
+  it("signs a join attestation bound to pot, slot, member and L1 account", async () => {
+    const master = Fr.random()
+    const pubkey = await derivePotSigningPubkey(master)
+    const input = {
+      potAddress: await AztecAddress.random(),
+      ...CHAIN,
+      memberIndex: 1,
+      member: await AztecAddress.random(),
+      l1Account: eth(0xbeefn),
+    }
+    expect(computePotJoinMessage(input).toBigInt()).toBe(
+      poseidon2Hash([
+        4822n,
+        input.potAddress.toBigInt(),
+        31337n,
+        1n,
+        1n,
+        input.member.toBigInt(),
+        0xbeefn,
+      ]),
+    )
+    const signature = await signPotJoin({ ...input, masterSecret: master })
+    expect(await verifyPotJoin({ ...input, pubkey, signature })).toBe(true)
+    expect(await verifyPotJoin({ ...input, memberIndex: 2, pubkey, signature })).toBe(false)
+    expect(await verifyPotJoin({ ...input, l1Account: eth(0xbeeen), pubkey, signature })).toBe(
+      false,
+    )
+    expect(
+      await verifyPotJoin({ ...input, potAddress: await AztecAddress.random(), pubkey, signature }),
+    ).toBe(false)
+  })
+
+  it("round-trips the signature encoding and lays limbs into the calldata", async () => {
     const master = Fr.random()
     const { signature } = await signPotProposal({
       masterSecret: master,
       potAddress: await AztecAddress.random(),
       ...CHAIN,
-      amounts: [1n, 2n],
+      proposal: newPotProposal("refund", 2),
     })
     const decoded = decodePotSignature(signature)
     expect(encodePotSignature(decoded)).toBe(signature)
-    const rows = buildDistributeSignatures(3, [{ memberIndex: 1, signature }])
+    const rows = buildPotSignatures(3, [{ memberIndex: 1, signature }])
     expect(rows).toHaveLength(10)
     expect(rows[0]!.every((f) => f.isZero())).toBe(true)
     expect(rows[1]).toEqual([...decoded.toLimbFields()])
     expect(rows[2]!.every((f) => f.isZero())).toBe(true)
-    expect(() => buildDistributeSignatures(3, [{ memberIndex: 3, signature }])).toThrow(
+    expect(() => buildPotSignatures(3, [{ memberIndex: 3, signature }])).toThrow(
       /outside the roster/,
     )
     expect(() => decodePotSignature("0x1234")).toThrow(/malformed/)
@@ -99,5 +442,32 @@ describe("potSigning", () => {
     expect(y).toHaveLength(10)
     expect(x[1]!.equals(pks[1]!.x) && y[1]!.equals(pks[1]!.y)).toBe(true)
     expect(x[2]!.isZero() && y[9]!.isZero()).toBe(true)
+  })
+
+  it("commits the savings token and a refund date of 0 into the immutables", async () => {
+    const members = [await AztecAddress.random(), await AztecAddress.random()]
+    const pks = await Promise.all([Fr.random(), Fr.random()].map(derivePotSigningPubkey))
+    const config = packSplitConfigData({
+      mode: "multisig",
+      threshold: 2,
+      memberCount: 2,
+      expiresAt: 0n,
+    })
+    expect(config.toBigInt()).toBe((2n << 72n) + (2n << 64n))
+    const token = await AztecAddress.random()
+    const savings = await AztecAddress.random()
+    const hash = computeSplitImmutablesHash(members, pks, config, token, savings)
+    expect(hash.toBigInt()).toBe(
+      poseidon2Hash([
+        4818n,
+        computeSplitMembersHash(members, pks).toBigInt(),
+        config.toBigInt(),
+        token.toBigInt(),
+        savings.toBigInt(),
+      ]),
+    )
+    expect(
+      computeSplitImmutablesHash(members, pks, config, token, AztecAddress.ZERO).equals(hash),
+    ).toBe(false)
   })
 })

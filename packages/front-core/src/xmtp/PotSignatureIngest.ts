@@ -1,13 +1,17 @@
 /**
- * Verified ingestion of `pot-signature` messages. A signature is
- * stored only when (1) this device holds the escrow (roster resolvable from a local link), (2) the
- * sender's tag binds to an address on the DM peer's inbox AND to the roster address at the claimed slot, (3) the wire
- * proposal hash matches the amounts, and (4) the Schnorr check against the roster-committed pubkey
- * passes. Crypto and chain binding are injected so this stays platform-neutral.
- *
- * Amounts are always in roster order.
+ * Verified ingestion of `pot-signature` messages. A signature is stored only when (1) this device
+ * holds the escrow (roster resolvable from a local link), (2) the sender's tag binds to an address
+ * on the DM peer's inbox AND to the roster address at the claimed slot, (3) the proposal is well
+ * formed for the roster and hashes to the wire's `proposalHash`, and (4) the Schnorr check against
+ * the roster-committed pubkey passes. Chain binding is injected so this stays platform-neutral.
  */
-import type { AztecPotSignatureContent } from "@obsidion/sdk"
+import {
+  computePotProposalHash,
+  potProposalFromWire,
+  potProposalProblem,
+  type AztecPotSignatureContent,
+  type PotProposalWire,
+} from "@obsidion/sdk"
 import type { PotSignatureRow, PotSignatureStore } from "../core/storages/PotSignatureStore.js"
 import { potKindOf, type PotKind } from "../core/potKind.js"
 import type { RequestReceiveStatus } from "./requestReceiverTypes.js"
@@ -27,14 +31,13 @@ export interface PotRosterResolver {
 
 export interface PotSignatureVerifier {
   /**
-   * Recomputes the proposal hash and checks the Schnorr signature against `pubkey` over the
-   * escrow-bound message. Only the chain binding (chain id, rollup version) is not derivable here,
-   * which is why this is injected. Throw when that binding is not readable yet.
+   * Checks the Schnorr signature against `pubkey` over the escrow-bound approval of `proposal`.
+   * Only the chain binding (chain id, rollup version) is not derivable here, which is why this is
+   * injected. Throw when that binding is not readable yet.
    */
   verify(input: {
     potAddress: string
-    /** Roster-ordered amounts, straight off the wire. */
-    amountsAtomic: string[]
+    proposal: PotProposalWire
     pubkey: string
     signature: string
     potKind: PotKind
@@ -48,6 +51,17 @@ export interface PotSenderBindingResolver {
 }
 
 const noopLogger: RequestReceiverLogger = { warn: () => undefined }
+
+/** The proposal's own hash, or null when it is malformed for a roster of `memberCount`. */
+export function wireProposalHash(proposal: PotProposalWire, memberCount: number): string | null {
+  try {
+    const parsed = potProposalFromWire(proposal)
+    if (potProposalProblem(parsed, memberCount)) return null
+    return computePotProposalHash(parsed)
+  } catch {
+    return null
+  }
+}
 
 export class PotSignatureIngest {
   constructor(
@@ -67,10 +81,12 @@ export class PotSignatureIngest {
 
     const memberAddress = roster.memberAddresses[content.memberIndex]
     const pubkey = roster.signerPubkeys[content.memberIndex]
+    const hash = wireProposalHash(content.proposal, roster.memberAddresses.length)
     if (
       !memberAddress ||
       !pubkey ||
-      content.amountsAtomic.length !== roster.memberAddresses.length
+      !hash ||
+      hash.toLowerCase() !== content.proposalHash.toLowerCase()
     ) {
       return { status: "ignored", reason: "invalid-pot-signature" }
     }
@@ -99,7 +115,7 @@ export class PotSignatureIngest {
     try {
       verdict = await this.verifier.verify({
         potAddress: content.potAddress,
-        amountsAtomic: content.amountsAtomic,
+        proposal: content.proposal,
         pubkey,
         signature: content.signature,
         potKind: potKindOf(content),
@@ -108,16 +124,14 @@ export class PotSignatureIngest {
       this.logger.warn("[PotSignatureIngest] verifier unavailable", { cause: String(cause) })
       return { status: "deferred", reason: "pot-verifier-unavailable" }
     }
-    if (
-      !verdict.valid ||
-      verdict.proposalHash.toLowerCase() !== content.proposalHash.toLowerCase()
-    ) {
+    if (!verdict.valid || verdict.proposalHash.toLowerCase() !== hash.toLowerCase()) {
       return { status: "ignored", reason: "invalid-pot-signature" }
     }
 
     const row: PotSignatureRow = {
-      proposalHash: verdict.proposalHash,
-      amountsAtomic: content.amountsAtomic,
+      proposalHash: hash.toLowerCase(),
+      proposal: content.proposal,
+      ...(content.bundleId && { bundleId: content.bundleId }),
       memberIndex: content.memberIndex,
       pubkey,
       signature: content.signature,

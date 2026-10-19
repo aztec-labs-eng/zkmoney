@@ -16,6 +16,7 @@ import { isGroupLedgerKind } from "../core/services/groups/ledgerWire.js"
 import { hasAddress } from "./tagForwardResolver.js"
 import type {
   GroupLedgerIngestLike,
+  PotJoinIngestLike,
   PotSignatureIngestLike,
   RequestReceiveInput,
   RequestReceiveStatus,
@@ -73,6 +74,8 @@ export class RequestReceiver {
     private readonly potSignatures?: PotSignatureIngestLike,
     /** Optional: verified group-ledger ingestion; without it those messages are ignored. */
     private readonly groupLedger?: GroupLedgerIngestLike,
+    /** Optional: verified `pot-join` ingestion; without it those messages are ignored. */
+    private readonly potJoins?: PotJoinIngestLike,
   ) {}
 
   async process(input: RequestReceiveInput): Promise<RequestReceiveStatus> {
@@ -178,6 +181,9 @@ export class RequestReceiver {
           return { status: "ignored", reason: "pot-signatures-unavailable" }
         }
         return this.potSignatures.ingest(content, senderXmtpAddresses)
+      case "pot-join":
+        if (!this.potJoins) return { status: "ignored", reason: "pot-joins-unavailable" }
+        return this.potJoins.ingest(content, senderXmtpAddresses)
     }
   }
 

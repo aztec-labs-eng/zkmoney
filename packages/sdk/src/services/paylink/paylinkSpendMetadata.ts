@@ -3,6 +3,7 @@ import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
 import { buildPaylinkCompleteAddress, type PaylinkKeyMaterial } from "./paylinkKeys.js"
 import type {
+  DepositSpendMetadataResolver,
   SpendMetadata,
   SpendMetadataResolver,
 } from "@oxide/oxide-client/token_operations_collector.js"
@@ -74,5 +75,29 @@ async function buildPaylinkSpendMetadata(input: {
     creationTxHash: input.creationTxHash,
     ownerAddressPreimage,
     masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(input.paylinkKeys.secretKey),
+  }
+}
+
+/**
+ * Resolves a deposit parked to the escrow (`store_deposit` with the escrow as recipient) into the
+ * metadata the TEE needs to spend it. Refuses any other recipient.
+ */
+export function makePaylinkDepositSpendMetadataResolver(
+  paylinkInstance: ContractInstanceWithAddress,
+  paylinkKeys: PaylinkKeyMaterial,
+): DepositSpendMetadataResolver {
+  return async (recipient) => {
+    if (!recipient.equals(paylinkInstance.address)) {
+      throw new Error(
+        `[paylinkDepositSpendMetadataResolver] deposit recipient ${recipient.toString()} is not escrow ${paylinkInstance.address.toString()}`,
+      )
+    }
+    return {
+      ownerAddressPreimage: await buildPaylinkCompleteAddress(
+        paylinkInstance,
+        paylinkKeys.publicKeys,
+      ),
+      masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(paylinkKeys.secretKey),
+    }
   }
 }

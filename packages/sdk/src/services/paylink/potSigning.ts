@@ -5,11 +5,12 @@
  * XMTP rail share. Pot payouts and ledger entries sign under separate domains, so no signature
  * carries from one to the other.
  *
- * Mirrors `libs/split_link_note`: `compute_pot_approval_message` and the
- * `[s.lo, s.hi, e.lo, e.hi]` limb layout. @zkpassport/poseidon2 matches noir stdlib's
- * `Poseidon2::hash`.
+ * Mirrors `libs/split_link_note`: the proposal hash, `compute_pot_approval_message`, the pot
+ * nullifiers and the `[s.lo, s.hi, e.lo, e.hi]` limb layout. @zkpassport/poseidon2 matches noir
+ * stdlib's `Poseidon2::hash`.
  */
 import { Fr } from "@aztec/aztec.js/fields"
+import { EthAddress } from "@aztec/aztec.js/addresses"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Schnorr, SchnorrSignature } from "@aztec/foundation/crypto/schnorr"
 import { sha256ToField } from "@aztec/foundation/crypto/sha256"
@@ -19,12 +20,18 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { Buffer } from "buffer"
 import {
   MAX_SPLIT_MEMBERS,
+  MIN_SPLIT_MEMBERS,
   SPLIT_MODE_CODES,
-  computeSplitProposalHash,
   padSplitMembers,
 } from "./processors/SplitPaylinkProcessor.js"
 import type { SplitPayoutMode } from "@obsidion/core/types"
-import type { GroupSplitKindWire } from "../../xmtp/types.js"
+import {
+  POT_ACTIONS,
+  type GroupSplitKindWire,
+  type PotAction,
+  type PotProposalWire,
+  type PotSavingsBuildWire,
+} from "../../xmtp/types.js"
 
 // Frozen 4-byte ASCII selector ("POTS"). Changing it changes every account's pot-signing key.
 const POT_SIGNING_KEY_SEPARATOR = 0x504f5453
@@ -99,14 +106,263 @@ export function potMemberStealthSecret(secret: Fr, member: AztecAddress): Fr {
   return new Fr(poseidon2Hash([POT_MEMBER_SEP, secret.toBigInt(), member.toBigInt()]))
 }
 
+// ── Pot proposals ────────────────────────────────────────────────────────────
+// Every approved pot action is one proposal: its action, a salt, a deadline, an optional proposal it
+// supersedes, up to two legs, per-slot shares or debits and a savings move. Fields an action does
+// not use are zero, so one 34-field layout hashes every action.
+
+export const POT_LEGS = 2
+export const POT_MEMO_MAX_BYTES = 48
+/** How long a new proposal stays runnable. */
+export const POT_PROPOSAL_TTL_SECONDS = 7n * 86_400n
+
+// Mirror split_link_note's separators.
+const POT_PROPOSAL_SEP = 4819n
+const POT_PROPOSAL_NULLIFIER_SEP = 4820n
+const POT_TERMINAL_NULLIFIER_SEP = 4821n
+const POT_JOIN_SEP = 4822n
+const POT_SETTLES_DOMAIN = "obsidion/pot-settles-round:1"
+
+/** Mirrors split_link_note's ACTION_* codes. */
+export const POT_ACTION_CODES: Record<PotAction, number> = {
+  "pay": 1,
+  "close": 2,
+  "refund": 3,
+  "savings-in": 4,
+  "savings-out": 5,
+  "sweep": 6,
+  "cancel": 7,
+}
+
+export type { PotAction }
+
+export interface PotLeg {
+  to: AztecAddress
+  amount: bigint
+}
+
+/** The burn a SAVINGS_IN / SAVINGS_OUT proposal approves. `build` is what signers rebuild the escrow
+ * from; it is not hashed. */
+export interface PotSavingsMove {
+  l1Executor: EthAddress
+  userPayloadHash: Fr
+  amount: bigint
+  meta: Fr[]
+  build?: PotSavingsBuildWire
+}
+
+export interface PotProposal {
+  action: PotAction
+  salt: Fr
+  /** Unix seconds; the tx must land before it. */
+  validUntil: bigint
+  memo?: string
+  supersedes?: Fr
+  legs: PotLeg[]
+  /** Roster length. CLOSE/SWEEP: each slot's payout. REFUND: the extra on top of each slot. */
+  shares: bigint[]
+  /** Roster length. PAY only. */
+  debits: bigint[]
+  savings?: PotSavingsMove
+  /** CLOSE only: the group tab round this payout settles. */
+  settles?: { groupId: string; round: string }
+}
+
+/** A proposal with a fresh salt, a 7-day deadline and zero slots. */
+export function newPotProposal(
+  action: PotAction,
+  memberCount: number,
+  partial: Partial<Omit<PotProposal, "action">> = {},
+): PotProposal {
+  const zeros = () => Array.from({ length: memberCount }, () => 0n)
+  return {
+    action,
+    salt: Fr.random(),
+    validUntil: BigInt(Math.floor(Date.now() / 1000)) + POT_PROPOSAL_TTL_SECONDS,
+    legs: [],
+    shares: zeros(),
+    debits: zeros(),
+    ...partial,
+  }
+}
+
+/** Why a proposal cannot run for a roster of `memberCount`, or null. */
+export function potProposalProblem(p: PotProposal, memberCount: number): string | null {
+  if (!POT_ACTIONS.includes(p.action)) return "unknown action"
+  if (memberCount < MIN_SPLIT_MEMBERS || memberCount > MAX_SPLIT_MEMBERS) return "bad roster size"
+  if (p.shares.length !== memberCount || p.debits.length !== memberCount) {
+    return "one share and one debit per member"
+  }
+  if ([...p.shares, ...p.debits].some((v) => v < 0n)) return "negative amount"
+  if (p.legs.length > POT_LEGS) return `at most ${POT_LEGS} legs`
+  if (p.legs.some((leg) => leg.amount <= 0n || leg.to.isZero())) return "malformed leg"
+  if (p.validUntil <= 0n || p.validUntil >= 1n << 64n) return "deadline required"
+  if (p.memo !== undefined && Buffer.byteLength(p.memo, "utf8") > POT_MEMO_MAX_BYTES) {
+    return "memo too long"
+  }
+  if ([p.memo, p.settles, p.setting].filter((v) => v !== undefined).length > 1) {
+    return "one of memo, settles or setting"
+  }
+  const savingsAction = p.action === "savings-in" || p.action === "savings-out"
+  if (savingsAction !== (p.savings !== undefined)) return "savings fields belong to savings moves"
+  if ((p.action === "savings-setting") !== (p.setting !== undefined)) {
+    return "a setting belongs to a savings-setting proposal"
+  }
+  if (p.settles && p.action !== "close") return "only a close settles a group tab"
+  const anyShare = p.shares.some((v) => v > 0n)
+  const anyDebit = p.debits.some((v) => v > 0n)
+  const legs = p.legs.length
+  switch (p.action) {
+    case "pay":
+      if (legs === 0) return "a payment needs a recipient"
+      if (anyShare) return "a payment carries no shares"
+      return null
+    case "close":
+    case "sweep":
+      if (anyDebit) return "only a payment debits slots"
+      if (legs === 0 && !anyShare) return "nothing to pay out"
+      return null
+    case "refund":
+      if (anyDebit) return "only a payment debits slots"
+      if (legs > 0) return "a refund pays members only"
+      return null
+    case "savings-in":
+    case "savings-out": {
+      if (legs > 0 || anyShare || anyDebit) return "a savings move pays no one"
+      const s = p.savings!
+      if (s.amount <= 0n) return "amount required"
+      if (s.l1Executor.isZero()) return "executor required"
+      return null
+    }
+    case "cancel":
+      if (!p.supersedes || p.supersedes.isZero()) return "nothing to cancel"
+      if (p.memo !== undefined || legs > 0 || anyShare || anyDebit)
+        return "a cancel carries nothing"
+      return null
+    case "savings-setting":
+      if (legs > 0 || anyShare || anyDebit) return "a setting pays no one"
+      if (!Number.isSafeInteger(p.setting!.seq) || p.setting!.seq < 0) return "bad setting sequence"
+      return null
+  }
+}
+
+/** The proposal's `memo_hash`: the memo, a settle binding, or the savings setting. CANCEL hashes 0. */
+export function computePotMemoHash(
+  p: Pick<PotProposal, "action" | "memo" | "settles" | "setting">,
+): Fr {
+  if (p.action === "cancel") return Fr.ZERO
+  if (p.settles) return canonicalHash(POT_SETTLES_DOMAIN, [p.settles.groupId, p.settles.round])
+  if (p.setting) return new Fr(poseidon2Hash([p.setting.on ? 1n : 0n, BigInt(p.setting.seq)]))
+  if (p.memo) return sha256ToField([asCalleeBuffer(new TextEncoder().encode(p.memo))])
+  return Fr.ZERO
+}
+
+/** The proposal as the contract's fixed-width calldata. */
+export function padPotProposal(p: PotProposal): {
+  recipients: AztecAddress[]
+  legAmounts: bigint[]
+  shares: bigint[]
+  debits: bigint[]
+  memoHash: Fr
+  supersedes: Fr
+} {
+  if (p.legs.length > POT_LEGS) throw new Error(`at most ${POT_LEGS} legs`)
+  if (p.shares.length > MAX_SPLIT_MEMBERS || p.debits.length > MAX_SPLIT_MEMBERS) {
+    throw new Error("too many slots")
+  }
+  const pad = <T>(values: T[], width: number, zero: T) => [
+    ...values,
+    ...Array.from({ length: width - values.length }, () => zero),
+  ]
+  return {
+    recipients: pad(
+      p.legs.map((leg) => leg.to),
+      POT_LEGS,
+      AztecAddress.ZERO,
+    ),
+    legAmounts: pad(
+      p.legs.map((leg) => leg.amount),
+      POT_LEGS,
+      0n,
+    ),
+    shares: pad(p.shares, MAX_SPLIT_MEMBERS, 0n),
+    debits: pad(p.debits, MAX_SPLIT_MEMBERS, 0n),
+    memoHash: computePotMemoHash(p),
+    supersedes: p.supersedes ?? Fr.ZERO,
+  }
+}
+
+/** Poseidon2 over the withdraw meta, as `move_savings` hashes it. */
+export function computePotMetaHash(meta: Fr[]): Fr {
+  return new Fr(poseidon2Hash(meta.map((f) => f.toBigInt())))
+}
+
+/** Mirrors `compute_pot_proposal_hash` field for field, over the padded calldata. `0x` + 64 hex. */
+export function computePotProposalHashFields(f: {
+  action: number
+  salt: Fr
+  validUntil: bigint
+  memoHash: Fr
+  supersedes: Fr
+  recipients: AztecAddress[]
+  legAmounts: bigint[]
+  shares: bigint[]
+  debits: bigint[]
+  savings: Fr[]
+}): string {
+  if (
+    f.recipients.length !== POT_LEGS ||
+    f.legAmounts.length !== POT_LEGS ||
+    f.shares.length !== MAX_SPLIT_MEMBERS ||
+    f.debits.length !== MAX_SPLIT_MEMBERS ||
+    f.savings.length !== 4
+  ) {
+    throw new Error("proposal fields are not padded")
+  }
+  return fieldHex(
+    poseidon2Hash([
+      POT_PROPOSAL_SEP,
+      BigInt(f.action),
+      f.salt.toBigInt(),
+      f.validUntil,
+      f.memoHash.toBigInt(),
+      f.supersedes.toBigInt(),
+      ...f.recipients.map((r) => r.toBigInt()),
+      ...f.legAmounts,
+      ...f.shares,
+      ...f.debits,
+      ...f.savings.map((v) => v.toBigInt()),
+    ]),
+  )
+}
+
+/** The proposal's hash: what every approval signs. `0x` + 64 hex. */
+export function computePotProposalHash(p: PotProposal): string {
+  const padded = padPotProposal(p)
+  return computePotProposalHashFields({
+    ...padded,
+    action: POT_ACTION_CODES[p.action],
+    salt: p.salt,
+    validUntil: p.validUntil,
+    savings: p.savings
+      ? [
+          p.savings.l1Executor.toField(),
+          p.savings.userPayloadHash,
+          new Fr(p.savings.amount),
+          computePotMetaHash(p.savings.meta),
+        ]
+      : [Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO],
+  })
+}
+
 export async function signPotProposal(args: {
   masterSecret: Fr
   potAddress: AztecAddress
   chainId: Fr
   version: Fr
-  amounts: bigint[]
+  proposal: PotProposal
 }): Promise<{ signature: string; proposalHash: string }> {
-  const proposalHash = computeSplitProposalHash(args.amounts)
+  const proposalHash = computePotProposalHash(args.proposal)
   const msg = computePotApprovalMessage({ ...args, proposalHash })
   const signature = await new Schnorr().constructSignature(
     msg,
@@ -121,19 +377,123 @@ export async function verifyPotSignature(args: {
   potAddress: AztecAddress
   chainId: Fr
   version: Fr
-  amounts: bigint[]
+  proposal: PotProposal
   signature: string
 }): Promise<boolean> {
-  try {
-    const pubkey = typeof args.pubkey === "string" ? decodePotPubkey(args.pubkey) : args.pubkey
-    const msg = computePotApprovalMessage({
-      ...args,
-      proposalHash: computeSplitProposalHash(args.amounts),
-    })
-    return await new Schnorr().verifySignature(msg, pubkey, decodePotSignature(args.signature))
-  } catch {
-    return false
+  return verifyOver(args.pubkey, args.signature, () =>
+    computePotApprovalMessage({ ...args, proposalHash: computePotProposalHash(args.proposal) }),
+  )
+}
+
+/** Marks a proposal run; `nhkApp` is the escrow's app nullifier hiding key. Not siloed. */
+export function potProposalNullifier(proposalHash: Fr | string, nhkApp: Fr): Fr {
+  const hash = typeof proposalHash === "string" ? Fr.fromString(proposalHash) : proposalHash
+  return new Fr(poseidon2Hash([POT_PROPOSAL_NULLIFIER_SEP, hash.toBigInt(), nhkApp.toBigInt()]))
+}
+
+/** Marks the pot closed or refunded. Not siloed. */
+export function potTerminalNullifier(kind: "close" | "refund", nhkApp: Fr): Fr {
+  return new Fr(
+    poseidon2Hash([POT_TERMINAL_NULLIFIER_SEP, BigInt(POT_ACTION_CODES[kind]), nhkApp.toBigInt()]),
+  )
+}
+
+/** Wire form: plain strings and numbers. */
+export function potProposalToWire(p: PotProposal): PotProposalWire {
+  const wire: PotProposalWire = {
+    action: p.action,
+    salt: p.salt.toString(),
+    validUntil: Number(p.validUntil),
+    legs: p.legs.map((leg) => ({ to: leg.to.toString(), amountAtomic: leg.amount.toString() })),
+    shares: p.shares.map(String),
+    debits: p.debits.map(String),
   }
+  if (p.memo !== undefined) wire.memo = p.memo
+  if (p.supersedes) wire.supersedes = p.supersedes.toString()
+  if (p.savings) {
+    wire.savings = {
+      l1Executor: p.savings.l1Executor.toString().toLowerCase(),
+      userPayloadHash: p.savings.userPayloadHash.toString(),
+      amountAtomic: p.savings.amount.toString(),
+      meta: p.savings.meta.map((f) => f.toString()),
+      ...(p.savings.build && { build: p.savings.build }),
+    }
+  }
+  if (p.setting) wire.setting = { ...p.setting }
+  if (p.settles) wire.settles = { ...p.settles }
+  return wire
+}
+
+/** Throws on a malformed wire proposal. */
+export function potProposalFromWire(w: PotProposalWire): PotProposal {
+  const p: PotProposal = {
+    action: w.action,
+    salt: Fr.fromString(w.salt),
+    validUntil: BigInt(w.validUntil),
+    legs: w.legs.map((leg) => ({
+      to: AztecAddress.fromStringUnsafe(leg.to),
+      amount: BigInt(leg.amountAtomic),
+    })),
+    shares: w.shares.map(BigInt),
+    debits: w.debits.map(BigInt),
+  }
+  if (w.memo !== undefined) p.memo = w.memo
+  if (w.supersedes) p.supersedes = Fr.fromString(w.supersedes)
+  if (w.savings) {
+    p.savings = {
+      l1Executor: EthAddress.fromString(w.savings.l1Executor),
+      userPayloadHash: Fr.fromString(w.savings.userPayloadHash),
+      amount: BigInt(w.savings.amountAtomic),
+      meta: w.savings.meta.map((f) => Fr.fromString(f)),
+      ...(w.savings.build && { build: w.savings.build }),
+    }
+  }
+  if (w.setting) p.setting = { ...w.setting }
+  if (w.settles) p.settles = { ...w.settles }
+  return p
+}
+
+// ── Pot join attestation ─────────────────────────────────────────────────────
+// Each member signs, with its pot key, that it holds this pot at this address and names its own L1
+// account. A creator that sent members different fragments yields different addresses, so the
+// attestations never complete.
+
+export interface PotJoinInput {
+  potAddress: AztecAddress
+  chainId: Fr
+  version: Fr
+  memberIndex: number
+  member: AztecAddress
+  l1Account: EthAddress
+}
+
+export function computePotJoinMessage(input: PotJoinInput): Fr {
+  return new Fr(
+    poseidon2Hash([
+      POT_JOIN_SEP,
+      input.potAddress.toBigInt(),
+      input.chainId.toBigInt(),
+      input.version.toBigInt(),
+      BigInt(input.memberIndex),
+      input.member.toBigInt(),
+      input.l1Account.toField().toBigInt(),
+    ]),
+  )
+}
+
+export async function signPotJoin(args: PotJoinInput & { masterSecret: Fr }): Promise<string> {
+  const signature = await new Schnorr().constructSignature(
+    computePotJoinMessage(args),
+    derivePotSigningKey(args.masterSecret),
+  )
+  return encodePotSignature(signature)
+}
+
+/** False for any malformed input; never throws. */
+export async function verifyPotJoin(
+  args: PotJoinInput & { pubkey: Point | string; signature: string },
+): Promise<boolean> {
+  return verifyOver(args.pubkey, args.signature, () => computePotJoinMessage(args))
 }
 
 // ── Group ledger (IOUs) ──────────────────────────────────────────────────────
@@ -350,7 +710,8 @@ function groupSettlementRoundMessage(input: GroupSettlementRoundSigningInput): F
   ])
 }
 
-function canonicalHash(domain: string, parts: string[]): Fr {
+/** The shared group layout above. Also used by the group chat kinds in `xmtp/groupChatSigning`. */
+export function canonicalHash(domain: string, parts: string[]): Fr {
   const encoder = new TextEncoder()
   const chunks = [domain, ...parts].map((part) => encoder.encode(part))
   const message = new Uint8Array(chunks.reduce((total, chunk) => total + 4 + chunk.length, 0))
@@ -381,7 +742,8 @@ function decimal(value: bigint | string | number): string {
   return BigInt(value).toString()
 }
 
-async function verifyOver(
+/** False for any malformed input; never throws. */
+export async function verifyOver(
   pubkey: Point | string,
   signature: string,
   message: () => Fr,
@@ -396,10 +758,7 @@ async function verifyOver(
 
 /** The contract's `[[Field; 4]; 10]` signature calldata: limbs at each signer's slot, zeros
  * elsewhere. */
-export function buildDistributeSignatures(
-  memberCount: number,
-  signatures: PotMemberSignature[],
-): Fr[][] {
+export function buildPotSignatures(memberCount: number, signatures: PotMemberSignature[]): Fr[][] {
   const rows: Fr[][] = Array.from({ length: MAX_SPLIT_MEMBERS }, () => [
     Fr.ZERO,
     Fr.ZERO,
@@ -431,9 +790,12 @@ export function padSplitSignerPubkeys(pubkeys: Point[]): { x: Fr[]; y: Fr[] } {
 const MEMBERS_HASH_SEP = 4810n
 const POT_IMMUTABLES_SEP = 4818n
 
-const fieldHex = (v: bigint): string => `0x${v.toString(16).padStart(64, "0")}`
+function fieldHex(v: bigint): string {
+  return `0x${v.toString(16).padStart(64, "0")}`
+}
 
-/** The pot's config as one field, mirroring `pack_config_data`: mode, threshold, member count, expiry. */
+/** The pot's config as one field, mirroring `pack_config_data`: mode, threshold, member count, and
+ * the refund date (0 = none). */
 export function packSplitConfigData(config: {
   mode: SplitPayoutMode
   threshold: number
@@ -467,12 +829,14 @@ export function computeSplitMembersHash(members: AztecAddress[], signerPubkeys: 
 /**
  * Mirrors `compute_pot_immutables_hash`: what the escrow address commits to. A link holder
  * derives the address from this and the link's keys; every call proves its calldata against it.
+ * `savingsToken` is zero for a pot without savings.
  */
 export function computeSplitImmutablesHash(
   members: AztecAddress[],
   signerPubkeys: Point[],
   configData: Fr,
   tokenAddress: AztecAddress,
+  savingsToken: AztecAddress,
 ): Fr {
   return Fr.fromString(
     fieldHex(
@@ -481,6 +845,7 @@ export function computeSplitImmutablesHash(
         computeSplitMembersHash(members, signerPubkeys).toBigInt(),
         configData.toBigInt(),
         tokenAddress.toBigInt(),
+        savingsToken.toBigInt(),
       ]),
     ),
   )

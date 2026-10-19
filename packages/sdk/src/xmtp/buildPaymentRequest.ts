@@ -15,6 +15,7 @@ import {
   type GroupSplitKindWire,
   type PotKindWire,
   type PotPayoutModeWire,
+  type PotProposalWire,
 } from "./types.js"
 
 export interface BuildPaymentRequestArgs {
@@ -129,7 +130,10 @@ export interface BuildPotSignatureArgs {
   potAddress: string
   networkId: string
   proposalHash: string
-  amountsAtomic: (string | bigint)[]
+  /** `potProposalToWire` form. */
+  proposal: PotProposalWire
+  /** Proposals approved together in one click share it. */
+  bundleId?: string
   memberIndex: number
   senderTag: string
   signature: string
@@ -140,8 +144,7 @@ export interface BuildPotSignatureArgs {
 }
 
 /** Build the `pot-signature` payload. `requestId` derives from the escrow, proposal, and slot, so a
- * re-broadcast of the same signature carries the same id. `amountsAtomic` is roster-ordered, which
- * is what the receiver needs to recompute the proposal hash. */
+ * re-broadcast of the same signature carries the same id. */
 export function buildPotSignature(args: BuildPotSignatureArgs): AztecPaymentRequestContent {
   const potAddress = normalizeHex(args.potAddress)
   const proposalHash = normalizeHex(args.proposalHash)
@@ -151,14 +154,41 @@ export function buildPotSignature(args: BuildPotSignatureArgs): AztecPaymentRequ
     potAddress,
     networkId: args.networkId,
     proposalHash,
-    amountsAtomic: args.amountsAtomic.map((a) => a.toString()),
+    proposal: args.proposal,
     memberIndex: args.memberIndex,
     senderTag: args.senderTag,
     signature: normalizeHex(args.signature),
   }
+  if (args.bundleId) draft.bundleId = args.bundleId
   if (args.potKind) draft.potKind = args.potKind
   if (args.potName) draft.potName = args.potName
   return AztecPaymentRequestContentSchema.parse(draft)
+}
+
+export interface BuildPotJoinArgs {
+  potAddress: string
+  networkId: string
+  memberIndex: number
+  member: string
+  l1Account: string
+  senderTag: string
+  signature: string
+}
+
+/** Build the `pot-join` attestation. One per (pot, slot), so a re-broadcast dedupes. */
+export function buildPotJoin(args: BuildPotJoinArgs): AztecPaymentRequestContent {
+  const potAddress = normalizeHex(args.potAddress)
+  return AztecPaymentRequestContentSchema.parse({
+    kind: "pot-join",
+    requestId: `pot-join-${potAddress.slice(2, 18)}-${args.memberIndex}`,
+    potAddress,
+    networkId: args.networkId,
+    memberIndex: args.memberIndex,
+    member: normalizeHex(args.member),
+    l1Account: normalizeHex(args.l1Account),
+    senderTag: args.senderTag,
+    signature: normalizeHex(args.signature),
+  })
 }
 
 export function potSignatureRequestId(

@@ -4,5 +4,4 @@ export { EmailPaylinkProcessor } from "./EmailPaylinkProcessor.js"
 export {
   SplitPaylinkProcessor,
   padSplitMembers,
-  computeSplitProposalHash,
 } from "./SplitPaylinkProcessor.js"

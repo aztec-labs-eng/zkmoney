@@ -441,32 +441,42 @@ export interface SplitContribution {
  * slot 0) alone. Committed in the config note at setup. */
 export type SplitPayoutMode = "multisig" | "creator-only"
 
-/** A decided payout share awaiting (or after) its member's pull. */
+/** A member's payout credited at close and not yet pushed to them. */
 export interface SplitPayout {
   memberIndex: number
   amount: bigint
 }
 
+/** How a pot ended: an approved close (shares) or refund (each slot back). */
+export type SplitLinkEnded = "closed" | "refunded"
+
 /** Full off-chain view of a split link, assembled from utility views + nullifier probes. */
 export interface SplitLinkStatus {
   memberCount: number
   mode: SplitPayoutMode
-  /** Signatures needed to pay out; always 1 in creator-only mode. */
+  /** Signatures needed to approve; always 1 in creator-only mode. */
   threshold: number
+  /** Refund date in unix seconds; 0 = none. Past it, anyone may push any slot to its member. */
   expiresAt: bigint
   tokenAddress: string
-  /** True once `distribute` consumed the pot — terminal. */
+  /** Zero address when the pot has no savings. */
+  savingsToken: string
+  ended: SplitLinkEnded | null
+  /** `ended !== null`. */
   settled: boolean
-  /** Pot total; 0 once settled (the pot note is gone). */
+  /** Each roster slot's total: a member's claim while open, their unpushed payout after close. */
+  slots: bigint[]
+  /** Sum of `slots`. */
   potTotal: bigint
-  /**
-   * What the escrow holds as this PXE sees it, parked deposits included. Anything above `potTotal`
-   * reached the escrow outside `fund` and waits for the creator's `credit`.
-   */
+  /** Pot-token cash the escrow holds as this PXE sees it, parked deposits included. */
   held: bigint
+  /** Savings-token balance of the pot. */
+  savingsShares: bigint
   contributions: SplitContribution[]
-  /** Unclaimed payout shares; only ever non-empty once settled. */
+  /** Payouts credited at close and not yet pushed; empty while open. */
   pendingPayouts: SplitPayout[]
+  /** Approved actions run before close. */
+  approvedActions: number
 }
 
 /**

@@ -1,16 +1,16 @@
 /**
- * PaylinkSplit lifecycle (self-paid rail; the sponsored twin lives in sponsored.test.ts). Payout
- * approval is off-chain: members sign with their pot-signing key and `distribute` carries the
- * signatures.
- *   - setup -> fund (twice, SAME amount, same member) -> sign x2 (off-chain) -> distribute -> claim x2
- *   - replay/security: under-threshold set, cross-pot signature, non-roster key all revert;
- *     signatures over a stale total revert until members re-sign (exact-sum)
- *   - creator-only mode: threshold-many non-creator signatures do not pay out, the creator's does
- *   - refund on an expired creator-only pot (refund is mode-independent)
- *   - a 5-member roster paying out and claiming all 5 shares
- *   - same-day slot allocation: same PXE and wiped-wallet (fresh PXE) second/third pots
- *   - two DIFFERENT creators opening overlapping pots back to back on the same day
- *   - distribute with amounts that don't sum to the pot reverts
+ * PaylinkSplit lifecycle (self-paid rail; the sponsored twin lives in sponsored.sandbox.test.ts).
+ * Every action but `fund` and `push` is a proposal the members sign off-chain with their pot keys.
+ *   - fund x2 -> PAY with debits; under-threshold, foreign-key, cross-pot, expired and replayed
+ *     approvals revert; a fresh salt runs
+ *   - supersede and cancel; an approval never runs at another entrypoint or as another action
+ *   - creator-only: only the creator's approval runs
+ *   - CLOSE credits shares and pushes them in the same tx; after close fund, PAY and CLOSE revert;
+ *     late money leaves through SWEEP
+ *   - REFUND after a late fund returns the late amount too
+ *   - refund date: open slots push back to their members past it, never before
+ *   - a 10-member close pushes the credits it has no room for in follow-up batches
+ *   - same-day slot allocation and two creators overlapping
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
  */
@@ -43,10 +43,14 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Point } from "@aztec/foundation/curves/grumpkin"
 import {
   derivePotSigningPubkey,
+  newPotProposal,
   signPotProposal,
+  type PotAction,
   type PotMemberSignature,
+  type PotProposal,
 } from "../../../src/services/paylink/potSigning.js"
 import type { PaylinkParams } from "../../../src/services/PaylinkService.js"
+import { computePotProposalHash as computeHash } from "../../../src/services/paylink/potSigning.js"
 
 describe("PaylinkSplit: shared-pot lifecycle", () => {
   let wallet: ObsidionWalletTest
@@ -73,25 +77,34 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
   let receiverPk: Point
   let chain: { chainId: Fr; version: Fr }
 
-  /** One member's off-chain signature over `amounts` for the pot behind `params`. */
+  /** One member's off-chain approval of `proposal` for the pot behind `params`. */
   const signFor = async (
     master: Fr,
     memberIndex: number,
     params: PaylinkParams,
-    amounts: bigint[],
+    proposal: PotProposal,
     potAddress?: AztecAddress,
   ): Promise<PotMemberSignature> => {
-    const address =
-      potAddress ??
-      (await senderService.getContractAddress(params))
+    const address = potAddress ?? (await senderService.getContractAddress(params))
     const { signature } = await signPotProposal({
       masterSecret: master,
       potAddress: address,
       ...chain,
-      amounts,
+      proposal,
     })
     return { memberIndex, signature }
   }
+
+  /** A proposal whose deadline follows the chain clock, which runs ahead of the wall clock here. */
+  const proposalFor = async (
+    action: PotAction,
+    params: PaylinkParams,
+    partial: Partial<Omit<PotProposal, "action">> = {},
+  ) =>
+    newPotProposal(action, params.members!.length, {
+      validUntil: BigInt((await getChainTimestamp(node)) + 7 * 86400),
+      ...partial,
+    })
 
   const twoMemberPot = async (
     threshold: number,
@@ -104,7 +117,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
       signerPubkeys: [senderPk, receiverPk],
       threshold,
       mode,
-      expiresAt: expiresAt ?? BigInt((await getChainTimestamp(node)) + 86400),
+      expiresAt,
       token,
       masterSecret: Fr.random(),
     })
@@ -188,150 +201,175 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     chain = { chainId: new Fr(info.l1ChainId), version: new Fr(info.rollupVersion) }
   }, 600_000)
 
-  it("setup -> fund x2 -> sign x2 off-chain -> distribute -> claim_payout x2, with the replay guards", async () => {
+  it("fund x2 -> PAY with debits, with the approval guards", async () => {
     const params = await twoMemberPot(2)
     expect(params.paylinkType).toBe(DEFAULT_CONTRACTS.paylinkSplit)
-    expect(params.members).toHaveLength(2)
-    expect(params.signerPubkeys).toHaveLength(2)
+    expect(params.potExpiresAt).toBe(0n)
 
     // Two IDENTICAL contributions by the same member accumulate — regression for the
     // consumed-authwit nullifier collision a fixed transfer nonce caused on repeats.
     await fundBy(params, 250000n)
     await fundBy(params, 250000n)
 
-    const statusFunded = await receiverService.getSplitLinkStatus(params)
-    expect(statusFunded.settled).toBe(false)
-    expect(statusFunded.potTotal).toBe(500000n)
-    expect(statusFunded.contributions).toHaveLength(2)
-    expect(statusFunded.threshold).toBe(2)
-    expect(statusFunded.memberCount).toBe(2)
-    expect(statusFunded.mode).toBe("multisig")
+    const funded = await receiverService.getSplitLinkStatus(params)
+    expect(funded.ended).toBeNull()
+    expect(funded.slots).toEqual([500000n, 0n])
+    expect(funded.contributions).toHaveLength(2)
+    expect(funded).toMatchObject({ threshold: 2, memberCount: 2, mode: "multisig" })
 
-    // Payout: 100000 to the sender, 400000 to the receiver. Both sign the same amounts off-chain.
-    const amounts = [100000n, 400000n]
-    const senderSig = await signFor(senderMaster, 0, params, amounts)
-    const receiverSig = await signFor(receiverMaster, 1, params, amounts)
+    const pay = await proposalFor("pay", params, {
+      legs: [{ to: receiverAccount.getAddress(), amount: 100000n }],
+      debits: [100000n, 0n],
+      memo: "dinner",
+    })
+    const senderSig = await signFor(senderMaster, 0, params, pay)
+    const receiverSig = await signFor(receiverMaster, 1, params, pay)
 
-    // Under threshold: the creator's lone signature does not pay out a 2-of-2 pot.
-    await expect(async () => {
-      const d = await senderService.distributeSplit(params, amounts, [senderSig])
-      await d.txPromise
-    }).rejects.toThrow(/not enough signatures/)
-
-    // A signature from a key that is not in the roster is rejected even at the right slot.
-    const strangerSig = await signFor(Fr.random(), 1, params, amounts)
-    await expect(async () => {
-      const d = await senderService.distributeSplit(params, amounts, [senderSig, strangerSig])
-      await d.txPromise
-    }).rejects.toThrow(/invalid signature/)
-
-    // Address-bound: the receiver's signature over the SAME amounts for another pot is rejected.
+    await expect(senderService.executePotProposal(params, pay, [senderSig])).rejects.toThrow(
+      /not enough signatures/,
+    )
+    const strangerSig = await signFor(Fr.random(), 1, params, pay)
+    await expect(
+      senderService.executePotProposal(params, pay, [senderSig, strangerSig]),
+    ).rejects.toThrow(/invalid signature/)
     const other = await twoMemberPot(2)
-    const otherAddress = await senderService.getContractAddress(other)
-    const foreignSig = await signFor(receiverMaster, 1, params, amounts, otherAddress)
-    await expect(async () => {
-      const d = await senderService.distributeSplit(params, amounts, [senderSig, foreignSig])
-      await d.txPromise
-    }).rejects.toThrow(/invalid signature/)
+    const foreignSig = await signFor(
+      receiverMaster,
+      1,
+      params,
+      pay,
+      await senderService.getContractAddress(other),
+    )
+    await expect(
+      senderService.executePotProposal(params, pay, [senderSig, foreignSig]),
+    ).rejects.toThrow(/invalid signature/)
+    const expired = { ...pay, validUntil: BigInt((await getChainTimestamp(node)) - 60) }
+    await expect(
+      senderService.executePotProposal(params, expired, [
+        await signFor(senderMaster, 0, params, expired),
+        await signFor(receiverMaster, 1, params, expired),
+      ]),
+    ).rejects.toThrow()
 
-    // Cover-the-pot: a contribution landing after the signatures invalidates them; members re-sign.
-    await fundBy(params, 100000n)
-    await expect(async () => {
-      const d = await senderService.distributeSplit(params, amounts, [senderSig, receiverSig])
-      await d.txPromise
-    }).rejects.toThrow(/amounts must cover the pot/)
-    const resigned = [150000n, 450000n]
-    const distribute = await senderService.distributeSplit(params, resigned, [
-      await signFor(senderMaster, 0, params, resigned),
-      await signFor(receiverMaster, 1, params, resigned),
-    ])
-    await distribute.txPromise
-
-    const statusSettled = await senderService.getSplitLinkStatus(params)
-    expect(statusSettled.settled).toBe(true)
-    expect(statusSettled.potTotal).toBe(0n)
-    expect(statusSettled.pendingPayouts).toHaveLength(2)
-
-    // Each member pulls their decided share.
     const receiverBefore = await receiverTokenService.getBalance(receiverAccount)
-    const receiverClaim = await receiverService.claimSplitPayout(params)
-    await receiverClaim.txPromise
-    const receiverAfter = await receiverTokenService.getBalance(receiverAccount)
-    expect(receiverAfter - receiverBefore).toBe(450000n)
+    await senderService.executePotProposal(params, pay, [senderSig, receiverSig])
+    expect((await receiverTokenService.getBalance(receiverAccount)) - receiverBefore).toBe(100000n)
+    const paid = await senderService.getSplitLinkStatus(params)
+    expect(paid.slots).toEqual([400000n, 0n])
+    expect(paid.approvedActions).toBe(1)
+    expect(await senderService.executedPotProposals(params, [computeHash(pay)])).toEqual([true])
 
-    const senderClaim = await senderService.claimSplitPayout(params)
-    await senderClaim.txPromise
-
-    const statusDrained = await senderService.getSplitLinkStatus(params)
-    expect(statusDrained.pendingPayouts).toHaveLength(0)
+    // The same approval runs once; the same payment under a new salt is a new proposal.
+    await expect(
+      senderService.executePotProposal(params, pay, [senderSig, receiverSig]),
+    ).rejects.toThrow()
+    const again = { ...pay, salt: Fr.random() }
+    await senderService.executePotProposal(params, again, [
+      await signFor(senderMaster, 0, params, again),
+      await signFor(receiverMaster, 1, params, again),
+    ])
+    expect((await senderService.getSplitLinkStatus(params)).slots).toEqual([300000n, 0n])
   }, 2_400_000)
 
-  it("creator-only: non-creator signatures never pay out, the creator's alone does", async () => {
+  it("supersede and cancel: a replaced or cancelled approval never runs", async () => {
+    const params = await twoMemberPot(1, "creator-only")
+    await fundBy(params, 100000n)
+    const sign = (p: PotProposal) => signFor(senderMaster, 0, params, p)
+    const leg = (amount: bigint) => ({ to: receiverAccount.getAddress(), amount })
+
+    const a = await proposalFor("pay", params, { legs: [leg(10000n)], debits: [10000n, 0n] })
+    const b = await proposalFor("pay", params, {
+      legs: [leg(20000n)],
+      debits: [20000n, 0n],
+      supersedes: new Fr(BigInt(computeHash(a))),
+    })
+    await senderService.executePotProposal(params, a, [await sign(a)])
+    await expect(senderService.executePotProposal(params, b, [await sign(b)])).rejects.toThrow()
+
+    const c = await proposalFor("pay", params, { legs: [leg(10000n)], debits: [10000n, 0n] })
+    const cancel = await proposalFor("cancel", params, {
+      supersedes: new Fr(BigInt(computeHash(c))),
+    })
+    await senderService.executePotProposal(params, cancel, [await sign(cancel)])
+    await expect(senderService.executePotProposal(params, c, [await sign(c)])).rejects.toThrow()
+    expect(await senderService.executedPotProposals(params, [computeHash(c)])).toEqual([true])
+  }, 1_800_000)
+
+  it("an approval never runs at another entrypoint or as another action", async () => {
+    const params = await twoMemberPot(1, "creator-only")
+    await fundBy(params, 100000n)
+    const pay = await proposalFor("pay", params, {
+      legs: [{ to: receiverAccount.getAddress(), amount: 1000n }],
+      debits: [1000n, 0n],
+    })
+    const paySig = await signFor(senderMaster, 0, params, pay)
+    const asClose = { ...pay, action: "close" as const, debits: [0n, 0n], shares: [99000n, 0n] }
+    await expect(senderService.executePotProposal(params, asClose, [paySig])).rejects.toThrow(
+      /invalid signature/,
+    )
+    const asCancel = {
+      ...pay,
+      action: "cancel" as const,
+      legs: [],
+      debits: [0n, 0n],
+      supersedes: Fr.random(),
+    }
+    await expect(senderService.executePotProposal(params, asCancel, [paySig])).rejects.toThrow(
+      /invalid signature/,
+    )
+
+    const refund = await proposalFor("refund", params)
+    const refundSig = await signFor(senderMaster, 0, params, refund)
+    const refundAsClose = { ...refund, action: "close" as const, shares: [100000n, 0n] }
+    await expect(
+      senderService.executePotProposal(params, refundAsClose, [refundSig]),
+    ).rejects.toThrow(/invalid signature/)
+  }, 1_800_000)
+
+  it("creator-only: a member's approval never runs, the creator's does, and close pays out at once", async () => {
     const params = await twoMemberPot(1, "creator-only")
     expect((await senderService.getSplitLinkStatus(params)).mode).toBe("creator-only")
     await fundBy(params, 300000n)
 
-    const amounts = [0n, 300000n]
-    // The receiver's valid signature is not the creator's — even though threshold is 1.
-    await expect(async () => {
-      const d = await receiverService.distributeSplit(params, amounts, [
-        await signFor(receiverMaster, 1, params, amounts),
-      ])
-      await d.txPromise
-    }).rejects.toThrow(/creator signature required/)
+    const close = await proposalFor("close", params, { shares: [0n, 300000n] })
+    await expect(
+      receiverService.executePotProposal(params, close, [
+        await signFor(receiverMaster, 1, params, close),
+      ]),
+    ).rejects.toThrow(/creator signature required/)
 
-    // Any member may execute once they hold the creator's signature.
-    const d = await receiverService.distributeSplit(params, amounts, [
-      await signFor(senderMaster, 0, params, amounts),
+    // Any member may run it once they hold the creator's approval; the share is pushed in the close.
+    const receiverBefore = await receiverTokenService.getBalance(receiverAccount)
+    const run = await receiverService.executePotProposal(params, close, [
+      await signFor(senderMaster, 0, params, close),
     ])
-    await d.txPromise
-    const settled = await receiverService.getSplitLinkStatus(params)
-    expect(settled.settled).toBe(true)
-    expect(settled.pendingPayouts).toEqual([{ memberIndex: 1, amount: 300000n }])
+    expect(run.pushTxHashes).toEqual([])
+    const closed = await receiverService.getSplitLinkStatus(params)
+    expect(closed.ended).toBe("closed")
+    expect(closed.pendingPayouts).toEqual([])
+    expect((await receiverTokenService.getBalance(receiverAccount)) - receiverBefore).toBe(300000n)
   }, 1_800_000)
 
-  it("refund works on an expired creator-only pot (refund is mode-independent)", async () => {
-    const nowSec = Math.max(await getChainTimestamp(node), Math.floor(Date.now() / 1000))
-    const params = await twoMemberPot(1, "creator-only", BigInt(nowSec + 3))
-    // The funding proof takes longer than the expiry window, so the pot is expired by the refund.
-    await fundBy(params, 120000n)
-    const before = await tokenService.getBalance(senderAccount)
-    const refund = await senderService.refundSplitLink(params)
-    await refund.txPromise
-    expect((await tokenService.getBalance(senderAccount)) - before).toBe(120000n)
-    const status = await senderService.getSplitLinkStatus(params)
-    expect(status.settled).toBe(false)
-    expect(status.potTotal).toBe(0n)
-  }, 1_800_000)
-
-  it("money that reaches the escrow outside fund pays out with the pot, and after it", async () => {
+  it("after close: fund, PAY and CLOSE revert, and late money leaves through SWEEP", async () => {
     const params = await twoMemberPot(1, "creator-only")
     await fundBy(params, 100000n)
-    // A plain transfer to the escrow: what a deposit by address becomes once it is parked.
-    const escrow = await senderService.getContractAddress(params)
-    const stray = await tokenService.sendToken(escrow, "50000", {
-      useRawAmount: true,
-      resolveSpendMetadata,
-      resolveDepositSpendMetadata,
+    const sign = (p: PotProposal) => signFor(senderMaster, 0, params, p)
+    const close = await proposalFor("close", params, { shares: [60000n, 40000n] })
+    await senderService.executePotProposal(params, close, [await sign(close)])
+
+    await expect(fundBy(params, 1000n)).rejects.toThrow()
+    const pay = await proposalFor("pay", params, {
+      legs: [{ to: receiverAccount.getAddress(), amount: 1n }],
+      debits: [0n, 0n],
     })
-    await stray.txPromise
-    const before = await senderService.getSplitLinkStatus(params)
-    expect(before.potTotal).toBe(100000n)
-    expect(before.held - before.potTotal).toBe(50000n)
+    await expect(senderService.executePotProposal(params, pay, [await sign(pay)])).rejects.toThrow()
+    const second = await proposalFor("close", params, { shares: [1n, 0n] })
+    await expect(
+      senderService.executePotProposal(params, second, [await sign(second)]),
+    ).rejects.toThrow()
 
-    // The signed amounts cover the slot and take the outside money with it.
-    const amounts = [0n, 150000n]
-    const receiverBefore = await receiverTokenService.getBalance(receiverAccount)
-    const payout = await senderService.distributeSplit(params, amounts, [
-      await signFor(senderMaster, 0, params, amounts),
-    ])
-    await payout.txPromise
-    expect((await receiverTokenService.getBalance(receiverAccount)) - receiverBefore).toBe(150000n)
-    const settled = await senderService.getSplitLinkStatus(params)
-    expect(settled.settled).toBe(true)
-    expect(settled.held).toBe(0n)
-
-    // Money arriving after the payout is paid out again, slotless: the pot stays settled.
+    // A plain transfer to the escrow, which is what a deposit by address becomes once parked.
+    const escrow = await senderService.getContractAddress(params)
     const late = await tokenService.sendToken(escrow, "20000", {
       useRawAmount: true,
       resolveSpendMetadata,
@@ -339,26 +377,62 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     })
     await late.txPromise
     expect((await senderService.getSplitLinkStatus(params)).held).toBe(20000n)
-    const again = [20000n, 0n]
-    const senderBefore = await tokenService.getBalance(senderAccount)
-    const second = await senderService.distributeSplit(
-      params,
-      again,
-      [await signFor(senderMaster, 0, params, again)],
-      { slotless: true },
-    )
-    await second.txPromise
-    expect((await tokenService.getBalance(senderAccount)) - senderBefore).toBe(20000n)
-    const after = await senderService.getSplitLinkStatus(params)
-    expect(after.settled).toBe(true)
-    expect(after.held).toBe(0n)
+
+    const stranger = await proposalFor("sweep", params, {
+      legs: [{ to: await AztecAddress.random(), amount: 20000n }],
+    })
+    await expect(
+      senderService.executePotProposal(params, stranger, [await sign(stranger)]),
+    ).rejects.toThrow(/leg outside roster/)
+    const sweep = await proposalFor("sweep", params, { shares: [0n, 20000n] })
+    await receiverService.getSplitLinkStatus(params)
+    const receiverBefore = await receiverTokenService.getBalance(receiverAccount)
+    await senderService.executePotProposal(params, sweep, [await sign(sweep)])
+    expect((await receiverTokenService.getBalance(receiverAccount)) - receiverBefore).toBe(20000n)
+    expect((await senderService.getSplitLinkStatus(params)).held).toBe(0n)
+  }, 2_400_000)
+
+  it("REFUND after a late fund returns each slot in full", async () => {
+    const params = await twoMemberPot(1, "creator-only")
+    await fundBy(params, 50000n)
+    const refund = await proposalFor("refund", params)
+    const sig = await signFor(senderMaster, 0, params, refund)
+    // Signed before this contribution: a refund pays each slot as it stands when it runs.
+    await fundBy(params, 1000n)
+    const before = await tokenService.getBalance(senderAccount)
+    await senderService.executePotProposal(params, refund, [sig])
+    expect((await tokenService.getBalance(senderAccount)) - before).toBe(51000n)
+    const status = await senderService.getSplitLinkStatus(params)
+    expect(status.ended).toBe("refunded")
+    expect(status.potTotal).toBe(0n)
   }, 1_800_000)
 
-  it("pays out a 5-member roster, every member claiming their share", async () => {
-    // Three extra roster members: initializerless accounts on the receiver PXE (no deploy, no
-    // fee juice — claims ride the sponsored FPC).
+  it("refund date: open slots push back to their members past it, never before", async () => {
+    const undated = await twoMemberPot(1, "creator-only")
+    await fundBy(undated, 10000n)
+    await expect(senderService.pushSplitSlots(undated, [0])).rejects.toThrow(/still open/)
+
+    const nowSec = Math.max(await getChainTimestamp(node), Math.floor(Date.now() / 1000))
+    const params = await twoMemberPot(1, "creator-only", BigInt(nowSec + 3))
+    // The funding proof takes longer than the refund window, so the date has passed by the push.
+    await fundBy(params, 120000n)
+    const before = await tokenService.getBalance(senderAccount)
+    // The receiver pushes the sender's slot: the money still goes to the sender.
+    const pushed = await receiverService.pushSplitCredits(params, { afterRefundDate: true })
+    expect(pushed).toHaveLength(1)
+    expect((await tokenService.getBalance(senderAccount)) - before).toBe(120000n)
+    const status = await senderService.getSplitLinkStatus(params)
+    expect(status.ended).toBeNull()
+    expect(status.potTotal).toBe(0n)
+    // Pushing an empty slot is a clean no-op.
+    await senderService.pushSplitSlots(params, [0, 1])
+  }, 1_800_000)
+
+  it("a 10-member close pushes what it has room for, and the follow-up batches push the rest", async () => {
+    // Eight extra roster members: initializerless accounts on the receiver PXE (no deploy, no
+    // fee juice). Nobody claims: pushes land on their roster addresses.
     const extras: BaseAccount[] = []
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 8; i++) {
       const manager = await receiverWallet.createSchnorrAccount(
         Fr.random(),
         Fr.random(),
@@ -374,75 +448,60 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
       ...extras.map((a) => a.getAddress()),
     ]
     const extraPks = await Promise.all(extras.map(() => derivePotSigningPubkey(Fr.random())))
-
     const params = await senderService.mintSplitLink({
       members,
       signerPubkeys: [senderPk, receiverPk, ...extraPks],
       threshold: 2,
-      expiresAt: BigInt((await getChainTimestamp(node)) + 86400),
       token,
       masterSecret: Fr.random(),
     })
+    await fundBy(params, 550000n)
 
-    await fundBy(params, 500000n)
-
-    const amounts = [60000n, 90000n, 100000n, 110000n, 140000n]
-    const distribute = await senderService.distributeSplit(params, amounts, [
-      await signFor(receiverMaster, 1, params, amounts),
-      await signFor(senderMaster, 0, params, amounts),
+    const close = await proposalFor("close", params, {
+      shares: members.map((_, i) => BigInt(10000 * (i + 1))),
+    })
+    const run = await senderService.executePotProposal(params, close, [
+      await signFor(receiverMaster, 1, params, close),
+      await signFor(senderMaster, 0, params, close),
     ])
-    await distribute.txPromise
+    const status = await senderService.getSplitLinkStatus(params)
+    expect(status.ended).toBe("closed")
+    expect(status.pendingPayouts).toEqual([])
+    expect(status.slots.every((s) => s === 0n)).toBe(true)
+    expect(run.txHash).toBeTruthy()
 
-    const settled = await senderService.getSplitLinkStatus(params)
-    expect(settled.settled).toBe(true)
-    expect(settled.pendingPayouts).toHaveLength(5)
+    // Another member finding nothing left pushes nothing. Opening the pot also registers its tags.
+    expect(await receiverService.pushSplitCredits(params)).toEqual([])
+    const extra = extras[0]!
+    const extraTokenService = await TokenService.create(receiverWallet, extra, token, teeSigner)
+    expect(await extraTokenService.getBalance(extra)).toBe(30000n)
+  }, 2_400_000)
 
-    const senderClaim = await senderService.claimSplitPayout(params)
-    await senderClaim.txPromise
-    const receiverClaim = await receiverService.claimSplitPayout(params)
-    await receiverClaim.txPromise
-    for (const [i, extra] of extras.entries()) {
-      const extraTokenService = await TokenService.create(receiverWallet, extra, token, teeSigner)
-      const extraService = new PaylinkService(
-        receiverWallet,
-        extra,
-        extraTokenService,
-        contractService,
-        undefined,
-        teeSigner,
-      )
-      const before = await extraTokenService.getBalance(extra)
-      const claim = await extraService.claimSplitPayout(params, {
-        sendOptions: { from: extra.getAddress(), fee: { paymentMethod: receiverSponsoredFee } },
-      })
-      await claim.txPromise
-      expect((await extraTokenService.getBalance(extra)) - before).toBe(amounts[i + 2]!)
-    }
-
-    const drained = await senderService.getSplitLinkStatus(params)
-    expect(drained.pendingPayouts).toHaveLength(0)
-  }, 1_800_000)
-
-  it("second pot same day: PXE fast-path and the on-chain init-nullifier scan both skip used slots", async () => {
+  it("second pot same day: the PXE skips used slots, and a wiped wallet still mints a new pot", async () => {
     const members = [senderAccount.getAddress(), receiverAccount.getAddress()]
     const masterSecret = Fr.random()
-    const mk = (svc: PaylinkService) =>
+    const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 86400)
+    const mk = (svc: PaylinkService, expiry: bigint | undefined = expiresAt) =>
       svc.mintSplitLink({
         members,
         signerPubkeys: [senderPk, receiverPk],
         threshold: 1,
-        expiresAt: BigInt(Math.floor(Date.now() / 1000) + 86400),
+        expiresAt: expiry,
         token,
         masterSecret,
       })
 
     const p1 = await mk(senderService)
-    // Same PXE: slot 0 is registered locally, so pot #2 takes the next slot.
+    // Same PXE, same config: slot 0's keys are registered locally, so pot #2 takes the next slot.
     const p2 = await mk(senderService)
     expect(p2.secret.toBigInt()).not.toBe(p1.secret.toBigInt())
+    // Another config: the slot check goes by keys, not by the address the config moves.
+    const p2b = await mk(senderService, expiresAt + 1n)
+    expect(p2b.secret.toBigInt()).not.toBe(p1.secret.toBigInt())
+    expect(p2b.secret.toBigInt()).not.toBe(p2.secret.toBigInt())
 
-    // Wiped wallet: a fresh PXE holds neither instance, so only the on-chain init nullifiers
-    // can stop it re-deriving slots 0/1 — pot #3 must mine on slot 2 without a collision.
+    // Wiped wallet: a fresh PXE holds no pot, and a pot leaves nothing on chain that its keys alone
+    // name, so the slot can repeat. The address commits to the config, so the pot is a new one.
     const freshSetup = await setupAdditionalPXE(node)
     const freshSender = freshSetup.accounts[SENDER_ACCOUNT_INDEX]!
     const freshWallet = freshSetup.wallet
@@ -458,9 +517,11 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
       undefined,
       teeSigner,
     )
-    const p3 = await mk(freshService)
-    expect(p3.secret.toBigInt()).not.toBe(p1.secret.toBigInt())
-    expect(p3.secret.toBigInt()).not.toBe(p2.secret.toBigInt())
+    const p3 = await mk(freshService, expiresAt + 2n)
+    const addresses = await Promise.all(
+      [p1, p2, p2b, p3].map(async (p) => (await senderService.getContractAddress(p)).toString()),
+    )
+    expect(new Set(addresses).size).toBe(4)
   }, 1_200_000)
 
   it("two different creators open overlapping pots back to back on the same day", async () => {
@@ -475,19 +536,16 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
       token,
       masterSecret: Fr.random(),
     })
-    const receiverPot = await receiverService.mintSplitLink(
-      {
-        members: [receiverAccount.getAddress(), senderAccount.getAddress()],
-        signerPubkeys: [receiverPk, senderPk],
-        threshold: 1,
-        expiresAt,
-        token,
-        masterSecret: Fr.random(),
-      },
-    )
+    const receiverPot = await receiverService.mintSplitLink({
+      members: [receiverAccount.getAddress(), senderAccount.getAddress()],
+      signerPubkeys: [receiverPk, senderPk],
+      threshold: 1,
+      expiresAt,
+      token,
+      masterSecret: Fr.random(),
+    })
 
-    const escrowOf = async (svc: PaylinkService, p: PaylinkParams) =>
-      svc.getContractAddress(p)
+    const escrowOf = async (svc: PaylinkService, p: PaylinkParams) => svc.getContractAddress(p)
     expect((await escrowOf(senderService, senderPot)).toString()).not.toBe(
       (await escrowOf(receiverService, receiverPot)).toString(),
     )
@@ -496,7 +554,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     // and takes the first creator's contribution without touching the first pot.
     const receiverView = await receiverService.getSplitLinkStatus(receiverPot)
     expect(receiverView.memberCount).toBe(2)
-    expect(receiverView.settled).toBe(false)
+    expect(receiverView.ended).toBeNull()
     expect(receiverView.potTotal).toBe(0n)
 
     await fundBy(senderPot, 100000n)
@@ -508,18 +566,4 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     expect((await senderService.getSplitLinkStatus(senderPot)).potTotal).toBe(100000n)
     expect((await receiverService.getSplitLinkStatus(receiverPot)).potTotal).toBe(100000n)
   }, 1_800_000)
-
-  it("distribute reverts when the amounts don't cover the pot", async () => {
-    const params = await twoMemberPot(1)
-    await fundBy(params, 100000n)
-
-    // Signs 90000 while the slots hold 100000: slot money can never be left behind by a payout.
-    const short = [90000n, 0n]
-    await expect(async () => {
-      const d = await senderService.distributeSplit(params, short, [
-        await signFor(senderMaster, 0, params, short),
-      ])
-      await d.txPromise
-    }).rejects.toThrow(/amounts must cover the pot/)
-  }, 1_200_000)
 })

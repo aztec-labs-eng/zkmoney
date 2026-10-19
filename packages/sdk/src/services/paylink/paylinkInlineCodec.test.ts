@@ -72,9 +72,7 @@ describe("paylinkInlineCodec", () => {
     const roster = await splitRoster(3)
     const memberTags = ["alice", "bob", "carol"]
     const split = expectRoundTrip(makeParams({ ...roster, memberTags }))
-    expect(split.members?.map((m) => m.toString())).toEqual(
-      roster.members.map((m) => m.toString()),
-    )
+    expect(split.members?.map((m) => m.toString())).toEqual(roster.members.map((m) => m.toString()))
     expect(split.memberTags).toEqual(memberTags)
     expect(expectRoundTrip(makeParams(roster)).memberTags).toBeUndefined()
     expect(split.signerPubkeys?.map((p, i) => p.equals(roster.signerPubkeys[i]!))).toEqual([
@@ -83,7 +81,11 @@ describe("paylinkInlineCodec", () => {
       true,
     ])
     // The config is the address, so it rides every pot link.
-    expect(split).toMatchObject({ potMode: "multisig", potThreshold: 2, potExpiresAt: 1_800_000_000n })
+    expect(split).toMatchObject({
+      potMode: "multisig",
+      potThreshold: 2,
+      potExpiresAt: 1_800_000_000n,
+    })
     const creatorOnly = expectRoundTrip(
       makeParams({ ...roster, potMode: "creator-only", potThreshold: 1 }),
     )
@@ -93,7 +95,7 @@ describe("paylinkInlineCodec", () => {
   it("refuses a pot link whose config is missing or out of shape", async () => {
     const roster = await splitRoster(2)
     expect(() => encodePaylinkInline(makeParams({ ...roster, potThreshold: 3 }))).toThrow()
-    expect(() => encodePaylinkInline(makeParams({ ...roster, potExpiresAt: 0n }))).toThrow()
+    expect(() => encodePaylinkInline(makeParams({ ...roster, potExpiresAt: -1n }))).toThrow()
     const m = cborDecode(
       Buffer.from(fromBase64Url(encodePaylinkInline(makeParams(roster))), "base64"),
     ) as Map<number, unknown>
@@ -104,6 +106,71 @@ describe("paylinkInlineCodec", () => {
         "Invalid paylink link",
       )
     }
+  })
+
+  it("carries a pot with no refund date, its savings token and its display fields", async () => {
+    const roster = await splitRoster(3)
+    const savingsToken = await AztecAddress.random()
+    const pot = expectRoundTrip(
+      makeParams({
+        ...roster,
+        potExpiresAt: 0n,
+        potSavingsToken: savingsToken,
+        potGoal: 50_000_000n,
+        potDate: 1_800_000_000,
+        potSavings: true,
+        potGroupId: "group-1",
+      }),
+    )
+    expect(pot.potExpiresAt).toBe(0n)
+    expect(pot.potSavingsToken?.equals(savingsToken)).toBe(true)
+    expect(pot).toMatchObject({
+      potGoal: 50_000_000n,
+      potDate: 1_800_000_000,
+      potSavings: true,
+      potGroupId: "group-1",
+    })
+    const bare = expectRoundTrip(makeParams(roster))
+    for (const key of [
+      "potSavingsToken",
+      "potGoal",
+      "potDate",
+      "potSavings",
+      "potGroupId",
+    ] as const) {
+      expect(bare[key], key).toBeUndefined()
+    }
+    // No savings token is the zero address, which the link leaves out.
+    expect(
+      expectRoundTrip(makeParams({ ...roster, potSavingsToken: AztecAddress.ZERO }))
+        .potSavingsToken,
+    ).toBeUndefined()
+  })
+
+  it("fails closed on a malformed pot display or savings key (16-20)", async () => {
+    const m = cborDecode(
+      Buffer.from(fromBase64Url(encodePaylinkInline(makeParams(await splitRoster(2)))), "base64"),
+    ) as Map<number, unknown>
+    for (const [key, value] of [
+      [16, "0"],
+      [16, 5],
+      [17, -1],
+      [18, "yes"],
+      [19, new Uint8Array(31)],
+      [20, ""],
+    ] as const) {
+      const bad = new Map(m)
+      bad.set(key, value)
+      expect(() => decodePaylinkInline(encMap(bad)), `key ${key}`).toThrow("Invalid paylink link")
+    }
+    const direct = cborDecode(
+      Buffer.from(
+        fromBase64Url(encodePaylinkInline(makeParams({ paylinkType: "paylinkDirect" }))),
+        "base64",
+      ),
+    ) as Map<number, unknown>
+    direct.set(18, true)
+    expect(() => decodePaylinkInline(encMap(direct))).toThrow("Invalid paylink link")
   })
 
   it("pins each flavor's type int independently of any TS declaration order", async () => {
@@ -217,9 +284,10 @@ describe("paylinkInlineCodec", () => {
   it("fails closed on a roster that is misaligned, out of range, or on the wrong flavor", async () => {
     const roster = await splitRoster(2)
     const packet = (mutate: (m: Map<number, unknown>) => void, base = makeParams(roster)) => {
-      const m = cborDecode(
-        Buffer.from(fromBase64Url(encodePaylinkInline(base)), "base64"),
-      ) as Map<number, unknown>
+      const m = cborDecode(Buffer.from(fromBase64Url(encodePaylinkInline(base)), "base64")) as Map<
+        number,
+        unknown
+      >
       mutate(m)
       return encMap(m)
     }
@@ -247,7 +315,9 @@ describe("paylinkInlineCodec", () => {
   })
 
   it("omits the escrow tag point when absent", () => {
-    expect(expectRoundTrip(makeParams({ escrowTagSecret: undefined })).escrowTagSecret).toBeUndefined()
+    expect(
+      expectRoundTrip(makeParams({ escrowTagSecret: undefined })).escrowTagSecret,
+    ).toBeUndefined()
   })
 
   it("rejects a chain id or rollup version that is not a positive integer", () => {
@@ -294,9 +364,9 @@ describe("paylinkInlineCodec", () => {
     expect(() => decodePaylinkInline(toBase64Url(Buffer.alloc(300).toString("base64")))).toThrow(
       "Invalid paylink link",
     )
-    expect(() => decodePaylinkInline(toBase64Url(Buffer.from(cborEncode([1, 2])).toString("base64")))).toThrow(
-      "Invalid paylink link",
-    )
+    expect(() =>
+      decodePaylinkInline(toBase64Url(Buffer.from(cborEncode([1, 2])).toString("base64"))),
+    ).toThrow("Invalid paylink link")
   })
 
   it("refuses a link derived against another class, chain or rollup deployment", () => {

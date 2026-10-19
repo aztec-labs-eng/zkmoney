@@ -16,7 +16,7 @@ import { privateKeyToAccount } from "viem/accounts"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
-import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@aztec/stdlib/hash"
+import { siloNullifier } from "@aztec/stdlib/hash"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
@@ -35,6 +35,7 @@ import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
 import type { PaylinkParams } from "../../../src/services/PaylinkService.js"
 import {
   derivePotSigningPubkey,
+  newPotProposal,
   signPotProposal,
 } from "../../../src/services/paylink/potSigning.js"
 import {
@@ -150,11 +151,12 @@ describe("PaylinkSplit: two creators, one day", () => {
     return leaf?.data !== undefined
   }
 
-  /** silo(fpc, H([oxide_account], DOM_SEP__CLAIM_SUBSCRIPTION)) — one subscription per L1 identity. */
+  /** silo(fpc, H([oxide_account, rail_id], DOM_SEP__CLAIM_SUBSCRIPTION)) — one subscription per L1 identity and rail. */
   const claimSubscriptionNullifier = async (bootstrapPk: Hex): Promise<Fr> => {
     const oxide = predictOxideAccount(privateKeyToAccount(bootstrapPk).address)
+    const { railId } = fixtureRail(fpc, TEST_RAIL_REGISTERED)
     const inner = await poseidon2HashWithSeparator(
-      [new Fr(BigInt(oxide))],
+      [new Fr(BigInt(oxide)), new Fr(railId)],
       DOM_SEP__CLAIM_SUBSCRIPTION,
     )
     return siloNullifier(fpc.fpcAddress, inner)
@@ -203,7 +205,7 @@ describe("PaylinkSplit: two creators, one day", () => {
     const config = { threshold: 1, expiresAt, token }
 
     // A mint is no transaction: each creator's first sponsored batch is their seed fund below,
-    // which carries the subscribe and emits the escrow's initialization nullifier.
+    // which carries the subscribe.
     const alicePot = await alice.service.mintSplitLink({
       ...config,
       members,
@@ -223,20 +225,14 @@ describe("PaylinkSplit: two creators, one day", () => {
     expect(await nullifierMined(await claimSubscriptionNullifier(alice.bootstrapPk))).toBe(true)
     expect(await nullifierMined(await claimSubscriptionNullifier(bob.bootstrapPk))).toBe(true)
 
-    // The two batch-level emissions that could have collided, pinned by value. (The third, the
-    // account's `intents_hashes` slot, is siloed by the acting account and keyed by an authwit
-    // hash over the escrow address — sponsored.test.ts pins its exact preimage.)
-    // 1. The escrow's own initialization nullifier: silo(escrow, initHash), escrow being a pure
-    //    function of the creator's paylink master secret.
+    // What could have collided. (The account's `intents_hashes` slot is siloed by the acting
+    // account and keyed by an authwit hash over the escrow address — sponsored.test.ts pins its
+    // exact preimage.)
+    // 1. The escrow address, which silos every nullifier the pot emits. A pot has no initializer,
+    //    so its keys (from the creator's paylink master secret) and its config are all it has.
     const aliceEscrow = await escrowOf(alice, alicePot)
     const bobEscrow = await escrowOf(bob, bobPot)
     expect(aliceEscrow.toString()).not.toBe(bobEscrow.toString())
-    // Paylink escrows are initializerless: the init hash is zero and only the keys move the address.
-    const aliceInit = await computeSiloedPrivateInitializationNullifier(aliceEscrow, Fr.ZERO)
-    const bobInit = await computeSiloedPrivateInitializationNullifier(bobEscrow, Fr.ZERO)
-    expect(aliceInit.toString()).not.toBe(bobInit.toString())
-    expect(await nullifierMined(aliceInit)).toBe(true)
-    expect(await nullifierMined(bobInit)).toBe(true)
 
     // 2. The ClaimFPC subscription nullifier — the one emission in the batch whose preimage does
     //    NOT name the L2 account. It is keyed by the creator's own L1 OxideAccount, so two
@@ -279,7 +275,10 @@ describe("PaylinkSplit: two creators, one day", () => {
     expect((await alice.service.getSplitLinkStatus(potA)).potTotal).toBe(FUND_AMOUNT * 2n)
     expect((await bob.service.getSplitLinkStatus(potB)).potTotal).toBe(FUND_AMOUNT * 2n)
 
-    const amounts = [FUND_AMOUNT, FUND_AMOUNT]
+    const close = newPotProposal("close", 2, {
+      shares: [FUND_AMOUNT, FUND_AMOUNT],
+      validUntil: BigInt((await getChainTimestamp(node)) + 7 * 86400),
+    })
     const info = await node.getNodeInfo()
     const signFor = async (creator: Creator, memberIndex: number, potAddress: AztecAddress) => {
       const { signature } = await signPotProposal({
@@ -287,31 +286,33 @@ describe("PaylinkSplit: two creators, one day", () => {
         potAddress,
         chainId: new Fr(info.l1ChainId),
         version: new Fr(info.rollupVersion),
-        amounts,
+        proposal: close,
       })
       return { memberIndex, signature }
     }
 
-    await alice.service.distributeSponsoredSplit(
+    const aliceBefore = await alice.tokenService.getBalance(alice.account)
+    const bobBefore = await bob.tokenService.getBalance(bob.account)
+    await alice.service.executeSponsoredPotProposal(
       potA,
-      amounts,
+      close,
       [await signFor(alice, 0, await escrowOf(alice, potA))],
       await sponsorFor(alice),
     )
-    await bob.service.distributeSponsoredSplit(
+    await bob.service.executeSponsoredPotProposal(
       potB,
-      amounts,
+      close,
       [await signFor(bob, 0, await escrowOf(bob, potB))],
       await sponsorFor(bob),
     )
-    expect((await alice.service.getSplitLinkStatus(potA)).settled).toBe(true)
-    expect((await bob.service.getSplitLinkStatus(potB)).settled).toBe(true)
+    expect((await alice.service.getSplitLinkStatus(potA)).ended).toBe("closed")
+    expect((await bob.service.getSplitLinkStatus(potB)).ended).toBe("closed")
 
-    // Four claims across two accounts and two escrows.
-    await alice.service.claimSponsoredSplitPayout(potA, await sponsorFor(alice))
-    await bob.service.claimSponsoredSplitPayout(potA, await sponsorFor(bob))
-    await bob.service.claimSponsoredSplitPayout(potB, await sponsorFor(bob))
-    await alice.service.claimSponsoredSplitPayout(potB, await sponsorFor(alice))
+    // Both shares are pushed in each close: each member is paid by both escrows.
+    expect((await alice.tokenService.getBalance(alice.account)) - aliceBefore).toBe(
+      FUND_AMOUNT * 2n,
+    )
+    expect((await bob.tokenService.getBalance(bob.account)) - bobBefore).toBe(FUND_AMOUNT * 2n)
     expect((await alice.service.getSplitLinkStatus(potA)).pendingPayouts).toHaveLength(0)
     expect((await bob.service.getSplitLinkStatus(potB)).pendingPayouts).toHaveLength(0)
   }, 3_600_000)

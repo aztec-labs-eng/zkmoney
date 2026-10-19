@@ -1,16 +1,18 @@
+import type { PotProposalWire } from "@obsidion/sdk"
 import type { IStorageAdapter, StorageLock } from "./adapter.js"
 import { POT_SIGNATURE_STORAGE_PREFIX } from "./storage-constants.js"
 
 /**
- * One member's verified off-chain payout signature for a split link. Rows are what this
- * device knows — its own signatures plus the ones gossiped to it over XMTP — never a chain-derived
- * ledger.
+ * One member's verified off-chain approval of one pot proposal. Rows are what this device knows —
+ * its own signatures plus the ones gossiped to it over XMTP — never a chain-derived ledger.
  */
 export interface PotSignatureRow {
-  /** Poseidon2 commitment to `amountsAtomic`; groups signatures into proposals. */
+  /** Poseidon2 commitment to `proposal`; groups signatures into proposals. */
   proposalHash: string
-  /** Payout amounts in roster order, base units. */
-  amountsAtomic: string[]
+  /** The proposal as signed, wire form. */
+  proposal: PotProposalWire
+  /** Shared by proposals approved together in one click. */
+  bundleId?: string
   memberIndex: number
   /** Signer's pot-signing pubkey (roster-committed). */
   pubkey: string
@@ -24,9 +26,9 @@ export interface PotSignatureRow {
 }
 
 /**
- * `IStorageAdapter`-backed store of payout signatures, one key per pot escrow address. Dedupes on
- * `(proposalHash, memberIndex)`; change listeners fire after every write so a pot screen can
- * re-read without polling.
+ * `IStorageAdapter`-backed store of proposal signatures, one key per pot escrow address. Dedupes on
+ * `(proposalHash, memberIndex)`, never on signature bytes; change listeners fire after every write
+ * so a pot screen can re-read without polling.
  */
 export class PotSignatureStore {
   private static instance: PotSignatureStore | null = null

@@ -30,7 +30,14 @@ const FRAGMENT = "frag-1"
 function signature(overrides: Partial<PotSignatureRow> = {}): PotSignatureRow {
   return {
     proposalHash: "0xPROPOSAL",
-    amountsAtomic: ["1", "2"],
+    proposal: {
+      action: "close",
+      salt: "0x" + "33".repeat(32),
+      validUntil: 1_790_000_000,
+      legs: [],
+      shares: ["1", "2"],
+      debits: ["0", "0"],
+    },
     memberIndex: 1,
     pubkey: "0xpub",
     signature: "0xsig",
@@ -135,6 +142,23 @@ describe("PotSignatureNotificationProducer", () => {
     const list = await run(build(backlog))
 
     expect(list).toHaveLength(1)
-    expect(list[0].description).toBe("6 payouts are waiting on you in Ski trip")
+    expect(list[0].description).toBe("6 proposals are waiting on you in Ski trip")
+  })
+
+  it("names what is proposed", async () => {
+    const pay = signature({
+      proposal: { ...signature().proposal, action: "pay", shares: ["0", "0"] },
+    })
+    const list = await run(build([pay]))
+    expect(list.map((n) => [n.title, n.description])).toEqual([
+      ["Payment proposed", "@bob proposed a payment from Ski trip"],
+    ])
+  })
+
+  it("stays silent for a proposal the viewer already approved", async () => {
+    const list = await run(
+      build([signature(), signature({ memberIndex: 0, mine: true, senderTag: undefined })]),
+    )
+    expect(list).toHaveLength(0)
   })
 })

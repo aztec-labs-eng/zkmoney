@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import type { AztecPotSignatureContent } from "@obsidion/sdk"
+import {
+  computePotProposalHash,
+  potProposalFromWire,
+  type AztecPotSignatureContent,
+  type PotProposalWire,
+} from "@obsidion/sdk"
 import { PotSignatureIngest, type PotRoster } from "../../src/xmtp/PotSignatureIngest"
 import type { PotSignatureRow } from "../../src/core/storages/PotSignatureStore"
 
@@ -9,13 +14,21 @@ const roster: PotRoster = {
   memberAddresses: ["0xalice", "0xbob"],
   signerPubkeys: ["0x" + "a1".repeat(64), "0x" + "b1".repeat(64)],
 }
+const proposal: PotProposalWire = {
+  action: "close" as const,
+  salt: "0x" + "13".repeat(32),
+  validUntil: 1_790_000_000,
+  legs: [],
+  shares: ["100", "400"],
+  debits: ["0", "0"],
+}
 const content: AztecPotSignatureContent = {
   kind: "pot-signature",
   requestId: "pot-sig-1",
   potAddress: POT,
   networkId: "aztec-sandbox",
-  proposalHash: "0x" + "22".repeat(32),
-  amountsAtomic: ["100", "400"],
+  proposalHash: computePotProposalHash(potProposalFromWire(proposal)),
+  proposal,
   memberIndex: 1,
   senderTag: "bob",
   signature: "0x" + "ab".repeat(64),
@@ -73,6 +86,8 @@ describe("PotSignatureIngest", () => {
     })
     expect(h.rows[0].pot).toBe(POT)
     expect(h.rows[0].row).toMatchObject({
+      proposalHash: content.proposalHash,
+      proposal,
       memberIndex: 1,
       pubkey: roster.signerPubkeys[1],
       signature: content.signature,
@@ -96,16 +111,40 @@ describe("PotSignatureIngest", () => {
     expect(h.rows).toHaveLength(0)
   })
 
-  it("ignores a slot outside the roster or an amounts list of the wrong width", async () => {
+  it("ignores a slot outside the roster, a proposal of the wrong width, a malformed one, or a hash that does not match it", async () => {
     const h = harness()
-    expect(await h.ingest.ingest({ ...content, memberIndex: 5 }, [PEER])).toEqual({
-      status: "ignored",
-      reason: "invalid-pot-signature",
-    })
-    expect(await h.ingest.ingest({ ...content, amountsAtomic: ["1", "2", "3"] }, [PEER])).toEqual({
-      status: "ignored",
-      reason: "invalid-pot-signature",
-    })
+    const ignored = { status: "ignored", reason: "invalid-pot-signature" }
+    expect(await h.ingest.ingest({ ...content, memberIndex: 5 }, [PEER])).toEqual(ignored)
+    const wide = { ...proposal, shares: ["1", "2", "3"], debits: ["0", "0", "0"] }
+    expect(
+      await h.ingest.ingest(
+        {
+          ...content,
+          proposal: wide,
+          proposalHash: computePotProposalHash(potProposalFromWire(wide)),
+        },
+        [PEER],
+      ),
+    ).toEqual(ignored)
+    const refundWithLeg = {
+      ...proposal,
+      action: "refund" as const,
+      legs: [{ to: "0x" + "44".repeat(32), amountAtomic: "1" }],
+    }
+    expect(await h.ingest.ingest({ ...content, proposal: refundWithLeg }, [PEER])).toEqual(ignored)
+    expect(
+      await h.ingest.ingest({ ...content, proposal: { ...proposal, shares: ["100", "401"] } }, [
+        PEER,
+      ]),
+    ).toEqual(ignored)
+    expect(h.rows).toHaveLength(0)
+    expect(h.verified).toHaveLength(0)
+  })
+
+  it("keeps the bundle id a signature arrived with", async () => {
+    const h = harness()
+    await h.ingest.ingest({ ...content, bundleId: "bundle-1" }, [PEER])
+    expect(h.rows[0].row.bundleId).toBe("bundle-1")
   })
 
   it("drops a sender whose tag is not bound to the DM peer or not the member at the slot", async () => {
@@ -125,7 +164,7 @@ describe("PotSignatureIngest", () => {
     })
   })
 
-  it("drops an invalid signature or a wire hash that does not match the amounts", async () => {
+  it("drops an invalid signature or a verdict over another hash", async () => {
     expect(await harness({ valid: false }).ingest.ingest(content, [PEER])).toEqual({
       status: "ignored",
       reason: "invalid-pot-signature",

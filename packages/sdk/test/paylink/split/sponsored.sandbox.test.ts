@@ -5,10 +5,11 @@
  *     account's empty-intent-set initialization nullifier)
  *   - two sponsored contributions of the SAME amount by the same member (a fixed pull nonce
  *     used to duplicate the consumed-authwit nullifier)
- *   - a member who contributed nothing claims a payout on a separate PXE (their PXE only
- *     discovers other members' sponsored contributions via the per-member escrow tag secrets)
- *   - the creator pulls their own share through the sponsored escrow-spend leg
- *   - a payout executed by one member on ANOTHER member's off-chain signature (the gossip shape)
+ *   - a member who contributed nothing is paid on a separate PXE (their PXE only discovers
+ *     other members' sponsored contributions via the per-member escrow tag secrets)
+ *   - PAY, then CLOSE with its shares pushed inside the close tx
+ *   - a refund executed by one member on ANOTHER member's off-chain signature (the gossip shape)
+ *   - a 10-member close: the executor's sponsored follow-up batches push what the close left
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
  */
@@ -29,7 +30,7 @@ import {
 } from "@aztec/stdlib/keys"
 import {
   buildClaimSponsorPayload,
-  computeIntentsOnlySignatureHash,
+  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
 import { claimFpcSponsoredFee } from "../../../src/feePaymentMethod/claimFpcBatchGas.js"
@@ -56,7 +57,10 @@ import {
 import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
 import {
   derivePotSigningPubkey,
+  newPotProposal,
   signPotProposal,
+  type PotAction,
+  type PotProposal,
 } from "../../../src/services/paylink/potSigning.js"
 import {
   type ClaimFPCFixture,
@@ -164,7 +168,7 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
     )
   }, TIMEOUT)
 
-  it("two pots, repeated same-amount funds, distribute, cross-PXE claim by a non-contributor", async () => {
+  it("three pots, repeated same-amount funds, direct and claimed payouts across PXEs", async () => {
     const userAddr = user.getAddress()
     const members = [userAddr, bAccount.getAddress()]
     const signerPubkeys = [
@@ -187,17 +191,27 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
       master: Fr,
       memberIndex: number,
       params: typeof p1,
-      amounts: bigint[],
+      proposal: PotProposal,
     ) => {
       const potAddress = await userService.getContractAddress(params)
       const { signature } = await signPotProposal({
         masterSecret: master,
         potAddress,
         ...chain,
-        amounts,
+        proposal,
       })
       return { memberIndex, signature }
     }
+    // The chain clock runs ahead of the wall clock here, so deadlines follow the chain.
+    const proposalFor = async (
+      action: PotAction,
+      params: typeof p1,
+      partial: Partial<Omit<PotProposal, "action">>,
+    ) =>
+      newPotProposal(action, params.members!.length, {
+        validUntil: BigInt((await getChainTimestamp(node)) + 7 * 86400),
+        ...partial,
+      })
 
     // Pot #1. The mint is no transaction; the creator's first sponsored batch is the first fund
     // below, where the subscribe folds in.
@@ -235,40 +249,79 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
     expect(funded.potTotal).toBe(FUND_AMOUNT * 2n)
     expect(funded.contributions).toHaveLength(2)
 
-    // Most of the pot goes to B, who put in nothing. The creator signs off-chain and executes.
-    const amounts = [100000n, 400000n]
-    await userService.distributeSponsoredSplit(
+    // B, who put in nothing, is paid from the pot. The creator signs off-chain and executes.
+    // B's PXE never saw the funding txs first-hand; opening the pot is how it finds the payment.
+    await bService.getSplitLinkStatus(p1)
+    const bBefore = await bTokenService.getBalance(bAccount)
+    const pay = await proposalFor("pay", p1, {
+      legs: [{ to: bAccount.getAddress(), amount: 150000n }],
+      debits: [150000n, 0n],
+    })
+    await userService.executeSponsoredPotProposal(
       p1,
-      amounts,
-      [await signFor(userMaster, 0, p1, amounts)],
+      pay,
+      [await signFor(userMaster, 0, p1, pay)],
       sponsor,
     )
+    expect((await bTokenService.getBalance(bAccount)) - bBefore).toBe(150000n)
+
+    // Close: B takes the rest. Two shares fit the close tx, so nothing is left to push.
+    const userBefore = await userTokenService.getBalance(user)
+    const close = await proposalFor("close", p1, { shares: [100000n, FUND_AMOUNT * 2n - 250000n] })
+    const closed = await userService.executeSponsoredPotProposal(
+      p1,
+      close,
+      [await signFor(userMaster, 0, p1, close)],
+      sponsor,
+    )
+    expect(closed.pushTxHashes).toEqual([])
     const settled = await userService.getSplitLinkStatus(p1)
-    expect(settled.settled).toBe(true)
-    expect(settled.pendingPayouts).toHaveLength(2)
-
-    // B claims from a PXE that never saw the funding txs first-hand.
-    const bBefore = await bTokenService.getBalance(bAccount)
-    const bClaim = await bService.claimSplitPayout(p1)
-    await bClaim.txPromise
-    expect((await bTokenService.getBalance(bAccount)) - bBefore).toBe(400000n)
-
-    // The creator pulls their own share through the sponsored escrow-spend leg.
-    await userService.claimSponsoredSplitPayout(p1, sponsor)
-    const drained = await userService.getSplitLinkStatus(p1)
-    expect(drained.pendingPayouts).toHaveLength(0)
+    expect(settled.ended).toBe("closed")
+    expect(settled.pendingPayouts).toHaveLength(0)
+    expect((await userTokenService.getBalance(user)) - userBefore).toBe(100000n)
 
     // Pot #2: B signs off-chain (as if gossiped over XMTP) and the CREATOR executes on B's
     // signature alone — the executor need not be a signer.
     await userService.fundSponsoredSplitLink(p2, FUND_AMOUNT, sponsor)
-    const p2Amounts = [FUND_AMOUNT, 0n]
-    await userService.distributeSponsoredSplit(
+    const refund = await proposalFor("refund", p2, {})
+    await userService.executeSponsoredPotProposal(
       p2,
-      p2Amounts,
-      [await signFor(bMaster, 1, p2, p2Amounts)],
+      refund,
+      [await signFor(bMaster, 1, p2, refund)],
       sponsor,
     )
-    expect((await userService.getSplitLinkStatus(p2)).settled).toBe(true)
+    expect((await userService.getSplitLinkStatus(p2)).ended).toBe("refunded")
+
+    // Pot #3: ten shares do not fit one sponsored close, so the executor's follow-up batches push
+    // the rest, sponsored too.
+    const others = Array.from({ length: 8 }, () => AztecAddress.random())
+    const wideMembers = [...members, ...(await Promise.all(others))]
+    const p3 = await userService.mintSplitLink({
+      members: wideMembers,
+      signerPubkeys: [
+        ...signerPubkeys,
+        ...(await Promise.all(others.map(() => derivePotSigningPubkey(Fr.random())))),
+      ],
+      threshold: 1,
+      expiresAt,
+      token,
+      masterSecret,
+    })
+    await userService.fundSponsoredSplitLink(p3, 550000n, sponsor)
+    const wide = await proposalFor("close", p3, {
+      shares: wideMembers.map((_, i) => BigInt(10000 * (i + 1))),
+    })
+    const userBeforeWide = await userTokenService.getBalance(user)
+    const wideRun = await userService.executeSponsoredPotProposal(
+      p3,
+      wide,
+      [await signFor(userMaster, 0, p3, wide)],
+      sponsor,
+    )
+    expect(wideRun.pushTxHashes.length).toBeGreaterThan(0)
+    expect((await userService.getSplitLinkStatus(p3)).pendingPayouts).toHaveLength(0)
+    expect((await userTokenService.getBalance(user)) - userBeforeWide).toBe(wide.shares[0]!)
+    expect(await bService.pushSplitCredits(p3)).toEqual([])
   })
 
   it("an empty-intent sponsored batch is once-per-account (the invariant every split leg must respect)", async () => {
@@ -296,7 +349,7 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
         innerCalls: [authCall],
         classWitnesses: [accountWitness],
         combinedAuthWitness: await userAuthProvider.createAuthWit(
-          await computeIntentsOnlySignatureHash([]),
+          await computeIntentsOnlyAuthWitHash(userAddr, await wallet.getChainInfo(), []),
         ),
       })
       return wallet.sendTx(payload, {

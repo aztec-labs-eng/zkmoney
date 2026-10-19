@@ -2,7 +2,11 @@
  * Types for the payment-request receiver. Pure ports — mounts inject store / binding / verification adapters.
  */
 
-import type { AztecPaymentRequestContent, AztecPotSignatureContent } from "@obsidion/sdk"
+import type {
+  AztecPaymentRequestContent,
+  AztecPotJoinContent,
+  AztecPotSignatureContent,
+} from "@obsidion/sdk"
 import type { GroupLedgerWireKind } from "../core/services/groups/ledgerWire.js"
 import type { PotKind } from "../core/potKind.js"
 
@@ -101,6 +105,14 @@ export interface PotSignatureIngestLike {
   ): Promise<RequestReceiveStatus>
 }
 
+/** Verified ingestion of `pot-join` attestations (`PotJoinIngest`). */
+export interface PotJoinIngestLike {
+  ingest(
+    content: AztecPotJoinContent,
+    senderXmtpAddresses: readonly string[] | undefined,
+  ): Promise<RequestReceiveStatus>
+}
+
 /**
  * Verified ingestion of the group-ledger messages. The receiver routes to it; the implementation
  * (`GroupLedgerIngest`) checks the roster, the sender binding and the entry's own signature before
@@ -138,8 +150,12 @@ export type RequestIgnoreReason =
   | "pot-signatures-unavailable"
   /** The pot address is not one this device holds a link for. */
   | "unknown-pot"
-  /** Slot outside the roster, hash/amounts mismatch, or the Schnorr check failed. */
+  /** Slot outside the roster, a malformed proposal or hash mismatch, or the Schnorr check failed. */
   | "invalid-pot-signature"
+  /** No pot-join ingestion is wired on this mount. */
+  | "pot-joins-unavailable"
+  /** Slot or member outside the roster, or the Schnorr check failed. */
+  | "invalid-pot-join"
   /** No group-ledger ingestion is wired on this mount. */
   | "group-ledger-unavailable"
   /** The group id is not one this device holds a roster for. */

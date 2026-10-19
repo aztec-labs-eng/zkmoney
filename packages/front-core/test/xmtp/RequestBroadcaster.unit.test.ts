@@ -165,7 +165,15 @@ describe("RequestBroadcaster pot extensions", () => {
       potAddress: "0x" + "11".repeat(32),
       networkId: "aztec-sandbox",
       proposalHash: "0x" + "22".repeat(32),
-      amountsAtomic: ["100", 400n],
+      proposal: {
+        action: "close" as const,
+        salt: "0x" + "33".repeat(32),
+        validUntil: 1_790_000_000,
+        legs: [],
+        shares: ["100", "400"],
+        debits: ["0", "0"],
+      },
+      bundleId: "bundle-1",
       memberIndex: 0,
       senderTag: "alice",
       signature: HEX64,
@@ -176,7 +184,8 @@ describe("RequestBroadcaster pot extensions", () => {
     })
     expect(fake.sendRequestCalls[0].content).toMatchObject({
       kind: "pot-signature",
-      amountsAtomic: ["100", "400"],
+      proposal: { action: "close", shares: ["100", "400"] },
+      bundleId: "bundle-1",
       memberIndex: 0,
       senderTag: "alice",
     })

@@ -1,5 +1,6 @@
 /**
- * PotSignatureNotificationProducer — a payout another member put up for signing.
+ * PotSignatureNotificationProducer — a proposal another member put up for approval: a payment, a
+ * payout, a refund, a savings change.
  *
  * A proposal is one notification however many members sign it: the rows are grouped by their
  * proposal hash and the earliest foreign signer is credited, so a multisig pot collecting its
@@ -10,6 +11,7 @@
  * kept in no local store, so they are outside what this producer can see.
  */
 
+import type { PotAction } from "@obsidion/sdk"
 import { normalizeGroupTag } from "../groups/ledgerTypes"
 import { sanitizePotName } from "../../potName"
 import type { PotSignatureRow, PotSignatureStore } from "../../storages/PotSignatureStore"
@@ -21,6 +23,17 @@ import { bucketBy, mintBatch, POT_ACTIVITY_WINDOW_MS } from "./potNotificationBa
 
 const PRODUCER_ID = "potSignature"
 const DOMAIN = "pot"
+
+const PROPOSAL_COPY: Record<PotAction, { title: string; what: string }> = {
+  "pay": { title: "Payment proposed", what: "a payment from" },
+  "close": { title: "Payout proposed", what: "a payout for" },
+  "refund": { title: "Refund proposed", what: "a refund for" },
+  "sweep": { title: "Payout proposed", what: "sending late money back from" },
+  "savings-in": { title: "Savings move proposed", what: "a savings move for" },
+  "savings-out": { title: "Savings move proposed", what: "a savings move for" },
+  "savings-setting": { title: "Savings change proposed", what: "a savings change for" },
+  "cancel": { title: "Cancel proposed", what: "cancelling a proposal in" },
+}
 
 /** One created pot as this device knows it. */
 export interface PotNotificationContext {
@@ -122,9 +135,12 @@ export class PotSignatureNotificationProducer implements NotificationProducer {
 
     const cutoff = this.now() - POT_ACTIVITY_WINDOW_MS
     const name = sanitizePotName(pot.name) ?? "your pot"
+    // A proposal the viewer already approved is not waiting on them.
+    const approved = new Set(rows.filter((r) => r.mine).map((r) => r.proposalHash.toLowerCase()))
     const foreign = rows.filter(
       (row) =>
         !row.mine &&
+        !approved.has(row.proposalHash.toLowerCase()) &&
         row.receivedAt >= cutoff &&
         (me.length === 0 || normalizeGroupTag(row.senderTag ?? "") !== me),
     )
@@ -133,15 +149,16 @@ export class PotSignatureNotificationProducer implements NotificationProducer {
     for (const [hash, signatures] of bucketBy(foreign, (row) => row.proposalHash.toLowerCase())) {
       const first = [...signatures].sort((a, b) => a.receivedAt - b.receivedAt)[0]!
       const who = normalizeGroupTag(first.senderTag ?? "")
+      const copy = PROPOSAL_COPY[first.proposal.action] ?? PROPOSAL_COPY.close
       proposals.push({
         id: `pot:proposal:${pot.potAddress.toLowerCase()}:${hash}`,
         producer: PRODUCER_ID,
         domain: DOMAIN,
         sourceId: pot.potAddress.toLowerCase(),
-        title: "Payout proposed",
+        title: copy.title,
         description: who
-          ? `@${who} proposed a payout for ${name}`
-          : `A payout was proposed for ${name}`,
+          ? `@${who} proposed ${copy.what} ${name}`
+          : `A proposal is waiting in ${name}`,
         timestampMs: first.receivedAt,
         systemIcon: "signature",
         severity: "info",
@@ -155,8 +172,8 @@ export class PotSignatureNotificationProducer implements NotificationProducer {
       return {
         ...newest,
         id: `pot:proposals:${pot.potAddress.toLowerCase()}:${newest.id}`,
-        title: "Payouts proposed",
-        description: `${items.length} payouts are waiting on you in ${name}`,
+        title: "Proposals waiting",
+        description: `${items.length} proposals are waiting on you in ${name}`,
       }
     }).catch((err) => {
       logger.warn("[PotSignatureNotificationProducer] mint failed:", err)
