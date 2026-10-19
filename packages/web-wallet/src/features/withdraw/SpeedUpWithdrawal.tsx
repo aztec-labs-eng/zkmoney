@@ -6,7 +6,7 @@
  * pulls the waiting one in with it. Nothing renders unless a tip would actually buy time: see
  * {@link useSpeedUpOffer}, which withdraws the offer once the epoch can no longer be tipped.
  */
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -26,6 +26,17 @@ import { getWithdrawalStore, submitSpeedUpBurn } from "./withdrawGateway"
 const AWAITING_PROOF = ["l2_mined", "awaiting_proven"]
 
 export function SpeedUpWithdrawal({ record }: { record: WithdrawalRecord }) {
+  // Only the id is taken from the prop. One caller hands over the row it held when its sheet
+  // opened, and a withdrawal that proves while that sheet sits open would otherwise still look
+  // like it were waiting, and sell a tip that buys nothing.
+  const localId = record.localId
+  const [live, setLive] = useState<WithdrawalRecord | null>(() => getWithdrawalStore().get(localId))
+  useEffect(() => {
+    const store = getWithdrawalStore()
+    setLive(store.get(localId))
+    return store.onListChanged(() => setLive(store.get(localId)))
+  }, [localId])
+
   const { obsidionWallet } = useAztecContext()
   const { tokenService } = useAssetContext()
   // Optional: this renders inside the activity sheet, which is also mounted in places that carry
@@ -38,13 +49,13 @@ export function SpeedUpWithdrawal({ record }: { record: WithdrawalRecord }) {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | undefined>(undefined)
 
-  const waiting = AWAITING_PROOF.includes(record.phase)
+  const waiting = live != null && AWAITING_PROOF.includes(live.phase)
   // The feed hides speed-up burns, so their tips are only visible in the store itself.
   const siblings = useCallback(() => getWithdrawalStore().list(), [])
   const { offer } = useSpeedUpOffer({
     active: waiting && !sending,
     node: obsidionWallet?.node,
-    record,
+    record: live ?? record,
     siblings,
   })
 
@@ -53,6 +64,12 @@ export function SpeedUpWithdrawal({ record }: { record: WithdrawalRecord }) {
 
   const tip = usdFigure(formatUnits(offer.proverTip, DEFAULT_DECIMALS))
   const start = async () => {
+    // Re-read at the click too: the quote refreshes on a timer, and the proof can land between.
+    const current = getWithdrawalStore().get(localId)
+    if (!current || !AWAITING_PROOF.includes(current.phase)) {
+      setError("This withdrawal is already through.")
+      return
+    }
     setSending(true)
     setError(undefined)
     try {
@@ -64,7 +81,7 @@ export function SpeedUpWithdrawal({ record }: { record: WithdrawalRecord }) {
           contractService,
           screener,
         },
-        record,
+        current,
         offer.proverTip,
         () => {},
       )
