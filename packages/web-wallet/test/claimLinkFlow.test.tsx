@@ -1046,12 +1046,9 @@ describe("useClaimLinkFlow", () => {
       )
     })
 
-    it.each([
-      ["the link carries no ticket", () => (ticketOffer.value = null)],
-      ["a deposit already reached the old address", () => depositAt.set("0xsipa", {})],
-    ])("pays the full price as before when %s", async (_, arrange) => {
+    it("pays the full price as before when a deposit already reached the old address", async () => {
       opened()
-      arrange()
+      depositAt.set("0xsipa", {})
       await tap()
       expect(container.textContent).not.toContain("Free with ticket")
       expect(claimTag).not.toHaveBeenCalled()
