@@ -669,6 +669,8 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
     ],
     platform_authenticator: ["yes", "no", "unknown"],
     extension: ["none", "1password", "bitwarden", "other"],
+    native_lock_create: ["applied", "skipped_accessor", "lost_race", "unsupported"],
+    native_lock_get: ["applied", "skipped_accessor", "lost_race", "unsupported"],
     made_on: [
       "unknown",
       "ios_app",
