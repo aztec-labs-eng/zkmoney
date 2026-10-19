@@ -285,11 +285,7 @@ export async function startV5Source(o: { l1RpcUrl: string; underlying: Address }
 
 export type V5Source = Awaited<ReturnType<typeof startV5Source>>
 
-/**
- * Funds `owner`'s v5 address and freezes the source: the test deposits each `V5_DEPOSITS` amount, and a runner
- * scenario of its own carries them into a proven block. Then `destinationRollup` becomes canonical in the source
- * Registry, the runner freezes the portal as a non-owner, and the source node keeps serving the frozen chain.
- */
+/** Funds and freezes the v5 source, then serves it from a snapshot after its node stops. */
 export async function fundAndFreezeV5Source(
   v5: V5Source,
   o: { l1RpcUrl: string; l1: WalletClient; owner: AztecAddress; destinationRollup: Address },
@@ -341,8 +337,17 @@ export async function fundAndFreezeV5Source(
     await anvil.stopImpersonatingAccount({ address: owner })
   }
   await v5.runner.call("freeze", { portal: v5.start.portals[0]!.label }, RUNNER_CALL)
-  await v5.runner.call("capture", { readFrom: "live-node" }, RUNNER_CALL)
+  const { frozenChain } = await v5.runner.call("capture", { readFrom: "snapshot" }, RUNNER_CALL)
+  if (!frozenChain.url || frozenChain.url === v5.nodeUrl)
+    throw new Error("The v5 runner did not return a snapshot URL")
+  await fetch(v5.nodeUrl, { signal: AbortSignal.timeout(5_000) }).then(
+    () => {
+      throw new Error("The v5 source node still serves requests after snapshot capture")
+    },
+    () => {},
+  )
   return {
+    snapshotUrl: frozenChain.url,
     descriptors,
     total: descriptors.reduce((sum, d) => sum + BigInt(d.amount), 0n),
     portal: {
