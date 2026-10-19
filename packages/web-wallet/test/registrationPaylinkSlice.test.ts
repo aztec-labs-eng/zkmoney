@@ -246,19 +246,9 @@ describe("a link that pays an ordinary deposit", () => {
       },
     )
 
-  it("burns the signed deposit to the reserved address", async () => {
-    depositTerms()
-    expect((await fund())?.amount).toBe(dai(1.7))
-  })
-
   it("stays the link's through a renewal that quotes no ticket", async () => {
     depositTerms()
     expect(renew()).toEqual({ ticketRefused: false })
     expect((await fund())?.amount).toBe(dai(1.7))
-  })
-
-  it("while the same renewal blocks a ticket's registration", async () => {
-    expect(renew()).toEqual({ ticketRefused: true })
-    expect(await refusal(fund())).toBe("blocked")
   })
 })

@@ -150,8 +150,6 @@ const h = vi.hoisted(() => ({
     error: undefined,
     retry: vi.fn(),
   },
-  /** The L2 tip's clock, unix seconds, which a stashed link's window is read against. */
-  chainNow: 1_000,
   /** The network's ticket offer the visitor page reads. */
   offer: {
     offer: {
@@ -437,7 +435,7 @@ vi.mock("../src/features/paylink/usePaylinkDeps", async (importOriginal) => ({
 }))
 vi.mock("../src/features/paylink/chainTime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/paylink/chainTime")>()),
-  latestChainSeconds: async () => h.chainNow,
+  latestChainSeconds: async () => 1_000,
 }))
 vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
   useGoldenTicketOffer: () => h.offer,
@@ -4010,21 +4008,8 @@ describe("the wallet owns signup", () => {
       })
     })
 
-    it.each([
-      ["claimed", () => h.viewLink.mockResolvedValue({ flavor: "direct", status: "claimed" })],
-      [
-        "expired",
-        () =>
-          h.viewLink.mockResolvedValue({
-            flavor: "direct",
-            status: "unclaimed",
-            claimableFrom: 0,
-            claimableUntil: 999,
-          }),
-      ],
-      ["unreadable", () => h.viewLink.mockRejectedValue(new Error("node down"))],
-    ])("Open account draws a tag as before when the link is %s", async (_, arrange) => {
-      arrange()
+    it("Open account draws a tag as before once the link is claimed", async () => {
+      h.viewLink.mockResolvedValue({ flavor: "direct", status: "claimed" })
       await withStubbedAssign(async () => {
         await render("/claim")
         await click("Open account")

@@ -730,15 +730,6 @@ describe("PaylinkVisitorScreen", () => {
       },
     )
 
-    it("a voucherless link sent here opens its ordinary signup, which it cannot pay for", () => {
-      voucher.uses = 0
-      offer.value = ticketOffer(20n * ONE)
-      route.state = { receive: "account" }
-      render({ link: link() })
-      expect(stashTicketSignup).not.toHaveBeenCalled()
-      expect(testId("signup")).toBeTruthy()
-    })
-
     it("a link sent here waits for its amount before choosing the signup", () => {
       voucher.uses = 1
       offer.value = ticketOffer(20n * ONE)

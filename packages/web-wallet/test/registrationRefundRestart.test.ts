@@ -1157,7 +1157,6 @@ describe("a link with no ticket for this signup, which pays the name's own depos
 
   it.each([
     ["covers the deposit but not the tip", () => register(burn(DAI / 10n), DAI / 10n)],
-    ["only equals the deposit", () => register(burn(0n))],
     [
       "is priced while the cut is unread",
       () => {

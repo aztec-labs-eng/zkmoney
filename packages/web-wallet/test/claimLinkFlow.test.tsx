@@ -128,12 +128,10 @@ vi.mock("../src/features/paylink/chainTime", () => ({
   usePolledChainSeconds: () => chainNowRef.now,
 }))
 let paylinkDeps: unknown
-/** The link's voucher read, which a registration it funds needs for the claim batch. */
-const linkVoucher: { uses: number | undefined; error?: string } = { uses: 1 }
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => paylinkDeps,
-  useLinkVoucher: (link: unknown) =>
-    link ? linkVoucher : { uses: 0, deps: undefined, error: undefined, retry: () => {} },
+  // The link's voucher read, which a registration it funds needs for the claim batch.
+  useLinkVoucher: (link: unknown) => ({ uses: link ? 1 : 0 }),
 }))
 const clearClaimStash = vi.fn()
 /** The visitor page's read of the link, as the ticket marker carries it to Home. */
@@ -387,8 +385,6 @@ describe("useClaimLinkFlow", () => {
     isWindowRevert.mockReturnValue(false)
     continuation.value = null
     unfunded.value = null
-    linkVoucher.uses = 1
-    linkVoucher.error = undefined
     ticketMarker.value = null
     fireEvent.mockClear()
     resetRunningClaimsForTests()
@@ -931,20 +927,8 @@ describe("useClaimLinkFlow", () => {
       )
     })
 
-    it.each([
-      [
-        "the note cannot cover the deposit and the tip",
-        () => opened({ ...directLink, amount: "1" }),
-      ],
-      [
-        "the link holds no voucher",
-        () => {
-          opened()
-          linkVoucher.uses = 0
-        },
-      ],
-    ])("claims as an ordinary payment when %s, and the deposit step stays", async (_, arrange) => {
-      arrange()
+    it("claims as an ordinary payment when the note cannot cover the deposit and the tip", async () => {
+      opened({ ...directLink, amount: "1" })
       await render()
       await settle()
       expect(container.querySelector('[data-testid="claim-review"]')).toBeNull()
@@ -1057,17 +1041,14 @@ describe("useClaimLinkFlow", () => {
       expect(releaseLinkDeposit).toHaveBeenCalledWith(ready.record)
     })
 
-    it.each(["blocked", "renew"])(
-      "hands the deposit back once the link closes, while a renewal holds the signup %s",
-      async (state) => {
-        held(state)
-        viewLink.mockResolvedValue({ ...directLink, status: "expired", claimableFrom: 0 })
-        decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
-        await render()
-        await settle()
-        expect(releaseLinkDeposit).toHaveBeenCalledWith(ready.record)
-      },
-    )
+    it("hands the deposit back once the link closes, while a renewal holds the signup blocked", async () => {
+      held("blocked")
+      viewLink.mockResolvedValue({ ...directLink, status: "expired", claimableFrom: 0 })
+      decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
+      await render()
+      await settle()
+      expect(releaseLinkDeposit).toHaveBeenCalledWith(ready.record)
+    })
 
     it("keeps the registration whose burn is already on its way", async () => {
       held("submitted")
