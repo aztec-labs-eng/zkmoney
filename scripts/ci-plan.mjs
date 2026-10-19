@@ -84,7 +84,6 @@ const externalPackageInputs = [
 // Graph-only owners: an environment-backed suite runs when its owner is affected.
 const capabilityOwners = {
   postgres: "@obsidion/ci-postgres",
-  launchCampaign: "@obsidion/ci-launch-campaign",
   sandboxSdk: "@obsidion/ci-sandbox-sdk",
   sandboxFpc: "@obsidion/ci-sandbox-fpc",
   sandboxE2e: "@obsidion/ci-sandbox-e2e",
@@ -264,7 +263,6 @@ const outputNames = {
   packageTasks: "package_tasks",
   repoChecks: "repo_checks",
   postgres: "postgres",
-  launchCampaign: "launch_campaign",
   sandbox: "sandbox",
   sandboxSdk: "sandbox_sdk",
   sandboxFpc: "sandbox_fpc",
@@ -413,7 +411,6 @@ export function capabilitiesFor(
     packageTasks: false,
     repoChecks: affected.size > 0 || external.size > 0 || repositoryFiles.length > 0 || selectAll,
     postgres: selected(capabilityOwners.postgres),
-    launchCampaign: selected(capabilityOwners.launchCampaign),
     sandboxSdk: selected(capabilityOwners.sandboxSdk),
     sandboxFpc: selected(capabilityOwners.sandboxFpc),
     sandboxE2e: selected(capabilityOwners.sandboxE2e),
@@ -450,7 +447,7 @@ export function createPlan(
     : selectProjects(taskOwners.map(({ name }) => `${name}...`))
 
   const partialPlan = {
-    version: 5,
+    version: 6,
     source: {
       base: base ?? null,
       workingTree: workingTree ?? (!base && (files?.length ?? 0) === 0),

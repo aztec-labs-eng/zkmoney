@@ -28,11 +28,10 @@ A root is a directory you run `terraform` in. Each has its own state.
 | [`accounts/staging`](accounts/staging/README.md) | `staging.zk.money` and `preview.zk.money` zones, DNSSEC, staging CI roles, cloud-console roles | `obsidion-tfstate-staging` / `iac/envs/staging/core/terraform.tfstate` | workstation only |
 | [`accounts/prod`](accounts/prod/README.md) | `zk.money` zone, DNSSEC, prod CI role, alert topics to Slack and Grafana OnCall, log forwarding to Sentinel, Mailgun DNS | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` | workstation only |
 | [`zkmoney-app`](zkmoney-app/README.md) | The app tier: VPC, ALB, RDS, ECS services, wallet host, config store, WAFs, alarms | `<tier bucket>` / `iac/envs/<env>/app/terraform.tfstate` | CI, or `tf.sh` |
-| [`launch-campaign`](launch-campaign/README.md) | The launch campaign: API Lambdas, RDS, site and invite CDNs | `<tier bucket>` / `iac/envs/<env>/launch-campaign/terraform.tfstate` | CI, or `tf.sh` |
 
 Tier buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, prod `obsidion-tfstate-prod`. All state is in `eu-west-2`, encrypted, and locked with S3 lockfiles (no DynamoDB).
 
-The two app roots take one flag, `-var environment=dev|staging|prod`. Every per-tier difference is an inline ternary in the root ([`zkmoney-app/environment.tf`](zkmoney-app/environment.tf)). A wrong flag for your credentials fails before planning: the root checks the caller's account id.
+The app root takes one flag, `-var environment=dev|staging|prod`. Every per-tier difference is an inline ternary in the root ([`zkmoney-app/environment.tf`](zkmoney-app/environment.tf)). A wrong flag for your credentials fails before planning: the root checks the caller's account id.
 
 ## Set up your workstation
 
@@ -82,7 +81,7 @@ Tools: Terraform `>= 1.10` (CI pins `1.10.5`), AWS CLI v2, the [Session Manager 
 
 ## Run Terraform
 
-Use [`scripts/tf.sh`](scripts/README.md#tfsh) for the two app roots. It picks the state bucket, keeps each tier's `.terraform` data apart (`.terraform-<env>`), sets `AWS_PROFILE=zkmoney-<env>` unless you set one, and adds `-var environment=<env>`.
+Use [`scripts/tf.sh`](scripts/README.md#tfsh) for the app root. It picks the state bucket, keeps each tier's `.terraform` data apart (`.terraform-<env>`), sets `AWS_PROFILE=zkmoney-<env>` unless you set one, and adds `-var environment=<env>`.
 
 ```sh
 iac/scripts/tf.sh staging zkmoney-app init        # once per tier
@@ -97,7 +96,6 @@ Account roots are plain `terraform` with a hard-coded backend. See each account 
 
 ```sh
 scripts/deployctl infra plan --target staging              # plan iac/zkmoney-app
-scripts/deployctl infra plan --target staging --root launch-campaign
 scripts/deployctl infra deploy --target staging --dry-run  # same as plan
 ```
 
@@ -116,7 +114,6 @@ scripts/deployctl infra deploy --target staging --dry-run  # same as plan
 | Run account-service, zkmoney-api or the JWK cron | [Service runbooks](docs/services.md) |
 | Add a new backend service | [Add a backend service](docs/services.md#add-a-backend-service) |
 | Operate the wallet CDN, `/svc` proxy or PR previews | [Web wallet hosting](docs/web-wallet-hosting.md) |
-| Operate the launch campaign | [Launch campaign runbook](docs/launch-campaign.md) |
 | Seed, rotate or add a secret | [Secrets](secrets/README.md) |
 | Find a script | [Scripts](scripts/README.md) |
 | Find or add a Terraform module | [Modules](modules/README.md) |
@@ -128,7 +125,6 @@ iac/
   accounts/          one root per AWS account: zones, DNSSEC, CI roles (workstation only)
     dev/ staging/ prod/
   zkmoney-app/       the app tier root (thin: one module call + per-tier ternaries)
-  launch-campaign/   the campaign root
   modules/
     app-tier/        what a tier is; its private submodules live in app-tier/modules/
     lib/             generic single-purpose building blocks

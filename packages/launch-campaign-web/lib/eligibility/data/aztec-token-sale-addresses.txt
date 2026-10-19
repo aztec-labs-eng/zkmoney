@@ -1,2 +1,0 @@
-# No addresses: the campaign offers no token-sale verification. The contributor and genesis-sequencer
-# whitelists are listed under the past-user category (zkmoney-addresses.txt).
