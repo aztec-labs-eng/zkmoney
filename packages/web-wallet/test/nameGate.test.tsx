@@ -223,6 +223,33 @@ describe("gates on the wallet's flows", () => {
       expect(host.textContent).toContain("Withdraw to L1")
     })
 
+    it("tells a failed read from a registration still on its way, until a read answers", async () => {
+      vi.useFakeTimers()
+      claimSponsorContext.mockRejectedValueOnce(new Error("L1 unreachable"))
+      claimSponsorContext.mockResolvedValueOnce({})
+      const seen: [boolean | undefined, boolean][] = []
+      function Probe() {
+        seen.push([
+          sponsoredRailReadiness.useSponsoredRailPending(),
+          sponsoredRailReadiness.useSponsoredRailReadFailed(),
+        ])
+        return null
+      }
+      await act(async () => {
+        root.render(
+          <>
+            <Readiness />
+            <Probe />
+          </>,
+        )
+      })
+      expect(seen.at(-1)).toEqual([true, true])
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000)
+      })
+      expect(seen.at(-1)).toEqual([false, false])
+    })
+
     it("opens a registered account's flow after the initial check succeeds", async () => {
       loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)

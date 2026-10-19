@@ -34,7 +34,7 @@ export async function sponsoredRailPending(
 /** How long the owner waits before re-asking L1 or the PXE; the sweep takes a few L1 blocks. */
 const RECHECK_INTERVAL_MS = 12_000
 
-const railPending = createExternalState<boolean | undefined>(undefined)
+const railPending = createExternalState<RegistrationPending | false | undefined>(undefined)
 
 /**
  * The one owner of {@link sponsoredRailPending} for the signed-in account: the route gate and the
@@ -58,7 +58,7 @@ export function SponsoredRailReadinessMount(): null {
         contractService,
       })
       if (!live) return
-      railPending.set(Boolean(waiting))
+      railPending.set(waiting)
       if (!waiting) return
       if (waiting.pending === "import") {
         await waitForRegistrationMessage(obsidionWallet.node, waiting.messageHash, {
@@ -84,5 +84,16 @@ export function SponsoredRailReadinessMount(): null {
  * A `false` means the account can ride the rail, not that any given batch is paid for.
  */
 export function useSponsoredRailPending(): boolean | undefined {
-  return useSyncExternalStore(railPending.subscribe, railPending.get)
+  return useSyncExternalStore(railPending.subscribe, () => {
+    const waiting = railPending.get()
+    return waiting === undefined ? undefined : waiting !== false
+  })
+}
+
+/** The last read failed: pending above means unknown, not a registration on its way. */
+export function useSponsoredRailReadFailed(): boolean {
+  return useSyncExternalStore(railPending.subscribe, () => {
+    const waiting = railPending.get()
+    return !!waiting && waiting.pending === "read-error"
+  })
 }

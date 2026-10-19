@@ -80,7 +80,10 @@ import {
   type UpgradeState,
 } from "./migrationDialog"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { useSponsoredRailPending } from "../onboarding/sponsoredRailReadiness"
+import {
+  useSponsoredRailPending,
+  useSponsoredRailReadFailed,
+} from "../onboarding/sponsoredRailReadiness"
 import { getPendingStore } from "../onboarding/webRegistration"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
@@ -148,6 +151,9 @@ export function MigrationDetectionMount() {
   // Undefined while that is being checked.
   const [registrationOnly, setRegistrationOnly] = useState<boolean>()
   const railPending = useSponsoredRailPending()
+  const railReadFailed = useSponsoredRailReadFailed()
+  // A failed readiness read is no answer: the account is neither finishing nor settled on it.
+  const railUnread = railPending === undefined || railReadFailed
   // This browser registered the account on this version, so it is not finishing an upgrade.
   const [registeredHere, setRegisteredHere] = useState<boolean>()
   const [funding, setFunding] = useState<Awaited<ReturnType<MetadataMigrationService["funding"]>>>()
@@ -447,6 +453,7 @@ export function MigrationDetectionMount() {
     nothingToMove &&
     registrationOnly === false &&
     railPending === true &&
+    !railUnread &&
     !!loadWalletIdentity()?.handle
   useEffect(() => {
     if (!obsidionAccount || !askRegisteredHere) return
@@ -564,7 +571,7 @@ export function MigrationDetectionMount() {
       (nothingToMove &&
         (!metadataFlow ||
           (registrationOnly === false &&
-            railPending !== undefined &&
+            !railUnread &&
             (!askRegisteredHere || registeredHere === true)))))
   const state: UpgradeState =
     runActive || followingRun

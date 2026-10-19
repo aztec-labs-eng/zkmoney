@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   migrate: vi.fn(),
   fee: vi.fn(),
   railPending: undefined as boolean | undefined,
+  railReadFailed: false,
   registrations: [] as { l2Address: string }[],
 }))
 
@@ -95,6 +96,7 @@ vi.mock("../src/features/migration/createWebMetadataMigration", () => ({
 }))
 vi.mock("../src/features/onboarding/sponsoredRailReadiness", () => ({
   useSponsoredRailPending: () => h.railPending,
+  useSponsoredRailReadFailed: () => h.railReadFailed,
 }))
 vi.mock("../src/features/onboarding/webRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/webRegistration")>()),
@@ -152,6 +154,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
   h.railPending = undefined
+  h.railReadFailed = false
   h.registrations = []
   h.probe.mockResolvedValue(null)
   // 0.1 tip, 0.05 old-portal cut, 0.3 arrival fee.
@@ -1414,6 +1417,23 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
       expect(upgradeStatus()).toEqual({ state: "finishing", registration: true })
       expect(detectedModal()?.textContent).toContain("Finish your upgrade")
       expect(button("Upgrade now")).toBeUndefined()
+    } finally {
+      h.account.obsidionAccount = {}
+    }
+  })
+
+  it("keeps checking, not finishing, while the readiness read fails", async () => {
+    h.railPending = true
+    h.railReadFailed = true
+    walletStorage.setItem(
+      "webwallet.identity",
+      JSON.stringify({ address: "0xabc", handle: "taga", claimedAt: 0 }),
+    )
+    h.account.obsidionAccount = { getAddress: () => ({ toString: () => "0xabc" }) }
+    try {
+      probe()
+      await render({ request: false })
+      expect(upgradeStatus()).toEqual({ state: "checking", registration: false })
     } finally {
       h.account.obsidionAccount = {}
     }
