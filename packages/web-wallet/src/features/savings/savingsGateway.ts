@@ -71,6 +71,7 @@ import {
   withdrawalOptions,
   type RescanToken,
 } from "../withdraw/withdrawGateway"
+import { executorSubsidyAt, withdrawalExecutorAt } from "../withdraw/withdrawalFee"
 import { getSavingsMoveStore } from "./savingsMoveStore"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 import { teeSignerOfToken, txAmountCap } from "../token/oxideToken"
@@ -334,6 +335,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     client,
     deployments: await deployments(),
     factory: await factory(),
+    executorReads: { executor: withdrawalExecutorAt, subsidy: executorSubsidyAt },
   })
   const quote = async (direction: SavingsDirection, amount: bigint) => {
     const result = await quoteSavingsMove(await quoteDeps(), direction, amount)
