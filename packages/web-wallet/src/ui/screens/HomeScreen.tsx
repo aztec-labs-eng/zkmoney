@@ -334,7 +334,8 @@ export function HomeScreen() {
   const totalText = hideBal ? HIDDEN : totalValue === undefined ? "—" : usdAtomicFloor(totalValue)
   const balanceText = onSavings ? savingsText : mainText
   const balanceShown = onSavings ? savings.hydrated : balanceKnown
-  const syncing = !onSavings && balanceKnown && balanceSyncing
+  // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
+  const syncing = balanceShown && balanceSyncing
   const openDeposit = () => navigate("/deposit")
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
