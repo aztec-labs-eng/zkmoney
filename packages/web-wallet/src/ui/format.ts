@@ -1,4 +1,5 @@
 import { formatUnits, getAddress, isAddress } from "viem"
+import { groupedCents } from "./groupedCents"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   AMOUNT_MAX_DECIMALS,
@@ -67,13 +68,9 @@ export function usdFigure(display: string): string {
   return `$${n.toFixed(2)}`.replace(/\.00$/, "")
 }
 
-/** `0.25 USDC` / `1,200 DAI`: a token amount to the cent, grouped, as {@link usdFigure} shows dollars. */
+/** `0.25 USDC` / `1,200 DAI`: a token amount by {@link groupedCents}. */
 export function tokenFigure(display: string, symbol: string): string {
-  const n = Number(display)
-  if (!Number.isFinite(n)) return `${display} ${symbol}`
-  if (n > 0 && n < 0.005) return `<0.01 ${symbol}`
-  const grouped = n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return `${grouped.replace(/\.00$/, "")} ${symbol}`
+  return `${groupedCents(display) ?? display} ${symbol}`
 }
 
 /** `$1,234.56` from base units. */
