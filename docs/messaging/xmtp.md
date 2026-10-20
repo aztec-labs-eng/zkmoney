@@ -37,6 +37,8 @@ For forward discovery, `RegistryTagResolver` resolves the tag to the account and
 
 Receivers prove a sender's tag by membership: the DM peer inbox's identities (`getDmPeerAddresses`) must include the bootstrap address the tag resolves to. A wallet inbox carries one identity, but XMTP lets an inbox hold several, so the check is on the list. A leaked bootstrap key can read the inbox; the key derives from the MSK, so this is the same compromise surface as the account itself.
 
+XMTP also delivers every message a wallet sends to the wallet's own other installations, and the sending installation reads it back too. Each message carries its sender inbox id (`InboxMessage.senderInboxId`), which libxmtp takes from the sender's MLS credential, not from the content. A message whose sender inbox is this wallet's own and whose claimed tag is this wallet's tag is the wallet's own message from another device. It skips the registry binding, since the DM peer is the other member, but a signed entry must still sit in this wallet's roster slot and carry a valid signature under this wallet's key. Everything else takes the peer check above, so a member forwarding the wallet's signed entry from their own inbox is still dropped. The stores dedupe by id, signature or slot, so the sending device reads its own copy as a duplicate.
+
 ## ConnectBack QR/link discovery
 
 ConnectBack provides contact discovery. It is fully serverless: there is no server upload, encrypted blob, lookup endpoint, or server-side revocation.

@@ -24,12 +24,15 @@ export const PARKED_TTL_MS = 14 * 24 * 60 * 60 * 1000
 interface ParkedRequest {
   content: AztecPaymentRequestContent
   senderXmtpAddresses: string[]
+  senderInboxId?: string
   parkedAt: number
 }
 
 type ReceiveInput = Parameters<RequestReceiverLike["process"]>[0]
 
-const keyOf = (content: AztecPaymentRequestContent) => JSON.stringify(content)
+/** Keyed by sender too: a member replaying this wallet's own entry must not evict its own copy. */
+const keyOf = (row: Pick<ParkedRequest, "content" | "senderInboxId">) =>
+  JSON.stringify([row.senderInboxId ?? null, row.content])
 
 function isParkable(result: RequestReceiveStatus): boolean {
   return result.status === "ignored" && PARKABLE.has(result.reason)
@@ -78,15 +81,19 @@ export class ParkingRequestReceiver implements RequestReceiverLike {
     let landed = 0
     for (const row of parked) {
       const result = await this.inner
-        .process({ content: row.content, senderXmtpAddresses: row.senderXmtpAddresses })
+        .process({
+          content: row.content,
+          senderXmtpAddresses: row.senderXmtpAddresses,
+          ...(row.senderInboxId ? { senderInboxId: row.senderInboxId } : {}),
+        })
         .catch((): RequestReceiveStatus => ({ status: "deferred", reason: "store-write-failure" }))
       if (isParkable(result) || result.status === "deferred") continue
-      settled.add(keyOf(row.content))
+      settled.add(keyOf(row))
       if (result.status === "accepted") landed++
     }
     if (settled.size > 0) {
       await this.locked(async () => {
-        await this.write((await this.read()).filter((r) => !settled.has(keyOf(r.content))))
+        await this.write((await this.read()).filter((r) => !settled.has(keyOf(r))))
       })
     }
     return landed
@@ -94,11 +101,12 @@ export class ParkingRequestReceiver implements RequestReceiverLike {
 
   private park(input: ReceiveInput): Promise<void> {
     return this.locked(async () => {
-      const key = keyOf(input.content)
-      const rows = (await this.read()).filter((r) => keyOf(r.content) !== key)
+      const key = keyOf(input)
+      const rows = (await this.read()).filter((r) => keyOf(r) !== key)
       rows.push({
         content: input.content,
         senderXmtpAddresses: [...input.senderXmtpAddresses],
+        ...(input.senderInboxId ? { senderInboxId: input.senderInboxId } : {}),
         parkedAt: this.now(),
       })
       await this.write(rows.slice(-MAX_PARKED))
@@ -125,6 +133,7 @@ export class ParkingRequestReceiver implements RequestReceiverLike {
           typeof r.content === "object" &&
           r.content !== null &&
           Array.isArray(r.senderXmtpAddresses) &&
+          (r.senderInboxId === undefined || typeof r.senderInboxId === "string") &&
           typeof r.parkedAt === "number" &&
           r.parkedAt >= cutoff,
       )

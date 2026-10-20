@@ -89,4 +89,68 @@ describe("ParkingRequestReceiver", () => {
     known.add("0xpot1")
     expect(await receiver.replay()).toBe(0)
   })
+
+  it("keeps the sender inbox through park and replay", async () => {
+    const known = new Set<string>()
+    const seen: (string | undefined)[] = []
+    const inner: RequestReceiverLike = {
+      process: async (input) => {
+        seen.push(input.senderInboxId)
+        const pot = (input.content as { potAddress: string }).potAddress
+        return known.has(pot)
+          ? { status: "accepted", kind: "pot-signature" }
+          : { status: "ignored", reason: "unknown-pot" }
+      },
+    }
+    const receiver = new ParkingRequestReceiver(inner, new InMemoryStorageAdapter())
+    await receiver.process({
+      content: signature(1),
+      senderXmtpAddresses: ["0xa"],
+      senderInboxId: "inbox-me",
+    })
+    known.add("0xpot1")
+    expect(await receiver.replay()).toBe(1)
+    expect(seen).toEqual(["inbox-me", "inbox-me"])
+  })
+
+  it("replays a row parked before the sender inbox was kept", async () => {
+    const storage = new InMemoryStorageAdapter()
+    await storage.setItem(
+      "@obsidion/xmtp-parked-requests",
+      JSON.stringify([
+        { content: signature(1), senderXmtpAddresses: ["0xa"], parkedAt: Date.now() },
+      ]),
+    )
+    const seen: { senderInboxId?: string }[] = []
+    const inner: RequestReceiverLike = {
+      process: async (input) => (seen.push(input), { status: "accepted", kind: "pot-signature" }),
+    }
+    expect(await new ParkingRequestReceiver(inner, storage).replay()).toBe(1)
+    expect(seen[0]).not.toHaveProperty("senderInboxId")
+    expect(JSON.parse((await storage.getItem("@obsidion/xmtp-parked-requests"))!)).toEqual([])
+  })
+
+  it("does not let a peer's copy of the same content evict this wallet's own parked copy", async () => {
+    const storage = new InMemoryStorageAdapter()
+    const known = new Set<string>()
+    const inner = receiverFor(known)
+    const receiver = new ParkingRequestReceiver(inner, storage)
+    await receiver.process({
+      content: signature(1),
+      senderXmtpAddresses: ["0xb"],
+      senderInboxId: "inbox-me",
+    })
+    await receiver.process({
+      content: signature(1),
+      senderXmtpAddresses: ["0xb"],
+      senderInboxId: "inbox-bob",
+    })
+    const parked = JSON.parse((await storage.getItem("@obsidion/xmtp-parked-requests"))!)
+    expect(parked.map((r: { senderInboxId: string }) => r.senderInboxId)).toEqual([
+      "inbox-me",
+      "inbox-bob",
+    ])
+    known.add("0xpot1")
+    expect(await receiver.replay()).toBe(2)
+  })
 })

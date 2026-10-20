@@ -38,6 +38,7 @@
     "test:active-tab": "node --test --test-concurrency=1 test/browser/activeTab.browser.mjs",
     "test:qr": "vitest run --config vitest.qr.config.ts",
     "test:reports": "vitest run --config vitest.reports.config.ts",
+    "test:xmtp-self-sync": "vitest run --config vitest.xmtp.config.ts",
     "test:passkey-rp-browser": "node test/browser/passkeyRp.browser.mjs"
   },
   "dependencies": {

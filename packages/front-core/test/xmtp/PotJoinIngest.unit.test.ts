@@ -25,6 +25,7 @@ const content = buildPotJoin({
 function harness(verify: PotJoinVerifier["verify"] = async () => true) {
   const store = new PotJoinStore(new InMemoryStorageAdapter())
   const verified: unknown[] = []
+  const lookups: string[] = []
   const ingest = new PotJoinIngest(
     store,
     { resolvePotRoster: async (address) => (address === POT ? roster : null) },
@@ -34,9 +35,13 @@ function harness(verify: PotJoinVerifier["verify"] = async () => true) {
         return verify(input)
       },
     },
-    { resolveTagIdentity: async () => ({ xmtpAddress: PEER, l2Address: MEMBERS[1] }) },
+    {
+      resolveTagIdentity: async (tag) => (
+        lookups.push(tag), { xmtpAddress: PEER, l2Address: MEMBERS[1] }
+      ),
+    },
   )
-  return { store, ingest, verified }
+  return { store, ingest, verified, lookups }
 }
 
 describe("PotJoinIngest", () => {
@@ -78,5 +83,42 @@ describe("PotJoinIngest", () => {
         throw new Error("chain not readable")
       }).ingest.ingest(content, [PEER]),
     ).toEqual({ status: "deferred", reason: "pot-verifier-unavailable" })
+  })
+})
+
+describe("PotJoinIngest — this wallet's own join from its other device", () => {
+  const own = { tag: "bob", l2Address: MEMBERS[1]! }
+  const ALICE_PEER = "0xpeeralice"
+
+  it("stores it as mine with no registry read, and the signing device sees a duplicate", async () => {
+    const { store, ingest, lookups, verified } = harness()
+    expect(await ingest.ingest(content, [ALICE_PEER], own)).toEqual({
+      status: "accepted",
+      kind: "pot-join",
+    })
+    expect(lookups).toEqual([])
+    expect(verified[0]).toMatchObject({ pubkey: roster.signerPubkeys[1] })
+    const [row] = await store.list(POT)
+    expect(row).toMatchObject({ memberIndex: 1, member: MEMBERS[1], mine: true })
+    expect(row!.senderTag).toBeUndefined()
+    expect(await ingest.ingest(content, [ALICE_PEER], own)).toEqual({ status: "duplicate" })
+  })
+
+  it("refuses a slot that is not this wallet's, and a bad signature", async () => {
+    expect(
+      await harness().ingest.ingest(content, [ALICE_PEER], { tag: "bob", l2Address: MEMBERS[0]! }),
+    ).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
+    expect(await harness(async () => false).ingest.ingest(content, [ALICE_PEER], own)).toEqual({
+      status: "ignored",
+      reason: "invalid-pot-join",
+    })
+  })
+
+  it("takes the peer path for a tag that is not this wallet's", async () => {
+    const { ingest, lookups } = harness()
+    expect(
+      await ingest.ingest(content, [ALICE_PEER], { tag: "carol", l2Address: MEMBERS[1]! }),
+    ).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
+    expect(lookups).toEqual(["bob"])
   })
 })

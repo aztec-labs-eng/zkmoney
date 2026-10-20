@@ -4,7 +4,7 @@ import {
   TagValidationError,
   type RegistryTagResolution,
 } from "../../src/core/services/RegistryTagResolver"
-import { createClaimedTagVerifier } from "../../src/xmtp/tagForwardResolver"
+import { createClaimedTagVerifier, ownClaim } from "../../src/xmtp/tagForwardResolver"
 
 const SENDER = "0xAbCdef0000000000000000000000000000001234"
 const INBOX_KEY = "0x" + "33".repeat(20)
@@ -54,5 +54,20 @@ describe("createClaimedTagVerifier", () => {
       throw new Error("registry unreachable")
     })
     await expect(down("bob", [SENDER])).rejects.toThrow("registry unreachable")
+  })
+})
+
+describe("ownClaim", () => {
+  const own = { tag: "alice", l2Address: L2 }
+
+  it("matches this wallet's own tag however it is spelled", () => {
+    expect(ownClaim(own, " @Alice ")).toBe(own)
+  })
+
+  it("refuses another tag, an empty one, or no own inbox", () => {
+    expect(ownClaim(own, "bob")).toBeNull()
+    expect(ownClaim(own, "")).toBeNull()
+    expect(ownClaim(own, null)).toBeNull()
+    expect(ownClaim(undefined, "alice")).toBeNull()
   })
 })

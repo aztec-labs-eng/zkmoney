@@ -10,12 +10,14 @@ import {
   resolveAssetConstants,
   type SignalAcceptedInput,
 } from "@obsidion/front-core"
+import { buildPaymentRequestAccepted } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import type { PotInvite } from "../paylink/potDraft"
 import { potInviteRequestId } from "../paylink/potDraft"
 import { isDemoMode } from "../../dev/demoFlag"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
+import { sendOrQueue } from "../group/messageOutbox"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { verifyTag } from "./registryResolution"
 import {
@@ -51,14 +53,20 @@ export { ownPotSigningPubkey }
 
 /**
  * The accept signal. Without it landing the creator cannot seat this member, so anything short of
- * a delivery is raised rather than returned as a status.
+ * a delivery is raised rather than returned as a status. Before this tab's messaging starts it
+ * waits in the outbox instead.
  */
 async function sendAccepted(
-  recipientXmtpAddress: string,
+  creatorTag: string,
   args: Omit<SignalAcceptedInput, "recipientXmtpAddress">,
 ): Promise<void> {
+  const recipientXmtpAddress = await resolveXmtpAddress(creatorTag)
+  if (!recipientXmtpAddress) throw new Error(`@${creatorTag} has no messaging address`)
   const broadcaster = getRequestBroadcaster()
-  if (!broadcaster) throw new Error("messaging is not ready. Try again in a moment")
+  if (!broadcaster) {
+    await sendOrQueue(args.requestId, [creatorTag], buildPaymentRequestAccepted(args))
+    return
+  }
   const result = await broadcaster.signalAccepted({ ...args, recipientXmtpAddress })
   if (result.status !== "sent") {
     throw new Error(`join could not be delivered (${result.reason})`)
@@ -74,9 +82,7 @@ export async function acceptRequestById(id: string): Promise<boolean> {
   const target = await store.findById(id)
   if (!target?.contactTag) return false
   const signingPubkey = await ownPotSigningPubkey()
-  const xmtpAddress = await resolveXmtpAddress(target.contactTag)
-  if (!xmtpAddress) throw new Error(`@${target.contactTag} has no messaging address`)
-  await sendAccepted(xmtpAddress, {
+  await sendAccepted(target.contactTag, {
     requestId: id,
     networkId: target.networkId ?? getActiveNetworkId()!,
     signingPubkey,
@@ -96,9 +102,7 @@ export async function joinPotByInviteLink(invite: PotInvite): Promise<void> {
   if (!myTag) throw new Error("wallet identity not ready")
   if (myTag.toLowerCase() === invite.creatorTag) throw new Error("this is your own invite")
   const signingPubkey = await ownPotSigningPubkey()
-  const xmtpAddress = await resolveXmtpAddress(invite.creatorTag)
-  if (!xmtpAddress) throw new Error(`@${invite.creatorTag} has no messaging address`)
-  await sendAccepted(xmtpAddress, {
+  await sendAccepted(invite.creatorTag, {
     requestId: potInviteRequestId(invite.draftId, myTag),
     networkId: getActiveNetworkId()!,
     signingPubkey,

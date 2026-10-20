@@ -35,6 +35,12 @@ describe("inviteRowState", () => {
     expect(row.canResend).toBe(true)
   })
 
+  it("says a queued invite goes out once messaging starts, without the failure tone", () => {
+    const row = outstanding({ delivery: { delivered: false, reason: "queued" } })
+    expect(row.label).toBe("Sends when messaging starts")
+    expect(row.tone).toBeUndefined()
+  })
+
   it("never offers a resend to a member who has joined", () => {
     const row = inviteRowState({ joined: true, joinLabel: "Joined ✓", resend: "idle" })
     expect(row.canResend).toBe(false)

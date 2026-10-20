@@ -16,11 +16,13 @@ import {
   PotSavingsIngest,
   PotSignatureIngest,
   isPaymentContactEntry,
+  parsePotLinkRequestId,
   type Contact,
   type ContactsByL2,
   type GroupLedgerStore,
   type IncomingRequestInput,
   type LinkJoinInput,
+  type OwnInboxResolver,
   type PotJoinStore,
   type PotSignatureStore,
   type PotTicketStore,
@@ -32,15 +34,19 @@ import {
   type RequestTerminalStatus,
 } from "@obsidion/front-core"
 import { verifyTag } from "../../features/contacts/registryResolution"
-import { createGroupPotPayoutResolver } from "../../features/group/groupPot"
-import { createGroupRosterResolver } from "../../features/group/groupSync"
+import { attachOwnPot, createGroupPotPayoutResolver } from "../../features/group/groupPot"
+import { createGroupRosterResolver, rememberOwnGroupMessage } from "../../features/group/groupSync"
+import { loadWalletIdentity, type WalletIdentity } from "../../features/identity/walletIdentity"
 import type { DraftStorage } from "../../features/paylink/linkRecords"
+import { potDraftStartedAt } from "../../features/paylink/potDraft"
 import {
   createPotJoinVerifier,
   createPotRosterResolver,
   createPotSenderBindingResolver,
   createPotSignatureVerifier,
 } from "../../features/paylink/potRoster"
+import { accountLocalStorage } from "../storage/accountLocalStorage"
+import { replayParkedRequests } from "./xmtpLifecycle"
 
 /**
  * Contact lookup + auto-add for transfer attribution. `registerL2`: a first-time
@@ -124,9 +130,43 @@ export function createRequestSenderPolicy(
   }
 }
 
-/** Receiver writes over the front-core `RequestStorage`, via the shared row mapping. */
-export function createRequestStoreWrites(store: RequestStorage): RequestStoreWrites {
+/** This account's inbox and identity, so what it sent from another device is told apart. */
+export function createOwnInboxResolver(
+  client: { readonly inboxId: string | null },
+  identity: () => WalletIdentity | null = loadWalletIdentity,
+): OwnInboxResolver {
   return {
+    async resolveOwnInbox() {
+      const inboxId = client.inboxId
+      const me = identity()
+      if (!inboxId || !me?.handle) return null
+      return { inboxId, tag: me.handle, l2Address: me.address }
+    },
+  }
+}
+
+/**
+ * Receiver writes over the front-core `RequestStorage`, via the shared row mapping. This wallet's
+ * own group invites, roster announcements and pot shares from another device rebuild the group or
+ * the pot here; what they unblock is re-run from the parked messages.
+ */
+export function createRequestStoreWrites(
+  store: RequestStorage,
+  groupIndex: DraftStorage = accountLocalStorage,
+  replay: () => Promise<number> = replayParkedRequests,
+): RequestStoreWrites {
+  return {
+    recordOwnRequest: async (input: IncomingRequestInput) => {
+      const draftId = parsePotLinkRequestId(input.requestId)
+      const result =
+        input.potKind === "group"
+          ? await rememberOwnGroupMessage(groupIndex, store, input)
+          : input.link && draftId
+          ? attachOwnPot(input.link, groupIndex, potDraftStartedAt(draftId))
+          : null
+      if (result?.inserted) void replay()
+      return result
+    },
     findById: (requestId: string) => store.findById(requestId),
     addIncomingRequest: (input: IncomingRequestInput) =>
       store.addIfAbsent(incomingRequestToRow(input)),

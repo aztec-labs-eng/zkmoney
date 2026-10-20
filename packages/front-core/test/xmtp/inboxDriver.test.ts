@@ -38,6 +38,7 @@ interface FakeMessage {
   sentNs: number | bigint
   contentTypeId: string
   contentValue: any
+  senderInboxId?: string
 }
 
 interface FakeConversation {
@@ -187,6 +188,7 @@ function toSdkMessage(m: FakeMessage): any {
     sentNs: m.sentNs,
     contentTypeId: m.contentTypeId,
     content: () => m.contentValue,
+    ...(m.senderInboxId ? { senderInboxId: m.senderInboxId } : {}),
   }
 }
 
@@ -254,7 +256,7 @@ function connectBackMsg(id: string, sentNs: number, uuid = "uuid-1", tag?: strin
   }
 }
 
-type RequestReceiveInput = { content: any; senderXmtpAddresses: string[] }
+type RequestReceiveInput = { content: any; senderXmtpAddresses: string[]; senderInboxId?: string }
 
 /** Accepting request receiver; call log lives on the vi.fn mock. */
 function acceptingRequestReceiver() {
@@ -347,6 +349,28 @@ describe("XmtpInboxReceiverDriver", () => {
       // Two cycles ran (cycle 1 + the fresh cycle pollNow forced). A plain
       // pollOnce would have coalesced into cycle 1 and left listCalls at 1.
       expect(listCalls).toBe(2)
+    })
+  })
+
+  describe("sender inbox", () => {
+    it("passes the authenticated sender inbox to the request receiver, and omits it when absent", async () => {
+      const xmtp = buildFakeXmtp({
+        conversations: [
+          {
+            id: "convA",
+            messages: [
+              { ...requestMsg("m1", 100), senderInboxId: "inbox-me" },
+              requestMsg("m2", 200),
+            ],
+            peerAddress: "0xbob",
+          },
+        ],
+      })
+      const requestReceiver = acceptingRequestReceiver()
+      await buildDriver({ xmtp, requestReceiver }).pollOnce()
+      const [first, second] = requestReceiver.process.mock.calls.map((c) => c[0])
+      expect(first).toMatchObject({ senderInboxId: "inbox-me", senderXmtpAddresses: ["0xbob"] })
+      expect(second).not.toHaveProperty("senderInboxId")
     })
   })
 

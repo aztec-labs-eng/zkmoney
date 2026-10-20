@@ -197,6 +197,7 @@ vi.mock("../src/features/paylink/PotComposers", () => ({
   CopyField: ({ text }: { text: string }) => <span>{text}</span>,
 }))
 vi.mock("../src/features/group/groupPot", () => ({ ProgressBar: () => null }))
+vi.mock("../src/features/group/messageOutbox", () => ({ sendOrQueue: vi.fn() }))
 vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => true }))
 vi.mock("../src/ui/StageProgress", () => ({ StageProgress: () => null }))
 vi.mock("../src/ui/hooks", () => ({

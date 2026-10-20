@@ -128,7 +128,7 @@ describe("syncGroupsFromRequests", () => {
       name: "Ski trip",
       members: [{ tag: "alice" }, { tag: "bob" }],
     })
-    syncGroupsFromRequests(storage, [{ createdAt: 1, link: url } as never])
+    syncGroupsFromRequests(storage, [{ createdAt: 1, contactTag: "alice", link: url } as never])
     expect(listGroups(storage)[0]).toMatchObject({ groupId: GROUP_ID, name: "Ski trip" })
   })
 
@@ -143,10 +143,31 @@ describe("syncGroupsFromRequests", () => {
       members: [{ tag: "alice" }, { tag: "bob", signerPubkey: PUBKEY }],
     })
     syncGroupsFromRequests(storage, [
-      { createdAt: 2, link: second } as never,
-      { createdAt: 1, link: first } as never,
+      { createdAt: 2, contactTag: "alice", link: second } as never,
+      { createdAt: 1, contactTag: "alice", link: first } as never,
     ])
     expect(listGroups(storage)[0]!.members.every((m) => m.signerPubkey === PUBKEY)).toBe(true)
+  })
+
+  it("takes a roster only from the creator, so a member cannot rewrite it", () => {
+    const storage = fakeStorage()
+    const real = groupManifestUrl("https://w", {
+      groupId: GROUP_ID,
+      members: [{ tag: "alice" }, { tag: "bob" }],
+    })
+    const forged = groupManifestUrl("https://w", {
+      groupId: GROUP_ID,
+      members: [
+        { tag: "alice", signerPubkey: PUBKEY, address: ADDRESS },
+        { tag: "bob" },
+        { tag: "mallory" },
+      ],
+    })
+    syncGroupsFromRequests(storage, [
+      { createdAt: 1, contactTag: "alice", link: real } as never,
+      { createdAt: 2, contactTag: "bob", link: forged } as never,
+    ])
+    expect(listGroups(storage)[0]!.members).toEqual([{ tag: "alice" }, { tag: "bob" }])
   })
 
   it("skips a row whose link is not a manifest", () => {

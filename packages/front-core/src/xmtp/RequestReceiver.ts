@@ -14,9 +14,12 @@ import { potKindOf } from "../core/potKind.js"
 import { sanitizePotName } from "../core/potName.js"
 import type { TokenTransaction } from "../types/transactions.js"
 import { isGroupLedgerKind } from "../core/services/groups/ledgerWire.js"
-import { hasAddress } from "./tagForwardResolver.js"
+import { hasAddress, ownClaim } from "./tagForwardResolver.js"
 import type {
   GroupLedgerIngestLike,
+  IncomingRequestInput,
+  OwnAuthor,
+  OwnInboxResolver,
   PotJoinIngestLike,
   PotSavingsIngestLike,
   PotSignatureIngestLike,
@@ -80,6 +83,8 @@ export class RequestReceiver {
     private readonly potJoins?: PotJoinIngestLike,
     /** Optional: verified pot savings ingestion (tickets, addresses, outsider payouts). */
     private readonly potSavings?: PotSavingsIngestLike,
+    /** Optional: this wallet's own inbox, so what it sent from another device lands here too. */
+    private readonly own?: OwnInboxResolver,
   ) {}
 
   async process(input: RequestReceiveInput): Promise<RequestReceiveStatus> {
@@ -94,15 +99,18 @@ export class RequestReceiver {
   private async run({
     content,
     senderXmtpAddresses,
+    senderInboxId,
   }: RequestReceiveInput): Promise<RequestReceiveStatus> {
+    const self = await this.ownAuthor(senderInboxId)
     // The group-ledger kinds ride the same content type but carry no `requestId`, so they route
     // ahead of the request state machine.
     if (isGroupLedgerKind(content.kind)) {
       if (!this.groupLedger) return { status: "ignored", reason: "group-ledger-unavailable" }
-      return this.groupLedger.ingest(content, senderXmtpAddresses)
+      return this.groupLedger.ingest(content, senderXmtpAddresses, self)
     }
     switch (content.kind) {
       case "request": {
+        if (ownClaim(self, content.requesterTag)) return this.recordOwn(requestInput(content))
         if (!(await this.admits(content.requesterTag))) {
           return { status: "ignored", reason: "sender-not-admitted" }
         }
@@ -110,22 +118,7 @@ export class RequestReceiver {
           const gate = await this.bindingGate(content.requesterTag, senderXmtpAddresses)
           if (gate) return gate
         }
-        const { inserted } = await this.store.addIncomingRequest({
-          requestId: content.requestId,
-          requesterTag: content.requesterTag,
-          amountAtomic: content.amountAtomic,
-          decimals: content.decimals,
-          tokenAddress: content.token,
-          tokenSymbol: content.tokenSymbol,
-          networkId: content.networkId,
-          note: content.note && plainText(content.note),
-          link: content.link,
-          invite: content.invite,
-          potMode: content.potMode,
-          potKind: potKindOf(content),
-          potName: sanitizePotName((content as { potName?: unknown }).potName),
-          expiresAt: content.expiresAt,
-        })
+        const { inserted } = await this.store.addIncomingRequest(requestInput(content))
         if (inserted) return { status: "accepted", kind: "request" }
         if (potKindOf(content) === "group" && content.link && this.store.replaceGroupLink) {
           const { applied } = await this.store.replaceGroupLink(
@@ -152,8 +145,13 @@ export class RequestReceiver {
           (content as { joinerL2Address?: unknown }).joinerL2Address,
         )
         // Invite-link join: no row exists for this member yet, so the joiner's own tag is the
-        // binding anchor and the row is created accepted.
-        if (content.joinerTag && this.store.addLinkJoin && this.store.findById) {
+        // binding anchor and the row is created accepted. This wallet's own join is never one.
+        if (
+          content.joinerTag &&
+          !ownClaim(self, content.joinerTag) &&
+          this.store.addLinkJoin &&
+          this.store.findById
+        ) {
           const existing = await this.store.findById(content.requestId)
           if (existing === null) {
             if (this.binding) {
@@ -193,15 +191,36 @@ export class RequestReceiver {
         if (!this.potSignatures) {
           return { status: "ignored", reason: "pot-signatures-unavailable" }
         }
-        return this.potSignatures.ingest(content, senderXmtpAddresses)
+        return this.potSignatures.ingest(content, senderXmtpAddresses, self)
       case "pot-join":
         if (!this.potJoins) return { status: "ignored", reason: "pot-joins-unavailable" }
-        return this.potJoins.ingest(content, senderXmtpAddresses)
+        return this.potJoins.ingest(content, senderXmtpAddresses, self)
       case "pot-payout-ticket":
       case "pot-paid":
         if (!this.potSavings) return { status: "ignored", reason: "pot-savings-unavailable" }
-        return this.potSavings.ingest(content, senderXmtpAddresses)
+        return this.potSavings.ingest(content, senderXmtpAddresses, self)
     }
+  }
+
+  /** This wallet, when the authenticated sender inbox is its own; otherwise undefined. */
+  private async ownAuthor(senderInboxId: string | undefined): Promise<OwnAuthor | undefined> {
+    if (!this.own || !senderInboxId) return undefined
+    try {
+      const me = await this.own.resolveOwnInbox()
+      if (!me || me.inboxId !== senderInboxId) return undefined
+      return { tag: me.tag, l2Address: me.l2Address }
+    } catch (cause) {
+      this.logger.warn("[RequestReceiver] own inbox resolver threw", {
+        cause: describeCause(cause),
+      })
+      return undefined
+    }
+  }
+
+  private async recordOwn(input: IncomingRequestInput): Promise<RequestReceiveStatus> {
+    const result = this.store.recordOwnRequest ? await this.store.recordOwnRequest(input) : null
+    if (!result) return { status: "ignored", reason: "own-message" }
+    return result.inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }
   }
 
   private async admits(tag: string): Promise<boolean> {
@@ -252,6 +271,28 @@ export class RequestReceiver {
       return { status: "ignored", reason: "sender-binding-mismatch" }
     }
     return null
+  }
+}
+
+/** A `request` as the store takes it, sanitized the same way on every path. */
+function requestInput(
+  content: Extract<RequestReceiveInput["content"], { kind: "request" }>,
+): IncomingRequestInput {
+  return {
+    requestId: content.requestId,
+    requesterTag: content.requesterTag,
+    amountAtomic: content.amountAtomic,
+    decimals: content.decimals,
+    tokenAddress: content.token,
+    tokenSymbol: content.tokenSymbol,
+    networkId: content.networkId,
+    note: content.note && plainText(content.note),
+    link: content.link,
+    invite: content.invite,
+    potMode: content.potMode,
+    potKind: potKindOf(content),
+    potName: sanitizePotName((content as { potName?: unknown }).potName),
+    expiresAt: content.expiresAt,
   }
 }
 

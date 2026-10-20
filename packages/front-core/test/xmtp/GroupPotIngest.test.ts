@@ -146,6 +146,32 @@ describe("GroupLedgerIngest — group pots", () => {
   })
 })
 
+describe("GroupLedgerIngest — a pot this wallet started on its other device", () => {
+  const own = { tag: "carol", l2Address: "0x1" }
+
+  it("attaches it though this device's roster lacks a member the starting device had", async () => {
+    const h = harness()
+    const withNewcomer = potWire({
+      potFragment: fragment({
+        members: ["0x1", "0x2", "0x3", "0x4"],
+        memberTags: ["carol", "alice", "bob", "dave"],
+        signerPubkeys: ["0xpk-carol", "0xpk-alice", "0xpk-bob", "0xpk-dave"],
+      }),
+    })
+    expect(await h.ingest.ingest(withNewcomer, ["0xpeeralice"], own)).toEqual({
+      status: "accepted",
+      kind: "group-pot",
+    })
+    expect(h.checked).toEqual(["0xpk-carol"])
+    expect(await h.ingest.ingest(withNewcomer, ["0xpeeralice"], own)).toEqual({
+      status: "duplicate",
+    })
+    // The same entry from a peer is still checked against the roster.
+    const peer = harness()
+    expect(await peer.ingest.ingest(withNewcomer, [PEER])).toMatchObject({ status: "ignored" })
+  })
+})
+
 describe("GroupLedgerIngest — edges a pot payout settled", () => {
   const setup = async (payoutShares: bigint[] = [5000n, 1000n, 1000n], edgeSigner?: string) => {
     const probe = harness()

@@ -14,7 +14,7 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { SplitPayoutMode } from "@obsidion/core/types"
 import type { PaymentRequest, RequestBroadcaster, RequestStorage } from "@obsidion/front-core"
-import type { InviteFailure } from "./inviteResend"
+import { announceToMember, type InviteFailure, type InviteRail } from "./inviteResend"
 import { potInviteRequestId, potLinkRequestId, type PotDraftMember } from "./potDraft"
 
 export interface PotShareOutcome {
@@ -27,6 +27,7 @@ export interface PotShareOutcome {
 
 export interface PotXmtpDeps {
   broadcaster: Pick<RequestBroadcaster, "announce"> | null
+  sendOrQueue: InviteRail["sendOrQueue"]
   resolveXmtpAddress(tag: string): Promise<string | null>
   requesterTag: string
   networkId: string
@@ -95,33 +96,19 @@ export async function sendPotInvites(
           newPotInviteRow(draftId, member, deps.networkId, deps.token.decimals, mode, potName),
         )
         .catch(() => {})
-      if (!deps.broadcaster) {
-        return { tag: member.tag, name: member.name, delivered: false, reason: "failed" }
-      }
-      try {
-        const xmtpAddress = await deps.resolveXmtpAddress(member.tag)
-        if (!xmtpAddress) {
-          return { tag: member.tag, name: member.name, delivered: false, reason: "unreachable" }
-        }
-        const result = await deps.broadcaster.announce({
-          recipientXmtpAddress: xmtpAddress,
-          requestId: potInviteRequestId(draftId, member.tag),
-          requesterTag: deps.requesterTag,
-          amountAtomic: "0",
-          token: deps.token,
-          networkId: deps.networkId,
-          note: inviteNote(memberCount, potName),
-          invite: "split-pot",
-          potMode: mode,
-          potKind: "pot",
-          potName,
-        })
-        return result.status === "sent"
-          ? { tag: member.tag, name: member.name, delivered: true }
-          : { tag: member.tag, name: member.name, delivered: false, reason: "failed" }
-      } catch {
-        return { tag: member.tag, name: member.name, delivered: false, reason: "failed" }
-      }
+      const delivery = await announceToMember(deps, member.tag, {
+        requestId: potInviteRequestId(draftId, member.tag),
+        requesterTag: deps.requesterTag,
+        amountAtomic: "0",
+        token: deps.token,
+        networkId: deps.networkId,
+        note: inviteNote(memberCount, potName),
+        invite: "split-pot",
+        potMode: mode,
+        potKind: "pot",
+        potName,
+      })
+      return { tag: member.tag, name: member.name, ...delivery }
     }),
   )
 }
@@ -140,25 +127,18 @@ export async function sharePotWithMembers(
 ): Promise<PotShareOutcome[]> {
   return Promise.all(
     targets.map(async (target) => {
-      if (!deps.broadcaster) return { tag: target.tag, name: target.name, delivered: false }
-      try {
-        const xmtpAddress = await deps.resolveXmtpAddress(target.tag)
-        const result = await deps.broadcaster.announce({
-          recipientXmtpAddress: xmtpAddress,
-          requestId: potLinkRequestId(draftId),
-          requesterTag: deps.requesterTag,
-          amountAtomic: "0",
-          token: deps.token,
-          networkId: deps.networkId,
-          note: sharedNote(memberCount, potName),
-          link: potUrl,
-          potKind: "pot",
-          potName,
-        })
-        return { tag: target.tag, name: target.name, delivered: result.status === "sent" }
-      } catch {
-        return { tag: target.tag, name: target.name, delivered: false }
-      }
+      const delivery = await announceToMember(deps, target.tag, {
+        requestId: potLinkRequestId(draftId),
+        requesterTag: deps.requesterTag,
+        amountAtomic: "0",
+        token: deps.token,
+        networkId: deps.networkId,
+        note: sharedNote(memberCount, potName),
+        link: potUrl,
+        potKind: "pot",
+        potName,
+      })
+      return { tag: target.tag, name: target.name, ...delivery }
     }),
   )
 }

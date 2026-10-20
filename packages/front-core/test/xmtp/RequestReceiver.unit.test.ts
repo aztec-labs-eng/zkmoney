@@ -8,6 +8,7 @@ import { incomingRequestToRow } from "../../src/xmtp/incomingRequestRow"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import type {
   IncomingRequestInput,
+  OwnInboxResolver,
   RequestSenderPolicy,
   RequestStoreWrites,
   RequestTagBindingResolver,
@@ -24,6 +25,7 @@ interface ApplyCall {
 
 class FakeStore implements RequestStoreWrites {
   addLinkJoin?: RequestStoreWrites["addLinkJoin"]
+  recordOwnRequest?: RequestStoreWrites["recordOwnRequest"]
   added: IncomingRequestInput[] = []
   applies: ApplyCall[] = []
   insertResult = true
@@ -624,5 +626,250 @@ describe("RequestReceiver — a group roster re-announcement", () => {
       status: "duplicate",
     })
     expect((await store.findById("pot-link-1700000000-ab12cd"))?.link).toBe("https://w/g#v1")
+  })
+})
+
+describe("RequestReceiver — this wallet's own messages from its other device", () => {
+  // Alice's second device reads the copies of what her first device sent bob.
+  const ME = { inboxId: "inbox-alice", tag: "alice", l2Address: "0xalice" }
+  const own: OwnInboxResolver = { resolveOwnInbox: async () => ME }
+  const BOB = ["0xbob"]
+  const invite = {
+    ...requestContent,
+    requestId: "pot-invite-1700000000000-abc123-bob",
+    amountAtomic: "0",
+    invite: "split-pot",
+    potKind: "group" as const,
+    potName: "Ski trip",
+    note: "Group\u202e invite",
+    link: "https://wallet.test/groups#g1.1700000000000-abc123..alice::~bob::",
+  }
+
+  /** Every gate the peer path runs, observable. */
+  function gated() {
+    const store = new FakeStore()
+    const own: IncomingRequestInput[] = []
+    let result: { inserted: boolean } | null = { inserted: true }
+    store.recordOwnRequest = async (input) => (own.push(input), result)
+    const lookups: string[] = []
+    const policy: string[] = []
+    const binding: RequestTagBindingResolver = {
+      resolveXmtpBinding: async (tag) => (lookups.push(tag), tag === "bob" ? "0xbob" : "0xalice"),
+    }
+    const senders: RequestSenderPolicy = {
+      admitsRequester: async (tag) => (policy.push(tag), false),
+    }
+    return {
+      store,
+      own,
+      lookups,
+      policy,
+      binding,
+      senders,
+      setResult: (next: { inserted: boolean } | null) => (result = next),
+    }
+  }
+
+  const receiverFor = (g: ReturnType<typeof gated>, resolver: OwnInboxResolver | undefined = own) =>
+    new RequestReceiver(
+      g.store,
+      undefined,
+      g.binding,
+      g.senders,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      resolver,
+    )
+
+  it("hands its own request to recordOwnRequest, sanitized, past the sender policy and binding", async () => {
+    const g = gated()
+    const receiver = receiverFor(g)
+    expect(
+      await receiver.process({
+        content: invite,
+        senderXmtpAddresses: BOB,
+        senderInboxId: ME.inboxId,
+      }),
+    ).toEqual({ status: "accepted", kind: "request" })
+    expect(g.policy).toEqual([])
+    expect(g.lookups).toEqual([])
+    expect(g.store.added).toEqual([])
+    expect(g.own[0]).toMatchObject({
+      requestId: invite.requestId,
+      requesterTag: "alice",
+      invite: "split-pot",
+      potKind: "group",
+      potName: "Ski trip",
+      link: invite.link,
+      note: "Group invite",
+    })
+
+    g.setResult({ inserted: false })
+    expect(
+      await receiver.process({
+        content: invite,
+        senderXmtpAddresses: BOB,
+        senderInboxId: ME.inboxId,
+      }),
+    ).toEqual({ status: "duplicate" })
+    g.setResult(null)
+    expect(
+      await receiver.process({
+        content: invite,
+        senderXmtpAddresses: BOB,
+        senderInboxId: ME.inboxId,
+      }),
+    ).toEqual({ status: "ignored", reason: "own-message" })
+  })
+
+  it("ignores its own request when the store has no port for it", async () => {
+    const store = new FakeStore()
+    expect(
+      await new RequestReceiver(
+        store,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        own,
+      ).process({ content: invite, senderXmtpAddresses: BOB, senderInboxId: ME.inboxId }),
+    ).toEqual({ status: "ignored", reason: "own-message" })
+    expect(store.added).toEqual([])
+  })
+
+  it("takes the peer path for its own tag from another inbox, or another tag from its own inbox", async () => {
+    const g = gated()
+    const receiver = receiverFor(g)
+    expect(
+      await receiver.process({
+        content: invite,
+        senderXmtpAddresses: BOB,
+        senderInboxId: "inbox-bob",
+      }),
+    ).toEqual({ status: "ignored", reason: "sender-not-admitted" })
+    expect(
+      await receiver.process({
+        content: { ...invite, requesterTag: "carol" },
+        senderXmtpAddresses: BOB,
+        senderInboxId: ME.inboxId,
+      }),
+    ).toEqual({ status: "ignored", reason: "sender-not-admitted" })
+    expect(g.policy).toEqual(["alice", "carol"])
+    expect(g.own).toEqual([])
+  })
+
+  it("takes the peer path when the own inbox is unknown, locked, or its resolver throws", async () => {
+    for (const resolver of [
+      { resolveOwnInbox: async () => ({ ...ME, inboxId: "inbox-other-account" }) },
+      { resolveOwnInbox: async () => null },
+      {
+        resolveOwnInbox: async () => {
+          throw new Error("locked")
+        },
+      },
+    ]) {
+      const g = gated()
+      g.senders.admitsRequester = async () => true
+      expect(
+        await receiverFor(g, resolver).process({
+          content: invite,
+          senderXmtpAddresses: BOB,
+          senderInboxId: ME.inboxId,
+        }),
+      ).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
+      expect(g.own).toEqual([])
+    }
+  })
+
+  it("passes itself to the ingests only when the sender inbox is its own", async () => {
+    const seen: unknown[] = []
+    const ingest = {
+      ingest: async (_c: unknown, _p: unknown, self?: unknown) => (
+        seen.push(self), { status: "accepted", kind: "pot-signature" } as const
+      ),
+    }
+    const receiver = new RequestReceiver(
+      new FakeStore(),
+      undefined,
+      undefined,
+      undefined,
+      ingest,
+      ingest,
+      ingest,
+      ingest,
+      own,
+    )
+    const kinds = [
+      { kind: "pot-signature" },
+      { kind: "pot-join" },
+      { kind: "pot-payout-ticket" },
+      { kind: "pot-paid" },
+      { kind: "group-expense" },
+    ]
+    for (const content of kinds) {
+      await receiver.process({
+        content: content as never,
+        senderXmtpAddresses: BOB,
+        senderInboxId: ME.inboxId,
+      })
+      await receiver.process({
+        content: content as never,
+        senderXmtpAddresses: BOB,
+        senderInboxId: "inbox-bob",
+      })
+      await receiver.process({ content: content as never, senderXmtpAddresses: BOB })
+    }
+    const mine = { tag: "alice", l2Address: "0xalice" }
+    expect(seen).toEqual(kinds.flatMap(() => [mine, undefined, undefined]))
+  })
+
+  it("never records its own invite-link join as a joiner on its other device", async () => {
+    const g = gated()
+    const joins: unknown[] = []
+    g.store.addLinkJoin = async (input) => (joins.push(input), { inserted: true })
+    const join = {
+      kind: "request-accepted" as const,
+      requestId: "pot-invite-1700000000000-abc123-alice",
+      networkId: "aztec-sandbox",
+      signingPubkey: "0x" + "ab".repeat(64),
+      joinerTag: "alice",
+    }
+    expect(
+      await receiverFor(g).process({
+        content: join,
+        senderXmtpAddresses: ["0xcarol"],
+        senderInboxId: ME.inboxId,
+      }),
+    ).toEqual({ status: "ignored", reason: "no-matching-request" })
+    expect(joins).toEqual([])
+    expect(g.store.applies).toEqual([])
+  })
+
+  it("still flips its own copy of an invite it accepted on the other device", async () => {
+    const g = gated()
+    g.store.addLinkJoin = async () => ({ inserted: true })
+    g.store.rows["pot-invite-1700000000000-abc123-alice"] = {
+      contactTag: "bob",
+      direction: "incoming",
+    }
+    expect(
+      await receiverFor(g).process({
+        content: {
+          kind: "request-accepted",
+          requestId: "pot-invite-1700000000000-abc123-alice",
+          networkId: "aztec-sandbox",
+          joinerTag: "alice",
+        },
+        senderXmtpAddresses: BOB,
+        senderInboxId: ME.inboxId,
+      }),
+    ).toEqual({ status: "accepted", kind: "request-accepted" })
+    expect(g.store.applies[0]).toMatchObject({ status: "accepted" })
+    expect(g.lookups).toEqual(["bob"])
   })
 })

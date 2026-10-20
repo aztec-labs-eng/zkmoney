@@ -15,6 +15,7 @@ import { GroupAvatar, GroupPage } from "./GroupListRows"
 import { groupXmtpDeps, sendGroupInvites } from "./groupInvites"
 import { groupManifestUrl, groupRoute } from "./groupManifest"
 import { ProgressBar } from "./groupPot"
+import { sendOrQueue } from "./messageOutbox"
 import { countWord, memberJoinStates, needsSetup } from "./groupSetup"
 import { openGroup } from "./groupStore"
 import { useGroup } from "./useGroup"
@@ -72,6 +73,7 @@ export function GroupSetupScreen() {
       networkId: getActiveNetworkId(),
       token: resolveAssetConstants(getConfig().network).DAI,
       broadcaster: getRequestBroadcaster(),
+      sendOrQueue,
       resolveXmtpAddress,
       store: RequestStorage.get(),
       origin: location.origin,

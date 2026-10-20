@@ -8,29 +8,44 @@
  * group id, so a device that has learned one member's key never loses it to a later announcement
  * that has not.
  *
+ * The creator's own other devices learn the group from the copies of those same messages, which
+ * XMTP delivers to every installation of the sender's inbox (`rememberOwnGroupMessage`).
+ *
  * Everything here is peer-supplied, so nothing throws: a row whose link is not a manifest is
  * skipped, and a manifest that will not parse is dropped on its own.
  */
-import type { PaymentRequest } from "@obsidion/front-core"
-import type { GroupLedgerRoster, GroupRosterResolver } from "@obsidion/front-core"
+import type {
+  GroupLedgerRoster,
+  GroupRosterResolver,
+  IncomingRequestInput,
+  PaymentRequest,
+  RequestStorage,
+} from "@obsidion/front-core"
 import type { DraftStorage } from "../paylink/linkRecords"
 import { parsePotInviteRequestId } from "../paylink/potDraft"
+import { groupInviteRow } from "./groupInvites"
 import { manifestFromUrl, type GroupManifest } from "./groupManifest"
 import {
+  MAX_GROUP_MEMBERS,
   listGroups,
   loadGroup,
+  normalizeTag,
   noteGroupMember,
   rememberGroup,
+  type GroupMember,
   type GroupRecord,
 } from "./groupStore"
 
-/** Every group manifest carried by a stored request row, oldest first so newer ones win the merge. */
+/**
+ * Every group manifest carried by a stored request row, oldest first so newer ones win the merge. Only
+ * the creator (slot 0) states a roster, so a manifest from anyone else is dropped.
+ */
 export function manifestsFromRequests(rows: PaymentRequest[]): GroupManifest[] {
   return [...rows]
     .sort((a, b) => a.createdAt - b.createdAt)
     .flatMap((row) => {
       const manifest = row.link ? manifestFromUrl(row.link) : null
-      return manifest ? [manifest] : []
+      return manifest && manifest.members[0]?.tag === normalizeTag(row.contactTag) ? [manifest] : []
     })
 }
 
@@ -51,6 +66,74 @@ export function syncGroupsFromRequests(
     })
   }
   return listGroups(storage)
+}
+
+/**
+ * A group invite or roster announcement this wallet sent from another of its devices. Only the
+ * creator states a roster, in slot 0, so one that does not put this wallet there adds nothing. The
+ * group is held as created and only gains members; an invite also writes the outgoing row that the
+ * member's join flips. `null` when it adds nothing.
+ */
+export async function rememberOwnGroupMessage(
+  storage: DraftStorage,
+  store: Pick<RequestStorage, "addIfAbsent">,
+  input: IncomingRequestInput,
+): Promise<{ inserted: boolean } | null> {
+  const manifest = input.link ? manifestFromUrl(input.link) : null
+  const me = normalizeTag(input.requesterTag)
+  if (!manifest || manifest.members[0]?.tag !== me) return null
+  const changed = mergeOwnGroup(storage, manifest)
+  const invited = input.invite === "split-pot" ? parsePotInviteRequestId(input.requestId) : null
+  const member =
+    invited?.draftId === manifest.groupId
+      ? manifest.members.find((m) => m.tag !== me && m.tag === normalizeTag(invited.tag))
+      : undefined
+  if (!member) return { inserted: changed }
+  const { inserted } = await store.addIfAbsent(
+    groupInviteRow(manifest.groupId, member, input.networkId, input.decimals, input.potName),
+  )
+  return { inserted: changed || inserted }
+}
+
+/** What this device knows of a member wins; the manifest only fills gaps. */
+function fill(known: GroupMember, stated: GroupMember): GroupMember {
+  const address = known.address ?? stated.address
+  const signerPubkey = known.signerPubkey ?? stated.signerPubkey
+  return {
+    tag: known.tag,
+    ...(known.name ? { name: known.name } : {}),
+    ...(address ? { address } : {}),
+    ...(signerPubkey ? { signerPubkey } : {}),
+    ...(known.joinedAt !== undefined ? { joinedAt: known.joinedAt } : {}),
+  }
+}
+
+/** Never drops a member: an older invite replayed after a newer roster must not lose a joiner. */
+function mergeOwnGroup(storage: DraftStorage, manifest: GroupManifest): boolean {
+  const existing = loadGroup(storage, manifest.groupId)
+  const members = (existing?.members ?? []).map((known) => {
+    const stated = manifest.members.find((m) => m.tag === known.tag)
+    return stated ? fill(known, stated) : known
+  })
+  for (const stated of manifest.members) {
+    if (!members.some((m) => m.tag === stated.tag)) members.push(stated)
+  }
+  members.splice(MAX_GROUP_MEMBERS)
+  const name = existing?.name ?? manifest.name
+  if (
+    existing?.role === "created" &&
+    existing.name === name &&
+    JSON.stringify(existing.members) === JSON.stringify(members)
+  ) {
+    return false
+  }
+  rememberGroup(storage, {
+    groupId: manifest.groupId,
+    ...(name ? { name } : {}),
+    members,
+    role: "created",
+  })
+  return true
 }
 
 /**

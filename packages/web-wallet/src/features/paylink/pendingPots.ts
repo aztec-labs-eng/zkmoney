@@ -35,7 +35,8 @@ export interface SharedPotLink {
   createdAt: number
 }
 
-function fragmentOf(url: string): string | undefined {
+/** The link's fragment, or undefined when it has none. */
+export function fragmentOf(url: string): string | undefined {
   const i = url.indexOf("#")
   return i >= 0 && i < url.length - 1 ? url.slice(i + 1) : undefined
 }

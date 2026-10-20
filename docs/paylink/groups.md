@@ -128,6 +128,11 @@ paid that the payout did not cover.
 
 - The ledger is browser-local per device and rebuilt from XMTP history; a device that has never
   synced sees nothing until it does.
+- A user's other devices rebuild what that user sent from the copies XMTP delivers to every
+  installation of their inbox: groups they created (from their own invites and roster
+  announcements), their own entries and chat, pots they shared, and their own pot signatures, joins
+  and payout tickets. Seen markers, the outbox, parked messages and notifications stay on each
+  device. A bill or a pot draft carries nothing to rebuild from, so it stays where it was made.
 - An expense is a claim. Signing proves who entered it, not that it happened.
 - Settlement transfers are ordinary payments: they can fail or be abandoned midway, leaving a round
   partly settled. The ledger shows which edges are paid.

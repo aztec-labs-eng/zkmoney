@@ -18,6 +18,7 @@
     "test:e2e:metadata-bootstrap": "vitest run -c vitest.e2e.config.ts test/e2e/metadataBootstrap.e2e.ts",
     "test:e2e:metadata-settlement": "vitest run -c vitest.e2e.config.ts test/e2e/metadataSettlement.e2e.ts",
     "test:e2e:pot-savings": "vitest run -c vitest.e2e.config.ts test/e2e/potSavings.e2e.ts",
+    "test:e2e:xmtp-self-sync": "vitest run -c vitest.e2e.config.ts test/e2e/xmtpSelfSync.e2e.ts",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },
@@ -66,6 +67,7 @@
     "@typescript-eslint/eslint-plugin": "^5.62.0",
     "@typescript-eslint/parser": "^5.62.0",
     "@vitest/coverage-v8": "^2.1.5",
+    "@xmtp/node-sdk": "^6.0.0",
     "buffer": "^6.0.3",
     "eslint": "^8.57.1",
     "eslint-config-prettier": "^9.1.0",

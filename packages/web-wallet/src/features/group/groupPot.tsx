@@ -36,7 +36,7 @@ import {
   groupPotProposals,
   isApproved,
 } from "../paylink/potProposals"
-import { sharedPotLinks } from "../paylink/pendingPots"
+import { fragmentOf, sharedPotLinks } from "../paylink/pendingPots"
 import { potBalanceOf } from "../paylink/potBalanceView"
 import { paylinkEscrowAddress } from "../paylink/potRoster"
 import { decodeSplitFragment } from "../paylink/splitLink"
@@ -175,6 +175,31 @@ export function attachDeliveredPots(
     }
   }
   return attached
+}
+
+/**
+ * A pot this wallet shared from another of its devices. Held as created when this wallet is slot 0,
+ * where the creator sits, else as opened; `null` when the link is not a pot this wallet is in.
+ * `startedAt` keeps a pot read back from history from announcing its old activity as new.
+ */
+export function attachOwnPot(
+  url: string,
+  storage: DraftStorage = accountLocalStorage,
+  startedAt = Date.now(),
+): { inserted: boolean } | null {
+  const me = loadWalletIdentity()?.address?.toLowerCase()
+  const fragment = fragmentOf(url)
+  if (!me || !fragment) return null
+  try {
+    const members = decodeSplitFragment(fragment).members ?? []
+    const slot = members.findIndex((m) => m.toString().toLowerCase() === me)
+    if (slot < 0) return null
+    return {
+      inserted: rememberPot(storage, fragment, slot === 0 ? "created" : "opened", startedAt),
+    }
+  } catch {
+    return null
+  }
 }
 
 /** A one-leg payment to the member who proposed it. */

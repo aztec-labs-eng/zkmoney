@@ -399,6 +399,11 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Histor
     return this.client.installationId ?? null
   }
 
+  /** The inbox every installation of this account shares. */
+  get inboxId(): string | null {
+    return this.client.inboxId ?? null
+  }
+
   async listConversations(): Promise<InboxConversation[]> {
     await this.client.conversations.sync()
     const list = await this.client.conversations.list()
@@ -609,6 +614,7 @@ function wrapMessage(message: DecodedMessage<unknown>): InboxMessage {
     contentTypeId: `${t.authorityId}/${t.typeId}:${t.versionMajor}.${t.versionMinor}`,
     content: () => message.content,
     topic: message.conversationId,
+    senderInboxId: message.senderInboxId,
   }
 }
 

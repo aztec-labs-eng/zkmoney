@@ -35,6 +35,20 @@ export interface RequestStoreWrites {
     requesterTag: string,
     link: string,
   ): Promise<{ applied: boolean }>
+  /** What one of this wallet's own `request` messages, sent from another of its devices, adds here.
+   * `null` when it adds nothing. */
+  recordOwnRequest?(input: IncomingRequestInput): Promise<{ inserted: boolean } | null>
+}
+
+/** This wallet as its own messages must claim it. */
+export interface OwnAuthor {
+  tag: string
+  l2Address: string
+}
+
+/** This wallet's XMTP inbox and identity; `null` while locked or nameless. */
+export interface OwnInboxResolver {
+  resolveOwnInbox(): Promise<(OwnAuthor & { inboxId: string }) | null>
 }
 
 /** An invite-link joiner: their tag (binding-verified), pot-signing pubkey, and account address. */
@@ -104,12 +118,13 @@ export interface IncomingRequestInput {
 /**
  * Verified ingestion of `pot-signature` messages. The receiver routes to it; the implementation
  * (`PotSignatureIngest`) checks the signature against the pot's committed roster pubkey and the
- * sender's binding before persisting.
+ * sender's binding before persisting. `own` is set only when this wallet's own inbox sent it.
  */
 export interface PotSignatureIngestLike {
   ingest(
     content: AztecPotSignatureContent,
     senderXmtpAddresses: readonly string[] | undefined,
+    own?: OwnAuthor,
   ): Promise<RequestReceiveStatus>
 }
 
@@ -118,6 +133,7 @@ export interface PotJoinIngestLike {
   ingest(
     content: AztecPotJoinContent,
     senderXmtpAddresses: readonly string[] | undefined,
+    own?: OwnAuthor,
   ): Promise<RequestReceiveStatus>
 }
 
@@ -126,6 +142,7 @@ export interface PotSavingsIngestLike {
   ingest(
     content: AztecPotPayoutTicketContent | AztecPotPaidContent,
     senderXmtpAddresses: readonly string[] | undefined,
+    own?: OwnAuthor,
   ): Promise<RequestReceiveStatus>
 }
 
@@ -138,6 +155,7 @@ export interface GroupLedgerIngestLike {
   ingest(
     content: unknown,
     senderXmtpAddresses: readonly string[] | undefined,
+    own?: OwnAuthor,
   ): Promise<RequestReceiveStatus>
 }
 
@@ -146,6 +164,8 @@ export interface RequestReceiveInput {
   content: AztecPaymentRequestContent
   /** Every address on the DM peer's inbox; empty if unresolvable. Used by the tag check. */
   senderXmtpAddresses?: readonly string[]
+  /** The authenticated sending inbox (`InboxMessage.senderInboxId`). */
+  senderInboxId?: string
 }
 
 /**
@@ -191,6 +211,8 @@ export type RequestIgnoreReason =
   | "settlement-plan-mismatch"
   /** The sender policy refused the requester. */
   | "sender-not-admitted"
+  /** This wallet sent it from another device, and this device has nothing to add from it. */
+  | "own-message"
 
 export type RequestDeferReason =
   | "store-write-failure"

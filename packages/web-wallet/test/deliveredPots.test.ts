@@ -2,7 +2,7 @@
  *  all key on the local link index, so a pot missing there is a pot nothing syncs. */
 import { describe, expect, it, vi } from "vitest"
 import { PotStatusStore, type PaymentRequest } from "@obsidion/front-core"
-import { attachDeliveredPots } from "../src/features/group/groupPot"
+import { attachDeliveredPots, attachOwnPot } from "../src/features/group/groupPot"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import { listLinkRecords, type DraftStorage } from "../src/features/paylink/linkRecords"
 import { potLinkRequestId } from "../src/features/paylink/potDraft"
@@ -16,7 +16,12 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
 vi.mock("../src/features/paylink/splitLink", () => ({
   decodeSplitFragment: (fragment: string) => ({
     name: "Flights",
-    members: (fragment.startsWith("mine") ? [OTHER, ME] : [OTHER]).map((a) => ({
+    members: (fragment.startsWith("lead")
+      ? [ME, OTHER]
+      : fragment.startsWith("mine")
+      ? [OTHER, ME]
+      : [OTHER]
+    ).map((a) => ({
       toString: () => a,
     })),
   }),
@@ -85,5 +90,42 @@ describe("attachDeliveredPots", () => {
       }),
     )
     expect(await PotStatusStore.get(webStorage).get("0xpot-mine-old")).toBeNull()
+  })
+})
+
+describe("attachOwnPot", () => {
+  it("holds a pot this wallet shared from another device as created when it sits in slot 0", () => {
+    const storage = local()
+    expect(attachOwnPot("https://w/pots/pot#lead-1", storage)).toEqual({ inserted: true })
+    expect(attachOwnPot("https://w/pots/pot#mine-2", storage)).toEqual({ inserted: true })
+    expect(
+      listLinkRecords(storage)
+        .map((r) => [r.fragment, r.role])
+        .sort(),
+    ).toEqual([
+      ["lead-1", "created"],
+      ["mine-2", "opened"],
+    ])
+    // The sending device already holds it.
+    expect(attachOwnPot("https://w/pots/pot#lead-1", storage)).toEqual({ inserted: false })
+  })
+
+  it("leaves an old pot read back from history unseeded, so its past activity is not news", async () => {
+    const storage = local()
+    attachOwnPot("https://w/pots/pot#lead-new", storage, Date.now() - 60_000)
+    attachOwnPot("https://w/pots/pot#lead-old", storage, Date.now() - 30 * 24 * 60 * 60 * 1000)
+    await vi.waitFor(async () =>
+      expect(await PotStatusStore.get(webStorage).get("0xpot-lead-new")).toMatchObject({
+        fragment: "lead-new",
+      }),
+    )
+    expect(await PotStatusStore.get(webStorage).get("0xpot-lead-old")).toBeNull()
+  })
+
+  it("adds nothing for a pot this wallet is not in, or a link with no fragment", () => {
+    const storage = local()
+    expect(attachOwnPot("https://w/pots/pot#theirs-1", storage)).toBeNull()
+    expect(attachOwnPot("https://w/pots/pot", storage)).toBeNull()
+    expect(listLinkRecords(storage)).toEqual([])
   })
 })
