@@ -46,14 +46,14 @@ export function useDepositWatch(
     let live = true
     const config = configRef.current
     const client = l1PublicClient(config)
-    const tokens = sipaFundingTokens(config.network, token)
+    const tokens = sipaFundingTokens(config, token, "registration")
     // The poll and a manual read overlap; a read that lands after a newer one is stale.
     let started = 0
     let applied = 0
     const read = async () => {
       const mine = ++started
       try {
-        const holding = await readSipaHolding(client, address, tokens)
+        const holding = await readSipaHolding(client, address, await tokens)
         const seen = holding.status.scaledBalance
         const held = seen > 0n ? holding.token.address : undefined
         if (!live || mine < applied) return

@@ -25,6 +25,28 @@ vi.setConfig({ testTimeout: 30_000 })
 
 const originalFetch = globalThis.fetch
 
+// viem's HTTP transport cannot run under jsdom; the app's L1 reads go through `fetch`, which the
+// demo's RPC stub answers.
+vi.mock("../src/config/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/config/env")>()
+  const { custom } = await import("viem")
+  return {
+    ...actual,
+    l1Transport: (config: { l1RpcUrl: string }) =>
+      custom({
+        request: async ({ method, params }) => {
+          const response = await fetch(config.l1RpcUrl, {
+            method: "POST",
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+          })
+          const { result, error } = await response.json()
+          if (error) throw new Error(error.message)
+          return result
+        },
+      }),
+  }
+})
+
 /** The injected provider, un-narrowed: these tests probe methods viem's union doesn't model. */
 const injected = () =>
   window.ethereum as unknown as {
@@ -143,21 +165,32 @@ describe("explorer links", () => {
 })
 
 describe("seeded session", () => {
-  it("keeps onboarding identity-free without replacing the provider or fetch", async () => {
+  it("keeps onboarding identity-free without replacing the provider", async () => {
     const provider = { request: vi.fn() }
     const originalProvider = Object.getOwnPropertyDescriptor(window, "ethereum")
     Object.defineProperty(window, "ethereum", { value: provider, configurable: true })
     try {
-      const fetchBefore = globalThis.fetch
+      const fetchBefore = vi.fn(async () => new Response("{}"))
+      globalThis.fetch = fetchBefore
+      window.history.replaceState({}, "", "/?demo=onboarding")
       await seed("onboarding")
       const { loadWalletIdentity } = await import("../src/features/identity/walletIdentity")
       const { getOxideTuple } = await import("../src/config/oxideTuple")
+      const { loadDepositTokens } = await import("../src/features/deposit/loadDepositFacts")
       const { getConfig } = await import("../src/config/env")
       const { DEMO_OXIDE_TUPLE } = await import("../src/dev/demoFixtures")
       expect(loadWalletIdentity()).toBeNull()
       expect(window.ethereum).toBe(provider)
-      expect(globalThis.fetch).toBe(fetchBefore)
       expect(await getOxideTuple(getConfig())).toEqual(DEMO_OXIDE_TUPLE)
+      // Only the L1 endpoint is answered locally, so the token lists read the table.
+      expect((await loadDepositTokens(getConfig())).options.map((t) => t.symbol)).toEqual([
+        "DAI",
+        "USDC",
+        "USDT",
+      ])
+      expect(fetchBefore).not.toHaveBeenCalled()
+      await fetch("https://elsewhere.invalid/")
+      expect(fetchBefore).toHaveBeenCalledWith("https://elsewhere.invalid/", undefined)
       expect(provider.request).not.toHaveBeenCalled()
     } finally {
       if (originalProvider) Object.defineProperty(window, "ethereum", originalProvider)
@@ -750,16 +783,16 @@ describe("fake L1", () => {
     window.history.replaceState({}, "", "/?demo=fresh")
     await seed("fresh")
     const { createPublicClient, custom, erc20Abi } = await import("viem")
-    const { depositTokensFor } = await import("../src/features/deposit/loadDepositFacts")
+    const { loadDepositTokens } = await import("../src/features/deposit/loadDepositFacts")
     const { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS } = await import("../src/dev/fakeL1Rpc")
     const { getConfig } = await import("../src/config/env")
     const client = createPublicClient({ transport: custom(window.ethereum!) })
 
-    const picked = depositTokensFor(getConfig().network).filter((t) => t.address)
+    const picked = (await loadDepositTokens(getConfig())).options.filter((t) => t.swapped)
     expect(picked.map((t) => t.symbol)).toEqual(["USDC", "USDT"])
 
     for (const option of picked) {
-      const address = option.address!
+      const address = option.address
       const read = (functionName: "decimals" | "symbol" | "balanceOf") =>
         client.readContract({
           address,
@@ -780,7 +813,7 @@ describe("fake L1", () => {
     window.history.replaceState({}, "", "/?demo=fresh")
     await seed("fresh")
     const { decodeAbiParameters, encodeFunctionData, parseAbi } = await import("viem")
-    const { depositTokensFor } = await import("../src/features/deposit/loadDepositFacts")
+    const { loadDepositTokens } = await import("../src/features/deposit/loadDepositFacts")
     const { DEMO_DEPOSIT_FEE, DEMO_TX_AMOUNT_CAP, DEMO_TOKEN_DECIMALS } = await import(
       "../src/dev/fakeL1Rpc"
     )
@@ -836,7 +869,7 @@ describe("fake L1", () => {
     ).toBe(DEMO_TX_AMOUNT_CAP)
 
     // The picker shows the mainnet tokens whatever network the demo booted on.
-    expect(depositTokensFor(getConfig().network).map((t) => t.symbol)).toEqual([
+    expect((await loadDepositTokens(getConfig())).options.map((t) => t.symbol)).toEqual([
       "DAI",
       "USDC",
       "USDT",

@@ -9,12 +9,14 @@ import {
   type NavigateFunction,
 } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Address } from "viem"
 import type { ChainIdentity } from "@obsidion/core/types"
 import {
   encodeRequestInline,
   getActiveNetworkId,
   type RequestInlinePacket,
 } from "@obsidion/front-core"
+import { mockLoadDepositFacts, singleToken } from "./support/depositTokens"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}`
@@ -83,6 +85,9 @@ vi.mock("../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, unknown>, key: string) => tuple[key],
   l1PublicClient: () => "l1-client",
 }))
+vi.mock("../src/features/deposit/loadDepositFacts", (importOriginal) =>
+  mockLoadDepositFacts(importOriginal, () => singleToken(L1_TOKEN as Address)),
+)
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readPortalChainIdentity: portal,

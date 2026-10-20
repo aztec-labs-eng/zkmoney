@@ -11,7 +11,7 @@ import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
-const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
+const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
 
 const loadDepositDisplayFacts = vi.hoisted(() => vi.fn())
 const showReportableError = vi.hoisted(() => vi.fn())
@@ -39,10 +39,11 @@ const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
-vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
-  loadDepositDisplayFacts,
-}))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
+  const tokens = singleToken(MANIFEST_TOKEN, "TEST")
+  return mockLoadDepositFacts(importOriginal, () => tokens, loadDepositDisplayFacts)
+})
 vi.mock("../src/errors/errorModal", () => ({ showReportableError }))
 const fireEvent = vi.hoisted(() => vi.fn())
 vi.mock("../src/lib/analytics", () => ({

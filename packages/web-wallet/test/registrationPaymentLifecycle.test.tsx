@@ -73,6 +73,11 @@ vi.mock("../src/config/env", () => ({
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
+  const tokens = singleToken("0x00000000000000000000000000000000000000dd")
+  return mockLoadDepositFacts(importOriginal, () => tokens)
+})
 import { DepositAddressRow, DepositPayBlock } from "../src/features/onboarding/steps/DepositAddress"
 import { clearWalletPrompt } from "../src/features/deposit/walletPrompt"
 import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"

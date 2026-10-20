@@ -197,7 +197,7 @@ export function useReceiveCode(enabled: boolean) {
     const tick = async () => {
       if (!code.address) return refresh()
       const meta = await getSipaDepositGateway().tokenMeta()
-      for (const token of sipaFundingTokens(getConfig().network, meta)) {
+      for (const token of await sipaFundingTokens(getConfig(), meta)) {
         const balance = await readL1TokenBalance(token.address, code.address)
         if (cancelled) return
         if (balance > 0n) {

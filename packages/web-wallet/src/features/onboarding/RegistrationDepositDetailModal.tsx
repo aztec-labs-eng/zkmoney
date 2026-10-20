@@ -58,7 +58,7 @@ import { registrationNeedsRefund, useRegistrationRefunded } from "./registration
 import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
 import { SELF_SWEEP_PRIVACY } from "../deposit/DepositExitModal"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
-import { depositTokensFor } from "../deposit/loadDepositFacts"
+import { useDepositTokens } from "../deposit/loadDepositFacts"
 import { useOweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import { registrationAddressPublished } from "./webRegistration"
@@ -158,6 +158,7 @@ export function RegistrationDepositDetailModal({
   }
   onClose: () => void
 }) {
+  const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
   const stage = useRegistrationStage(record)
@@ -214,14 +215,12 @@ export function RegistrationDepositDetailModal({
         <DepositProcessingNotice
           sipaAddress={record.sipaAddress}
           state={processing}
-          symbol={depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL}
+          symbol={feeSymbol}
           help={(detail) => (
             <PendingLimitsLink
               sipaAddress={record.sipaAddress}
               capacityKey={capacityKey}
-              settlementSymbol={
-                depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL
-              }
+              settlementSymbol={feeSymbol}
               detail={detail}
             />
           )}
@@ -401,6 +400,7 @@ export function ManualSweepAction({
   /** Whether to say why the sweep is held; false where the surface already states the reason. */
   showReason?: boolean
 }) {
+  const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const { obsidionWallet } = useAztecContext()
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
@@ -521,14 +521,12 @@ export function ManualSweepAction({
         <DepositProcessingNotice
           sipaAddress={record.sipaAddress}
           state={processing}
-          symbol={depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL}
+          symbol={feeSymbol}
           help={(detail) => (
             <PendingLimitsLink
               sipaAddress={record.sipaAddress}
               capacityKey={capacityKey}
-              settlementSymbol={
-                depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL
-              }
+              settlementSymbol={feeSymbol}
               detail={detail}
             />
           )}

@@ -21,6 +21,13 @@ import {
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import type { L1TokenBalance } from "../src/features/deposit/l1DepositTokenBalance"
 import type { DepositTokenOption } from "../src/features/deposit/loadDepositFacts"
+import {
+  MAINNET_DAI,
+  MAINNET_USDC,
+  mainnetTokens,
+  mockLoadDepositFacts,
+  tokenOption,
+} from "./support/depositTokens"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
 const balance: { current: L1TokenBalance | undefined } = { current: undefined }
@@ -108,6 +115,9 @@ vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: () => Promise.reject(new Error("no manifest in this suite")),
 }))
+vi.mock("../src/features/deposit/loadDepositFacts", (importOriginal) =>
+  mockLoadDepositFacts(importOriginal, () => mainnetTokens()),
+)
 vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
 }))
@@ -157,7 +167,7 @@ const l1 = {
   switchAccount: async () => {},
 } as never
 
-const token: DepositTokenOption = { symbol: "DAI", decimals: 18, icon: "" }
+const token: DepositTokenOption = mainnetTokens().settlement
 const holds = (display: string): L1TokenBalance => ({
   raw: BigInt(Math.round(Number(display) * 1e6)) * 10n ** 12n,
   value: Number(display),
@@ -465,8 +475,7 @@ describe("DepositFromWalletModal", () => {
   })
 
   it("counts a 6-decimal token's send in its own units and does not promise a 1:1 swap", async () => {
-    const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Hex
-    const usdcToken = { address: USDC, symbol: "USDC", decimals: 6, icon: "" }
+    const usdcToken = tokenOption("USDC", MAINNET_USDC, 6, MAINNET_DAI)
     balance.current = undefined
     await render("0.5", usdcToken)
     await type("2499.5")
@@ -811,7 +820,7 @@ describe.each([
   ["USDT", "0xdAC17F958D2ee523a2206206994597C13D831ec7"],
 ] as const)("DepositFromWalletModal from mainnet %s", (symbol, address) => {
   // Swapped to DAI by the sweep, so the credit capacity meters is not known before the send.
-  const pick: DepositTokenOption = { address, symbol, decimals: 6, icon: "" }
+  const pick = tokenOption(symbol, address, 6, MAINNET_DAI)
   const holdsStable = (display: string): L1TokenBalance => ({
     raw: parseUnits(display, 6),
     value: Number(display),

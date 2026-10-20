@@ -197,7 +197,7 @@ import {
 import { RegistrationRefundAction } from "./RegistrationRefundAction"
 import { ManualSweepAction } from "./RegistrationDepositDetailModal"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
-import { depositTokensFor } from "../deposit/loadDepositFacts"
+import { useDepositTokens } from "../deposit/loadDepositFacts"
 import { heldDepositLine } from "../deposit/processingCopy"
 import { canManualRegistrationSweep } from "./registrationSweep"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
@@ -420,6 +420,7 @@ export function OnboardingScreen({
   // because registration hashes a tag as typed while every resolver folds first, then dropped if it
   // still cannot be claimed, so the wizard falls back to asking for one.
   const { handle: routeParam } = useParams()
+  const registrationTokens = useDepositTokens("registration")
   const routeHandle = (routeParam === undefined ? null : normalizeTag(routeParam)) ?? undefined
   const [, refreshGrant] = useState(0)
   const { pathname, state } = useLocation()
@@ -2875,8 +2876,7 @@ export function OnboardingScreen({
                     scheduleUnavailable,
                     kind: termsKind,
                     tokenSymbol: mock?.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
-                    network: config.network,
-                    swapAssets: swapAssetsLabel(config.network),
+                    swapAssets: swapAssetsLabel(registrationTokens),
                     tokenDecimals: tokenDecimalsForNetwork(config.network),
                   }
             }
@@ -2945,14 +2945,13 @@ export function OnboardingScreen({
                   scheduleUnavailable,
                   kind: quotedKind,
                   tokenSymbol: mock?.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
-                  network: config.network,
-                  swapAssets: swapAssetsLabel(config.network),
+                  swapAssets: swapAssetsLabel(registrationTokens),
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
                   received: depositSeenAny ? depositSeen : undefined,
                   receivedToken: !depositSeenAny
                     ? undefined
                     : mock
-                    ? depositTokensFor(config.network).find((t) => t.symbol === mock.tokenSymbol)
+                    ? registrationTokens?.options.find((t) => t.symbol === mock.tokenSymbol)
                         ?.address ?? (record.depositToken as Address)
                     : watchedDeposit.token,
                   funded: custodyHeld,

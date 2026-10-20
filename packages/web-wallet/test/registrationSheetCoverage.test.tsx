@@ -7,6 +7,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { RegistrationKind } from "@obsidion/core/types"
+import { MAINNET_DAI, mainnetTokens, singleToken } from "./support/depositTokens"
 
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
@@ -38,6 +39,12 @@ vi.mock("../src/features/onboarding/steps/DepositAddress", async (importOriginal
     </div>
   ),
 }))
+
+// The mainnet table: DAI settles, USDC and USDT are swapped into it.
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mainnetTokens, mockLoadDepositFacts } = await import("./support/depositTokens")
+  return mockLoadDepositFacts(importOriginal, mainnetTokens)
+})
 
 vi.mock("../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 10_000n * 10n ** 18n,
@@ -71,7 +78,6 @@ const {
   formatDepositSeen,
   swapAssetsLabel,
 } = await import("../src/features/onboarding/steps/DepositTermsRows")
-const { Network } = await import("@obsidion/core/types")
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 /** Figures are built from the formatters the sheet prices with, never from its sentences. */
@@ -91,7 +97,6 @@ const payment = {
   floor: dai(14.5) as bigint | undefined,
   kind: "standard" as RegistrationKind,
   tokenSymbol: "DAI",
-  network: Network.MAINNET,
   tokenDecimals: 18,
 }
 
@@ -356,8 +361,8 @@ describe("an opening balance for a deposit that may be swapped", () => {
     container.querySelector('[data-testid="deposit-terms-swap-note"]')?.textContent ?? undefined
 
   it("names the swapped tokens on mainnet and none elsewhere", () => {
-    expect(swapAssetsLabel(Network.MAINNET)).toBe("USDC or USDT")
-    expect(swapAssetsLabel(Network.TESTNET)).toBeUndefined()
+    expect(swapAssetsLabel(mainnetTokens())).toBe("USDC or USDT")
+    expect(swapAssetsLabel(singleToken(MAINNET_DAI))).toBeUndefined()
   })
 
   it("states the balance only for the settlement token, never 1:1 for a swapped one", async () => {

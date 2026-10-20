@@ -10,6 +10,7 @@ import { parseUnits } from "viem"
 import type { RequestInlinePacket } from "@obsidion/front-core"
 import { shortL1Addr } from "../src/ui/format"
 import type { LinkDeployment } from "../src/features/requests/accountlessRequest"
+import { mockLoadDepositFacts, singleToken } from "./support/depositTokens"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}` as const
@@ -41,6 +42,10 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({ token: L1_TOKEN }),
 }))
+// The sandbox's one-row table.
+vi.mock("../src/features/deposit/loadDepositFacts", (importOriginal) =>
+  mockLoadDepositFacts(importOriginal, () => singleToken(L1_TOKEN, "TEST")),
+)
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,

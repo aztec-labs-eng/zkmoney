@@ -1,0 +1,87 @@
+/**
+ * Accepted-token fixtures for tests that mock `features/deposit/loadDepositFacts`: the mainnet shape (the DAI row and
+ * the USDC and USDT that swap into it) and a one-row table. `mockLoadDepositFacts` keeps the module's pure helpers and
+ * answers its table reads from a fixture.
+ */
+import type { Address } from "viem"
+import type {
+  DepositDisplayFacts,
+  DepositTokenOption,
+  DepositTokens,
+} from "../../src/features/deposit/loadDepositFacts"
+
+export const MAINNET_DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
+export const MAINNET_USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
+export const MAINNET_USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7" as Address
+
+export function tokenOption(
+  symbol: string,
+  address: Address,
+  decimals = 18,
+  settlesIn: Address = address,
+): DepositTokenOption {
+  return {
+    symbol,
+    address,
+    decimals,
+    icon: `${symbol.toLowerCase()}.svg`,
+    settlesIn,
+    swapped: settlesIn.toLowerCase() !== address.toLowerCase(),
+  }
+}
+
+/** The DAI row and the mainnet stablecoins its SIPA swaps into DAI; `dai` stands in for its address. */
+export function mainnetTokens(dai: Address = MAINNET_DAI): DepositTokens {
+  const settlement = tokenOption("DAI", dai)
+  return {
+    options: [
+      settlement,
+      tokenOption("USDC", MAINNET_USDC, 6, dai),
+      tokenOption("USDT", MAINNET_USDT, 6, dai),
+    ],
+    settlement,
+  }
+}
+
+/** A one-row table of `token`. */
+export function singleToken(token: Address, symbol = "DAI", decimals = 18): DepositTokens {
+  const settlement = tokenOption(symbol, token, decimals)
+  return { options: [settlement], settlement }
+}
+
+/**
+ * A `vi.mock` factory body for `loadDepositFacts`: the real pure helpers, with the table reads answered from
+ * `tokens()` and `facts()`. Use as `vi.mock(path, (importOriginal) => mockLoadDepositFacts(importOriginal, () => t))`.
+ */
+export async function mockLoadDepositFacts(
+  importOriginal: () => Promise<unknown>,
+  tokens: () => DepositTokens | undefined,
+  facts?: () => Promise<DepositDisplayFacts>,
+) {
+  const actual =
+    (await importOriginal()) as typeof import("../../src/features/deposit/loadDepositFacts")
+  const loaded = async () => {
+    const value = tokens()
+    if (!value) throw new Error("no accepted tokens in this test")
+    return value
+  }
+  return {
+    ...actual,
+    useDepositTokens: () => tokens(),
+    loadDepositTokens: loaded,
+    sipaFundingTokens: async (
+      _config: unknown,
+      head: Address | { address: Address; symbol: string; decimals: number },
+    ) => {
+      const value = await loaded()
+      if (typeof head !== "string") return actual.fundingTokensFrom(value, head)
+      const listed = value.options.find((t) => t.address.toLowerCase() === head.toLowerCase())
+      return actual.fundingTokensFrom(value, {
+        address: head,
+        symbol: listed?.symbol ?? "",
+        decimals: listed?.decimals ?? 18,
+      })
+    },
+    ...(facts ? { loadDepositDisplayFacts: facts } : {}),
+  }
+}

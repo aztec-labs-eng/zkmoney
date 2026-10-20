@@ -19,15 +19,16 @@ const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 const USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7"
 const OTHER = "0x1111111111111111111111111111111111111111"
-const option = (symbol: string, address?: `0x${string}`): DepositTokenOption => ({
+const option = (symbol: string, address: `0x${string}` = DAI): DepositTokenOption => ({
   symbol,
   address,
   decimals: 18,
   icon: "",
+  settlesIn: DAI,
+  swapped: address !== DAI,
 })
-// The deposit screen's rule: a token without an address is the manifest token.
-const valuedOn = (chainId: number, portalToken: string) => (token: DepositTokenOption) =>
-  depositTokenValuation({ chainId, portalToken, token: token.address ?? portalToken })
+const valuedOn = (accepted: string[]) => (token: DepositTokenOption) =>
+  depositTokenValuation({ accepted, token: token.address })
 
 describe("productLimitFacts", () => {
   it("states the published maximum for each operation with its amount basis", () => {
@@ -39,18 +40,18 @@ describe("productLimitFacts", () => {
 
   it("lists the tokens the nominal rate covers, matched by address", () => {
     const tokens = [option("DAI"), option("USDC", USDC), option("USDT", USDT), option("DAI", OTHER)]
-    expect(productLimitFacts({ tokens, valuationOf: valuedOn(1, DAI) }).valuation).toEqual({
-      tokens: ["DAI", "USDC", "USDT"],
+    expect(
+      productLimitFacts({ tokens, valuationOf: valuedOn([DAI, USDC, USDT]) }).valuation,
+    ).toEqual({ tokens: ["DAI", "USDC", "USDT"] })
+    // Only the table's tokens are valued, whatever the other options are called.
+    expect(productLimitFacts({ tokens, valuationOf: valuedOn([OTHER]) }).valuation).toEqual({
+      tokens: ["DAI"],
     })
-    // Off mainnet only the portal's own token is accepted, whatever the other options are called.
-    expect(productLimitFacts({ tokens, valuationOf: valuedOn(11155111, OTHER) }).valuation).toEqual(
-      { tokens: ["DAI", "DAI"] },
-    )
   })
 
   it("leaves the valuation unknown when no token can be valued", () => {
     expect(productLimitFacts({ tokens: [option("DAI")] }).valuation).toBeUndefined()
-    const none = productLimitFacts({ tokens: [option("X", OTHER)], valuationOf: valuedOn(1, DAI) })
+    const none = productLimitFacts({ tokens: [option("X", OTHER)], valuationOf: valuedOn([DAI]) })
     expect(none.valuation).toBeUndefined()
   })
 

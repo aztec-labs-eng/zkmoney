@@ -21,6 +21,7 @@ import type {
 } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
 import { STUCK_SWEEP_MS } from "../features/deposit/sipaRecovery"
 import { DEMO_DEPOSIT_FEE, DEMO_L1_TOKEN, DEMO_PORTAL, DEMO_WITHDRAWAL_FEE } from "./fakeL1Rpc"
@@ -71,6 +72,12 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   // Every burn settles into it; the withdrawal rails resolve only when it is present.
   plainWithdrawalExecutor: "0xe8ec000000000000000000000000000000000e8c",
 }
+
+/** The demo's deployment: one bridge, {@link DEMO_OXIDE_TUPLE}'s. */
+export const DEMO_OXIDE_DEPLOYMENT: PinnedOxideDeployment = (() => {
+  const deployment = deploymentOfTuples([DEMO_OXIDE_TUPLE])
+  return { deployment, pinned: deployment.bridges[0]!, timestampMs: 0 }
+})()
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE

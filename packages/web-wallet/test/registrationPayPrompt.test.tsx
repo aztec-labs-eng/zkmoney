@@ -84,6 +84,11 @@ vi.mock("../src/config/env", () => ({
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
+  const tokens = singleToken("0x00000000000000000000000000000000000000dd")
+  return mockLoadDepositFacts(importOriginal, () => tokens)
+})
 import { DepositPayBlock } from "../src/features/onboarding/steps/DepositAddress"
 
 const OPEN = "Your wallet still has the previous request open. Approve or reject it there first."

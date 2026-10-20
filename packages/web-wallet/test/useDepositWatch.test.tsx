@@ -2,10 +2,18 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { expect, it, vi } from "vitest"
 import type { Address } from "viem"
-import { Network } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../src/config/env"
-const { readContract } = vi.hoisted(() => ({ readContract: vi.fn() }))
+import type { DepositTokens } from "../src/features/deposit/loadDepositFacts"
+import { mainnetTokens, singleToken } from "./support/depositTokens"
+const { readContract, accepted } = vi.hoisted(() => ({
+  readContract: vi.fn(),
+  accepted: { tokens: undefined as DepositTokens | undefined },
+}))
 vi.mock("../src/config/oxideTuple", () => ({ l1PublicClient: () => ({ readContract }) }))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts } = await import("./support/depositTokens")
+  return mockLoadDepositFacts(importOriginal, () => accepted.tokens)
+})
 import { useDepositWatch } from "../src/features/onboarding/useDepositWatch"
 
 it("does not grant a new address the previously observed balance while its read is pending", async () => {
@@ -15,6 +23,7 @@ it("does not grant a new address the previously observed balance while its read 
   const token = "0x0000000000000000000000000000000000000001" as Address
   const first = "0x0000000000000000000000000000000000000002" as Address
   const second = "0x0000000000000000000000000000000000000003" as Address
+  accepted.tokens = singleToken(token)
   function View({ address }: { address?: Address }) {
     const { balance } = useDepositWatch(config, address ? { token, address } : null)
     return <span>{String(balance)}</span>
@@ -36,9 +45,10 @@ it("does not grant a new address the previously observed balance while its read 
 it("reads a USDC-funded address in the manifest token's units", async () => {
   const el = document.createElement("div")
   const root = createRoot(el)
-  const config = { network: Network.MAINNET } as WebWalletConfig
+  const config = {} as WebWalletConfig
   const token = "0x0000000000000000000000000000000000000001" as Address
   const address = "0x0000000000000000000000000000000000000002" as Address
+  accepted.tokens = mainnetTokens(token)
   function View() {
     const { balance, token: held } = useDepositWatch(config, { token, address })
     return <span>{`${balance}:${held}`}</span>
@@ -62,6 +72,7 @@ it("a read that lands after a newer one does not overwrite it", async () => {
   const config = {} as WebWalletConfig
   const token = "0x0000000000000000000000000000000000000001" as Address
   const address = "0x0000000000000000000000000000000000000002" as Address
+  accepted.tokens = singleToken(token)
   let read!: () => Promise<void>
   function View() {
     const watch = useDepositWatch(config, { token, address })
@@ -101,6 +112,7 @@ it("stamps when each read landed, and keeps the last stamp through a failed one"
   const config = {} as WebWalletConfig
   const token = "0x0000000000000000000000000000000000000001" as Address
   const address = "0x0000000000000000000000000000000000000002" as Address
+  accepted.tokens = singleToken(token)
   function View() {
     const { readAt } = useDepositWatch(config, { token, address })
     return <span>{String(readAt)}</span>

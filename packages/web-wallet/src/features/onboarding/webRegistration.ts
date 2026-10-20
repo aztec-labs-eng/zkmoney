@@ -204,7 +204,7 @@ export async function buildWebDetectionDeps(
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.
       registrationController: await scheduleSource(config, publicClient as never),
-      fundingTokens: sipaFundingTokens(config.network, env.feeToken),
+      fundingTokens: await sipaFundingTokens(config, env.feeToken, "registration"),
       // The record holds no bearer material; the saved terms carry the signed amounts. The record
       // names the tag those terms priced, which one device's shared account cannot.
       termsFor: (account: string) => {

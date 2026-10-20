@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react"
 import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import type { Network, RegistrationKind } from "@obsidion/core/types"
+import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import type { PaylinkSignupQuote } from "../paylink/paylinkSignupQuote"
@@ -27,7 +27,7 @@ import {
   fundingAssetsLabel,
 } from "./steps/DepositTermsRows"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
-import { depositTokensFor } from "../deposit/loadDepositFacts"
+import { useDepositTokens } from "../deposit/loadDepositFacts"
 import { useTxAmountCap } from "../token/useTxAmountCap"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 
@@ -66,8 +66,6 @@ export interface RegistrationSheetProps {
     /** The schedule this registration is quoted on. */
     kind: RegistrationKind
     tokenSymbol: string
-    /** Picks what the user may send: the settlement token and anything the sweep swaps into it. */
-    network: Network
     /** The funding tokens the sweep swaps into the settlement token; unset where none are. */
     swapAssets?: string
     tokenDecimals: number
@@ -164,7 +162,6 @@ function RegistrationSheetPayment({
   token,
   chainId,
   chainLabel,
-  network,
   received,
   receivedToken,
   funded,
@@ -173,6 +170,7 @@ function RegistrationSheetPayment({
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
   const { total, sweepFee, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
+  const fundingTokens = useDepositTokens("registration")
   const address = reserved
   const free = kind === "earned_tag"
   const fmt = (v: bigint) => formatDepositAmount(v, tokenDecimals)
@@ -271,11 +269,11 @@ function RegistrationSheetPayment({
           <span className="ww-reg-sheet__fund" data-testid="registration-sheet-funding">
             <span className="ww-reg-sheet__fund-row">
               <span className="ww-reg-sheet__fund-logos">
-                {depositTokensFor(network).map((t) => (
+                {fundingTokens?.options.map((t) => (
                   <img key={t.symbol} src={t.icon} alt="" width={20} height={20} />
                 ))}
               </span>
-              {fundingAssetsLabel(network)}
+              {fundingAssetsLabel(fundingTokens)}
             </span>
             <span className="ww-reg-sheet__fund-row">
               on <img src={ethIcon} alt="" width={20} height={20} /> {chainLabel}

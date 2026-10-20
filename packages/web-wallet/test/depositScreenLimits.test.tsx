@@ -11,7 +11,7 @@ import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
-const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
+const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
 
 const loadDepositDisplayFacts = vi.hoisted(() => vi.fn())
 const demo = vi.hoisted(() => ({ on: false }))
@@ -47,10 +47,19 @@ const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
-vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
-  loadDepositDisplayFacts,
-}))
+// The sandbox's one coin, or the mainnet coins (DAI settling) in the demo.
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mainnetTokens, mockLoadDepositFacts, singleToken } = await import(
+    "./support/depositTokens"
+  )
+  const sandbox = singleToken(MANIFEST_TOKEN, "TEST")
+  const mainnet = mainnetTokens(MANIFEST_TOKEN)
+  return mockLoadDepositFacts(
+    importOriginal,
+    () => (demo.on ? mainnet : sandbox),
+    loadDepositDisplayFacts,
+  )
+})
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: vi.fn(),

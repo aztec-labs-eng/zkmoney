@@ -477,6 +477,13 @@ vi.mock("../src/features/paylink/registrationProverTip", async () => {
     },
   }
 })
+// The registration's table lists only the fixtures' deposit token.
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
+  return mockLoadDepositFacts(importOriginal, () =>
+    singleToken("0x00000000000000000000000000000000000000d4"),
+  )
+})
 // The real buildRetrySignDeps (below) fetches the registration env; stub it so the unit test needs
 // no L1. The tuple carries portal/sipaFactory/token/accountMetadataRegistry so the SIPA deriver
 // constructs offline.
