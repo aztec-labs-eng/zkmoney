@@ -1,6 +1,6 @@
 /**
- * A fresh device's registration discovery: one balance multicall per round, the env's cached
- * resolver for the earlier salt, after the boot's deposit replay, and one run per page load.
+ * A fresh device's registration discovery: every fee and salt derived through the multicall client
+ * and checked with one balance multicall, after the boot's deposit replay, once per page load.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   balances: vi.fn(),
   seed: vi.fn(),
   legacySalt: vi.fn(() => "0x5a17"),
+  depsClient: vi.fn(),
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -39,6 +40,7 @@ vi.mock("@obsidion/front-core", () => ({
 vi.mock("@obsidion/sdk", () => ({ readSipaBalancesMany: h.balances }))
 vi.mock("@obsidion/core/constants", () => ({ REGISTRATION_SIGNED_FEES: [0n, 5n, 10n] }))
 vi.mock("../src/config/oxideTuple", () => ({
+  l1MulticallClient: () => "multicall-client",
   oxideEnvFor: async () => ({
     env: { feeToken: TOKEN },
     publicClient: {},
@@ -46,12 +48,15 @@ vi.mock("../src/config/oxideTuple", () => ({
   }),
 }))
 vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
-  registrationAddressDeps: async () => ({
-    env: { factory: "0xfa", ensDomain: "zk.money" },
-    l1: { predictAccountAddress: async () => "0x00000000000000000000000000000000000000c3" },
-    scheduleFee: async () => 5n,
-    seedSipaDeposit: h.seed,
-  }),
+  registrationAddressDeps: async (...args: unknown[]) => (
+    h.depsClient(args[4]),
+    {
+      env: { factory: "0xfa", ensDomain: "zk.money" },
+      l1: { predictAccountAddress: async () => "0x00000000000000000000000000000000000000c3" },
+      scheduleFee: async () => 5n,
+      seedSipaDeposit: h.seed,
+    }
+  ),
 }))
 vi.mock("../src/features/deposit/loadDepositFacts", () => ({
   sipaFundingTokens: () => [{ address: TOKEN, symbol: "TEST", decimals: 18 }],
@@ -86,28 +91,34 @@ beforeEach(async () => {
   h.balances.mockReset().mockImplementation(held({}))
   h.seed.mockReset()
   h.legacySalt.mockClear()
+  h.depsClient.mockClear()
   discover = (await import("../src/features/onboarding/registrationRederive"))
     .discoverRegistrationDeposits
 })
 
+const BOTH_SALTS = [undefined, "salt"].flatMap((salt) =>
+  [5n, 0n, 10n].map((fee) => sipaAt(fee, salt)),
+)
+
 describe("discoverRegistrationDeposits", () => {
-  it("reads each round's candidates in one multicall and salts the second with the env's resolver", async () => {
+  it("derives every fee under both salts through the multicall client and reads them in one call", async () => {
     await expect(discover(CONFIG)).resolves.toBe(0)
-    expect(h.balances).toHaveBeenCalledTimes(2)
-    expect(h.balances.mock.calls[0][1]).toEqual([5n, 0n, 10n].map((fee) => sipaAt(fee)))
-    expect(h.balances.mock.calls[1][1]).toEqual([5n, 0n, 10n].map((fee) => sipaAt(fee, "salt")))
+    expect(h.depsClient).toHaveBeenCalledWith("multicall-client")
+    expect(h.balances).toHaveBeenCalledOnce()
+    expect(h.balances.mock.calls[0][1]).toEqual(BOTH_SALTS)
     expect(h.legacySalt).toHaveBeenCalledWith({ secret: 7n }, RESOLVER_KEY, expect.any(String))
     expect(h.seed).not.toHaveBeenCalled()
     await expect(discover(CONFIG)).resolves.toBe(0)
-    expect(h.balances).toHaveBeenCalledTimes(2)
+    expect(h.balances).toHaveBeenCalledOnce()
   })
 
-  it("seeds a funded address and skips the earlier salt", async () => {
-    h.balances.mockImplementation(held({ [sipaAt(10n)]: 1n }))
-    await expect(discover(CONFIG)).resolves.toBe(1)
-    expect(h.seed).toHaveBeenCalledWith(expect.objectContaining({ sipaAddress: sipaAt(10n) }))
-    expect(h.balances).toHaveBeenCalledOnce()
-    expect(h.legacySalt).not.toHaveBeenCalled()
+  it("seeds every funded address, under either salt", async () => {
+    h.balances.mockImplementation(held({ [sipaAt(10n)]: 1n, [sipaAt(0n, "salt")]: 2n }))
+    await expect(discover(CONFIG)).resolves.toBe(2)
+    expect(h.seed.mock.calls.map(([seed]) => seed.sipaAddress)).toEqual([
+      sipaAt(10n),
+      sipaAt(0n, "salt"),
+    ])
   })
 
   it("takes a failed balance read as a failed run, retried on the next page load only", async () => {
@@ -127,6 +138,6 @@ describe("discoverRegistrationDeposits", () => {
     expect(h.balances).not.toHaveBeenCalled()
     ready()
     await Promise.all([first, second])
-    expect(h.balances).toHaveBeenCalledTimes(2)
+    expect(h.balances).toHaveBeenCalledOnce()
   })
 })

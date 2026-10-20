@@ -2,6 +2,7 @@ import { createPublicClient, parseAbi, type Address, type Hex, type PublicClient
 import { withTimeout } from "../lib/withTimeout"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isAllZeroHex } from "@obsidion/core/oxide"
+import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
 import {
   fetchSignupResolverRecord,
   loadOxideManifestTuple,
@@ -165,6 +166,20 @@ export function l1PublicClient(config: WebWalletConfig): PublicClient {
   return createPublicClient({
     chain: config.l1Chain,
     transport: l1Transport(config),
+  }) as PublicClient
+}
+
+/** An L1 client that folds the contract reads it is handed within 50 ms into one Multicall3 call. */
+export function l1MulticallClient(config: WebWalletConfig): PublicClient {
+  const chain = {
+    ...config.l1Chain,
+    contracts: { ...config.l1Chain.contracts, multicall3: { address: MULTICALL3_ADDRESS } },
+  }
+  return createPublicClient({
+    chain,
+    transport: l1Transport(config),
+    // viem's default 1 KiB of calldata per batch holds six predictSIPA reads.
+    batch: { multicall: { wait: 50, batchSize: 16_384 } },
   }) as PublicClient
 }
 

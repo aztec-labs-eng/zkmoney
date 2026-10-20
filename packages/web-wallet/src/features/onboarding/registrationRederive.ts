@@ -2,7 +2,7 @@
  * Finds this wallet's registration addresses from its keys alone, for a device with no
  * registration record. An address commits to its fee and salt, and both have moved since addresses
  * were handed out, so every fee the account service has signed is tried under the self-SIPA key's
- * salt, then under the resolver salt addresses used before it.
+ * salt and under the resolver salt addresses used before it.
  */
 import type { Address, Hex } from "viem"
 import { REGISTRATION_SIGNED_FEES } from "@obsidion/core/constants"
@@ -17,7 +17,7 @@ import {
 import { readSipaBalancesMany } from "@obsidion/sdk"
 import type { Fr } from "@aztec/aztec.js/fields"
 import type { WebWalletConfig } from "../../config/env"
-import { oxideEnvFor } from "../../config/oxideTuple"
+import { l1MulticallClient, oxideEnvFor } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -31,9 +31,9 @@ export type RegistrationAddress = Awaited<ReturnType<typeof deriveRegistrationAd
 type Deps = Awaited<ReturnType<typeof registrationAddressDeps>>
 
 export interface RederiveOptions {
-  /** The candidates to seed out of one round. A round that keeps none moves on to the next. */
+  /** The candidates to seed out of every fee and salt derived at once. */
   keep: (candidates: RegistrationAddress[]) => Promise<RegistrationAddress[]>
-  /** A fee to try after the known ones, both salts. */
+  /** A fee to try, both salts, when `keep` picks none of the known ones. */
   quotedFee?: (deps: Deps, owner: Address, nameHash: Hex) => Promise<bigint | undefined>
 }
 
@@ -45,30 +45,36 @@ export async function seedRederivedRegistrations(
   l2Address: Hex,
   opts: RederiveOptions,
 ): Promise<number> {
-  const deps = await registrationAddressDeps(handle, secret, l2Address, config)
-  const owner = await deps.l1.predictAccountAddress(
-    deps.env.factory,
-    deriveBootstrapKey(secret).address as Address,
+  // Every candidate's address is one predictSIPA read; the multicall client sends them as one.
+  const deps = await registrationAddressDeps(
+    handle,
+    secret,
+    l2Address,
+    config,
+    l1MulticallClient(config),
   )
+  const [owner, scheduleFee, { resolver }] = await Promise.all([
+    deps.l1.predictAccountAddress(deps.env.factory, deriveBootstrapKey(secret).address as Address),
+    deps.scheduleFee(),
+    oxideEnvFor(config),
+  ])
   const nameHash = composeWireNameHash(handle, deps.env.ensDomain)
-  const round = async (fees: readonly bigint[], salt?: Hex) => {
+  const salts = [undefined, legacyRegistrationSalt(secret, resolver.resolverPublicKey, nameHash)]
+  const seedKept = async (fees: readonly bigint[]) => {
     const derived = await Promise.all(
-      fees.map((fee) => deriveRegistrationAddress(deps, owner, nameHash, fee, salt)),
+      salts.flatMap((salt) =>
+        fees.map((fee) => deriveRegistrationAddress(deps, owner, nameHash, fee, salt)),
+      ),
     )
     const kept = await opts.keep(derived)
     for (const found of kept) await deps.seedSipaDeposit(found.seed)
     return kept.length
   }
-  const fees = [...new Set([await deps.scheduleFee(), ...REGISTRATION_SIGNED_FEES])]
-  const viaKey = await round(fees)
-  if (viaKey > 0) return viaKey
-  const { resolver } = await oxideEnvFor(config)
-  const legacySalt = legacyRegistrationSalt(secret, resolver.resolverPublicKey, nameHash)
-  const viaLegacy = await round(fees, legacySalt)
-  if (viaLegacy > 0 || !opts.quotedFee) return viaLegacy
+  const fees = [...new Set([scheduleFee, ...REGISTRATION_SIGNED_FEES])]
+  const seeded = await seedKept(fees)
+  if (seeded > 0 || !opts.quotedFee) return seeded
   const quoted = await opts.quotedFee(deps, owner, nameHash)
-  if (quoted === undefined) return 0
-  return (await round([quoted])) || round([quoted], legacySalt)
+  return quoted === undefined || fees.includes(quoted) ? 0 : seedKept([quoted])
 }
 
 const DISCOVERED_KEY = "webwallet.registration.rederived"
