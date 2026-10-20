@@ -51,7 +51,7 @@ import { sendEmptyTx, waitForSandboxL1ToL2Message } from "../../src/utils/helper
 import { L1_RPC_URL, SANDBOX_URL, TIMEOUT, getChainTimestamp } from "../utils/index.js"
 import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js"
 import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
-import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
+import { HARNESS_WITHDRAWAL_FEE, mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 
 const DECIMALS = 18
 const tokens = (n: bigint) => n * 10n ** BigInt(DECIMALS)
@@ -347,7 +347,7 @@ describe("deposit capacity: zero-rate portal, exact boundaries", () => {
         settled.txHash as Hex,
         spender.getAddress(),
         recipient,
-        amount - WITHDRAW_RELAYER_TIP,
+        amount - HARNESS_WITHDRAWAL_FEE - WITHDRAW_RELAYER_TIP,
       )
 
       const after = await fx.capacity()
