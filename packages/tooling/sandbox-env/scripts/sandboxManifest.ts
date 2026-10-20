@@ -1,7 +1,12 @@
 import { existsSync, readFileSync } from "fs"
 import { resolve } from "path"
 import dotenv from "dotenv"
-import { extractPinnedOxideEnvTuple, oxideManifestEntries } from "@obsidion/core/oxide"
+import {
+  bridgeUnderlying,
+  extractPinnedOxideEnvTuple,
+  oxideManifestEntries,
+  oxideManifestGroups,
+} from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { RELAYER_ENV_PATH } from "./sandboxPaths.js"
 
@@ -393,13 +398,11 @@ export function readable(manifest: unknown): unknown {
 
 /** The fee token's bridge of the newest deployment, where registrations settle; else its last bridge. */
 export function newestPortal(manifest: unknown): string {
-  const entries = oxideManifestEntries(readable(manifest))
-  const newest = entries.filter((entry) => entry.label === entries.at(-1)?.label)
+  const newest = oxideManifestGroups(readable(manifest)).at(-1) ?? []
   const feeBridge = newest.find(
     (entry) =>
-      typeof entry.token === "string" &&
       typeof entry.feeToken === "string" &&
-      sameAddress(entry.token, entry.feeToken),
+      sameAddress(bridgeUnderlying(entry as Pick<OxideEnvTuple, "token">), entry.feeToken),
   )
   const portal = (feeBridge ?? newest.at(-1))?.portal
   if (typeof portal !== "string") throw new Error("sandbox manifest has no deployments")

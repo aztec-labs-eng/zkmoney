@@ -408,6 +408,12 @@ describe("a deployment with two bridges", () => {
     expect(newestPortal(live)).toBe(L1("1"))
   })
 
+  it("names the fee token's bridge by its underlying, past a Sky bridge paid in the fee token", () => {
+    const [sky, dai] = sandboxBridges(twoRows(), META)
+    const live = sandboxManifest([{ ...sky!, token: dai!.token }, dai!])
+    expect(newestPortal(live)).toBe(L1("1"))
+  })
+
   it("round-trips through the file it writes", () => {
     const dir = mkdtempSync(join(tmpdir(), "sandbox-manifest-"))
     const path = join(dir, "sandbox.json")
