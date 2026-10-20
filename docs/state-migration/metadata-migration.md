@@ -12,7 +12,7 @@ sdk owns contract interaction, front-core owns the durable flow and its persiste
 
 The wallet derives the destination `UserRecord` from its own keys: destination address, stealth key and resolver operator. It never reads the old record, so the destination may hold an older record or none. The update commits to the destination record's current state and to the live registry, controller, rollup, NamePortal and FPC; if any of them changes before submission, the wallet prepares again.
 
-The update executes when its update-metadata SIPA is funded and swept. Funding must exceed the SIPA's deposit fee plus the destination portal's funding cut, and the rest is deposited to the account. The SIPA's deposit and the metadata update execute in one public L1 transaction, so they are linkable.
+The update executes when its update-metadata SIPA is funded and swept. It settles on the fee token's row of the destination table, so funding must exceed that row's metadata-update fee, its sweep tip plus its beneficiary fee in the fee token's own units, and the rest is deposited to the account; the portal takes no cut. The SIPA's deposit and the metadata update execute in one public L1 transaction, so they are linkable.
 
 ## Consent
 
@@ -30,7 +30,7 @@ The migration is a saved state machine that takes at most one transaction step p
 
 ## Sources
 
-The source funds the SIPA with a first batch, then moves the rest into ordinary DepositSIPAs under recurring sponsorship. A source portal must escrow the destination's underlying asset; nothing is converted. A source on another rollup moves into the profile asset whose portal escrows the same asset: a v5 DAI source into the pinned DAI deployment, and a v5 sUSDS source into the sUSDS deployment. A live source moves only into the pinned deployment. The migration completes when the destination has received every batch and a fresh scan of the source, read at its tip, finds nothing a batch can afford.
+The source funds the SIPA with a first batch, then moves the rest into ordinary DepositSIPAs under recurring sponsorship. A source portal must escrow the destination's underlying asset; nothing is converted. Each arrival is a deposit on the destination row of the asset it moves: the dialog quotes that row's deposit fee in the asset's own units, and the arrival is recorded and claimed on that row's portal and L2 token like any other [SIPA deposit](../bridge/sipa-deposits.md#discovery-and-retry-edge-cases). A source on another rollup moves into the profile asset whose portal escrows the same asset: a v5 DAI source into the pinned DAI deployment, and a v5 sUSDS source into the sUSDS deployment. A live source moves only into the pinned deployment. The migration completes when the destination has received every batch and a fresh scan of the source, read at its tip, finds nothing a batch can afford.
 
 - **No source funds:** the user funds the SIPA from L1.
 - **Live portal:** a sponsored private withdrawal into the SIPA through the source's plain withdrawal executor. Each exit pays the source executor's withdrawal fee and the relayer tip and takes at most the portal's per-operation amount cap, so a larger balance moves in several batches. A live source must share the destination's rollup.
