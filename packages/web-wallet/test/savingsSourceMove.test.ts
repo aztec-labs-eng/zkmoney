@@ -147,7 +147,9 @@ describe("createSavingsSource move", () => {
     const savings = source()
     await savings.readPrice().catch(() => {})
     expect(h.signerLoad).not.toHaveBeenCalled()
-    await expect(savings.move("out", 100n, () => {})).rejects.toThrow("TEE not registered")
+    await expect(savings.move("out", 100n, () => {})).rejects.toThrow(
+      "The Savings co-signer isn't reachable. Try again in a moment.",
+    )
     expect(h.runBurn).not.toHaveBeenCalled()
     await savings.move("out", 100n, () => {})
     expect(h.setTeeSigner).toHaveBeenCalledWith(signer)

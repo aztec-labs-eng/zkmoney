@@ -224,8 +224,12 @@ export function moveSummary(
 }
 
 /** The Savings deployment's co-signer, which a burn out of Savings and its release need. */
-export function connectSavingsSigner(savings: OxideEnvTuple): Promise<RegisteredTeeSigner> {
-  return teeSignerOfToken(savings.l2Token)
+export async function connectSavingsSigner(savings: OxideEnvTuple): Promise<RegisteredTeeSigner> {
+  try {
+    return await teeSignerOfToken(savings.l2Token)
+  } catch (cause) {
+    throw new Error("The Savings co-signer isn't reachable. Try again in a moment.", { cause })
+  }
 }
 
 /** What finalizing a move out's burn by hand runs on: the Savings deployment and its co-signer. */
