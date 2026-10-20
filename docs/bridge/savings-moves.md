@@ -31,9 +31,9 @@ The burn's DAI value (`value`) is the amount on a move in and the shares' redemp
 The quote reads the source bridge's executor through the sdk's `WithdrawalExecutor` model and checks it serves the source portal (`readSavingsExecutor`).
 
 - **Move in.** The release runs through Main's `PlainWithdrawalExecutor`, which extends oxide's `FeeChargingExecutorBase`. It takes `FEE` in DAI from the release and sends it to `BENEFICIARY`: the FPCFunder, or on the sandbox the stand-in anvil account 1 at 0.1 DAI (see [Executor fee and beneficiary](withdrawals.md#executor-fee-and-beneficiary)).
-- **Move out.** The release runs through the Sky feature's `SkyWithdrawalExecutor` (oxide `l1-contracts/src/periphery/experiments/sky/SkyWithdrawalExecutor.sol`), which serves the sUSDS Portal beside the bridge's own `PlainWithdrawalExecutor`. The burn names it through the sdk's `escrow.executor` option, and the move's record keeps it. It does not extend `FeeChargingExecutorBase` and has no `FEE` or `BENEFICIARY`: it redeems the shares to DAI, pays the release tip and sends the rest on. The model types it as a `FeeFreeExecutor` with `fee: 0n`, so a move out pays no protocol fee. An sdk test fails if oxide's Sky executor ABI gains `FEE` or `BENEFICIARY`, so the model is revisited then.
+- **Move out.** The release runs through the Sky feature's `SkyWithdrawalExecutor` (oxide `l1-contracts/src/periphery/experiments/sky/SkyWithdrawalExecutor.sol`), which serves the sUSDS Portal beside the bridge's own `PlainWithdrawalExecutor`. The burn names it through the sdk's `escrow.executor` option, and the move's record keeps it. It does not extend `FeeChargingExecutorBase` and has no `FEE` or `BENEFICIARY`: it redeems the shares to DAI, pays the release tip and sends the rest on. The model types it as a `FeeFreeExecutor` with `fee: 0n`, so a move out pays no protocol fee. The wallet reads no fee off it. An sdk test pins the Sky executor's whole interface, so a fee added to oxide's contract under any name fails that test, and the model must then read it before a move out can charge it.
 
-A fee-charging Sky executor would make the move-out fee nonzero; the quote nets whatever fee the executor model reports in either direction.
+The executor's terms and its subsidy are immutables: the web wallet reads them once per session and every quote reuses them.
 
 ## Tips
 
