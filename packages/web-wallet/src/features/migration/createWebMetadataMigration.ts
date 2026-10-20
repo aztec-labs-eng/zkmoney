@@ -69,7 +69,6 @@ export async function createWebMetadataMigration(params: {
       await sourceSweptDeposits({
         chain: chain!,
         tuple: params.historic,
-        current: params.current,
         publicClient: client,
         masterSecret: keys.secretKey,
         scanHead: await client.getBlockNumber({ cacheTime: 0 }),
