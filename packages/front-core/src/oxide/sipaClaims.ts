@@ -873,8 +873,9 @@ export function passClient(client: PublicClient): PublicClient {
 }
 
 /**
- * The recipient's `SIPA` events on every row's L2 token, each SIPA once. A broadcast notifies the L2
- * token of each row its sweeps settle on, so a fresh device finds a SIPA on any of them.
+ * The recipient's `SIPA` events on every row's L2 token, each SIPA once. The wallet's own broadcast
+ * notifies the pinned bridge's token and the resolver's each portal's, so a fresh device finds a SIPA
+ * either way.
  */
 async function readRowEvents(deps: SipaDepositSyncDeps): Promise<SipaEvent[]> {
   const l2Tokens = [...new Set(deps.rows.map((row) => row.l2Token.toLowerCase()))]

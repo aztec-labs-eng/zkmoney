@@ -536,7 +536,7 @@ describe("syncSipaDeposits", () => {
 
     it("rebuilds both credited deposits on a fresh device from the event on either row's token", async () => {
       const { deps, store, daiService, susdsService } = twoRows()
-      // The broadcast notified each row's L2 token, so both carry the one event.
+      // A resolver broadcast notifies each row's L2 token, so both carry the one event.
       mocks.fetchSipaEvents.mockImplementation(
         async (_wallet: unknown, token: { toString(): string }) =>
           [TUPLE.l2Token, SUSDS_L2].includes(token.toString()) ? [sipaEvent(SECRET_A)] : [],
