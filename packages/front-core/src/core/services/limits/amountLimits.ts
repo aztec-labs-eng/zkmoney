@@ -24,7 +24,8 @@ export const NOMINAL_USD_VALUATION: UsdValuation = {
 }
 
 /**
- * The nominal rate for a token the pinned table accepts as a deposit (`depositTokenRoutes`), matched by address.
+ * The nominal rate for a token Main's rows of the pinned table accept as a deposit (`mainDepositTokenRoutes`), matched
+ * by address.
  * Undefined for any other token.
  */
 export function depositTokenValuation(input: {

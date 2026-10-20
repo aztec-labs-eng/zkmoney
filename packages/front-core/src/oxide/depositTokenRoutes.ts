@@ -111,7 +111,8 @@ export function mainDepositTokenRoutes(
   chainId: number | bigint,
   intent: SipaIntentName = "deposit",
 ): DepositTokenRoute[] {
-  return depositTokenRoutes({ ...table, rows: depositRows(table).main }, chainId, intent)
+  const main = new Set(depositRows(table).main)
+  return depositTokenRoutes(table, chainId, intent).filter((route) => main.has(route.row))
 }
 
 /** Whether a SIPA sweep of `sent` settles on the row of `rowToken` on this chain: `sent` is it, or swaps into it. */
