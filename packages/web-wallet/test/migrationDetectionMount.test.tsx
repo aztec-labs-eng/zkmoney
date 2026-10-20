@@ -317,6 +317,63 @@ describe("MigrationDetectionMount — metadata external funding", () => {
     await act(async () => target().create!())
     expect(target().address).toMatchObject({ address: "0x" + "12".repeat(20), publishing: true })
   })
+
+  it("holds Main without the old version's dust, which the upgrade leaves behind", async () => {
+    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    markOldHoldingsRead("0xabc")
+    h.balance = { walletBalance: "2.00", balanceKnown: true }
+    const dust: HistoricResidualSummary = {
+      ...incomplete,
+      tuple: { ...incomplete.tuple, portal: "0x" + "03".repeat(20) } as never,
+      frozen: true,
+      incomplete: false,
+      balance: 10n ** 17n,
+    }
+    await BalanceStorage.get(webStorage).updateBalance(
+      oldVersionScope(dust.tuple.portal, "0xabc"),
+      dust.tuple.l2Token,
+      10n ** 17n,
+    )
+    withTokenService()
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: {
+        quote: async () => ({ movable: 0n, stranded: 10n ** 17n, waiting: 0n }),
+        needsMigration: async () => true,
+        fundingTerms: async () => ({
+          fee: 5n * 10n ** 17n,
+          minimumAmount: 5n * 10n ** 17n + 1n,
+          token: "0x" + "34".repeat(20),
+          symbol: "DAI",
+          decimals: 18,
+        }),
+      },
+      holdings: async () => true,
+    })
+    h.runMetadata.mockImplementationOnce(async () => null)
+    h.probe.mockResolvedValue({
+      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      historic: [dust.tuple],
+      residuals: [dust],
+      pendingWithdrawals: 0,
+    })
+    try {
+      await render()
+      const target = await depositToUpgrade()
+      await act(async () => target().create!())
+
+      expect(upgradeLock("0xabc")).toEqual({ state: "held", main: 2n * 10n ** 18n })
+    } finally {
+      h.balance = { walletBalance: "0.00", balanceKnown: true }
+      walletStorage.removeItem("webwallet.identity")
+      walletStorage.removeItem(`webwallet.oldHoldingsRead/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
+      await BalanceStorage.get(webStorage).updateBalance(
+        oldVersionScope(dust.tuple.portal, "0xabc"),
+        dust.tuple.l2Token,
+        0n,
+      )
+    }
+  })
 })
 
 describe("MigrationDetectionMount — an externally funded run", () => {
