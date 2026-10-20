@@ -8,7 +8,7 @@ import {
   SERVICE_PORTS,
   WALLET_TOKEN_SYMBOL,
 } from "@obsidion/core/constants"
-import { extractPinnedOxideEnvTuple, oxideManifestEntries } from "@obsidion/core/oxide"
+import { feeTokenBridge, oxideManifestGroups, pinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
   type ConfigContractEntry,
   type ConfigProfile,
@@ -135,25 +135,29 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   }
 
   const portal = envelope.oxide.portal
-  const { tuple } = extractPinnedOxideEnvTuple(input.manifest, { portal })
+  const { deployment, pinned: pinnedBridge } = pinnedOxideDeployment(input.manifest, { portal })
+  const tuple = pinnedBridge.tuple
   const pinOf = (gitSha: string) =>
     /^[0-9a-f]{40}$/.test(gitSha) && !/^0{40}$/.test(gitSha) ? gitSha : undefined
   const expectedGitSha = pinOf(tuple.gitSha)
-  // The envelope's portal is the fee token's bridge; its deployment's other bridges are the other assets.
-  const entries = oxideManifestEntries(input.manifest)
-  const pinnedEntry = entries.find(
-    (entry) => String(entry.portal).toLowerCase() === portal.toLowerCase(),
-  )
-  const newest = entries.at(-1)
-  if (!pinnedEntry || newest?.label !== pinnedEntry.label) {
+  const samePortal = (a: unknown, b: string) => String(a).toLowerCase() === b.toLowerCase()
+  const newest = oxideManifestGroups(input.manifest).at(-1)
+  if (!newest?.some((entry) => samePortal(entry.portal, portal))) {
     throw new Error(
       `sandbox profile: the deploy envelope describes ${portal} but the newest sandbox deployment is ` +
         `${String(
-          newest?.label,
+          newest?.[0]?.label,
         )} — the contract deploy after the roll did not complete; re-run the deploy`,
     )
   }
-  const deployment = entries.filter((entry) => entry.label === pinnedEntry.label)
+  // The envelope's portal is the fee token's bridge; the deployment's other bridges are the other assets.
+  const feeBridge = feeTokenBridge(deployment)
+  if (feeBridge && !samePortal(feeBridge.portal, portal)) {
+    throw new Error(
+      `sandbox profile: the deploy envelope describes ${portal}, not the fee-token bridge ` +
+        `${feeBridge.portal} of deployment ${deployment.label} — re-run the deploy`,
+    )
+  }
   if (Date.parse(tuple.timestamp) !== Date.parse(envelope.oxide.timestamp)) {
     throw new Error(
       `sandbox profile: deployment ${portal} is published ${tuple.timestamp} but the deploy ` +
@@ -198,12 +202,14 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     if (SKIPPED_ENVELOPE_ENTRIES.has(key) || key in CONTRACTS) continue
     warn(`sandbox profile: envelope contract "${key}" has no profile entry`)
   }
-  for (const [name, address] of featureContracts(pinnedEntry)) contracts[name] = { address }
+  for (const feature of deployment.features ?? []) {
+    for (const [name, address] of Object.entries(feature.contracts)) contracts[name] = { address }
+  }
   const pinned = (entry: { portal: string; gitSha: string }) => {
     const sha = pinOf(entry.gitSha)
     return { portal: entry.portal, ...(sha ? { expectedGitSha: sha } : {}) }
   }
-  const others = deployment.filter((entry) => entry !== pinnedEntry)
+  const others = deployment.bridges.filter((bridge) => bridge !== pinnedBridge)
   if (others.length > 0 && !input.readSymbol) {
     throw new Error(
       "sandbox profile: the deployment has other bridges and no reader for their symbols",
@@ -212,12 +218,10 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   const assets = [
     { symbol: WALLET_TOKEN_SYMBOL, ...pinned({ portal, gitSha: tuple.gitSha }) },
     ...(await Promise.all(
-      others.map(async (entry) => {
-        const bridge = extractPinnedOxideEnvTuple(input.manifest, {
-          portal: String(entry.portal),
-        }).tuple
-        return { symbol: await input.readSymbol!(bridge.token), ...pinned(bridge) }
-      }),
+      others.map(async (bridge) => ({
+        symbol: await input.readSymbol!(bridge.underlying),
+        ...pinned(bridge.tuple),
+      })),
     )),
   ]
 
@@ -270,18 +274,6 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     }
     throw e
   }
-}
-
-/** The L1 contracts of the deployment's features, by contract name. */
-function featureContracts(entry: Record<string, unknown>): [string, string][] {
-  if (!isRecord(entry.features)) return []
-  return Object.values(entry.features).flatMap((feature) =>
-    isRecord(feature) && isRecord(feature.contracts)
-      ? Object.entries(feature.contracts).filter(
-          (pair): pair is [string, string] => typeof pair[1] === "string",
-        )
-      : [],
-  )
 }
 
 /** The patch after the highest of `ids`. */

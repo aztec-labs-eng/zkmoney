@@ -493,4 +493,27 @@ describe("assets", () => {
   it("refuses other bridges it cannot name", async () => {
     await expect(build({ manifest: twoBridges() })).rejects.toThrow(/symbols/)
   })
+
+  /** {@link twoBridges} with a fee token, and the Sky bridge paid in it over its sUSDS underlying. */
+  const legacySky = () => {
+    const manifest = twoBridges()
+    const [deployment] = manifest.deployments
+    const [sky, dai] = deployment!.bridges
+    deployment!.feeToken = dai!.token
+    deployment!.bridges = [{ ...sky!, underlying: SUSDS, token: dai!.token }, dai!]
+    return manifest
+  }
+
+  it("names a bridge by its underlying's symbol", async () => {
+    const version = liveVersion(await build({ manifest: legacySky(), readSymbol }))
+    expect(version.assets?.map((asset) => asset.symbol)).toEqual(["DAI", "sUSDS"])
+  })
+
+  it("refuses an envelope that pins another bridge than the fee token's", async () => {
+    const envelope = envelopeDoc()
+    envelope.oxide.portal = SKY_PORTAL
+    await expect(build({ envelope, manifest: legacySky(), readSymbol })).rejects.toThrow(
+      /not the fee-token bridge/,
+    )
+  })
 })
