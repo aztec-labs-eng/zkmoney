@@ -39,14 +39,14 @@ import { ChooseNameSheet } from "../onboarding/ChooseNameSheet"
 import { confirmRegistrationTag, useRegistrationTagConfirmed } from "../onboarding/openRegistration"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
 import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
-import { DepositCoinModal } from "./DepositCoinModal"
+import { DepositCoinModal, DepositTokensStatus } from "./DepositCoinModal"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { isDemoMode } from "../../dev/demoFlag"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import {
   loadDepositDisplayFacts,
   settlementOf,
-  useDepositTokens,
+  useDepositTokensRead,
   type DepositDisplayFacts,
   type DepositTokenOption,
   type DepositTokens,
@@ -150,8 +150,23 @@ export function DepositScreen(
   // A registration or an upgrade settles on the fee token's row.
   const intent =
     props.target?.kind === "upgrade" ? "metadata" : owed || props.target ? "registration" : "deposit"
-  const tokens = useDepositTokens(intent)
-  return tokens ? <DepositScreenBody {...props} tokens={tokens} /> : null
+  const { tokens, failed, retry } = useDepositTokensRead(intent)
+  if (tokens) return <DepositScreenBody {...props} tokens={tokens} />
+  const title = props.title ?? (owed ? "Deposit to activate your account" : "Deposit funds")
+  const status = <DepositTokensStatus failed={failed} onRetry={retry} />
+  if (props.onClose) {
+    return <DepositCoinModal title={title} status={status} onClose={props.onClose} />
+  }
+  return (
+    <div className="ww-panel ww-deposit">
+      <div className="ww-deposit__stealth ww-deposit__stealth--top">
+        <GradientText size={24} weight={700}>
+          {title}
+        </GradientText>
+        {status}
+      </div>
+    </div>
+  )
 }
 
 function DepositScreenBody({

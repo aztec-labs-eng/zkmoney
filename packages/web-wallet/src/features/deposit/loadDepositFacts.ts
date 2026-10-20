@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { erc20Abi, formatUnits, type Address } from "viem"
 import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
 import {
@@ -119,20 +119,36 @@ export async function loadDepositTokens(
 /** How long a mounted reader waits before it reads the accepted tokens again after a failure. */
 export const DEPOSIT_TOKENS_RETRY_MS = 5_000
 
-/** {@link loadDepositTokens} for a component; undefined until read. A failed read is retried while mounted. */
-export function useDepositTokens(intent: SipaIntentName = "deposit"): DepositTokens | undefined {
+/** A component's read of the accepted tokens. */
+export interface DepositTokensRead {
+  /** Undefined until read. */
+  tokens?: DepositTokens
+  /** The last read failed and none has landed since. A failed read is retried while mounted. */
+  failed: boolean
+  /** Reads again now. */
+  retry: () => void
+}
+
+/** {@link loadDepositTokens} for a component, with its loading and failure states. */
+export function useDepositTokensRead(intent: SipaIntentName = "deposit"): DepositTokensRead {
   const [tokens, setTokens] = useState<DepositTokens>()
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const read = () =>
       loadDepositTokens(getConfig(), intent).then(
         (next) => {
-          if (live) setTokens(next)
+          if (!live) return
+          setTokens(next)
+          setFailed(false)
         },
         (err: unknown) => {
           console.warn("[deposit] accepted tokens unavailable:", err)
-          if (live) timer = setTimeout(read, DEPOSIT_TOKENS_RETRY_MS)
+          if (!live) return
+          setFailed(true)
+          timer = setTimeout(read, DEPOSIT_TOKENS_RETRY_MS)
         },
       )
     void read()
@@ -140,8 +156,17 @@ export function useDepositTokens(intent: SipaIntentName = "deposit"): DepositTok
       live = false
       clearTimeout(timer)
     }
-  }, [intent])
-  return tokens
+  }, [intent, attempt])
+  const retry = useCallback(() => {
+    setFailed(false)
+    setAttempt((n) => n + 1)
+  }, [])
+  return { tokens, failed, retry }
+}
+
+/** {@link loadDepositTokens} for a component; undefined until read. A failed read is retried while mounted. */
+export function useDepositTokens(intent: SipaIntentName = "deposit"): DepositTokens | undefined {
+  return useDepositTokensRead(intent).tokens
 }
 
 /** The tokens of `tokens`, `head` first. */
