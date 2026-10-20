@@ -24,6 +24,44 @@ export interface TeeSignerSource {
   refresh?(): void
 }
 
+/** Connects a signer for the domain of the L1 portal `portal` over the enclave fleet at `fleetUrl`. */
+export type FleetSignerConnector = (fleetUrl: string, portal: Hex) => Promise<RegisteredTeeSigner>
+
+/** Connects fresh `FleetSigner`s, reading each portal's `TeeRegistry` over `l1RpcUrl`. */
+export function fleetSignerConnector(l1RpcUrl: string, l1Chain: Chain): FleetSignerConnector {
+  // `ViemClient` requires `FallbackTransport<HttpTransport[]>`, and the `as unknown` bridges the readonly-vs-mutable
+  // tuple mismatch between this viem copy and the one the sdk uses. The http `timeout` bounds the L1 reads (the portal
+  // domain and the `TeeRegistry` registration) that `FleetSigner.connect()` makes outside its own AbortController.
+  const client = () =>
+    createPublicClient({
+      chain: l1Chain,
+      transport: fallback([http(l1RpcUrl, { timeout: 10_000 })]),
+    }) as unknown as Parameters<typeof loadTeeSigner>[2]
+  return (fleetUrl, portal) => loadTeeSigner(fleetUrl, portal, client())
+}
+
+/**
+ * One signer per fleet and portal domain, shared by every flow that signs for that domain: one fleet serves every
+ * token, and a request names its domain. A `FleetSigner` re-pins itself when its enclave goes, so only a failed connect
+ * leaves the cache.
+ */
+export function sharedFleetSigners(connect: FleetSignerConnector): FleetSignerConnector {
+  const signers = new Map<string, Promise<RegisteredTeeSigner>>()
+  return (fleetUrl, portal) => {
+    const key = `${fleetUrl}|${portal.toLowerCase()}`
+    let signer = signers.get(key)
+    if (!signer) {
+      const pending = connect(fleetUrl, portal)
+      signers.set(key, pending)
+      pending.catch(() => {
+        if (signers.get(key) === pending) signers.delete(key)
+      })
+      signer = pending
+    }
+    return signer
+  }
+}
+
 export interface OxideTeeSignerSourceOptions {
   /** L1 JSON-RPC URL for the chain the TEE binding lives on. */
   l1RpcUrl: string
@@ -41,6 +79,8 @@ export interface OxideTeeSignerSourceOptions {
    * static, and its owner builds a new one when that deployment changes.
    */
   getTuple?(): Pick<OxideEnvTuple, "portal" | "enclaveUrl"> | undefined
+  /** How the source connects; a fresh signer per load when absent. */
+  connect?: FleetSignerConnector
 }
 
 /**
@@ -56,7 +96,8 @@ export interface OxideTeeSignerSourceOptions {
  * so the source can be built before `ContractService` has its singleton.
  */
 export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions): TeeSignerSource {
-  const { l1RpcUrl, l1Chain, transformEnclaveUrl, getTuple } = options
+  const { l1Chain, transformEnclaveUrl, getTuple } = options
+  const connect = options.connect ?? fleetSignerConnector(options.l1RpcUrl, l1Chain)
 
   const getClient = () => {
     try {
@@ -82,23 +123,8 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
         })
         return undefined
       }
-      // `@aztec-labs/ethereum`'s `ViemClient` requires
-      // `FallbackTransport<HttpTransport[]>` — wrap the single http transport
-      // in `fallback([...])` to match what `loadTeeSigner` (and
-      // `OxidePortalContract` underneath) expects. The http `timeout` bounds the
-      // L1 reads (the portal domain and the `TeeRegistry` registration) that
-      // `FleetSigner.connect()` makes outside its own AbortController.
-      //
-      // `as unknown as ...` papers over a readonly-vs-mutable tuple mismatch
-      // between the viem copy here and the aztec-vendored viem the SDK uses —
-      // runtime types are compatible; this is purely a cross-node_modules TS
-      // visibility issue. `unknown` over `any` keeps the param shape checkable.
-      const viemClient = createPublicClient({
-        chain: l1Chain,
-        transport: fallback([http(l1RpcUrl, { timeout: 10_000 })]),
-      }) as unknown as Parameters<typeof loadTeeSigner>[2]
       const resolvedEnclaveUrl = transformEnclaveUrl ? transformEnclaveUrl(enclaveUrl) : enclaveUrl
-      return await loadTeeSigner(resolvedEnclaveUrl, portal as Hex, viemClient)
+      return await connect(resolvedEnclaveUrl, portal as Hex)
     },
     subscribe(onChange) {
       const client = getTuple ? undefined : getClient()
