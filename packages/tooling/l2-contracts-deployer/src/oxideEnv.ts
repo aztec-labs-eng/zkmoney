@@ -12,7 +12,7 @@
  */
 import { readFileSync } from "node:fs"
 import type { Network } from "@obsidion/core/constants"
-import { extractPinnedOxideEnvTuple, oxideManifestEntries } from "@obsidion/core/oxide"
+import { feeTokenBridge, pinnedOxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 export interface OxideTupleForDeploy {
@@ -29,25 +29,14 @@ export async function loadOxideTupleForDeploy(network: Network): Promise<OxideTu
       `no oxide manifest pointer for network "${network}" — set OXIDE_MANIFEST_URL and OXIDE_PORTAL`,
     )
   }
-  const manifest = await readManifest(manifestUrl)
-  const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal })
-  const feeBridge = feeTokenBridge(manifest, tuple)
-  if (feeBridge) {
+  const { deployment, pinned } = pinnedOxideDeployment(await readManifest(manifestUrl), { portal })
+  const feeBridge = feeTokenBridge(deployment)
+  if (feeBridge && feeBridge.portal.toLowerCase() !== pinned.portal.toLowerCase()) {
     throw new Error(
-      `OXIDE_PORTAL ${tuple.portal} is not the fee-token bridge of deployment ${tuple.version}; pin ${feeBridge}`,
+      `OXIDE_PORTAL ${pinned.portal} is not the fee-token bridge of deployment ${deployment.label}; pin ${feeBridge.portal}`,
     )
   }
-  return { tuple, manifestUrl }
-}
-
-/** Another bridge of the pinned deployment that holds its fee token, when the pinned one does not. */
-function feeTokenBridge(manifest: unknown, pinned: OxideEnvTuple): string | undefined {
-  const feeToken = pinned.feeToken?.toLowerCase()
-  if (!feeToken || pinned.token.toLowerCase() === feeToken) return undefined
-  const bridge = oxideManifestEntries(manifest).find(
-    (entry) => entry.label === pinned.version && String(entry.token).toLowerCase() === feeToken,
-  )
-  return typeof bridge?.portal === "string" ? bridge.portal : undefined
+  return { tuple: pinned.tuple, manifestUrl }
 }
 
 async function readManifest(pointer: string): Promise<unknown> {

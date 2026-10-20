@@ -74,12 +74,12 @@ describe("loadOxideTupleForDeploy on a multi-bridge deployment", () => {
       },
     ],
   }
-  const load = (pin: string) => {
+  const load = (pin: string, manifest: unknown = v5) => {
     process.env.OXIDE_MANIFEST_URL = "https://manifest.example/sandbox.json"
     process.env.OXIDE_PORTAL = pin
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify(v5), { status: 200 })),
+      vi.fn(async () => new Response(JSON.stringify(manifest), { status: 200 })),
     )
     return loadOxideTupleForDeploy(Network.SANDBOX)
   }
@@ -90,6 +90,18 @@ describe("loadOxideTupleForDeploy on a multi-bridge deployment", () => {
 
   it("refuses another bridge of the deployment, naming the fee-token bridge", async () => {
     await expect(load(SKY_PORTAL)).rejects.toThrow(
+      new RegExp(`not the fee-token bridge.*${PORTAL}`),
+    )
+  })
+
+  it("tells a Sky bridge paid in the fee token by its underlying", async () => {
+    const [deployment] = v5.deployments
+    const [sky, dai] = deployment!.bridges
+    const legacy = {
+      ...v5,
+      deployments: [{ ...deployment, bridges: [{ ...sky, underlying: sky!.token, token }, dai] }],
+    }
+    await expect(load(SKY_PORTAL, legacy)).rejects.toThrow(
       new RegExp(`not the fee-token bridge.*${PORTAL}`),
     )
   })
