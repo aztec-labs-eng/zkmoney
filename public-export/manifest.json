@@ -28,7 +28,7 @@
     "@obsidion/web-wallet"
   ],
   "excludedTestDependencies": {
-    "@obsidion/front-core": ["@obsidion/e2e-harness"],
+    "@obsidion/front-core": ["@obsidion/e2e-harness", "@oxide/migration-lib"],
     "@obsidion/sdk": ["@obsidion/account-service", "@obsidion/e2e-harness"],
     "@obsidion/web-wallet": ["@obsidion/e2e-harness", "@obsidion/zkmoney-api"]
   },

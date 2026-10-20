@@ -123,6 +123,13 @@ function run(cmd, args, cwd) {
 // where git is unavailable but the stamp is still wanted.
 const VENDOR_SHA_STAMP = resolve(L1_DIST, ".vendor-sha")
 const exportManifest = resolve(REPO_ROOT, "EXPORT-MANIFEST.json")
+// The public export omits test-only packages such as migration-lib.
+const exportedPackages = existsSync(exportManifest)
+  ? JSON.parse(readFileSync(exportManifest, "utf8")).oxidePackages
+  : undefined
+const BUILT_PACKAGES = exportedPackages
+  ? PACKAGES.filter((pkg) => exportedPackages.includes(`@oxide/${pkg}`))
+  : PACKAGES
 const vendorSha =
   process.env.OXIDE_VENDOR_SHA?.trim() ||
   (existsSync(exportManifest) ? JSON.parse(readFileSync(exportManifest, "utf8")).oxidePin : "") ||
@@ -268,7 +275,7 @@ function writeBuildConfig(pkgDir, pkg) {
   return overridePath
 }
 
-for (const pkg of PACKAGES) {
+for (const pkg of BUILT_PACKAGES) {
   const dir = resolve(YARN_PROJECT, pkg)
   const dest = resolve(dir, "dest")
   const src = resolve(dir, "src")
