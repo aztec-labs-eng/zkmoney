@@ -44,13 +44,7 @@
     },
     {
       "action": "waitFor",
-      "text": "Open chat",
-      "exact": true
-    },
-    {
-      "action": "click",
-      "text": "Open chat",
-      "exact": true
+      "placeholder": "Message the group"
     },
     {
       "action": "waitFor",
@@ -66,12 +60,13 @@
       "action": "waitFor",
       "role": "button",
       "name": "Add a cost",
-      "exact": true
+      "exact": true,
+      "nth": 1
     },
     {
       "action": "screenshot",
       "file": "GroupChatMenuPhone.png",
-      "state": "Group chat with the + menu open"
+      "state": "Group home with the composer's + menu open"
     }
   ]
 }

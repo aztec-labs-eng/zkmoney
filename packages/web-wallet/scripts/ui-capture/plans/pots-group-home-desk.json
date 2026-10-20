@@ -3,6 +3,7 @@
   "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=lisbon",
   "splitLinks": true,
   "path": "/",
+  "fixtureTime": "2026-09-02T01:30:00.000Z",
   "viewport": "1280x832",
   "ready": {
     "role": "button",
@@ -44,7 +45,12 @@
     },
     {
       "action": "waitFor",
-      "text": "Not now",
+      "placeholder": "Message the group"
+    },
+    {
+      "action": "waitFor",
+      "role": "button",
+      "name": "Approve",
       "exact": true
     },
     {

@@ -1,10 +1,10 @@
-/** The group screens: the home, the creator's setup step, settle up and the chat. The refusal path
+/** The group screens: the home with its feed, the creator's setup step and settle up. The refusal path
  *  is the load-bearing one on settle up: a round that does not match this device's own ledger is
  *  shown as a refusal, never as a demand for money. */
 import { readFileSync } from "node:fs"
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { accountLocalStorage } from "../src/platform/storage/accountLocalStorage"
 import { walletStorage } from "../src/platform/storage/walletStorage"
@@ -22,7 +22,7 @@ const ledgerState: { view: unknown; chat: unknown; pots: unknown[] } = {
   chat: undefined,
   pots: [],
 }
-const groupPots: { byGroup: Map<string, unknown> } = { byGroup: new Map() }
+const groupPots: { list: Record<string, unknown>[] } = { list: [] }
 const roundState: { value: unknown } = { value: undefined }
 const requests: { rows: unknown[] } = { rows: [] }
 const addExpense = vi.fn(async () => ({}))
@@ -130,9 +130,11 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
 }))
 // Group pots have their own suite.
 vi.mock("../src/features/group/groupPot", () => ({
-  useGroupPots: () => groupPots.byGroup,
+  useGroupPotList: () => groupPots.list,
+  useGroupPots: () => new Map(),
+  pickPot: (pots: { ended?: boolean }[]) => pots.find((p) => !p.ended) ?? pots[0],
+  potTitle: (name: string) => (/\bpot$/i.test(name) ? name : `${name} pot`),
   GroupPotCard: () => null,
-  GroupPotProposals: () => null,
   ProgressBar: () => null,
 }))
 vi.mock("../src/features/group/groupActions", () => ({
@@ -244,10 +246,9 @@ vi.mock("@obsidion/web-ds", () => {
   }
 })
 
-const { GroupScreen } = await import("../src/features/group/GroupScreen")
+const { GroupChatRedirect, GroupScreen } = await import("../src/features/group/GroupScreen")
 const { GroupSetupScreen } = await import("../src/features/group/GroupSetupScreen")
 const { GroupSettleScreen } = await import("../src/features/group/GroupSettleScreen")
-const { GroupChatScreen } = await import("../src/features/group/GroupChatScreen")
 const { loadGroup, rememberGroup } = await import("../src/features/group/groupStore")
 const { markChatSeen } = await import("../src/features/group/groupChatSeen")
 
@@ -317,7 +318,7 @@ beforeEach(() => {
   ledgerState.view = ledger()
   ledgerState.chat = chat()
   ledgerState.pots = []
-  groupPots.byGroup = new Map()
+  groupPots.list = []
   roundState.value = undefined
   requests.rows = []
   layout.phone = true
@@ -352,19 +353,11 @@ describe("group home", () => {
     expect(container.querySelector(".ww-pot-hero")!.textContent).toContain("Settled up")
   })
 
-  it("shows the latest costs with the viewer's own share", async () => {
+  it("shows costs in the feed with the viewer's own share", async () => {
     ledgerState.view = ledger({ expenses: [expense()] })
     await home()
-    expect(container.textContent).toContain("@alice paid $60 for dinner")
-    expect(container.textContent).toContain("your share $20")
-  })
-
-  it("leaves a pot's start to the chat; the pot card stands for it", async () => {
-    ledgerState.pots = [
-      { groupId: GROUP_ID, potFragment: "frag", name: "Flights", by: "me", startedAt: NOW },
-    ]
-    await home()
-    expect(button("You started Flights")).toBeUndefined()
+    expect(container.querySelector(".ww-group-feed")!.textContent).toContain("$60 · Dinner")
+    expect(container.textContent).toContain("you owe $20")
   })
 
   it("offers no Remove on somebody else's cost", async () => {
@@ -389,75 +382,54 @@ describe("group home", () => {
     expect(container.querySelector(".ww-pot-hero")!.textContent).toContain("Not adding up")
   })
 
-  it("opens settle up and the chat on their own screens", async () => {
+  it("opens settle up on its own screen, with no separate chat", async () => {
     await home()
     await act(async () => button("Settle up").click())
     expect(navigate).toHaveBeenCalledWith(`/groups/settle#${GROUP_ID}`)
-    await act(async () => button("Open chat").click())
-    expect(navigate).toHaveBeenCalledWith(`/groups/chat#${GROUP_ID}`)
+    const actions = [...container.querySelectorAll(".ww-group-actions .zkm-quick-action__caption")]
+    expect(actions.map((a) => a.textContent)).toEqual(["Add a cost", "Settle up", "Members"])
   })
 
-  describe("chat action", () => {
+  describe("new messages", () => {
     const said = (id: string, sentBy: string, sentAt: number) => ({
       groupId: GROUP_ID,
       id,
-      text: "hi",
+      text: id,
       sentBy,
       sentAt,
       signature: "0x",
     })
-    const chatAction = () =>
-      [...container.querySelectorAll(".ww-group-actions button")].find(
-        (b) => b.querySelector(".zkm-quick-action__caption")?.textContent === "Chat",
-      ) as HTMLButtonElement
-    const badge = () => chatAction().querySelector(".ww-pot-badge")?.textContent ?? null
+    const dates = () =>
+      [...container.querySelectorAll(".ww-group-feed > .ww-chat__date")].map((d) => d.textContent)
 
-    it("counts other members' messages since the chat was last open here, not the viewer's", async () => {
+    it("marks where other members' messages since the last visit start", async () => {
       markChatSeen(accountLocalStorage, GROUP_ID, [], NOW - 1000)
       ledgerState.chat = chat({
-        messages: [
-          said("old", "alice", NOW - 2000),
-          said("a", "alice", NOW - 500),
-          said("mine", "me", NOW - 400),
-          said("b", "bob", NOW - 300),
-        ],
+        messages: [said("old", "alice", NOW - 2000), said("a", "alice", NOW - 500)],
       })
       await home()
-      expect(badge()).toBe("2")
-      expect(chatAction().getAttribute("aria-label")).toBe("Chat, 2 new")
+      const text = container.querySelector(".ww-group-feed")!.textContent!
+      expect(dates()).toEqual(["Today", "New"])
+      expect(text.indexOf("old")).toBeLessThan(text.indexOf("New"))
+      expect(text.indexOf("New")).toBeLessThan(text.lastIndexOf("a"))
     })
 
-    it("shows no badge when nothing new came in", async () => {
+    it("marks nothing for the viewer's own messages, or on a first visit", async () => {
+      markChatSeen(accountLocalStorage, GROUP_ID, [], NOW - 1000)
       ledgerState.chat = chat({ messages: [said("mine", "me", NOW)] })
       await home()
-      expect(badge()).toBeNull()
+      expect(dates()).toEqual(["Today"])
     })
 
-    it("clears once the chat has been opened", async () => {
+    it("clears once the group has been open", async () => {
       ledgerState.chat = chat({ messages: [said("a", "alice", NOW + 60_000)] })
+      markChatSeen(accountLocalStorage, GROUP_ID, [], NOW - 1000)
       await home()
-      expect(badge()).toBe("1")
+      expect(dates()).toContain("New")
       await act(async () => root.unmount())
       root = createRoot(container)
-      await render(<GroupChatScreen />, "/groups/chat")
-      await act(async () => root.unmount())
-      root = createRoot(container)
       await home()
-      expect(badge()).toBeNull()
-    })
-
-    it("opens the chat", async () => {
-      await home()
-      await act(async () => chatAction().click())
-      expect(navigate).toHaveBeenCalledWith(`/groups/chat#${GROUP_ID}`)
-    })
-
-    it("sits beside Add a cost on a wide screen, with the same count", async () => {
-      layout.phone = false
-      ledgerState.chat = chat({ messages: [said("a", "alice", NOW)] })
-      await home()
-      await act(async () => button("Chat, 1 new").click())
-      expect(navigate).toHaveBeenCalledWith(`/groups/chat#${GROUP_ID}`)
+      expect(dates()).not.toContain("New")
     })
   })
 
@@ -506,22 +478,31 @@ describe("group home", () => {
     expect(container.textContent).toContain("is owed $40")
   })
 
-  it("lays the tab and the balances side by side on a wide screen", async () => {
+  it("keeps the same single column on a wide screen", async () => {
     layout.phone = false
     ledgerState.view = ledger({ expenses: [expense()] })
     await home()
     expect(container.querySelector("h1")?.textContent).toBe("Ski trip")
-    expect(container.textContent).toContain("3 members · 1 cost")
-    expect(container.textContent).toContain("to @alice for dinner")
-    expect(container.textContent).toContain("Paid $60")
+    expect(container.querySelector(".ww-pot-hero")!.textContent).toContain("You owe")
+    expect(container.textContent).toContain("$60 · Dinner")
+    expect(container.querySelector('input[aria-label="Message the group"]')).toBeTruthy()
+    await act(async () => button("Members").click())
     expect(container.textContent).toContain("is owed $40")
-    expect(button("Members")).toBeUndefined()
-    await act(async () => button("Open chat").click())
-    expect(navigate).toHaveBeenCalledWith(`/groups/chat#${GROUP_ID}`)
-    await act(async () => button("Settle up").click())
-    expect(navigate).toHaveBeenCalledWith(`/groups/settle#${GROUP_ID}`)
-    await act(async () => button("Add a cost").click())
-    expect(container.querySelector('[role="dialog"]')).toBeTruthy()
+  })
+
+  it("lands an old chat link on the group home", async () => {
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={[`/groups/chat#${GROUP_ID}`]}>
+          <Routes>
+            <Route path="/groups/chat" element={<GroupChatRedirect />} />
+            <Route path="/groups" element={<GroupScreen />} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    expect(container.querySelector("h1")?.textContent).toBe("Ski trip")
+    expect(container.querySelector('input[aria-label="Message the group"]')).toBeTruthy()
   })
 
   it("holds no invite controls", async () => {
@@ -689,8 +670,8 @@ describe("settle up", () => {
   })
 })
 
-describe("group chat", () => {
-  const open = () => render(<GroupChatScreen />, "/groups/chat")
+describe("group feed", () => {
+  const open = () => render(<GroupScreen />, "/groups")
   const message = (over: Record<string, unknown> = {}) => ({
     groupId: GROUP_ID,
     id: "m1",
@@ -769,78 +750,112 @@ describe("group chat", () => {
     expect(setReaction.mock.calls[0]!.slice(2)).toEqual(["m1", "heart", "remove"])
   })
 
-  it("weaves ended pots and the open pot's proposals into the feed, ready to approve", async () => {
+  it("opens the reaction picker when an item is tapped", async () => {
+    ledgerState.chat = chat({ messages: [message()] })
+    await open()
+    expect(container.querySelector('[aria-label="React heart"]')).toBeNull()
+    await act(async () => container.querySelector<HTMLElement>(".ww-bubble__memo")!.click())
+    await act(async () => button("React heart").click())
+    expect(setReaction.mock.calls[0]!.slice(2)).toEqual(["m1", "heart", "add"])
+  })
+
+  const potEvent = (over: Record<string, unknown>) => ({
+    fragment: "frag",
+    name: "Flights",
+    ...over,
+  })
+  const flights = (over: Record<string, unknown> = {}) => ({
+    fragment: "frag",
+    ended: false,
+    need: 2,
+    path: "/pots/pot#frag",
+    proposals: [],
+    events: [],
+    ...over,
+  })
+
+  it("says when a pot started and who added what, in time order", async () => {
     ledgerState.chat = chat({ messages: [message({ sentAt: NOW - 3000 })] })
-    ledgerState.pots = [
-      {
-        groupId: GROUP_ID,
-        potFragment: "old",
-        name: "Ski fund",
-        by: "alice",
-        startedAt: NOW - 2500,
-      },
-      {
-        groupId: GROUP_ID,
-        potFragment: "frag",
-        name: "Flights",
-        by: "alice",
-        startedAt: NOW - 2000,
-      },
+    groupPots.list = [
+      flights({
+        events: [
+          potEvent({
+            kind: "started",
+            key: "s",
+            at: NOW - 4000,
+            by: "me",
+            goal: usd(2000),
+          }),
+          potEvent({ kind: "add", key: "a", at: NOW - 2000, tag: "bob", amount: usd(300) }),
+        ],
+      }),
     ]
-    groupPots.byGroup = new Map([
-      [
-        GROUP_ID,
-        {
-          fragment: "frag",
-          ended: false,
-          need: 2,
-          path: "/pots/pot#frag",
-          proposals: [
-            {
-              hash: "0xpay",
-              label: "Pay @bob $5.00",
-              by: "@alice",
-              approvals: 1,
-              mine: false,
-              proposedAt: NOW - 1000,
-            },
-          ],
-        },
-      ],
-    ])
+    await open()
+    const text = container.querySelector(".ww-group-feed")!.textContent!
+    expect(text).toContain("You started Flights pot · goal $2,000")
+    expect(text).toContain("@bob added $300 to Flights")
+    expect(text.indexOf("started Flights")).toBeLessThan(text.indexOf("Dinner was great"))
+    expect(text.indexOf("Dinner was great")).toBeLessThan(text.indexOf("@bob added"))
+    await act(async () => button("@bob added $300 to Flights").click())
+    expect(navigate).toHaveBeenCalledWith("/pots/pot#frag")
+  })
+
+  it("says what a pot paid and how it ended", async () => {
+    groupPots.list = [
+      flights({
+        ended: true,
+        events: [
+          potEvent({ kind: "approved", key: "p", at: NOW - 2000, label: "Pay @bob $5" }),
+          potEvent({ kind: "ended", key: "e", at: NOW - 1000, ended: "closed" }),
+        ],
+      }),
+    ]
+    await open()
+    const text = container.querySelector(".ww-group-feed")!.textContent!
+    expect(text).toContain("Pay @bob $5 from Flights pot · approved")
+    expect(text).toContain("Flights pot paid out")
+  })
+
+  it("weaves the open pot's proposals into the feed, ready to approve", async () => {
+    ledgerState.chat = chat({ messages: [message({ sentAt: NOW - 3000 })] })
+    groupPots.list = [
+      flights({
+        proposals: [
+          {
+            hash: "0xpay",
+            label: "Pay @bob $5.00",
+            by: "@alice",
+            approvals: 1,
+            mine: false,
+            proposedAt: NOW - 1000,
+          },
+        ],
+      }),
+      flights({ fragment: "old", ended: true, path: "/pots/pot#old" }),
+    ]
     await open()
     const text = container.textContent ?? ""
-    expect(text).not.toContain("started Flights")
-    expect(text.indexOf("Dinner was great")).toBeLessThan(text.indexOf("@alice started Ski fund"))
-    expect(text.indexOf("@alice started Ski fund")).toBeLessThan(text.indexOf("Pay @bob $5.00"))
+    expect(text.indexOf("Dinner was great")).toBeLessThan(text.indexOf("Pay @bob $5.00"))
     expect(text).toContain("1 of 2")
     await act(async () => button("Approve").click())
     expect(navigate).toHaveBeenCalledWith("/pots/pot#frag", { state: { proposal: "0xpay" } })
-    await act(async () => button("@alice started Ski fund").click())
-    expect(navigate).toHaveBeenCalledWith("/pots/pot#old")
   })
 
   it("reacts to a proposal like any other item", async () => {
-    groupPots.byGroup = new Map([
-      [
-        GROUP_ID,
-        {
-          ended: false,
-          need: 2,
-          path: "/pots/pot#frag",
-          proposals: [
-            {
-              hash: "0xpay",
-              label: "Pay @bob $5.00",
-              by: "@alice",
-              approvals: 1,
-              mine: true,
-              proposedAt: NOW,
-            },
-          ],
-        },
-      ],
-    ])
+    groupPots.list = [
+      flights({
+        proposals: [
+          {
+            hash: "0xpay",
+            label: "Pay @bob $5.00",
+            by: "@alice",
+            approvals: 1,
+            mine: true,
+            proposedAt: NOW,
+          },
+        ],
+      }),
+    ]
     await open()
     expect(container.textContent).toContain("Approved")
     await act(async () => button("Add a reaction").click())
@@ -851,7 +866,12 @@ describe("group chat", () => {
   it("adds a cost from the composer", async () => {
     await open()
     await act(async () => button("Add a cost or proposal").click())
-    await act(async () => button("Add a cost").click())
+    const menuItem = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        ".ww-group-composer .ww-links__actions button",
+      ),
+    ].find((b) => b.textContent === "Add a cost")!
+    await act(async () => menuItem.click())
     expect(button("Add to the tab")).toBeTruthy()
     expect(container.querySelector(".ww-group-composer .ww-links__actions")).toBeNull()
   })
@@ -881,12 +901,7 @@ describe("group chat", () => {
   })
 
   it("offers Propose in the + menu while a pot is open", async () => {
-    groupPots.byGroup = new Map([
-      [
-        GROUP_ID,
-        { fragment: "frag", ended: false, need: 2, path: "/pots/pot#frag", proposals: [] },
-      ],
-    ])
+    groupPots.list = [flights()]
     await open()
     await act(async () => button("Add a cost or proposal").click())
     await act(async () => button("Propose").click())

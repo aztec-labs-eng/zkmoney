@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest"
 import { groupNets, settleUp, type GroupExpense } from "@obsidion/front-core"
 import {
   balanceRows,
-  expenseShareLine,
   heroPosition,
   heroSub,
   inSentence,
@@ -180,14 +179,6 @@ describe("settlementRows", () => {
       label,
     )
     expect(rows[0]).toMatchObject({ paid: true, txHash: "0xabc", direction: "owe" })
-  })
-})
-
-describe("expenseShareLine", () => {
-  it("names the viewer's own share, and says when they are not in the split", () => {
-    expect(expenseShareLine(usd(20), DECIMALS, false)).toBe("your share $20")
-    expect(expenseShareLine(undefined, DECIMALS, false)).toBe("not your share")
-    expect(expenseShareLine(undefined, DECIMALS, true)).toBe("you paid")
   })
 })
 

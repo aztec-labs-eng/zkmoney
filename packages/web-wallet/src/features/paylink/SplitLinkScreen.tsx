@@ -1188,12 +1188,12 @@ export function SplitLinkScreen({
         </div>
       </div>
 
-      {groupTab?.onOpenChat && (
+      {groupTab?.onOpenGroup && (
         <div style={{ marginTop: 16 }}>
           <SettingsRow
-            label="Open chat"
+            label={`Open ${groupTab.name}`}
             labelSize={14}
-            onClick={groupTab.onOpenChat}
+            onClick={groupTab.onOpenGroup}
             trailing={<RowChevron />}
           />
         </div>

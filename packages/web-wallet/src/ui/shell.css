@@ -461,8 +461,7 @@
 .ww-account-switcher__menu strong small,
 .ww-account-switcher__total b small,
 .ww-pot-hero__amount small,
-.ww-pot-hero__sub small,
-.ww-group-pot b small {
+.ww-pot-hero__sub small {
   margin-left: 2px;
   font-size: 0.42em;
   font-weight: 600;
@@ -7931,22 +7930,11 @@ details[open] .ww-withdraw__warning-chevron {
   justify-content: space-between;
   margin: 20px 0 10px;
 }
-.zkm-btn-reset.ww-group-link {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--blue-400);
-}
 .ww-group-actions {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin-top: 16px;
-}
-.ww-group-actions .ww-pot-badge {
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  box-shadow: 0 0 0 2px var(--surface-canvas);
 }
 .ww-group-actions .zkm-quick-action__tile {
   position: relative;
@@ -7995,12 +7983,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-group-card [data-tone="warn"] {
   color: var(--accent-amber);
 }
-.ww-group-row__time {
-  flex: none;
-  align-self: flex-start;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
 .ww-group-row__progress {
   display: flex;
   align-items: center;
@@ -8012,13 +7994,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-group-row__progress > .ww-pot-bar {
   flex: 1;
   height: 8px;
-}
-.ww-group-row__progress[data-quiet] {
-  font-weight: 400;
-  color: var(--text-secondary);
-}
-.ww-group-row__progress[data-quiet] > .ww-pot-bar {
-  flex: 0 1 160px;
 }
 .zkm-btn-reset.ww-pot-pill[data-primary] {
   background: var(--gradient-brand);
@@ -8042,13 +8017,9 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 13px;
   color: var(--text-secondary);
 }
-.ww-group-pot__line > b {
+.ww-group-pot__line b {
   font-size: 15px;
   color: var(--text-primary);
-}
-.ww-group-pot__line > b[data-size="lg"] {
-  font-size: 26px;
-  letter-spacing: -0.5px;
 }
 .ww-group-pot .ww-pot-bar {
   height: 8px;
@@ -8119,32 +8090,86 @@ details[open] .ww-withdraw__warning-chevron {
   text-align: center;
   color: var(--text-primary);
 }
-/* Chat: an author's run of items ends in their avatar and the last item's reactions. */
+/* Chat: an author's run of items, the last one with their avatar beside it. */
 .ww-group-feed {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 6px;
+  margin-top: 6px;
 }
 .ww-group-feed > .ww-chat__date {
-  margin-top: 8px;
+  margin-top: 6px;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  color: #8d90a3;
+}
+.ww-group-item {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.ww-group-item[data-side="left"]:not([data-lead]),
+.ww-group-reactions[data-side="left"] {
+  padding-left: 36px;
+}
+.ww-group-item[data-side="right"] {
+  justify-content: flex-end;
+}
+.ww-group-item > :not(.zkm-avatar) {
+  min-width: 0;
+  max-width: 294px;
+}
+/* The + chip shows only to the keyboard: a tap on the item opens the picker. */
+.ww-group-item > .ww-group-react[data-round]:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.ww-group-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ww-group-reactions[data-side="right"] {
+  justify-content: flex-end;
 }
 .ww-group-feed .ww-bubble {
-  max-width: 268px;
+  min-width: 0;
+  padding: 10px 12px;
   font-size: 14px;
+  line-height: 1.25;
   border-radius: 16px 16px 16px 4px;
   background: rgba(255, 255, 255, 0.08);
 }
 .ww-group-feed .ww-bubble__memo {
   font-size: 14px;
 }
-.ww-group-indent {
-  margin-left: 36px;
-  max-width: 252px;
+/* A cost in the chat: a pill sized to its words. */
+.ww-group-row[data-cost] {
+  align-items: baseline;
+  padding: 10px 12px;
+  line-height: 1.25;
+  border-radius: 16px 16px 16px 4px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.ww-group-row[data-cost] > .ww-links__text,
+.ww-group-row[data-cost] > .ww-links__sub {
+  font-size: 13px;
+}
+.ww-group-item > .ww-group-row[data-accent] {
+  min-width: 220px;
+  gap: 6px;
+  border-radius: 16px 16px 16px 4px;
+  line-height: 1.25;
+}
+.ww-group-item .zkm-btn-reset.ww-pot-pill {
+  height: 30px;
 }
 /* A reaction: an outlined chip with a line icon. */
 .zkm-btn-reset.ww-group-react {
@@ -8176,16 +8201,17 @@ details[open] .ww-withdraw__warning-chevron {
   align-items: center;
   gap: 8px;
 }
-.ww-group-sys {
+.ww-group-sys,
+.zkm-btn-reset.ww-group-sys {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 13px;
-  color: var(--text-secondary);
+  font-size: 12px;
+  color: #8d90a3;
 }
 .ww-group-sys b {
-  color: var(--text-primary);
+  color: var(--text-secondary);
 }
 .ww-pot-card.ww-group-fill {
   align-self: stretch;
@@ -8207,6 +8233,15 @@ details[open] .ww-withdraw__warning-chevron {
 /* The + menu: a row above the input. */
 .ww-group-composer > .ww-links__actions {
   flex-basis: 100%;
+}
+@media (min-width: 641px) {
+  /* The feed scrolls under the composer, which spans the card. */
+  .ww-group-composer {
+    margin: auto -40px 0;
+    padding: 12px 40px;
+    border-top: 1px solid var(--border-hairline);
+    background: var(--surface-dark);
+  }
 }
 /* Add a cost: labels as eyebrows, the payer as a select. */
 .ww-group-form .zkm-field__label {
@@ -8265,9 +8300,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-group-desk .ww-group-head {
   margin-top: 0;
 }
-.ww-group-desk .ww-group-row__time {
-  align-self: center;
-}
 .ww-group-composer .zkm-field__box {
   height: 42px;
   border-radius: 9999px;
@@ -8289,7 +8321,46 @@ details[open] .ww-withdraw__warning-chevron {
     z-index: 10;
     padding: 10px 16px calc(28px + var(--ww-safe-area-bottom));
     border-top: 1px solid var(--border-hairline);
-    background: rgba(18, 18, 20, 0.94);
+    background: #121214;
+  }
+  /* Group home: a compact head so the feed starts high. */
+  .ww-pot-card.ww-group-home {
+    margin-top: -22px;
+  }
+  .ww-group-home > .zkm-screen-nav {
+    padding: 0 0 8px;
+  }
+  .ww-group-home .ww-group-hero {
+    gap: 2px;
+    padding: 0;
+    line-height: 1.2;
+  }
+  .ww-group-home .ww-group-hero .ww-pot-hero__amount {
+    font-size: 34px;
+  }
+  .ww-group-home .ww-group-actions {
+    box-sizing: border-box;
+    margin-top: 12px;
+    padding: 0 24px;
+  }
+  .ww-group-home .ww-group-actions .zkm-quick-action {
+    gap: 6px;
+  }
+  .ww-group-home .ww-group-actions .zkm-quick-action__tile {
+    width: 44px;
+    height: 44px;
+  }
+  .ww-group-home .ww-group-pot {
+    margin-top: 12px;
+    gap: 8px;
+    padding: 12px 14px;
+    line-height: 1.2;
+  }
+  .ww-group-home .ww-group-pot .ww-pot-bar {
+    height: 6px;
+  }
+  .ww-group-home .ww-group-pot__buttons .zkm-primary-btn {
+    height: 36px;
   }
   /* Add a cost takes the whole screen; doubled and negated to outrank the sheet caps. */
   .ww-modal.ww-modal.ww-pay.ww-group-page:not(.ww-modal--page):not(.ww-share-tag-modal) {

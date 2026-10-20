@@ -1,6 +1,6 @@
-/** The pot a group started, as the group home shows it: the way to start one, the card, and the
- *  proposals waiting on approval. A pot that saves shows its DAI value, with every add counted as
- *  soon as it is seen, and what it has earned. */
+/** The pot a group started, as the group home shows it: the way to start one, the card, and what
+ *  happened in it for the group's feed. A pot that saves shows its DAI value, with every add counted
+ *  as soon as it is seen. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -17,9 +17,11 @@ const s = vi.hoisted(() => ({
   pots: [] as { potFragment: string; by: string; startedAt: number }[],
   rows: [] as unknown[],
   held: "0",
+  slots: undefined as string[] | undefined,
+  seenAt: 0,
+  ended: null as string | null,
   arriving: 0n,
   parked: true,
-  savingsChoice: undefined as unknown,
 }))
 const navigate = vi.hoisted(() => vi.fn())
 
@@ -47,7 +49,6 @@ vi.mock("../src/features/paylink/potSavingsSync", () => ({
   potPendingArrivals: () =>
     s.arriving ? [{ memberIndex: 1, leafIndex: 1n, amount: s.arriving, parked: s.parked }] : [],
   potEarned: () => 3_200_000n,
-  potSavingsChoice: async () => s.savingsChoice,
 }))
 vi.mock("../src/features/deposit/sipaGateway", () => ({
   getSipaDepositGateway: () => ({ records: () => [] }),
@@ -59,7 +60,10 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   PotSignatureStore: { get: () => ({ list: async () => s.rows, subscribe: () => () => {} }) },
   PotStatusStore: {
-    get: () => ({ get: async () => ({ held: s.held }), subscribe: () => () => {} }),
+    get: () => ({
+      get: async () => ({ held: s.held, slots: s.slots, seenAt: s.seenAt, ended: s.ended }),
+      subscribe: () => () => {},
+    }),
   },
 }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
@@ -96,7 +100,12 @@ vi.mock("@obsidion/web-ds", () => {
   }
 })
 
-const { GroupPotCard, GroupPotProposals } = await import("../src/features/group/groupPot")
+const { GroupPotCard, useGroupPotList, useGroupPots } = await import(
+  "../src/features/group/groupPot"
+)
+const { GROUP_POT_LOG_KEY } = await import("../src/features/group/groupPotEvents")
+const { accountLocalStorage } = await import("../src/platform/storage/accountLocalStorage")
+type GroupPotEvent = import("../src/features/group/groupPotEvents").GroupPotEvent
 
 const group = {
   groupId: "1700000000-ab12cd",
@@ -109,16 +118,32 @@ const group = {
 let container: HTMLDivElement
 let root: Root
 
+let events: GroupPotEvent[] = []
+let shown: { proposals: unknown[] } | undefined
+
+function Home() {
+  const pot = useGroupPots([group.groupId]).get(group.groupId)
+  shown = pot
+  events = useGroupPotList(group.groupId).flatMap((p) => p.events)
+  return <GroupPotCard groupId={group.groupId} pot={pot} />
+}
+
 async function render() {
   await act(async () => {
     root.render(
       <MemoryRouter>
-        <GroupPotCard group={group} />
-        <GroupPotProposals group={group} />
+        <Home />
       </MemoryRouter>,
     )
   })
   await act(async () => {})
+}
+
+/** Renders again from scratch, as a later visit would. */
+async function revisit() {
+  await act(async () => root.unmount())
+  root = createRoot(container)
+  await render()
 }
 
 const button = (label: string) =>
@@ -132,7 +157,12 @@ beforeEach(() => {
   s.rows = []
   s.held = "0"
   s.arriving = 0n
+  s.slots = undefined
+  s.seenAt = 0
+  s.ended = null
   delete params.potArrivalPortal
+  delete params.potGoal
+  accountLocalStorage.removeItem(GROUP_POT_LOG_KEY)
   navigate.mockClear()
 })
 
@@ -148,59 +178,80 @@ describe("group pot", () => {
     expect(navigate).toHaveBeenCalledWith(`/groups/pot#${group.groupId}`)
   })
 
-  it("shows the pot with its approval rule and what it holds", async () => {
+  it("shows the pot by name with what it holds, and opens it", async () => {
     s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
     s.held = "120000000"
     await render()
     expect(container.textContent).toContain("Flights pot")
-    expect(container.textContent).toContain("2 of 3 approve")
-    expect(container.textContent).toContain("$120.00")
-    expect(container.textContent).not.toContain("Savings")
+    expect(container.textContent).toContain("$120")
+    expect(container.textContent).not.toContain("approve")
     await act(async () => button("Add to the pot")!.click())
     expect(navigate).toHaveBeenCalledWith("/pots/pot#frag", { state: { potScreen: "add" } })
+    await act(async () => button("Flights pot")!.click())
+    expect(navigate).toHaveBeenCalledWith("/pots/pot#frag", { state: {} })
   })
+})
 
-  it("shows savings off, not coming soon, for a pot made without savings where it was offered", async () => {
-    s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
-    s.held = "120000000"
-    s.savingsChoice = { token: "0xtoken" }
+describe("group pot events", () => {
+  const kinds = () => events.map((e) => e.kind)
+
+  it("starts with who started the pot and its goal", async () => {
+    params.potGoal = 2_000_000_000n
+    s.pots = [{ potFragment: "frag", by: "maya", startedAt: 5 }]
     await render()
-    // The card loads the savings module, which takes a macrotask, to ask whether savings could be had.
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)))
-    expect(container.textContent).toContain("Savings off")
-    expect(container.textContent).not.toContain("coming soon")
-    s.savingsChoice = undefined
+    expect(events[0]).toMatchObject({ kind: "started", by: "maya", at: 5, goal: 2_000_000_000n })
   })
 
-  it("lists a proposal waiting on the viewer with Approve, opening it on the pot", async () => {
+  it("times each add by the read that first saw it", async () => {
     s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
-    const pay = newPotProposal("pay", 3, {
-      legs: [{ to: MEMBERS[2]!, amount: 5_000_000n }],
-      memo: "Booking dinner",
-    })
-    const row: PotSignatureRow = {
+    s.slots = ["0", "0", "0"]
+    s.seenAt = 100
+    await render()
+    expect(kinds()).toEqual(["started"])
+    s.slots = ["0", "0", "30000000"]
+    s.seenAt = 200
+    await revisit()
+    s.seenAt = 300
+    await revisit()
+    expect(events.filter((e) => e.kind === "add")).toEqual([
+      expect.objectContaining({ tag: "ada", amount: 30_000_000n, at: 200, name: "Flights" }),
+    ])
+  })
+
+  it("dates an approved payment by the signature that met the rule, and drops it from the waiting list", async () => {
+    s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
+    const pay = newPotProposal("pay", 3, { legs: [{ to: MEMBERS[2]!, amount: 5_000_000n }] })
+    const row = (memberIndex: number, receivedAt: number): PotSignatureRow => ({
       proposalHash: "0xpay",
       proposal: potProposalToWire(pay),
-      memberIndex: 1,
+      memberIndex,
       pubkey: "0xpub",
       signature: "0xsig",
-      receivedAt: 1,
-    }
-    s.rows = [row]
+      receivedAt,
+    })
+    s.rows = [row(1, 10), row(0, 20)]
     await render()
-    const entry = button("Pay @ada $5")!
-    expect(entry.textContent).toContain("@maya wants to pay @ada $5 for booking dinner")
-    expect(container.textContent).toContain("1 of 2")
-    const approve = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Approve",
-    )!
-    await act(async () => approve.click())
-    expect(navigate).toHaveBeenCalledWith("/pots/pot#frag", { state: { proposal: "0xpay" } })
+    expect(events.find((e) => e.kind === "approved")).toMatchObject({
+      label: "Pay @ada $5",
+      at: 20,
+    })
+    expect(shown?.proposals).toEqual([])
+  })
+
+  it("keeps the time the pot was first seen ended", async () => {
+    s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
+    s.slots = ["0", "0", "0"]
+    s.ended = "closed"
+    s.seenAt = 300
+    await render()
+    s.seenAt = 400
+    await revisit()
+    expect(events.find((e) => e.kind === "ended")).toMatchObject({ ended: "closed", at: 300 })
   })
 })
 
 describe("group pot that saves", () => {
-  it("shows the pot at its DAI value with an add the moment it is parked, its rate and earnings", async () => {
+  it("shows the pot at its DAI value with an add the moment it is parked", async () => {
     params.potArrivalPortal = EthAddress.fromString("0x" + "5a".repeat(20))
     s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
     s.held = "104000000"
@@ -209,9 +260,9 @@ describe("group pot that saves", () => {
     await render()
     // 104 shares held, 8 of them not credited yet: all of it counts, $130 at 1.25.
     expect(container.textContent).toContain("$130")
-    expect(container.textContent).toContain("Earning 4.5% a year · +$3.20 so far")
+    // The rate and earnings are the pot screen's.
+    expect(container.textContent).not.toContain("Earning")
     expect(container.textContent).not.toMatch(/on its way/)
-    expect(container.textContent).not.toContain("coming soon")
   })
 
   it("counts an add not yet on L2 in the pot already", async () => {
@@ -227,7 +278,7 @@ describe("group pot that saves", () => {
 })
 
 describe("group pot amount between reads", () => {
-  const amount = () => container.querySelector('b[data-size="lg"]')!.textContent
+  const amount = () => container.querySelector("b[data-amount]")!.textContent
   const later = () => act(() => void vi.advanceTimersByTime(60_000))
 
   beforeEach(() => {
@@ -240,19 +291,18 @@ describe("group pot amount between reads", () => {
     vi.useRealTimers()
   })
 
-  it("ticks a saving pot's amount up, like Home's Savings figure", async () => {
+  it("keeps a saving pot's amount still; the pot screen ticks", async () => {
     params.potArrivalPortal = EthAddress.fromString("0x" + "5a".repeat(20))
     await render()
-    const before = amount()!
-    expect(before).toMatch(/^\$120\.00\d+$/)
+    expect(amount()).toBe("$120")
     await later()
-    expect(amount()! > before).toBe(true)
+    expect(amount()).toBe("$120")
   })
 
   it("keeps a DAI pot's amount still", async () => {
     await render()
-    expect(amount()).toBe("$96.00")
+    expect(amount()).toBe("$96")
     await later()
-    expect(amount()).toBe("$96.00")
+    expect(amount()).toBe("$96")
   })
 })

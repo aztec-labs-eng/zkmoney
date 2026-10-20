@@ -60,8 +60,7 @@ import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { LEGACY_POT_PATHS, LegacyRedirect } from "./ui/legacyRoutes"
 import { NewSplitLinkScreen } from "./features/paylink/NewSplitLinkScreen"
 import { SplitPotScreen } from "./features/paylink/SplitLinkScreen"
-import { GroupChatScreen } from "./features/group/GroupChatScreen"
-import { GroupScreen } from "./features/group/GroupScreen"
+import { GroupChatRedirect, GroupScreen } from "./features/group/GroupScreen"
 import { GroupSettleScreen } from "./features/group/GroupSettleScreen"
 import { GroupPotNewScreen } from "./features/group/GroupPotNewScreen"
 import { GroupSetupScreen } from "./features/group/GroupSetupScreen"
@@ -653,7 +652,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                               />
                                               <Route
                                                 path="groups/chat"
-                                                element={<GroupChatScreen />}
+                                                element={<GroupChatRedirect />}
                                               />
                                               <Route
                                                 path="groups/settle"

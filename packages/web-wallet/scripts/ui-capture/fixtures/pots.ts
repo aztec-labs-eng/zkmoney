@@ -33,6 +33,7 @@ import { getConfig } from "../../../src/config/env"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { DEMO_HANDLE, DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
 import { groupManifestUrl } from "../../../src/features/group/groupManifest"
+import { GROUP_POT_LOG_KEY, type PotLog } from "../../../src/features/group/groupPotEvents"
 import {
   noteGroupMember,
   rememberGroup,
@@ -393,7 +394,7 @@ async function seedLisbonLedger(now: number, flights: PotFixture): Promise<void>
     id: "lisbon-msg-1",
     text: "Dinner was amazing. Put it on the tab",
     sentBy: "sam",
-    sentAt: dinnerAt - MINUTE,
+    sentAt: dinnerAt + MINUTE,
     signature: "capture",
   })
   await store.addMessage(LISBON, {
@@ -414,22 +415,24 @@ async function seedLisbonLedger(now: number, flights: PotFixture): Promise<void>
       reactedAt: at,
       signature: "capture",
     })
-  for (const tag of ["maya", "ada", DEMO_HANDLE])
-    await react(dinner.id, "heart", tag, dinnerAt + MINUTE)
+  for (const tag of ["maya", "ada", "sam"]) await react(dinner.id, "heart", tag, dinnerAt + MINUTE)
   await react(dinner.id, "thumbs", "maya", dinnerAt + 2 * MINUTE)
-  const ask = flights.proposals.find((p) => p.proposal.action === "pay")
-  if (ask) {
-    const hash = computePotProposalHash(ask.proposal).toLowerCase()
-    for (const tag of ["sam", "ada"]) await react(hash, "thumbs", tag, now - 50 * MINUTE)
-  }
   await store.addPot(LISBON, {
     groupId: LISBON,
     potFragment: flights.fragment,
     name: "Flights",
     by: DEMO_HANDLE,
-    startedAt: now - 26 * HOUR,
+    startedAt: now - 6 * HOUR,
     signature: "capture",
   })
+  // The group feed's log of the pot as this device has read it: everyone's adds seen, @ada's today.
+  const ada = flights.params.memberTags!.indexOf("ada")
+  const log: PotLog = {
+    seen: flights.status.slots.map(String),
+    adds: [{ member: ada, amount: usd("300").toString(), at: now - 75 * MINUTE }],
+  }
+  const escrow = fixtureEscrow(flights.fragment).toString().toLowerCase()
+  accountLocalStorage.setItem(GROUP_POT_LOG_KEY, JSON.stringify({ [escrow]: log }))
 }
 
 /** Signatures and the status snapshot the group screens read without opening the pot. */

@@ -44,22 +44,26 @@
     },
     {
       "action": "waitFor",
-      "text": "Open chat",
-      "exact": true
-    },
-    {
-      "action": "click",
-      "text": "Open chat",
-      "exact": true
+      "placeholder": "Message the group"
     },
     {
       "action": "waitFor",
       "placeholder": "Message the group"
     },
     {
+      "action": "waitFor",
+      "text": "@ada added $300 to Flights",
+      "exact": true
+    },
+    {
+      "action": "reachable",
+      "text": "Approving now. Get the window seats",
+      "exact": true
+    },
+    {
       "action": "screenshot",
       "file": "GroupFeedPhone.png",
-      "state": "Group chat with reactions and a proposal"
+      "state": "Group home scrolled to the feed's end, above the composer"
     }
   ]
 }

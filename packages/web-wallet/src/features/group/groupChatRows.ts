@@ -1,13 +1,14 @@
 /**
- * A group's activity with its pots woven in: the ledger and chat feed, each pot started in the
- * group, and the open pot's proposals still waiting on approvals, in time order.
+ * A group's activity with its pots woven in: the ledger and chat feed, what happened in each pot,
+ * and the open pot's proposals still waiting on approvals, in time order.
  */
-import type { GroupFeedItem, GroupPot, ReactionSummary } from "@obsidion/front-core"
+import type { GroupFeedItem, ReactionSummary } from "@obsidion/front-core"
 import type { GroupPotProposalRow } from "./groupPot"
+import type { GroupPotEvent } from "./groupPotEvents"
 
 export type GroupChatRow =
   | { kind: "feed"; key: string; at: number; item: GroupFeedItem }
-  | { kind: "pot"; key: string; at: number; pot: GroupPot }
+  | { kind: "pot"; key: string; at: number; event: GroupPotEvent }
   | {
       kind: "proposal"
       key: string
@@ -18,7 +19,7 @@ export type GroupChatRow =
 
 export function groupChatRows(
   feed: GroupFeedItem[],
-  pots: GroupPot[],
+  potEvents: GroupPotEvent[],
   proposals: GroupPotProposalRow[],
   reactions: Map<string, ReactionSummary[]> = new Map(),
 ): GroupChatRow[] {
@@ -31,13 +32,8 @@ export function groupChatRows(
         item,
       }),
     ),
-    ...pots.map(
-      (pot): GroupChatRow => ({
-        kind: "pot",
-        key: `pot:${pot.potFragment}`,
-        at: pot.startedAt,
-        pot,
-      }),
+    ...potEvents.map(
+      (event): GroupChatRow => ({ kind: "pot", key: `pot:${event.key}`, at: event.at, event }),
     ),
     ...proposals.map(
       (proposal): GroupChatRow => ({
