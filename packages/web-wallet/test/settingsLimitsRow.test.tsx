@@ -73,9 +73,10 @@ vi.mock("../src/features/deposit/StrandedRecoveryModal", () => ({
 // The wallet container reads the chain; the row only needs a real sheet to open and close.
 vi.mock("../src/features/limits/AboutLimitsSheet", async () => {
   const { Modal } = await import("../src/ui/Modal")
+  const { SHEET_TITLE } = await import("../src/features/limits/limitsCopy")
   return {
     WalletAboutLimitsSheet: ({ onClose, topic }: { onClose: () => void; topic?: string }) => (
-      <Modal title="About limits" onClose={onClose}>
+      <Modal title={SHEET_TITLE} onClose={onClose}>
         <div data-testid="about-limits-sheet" data-topic={topic ?? "all"} />
       </Modal>
     ),
@@ -83,6 +84,7 @@ vi.mock("../src/features/limits/AboutLimitsSheet", async () => {
 })
 
 const { SettingsScreen } = await import("../src/ui/screens/SettingsScreen")
+const { SHEET_TITLE } = await import("../src/features/limits/limitsCopy")
 
 let root: Root
 let container: HTMLDivElement
@@ -116,7 +118,8 @@ afterEach(async () => {
 
 const row = () =>
   [...container.querySelectorAll("button")].find((el) => el.textContent === "Limits")!
-const dialog = () => document.querySelector<HTMLDialogElement>('dialog[aria-label="About limits"]')
+const dialog = () =>
+  document.querySelector<HTMLDialogElement>(`dialog[aria-label="${SHEET_TITLE}"]`)
 
 describe("SettingsScreen Limits row", () => {
   it("opens the About limits sheet and returns focus to the row on Escape", async () => {

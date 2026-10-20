@@ -27,6 +27,7 @@ export function productLimitFacts({
 }): ProductLimitFacts {
   const maximumUsd = String(PUBLIC_TX_LIMIT_USD)
   const facts: ProductLimitFacts = {
+    send: { maximumUsd },
     deposit: { maximumUsd },
     withdrawal: { maximumUsd },
   }

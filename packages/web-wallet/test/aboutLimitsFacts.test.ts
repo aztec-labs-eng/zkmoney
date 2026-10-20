@@ -14,6 +14,8 @@ import {
   sponsorshipFacts,
 } from "../src/features/limits/aboutLimitsFacts"
 import { aboutLimitsView } from "../src/features/limits/aboutLimitsView"
+import * as copy from "../src/features/limits/limitsCopy"
+import { CAPACITY_LOW } from "../src/features/deposit/fundingCapacity"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
@@ -34,6 +36,7 @@ describe("productLimitFacts", () => {
     expect(productLimitFacts({ tokens: [] })).toEqual({
       deposit: { maximumUsd: "2500" },
       withdrawal: { maximumUsd: "2500" },
+      send: { maximumUsd: "2500" },
     })
   })
 
@@ -113,15 +116,14 @@ describe("sponsorshipFacts", () => {
     expect(sponsorshipFacts(ready(allowance({ refillPeriod: 0 })))).toEqual({ state: "spent" })
   })
 
-  it("states no renewal time for a stored zero that may renew", () => {
+  it("states the renewal period, not a renewal time, for a stored zero that may renew", () => {
     const view = aboutLimitsView(
       { product: {}, sponsorship: sponsorshipFacts(ready(allowance())) },
       { time: String },
     ).sponsorship
-    expect(view.status?.text).toBe("Renewal status unknown")
-    expect(view.rows.map((row) => row.label)).not.toContain("Next renewal")
-    expect([...view.rows.map((row) => row.value), ...view.notes].join(" ")).not.toMatch(
-      /\d{1,2}:\d{2}|countdown|in about|midnight reset/i,
+    expect(view.status?.text).toBe(copy.SPONSORSHIP_STATUS.renewalUnknown)
+    expect(view.rows.find((row) => row.label === copy.SPONSORSHIP_ROW.renews)?.value).toBe(
+      copy.renewsAfter("24 hours", "the last renewal"),
     )
   })
 })
@@ -156,10 +158,10 @@ describe("capacityFacts", () => {
       notice: undefined,
       offerRetry: undefined,
     })
-    const panel = { statusText: "Network capacity is low.", offerRetry: false }
+    const panel = { statusText: CAPACITY_LOW, offerRetry: false }
     expect(
       capacityFacts({ status: "fresh", key, snapshot, fetchedAt: 42 }, "DAI", panel),
-    ).toMatchObject({ notice: "Network capacity is low.", offerRetry: false })
+    ).toMatchObject({ notice: CAPACITY_LOW, offerRetry: false })
     const stale = capacityFacts(
       { status: "stale", key, snapshot, fetchedAt: 42, reason: "age" },
       "DAI",

@@ -22,6 +22,7 @@ export interface NominalValuationFact {
 }
 
 export interface ProductLimitFacts {
+  send?: OperationLimitFact
   deposit?: OperationLimitFact
   withdrawal?: OperationLimitFact
   valuation?: NominalValuationFact
@@ -144,19 +145,22 @@ function orList(items: string[]): string {
 }
 
 function operationView(product: ProductLimitFacts): AboutLimitsView["operation"] {
-  const deposit = product.deposit && usdLabel(product.deposit.maximumUsd)
-  const withdrawal = product.withdrawal && usdLabel(product.withdrawal.maximumUsd)
-  const notes =
-    deposit || withdrawal
-      ? [copy.limitFeesNote(orList(product.valuation?.tokens ?? [])), copy.LIMIT_SPLIT_NOTE]
-      : []
+  const kinds = ["send", "deposit", "withdrawal"] as const
+  const maxima = kinds.map((kind) => {
+    const fact = product[kind]
+    return fact && usdLabel(fact.maximumUsd)
+  })
+  const known = maxima.filter(Boolean).length
   return {
-    state: deposit && withdrawal ? "known" : deposit || withdrawal ? "partial" : "unknown",
-    rows: [
-      { label: copy.LIMIT_ROW.deposit, value: deposit ?? copy.UNAVAILABLE },
-      { label: copy.LIMIT_ROW.withdrawal, value: withdrawal ?? copy.UNAVAILABLE },
-    ],
-    notes,
+    state: known === kinds.length ? "known" : known > 0 ? "partial" : "unknown",
+    rows: kinds.map((kind, i) => ({
+      label: copy.LIMIT_ROW[kind],
+      value: maxima[i] ?? copy.UNAVAILABLE,
+    })),
+    notes:
+      known > 0
+        ? [copy.limitFeesNote(orList(product.valuation?.tokens ?? [])), copy.LIMIT_SPLIT_NOTE]
+        : [],
   }
 }
 

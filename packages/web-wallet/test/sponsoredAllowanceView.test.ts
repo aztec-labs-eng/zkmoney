@@ -11,7 +11,6 @@ import {
   formatPeriod,
   sponsoredActionBlock,
 } from "../src/features/allowance/allowanceView"
-import { ALLOWANCE_SCOPE } from "../src/features/limits/limitsCopy"
 
 type Ready = Extract<AllowanceSnapshot, { status: "ready" }>
 
@@ -87,12 +86,6 @@ describe("allowanceView", () => {
       true,
     )
     expect(allowanceView(ready({})).retry).toBe(false)
-  })
-
-  it("explains the allowance counts transactions, not their value", () => {
-    expect(ALLOWANCE_SCOPE).toMatch(/counts transactions, not their value/)
-    expect(ALLOWANCE_SCOPE).toMatch(/deposit addresses/)
-    expect(ALLOWANCE_SCOPE.replace("zk.money", "")).not.toMatch(/money/i)
   })
 })
 

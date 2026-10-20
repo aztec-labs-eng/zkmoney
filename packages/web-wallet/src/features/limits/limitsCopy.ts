@@ -7,14 +7,13 @@ export const UNAVAILABLE = "Unavailable"
 // Maximum per transaction
 
 export const LIMIT_TITLE = "Maximum per transaction"
-export const LIMIT_ROW = { deposit: "Per deposit", withdrawal: "Per withdrawal" }
+export const LIMIT_ROW = { send: "Per send", deposit: "Per deposit", withdrawal: "Per withdrawal" }
 
 /** `tokens` is the "DAI, USDC or USDT" list the policy values at $1; empty when not known. */
 export const limitFeesNote = (tokens: string) =>
   `Fees count toward it.${tokens ? ` 1 ${tokens} counts as $1.` : ""}`
 
-export const LIMIT_SPLIT_NOTE =
-  "No daily or balance limit. To move more, split it up. Each one pays its own fee."
+export const LIMIT_SPLIT_NOTE = "No daily or balance limit. To move more, split it up."
 
 export const MAX_SEND_ROW = { send: "Maximum send amount", received: "Maximum received" }
 export const CHECKING = "Checking…"

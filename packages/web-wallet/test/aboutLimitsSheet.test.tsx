@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AllowanceSnapshot, PortalCapacityKey } from "@obsidion/front-core"
 import type { DepositTokenOption } from "../src/features/deposit/loadDepositFacts"
 import type { AboutLimitsFacts } from "../src/features/limits/aboutLimitsView"
+import * as copy from "../src/features/limits/limitsCopy"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
@@ -96,10 +97,12 @@ const facts: AboutLimitsFacts = {
   product: {
     deposit: { maximumUsd: "2500" },
     withdrawal: { maximumUsd: "2500" },
+    send: { maximumUsd: "2500" },
   },
   sponsorship: { state: "loading" },
 }
-const dialog = () => document.querySelector<HTMLDialogElement>('dialog[aria-label="About limits"]')
+const dialog = () =>
+  document.querySelector<HTMLDialogElement>(`dialog[aria-label="${copy.SHEET_TITLE}"]`)
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
 describe("AboutLimitsSheet", () => {
@@ -108,7 +111,7 @@ describe("AboutLimitsSheet", () => {
     expect(dialog()?.open).toBe(true)
     expect(dialog()?.contains(byTestId("about-limits-sheet"))).toBe(true)
     expect(document.querySelectorAll('[data-testid="about-limits-sheet"] section')).toHaveLength(3)
-    expect(dialog()?.textContent).toContain("About limits")
+    expect(dialog()?.textContent).toContain(copy.SHEET_TITLE)
   })
 
   it("closes with Escape and with the Close button", async () => {
@@ -162,7 +165,7 @@ describe("WalletAboutLimitsSheet", () => {
     await act(async () => root.render(<WalletAboutLimitsSheet onClose={vi.fn()} />))
     expect(allowance.refresh).toHaveBeenCalledTimes(1)
     expect(byTestId("about-limits-operation")?.textContent).toContain(
-      "Fees count toward it. 1 DAI or USDC counts as $1.",
+      copy.limitFeesNote("DAI or USDC"),
     )
     expect(byTestId("about-limits-sponsorship")?.dataset.state).toBe("not-subscribed")
     // Settings and new funding show the active bucket from the shared registry.

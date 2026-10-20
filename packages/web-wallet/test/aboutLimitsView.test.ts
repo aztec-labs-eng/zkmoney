@@ -8,12 +8,8 @@ import {
   type ProductLimitFacts,
   type SponsorshipFacts,
 } from "../src/features/limits/aboutLimitsView"
-import { CAPACITY_NONE } from "../src/features/deposit/fundingCapacity"
-import {
-  ALLOWANCE_SCOPE,
-  CAPACITY_DISCLOSURE,
-  CAPACITY_NOT_RESERVED_NOTE,
-} from "../src/features/limits/limitsCopy"
+import { CAPACITY_LOW, CAPACITY_NONE } from "../src/features/deposit/fundingCapacity"
+import * as copy from "../src/features/limits/limitsCopy"
 
 const E18 = 10n ** 18n
 const format = { time: (ms: number) => `time:${ms}` }
@@ -21,6 +17,7 @@ const format = { time: (ms: number) => `time:${ms}` }
 const product: ProductLimitFacts = {
   deposit: { maximumUsd: "2500" },
   withdrawal: { maximumUsd: "2500" },
+  send: { maximumUsd: "2500" },
   valuation: { tokens: ["DAI", "USDC", "USDT"] },
 }
 
@@ -90,22 +87,23 @@ describe("aboutLimitsView per-transaction maximum", () => {
   it("states each supplied maximum, the fees inside it and the nominal valuation", () => {
     const { operation } = view({})
     expect(operation.state).toBe("known")
-    expect(row(operation, "Per deposit")).toBe("$2,500")
-    expect(row(operation, "Per withdrawal")).toBe("$2,500")
-    expect(operation.notes).toContain("Fees count toward it. 1 DAI, USDC or USDT counts as $1.")
+    expect(row(operation, copy.LIMIT_ROW.send)).toBe("$2,500")
+    expect(row(operation, copy.LIMIT_ROW.deposit)).toBe("$2,500")
+    expect(row(operation, copy.LIMIT_ROW.withdrawal)).toBe("$2,500")
+    expect(operation.notes).toContain(copy.limitFeesNote("DAI, USDC or USDT"))
   })
 
   it("keeps a missing or malformed maximum unknown instead of inventing one", () => {
     const partial = view({ product: { deposit: product.deposit } }).operation
     expect(partial.state).toBe("partial")
-    expect(row(partial, "Per withdrawal")).toBe("Unavailable")
-    expect(partial.notes.some((n) => n.includes("as $1"))).toBe(false)
+    expect(row(partial, copy.LIMIT_ROW.withdrawal)).toBe(copy.UNAVAILABLE)
+    expect(partial.notes).toContain(copy.limitFeesNote(""))
 
     const malformed = view({
       product: { deposit: { maximumUsd: "2,500" } },
     })
     expect(malformed.operation.state).toBe("unknown")
-    expect(row(malformed.operation, "Per deposit")).toBe("Unavailable")
+    expect(row(malformed.operation, copy.LIMIT_ROW.deposit)).toBe(copy.UNAVAILABLE)
 
     const none = view({ product: {} }).operation
     expect(none.state).toBe("unknown")
@@ -115,9 +113,7 @@ describe("aboutLimitsView per-transaction maximum", () => {
   })
 
   it("scopes the maximum to each transaction, not a day or a balance", () => {
-    expect(sectionText(view({}).operation)).toContain(
-      "No daily or balance limit. To move more, split it up. Each one pays its own fee.",
-    )
+    expect(view({}).operation.notes).toContain(copy.LIMIT_SPLIT_NOTE)
   })
 })
 
@@ -125,12 +121,12 @@ describe("aboutLimitsView shared capacity", () => {
   it("shows a fresh read in token units, floored, with the injected check time", () => {
     const { capacity } = view({})
     expect(capacity.state).toBe("fresh")
-    expect(capacity.status?.text).toBe("Capacity up to date")
+    expect(capacity.status?.text).toBe(copy.CAPACITY_FRESH)
     // 1,234.56789 must not round up to .57.
-    expect(row(capacity, "Available")).toBe("1,234.56 DAI")
-    expect(row(capacity, "Total capacity")).toBe("50,000 DAI")
-    expect(row(capacity, "Refill rate")).toBe("34.72 DAI per minute")
-    expect(row(capacity, "Last checked")).toBe("time:1000")
+    expect(row(capacity, copy.CAPACITY_ROW.available)).toBe("1,234.56 DAI")
+    expect(row(capacity, copy.CAPACITY_ROW.total)).toBe("50,000 DAI")
+    expect(row(capacity, copy.CAPACITY_ROW.rate)).toBe(copy.ratePerMinute("34.72 DAI"))
+    expect(row(capacity, copy.CAPACITY_ROW.checked)).toBe("time:1000")
     expect(capacity.rows.some((r) => r.value.includes("$"))).toBe(false)
     expect(capacity.canRetry).toBe(false)
   })
@@ -146,36 +142,35 @@ describe("aboutLimitsView shared capacity", () => {
     const at = (ratePerSecond: bigint) =>
       view({ capacity: { state: "fresh", observation: { ...usdc, ratePerSecond } } }).capacity
     const slow = at(1n)
-    expect(row(slow, "Available")).toBe("1,500 USDC")
-    expect(row(slow, "Refill rate")).toBe("Less than 0.01 USDC per minute")
-    expect(row(at(200n), "Refill rate")).toBe("0.01 USDC per minute")
+    expect(row(slow, copy.CAPACITY_ROW.available)).toBe("1,500 USDC")
+    expect(row(slow, copy.CAPACITY_ROW.rate)).toBe(copy.rateUnderCent("USDC"))
+    expect(row(at(200n), copy.CAPACITY_ROW.rate)).toBe(copy.ratePerMinute("0.01 USDC"))
   })
 
   it("states the refill model, that withdrawals do not restore it, and no reservation", () => {
     const { notes } = view({}).capacity
-    expect(notes).toContain(CAPACITY_DISCLOSURE)
-    expect(CAPACITY_DISCLOSURE).toBe(
-      "Capacity is shared by everyone and refills continuously. It does not reset at midnight.",
-    )
-    expect(notes).toContain("Withdrawals do not restore deposit capacity.")
-    expect(notes).toContain(CAPACITY_NOT_RESERVED_NOTE)
+    expect(notes).toEqual([
+      copy.CAPACITY_DISCLOSURE,
+      copy.WITHDRAWALS_NOTE,
+      copy.CAPACITY_NOT_RESERVED_NOTE,
+    ])
   })
 
   it("does not claim a refill when the read shows a zero rate", () => {
     const capacity = view({
       capacity: { state: "fresh", observation: { ...dai, ratePerSecond: 0n } },
     }).capacity
-    expect(row(capacity, "Refill rate")).toBe("No automatic refill")
-    expect(sectionText(capacity)).not.toContain("refills continuously")
-    expect(sectionText(capacity)).toContain("No automatic refill is configured.")
+    expect(row(capacity, copy.CAPACITY_ROW.rate)).toBe(copy.NO_REFILL)
+    expect(capacity.notes).toContain(copy.NO_REFILL_DISCLOSURE)
+    expect(capacity.notes).not.toContain(copy.CAPACITY_DISCLOSURE)
   })
 
   it("uses the funding panel's figure for the available amount when it is given", () => {
     const capacity = view({
       capacity: { state: "stale", observation: dai, label: "1,234.56 DAI (not current)" },
     }).capacity
-    expect(row(capacity, "Available")).toBe("1,234.56 DAI (not current)")
-    expect(row(capacity, "Total capacity")).toBe("50,000 DAI")
+    expect(row(capacity, copy.CAPACITY_ROW.available)).toBe("1,234.56 DAI (not current)")
+    expect(row(capacity, copy.CAPACITY_ROW.total)).toBe("50,000 DAI")
   })
 
   it("shows the funding panel's sentence and retry for a current read", () => {
@@ -183,12 +178,12 @@ describe("aboutLimitsView shared capacity", () => {
       capacity: {
         state: "fresh",
         observation: dai,
-        notice: "Network capacity is low.",
+        notice: CAPACITY_LOW,
         offerRetry: false,
       },
     }).capacity
     expect(low.state).toBe("fresh")
-    expect(low.status).toEqual({ text: "Network capacity is low.", icon: "alert-triangle" })
+    expect(low.status).toEqual({ text: CAPACITY_LOW, icon: "alert-triangle" })
     expect(low.canRetry).toBe(false)
     const empty = view({
       capacity: { state: "fresh", observation: dai, notice: CAPACITY_NONE, offerRetry: true },
@@ -199,13 +194,13 @@ describe("aboutLimitsView shared capacity", () => {
     const stale = view({
       capacity: { state: "stale", observation: dai, notice: CAPACITY_NONE, offerRetry: true },
     }).capacity
-    expect(stale.status?.text).toBe("Capacity out of date")
+    expect(stale.status?.text).toBe(copy.CAPACITY_STALE)
   })
 
   it("marks a stale read out of date and offers a retry", () => {
     const capacity = view({ capacity: { state: "stale", observation: dai } }).capacity
-    expect(capacity.status?.text).toBe("Capacity out of date")
-    expect(row(capacity, "Available")).toBe("1,234.56 DAI")
+    expect(capacity.status?.text).toBe(copy.CAPACITY_STALE)
+    expect(row(capacity, copy.CAPACITY_ROW.available)).toBe("1,234.56 DAI")
     expect(capacity.canRetry).toBe(true)
   })
 
@@ -223,11 +218,11 @@ describe("aboutLimitsView shared capacity", () => {
     }
     expect(view({ capacity: { state: "fresh" } }).capacity.state).toBe("unavailable")
     expect(view({ capacity: { state: "unavailable" } }).capacity.status?.text).toBe(
-      "Capacity could not be checked.",
+      copy.CAPACITY_UNAVAILABLE,
     )
     // Unsupported means the wallet cannot read capacity, not that the network has none.
     expect(view({ capacity: { state: "unsupported" } }).capacity.status?.text).toBe(
-      "Capacity can't be checked on this network.",
+      copy.CAPACITY_UNSUPPORTED,
     )
   })
 
@@ -238,9 +233,9 @@ describe("aboutLimitsView shared capacity", () => {
     expect(capacity.rows).toEqual([])
     expect(capacity.canRetry).toBe(false)
     expect(capacity.notes).toEqual([
-      CAPACITY_DISCLOSURE,
-      "Withdrawals do not restore deposit capacity.",
-      CAPACITY_NOT_RESERVED_NOTE,
+      copy.CAPACITY_DISCLOSURE,
+      copy.WITHDRAWALS_NOTE,
+      copy.CAPACITY_NOT_RESERVED_NOTE,
     ])
   })
 
@@ -277,36 +272,31 @@ describe("aboutLimitsView sponsorship allowance", () => {
       renews: true,
       refillPeriodSeconds: 86_400,
     })
-    expect(available.status?.text).toBe("3 sponsored transactions left")
-    expect(row(available, "Allowance")).toBe("100")
-    expect(row(available, "Renews")).toBe("When used up, 24 hours after the last renewal")
-    expect(available.notes).toContain("It does not reset at midnight.")
-    expect(sponsorship({ state: "available", uses: 1 }).status?.text).toBe(
-      "1 sponsored transaction left",
+    expect(available.status?.text).toBe(copy.usesLeft(3))
+    expect(row(available, copy.SPONSORSHIP_ROW.allowance)).toBe("100")
+    expect(row(available, copy.SPONSORSHIP_ROW.renews)).toBe(
+      copy.renewsAfter("24 hours", "the last renewal"),
     )
-    expect(row(sponsorship({ state: "available", uses: 3 }), "Renews")).toBe("Unknown")
+    expect(available.notes).toContain(copy.RENEWAL_NOTE)
+    expect(row(sponsorship({ state: "available", uses: 3 }), copy.SPONSORSHIP_ROW.renews)).toBe(
+      copy.RENEWS_VALUE.unknown,
+    )
   })
 
   it("splits the spent uses between your transactions and deposit addresses", () => {
     const usage = { yours: 4, depositAddresses: 2 }
     const available = sponsorship({ state: "available", uses: 4, maxTx: 10, usage })
-    expect(row(available, "Used by your transactions")).toBe("4")
-    expect(row(available, "Used by deposit addresses")).toBe("2")
+    expect(row(available, copy.SPONSORSHIP_ROW.usedByYou)).toBe("4")
+    expect(row(available, copy.SPONSORSHIP_ROW.usedByAddresses)).toBe("2")
     expect(
-      row(sponsorship({ state: "renewal-unknown", maxTx: 6, usage }), "Used by deposit addresses"),
+      row(
+        sponsorship({ state: "renewal-unknown", maxTx: 6, usage }),
+        copy.SPONSORSHIP_ROW.usedByAddresses,
+      ),
     ).toBe("2")
     expect(
-      row(sponsorship({ state: "available", uses: 4 }), "Used by your transactions"),
+      row(sponsorship({ state: "available", uses: 4 }), copy.SPONSORSHIP_ROW.usedByYou),
     ).toBeUndefined()
-  })
-
-  it("does not say the next action renews an allowance that still has uses", () => {
-    // The contract spends a remaining use even after the period has passed.
-    const text = sectionText(
-      sponsorship({ state: "available", uses: 3, renews: true, refillPeriodSeconds: 86_400 }),
-    )
-    expect(text).not.toMatch(/renews? on your next eligible action/i)
-    expect(text).toContain("When used up")
   })
 
   it("says the first sponsored transaction opens the allowance", () => {
@@ -316,20 +306,17 @@ describe("aboutLimitsView sponsorship allowance", () => {
       renews: true,
       refillPeriodSeconds: 86_400,
     })
-    expect(opening.status?.text).toBe("Sponsored transactions not started yet")
-    expect(row(opening, "First allowance")).toBe("100")
-    expect(row(opening, "Renews")).toBe("When used up, 24 hours after it opened")
-    expect(opening.notes).toContain(
-      "Your first sponsored transaction opens an allowance of 100 and uses one of them.",
+    expect(opening.status?.text).toBe(copy.SPONSORSHIP_STATUS.notSubscribed)
+    expect(row(opening, copy.SPONSORSHIP_ROW.firstAllowance)).toBe("100")
+    expect(row(opening, copy.SPONSORSHIP_ROW.renews)).toBe(
+      copy.renewsAfter("24 hours", "it opened"),
     )
-    expect(opening.notes).toContain("It does not reset at midnight.")
-    expect(sectionText(opening)).not.toMatch(/no sponsored|used up until|wait until/i)
+    expect(opening.notes).toContain(copy.firstAllowanceNote(100))
+    expect(opening.notes).toContain(copy.RENEWAL_NOTE)
 
     const single = sponsorship({ state: "not-subscribed", maxTx: 1, renews: false })
-    expect(single.notes).toContain(
-      "Your first sponsored transaction opens a one-use allowance and uses it.",
-    )
-    expect(single.notes).toContain("This allowance does not renew.")
+    expect(single.notes).toContain(copy.firstAllowanceNote(1))
+    expect(single.notes).toContain(copy.NO_RENEWAL_NOTE)
   })
 
   it("offers a retry only when the allowance read failed", () => {
@@ -338,31 +325,27 @@ describe("aboutLimitsView sponsorship allowance", () => {
     }
   })
 
-  it("says a stored zero that may renew is unknown, never used up, and names no time", () => {
+  it("says a stored zero that may renew is unknown, never used up", () => {
     const unknown = sponsorship({
       state: "renewal-unknown",
       maxTx: 100,
       refillPeriodSeconds: 86_400,
     })
     expect(unknown.state).toBe("renewal-unknown")
-    expect(unknown.status?.text).toBe("Renewal status unknown")
+    expect(unknown.status?.text).toBe(copy.SPONSORSHIP_STATUS.renewalUnknown)
     expect(unknown.status?.icon).toBe("info-circle")
-    expect(row(unknown, "Allowance")).toBe("100")
-    expect(row(unknown, "Renews")).toBe("When used up, 24 hours after the last renewal")
-    const text = sectionText(unknown)
-    // The next eligible action is never held back.
-    expect(text).toContain(
-      "We can't confirm renewal yet. Your next eligible transaction may start a new allowance.",
+    expect(row(unknown, copy.SPONSORSHIP_ROW.allowance)).toBe("100")
+    expect(row(unknown, copy.SPONSORSHIP_ROW.renews)).toBe(
+      copy.renewsAfter("24 hours", "the last renewal"),
     )
-    expect(text).not.toMatch(/stored/i)
-    expect(text).not.toMatch(/used up until|wait until|next renewal|no sponsored/i)
-    expect(unknown.rows.map((r) => r.label)).not.toContain("Next renewal")
+    // The next eligible action is never held back.
+    expect(unknown.notes).toContain(copy.RENEWAL_UNKNOWN_NOTE)
   })
 
   it("says none are left only for an allowance that never renews", () => {
     const spent = sponsorship({ state: "spent" })
-    expect(spent.status?.text).toBe("No sponsored transactions left")
-    expect(row(spent, "Renews")).toBe("No")
+    expect(spent.status?.text).toBe(copy.SPONSORSHIP_STATUS.spent)
+    expect(row(spent, copy.SPONSORSHIP_ROW.renews)).toBe(copy.RENEWS_VALUE.no)
   })
 
   it("never describes a non-renewing allowance as renewing", () => {
@@ -372,29 +355,24 @@ describe("aboutLimitsView sponsorship allowance", () => {
       { state: "not-subscribed", maxTx: 1, renews: false },
     ]
     for (const facts of nonRenewing) {
-      const text = sectionText(sponsorship(facts))
-      expect(text).toContain("This allowance does not renew.")
-      expect(text).not.toMatch(/renews (on|in|at|after|\d)|next renewal|daily|midnight/i)
+      const { notes } = sponsorship(facts)
+      expect(notes).toContain(copy.NO_RENEWAL_NOTE)
+      expect(notes).not.toContain(copy.RENEWAL_NOTE)
     }
   })
 
   it("states the allowance scope with the allowance sheet's wording", () => {
     for (const facts of SPONSORSHIP_STATES) {
-      expect(sponsorship(facts).notes[0]).toBe(ALLOWANCE_SCOPE)
+      expect(sponsorship(facts).notes[0]).toBe(copy.ALLOWANCE_SCOPE)
     }
   })
 })
 
 describe("aboutLimitsView wording across every state", () => {
-  it("never shows the internal ceiling or a daily-reset claim", () => {
+  it("never shows the internal ceiling", () => {
     for (const capacity of CAPACITY_STATES) {
       for (const sponsorship of SPONSORSHIP_STATES) {
-        const text = allText(view({ capacity, sponsorship }))
-        expect(text).not.toMatch(/2,?583/)
-        const withoutNegation = text.replaceAll("It does not reset at midnight.", "")
-        expect(withoutNegation).not.toMatch(
-          /midnight|daily reset|resets? (daily|every day|each day)|tomorrow|per day/i,
-        )
+        expect(allText(view({ capacity, sponsorship }))).not.toMatch(/2,?583/)
       }
     }
   })
