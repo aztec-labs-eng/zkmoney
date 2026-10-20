@@ -1,0 +1,105 @@
+---
+title: SIPA chain pipeline
+---
+
+# SIPA chain pipeline
+
+Status: `proposal`. Phase 1 is implemented on `gj/sipa-discovery-latency`. The later phases are planned and are not implemented.
+
+This document specifies how the wallet reads the L1 state of every SIPA it tracks: one observation per tick over every SIPA and flavor, made of a fixed number of requests, whatever the number of SIPAs. [`sipa-deposits.md`](sipa-deposits.md) remains the reference for the deposit flow, its phases and its trust boundaries. This document replaces only how the rail learns what happened on L1.
+
+## Why
+
+The wallet grew one reader per flavor and per symptom. The deposit rail, the registration tick, the metadata migration observer, the historic probe and four UI pollers each scan their own SIPAs with their own windows. Inside the rail, each SIPA keeps its own cursor, lane, retry blocks and fallbacks. Three properties of that design cost the most:
+
+- **Address-list filters.** `Sweep` and `Recovered` have no indexed field that names the SIPA, so the rail filters `getLogs` by an address list. Public RPCs cap that list: publicnode allows 10 addresses. With more than 10 due SIPAs, every batched read is refused, and the rail falls back to a full-range scan per SIPA, one after another.
+- **Union windows.** A batched read spans the earliest start of every due SIPA, so one SIPA that scans from the deployment start drags every other SIPA's read back with it.
+- **Per-flavor exceptions.** Telling a registration from an upgrade costs a `getCode` and a full-history `Sweep` scan per event. Claim inputs come from a receipt per sweep. A SIPA that is not due waits for a slow lane.
+
+## On-chain facts this relies on
+
+Verified against the vendored Oxide contracts at the current pin.
+
+- Every flavor sweeps through `SIPABase._route`. The relayer fee, the fee recipient's cut and the portal's `transferFrom` are ERC-20 `Transfer` events with the SIPA as the indexed `from`. On mainnet, the swap leg of a USDC or USDT funding is a `Transfer` from the SIPA too. `recoverERC20` ends in a `Transfer` from the SIPA to the target.
+- `OxidePortal.deposit` emits `Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index)`. The commitment is the record's `recipientHash` unchanged: `computeStealthRecipientHash(salt, recipient)` for a deposit, and the derivation's `recipientCommitment` for a registration. It depends on the salt and the recipient only, not on the flavor, fee, implementation or address. `amount` is the credited amount that `Sweep` reports, and `index` and `key` are the claim inputs, so no receipt is read.
+- Funding is an ERC-20 `Transfer` with the SIPA as the indexed `to`.
+- `recoverETH` emits no `Transfer`. Its only trace is `Recovered(address(0), …)` and the ETH balance dropping to zero.
+- No contract emits a deploy event. `SIPAFactory.isBlessed(sipa)` is true only for a deployed, genuine clone.
+- Nothing on chain expires. The relayer drops a broadcast sweep that has waited 14 days (`DEFAULT_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS`), and the resolver service deletes resolutions still unfunded after one day (`EXPIRATION_TIME_DAYS`). Neither moves funds, but after either, nothing sweeps the address unless the wallet acts. Every address must be watched for as long as it can hold funds.
+
+## Design
+
+### Subjects
+
+A subject is one SIPA address the wallet tracks, with the commitment its sweeps deposit to and the tokens it can be funded with. Every flavor is a subject: resolver deposits, self-resolved deposits, registration addresses, metadata-update addresses and resolver payments. Sources add subjects to `SIPADepositStore`. They never read L1 themselves.
+
+Several addresses can share one commitment: a registration and the upgrade that may stand behind its event share a salt. A sweep is attributed to an address by the outflow `Transfer` in the same transaction, so the observation never needs to know a flavor up front.
+
+### One observation per tick
+
+Each tick reads, at one head and concurrently:
+
+| Read | Filter | Gives |
+| --- | --- | --- |
+| Portal deposits | `address = portal`, `topic0 = Deposit`, `topic1 ∈ commitments` | Every sweep of every subject: inbox index, credited amount, message key, block, transaction. |
+| Outflows | `address ∈ funding tokens`, `topic0 = Transfer`, `topic1 ∈ subjects` | Which address each sweep came from, what it took, and every recovery. |
+| Inflows | `address ∈ funding tokens`, `topic0 = Transfer`, `topic2 ∈ unattributed subjects` | Funder, funding transaction and funding block. Skipped when every subject is attributed. |
+| Holdings | One Multicall3 `aggregate3` | Each subject's balance of each funding token, and its ETH. |
+
+Every `getLogs` filters by indexed topics, which public RPCs accept by the hundred. The address lists hold at most the funding tokens (three on mainnet). Topic lists are split into chunks of `SIPA_TOPICS_PER_FILTER`.
+
+A tick costs three `getLogs` and one `eth_call`, plus one `getBlock` per new block that dates a record. Message readiness and the claim itself stay L2 work.
+
+### One cursor, two windows
+
+The pipeline keeps one cursor per deployment (`observedThrough`), not one per SIPA.
+
+- **Steady window:** `[observedThrough − SCAN_REORG_OVERLAP_BLOCKS, head]`, for every subject. At a 12 s tick it is a handful of blocks.
+- **Backfill window:** `[deployment start, observedThrough]`, only for subjects added since the last tick, read once. A new subject is one with no `observedFrom` stamp. Every subject backfills from the deployment start: one filter covers every new subject, so a narrower start per subject saves nothing.
+
+A tick advances the cursor only once its writes land. A sweep whose claim is not ready keeps its claim inputs on the record, so a later tick claims it without reading L1 again.
+
+### What each record becomes
+
+The [per-SIPA phase machine](sipa-deposits.md#deposit-phase-machine) is unchanged. It now reads the observation instead of its own scans:
+
+- A portal deposit attributed to the subject is a sweep. A sweep with a claimed inbox index is already settled; a sweep whose message is not ready is `pendingClaim`; otherwise the PXE claims it.
+- A balance with no sweep in the window is funded, and is priced against the deposit floor as today: `sweeping` inside the sweep window, `recoverable` outside it.
+- An outflow to anything but the portal, the relayer fee or the fee recipient, with no portal deposit in its transaction, is a recovery.
+- An ETH balance that drops to zero with no outflow is an ETH recovery.
+
+Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and the registration-or-upgrade probe are gone. `lastScannedBlock`, `unresolvedSweepBlocks`, `historyScanned` and `lastScanAt` stay in the record type so older records still parse. The pipeline neither reads nor writes them.
+
+## RPC budget
+
+`R` is the deployment's age in 10k-block chunks, `N` the subjects, `T` the funding tokens.
+
+| Situation | Before | After |
+| --- | --- | --- |
+| Steady tick, N ≤ 10 | 1 + T + 2 `getLogs`, 1 multicall | 3 `getLogs`, 1 multicall |
+| Steady tick, N > 10 on publicnode | Batched reads refused, then per SIPA: about N × (2 + T) `getLogs`, one after another | 3 `getLogs`, 1 multicall |
+| Fresh device, N replayed | About 2 × R/8 round trips one after another, plus a receipt per sweep, and per SIPA when refused | 3R `getLogs` total, R/8 round trips, no receipts |
+| Registration or upgrade event | `getCode` and an R-chunk `Sweep` scan each | Nothing extra |
+
+## Stranded funds
+
+Each row is a way funds can sit with nothing acting on them. "Phase" says which phase closes it, or that it needs a product call.
+
+| Gap | Today | Closed by |
+| --- | --- | --- |
+| Batched reads refused on a capped RPC, so sweeps are found late, one SIPA at a time | Slow, not lost | Phase 1 |
+| A swept registration address that a new device never seeded | Unclaimed | Phase 1 finds its sweep by commitment, whatever its fee. Seeding still needs the address (PR #2713) |
+| A claimed record whose event never arrived is skipped once settled, so a second payment there goes unwatched | Unwatched | Phase 1: every subject is in every steady window |
+| A resolver deposit funded after the resolver pruned its resolution (one day) never gets an event, and `ResolverPaymentWatcher` only looks at today and yesterday | No record, no exit | Open. The salt is an ECDH secret the wallet can derive, so a search over past days is possible. Needs a decision on how far back and how often |
+| A funded, sweepable address the relayer dropped after 14 days | Funds sit, no broadcast | Open. Phase 2 re-publishes a broadcast for a record that stays `sweeping` past a threshold |
+| A `recoverable` record waits for the user, and notifications stay quiet | Waits | Open, needs a product call |
+| ETH at a legacy-eoa SIPA | "Contact support" | Open: the legacy contract source is not in the pin |
+| Retired generations: the rail follows the live portal only, and the historic probe counts residuals without acting | Counted, not acted on | Phase 4 |
+| An address typed into the stranded-recovery screen with no record | No path | Open |
+
+## Phases
+
+1. **The observation and the rail.** The sdk readers (portal deposits by commitment, token flows by topic, holdings), the per-deployment cursor, and `syncSipaDeposits` reading the observation. The l1Logs fallback is bounded so a refused round cannot fan out.
+2. **Registration on the rail.** The registration tick reads its address's record instead of scanning, and a `sweeping` record that stays unswept past a threshold re-publishes its broadcast.
+3. **One balance source for the UI.** `useDepositWatch`, the deposit screen and the receive code read the rail's observation and wake the pass.
+4. **Migration and retired generations.** The metadata observer and the historic probe add their SIPAs as subjects of their deployment's observation.
