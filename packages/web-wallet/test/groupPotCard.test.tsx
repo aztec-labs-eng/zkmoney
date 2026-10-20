@@ -40,7 +40,7 @@ vi.mock("../src/features/group/groupActions", () => ({
 vi.mock("../src/features/paylink/splitLink", () => ({ decodeSplitFragment: () => params }))
 // A share redeems for 1.25 DAI.
 vi.mock("../src/features/paylink/potSavingsSync", () => ({
-  potSharePrice: async () => ({ sharePrice: 125n * 10n ** 16n, apy: 0.045 }),
+  potSharePrice: async () => ({ sharePrice: 125n * 10n ** 16n, apy: 0.045, readAt: Date.now() }),
   potValue: (shares: bigint, price?: bigint) =>
     price === undefined ? shares : (shares * price) / 10n ** 18n,
   potPendingArrivals: () =>
@@ -218,5 +218,36 @@ describe("group pot that saves", () => {
     await render()
     expect(container.textContent).toContain("$120")
     expect(container.textContent).toContain("$10 on its way")
+  })
+})
+
+describe("group pot amount between reads", () => {
+  const amount = () => container.querySelector('b[data-size="lg"]')!.textContent
+  const later = () => act(() => void vi.advanceTimersByTime(60_000))
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] })
+    vi.setSystemTime(1_700_000_000_000)
+    s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
+    s.held = "96000000"
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("ticks a saving pot's amount up, like Home's Savings figure", async () => {
+    params.potArrivalPortal = EthAddress.fromString("0x" + "5a".repeat(20))
+    await render()
+    const before = amount()!
+    expect(before).toMatch(/^\$120\.00\d+$/)
+    await later()
+    expect(amount()! > before).toBe(true)
+  })
+
+  it("keeps a DAI pot's amount still", async () => {
+    await render()
+    expect(amount()).toBe("$96.00")
+    await later()
+    expect(amount()).toBe("$96.00")
   })
 })

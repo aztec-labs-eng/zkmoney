@@ -112,7 +112,7 @@ vi.mock("../src/features/paylink/potSavingsSync", () => ({
   potSaves: (p: { potArrivalPortal?: EthAddress }) => !!p.potArrivalPortal,
   potVersionGate: async () => null,
   usePotPendingArrivals: () => s.arrivals,
-  potSharePrice: async () => ({ sharePrice: s.sharePrice, apy: 0.045 }),
+  potSharePrice: async () => ({ sharePrice: s.sharePrice, apy: 0.045, readAt: Date.now() }),
   potEarned: () => s.earned,
   potValue: (shares: bigint, price?: bigint) =>
     price === undefined ? shares : (shares * price) / 10n ** 18n,
@@ -560,7 +560,8 @@ describe("pot that saves", () => {
     })
     await render()
     expect(container.textContent).toContain("$100 of $2,000")
-    expect(container.textContent).toContain("Earning 4.5% a year · +$2.50 so far")
+    // Digits tick under the cents while the pot earns.
+    expect(container.textContent).toMatch(/Earning 4\.5% a year · \+\$2\.50\d+ so far/)
     expect(container.textContent).toContain("$10 on its way")
   })
 
@@ -631,5 +632,60 @@ describe("pot that saves", () => {
     await render()
     expect(container.textContent).toContain("You$50.00")
     expect(container.textContent).toContain("On its way · about 40 min")
+  })
+})
+
+describe("pot figure between reads", () => {
+  const shares = (n: number) => BigInt(Math.round(n * 1e6))
+  const held = () => container.querySelector('[data-testid="pot-held"]')!.textContent
+  const later = () => act(() => void vi.advanceTimersByTime(60_000))
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] })
+    vi.setSystemTime(1_700_000_000_000)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("ticks a saving pot's amount and earnings up, like Home's Savings figure", async () => {
+    saving()
+    s.earned = usd(2.5)
+    s.status = status({
+      slots: [shares(40), shares(40), 0n],
+      potTotal: shares(80),
+      held: shares(80),
+    })
+    await render()
+    const amount = held()
+    const earned = container.textContent!.match(/\+(\$[\d.]+) so far/)![1]
+    expect(amount).toMatch(/^\$100\.00\d+$/)
+    expect(earned).toMatch(/^\$2\.50\d+$/)
+    await later()
+    expect(held()! > amount!).toBe(true)
+    expect(container.textContent!.match(/\+(\$[\d.]+) so far/)![1]! > earned!).toBe(true)
+  })
+
+  it("keeps a DAI pot's amount still", async () => {
+    await render()
+    expect(held()).toBe("$90.00")
+    await later()
+    expect(held()).toBe("$90.00")
+  })
+
+  it("keeps a closed saving pot's figures still", async () => {
+    saving()
+    s.status = status({
+      ended: "closed",
+      settled: true,
+      slots: [0n, shares(40), 0n],
+      held: shares(40),
+      pendingPayouts: [{ memberIndex: 1, amount: shares(40) }],
+    })
+    await render()
+    const before = container.textContent
+    expect(before).toContain("$50.00")
+    await later()
+    expect(container.textContent).toBe(before)
   })
 })

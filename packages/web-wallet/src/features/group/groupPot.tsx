@@ -16,6 +16,7 @@ import {
   type PaymentRequest,
   type GroupPotPayoutResolver,
   type PotPayoutEvidence,
+  type SavingsPosition,
 } from "@obsidion/front-core"
 import type { PaylinkParams, PotProposal } from "@obsidion/sdk"
 import { PrimaryGradientButton, RowChevron, SettingsRow } from "@obsidion/web-ds"
@@ -34,6 +35,7 @@ import {
 } from "../paylink/potProposals"
 import { sharedPotLinks } from "../paylink/pendingPots"
 import { paylinkEscrowAddress } from "../paylink/potRoster"
+import { potSavingsPosition, PotTickingFigure } from "../paylink/potSavingsEstimate"
 import { decodeSplitFragment } from "../paylink/splitLink"
 import { money } from "./balanceRows"
 import { ProposalCard } from "./GroupFeedItem"
@@ -65,6 +67,8 @@ export interface GroupPotSummary {
   name: string
   /** In DAI, at the vault's price for a pot that saves. */
   raised: bigint
+  /** An open pot that saves: `raised` as a position, so it ticks. */
+  position?: SavingsPosition
   goal?: bigint
   /** The goal date, unix seconds. */
   date?: number
@@ -217,10 +221,14 @@ async function summarise(fragment: string, name?: string): Promise<GroupPotSumma
   const arriving = pendingArrivals.reduce((a, p) => a + p.amount, 0n)
   const parked = pendingArrivals.filter((p) => p.parked).reduce((a, p) => a + p.amount, 0n)
   const rate = savingsRate(price?.apy)
+  const cash = held > parked ? held - parked : 0n
+  const raised = dai(cash)
+  const position = potSavingsPosition(cash, raised, price, !snapshot?.ended)
   return {
     fragment,
     name: sanitizePotName(params.name) ?? name ?? "Pot",
-    raised: dai(held > parked ? held - parked : 0n),
+    raised,
+    ...(position ? { position } : {}),
     ...(params.potGoal ? { goal: params.potGoal } : {}),
     ...(params.potDate ? { date: params.potDate } : {}),
     saves,
@@ -302,7 +310,13 @@ export function GroupPotCard({ group, desk }: { group: GroupRecord; desk?: boole
   }
   const open = (state: PotRouteState) => navigate(pot.path, { state })
   const percent = pot.goal && pot.goal > 0n ? Number((pot.raised * 100n) / pot.goal) : 0
-  const raised = money(pot.raised, decimals, { cents: true })
+  const raised = (
+    <PotTickingFigure
+      position={pot.position ?? null}
+      plain={money(pot.raised, decimals, { cents: true })}
+      decimals={decimals}
+    />
+  )
   const target = pot.goal
     ? `of ${money(pot.goal, decimals)}${pot.date ? ` by ${potDateLabel(pot.date)}` : ""}`
     : ""

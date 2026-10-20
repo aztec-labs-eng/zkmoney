@@ -62,6 +62,7 @@ import { walletStorage } from "../../platform/storage/walletStorage"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 import { ProgressBar, usePotGroupTab, type PotRouteState } from "../group/groupPot"
 import { potDateLabel, savingsRate } from "./NewPotForm"
+import { potSavingsPosition, PotTickingFigure } from "./potSavingsEstimate"
 import { getSavingsMoveStore } from "../savings/savingsMoveStore"
 import { groupRoute } from "../group/groupManifest"
 import {
@@ -910,7 +911,13 @@ export function SplitLinkScreen({
         style={{ padding: 0, gap: 4, lineHeight: "normal" }}
       >
         <span className="ww-pot-hero__label">In the pot</span>
-        <span className="ww-pot-hero__amount">{figureDai(held)}</span>
+        <span className="ww-pot-hero__amount" data-testid="pot-held">
+          <PotTickingFigure
+            position={potSavingsPosition(funds.cash, held, saves ? price : undefined)}
+            plain={figureDai(held)}
+            decimals={decimals}
+          />
+        </span>
         {goalLine && (
           <span className="ww-pot-hero__sub" data-tone={goal && held >= goal ? "green" : undefined}>
             {goalLine}
@@ -918,7 +925,16 @@ export function SplitLinkScreen({
         )}
         {saves && (
           <span className="ww-pot-hero__sub">
-            {rate ? `Earning ${rate}` : "Savings"} · +{fmtDai(earned)} so far
+            {rate ? `Earning ${rate}` : "Savings"} · +
+            <PotTickingFigure
+              position={
+                earned > 0n ? potSavingsPosition(status.held, toDai(status.held), price) : null
+              }
+              plain={fmtDai(earned)}
+              decimals={decimals}
+              at={(value) => earned + value - toDai(status.held)}
+            />{" "}
+            so far
           </span>
         )}
         {pastRefundDate && (
