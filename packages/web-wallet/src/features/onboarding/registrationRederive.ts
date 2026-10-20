@@ -12,15 +12,13 @@ import {
   deriveBootstrapKey,
   deriveRegistrationAddress,
   legacyRegistrationSalt,
-  SIPADepositStore,
 } from "@obsidion/front-core"
-import { readSipaBalancesMany } from "@obsidion/sdk"
+import { readSipaBalancesMany, readSipaDeployedMany } from "@obsidion/sdk"
 import type { Fr } from "@aztec/aztec.js/fields"
 import type { WebWalletConfig } from "../../config/env"
 import { l1MulticallClient, oxideEnvFor } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { registrationAddressDeps } from "./oxideOnboarding"
@@ -84,7 +82,7 @@ const runs = new Map<string, Promise<number>>()
 
 /**
  * On a device that never saw this wallet's registration, seeds the registration addresses that hold
- * funds, so the deposit sync and recovery track them. A broadcast note covers an address that was
+ * funds or were swept, so the deposit sync and recovery track them. A broadcast note covers an address that was
  * published; this covers one that never was. No claim is asked for: that would reserve the name.
  * Runs once per wallet and name, after the boot's deposit replay.
  */
@@ -110,16 +108,11 @@ async function discover(
   key: string,
 ): Promise<number> {
   await bootPriority.whenReady("registrationDiscovery")
+  // This device's own registration of this name already tracks its address.
   const l2 = l2Address.toLowerCase()
-  const store = SIPADepositStore.get(webStorage)
-  await store.load()
-  const known =
-    getPendingStore()
-      .list()
-      .some((r) => r.l2Address.toLowerCase() === l2) ||
-    store
-      .list()
-      .some((r) => r.intent === "registration" && r.recipientL2Address.toLowerCase() === l2)
+  const known = getPendingStore()
+    .list()
+    .some((r) => r.l2Address.toLowerCase() === l2 && r.tag.toLowerCase() === handle.toLowerCase())
   let seeded = 0
   if (!known) {
     const { env, publicClient } = await oxideEnvFor(config)
@@ -127,14 +120,19 @@ async function discover(
     seeded = await seedRederivedRegistrations(config, secret, handle, l2Address, {
       keep: async (found) => {
         const sipas = found.map((f) => f.derivation.sipaAddress)
-        const balances = await readSipaBalancesMany(publicClient, sipas, tokens)
+        const [balances, deployed] = await Promise.all([
+          readSipaBalancesMany(publicClient, sipas, tokens),
+          readSipaDeployedMany(publicClient, sipas),
+        ])
         return found.filter((f) => {
-          const held = balances.get(f.derivation.sipaAddress.toLowerCase())
+          const sipa = f.derivation.sipaAddress.toLowerCase()
+          const held = balances.get(sipa)
           // A failed read is missing from the map; it must not pass for an empty address.
           if (tokens.some((t) => held?.get(t.toLowerCase()) === undefined)) {
             throw new Error(`couldn't read the balance of ${f.derivation.sipaAddress}`)
           }
-          return tokens.some((t) => held!.get(t.toLowerCase())! > 0n)
+          // A swept address holds nothing, but its bridged funds wait for a claim only its seed can make.
+          return deployed.has(sipa) || tokens.some((t) => held!.get(t.toLowerCase())! > 0n)
         })
       },
     })

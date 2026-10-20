@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   seed: vi.fn(),
   legacySalt: vi.fn(() => "0x5a17"),
   depsClient: vi.fn(),
+  deployed: vi.fn(),
+  pending: [] as { l2Address: string; tag: string }[],
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -37,7 +39,10 @@ vi.mock("@obsidion/front-core", () => ({
   legacyRegistrationSalt: h.legacySalt,
   SIPADepositStore: { get: () => ({ load: async () => {}, list: () => [] }) },
 }))
-vi.mock("@obsidion/sdk", () => ({ readSipaBalancesMany: h.balances }))
+vi.mock("@obsidion/sdk", () => ({
+  readSipaBalancesMany: h.balances,
+  readSipaDeployedMany: h.deployed,
+}))
 vi.mock("@obsidion/core/constants", () => ({ REGISTRATION_SIGNED_FEES: [0n, 5n, 10n] }))
 vi.mock("../src/config/oxideTuple", () => ({
   l1MulticallClient: () => "multicall-client",
@@ -75,7 +80,7 @@ vi.mock("../src/platform/storage/walletStorage", () => ({
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/features/onboarding/webRegistration", () => ({
-  getPendingStore: () => ({ list: () => [] }),
+  getPendingStore: () => ({ list: () => h.pending }),
 }))
 
 const held = (funded: Record<string, bigint>) => async (_client: unknown, sipas: string[]) =>
@@ -92,6 +97,8 @@ beforeEach(async () => {
   h.seed.mockReset()
   h.legacySalt.mockClear()
   h.depsClient.mockClear()
+  h.deployed.mockReset().mockResolvedValue(new Set())
+  h.pending = []
   discover = (await import("../src/features/onboarding/registrationRederive"))
     .discoverRegistrationDeposits
 })
@@ -119,6 +126,28 @@ describe("discoverRegistrationDeposits", () => {
       sipaAt(10n),
       sipaAt(0n, "salt"),
     ])
+  })
+
+  it("seeds a swept address that holds nothing", async () => {
+    h.deployed.mockResolvedValue(new Set([sipaAt(0n, "salt").toLowerCase()]))
+    await expect(discover(CONFIG)).resolves.toBe(1)
+    expect(h.deployed.mock.calls[0][1]).toEqual(BOTH_SALTS)
+    expect(h.seed).toHaveBeenCalledWith(
+      expect.objectContaining({ sipaAddress: sipaAt(0n, "salt") }),
+    )
+  })
+
+  it("skips a name this device registered, and searches for another name of the same wallet", async () => {
+    h.pending = [{ l2Address: L2, tag: "alice" }]
+    await expect(discover(CONFIG)).resolves.toBe(0)
+    expect(h.balances).not.toHaveBeenCalled()
+    vi.resetModules()
+    h.storage.clear()
+    h.pending = [{ l2Address: L2, tag: "bob" }]
+    discover = (await import("../src/features/onboarding/registrationRederive"))
+      .discoverRegistrationDeposits
+    await expect(discover(CONFIG)).resolves.toBe(0)
+    expect(h.balances).toHaveBeenCalledOnce()
   })
 
   it("takes a failed balance read as a failed run, retried on the next page load only", async () => {
