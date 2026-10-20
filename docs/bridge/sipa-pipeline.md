@@ -155,6 +155,6 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 
 1. **The observation and the rail.** The sdk readers (portal deposits by commitment, token flows by topic, holdings), the per-deployment cursor, and `syncSipaDeposits` reading the observation. Implemented.
 1b. **The rail's gaps.** Stray deposits adopted, reorg demotion re-reads history, overdue sweeps published again. Implemented.
-2. **Registration on the rail.** The registration tick reads its address's record instead of scanning, and a `sweeping` record that stays unswept past a threshold re-publishes its broadcast.
+2. **Registration on the rail.** Implemented. The registration tick reads its address's record (`heldBalance`, the sweep ledger, `fundingTxHash`) instead of reading L1; only the schedule floor's immutables stay L1 reads. Signup (`/claim`) runs the rail as an observe-only pass while its registration holds custody: L1 reads and record writes, no events, readiness reads or claims, and no asset layer, so the sponsored account setup beside it keeps the PXE. The full rail claims once the wallet routes mount.
 3. **One balance source for the UI.** `useDepositWatch`, the deposit screen and the receive code read the rail's observation and wake the pass.
 4. **Migration and retired generations.** The metadata observer and the historic probe add their SIPAs as subjects of their deployment's observation.

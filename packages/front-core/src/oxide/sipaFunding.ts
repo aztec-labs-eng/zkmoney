@@ -104,6 +104,18 @@ export async function readSipaFunding(
   )
 }
 
+/** The largest of `balances` (keyed by lowercased token) across `tokens`, in `feeToken` units. */
+export function largestBalance(
+  balances: ReadonlyMap<string, bigint>,
+  feeToken: SipaFundingToken,
+  tokens: readonly SipaFundingToken[],
+): bigint {
+  return tokens.reduce((max, token) => {
+    const scaled = (balances.get(token.address.toLowerCase()) ?? 0n) * feeScale(feeToken, token)
+    return scaled > max ? scaled : max
+  }, 0n)
+}
+
 /** Which of `tokens` holds `sipa`'s funds, by balance alone; `tokens[0]` is the fee token. */
 export function readSipaHolding(
   publicClient: PublicClient,

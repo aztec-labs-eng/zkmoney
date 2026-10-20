@@ -71,6 +71,7 @@ import {
 import {
   firstFunding,
   NATIVE_ETH,
+  largestBalance,
   readSipaFunding,
   sweptFunding,
   type SipaFundingToken,
@@ -172,7 +173,14 @@ export interface SipaDepositSyncDeps {
   node: SipaClaimsNode
   /** Reads the recipient's `SIPA` events off the token. */
   wallet: Pick<Wallet, "getPrivateEvents">
-  tokenService: Pick<TokenService, "claimSweptDeposit">
+  /** Absent in an observe-only pass, which claims nothing. */
+  tokenService?: Pick<TokenService, "claimSweptDeposit">
+  /**
+   * Reads L1 and writes records only: no L2 events, no readiness reads, no claims. A claimable sweep
+   * keeps its claim inputs for a full pass. For a surface that must not compete with the PXE, such
+   * as signup's sponsored account setup.
+   */
+  observeOnly?: boolean
   /**
    * Reads the balance after a claim lands in the PXE. The claim is recorded once this settles, so
    * the balance holds the deposit before its record reads `claimed`. A failed read is logged and the
@@ -310,7 +318,9 @@ export async function syncSipaDeposits(
       tuple.sipaFactory as Address,
       tuple.portal as Address,
     ),
-    fetchSipaEvents(deps.wallet, AztecAddress.fromStringUnsafe(tuple.l2Token), deps.recipient),
+    deps.observeOnly
+      ? Promise.resolve([])
+      : fetchSipaEvents(deps.wallet, AztecAddress.fromStringUnsafe(tuple.l2Token), deps.recipient),
     deps.publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   const depositImplementation = EthAddress.fromString(implementation)
@@ -519,7 +529,7 @@ export async function syncSipaDeposits(
       if (scan) due.push(scan)
       else run.record(markForRescan(deps, plan.addresses[0]!, window.fromBlock))
     }
-    await readConsumed(deps, run, due)
+    if (!deps.observeOnly) await readConsumed(deps, run, due)
     await prefetchSweepReads(deps, run, due)
     for (const scan of due) {
       try {
@@ -855,6 +865,8 @@ async function prefetchSweepReads(
             soft(() => readBlockTimeMs(deps.publicClient, sweep.blockNumber)),
             // A consumed sweep is recorded without a claim, so its readiness is never asked.
             ...(run.consumed.has(consumedKey(scan.sipaAddress, sweep.index))
+              ? []
+              : deps.observeOnly
               ? []
               : [soft(() => run.messageReady(sweep.messageKey))]),
           ]),
@@ -1210,6 +1222,18 @@ async function scanOne(due: DueScan): Promise<void> {
     await deps.store.upsert(sipaAddress, { phase: current?.phase ?? phase, startTime }, fallback)
   }
 
+  // What the address holds now, swept or not: what the registration tick and the screens read.
+  if (observed.balances) {
+    const held = largestBalance(observed.balances, deps.token, run.fundingTokens).toString()
+    const current = deps.store.get(sipaAddress)
+    if (current?.heldBalance !== held)
+      await deps.store.upsert(
+        sipaAddress,
+        { phase: current?.phase ?? phase, heldBalance: held },
+        fallback,
+      )
+  }
+
   if (sweeps.length === 0) {
     // An event means the resolver broadcast, so a sweep should follow within
     // moments — a persistent zero here is the derivation-mismatch signature
@@ -1375,10 +1399,11 @@ async function scanOne(due: DueScan): Promise<void> {
       // now at zero was recovered — including by a submission whose receipt wait never returned.
       // The hash stamped at submission survives the merge; none is invented here.
       const healed = current === "recoverable" && !latest?.claimedInboxIndexes?.length
-      if (healed || Object.keys(scanned).length > 0 || !latest)
+      const patch = { ...scanned }
+      if (healed || Object.keys(patch).length > 0 || !latest)
         await deps.store.upsert(
           sipaAddress,
-          { phase: healed ? "recovered" : current, ...scanned },
+          { phase: healed ? "recovered" : current, ...patch },
           fallback,
         )
     }
@@ -1531,7 +1556,7 @@ async function scanOne(due: DueScan): Promise<void> {
       const messageKey = sweep.messageKey
       swept = await readSwept()
 
-      if (!(await run.messageReady(messageKey))) {
+      if (deps.observeOnly || !deps.tokenService || !(await run.messageReady(messageKey))) {
         logger.log(
           `[sipaClaims] sweep ${indexKey}: message ${String(messageKey).slice(
             0,

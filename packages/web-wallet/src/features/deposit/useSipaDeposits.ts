@@ -250,3 +250,40 @@ export function useSipaDeposits(): void {
     }
   }, [gateway, obsidionWallet])
 }
+
+/** The deposit sync loop as a component. */
+export function SipaDepositsMount() {
+  useSipaDeposits()
+  return null
+}
+
+/**
+ * Signup's deposit loop: observe-only passes that keep the registration address's record current
+ * with L1 reads alone. No PXE work, so the sponsored account setup it runs beside is never starved;
+ * the full loop claims once the wallet routes mount. Outside the asset layer, which signup stays out
+ * of for the same reason.
+ */
+export function SignupDepositsMount({ recipient }: { recipient: string }) {
+  const { obsidionWallet } = useAztecContext()
+  const gateway = getSipaDepositGateway()
+  useEffect(() => {
+    if (!obsidionWallet) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout>
+    const runOnce = async () => {
+      try {
+        await gateway.observe(obsidionWallet, recipient)
+      } catch (e) {
+        console.warn("[sipaDeposits] signup observation failed (will retry):", e)
+      } finally {
+        if (!cancelled) timer = setTimeout(runOnce, SYNC_INTERVAL_MS)
+      }
+    }
+    void runOnce()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [gateway, obsidionWallet, recipient])
+  return null
+}
