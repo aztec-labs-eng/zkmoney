@@ -404,7 +404,6 @@ export function SwapFeeNote({ state }: { state: WithdrawalQuoteState }) {
   )
 }
 
-/** What the executor keeps from the withdrawal, and who receives it; nothing when it takes no fee. */
 /** The executor's protocol fee inside a quoted fee, and who receives it; nothing when it takes none. */
 export function ProtocolFeeNote({ fee, beneficiary }: { fee?: bigint; beneficiary?: Address }) {
   if (!fee) return null
