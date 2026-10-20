@@ -14,10 +14,18 @@ import { sendEmptyTx } from "../../src/utils/helper.js"
 import { type OxideTokenSandbox } from "./oxideTokenSandbox.js"
 import { HARNESS_FEE_BENEFICIARY, HARNESS_WITHDRAWAL_FEE } from "./tee/oxidePortalHarness.js"
 
+/** The executor a burn named, and the fee it pays its beneficiary. */
+export interface ReleaseExecutor {
+  address: Hex
+  fee: bigint
+  beneficiary: Address
+}
+
 /**
  * Exercise the production finalization builder against the real portal; assert actual ERC20
  * delivery, and the executor's fee reaching its beneficiary. `owner` is the account the burn spent
- * from; `wallet` holds its keys and reads its recovery events.
+ * from; `wallet` holds its keys and reads its recovery events. `release` is the executor the burn
+ * named; the harness's by default.
  */
 export async function finalizePaylinkWithdrawal(
   sandbox: OxideTokenSandbox,
@@ -26,6 +34,7 @@ export async function finalizePaylinkWithdrawal(
   recipient: Address,
   expectedNet: bigint,
   wallet: Pick<Wallet, "getPrivateEvents"> = sandbox.wallet,
+  release?: ReleaseExecutor,
 ) {
   const { l1Deployment: deployment, publicClient } = sandbox.oxideStack
   const client = createExtendedL1Client(
@@ -33,9 +42,13 @@ export async function finalizePaylinkWithdrawal(
     sandbox.oxideStack.relayerPrivateKey,
     foundry,
   )
-  const executor = sandbox.withdrawal.tuple?.plainWithdrawalExecutor
+  const executor = release?.address ?? sandbox.withdrawal.tuple?.plainWithdrawalExecutor
   if (!executor)
     throw new Error("The sandbox withdrawal deployment has no plain withdrawal executor")
+  const { fee, beneficiary } = release ?? {
+    fee: HARNESS_WITHDRAWAL_FEE,
+    beneficiary: HARNESS_FEE_BENEFICIARY,
+  }
   const balance = (holder: Address = recipient) =>
     publicClient.readContract({
       address: deployment.testToken,
@@ -44,7 +57,7 @@ export async function finalizePaylinkWithdrawal(
       args: [holder],
     })
   const before = await balance()
-  const feeBefore = await balance(HARNESS_FEE_BENEFICIARY)
+  const feeBefore = await balance(beneficiary)
   for (let attempt = 0; attempt < 24; attempt++) {
     try {
       const call = await buildWithdrawFinalizationCall(
@@ -73,7 +86,7 @@ export async function finalizePaylinkWithdrawal(
       const receipt = await publicClient.waitForTransactionReceipt({ hash })
       expect(receipt.status).toBe("success")
       expect((await balance()) - before).toBe(expectedNet)
-      expect((await balance(HARNESS_FEE_BENEFICIARY)) - feeBefore).toBe(HARNESS_WITHDRAWAL_FEE)
+      expect((await balance(beneficiary)) - feeBefore).toBe(fee)
       console.log(`Email withdrawal finalized: l2=${burnTxHash} l1=${hash} net=${expectedNet}`)
       return
     } catch (error) {
