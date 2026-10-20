@@ -70,6 +70,59 @@ The [per-SIPA phase machine](sipa-deposits.md#deposit-phase-machine) is unchange
 
 Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and the registration-or-upgrade probe are gone, and so are the per-SIPA fallbacks a refused batch used to take. A record carries `observedFrom` (its history was read), `rescanFrom` (a failed pass left it a window to re-read) and `pendingSweeps` (claim inputs of sweeps not yet claimed). `lastScannedBlock`, `unresolvedSweepBlocks`, `historyScanned` and `lastScanAt` are no longer in the record type; a stored record that still holds them parses as before and the pipeline ignores them. On the first pass after an upgrade, every record lacks `observedFrom` and reads its history once, in one observation for all of them: on an archive RPC (production's Alchemy) one request per read. A look-back taken because the history start could not be read stamps nothing, so the next pass tries the history again.
 
+## How a pass works
+
+```mermaid
+flowchart TD
+  subgraph sources [Where SIPAs come from]
+    E["L2 SIPA events<br/>(fetchSipaEvents: resolver and self broadcasts)"]
+    R["SIPADepositStore records<br/>(self-resolved addresses, registration seeds,<br/>resolver payments, every settled record)"]
+  end
+  E --> P
+  R --> P
+  P["plan: per event or record, derive the address and commitment<br/>offline; a non-deposit event also names its upgrade address"]
+  P --> W{"window per SIPA"}
+  W -->|no observedFrom| B["backfill: history start → head"]
+  W -->|rescanFrom| X["rescan: its missed window → head"]
+  W -->|otherwise| S["steady: cursor − 128 → head"]
+  B --> O
+  X --> O
+  S --> O
+  subgraph O [observeSipas: per window, all SIPAs at once]
+    D["portal Deposit logs<br/>topic1 ∈ commitments"]
+    F["token Transfer logs<br/>from ∈ SIPAs"]
+    I["token Transfer logs<br/>to ∈ unattributed SIPAs"]
+  end
+  M["one Multicall3: balances + ETH"] --> A
+  O --> A["attribute each deposit to the SIPA that sent tokens in its tx;<br/>outflows with no deposit are recoveries"]
+  A --> Q["finish: resolve intent (upgrade swept? else registration),<br/>write discovery, then the phase machine per SIPA"]
+  Q --> C{"sweep claimable?"}
+  C -->|yes| K["PXE store_deposit claim, one at a time"]
+  C -->|not yet| PS["pendingSweeps keeps the claim inputs"]
+  Q -->|balance, no sweep| FL["sweeping / recoverable by the deposit floor"]
+  K --> WR["record writes after one balance refresh"]
+  PS --> WR
+  FL --> WR
+  WR --> CU["cursor = head, once every write landed"]
+```
+
+A failed window leaves its SIPAs `rescanFrom` (or unobserved) and the others proceed. Each `getLogs` window wider than 10k blocks is asked for whole first and read in 10k chunks only when the RPC refuses it.
+
+## Benchmark
+
+`pnpm --filter @obsidion/front-core bench:sipa` runs the real `syncSipaDeposits` for one account against a local JSON-RPC L1 and a fake L2 that both answer after `SIPA_BENCH_LATENCY_MS` (default 200 ms) per HTTP request or L2 call; same-tick JSON-RPC calls share one HTTP request, as against a real RPC. The account has 25 deposits funded, swept and claimed on another device over 375k blocks, one funded address awaiting its sweep and one below the floor. Two RPC profiles: archive (no limits, like production's Alchemy) and capped (10 addresses per filter, 10k-block ranges, like publicnode). "Previous storage" is the storage the previous pipeline itself wrote on its fresh-device run.
+
+Measured 2026-10-20, previous pipeline at `7da9b5f59`:
+
+| Scenario | Previous, archive | This, archive | Previous, capped | This, capped |
+| --- | --- | --- | --- | --- |
+| Fresh device (replays 25 sweeps) | 9.5 s, 18 HTTP, 235 RPC | 6.3 s, 4 HTTP, 60 RPC | 66.2 s, 251 HTTP, 1,519 RPC | 7.7 s, 11 HTTP, 211 RPC |
+| Steady pass | 1.0 s, 4 HTTP | 0.6 s, 3 HTTP | 1.0 s, 4 HTTP | 0.6 s, 3 HTTP |
+| Slow-lane turn (previous: every 5 min) | 1.0 s, 4 HTTP | 0.6 s, 3 HTTP | 17.0 s, 83 HTTP | 0.6 s, 3 HTTP |
+| First pass on previous storage | — | 0.6 s, 3 HTTP | — | 2.0 s, 10 HTTP |
+
+On previous storage nothing is claimed twice: every recorded sweep is ledgered, and the history read is one request per log query on the archive profile. What is left of a fresh device's time is L2: each replayed sweep's claim attempt goes through the PXE one at a time (25 × 200 ms here), and settles as already claimed. Checking each sweep's nullifier first, concurrently, would skip those attempts.
+
 ## RPC budget
 
 `R` is the deployment's age in 10k-block chunks, `N` the subjects, `T` the funding tokens.
