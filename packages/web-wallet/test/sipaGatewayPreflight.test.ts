@@ -38,14 +38,12 @@ vi.mock("../src/features/deposit/loadDepositFacts", (importOriginal) =>
     importOriginal,
     () => {
       const settlement = tokenOption("DAI", TOKEN)
-      return {
-        options: [
-          settlement,
-          tokenOption("USDC", USDC, 6, TOKEN),
-          tokenOption("USDT", USDT, 6, TOKEN),
-        ],
+      const options = [
         settlement,
-      }
+        tokenOption("USDC", USDC, 6, TOKEN),
+        tokenOption("USDT", USDT, 6, TOKEN),
+      ]
+      return { options, offered: options, settlement }
     },
     async () => ({
       fee: "0.5",

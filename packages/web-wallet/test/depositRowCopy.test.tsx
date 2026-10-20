@@ -10,7 +10,9 @@ import {
   MAINNET_DAI,
   MAINNET_USDC,
   mainnetTokens,
+  ROW_SUSDS,
   ROW_USDC,
+  savingsRowTokens,
   twoRowTokens,
   usdcFeeTokens,
 } from "./support/depositTokens"
@@ -30,7 +32,7 @@ const { depositCreditNote, settlementOf, settlementToken } = await import(
 )
 const { tokenFigure } = await import("../src/ui/format")
 const { AddressLimitsDetail } = await import("../src/features/deposit/AddressLimits")
-const { DepositTermsRows, swapAssetsLabel } = await import(
+const { DepositTermsRows, fundingAssetsLabel, swapAssetsLabel } = await import(
   "../src/features/onboarding/steps/DepositTermsRows"
 )
 
@@ -64,6 +66,12 @@ describe("what a row's token credits", () => {
     expect(settlementToken(undefined, ROW_USDC)).toBeUndefined()
     // A record that predates token tracking was made on the pinned bridge.
     expect(settlementToken(twoRowTokens("USDC"), undefined)).toBe(ROW_USDC)
+  })
+
+  it("resolves a Savings row's record, though the funding copy names only Main's token", () => {
+    expect(settlementToken(savingsRowTokens(), ROW_SUSDS)).toBe(ROW_SUSDS)
+    expect(fundingAssetsLabel(savingsRowTokens())).toBe("DAI")
+    expect(swapAssetsLabel(savingsRowTokens())).toBeUndefined()
   })
 })
 

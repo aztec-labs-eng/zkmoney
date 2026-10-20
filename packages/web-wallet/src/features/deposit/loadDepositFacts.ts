@@ -7,7 +7,11 @@ import {
   type OxideTableRow,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
-import { depositTokenRoutes, type SipaFundingToken } from "@obsidion/front-core"
+import {
+  depositTokenRoutes,
+  mainDepositTokenRoutes,
+  type SipaFundingToken,
+} from "@obsidion/front-core"
 import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
@@ -30,8 +34,10 @@ export interface DepositTokenOption {
 
 /** What a SIPA of the pinned table accepts for one intent. */
 export interface DepositTokens {
-  /** Picker order. */
+  /** Every row's tokens, product rows included: what a sweep, a recovery or a record's lookup reads. Picker order. */
   options: DepositTokenOption[]
+  /** Main's tokens: what the deposit, funding, request and limits surfaces offer. Picker order. */
+  offered: DepositTokenOption[]
   /** The default pick: the pinned bridge's token for a deposit, the fee token for a registration. */
   settlement: DepositTokenOption
 }
@@ -75,9 +81,9 @@ function swapChainId(config: WebWalletConfig): bigint {
 }
 
 /**
- * Every token a SIPA of the pinned table accepts for `intent`, read off the table's rows. The profile's `assets` only
- * name and order the rows they match by portal: a row the profile omits is still listed, after the named ones, and an
- * asset with no row adds nothing.
+ * Every token a SIPA of the pinned table accepts for `intent`, read off the table's rows, and the ones Main offers. The
+ * profile's `assets` only name and order the rows they match by portal: a row the profile omits is still listed, after
+ * the named ones, and an asset with no row adds nothing.
  */
 export async function loadDepositTokens(
   config: WebWalletConfig = getConfig(),
@@ -87,7 +93,8 @@ export async function loadDepositTokens(
     getOxideDeployment(config),
     getDeploymentTable(config),
   ])
-  const routes = depositTokenRoutes(table, swapChainId(config), intent)
+  const chainId = swapChainId(config)
+  const routes = depositTokenRoutes(table, chainId, intent)
   if (routes.length === 0) {
     throw new Error(`The forwarding table routes no ${intent} sweep of any token`)
   }
@@ -113,10 +120,14 @@ export async function loadDepositTokens(
       }
     }),
   )
+  const main = mainDepositTokenRoutes(table, chainId, intent)
+  const offered = options.filter((t) => main.some((route) => sameAddress(route.token, t.address)))
   const settles = intent === "deposit" ? pinned.underlying : table.deployment.feeToken
   const settlement =
-    options.find((t) => !t.swapped && settles && sameAddress(t.address, settles)) ?? options[0]!
-  return { options, settlement }
+    offered.find((t) => !t.swapped && settles && sameAddress(t.address, settles)) ??
+    offered[0] ??
+    options[0]!
+  return { options, offered, settlement }
 }
 
 /** How long a mounted reader waits before it reads the accepted tokens again after a failure. */

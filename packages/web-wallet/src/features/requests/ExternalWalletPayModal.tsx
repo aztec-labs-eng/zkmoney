@@ -112,7 +112,7 @@ export function ExternalWalletPayModal({
   const [unresolved, setUnresolved] = useState(() => paymentHeld(config.network, payee))
   const [infoOpen, setInfoOpen] = useState(false)
 
-  const listed = depositTokens?.options.find(
+  const listed = depositTokens?.offered.find(
     (t) => !t.swapped && t.address.toLowerCase() === result.token.toLowerCase(),
   )
   const token: DepositTokenOption = listed ?? {
@@ -142,7 +142,7 @@ export function ExternalWalletPayModal({
         }
       : { kind: "open-request", decimals, feeAtomic: result.feeAtomic, txAmountCap }
   const valuation = depositTokenValuation({
-    accepted: depositTokens?.options.map((t) => t.address) ?? [],
+    accepted: depositTokens?.offered.map((t) => t.address) ?? [],
     token: result.token,
   })
   const fixed = packet.amountAtomic > 0n

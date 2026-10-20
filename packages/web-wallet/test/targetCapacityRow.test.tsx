@@ -36,6 +36,7 @@ vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
   const dai = tokenOption("DAI", DAI)
   return mockLoadDepositFacts(importOriginal, () => ({
     options: [dai, tokenOption("sUSDS", SUSDS)],
+    offered: [dai],
     settlement: dai,
   }))
 })

@@ -18,6 +18,8 @@ const demo = vi.hoisted(() => ({
   on: false,
   /** A two-row table: DAI and USDC each settle on their own row. */
   rows: false,
+  /** A Sky table: DAI on Main and sUSDS on Savings. */
+  savings: false,
   /** The accepted tokens are not read yet; `failed` once a read failed. */
   unread: false,
   failed: false,
@@ -58,15 +60,24 @@ const gateway = {
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 // The sandbox's one coin, or the mainnet coins (DAI settling) in the demo.
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
-  const { mainnetTokens, mockLoadDepositFacts, singleToken, twoRowTokens } = await import(
-    "./support/depositTokens"
-  )
+  const { mainnetTokens, mockLoadDepositFacts, savingsRowTokens, singleToken, twoRowTokens } =
+    await import("./support/depositTokens")
   const sandbox = singleToken(MANIFEST_TOKEN, "TEST")
   const mainnet = mainnetTokens(MANIFEST_TOKEN)
   const twoRows = twoRowTokens()
+  const savings = savingsRowTokens()
   return mockLoadDepositFacts(
     importOriginal,
-    () => (demo.unread ? undefined : demo.rows ? twoRows : demo.on ? mainnet : sandbox),
+    () =>
+      demo.unread
+        ? undefined
+        : demo.savings
+        ? savings
+        : demo.rows
+        ? twoRows
+        : demo.on
+        ? mainnet
+        : sandbox,
     loadDepositDisplayFacts,
     () => ({ failed: demo.failed, retry: demo.retry }),
   )
@@ -194,6 +205,7 @@ describe("DepositScreen limits in the address sheet", () => {
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
     demo.on = false
     demo.rows = false
+    demo.savings = false
     demo.unread = false
     demo.failed = false
     capacity.rowTokens = []
@@ -435,6 +447,23 @@ describe("DepositScreen limits in the address sheet", () => {
         expect.objectContaining({ settlesIn: ROW_USDC }),
       )
       expect(capacity.rowTokens).toContain(ROW_USDC)
+    })
+  })
+
+  describe("a table with a Savings row", () => {
+    it("offers and values only Main's DAI, never sUSDS", async () => {
+      demo.savings = true
+      loadDepositFacts()
+      await render()
+
+      expect(byTestId("deposit-coin-DAI")).not.toBeNull()
+      expect(byTestId("deposit-coin-sUSDS")).toBeNull()
+      expect(container.textContent).not.toContain("sUSDS")
+      await openSheet("DAI")
+      await openDrawer()
+      const details = await openLimit()
+      expect(details.textContent).toContain("counts 1 DAI as $1")
+      expect(details.textContent).not.toContain("sUSDS")
     })
   })
 

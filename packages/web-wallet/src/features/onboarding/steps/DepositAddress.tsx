@@ -332,7 +332,7 @@ function ConnectedWalletPay({
     settlesIn: token,
     swapped: false,
   }
-  const tokens = registrationTokens?.options ?? [feeToken]
+  const tokens = registrationTokens?.offered ?? [feeToken]
   const [picked, setPicked] = useState<DepositTokenOption>()
   const [confirming, setConfirming] = useState(false)
   const prompt = useWalletPrompt()

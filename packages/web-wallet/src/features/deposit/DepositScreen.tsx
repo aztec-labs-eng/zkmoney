@@ -280,7 +280,7 @@ function DepositScreenBody({ onClose, tokens }: { onClose?: () => void; tokens: 
     setHold({ status: "none" })
     setDiscovered(record)
   }, [unresolved, records, network, unresolvedScope])
-  const coins = tokens.options
+  const coins = tokens.offered
   const [token, setToken] = useState<DepositTokenOption>(tokens.settlement)
   const settlement = settlementOf(tokens, token)
   const [disclaimer, setDisclaimer] = useState(() => !isDepositPrivacyDisclaimerHidden())
