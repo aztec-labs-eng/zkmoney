@@ -56,12 +56,16 @@ const client = vi.hoisted(() => ({
   },
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => config }))
-const tuple = vi.hoisted(() => ({ fail: false, chainId: "11155111" as string | undefined }))
+const tuple = vi.hoisted(() => ({
+  fail: false,
+  chainId: "11155111" as string | undefined,
+  underlying: undefined as string | undefined,
+}))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => client,
   getOxideTuple: async () => {
     if (tuple.fail) throw new Error("manifest fetch failed")
-    return { chainId: tuple.chainId, portal: PORTAL, token: TOKEN }
+    return { chainId: tuple.chainId, portal: PORTAL, token: TOKEN, underlying: tuple.underlying }
   },
   getOxideDeployment: async () => ({
     deployment: {
@@ -95,6 +99,7 @@ beforeEach(() => {
   config.network = "testnet"
   tuple.fail = false
   tuple.chainId = String(CHAIN)
+  tuple.underlying = undefined
 })
 
 describe("capacityStore", () => {
@@ -143,6 +148,12 @@ describe("capacityStore", () => {
       portal: PORTAL.toLowerCase(),
       token: TOKEN,
     })
+  })
+
+  it("keys the pinned bridge by its row token where the user's token differs", async () => {
+    const { activeCapacityKey } = await load()
+    tuple.underlying = ROW_TOKEN
+    await expect(activeCapacityKey()).resolves.toMatchObject({ token: ROW_TOKEN })
   })
 
   it("keys new funding of a row by that row's portal and token", async () => {

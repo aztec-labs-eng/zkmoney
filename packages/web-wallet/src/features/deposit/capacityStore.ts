@@ -16,7 +16,7 @@ import {
   type PortalCapacityStore,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { bridgeByToken } from "@obsidion/core/oxide"
+import { bridgeByToken, bridgeUnderlying } from "@obsidion/core/oxide"
 import { getOxideDeployment, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 
 let registry: PortalCapacityRegistry | undefined
@@ -58,7 +58,10 @@ export function depositCapacityStore(key: PortalCapacityKey): PortalCapacityStor
  */
 export async function activeCapacityKey(rowToken?: string): Promise<PortalCapacityKey> {
   const config = getConfig()
-  if (!rowToken) return portalCapacityKey(await getOxideTuple(config))
+  if (!rowToken) {
+    const tuple = await getOxideTuple(config)
+    return portalCapacityKey({ ...tuple, token: bridgeUnderlying(tuple) })
+  }
   const bridge = bridgeByToken((await getOxideDeployment(config)).deployment, rowToken)
   if (!bridge) throw new Error(`The pinned deployment has no bridge for ${rowToken}`)
   return portalCapacityKey({ ...bridge.tuple, token: bridge.underlying })
