@@ -371,7 +371,7 @@ export function DepositFromWalletModal({
       </div>
       <div className="ww-deposit__fact">
         <span>Fee</span>
-        <b data-testid="fund-fee">{fee != null ? tokenFigure(fee, token.symbol) : "—"}</b>
+        <b data-testid="fund-fee">{fee != null ? tokenFigure(fee, capacitySymbol) : "—"}</b>
       </div>
       <hr className="ww-divider" />
       <div className="ww-deposit__fact">

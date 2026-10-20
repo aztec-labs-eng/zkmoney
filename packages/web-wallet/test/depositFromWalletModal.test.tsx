@@ -495,6 +495,8 @@ describe("DepositFromWalletModal", () => {
     await type("2499.5")
     expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
     expect(container.textContent).toContain("USDC is swapped to DAI at the market rate")
+    // The row takes its fee in DAI, as the deposit screen states it.
+    expect(byTestId("fund-fee")?.textContent).toBe("0.50 DAI")
     await type("2499.51")
     expect(container.querySelector('[data-testid="limit-notice"]')).not.toBeNull()
   })
