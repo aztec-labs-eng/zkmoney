@@ -227,10 +227,11 @@ function problems(
 
 /**
  * Where a figure changed once the balance stopped showing as syncing, from the first sample with
- * both figures shown. Savings is compared in whole cents, past its ticking digits.
+ * both figures shown; "—" is a figure Home holds back until it is known. Savings is compared in
+ * whole cents, past its ticking digits.
  */
 function changedAfterSync(samples: Sample[]): string[] {
-  const shown = (value: string | null) => value !== null && !value.includes("•")
+  const shown = (value: string | null) => value !== null && value !== "—" && !value.includes("•")
   const from = samples.findIndex((s) => !s.busy && shown(s.main) && shown(s.savings))
   if (from < 0) return ["the balance never stopped showing as syncing"]
   const cents = (figure: string | null) => figure?.replace(/(\.\d\d)\d+/, "$1") ?? null

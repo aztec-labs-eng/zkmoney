@@ -78,7 +78,7 @@ export async function createWebMetadataMigration(params: {
     key,
     activity: UpgradeActivity.get(webStorage),
     deposits: SIPADepositStore.get(webStorage),
-    confirmBalance: () => WalletSyncCoordinator.refreshBalance(),
+    confirmBalance: () => WalletSyncCoordinator.confirmBalance(),
     holdings: async (amount, anchor) => {
       checkSession()
       await BalanceStorage.get(webStorage).updateBalance(
