@@ -145,14 +145,22 @@ Detail: [SIPA deposits](../bridge/sipa-deposits.md).
 
 A withdrawal burns the token privately on L2 and releases it on L1 once the L2 block is proven. Oxide's relayer submits the release; the owner can, from the burn's recovery events, if it does not.
 
+The wallet starts from the token's L2 address. The manifest only says which tokens exist: the bridge that lists the token names the Portal its immutables are read from. Those immutables give the Portal, the `TeeRegistry`, the portal domain, the name, the symbol and the decimals, and every token call checks the address commits to them. One enclave fleet serves every token of a deployment; the wallet keeps one signer per portal domain and seals each request to that domain.
+
 ```mermaid
 sequenceDiagram
   participant U as Wallet
+  participant O as Oxide manifest
+  participant L1 as Ethereum L1 Portal
+  participant E as Oxide enclave
   participant N as Aztec L2
   participant X as Oxide relayer
-  participant E as Oxide enclave
-  participant L1 as Ethereum L1 Portal
 
+  U->>O: Which bridge lists this token?
+  O-->>U: Its Portal and the deployment's fleet URL
+  U->>L1: Read the token's immutables off the Portal
+  U->>E: Pin an enclave registered on the immutables' TeeRegistry
+  U->>E: Sign the burn, sealed to the token's portal domain
   U->>N: One private tx with the burn and its finalization request
   X->>N: Read the finalization request
   Note over X: Wait until the checkpoint is proven and the message is in the Outbox
