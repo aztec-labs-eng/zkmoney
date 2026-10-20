@@ -124,6 +124,8 @@ vi.mock("../src/config/oxideTuple", async (original) => ({
     publicClient: { readContract: h.balance },
   }),
   l1PublicClient: () => ({ readContract: h.balance, getTransactionReceipt: h.receipt }),
+  // The fee token's row is the registration's.
+  getFeeTokenBridgeTuple: async () => ({ portal: PORTAL }),
 }))
 vi.mock("../src/features/onboarding/registrationTerms", async (original) => ({
   ...(await original<object>()),
