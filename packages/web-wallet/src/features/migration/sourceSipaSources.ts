@@ -13,7 +13,12 @@ import {
   scanSweptDeposits,
   setupSipaDiscovery,
 } from "@obsidion/front-core"
-import { fetchSipaEvents, predictAccountAddress } from "@obsidion/sdk"
+import {
+  fetchHistoricalSipaResolverOperators,
+  resolverSelectionPolicy,
+  fetchSipaEvents,
+  predictAccountAddress,
+} from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 import { getWebBroadcasterArtifact } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
@@ -44,14 +49,28 @@ export async function sourceSipaSources(o: SourceSipaScan) {
         )
       : undefined
   if (chain.kind === "generation") {
+    const override = getConfig()
+      .sourceRollups?.flatMap((rollup) => rollup.pins)
+      .find((pin) => pin.portal.toLowerCase() === tuple.portal.toLowerCase())?.resolverL2Address
+    if (!tuple.accountMetadataRegistry || !tuple.forwardingTable)
+      throw new Error("The source deployment has no resolver registry or forwarding table")
+    const senders = override
+      ? [override]
+      : (
+          await fetchHistoricalSipaResolverOperators(
+            publicClient,
+            tuple.accountMetadataRegistry as Address,
+            await deploymentScanRange(publicClient, tuple, o.scanHead),
+            {
+              forwardingTable: tuple.forwardingTable,
+              resolverGatewayUrl: tuple.resolverGatewayUrl,
+              ...resolverSelectionPolicy(getConfig().network),
+            },
+          )
+        ).map((record) => record.l2Address)
     const sources = await chain.session.sipaSources({
       tuple,
-      current: o.current,
-      resolverL2Address: getConfig()
-        .sourceRollups?.flatMap((rollup) => rollup.pins)
-        .find((pin) => pin.portal.toLowerCase() === tuple.portal.toLowerCase())
-        ?.resolverL2Address,
-      scanHead: o.scanHead.toString(),
+      resolverL2Addresses: senders,
       stealthPublicKey: { x: stealthPublicKey.x.toString(), y: stealthPublicKey.y.toString() },
       recoveryAccount,
     })
@@ -79,7 +98,7 @@ async function pxeSipaEvents(o: SourceSipaScan & { chain: Extract<SourceChain, {
     publicClient,
     tuple,
     network: getConfig().network,
-    resolverFallbackTuple: o.current,
+    historical: true,
     sponsorFpc: tuple.fpcBeneficiary
       ? AztecAddress.fromStringUnsafe(tuple.fpcBeneficiary)
       : undefined,

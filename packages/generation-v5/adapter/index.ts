@@ -8,7 +8,7 @@ import type { ViemClient } from "@aztec/ethereum/types"
 import { createLogger } from "@aztec/foundation/log"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractServiceConfig, OxideEnvTuple } from "@obsidion/core/types"
-import { deriveRefundableSipaSources, setupSipaDiscovery } from "@obsidion/front-core"
+import { deriveRefundableSipaSources } from "@obsidion/front-core"
 import {
   ContractService,
   createNode,
@@ -151,30 +151,17 @@ function session(o: {
     },
 
     async sipaSources(scan) {
-      const { tuple, current, scanHead, resolverL2Address } = scan
-      if (resolverL2Address) {
-        await wallet.registerSender(AztecAddress.fromStringUnsafe(resolverL2Address))
-        await registerClaimFpc(tuple)
-        if (!tuple.l2Broadcaster) throw new Error("The source deployment has no Broadcaster")
-        const broadcaster = AztecAddress.fromStringUnsafe(tuple.l2Broadcaster)
-        const instance = await wallet.node.getContract(broadcaster)
-        if (!instance) throw new Error(`Broadcaster instance not found at ${tuple.l2Broadcaster}`)
-        await wallet.registerContract(instance, await getBroadcasterArtifact())
-      } else {
-        await setupSipaDiscovery({
-          artifactFor: () => getBroadcasterArtifact(),
-          pxe: wallet.pxe as never,
-          node: wallet.node as never,
-          publicClient: client,
-          tuple,
-          network: o.network as never,
-          resolverFallbackTuple: current,
-          sponsorFpc: tuple.fpcBeneficiary
-            ? AztecAddress.fromStringUnsafe(tuple.fpcBeneficiary)
-            : undefined,
-          scanHead: BigInt(scanHead),
-        })
-      }
+      const { tuple, resolverL2Addresses } = scan
+      if (!resolverL2Addresses.length)
+        throw new Error("The source deployment has no resolver senders")
+      for (const sender of resolverL2Addresses)
+        await wallet.registerSender(AztecAddress.fromStringUnsafe(sender))
+      await registerClaimFpc(tuple)
+      if (!tuple.l2Broadcaster) throw new Error("The source deployment has no Broadcaster")
+      const broadcaster = AztecAddress.fromStringUnsafe(tuple.l2Broadcaster)
+      const instance = await wallet.node.getContract(broadcaster)
+      if (!instance) throw new Error(`Broadcaster instance not found at ${tuple.l2Broadcaster}`)
+      await wallet.registerContract(instance, await getBroadcasterArtifact())
       // Registers the token, whose events these are, in this PXE.
       const token = AztecAddress.fromStringUnsafe(tuple.l2Token)
       await TokenService.create(wallet, account, token)

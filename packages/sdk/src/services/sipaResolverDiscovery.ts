@@ -20,6 +20,7 @@ import {
   hasUserRecord,
   readResolverOperator,
 } from "@oxide/l1-contracts"
+import { readResolverOperatorHistory } from "@oxide/l1-contracts/resolver_operator_history.js"
 import { chunkedContractEvents } from "./l1Logs.js"
 import { Network } from "@obsidion/core/constants"
 import type { SipaK1Point } from "./sipaStealth.js"
@@ -209,4 +210,38 @@ export function selectManifestResolverOperator(
     )
   }
   return candidates[0]!
+}
+
+/** Historical senders for one deployment, including rotations by its selected operator. */
+export async function fetchHistoricalSipaResolverOperators(
+  publicClient: PublicClient,
+  accountMetadataRegistry: Address,
+  range: { fromBlock: bigint; toBlock: bigint },
+  manifest: Parameters<typeof selectManifestResolverOperator>[1],
+): Promise<SipaResolverOperatorRecord[]> {
+  const history = await readResolverOperatorHistory(publicClient, accountMetadataRegistry, range)
+  const records = history
+    .map(({ owner, entry }) => ({
+      owner,
+      l2Address: entry.l2Address,
+      url: entry.url,
+      forwardingTable: entry.oxidePortal,
+      resolverPublicKey: entry.publicKey,
+    }))
+    .filter(
+      (record) =>
+        record.forwardingTable.toLowerCase() === manifest.forwardingTable.toLowerCase() &&
+        (!manifest.resolverGatewayUrl || record.url === manifest.resolverGatewayUrl),
+    )
+  const latest = [
+    ...new Map(records.map((record) => [record.owner.toLowerCase(), record])).values(),
+  ]
+  const selected = selectManifestResolverOperator(latest, manifest)
+  return [
+    ...new Map(
+      records
+        .filter((record) => record.owner.toLowerCase() === selected.owner.toLowerCase())
+        .map((record) => [record.l2Address.toLowerCase(), record]),
+    ).values(),
+  ]
 }
