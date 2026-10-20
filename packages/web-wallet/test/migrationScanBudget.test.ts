@@ -21,7 +21,8 @@ const SEC_PER_BLOCK = 10
 
 const blockTime = (block: bigint) => CHAIN_START_SEC + Number(block) * SEC_PER_BLOCK
 
-const chunksFrom = (deployBlock: bigint) => Number((HEAD - deployBlock + CHUNK) / CHUNK)
+/** An archive RPC answers a source's whole window, deploy block to head, in one request. */
+const READS_PER_SOURCE = 1
 
 interface LogRange {
   address: string
@@ -258,15 +259,15 @@ describe("migration sweep-scan budget of one wallet boot", () => {
   })
 
   it.each([1, 5, 20])(
-    "one historic entry, %i sources: chunks from the portal's deploy block per source",
+    "one historic entry, %i sources: one read from the portal's deploy block per source",
     async (sources) => {
       const { l1 } = await boot(`historic-1-sources-${sources}`, [tuple(1)], sources)
-      expect(l1.calls.eth_getLogs).toBe(sources * chunksFrom(12_000n))
+      expect(l1.calls.eth_getLogs).toBe(sources * READS_PER_SOURCE)
       // One balanceOf per source, plus the portal's freeze check.
       expect(l1.calls.eth_call).toBe(sources + 1)
       expect(l1.calls.eth_getCode).toBeUndefined()
       expect(l1.calls.eth_getBlockByNumber).toBeLessThanOrEqual(HEADER_READ_BUDGET_PER_TUPLE)
-      expect(l1.getLogs[0]).toMatchObject({ fromBlock: toHex(12_000n), toBlock: toHex(21_999n) })
+      expect(l1.getLogs[0]).toMatchObject({ fromBlock: toHex(12_000n), toBlock: toHex(HEAD) })
       expect(l1.getLogs.at(-1)).toMatchObject({ toBlock: toHex(HEAD) })
       expect(l1.getLogs.every((r) => BigInt(r.fromBlock) >= 12_000n)).toBe(true)
     },
@@ -274,14 +275,14 @@ describe("migration sweep-scan budget of one wallet boot", () => {
 
   it("two historic entries, 5 sources each: each portal scans from its own deploy block", async () => {
     const { l1 } = await boot("historic-2-sources-5", [tuple(1), tuple(2)], 5)
-    expect(l1.calls.eth_getLogs).toBe(5 * chunksFrom(12_000n) + 5 * chunksFrom(21_000n))
+    expect(l1.calls.eth_getLogs).toBe(10 * READS_PER_SOURCE)
     expect(l1.calls.eth_getBlockByNumber).toBeLessThanOrEqual(2 * HEADER_READ_BUDGET_PER_TUPLE)
     expect(l1.getLogs.some((r) => r.fromBlock === toHex(21_000n))).toBe(true)
   })
 
   it("after migration, notes still present: the bounded scan repeats at the same cost", async () => {
     const { l1 } = await boot("drained-sources-5", [tuple(1)], 5)
-    expect(l1.calls.eth_getLogs).toBe(5 * chunksFrom(12_000n))
+    expect(l1.calls.eth_getLogs).toBe(5 * READS_PER_SOURCE)
   })
 
   it("second boot in the same session: the sweep scan repeats, the deployment-block search does not", async () => {
@@ -299,7 +300,7 @@ describe("migration sweep-scan budget of one wallet boot", () => {
     const pinned = { ...tuple(1), deployedAtBlock: String(DEPLOY_BLOCKS[1]) } as OxideEnvTuple
     const { l1 } = await boot("deployed-at-block-sources-5", [pinned], 5)
     expect(l1.calls.eth_getBlockByNumber).toBeUndefined()
-    expect(l1.calls.eth_getLogs).toBe(5 * chunksFrom(12_000n))
+    expect(l1.calls.eth_getLogs).toBe(5 * READS_PER_SOURCE)
     expect(l1.getLogs[0]).toMatchObject({ fromBlock: toHex(12_000n) })
   })
 
