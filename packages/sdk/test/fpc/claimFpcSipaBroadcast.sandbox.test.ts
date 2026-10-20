@@ -137,7 +137,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
    * rail's `ByAny` entry or the strict rail's `BY_ADDRESS` leaves. */
   async function publishCalls(sipa: SelfResolvedSipa) {
     const interactions = buildSipaBroadcast(
-      [sandbox.tokenContract],
+      sandbox.tokenContract,
       broadcaster,
       {
         recipient: user.getAddress(),

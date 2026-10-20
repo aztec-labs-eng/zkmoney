@@ -7,7 +7,7 @@ import {
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { sipaBroadcastPlan } from "../../src/oxide/sipaBroadcastPlan"
+import { sipaSweepRoutes } from "../../src/oxide/sipaSweepRoutes"
 
 const DAI = MAINNET_DAI.toString()
 const SUSDS = `0x${"5d".repeat(20)}`
@@ -49,21 +49,20 @@ function table(rows: [string, SipaIntentName[]][]): OxideDeploymentTable {
 
 const lower = (value: string) => value.toLowerCase()
 
-describe("sipaBroadcastPlan", () => {
+describe("sipaSweepRoutes", () => {
   it("sweeps every deposit row's token through that row's subsidy and portal", () => {
     const rows = table([
       [TEST, ["deposit", "registration"]],
       [SECOND, ["deposit"]],
     ])
-    const plan = sipaBroadcastPlan(rows, 31337, "deposit")
-    expect(plan.routes).toEqual(
+    const routes = sipaSweepRoutes(rows, 31337, "deposit")
+    expect(routes).toEqual(
       rows.rows.map(({ bridge }) => ({
         token: bridge.underlying,
         portal: bridge.portal,
         depositSubsidy: bridge.tuple.depositSubsidy,
       })),
     )
-    expect(plan.rows).toEqual(rows.rows)
   })
 
   it("sweeps a registration on the fee token's row alone", () => {
@@ -71,26 +70,24 @@ describe("sipaBroadcastPlan", () => {
       [TEST, ["deposit", "registration"]],
       [SECOND, ["deposit"]],
     ])
-    const plan = sipaBroadcastPlan(rows, 31337, "registration")
-    expect(plan.routes.map((route) => lower(route.token))).toEqual([TEST])
-    expect(plan.rows).toEqual([rows.rows[0]])
+    const routes = sipaSweepRoutes(rows, 31337, "registration")
+    expect(routes.map((route) => lower(route.token))).toEqual([TEST])
   })
 
-  it("routes the mainnet swap inputs through the DAI row they settle on, notifying each row once", () => {
+  it("routes the mainnet swap inputs through the DAI row they settle on", () => {
     const rows = table([
       [DAI, ["deposit", "registration"]],
       [SUSDS, ["deposit"]],
     ])
-    const plan = sipaBroadcastPlan(rows, 1, "deposit")
+    const routes = sipaSweepRoutes(rows, 1, "deposit")
     const dai = rows.rows[0]!.bridge
     const susds = rows.rows[1]!.bridge
-    expect(plan.routes.map(({ token, depositSubsidy }) => [lower(token), depositSubsidy])).toEqual([
+    expect(routes.map(({ token, depositSubsidy }) => [lower(token), depositSubsidy])).toEqual([
       [lower(DAI), dai.tuple.depositSubsidy],
       [lower(MAINNET_USDC.toString()), dai.tuple.depositSubsidy],
       [lower(MAINNET_USDT.toString()), dai.tuple.depositSubsidy],
       [SUSDS, susds.tuple.depositSubsidy],
     ])
-    expect(plan.rows).toEqual(rows.rows)
   })
 
   it("refuses a row without a deposit subsidy, and a table that routes nothing", () => {
@@ -105,8 +102,8 @@ describe("sipaBroadcastPlan", () => {
         },
       ],
     }
-    expect(() => sipaBroadcastPlan(bare, 31337, "deposit")).toThrow("publishes no deposit subsidy")
-    expect(() => sipaBroadcastPlan(table([[TEST, ["registration"]]]), 31337, "deposit")).toThrow(
+    expect(() => sipaSweepRoutes(bare, 31337, "deposit")).toThrow("publishes no deposit subsidy")
+    expect(() => sipaSweepRoutes(table([[TEST, ["registration"]]]), 31337, "deposit")).toThrow(
       "routes no deposit sweep",
     )
   })

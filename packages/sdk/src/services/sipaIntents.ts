@@ -35,10 +35,13 @@ import {
 } from "@oxide/l1-contracts"
 import {
   broadcastL1Operation,
+  broadcastL1OperationPair,
   type L1OperationBroadcaster,
+  type L1OperationPairBroadcaster,
 } from "@oxide/oxide-client/broadcaster_calls.js"
 import { notifySipaRecipient, type SipaNotifier } from "@oxide/oxide-client/sipa_event_calls.js"
 import {
+  encodeL1OperationCalldata,
   L1OperationCondition,
   type BroadcastL1Operation,
 } from "@oxide/oxide-lib/l1_operation_calldata.js"
@@ -159,22 +162,33 @@ export interface SipaNotification {
   intentHash: Hex
 }
 
+/** The Broadcaster calls a SIPA broadcast makes: one operation per call, or two in the pair tier. */
+export type SipaOperationBroadcaster = L1OperationBroadcaster & L1OperationPairBroadcaster
+
+const fitsPairTier = (operation: BroadcastL1Operation) =>
+  encodeL1OperationCalldata(operation.calldata).tier.method === "broadcast_l1_operation_2k"
+
 /**
- * Publish a SIPA: the `SIPA` event to its recipient on each notifier, then the L1 operations that sweep it. The calls
- * must ride one L2 tx.
+ * Publish a SIPA: the token's `SIPA` event to its recipient, then the L1 operations that sweep it. The calls must ride
+ * one L2 tx, and a sponsored tx carries at most `MAX_SPONSORED_CALLS`, so operations that fit the 2k tier ride two per
+ * call.
  */
 export function buildSipaBroadcast(
-  notifiers: readonly SipaNotifier[],
-  broadcaster: L1OperationBroadcaster,
+  token: SipaNotifier,
+  broadcaster: SipaOperationBroadcaster,
   notification: SipaNotification,
   operations: BroadcastL1Operation[],
 ): ContractFunctionInteraction[] {
-  if (!notifiers.length) throw new Error("A SIPA broadcast needs at least one notifier")
   const { recipient, ...event } = notification
-  return [
-    ...notifiers.map((notifier) => notifySipaRecipient(notifier, recipient, event)),
-    ...operations.map((operation) => broadcastL1Operation(broadcaster, operation)),
-  ]
+  const pairable = operations.filter(fitsPairTier)
+  const pairs = Array.from({ length: Math.floor(pairable.length / 2) }, (_, i) =>
+    broadcastL1OperationPair(broadcaster, [pairable[2 * i]!, pairable[2 * i + 1]!]),
+  )
+  const singles = [
+    ...operations.filter((operation) => !fitsPairTier(operation)),
+    ...pairable.slice(pairs.length * 2),
+  ].map((operation) => broadcastL1Operation(broadcaster, operation))
+  return [notifySipaRecipient(token, recipient, event), ...pairs, ...singles]
 }
 
 /** Re-exported so a caller names the intent/auth shapes the builders take from one import site. */
@@ -304,8 +318,8 @@ async function assertOneSubsidySweepsSipa(
  * an operation, so a token without a route is never swept.
  */
 export function buildSipaSweepBroadcasts(
-  notifiers: readonly SipaNotifier[],
-  broadcaster: L1OperationBroadcaster,
+  notifier: SipaNotifier,
+  broadcaster: SipaOperationBroadcaster,
   params: SipaNotification & {
     sipa: Address
     deployed: boolean
@@ -326,7 +340,7 @@ export function buildSipaSweepBroadcasts(
   })
   if (!routes.length) throw new Error("A SIPA broadcast needs at least one sweep route")
   return buildSipaBroadcast(
-    notifiers,
+    notifier,
     broadcaster,
     params,
     routes.map(({ token, depositSubsidy }) => {

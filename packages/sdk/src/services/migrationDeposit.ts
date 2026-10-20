@@ -2,7 +2,6 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { isContractDeployed } from "@oxide/l1-contracts"
-import type { L1OperationBroadcaster } from "@oxide/oxide-client/broadcaster_calls.js"
 import type { SipaNotifier } from "@oxide/oxide-client/sipa_event_calls.js"
 import type { Address, PublicClient } from "viem"
 import type { MetadataDestination } from "./metadataMigration.js"
@@ -10,6 +9,7 @@ import {
   assertSubsidySweepsSipa,
   buildSipaSweepBroadcasts,
   OxideSipaIntent,
+  type SipaOperationBroadcaster,
 } from "./sipaIntents.js"
 import type { SelfResolvedSipa, SipaSelfResolver } from "./sipaSelfResolve.js"
 import { MAX_NONCE } from "./sipaStealth.js"
@@ -22,7 +22,7 @@ export interface MigrationDestinationContext {
   selfResolver: SipaSelfResolver
   /** The destination token; it emits the SIPA event and stores the swept deposits. */
   token: SipaNotifier
-  broadcaster: L1OperationBroadcaster
+  broadcaster: SipaOperationBroadcaster
   recipient: AztecAddress
   /** The OxideAccount that may recover a SIPA's balance. */
   recoveryAccount: Address
@@ -88,7 +88,7 @@ export async function migrationDepositCalls(
       sipa,
     })
   }
-  const interactions = buildSipaSweepBroadcasts([c.token], c.broadcaster, {
+  const interactions = buildSipaSweepBroadcasts(c.token, c.broadcaster, {
     recipient: c.recipient,
     sharedSecretSalt: resolution.messageSecret,
     resweepable: sipaArgs.resweepable,

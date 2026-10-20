@@ -526,7 +526,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       }
       type RegistrationSipa = Awaited<ReturnType<typeof registrationSipa>>
       const publish = async (sipa: RegistrationSipa) =>
-        buildSipaSweepBroadcasts([sandbox.tokenContract], broadcaster, {
+        buildSipaSweepBroadcasts(sandbox.tokenContract, broadcaster, {
           recipient: fresh.getAddress(),
           sharedSecretSalt: sipa.messageSecret,
           resweepable: false,

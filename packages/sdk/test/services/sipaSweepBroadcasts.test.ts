@@ -55,21 +55,29 @@ const route = (token: string, depositSubsidy = subsidy, rowPortal = portal) => (
   depositSubsidy,
 })
 
-/** Token and Broadcaster stubs that record every call and return a tagged interaction. */
+/**
+ * Token and Broadcaster stubs that record every call and return a tagged interaction. `broadcasts` holds one entry per
+ * operation, a pair call's two operations each under the pair's method.
+ */
 function stubs() {
   const notify = vi.fn((...args: unknown[]) => ({ call: "notify", args }))
   const broadcasts: { method: string; args: any[] }[] = []
   const methods = Object.fromEntries(
-    L1_OPERATION_BROADCAST_TIERS.map(({ method }) => [
+    [
+      ...L1_OPERATION_BROADCAST_TIERS.map(({ method }) => method),
+      "broadcast_l1_operation_pair_2k",
+    ].map((method) => [
       method,
       (...args: any[]) => {
-        broadcasts.push({ method, args })
+        if (method === "broadcast_l1_operation_pair_2k") {
+          for (const i of [0, 1]) broadcasts.push({ method, args: args.map((arg) => arg[i]) })
+        } else broadcasts.push({ method, args })
         return { call: method, args }
       },
     ]),
   )
   return {
-    token: [{ methods: { notify_sipa_recipient: notify } }] as never,
+    token: { methods: { notify_sipa_recipient: notify } } as never,
     broadcaster: { methods } as never,
     notify,
     broadcasts,
@@ -100,8 +108,12 @@ describe("SIPA sweep broadcasts", () => {
         routes: [...tokens, tokens[0]!].map((token) => route(token)),
       })
 
-      // One tx: the SIPA event first, then one deduped operation per funding token.
-      expect(calls).toHaveLength(4)
+      // One tx: the SIPA event first, then one deduped operation per funding token, two per pair call.
+      expect(calls.map((call: any) => call.call)).toEqual([
+        "notify",
+        "broadcast_l1_operation_pair_2k",
+        "broadcast_l1_operation_2k",
+      ])
       expect((calls[0] as any).call).toBe("notify")
       const { hi, lo } = splitIntentHash(params.intentHash)
       expect(notify).toHaveBeenCalledOnce()
@@ -114,8 +126,7 @@ describe("SIPA sweep broadcasts", () => {
       )
 
       expect(broadcasts).toHaveLength(3)
-      for (const [index, { method, args }] of broadcasts.entries()) {
-        expect(method).toBe("broadcast_l1_operation_2k")
+      for (const [index, { args }] of broadcasts.entries()) {
         const [target, payoutToken, bytesLen, fields, condition] = args
         expect(args).toHaveLength(5)
         expect(target.toString().toLowerCase()).toBe(subsidy)
@@ -183,31 +194,28 @@ describe("SIPA sweep broadcasts", () => {
     expect(broadcasts[0]!.args[1].toString()).toBe(sent)
   })
 
-  it("sweeps each row's token through that row's subsidy and notifies on each row's L2 token", () => {
-    const { broadcaster, broadcasts } = stubs()
-    const notifyA = vi.fn((...args: unknown[]) => ({ call: "notifyA", args }))
-    const notifyB = vi.fn((...args: unknown[]) => ({ call: "notifyB", args }))
+  it("sweeps each row's token through that row's subsidy, two operations per call", () => {
+    const { token, broadcaster, notify, broadcasts } = stubs()
     const rows = [
       route(address("81"), address("71"), address("a1")),
       route(address("82"), address("72"), address("a2")),
+      route(address("83"), address("73"), address("a3")),
+      route(address("84"), address("74"), address("a4")),
     ]
 
-    const calls = buildSipaSweepBroadcasts(
-      [
-        { methods: { notify_sipa_recipient: notifyA } },
-        { methods: { notify_sipa_recipient: notifyB } },
-      ] as never,
-      broadcaster,
-      { ...params, chainId: 31337n, routes: rows },
-    )
+    const calls = buildSipaSweepBroadcasts(token, broadcaster, {
+      ...params,
+      chainId: 31337n,
+      routes: rows,
+    })
 
+    // Four rows fit one sponsored tx: one event and two pair calls.
     expect(calls.map((call: any) => call.call)).toEqual([
-      "notifyA",
-      "notifyB",
-      "broadcast_l1_operation_2k",
-      "broadcast_l1_operation_2k",
+      "notify",
+      "broadcast_l1_operation_pair_2k",
+      "broadcast_l1_operation_pair_2k",
     ])
-    expect(notifyA.mock.calls).toEqual(notifyB.mock.calls)
+    expect(notify).toHaveBeenCalledOnce()
     expect(broadcasts).toHaveLength(rows.length)
     for (const [index, { args }] of broadcasts.entries()) {
       const [target, payoutToken, bytesLen, fields, condition] = args
@@ -222,14 +230,11 @@ describe("SIPA sweep broadcasts", () => {
     }
   })
 
-  it("does not build a broadcast without a route or a notifier", () => {
+  it("does not build a broadcast without a route", () => {
     const { token, broadcaster, notify, broadcasts } = stubs()
     expect(() => buildSipaSweepBroadcasts(token, broadcaster, { ...params, routes: [] })).toThrow(
       "sweep route",
     )
-    expect(() =>
-      buildSipaSweepBroadcasts([], broadcaster, { ...params, routes: [route(address("88"))] }),
-    ).toThrow("notifier")
     expect(notify).not.toHaveBeenCalled()
     expect(broadcasts).toHaveLength(0)
   })
