@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest"
 import {
   buildPaymentRequest,
   buildPaymentRequestAccepted,
+  buildPotAddress,
   buildPotJoin,
+  buildPotPaid,
+  buildPotPayoutTicket,
   buildPotSignature,
   potSignatureRequestId,
 } from "../../src/xmtp/buildPaymentRequest.js"
@@ -124,45 +127,113 @@ describe("buildPotSignature", () => {
     expect(buildPotSignature({ ...args, bundleId: "b1" })).toMatchObject({ bundleId: "b1" })
   })
 
-  it("carries a savings move with its build inputs and a group settle binding", () => {
-    const savings = {
+  const ticket = {
+    l1Executor: "0x" + "ab".repeat(20),
+    factory: "0x" + "cd".repeat(20),
+    escrowArgs: {
+      route: 1 as const,
+      recipientCommitment: "0x" + "01".repeat(32),
+      recoveryCommitment: "0x" + "02".repeat(32),
+      relayerTip: "5",
+      nonce: "0x" + "03".repeat(32),
+    },
+    releaseTip: "7",
+    userPayloadHash: "0x" + "55".repeat(32),
+    minOut: "100",
+    validUntil: 1_800_000_000,
+    signature: HEX64,
+  }
+
+  it("carries an out leg with its build, the slot sum and a group settle binding", () => {
+    const { recipientCommitment: _, ...escrowArgs } = ticket.escrowArgs
+    const pay = {
       ...proposal,
-      action: "savings-out" as const,
       legs: [],
+      debits: ["600", "400"],
       shares: ["0", "0"],
-      savings: {
+      out: {
         l1Executor: "0x" + "ab".repeat(20),
         userPayloadHash: "0x" + "55".repeat(32),
         amountAtomic: "1000",
         meta: ["0x" + "00".repeat(32)],
         build: {
-          direction: "out" as const,
-          nonce: "3",
-          escrowTip: "1",
-          releaseTip: "2",
+          kind: "member" as const,
+          factory: ticket.factory,
+          escrowArgs,
+          releaseTip: "7",
           fpcCut: "3",
-          factory: "0x" + "cd".repeat(20),
-          recoveryAccount: "0x" + "00".repeat(20),
+          member: { memberIndex: 0, ticket },
         },
       },
     }
-    expect(buildPotSignature({ ...args, proposal: savings })).toMatchObject({ proposal: savings })
-    const settles = { ...proposal, settles: { groupId: "g1", round: "r1" } }
+    expect(buildPotSignature({ ...args, proposal: pay })).toMatchObject({ proposal: pay })
+    const settles = {
+      ...proposal,
+      slotsTotal: "500000",
+      settles: { groupId: "g1", round: "r1" },
+    }
     expect(buildPotSignature({ ...args, proposal: settles })).toMatchObject({ proposal: settles })
   })
 
-  it("keeps a savings setting through the schema, which every member hashes", () => {
-    const setting = {
-      ...proposal,
-      action: "savings-setting" as const,
-      legs: [],
-      shares: ["0", "0"],
-      setting: { on: false, seq: 4 },
+  it("no longer decodes the retired savings actions", () => {
+    for (const action of ["savings-in", "savings-out", "savings-setting"]) {
+      expect(() =>
+        buildPotSignature({ ...args, proposal: { ...proposal, action } as never }),
+      ).toThrow()
     }
-    const content = buildPotSignature({ ...args, proposal: setting })
-    expect(AztecPaymentRequestContentSchema.parse(content)).toMatchObject({ proposal: setting })
+  })
+
+  it("carries a payout ticket on a join and on its own, an outsider's claim and an L1 address", () => {
+    const join = buildPotJoin({
+      potAddress: args.potAddress,
+      networkId: "aztec-sandbox",
+      memberIndex: 1,
+      member: "0x" + "33".repeat(32),
+      l1Account: "0x" + "44".repeat(20),
+      senderTag: "bob",
+      signature: HEX64,
+      payoutTicket: ticket,
+    })
+    expect(join).toMatchObject({ kind: "pot-join", payoutTicket: ticket })
+    const fresh = buildPotPayoutTicket({
+      potAddress: args.potAddress,
+      networkId: "aztec-sandbox",
+      memberIndex: 1,
+      senderTag: "bob",
+      ticket,
+    })
+    expect(fresh).toMatchObject({ kind: "pot-payout-ticket", ticket })
+    expect(fresh.requestId).toContain("1800000000")
+    expect(
+      buildPotPaid({
+        networkId: "aztec-sandbox",
+        portal: "0x" + "66".repeat(20),
+        escrow: "0x" + "77".repeat(20),
+        nonce: "0x" + "03".repeat(32),
+        salt: "0x" + "08".repeat(32),
+        recoverySalt: "0x" + "09".repeat(32),
+        amountAtomic: 25n,
+        senderTag: "bob",
+      }),
+    ).toMatchObject({ kind: "pot-paid", amountAtomic: "25" })
+    expect(
+      buildPotAddress({
+        potAddress: args.potAddress,
+        networkId: "aztec-sandbox",
+        memberIndex: 2,
+        factory: ticket.factory,
+        escrowArgs: { ...ticket.escrowArgs, route: 0 },
+        senderTag: "bob",
+      }),
+    ).toMatchObject({ kind: "pot-address", memberIndex: 2 })
     expect(() =>
-      buildPotSignature({ ...args, proposal: { ...setting, setting: { on: true, seq: -1 } } }),
+      buildPotPayoutTicket({
+        potAddress: args.potAddress,
+        networkId: "aztec-sandbox",
+        memberIndex: 1,
+        senderTag: "bob",
+        ticket: { ...ticket, minOut: "-1" },
+      }),
     ).toThrow()
   })
 

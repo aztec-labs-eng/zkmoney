@@ -186,18 +186,8 @@ const groupMessageTextSchema = z
     message: `text must be at most ${GROUP_MESSAGE_TEXT_MAX_BYTES} UTF-8 bytes`,
   })
 
-/** Pot proposal actions, mirroring split_link_note's ACTION_* codes in order. `savings-setting` is
- * agreed off-chain only: no entrypoint runs it. */
-export const POT_ACTIONS = [
-  "pay",
-  "close",
-  "refund",
-  "savings-in",
-  "savings-out",
-  "sweep",
-  "cancel",
-  "savings-setting",
-] as const
+/** Pot proposal actions. Their contract codes are explicit in `POT_ACTION_CODES`. */
+export const POT_ACTIONS = ["pay", "close", "refund", "sweep", "cancel"] as const
 
 const ETH_ADDRESS_HEX = /^0x[0-9a-f]{40}$/
 const FIELD_HEX = /^0x[0-9a-f]{64}$/
@@ -207,16 +197,45 @@ const POT_PROPOSAL_LEGS = 2
 /** BYTES, mirroring the proposal memo cap. */
 const POT_MEMO_MAX_BYTES = 48
 
-/** What a signer rebuilds a savings move's escrow from. Not hashed: the rebuild must match the
- * hashed fields. */
-const potSavingsBuildSchema = z.object({
-  direction: z.enum(["in", "out"]),
-  nonce: decimalSchema,
-  escrowTip: decimalSchema,
+/** A `SkyEscrow`'s args, as its CREATE2 address commits to them. */
+const skyEscrowArgsSchema = z.object({
+  /** `SkyRoute`: 0 stake, 1 unstake. */
+  route: z.union([z.literal(0), z.literal(1)]),
+  recipientCommitment: z.string().regex(FIELD_HEX),
+  recoveryCommitment: z.string().regex(FIELD_HEX),
+  relayerTip: decimalSchema,
+  nonce: z.string().regex(FIELD_HEX),
+})
+
+/** A member's signed destination for their own slot of a pot that saves: an unstake escrow whose run
+ * deposits DAI for them. Pushers recompute the escrow and payload hash before using it. */
+const payoutTicketSchema = z.object({
+  l1Executor: z.string().regex(ETH_ADDRESS_HEX),
+  factory: z.string().regex(ETH_ADDRESS_HEX),
+  escrowArgs: skyEscrowArgsSchema,
+  releaseTip: decimalSchema,
+  userPayloadHash: z.string().regex(FIELD_HEX),
+  minOut: decimalSchema,
+  /** Unix seconds. */
+  validUntil: z.number().int().positive(),
+  /** Schnorr (s || e) over the ticket message, by the slot owner's pot key. */
+  signature: z.string().regex(HEX_64_BYTES),
+})
+
+/** What a signer rebuilds an out leg's destination from. Not hashed: the rebuild must match the
+ * hashed fields. The recipient commitment is never read from here. */
+const potOutBuildSchema = z.object({
+  kind: z.enum(["member", "outsider"]),
+  factory: z.string().regex(ETH_ADDRESS_HEX),
+  escrowArgs: skyEscrowArgsSchema.omit({ recipientCommitment: true }),
   releaseTip: decimalSchema,
   fpcCut: decimalSchema,
-  factory: z.string().regex(ETH_ADDRESS_HEX),
-  recoveryAccount: z.string().regex(ETH_ADDRESS_HEX),
+  member: z
+    .object({ memberIndex: z.number().int().min(0).max(9), ticket: payoutTicketSchema })
+    .optional(),
+  outsider: z
+    .object({ recipient: z.string().regex(AZTEC_ADDRESS_HEX), recipientTag: z.string().min(1) })
+    .optional(),
 })
 
 /** One pot proposal, as every member hashes it. Shares and debits are roster length. */
@@ -235,17 +254,20 @@ const potProposalSchema = z.object({
     .max(POT_PROPOSAL_LEGS),
   shares: z.array(decimalSchema).min(2).max(MAX_POT_SLOTS),
   debits: z.array(decimalSchema).min(2).max(MAX_POT_SLOTS),
-  savings: z
+  /** The one burn of a pot that saves. */
+  out: z
     .object({
       l1Executor: z.string().regex(ETH_ADDRESS_HEX),
       userPayloadHash: z.string().regex(FIELD_HEX),
       amountAtomic: decimalSchema,
       meta: z.array(z.string().regex(FIELD_HEX)).min(1).max(16),
-      build: potSavingsBuildSchema.optional(),
+      build: potOutBuildSchema.optional(),
     })
     .optional(),
-  /** savings-setting only: the setting and its sequence (the highest approved seq wins). */
-  setting: z.object({ on: z.boolean(), seq: z.number().int().nonnegative() }).optional(),
+  /** CLOSE, REFUND and SWEEP: the slot sum the signers saw. Absent means 0. */
+  slotsTotal: decimalSchema.optional(),
+  /** CLOSE, REFUND and SWEEP: the approved actions run that the signers saw. Absent means 0. */
+  approvedActions: z.number().int().min(0).max(0xffffffff).optional(),
   settles: z
     .object({ groupId: groupIdSchema, round: z.string().min(1).max(GROUP_ROUND_ID_MAX_LEN) })
     .optional(),
@@ -253,7 +275,9 @@ const potProposalSchema = z.object({
 
 export type PotAction = (typeof POT_ACTIONS)[number]
 export type PotProposalWire = z.infer<typeof potProposalSchema>
-export type PotSavingsBuildWire = z.infer<typeof potSavingsBuildSchema>
+export type PotOutBuildWire = z.infer<typeof potOutBuildSchema>
+export type PayoutTicketWire = z.infer<typeof payoutTicketSchema>
+export type SkyEscrowArgsWire = z.infer<typeof skyEscrowArgsSchema>
 
 /**
  * Cross-field gate on an expense's split. Fails closed: a weight list that does not line up with
@@ -300,6 +324,9 @@ function splitInconsistency(v: {
  *                           carrying the proposal, gossiped so any member can run it.
  *   - `pot-join`          — a member attests it holds the pot at this address and names its L1
  *                           account; a pot opens once every slot has attested.
+ *   - `pot-payout-ticket` — a member's fresh payout ticket for a pot that saves.
+ *   - `pot-paid`          — tells someone outside a pot how to claim what it paid them.
+ *   - `pot-address`       — a member's L1 deposit address for a pot that saves, so any member can run it.
  *   - `group-expense`     — one real-world cost recorded against a group's shared ledger. No money
  *                           moves: it is a signed claim about what someone paid and who shares it.
  *   - `group-expense-void`— the recorder retracts one of their own entries. Corrections are voids
@@ -391,7 +418,7 @@ const AztecPaymentRequestContentUnion = z.discriminatedUnion("kind", [
     /** The whole proposal, so a receiver can recompute the hash and run it. Replaces the
      * `amountsAtomic` payout list: a signature in the old shape no longer decodes. */
     proposal: potProposalSchema,
-    /** Set on proposals approved together in one click (a savings move and the action it funds). */
+    /** Set on proposals approved together in one click. */
     bundleId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN).optional(),
     /** Which flavor the signature authorizes. Absent means pot. */
     potKind: z.enum(POT_KINDS).optional(),
@@ -420,6 +447,44 @@ const AztecPaymentRequestContentUnion = z.discriminatedUnion("kind", [
     senderTag: z.string().min(1),
     /** Schnorr (s || e) over the pot-join message. */
     signature: z.string().regex(HEX_64_BYTES),
+    /** A pot that saves: the joiner's first payout ticket. The pot opens once every slot has one. */
+    payoutTicket: payoutTicketSchema.optional(),
+  }),
+  z.object({
+    kind: z.literal("pot-payout-ticket"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    potAddress: z.string().regex(AZTEC_ADDRESS_HEX),
+    networkId: z.string().min(1),
+    memberIndex: z.number().int().min(0).max(9),
+    /** Gated against the DM peer's published binding, as on `pot-signature`. */
+    senderTag: z.string().min(1),
+    ticket: payoutTicketSchema,
+  }),
+  z.object({
+    kind: z.literal("pot-paid"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    networkId: z.string().min(1),
+    /** The DAI portal the escrow deposits into. */
+    portal: z.string().regex(ETH_ADDRESS_HEX),
+    escrow: z.string().regex(ETH_ADDRESS_HEX),
+    nonce: z.string().regex(FIELD_HEX),
+    /** The deposit's shared secret salt: the recipient claims with it. */
+    salt: z.string().regex(FIELD_HEX),
+    /** Opens the escrow's recovery commitment with the recipient's own L1 account. */
+    recoverySalt: z.string().regex(FIELD_HEX),
+    amountAtomic: decimalSchema,
+    senderTag: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("pot-address"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    potAddress: z.string().regex(AZTEC_ADDRESS_HEX),
+    networkId: z.string().min(1),
+    memberIndex: z.number().int().min(0).max(9),
+    /** The Sky escrow factory the address predicts under. */
+    factory: z.string().regex(ETH_ADDRESS_HEX),
+    escrowArgs: skyEscrowArgsSchema,
+    senderTag: z.string().min(1),
   }),
   z
     .object({
@@ -577,7 +642,11 @@ const AztecPaymentRequestContentUnion = z.discriminatedUnion("kind", [
 
 /** A plain bill (no `invite`, no `link`) is the one kind a transfer fulfils, so only its id must be a field. */
 export const AztecPaymentRequestContentSchema = AztecPaymentRequestContentUnion.refine(
-  (v) => v.kind !== "request" || v.invite !== undefined || v.link !== undefined || isFieldRequestId(v.requestId),
+  (v) =>
+    v.kind !== "request" ||
+    v.invite !== undefined ||
+    v.link !== undefined ||
+    isFieldRequestId(v.requestId),
   { message: "a bill's requestId must fit a BN254 field", path: ["requestId"] },
 )
 
@@ -617,6 +686,12 @@ export type AztecPotSignatureContent = Extract<
   { kind: "pot-signature" }
 >
 export type AztecPotJoinContent = Extract<AztecPaymentRequestContent, { kind: "pot-join" }>
+export type AztecPotPayoutTicketContent = Extract<
+  AztecPaymentRequestContent,
+  { kind: "pot-payout-ticket" }
+>
+export type AztecPotPaidContent = Extract<AztecPaymentRequestContent, { kind: "pot-paid" }>
+export type AztecPotAddressContent = Extract<AztecPaymentRequestContent, { kind: "pot-address" }>
 
 export type AztecPaymentRequestContent = z.infer<typeof AztecPaymentRequestContentSchema>
 

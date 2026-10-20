@@ -4,8 +4,11 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   estimatePotBatch,
+  estimatePotCredit,
   estimatePotPush,
+  estimatePotPushOut,
   maxInlinePotPushes,
+  maxPotCredits,
   maxPotPushes,
   planPotPushBatches,
   potFrameProblem,
@@ -72,52 +75,85 @@ describe("potBatch", () => {
   })
 
   it("pays a small pot out inside its close; a large one leaves pushes for later", () => {
-    const small = newPotProposal("close", 3, { shares: ones(3) })
-    expect(maxInlinePotPushes(small, { memberCount: 3, sponsored: true })).toBe(3)
+    const small = newPotProposal("close", 2, { shares: ones(2) })
+    expect(maxInlinePotPushes(small, { memberCount: 2, sponsored: true })).toBe(2)
     const large = newPotProposal("close", 10, { shares: ones(10) })
     const inline = maxInlinePotPushes(large, { memberCount: 10, sponsored: true })
     expect(inline).toBeGreaterThan(0)
     expect(inline).toBeLessThan(10)
-    expect(maxInlinePotPushes(large, { memberCount: 10, sponsored: false })).toBe(10)
+    expect(maxInlinePotPushes(large, { memberCount: 10, sponsored: false })).toBe(8)
   })
 
   it("sizes a sponsored push batch under the DA cap", () => {
     const n = maxPotPushes({ memberCount: 10, sponsored: true })
-    expect(n).toBe(4)
-    expect(estimatePotPush([0, 1, 2, 3], { memberCount: 10, sponsored: true }).fits).toBe(true)
-    expect(estimatePotPush([0, 1, 2, 3, 4], { memberCount: 10, sponsored: true }).problem).toMatch(
+    expect(n).toBe(2)
+    expect(estimatePotPush([0, 1], { memberCount: 10, sponsored: true }).fits).toBe(true)
+    expect(estimatePotPush([0, 1, 2], { memberCount: 10, sponsored: true }).problem).toMatch(
       /DA gas/,
     )
-    expect(maxPotPushes({ memberCount: 10, sponsored: false })).toBe(10)
   })
 
-  it.each([
-    [2, true],
-    [3, false],
-  ])("fits a savings move with %i broadcasts in the FPC's five calls: %s", (broadcasts, fits) => {
-    const move = newPotProposal("savings-out", 2, {
-      savings: {
-        l1Executor: EthAddress.fromString(`0x${"ab".padStart(40, "0")}`),
-        userPayloadHash: Fr.random(),
-        amount: 1n,
-        meta: [Fr.ZERO],
-      },
+  it("sizes a self-paid push batch under the tx's 64 logs", () => {
+    expect(maxPotPushes({ memberCount: 10, sponsored: false })).toBe(8)
+    expect(
+      estimatePotPush([0, 1, 2, 3, 4, 5, 6, 7, 8], { memberCount: 10, sponsored: false }).problem,
+    ).toMatch(/67 logs/)
+  })
+
+  const out = (amount: bigint) => ({
+    l1Executor: EthAddress.fromString(`0x${"ab".padStart(40, "0")}`),
+    userPayloadHash: Fr.random(),
+    amount,
+    meta: [Fr.ZERO],
+  })
+
+  it("carries one burn and its two broadcasts in a pay of a pot that saves", () => {
+    const pay = newPotProposal("pay", 2, { out: out(10n), debits: [6n, 4n] })
+    const est = estimatePotBatch(pay, { memberCount: 2, sponsored: true })
+    expect(est.frames[0]!.calls).toBe(1)
+    // FPC entrypoint, account call, two broadcasts and the TEE publish.
+    expect(est.calls).toBe(5)
+    expect(est.fits).toBe(true)
+  })
+
+  it("fits a close with an out leg or an inline push for a small roster, never both", () => {
+    const small = newPotProposal("close", 3, { shares: ones(3), out: out(5n) })
+    expect(estimatePotBatch(small, { memberCount: 3, sponsored: true }).fits).toBe(true)
+    const inline = newPotProposal("close", 3, { shares: ones(3) })
+    expect(
+      estimatePotBatch(inline, { memberCount: 3, sponsored: true, inlinePushOut: true }).fits,
+    ).toBe(true)
+    expect(
+      estimatePotBatch(small, { memberCount: 3, sponsored: true, inlinePushOut: true }).problem,
+    ).toMatch(/one burn/)
+  })
+
+  it("rewrites every roster slot on sweep too", () => {
+    const sweep = newPotProposal("sweep", 10, { shares: [1n, ...Array(9).fill(0n)] })
+    const est = estimatePotBatch(sweep, { memberCount: 10, sponsored: false })
+    expect(est.frames.filter((f) => f.fn === "settle_slots")).toHaveLength(2)
+  })
+
+  it("fills the FPC's five calls with one push_out, and pushes a pot that saves one slot a tx", () => {
+    const est = estimatePotPushOut({ memberCount: 10, sponsored: true })
+    expect(est.calls).toBe(5)
+    expect(est.fits).toBe(true)
+    expect(maxPotPushes({ memberCount: 10, sponsored: true, saves: true })).toBe(1)
+  })
+
+  it("credits up to four arrivals a call", () => {
+    expect(maxPotCredits({ memberCount: 10, sponsored: true })).toBe(4)
+    const est = estimatePotCredit([{ memberIndex: 0 }, { memberIndex: 0 }, { memberIndex: 3 }], {
+      memberCount: 10,
+      sponsored: true,
     })
-    const est = estimatePotBatch(move, { memberCount: 2, sponsored: true, broadcasts })
-    expect(est.calls).toBe(3 + broadcasts)
-    expect(est.fits).toBe(fits)
-    if (!fits) expect(est.problem).toMatch(/sponsored calls/)
-  })
-
-  it("never runs a savings setting", () => {
-    const est = estimatePotBatch(
-      newPotProposal("savings-setting", 2, { setting: { on: true, seq: 1 } }),
-      {
-        memberCount: 2,
-        sponsored: false,
-      },
-    )
-    expect(est.fits).toBe(false)
+    expect(est.frames[0]).toEqual({ fn: "credit", nullifiers: 5, noteHashes: 5, logs: 5, calls: 0 })
+    expect(est.calls).toBe(2)
+    expect(estimatePotCredit([], { memberCount: 2, sponsored: true }).fits).toBe(false)
+    expect(
+      estimatePotCredit(Array(5).fill({ memberIndex: 0 }), { memberCount: 2, sponsored: true })
+        .fits,
+    ).toBe(false)
   })
 
   it("splits credited slots into push batches", () => {

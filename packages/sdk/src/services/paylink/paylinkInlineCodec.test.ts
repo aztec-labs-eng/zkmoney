@@ -3,6 +3,7 @@ import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { Grumpkin } from "@aztec/foundation/crypto/grumpkin"
 import {
   assertLinkChain,
@@ -108,46 +109,50 @@ describe("paylinkInlineCodec", () => {
     }
   })
 
-  it("carries a pot with no refund date, its savings token and its display fields", async () => {
+  it("carries a pot with no refund date, its token, arrival portal and display fields", async () => {
     const roster = await splitRoster(3)
-    const savingsToken = await AztecAddress.random()
+    const potToken = await AztecAddress.random()
+    const potArrivalPortal = EthAddress.random()
     const pot = expectRoundTrip(
       makeParams({
         ...roster,
         potExpiresAt: 0n,
-        potSavingsToken: savingsToken,
+        potToken,
+        potArrivalPortal,
         potGoal: 50_000_000n,
         potDate: 1_800_000_000,
-        potSavings: true,
         potGroupId: "group-1",
       }),
     )
     expect(pot.potExpiresAt).toBe(0n)
-    expect(pot.potSavingsToken?.equals(savingsToken)).toBe(true)
+    expect(pot.potToken?.equals(potToken)).toBe(true)
+    expect(pot.potArrivalPortal?.equals(potArrivalPortal)).toBe(true)
     expect(pot).toMatchObject({
       potGoal: 50_000_000n,
       potDate: 1_800_000_000,
-      potSavings: true,
       potGroupId: "group-1",
     })
     const bare = expectRoundTrip(makeParams(roster))
     for (const key of [
-      "potSavingsToken",
+      "potToken",
+      "potArrivalPortal",
       "potGoal",
       "potDate",
-      "potSavings",
       "potGroupId",
     ] as const) {
       expect(bare[key], key).toBeUndefined()
     }
-    // No savings token is the zero address, which the link leaves out.
+    // A zero portal is a DAI pot, which names no token of its own.
     expect(
-      expectRoundTrip(makeParams({ ...roster, potSavingsToken: AztecAddress.ZERO }))
-        .potSavingsToken,
+      expectRoundTrip(makeParams({ ...roster, potArrivalPortal: EthAddress.ZERO }))
+        .potArrivalPortal,
     ).toBeUndefined()
+    expect(() => encodePaylinkInline(makeParams({ ...roster, potArrivalPortal }))).toThrow(
+      /together/,
+    )
   })
 
-  it("fails closed on a malformed pot display or savings key (16-20)", async () => {
+  it("fails closed on a malformed pot display, token or portal key (16-22)", async () => {
     const m = cborDecode(
       Buffer.from(fromBase64Url(encodePaylinkInline(makeParams(await splitRoster(2)))), "base64"),
     ) as Map<number, unknown>
@@ -155,9 +160,9 @@ describe("paylinkInlineCodec", () => {
       [16, "0"],
       [16, 5],
       [17, -1],
-      [18, "yes"],
-      [19, new Uint8Array(31)],
       [20, ""],
+      [21, new Uint8Array(32)],
+      [22, new Uint8Array(20)],
     ] as const) {
       const bad = new Map(m)
       bad.set(key, value)
@@ -169,7 +174,7 @@ describe("paylinkInlineCodec", () => {
         "base64",
       ),
     ) as Map<number, unknown>
-    direct.set(18, true)
+    direct.set(22, new Uint8Array(20))
     expect(() => decodePaylinkInline(encMap(direct))).toThrow("Invalid paylink link")
   })
 

@@ -29,9 +29,10 @@ import {
   POT_ACTIONS,
   type GroupSplitKindWire,
   type PotAction,
+  type PotOutBuildWire,
   type PotProposalWire,
-  type PotSavingsBuildWire,
 } from "../../xmtp/types.js"
+import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
 
 // Frozen 4-byte ASCII selector ("POTS"). Changing it changes every account's pot-signing key.
 const POT_SIGNING_KEY_SEPARATOR = 0x504f5453
@@ -108,31 +109,31 @@ export function potMemberStealthSecret(secret: Fr, member: AztecAddress): Fr {
 
 // ── Pot proposals ────────────────────────────────────────────────────────────
 // Every approved pot action is one proposal: its action, a salt, a deadline, an optional proposal it
-// supersedes, up to two legs, per-slot shares or debits and a savings move. Fields an action does
-// not use are zero, so one 34-field layout hashes every action.
+// supersedes, up to two legs, per-slot shares or debits, an out leg, and the slot sum its signers saw.
+// Fields an action does not use are zero, so one 35-field layout hashes every action.
 
 export const POT_LEGS = 2
 export const POT_MEMO_MAX_BYTES = 48
 /** How long a new proposal stays runnable. */
 export const POT_PROPOSAL_TTL_SECONDS = 7n * 86_400n
+/** Mirrors split_link_note's SHARE_CAP: the largest burn of a pot that saves. */
+export const POT_SHARE_CAP = (TX_AMOUNT_CAP * 4n) / 5n
 
 // Mirror split_link_note's separators.
 const POT_PROPOSAL_SEP = 4819n
 const POT_PROPOSAL_NULLIFIER_SEP = 4820n
 const POT_TERMINAL_NULLIFIER_SEP = 4821n
 const POT_JOIN_SEP = 4822n
+const PAYOUT_TICKET_SEP = 4825n
 const POT_SETTLES_DOMAIN = "obsidion/pot-settles-round:1"
 
-/** Mirrors split_link_note's ACTION_* codes. */
+/** Mirrors split_link_note's ACTION_* codes. 4, 5 and 8 are retired. */
 export const POT_ACTION_CODES: Record<PotAction, number> = {
-  "pay": 1,
-  "close": 2,
-  "refund": 3,
-  "savings-in": 4,
-  "savings-out": 5,
-  "sweep": 6,
-  "cancel": 7,
-  "savings-setting": 8,
+  pay: 1,
+  close: 2,
+  refund: 3,
+  sweep: 6,
+  cancel: 7,
 }
 
 export type { PotAction }
@@ -142,14 +143,14 @@ export interface PotLeg {
   amount: bigint
 }
 
-/** The burn a SAVINGS_IN / SAVINGS_OUT proposal approves. `build` is what signers rebuild the escrow
- * from; it is not hashed. */
-export interface PotSavingsMove {
+/** The one burn a pot that saves makes in a pay or close. `build` is what signers rebuild the
+ * destination from; it is not hashed. */
+export interface PotOutLeg {
   l1Executor: EthAddress
   userPayloadHash: Fr
   amount: bigint
   meta: Fr[]
-  build?: PotSavingsBuildWire
+  build?: PotOutBuildWire
 }
 
 export interface PotProposal {
@@ -164,9 +165,14 @@ export interface PotProposal {
   shares: bigint[]
   /** Roster length. PAY only. */
   debits: bigint[]
-  savings?: PotSavingsMove
-  /** savings-setting only. Its `memo_hash` is Poseidon2([on, seq]); the highest approved seq wins. */
-  setting?: { on: boolean; seq: number }
+  out?: PotOutLeg
+  /** CLOSE, REFUND and SWEEP: the sum of every slot the signers saw. The run reverts on any other. */
+  slotsTotal: bigint
+  /**
+   * CLOSE, REFUND and SWEEP: the pot's approved actions run so far (`approvedActions` in its status).
+   * The run reverts once another has run. Absent means 0.
+   */
+  approvedActions?: number
   /** CLOSE only: the group tab round this payout settles. */
   settles?: { groupId: string; round: string }
 }
@@ -185,6 +191,7 @@ export function newPotProposal(
     legs: [],
     shares: zeros(),
     debits: zeros(),
+    slotsTotal: 0n,
     ...partial,
   }
 }
@@ -203,59 +210,53 @@ export function potProposalProblem(p: PotProposal, memberCount: number): string 
   if (p.memo !== undefined && Buffer.byteLength(p.memo, "utf8") > POT_MEMO_MAX_BYTES) {
     return "memo too long"
   }
-  if ([p.memo, p.settles, p.setting].filter((v) => v !== undefined).length > 1) {
-    return "one of memo, settles or setting"
-  }
-  const savingsAction = p.action === "savings-in" || p.action === "savings-out"
-  if (savingsAction !== (p.savings !== undefined)) return "savings fields belong to savings moves"
-  if ((p.action === "savings-setting") !== (p.setting !== undefined)) {
-    return "a setting belongs to a savings-setting proposal"
-  }
+  if (p.memo !== undefined && p.settles !== undefined) return "one of memo or settles"
   if (p.settles && p.action !== "close") return "only a close settles a group tab"
+  if (p.slotsTotal < 0n || p.slotsTotal >= 1n << 128n) return "bad slot sum"
+  const binds = p.action === "close" || p.action === "refund" || p.action === "sweep"
+  if (!binds && p.slotsTotal !== 0n) return "only a close, refund or sweep binds the slots"
+  const actions = p.approvedActions ?? 0
+  if (!Number.isInteger(actions) || actions < 0 || actions >= 2 ** 32) return "bad action count"
+  if (!binds && actions !== 0) return "only a close, refund or sweep binds the action count"
+  if (p.out) {
+    if (p.out.amount <= 0n) return "out amount required"
+    if (p.out.amount > POT_SHARE_CAP) return "out over the share cap"
+    if (p.out.l1Executor.isZero()) return "executor required"
+    if (p.legs.length > 0) return "a pot that saves pays no legs"
+    if (p.action !== "pay" && p.action !== "close") return "only a payment or a close burns"
+  }
   const anyShare = p.shares.some((v) => v > 0n)
   const anyDebit = p.debits.some((v) => v > 0n)
   const legs = p.legs.length
   switch (p.action) {
     case "pay":
-      if (legs === 0) return "a payment needs a recipient"
+      if (legs === 0 && !p.out) return "a payment needs a recipient"
       if (anyShare) return "a payment carries no shares"
+      if (p.out && p.debits.reduce((a, b) => a + b, 0n) !== p.out.amount) {
+        return "debits must equal the out amount"
+      }
       return null
     case "close":
     case "sweep":
       if (anyDebit) return "only a payment debits slots"
-      if (legs === 0 && !anyShare) return "nothing to pay out"
+      if (legs === 0 && !anyShare && !p.out) return "nothing to pay out"
       return null
     case "refund":
       if (anyDebit) return "only a payment debits slots"
       if (legs > 0) return "a refund pays members only"
       return null
-    case "savings-in":
-    case "savings-out": {
-      if (legs > 0 || anyShare || anyDebit) return "a savings move pays no one"
-      const s = p.savings!
-      if (s.amount <= 0n) return "amount required"
-      if (s.l1Executor.isZero()) return "executor required"
-      return null
-    }
     case "cancel":
       if (!p.supersedes || p.supersedes.isZero()) return "nothing to cancel"
       if (p.memo !== undefined || legs > 0 || anyShare || anyDebit)
         return "a cancel carries nothing"
       return null
-    case "savings-setting":
-      if (legs > 0 || anyShare || anyDebit) return "a setting pays no one"
-      if (!Number.isSafeInteger(p.setting!.seq) || p.setting!.seq < 0) return "bad setting sequence"
-      return null
   }
 }
 
-/** The proposal's `memo_hash`: the memo, a settle binding, or the savings setting. CANCEL hashes 0. */
-export function computePotMemoHash(
-  p: Pick<PotProposal, "action" | "memo" | "settles" | "setting">,
-): Fr {
+/** The proposal's `memo_hash`: the memo or a settle binding. CANCEL hashes 0. */
+export function computePotMemoHash(p: Pick<PotProposal, "action" | "memo" | "settles">): Fr {
   if (p.action === "cancel") return Fr.ZERO
   if (p.settles) return canonicalHash(POT_SETTLES_DOMAIN, [p.settles.groupId, p.settles.round])
-  if (p.setting) return new Fr(poseidon2Hash([p.setting.on ? 1n : 0n, BigInt(p.setting.seq)]))
   if (p.memo) return sha256ToField([asCalleeBuffer(new TextEncoder().encode(p.memo))])
   return Fr.ZERO
 }
@@ -295,9 +296,20 @@ export function padPotProposal(p: PotProposal): {
   }
 }
 
-/** Poseidon2 over the withdraw meta, as `move_savings` hashes it. */
+/** Poseidon2 over the withdraw meta, as `out_fields` hashes it. */
 export function computePotMetaHash(meta: Fr[]): Fr {
   return new Fr(poseidon2Hash(meta.map((f) => f.toBigInt())))
+}
+
+/** Mirrors `out_fields`: all zero without an out leg. */
+export function computePotOutFields(out: PotOutLeg | undefined): Fr[] {
+  if (!out || out.amount === 0n) return [Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO]
+  return [
+    out.l1Executor.toField(),
+    out.userPayloadHash,
+    new Fr(out.amount),
+    computePotMetaHash(out.meta),
+  ]
 }
 
 /** Mirrors `compute_pot_proposal_hash` field for field, over the padded calldata. `0x` + 64 hex. */
@@ -311,14 +323,16 @@ export function computePotProposalHashFields(f: {
   legAmounts: bigint[]
   shares: bigint[]
   debits: bigint[]
-  savings: Fr[]
+  out: Fr[]
+  slotsTotal: bigint
+  approvedActions: number
 }): string {
   if (
     f.recipients.length !== POT_LEGS ||
     f.legAmounts.length !== POT_LEGS ||
     f.shares.length !== MAX_SPLIT_MEMBERS ||
     f.debits.length !== MAX_SPLIT_MEMBERS ||
-    f.savings.length !== 4
+    f.out.length !== 4
   ) {
     throw new Error("proposal fields are not padded")
   }
@@ -334,7 +348,8 @@ export function computePotProposalHashFields(f: {
       ...f.legAmounts,
       ...f.shares,
       ...f.debits,
-      ...f.savings.map((v) => v.toBigInt()),
+      ...f.out.map((v) => v.toBigInt()),
+      f.slotsTotal + (BigInt(f.approvedActions) << 128n),
     ]),
   )
 }
@@ -347,14 +362,9 @@ export function computePotProposalHash(p: PotProposal): string {
     action: POT_ACTION_CODES[p.action],
     salt: p.salt,
     validUntil: p.validUntil,
-    savings: p.savings
-      ? [
-          p.savings.l1Executor.toField(),
-          p.savings.userPayloadHash,
-          new Fr(p.savings.amount),
-          computePotMetaHash(p.savings.meta),
-        ]
-      : [Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO],
+    out: computePotOutFields(p.out),
+    slotsTotal: p.slotsTotal,
+    approvedActions: p.approvedActions ?? 0,
   })
 }
 
@@ -413,16 +423,17 @@ export function potProposalToWire(p: PotProposal): PotProposalWire {
   }
   if (p.memo !== undefined) wire.memo = p.memo
   if (p.supersedes) wire.supersedes = p.supersedes.toString()
-  if (p.savings) {
-    wire.savings = {
-      l1Executor: p.savings.l1Executor.toString().toLowerCase(),
-      userPayloadHash: p.savings.userPayloadHash.toString(),
-      amountAtomic: p.savings.amount.toString(),
-      meta: p.savings.meta.map((f) => f.toString()),
-      ...(p.savings.build && { build: p.savings.build }),
+  if (p.out) {
+    wire.out = {
+      l1Executor: p.out.l1Executor.toString().toLowerCase(),
+      userPayloadHash: p.out.userPayloadHash.toString(),
+      amountAtomic: p.out.amount.toString(),
+      meta: p.out.meta.map((f) => f.toString()),
+      ...(p.out.build && { build: p.out.build }),
     }
   }
-  if (p.setting) wire.setting = { ...p.setting }
+  if (p.slotsTotal !== 0n) wire.slotsTotal = p.slotsTotal.toString()
+  if (p.approvedActions) wire.approvedActions = p.approvedActions
   if (p.settles) wire.settles = { ...p.settles }
   return wire
 }
@@ -439,21 +450,73 @@ export function potProposalFromWire(w: PotProposalWire): PotProposal {
     })),
     shares: w.shares.map(BigInt),
     debits: w.debits.map(BigInt),
+    slotsTotal: BigInt(w.slotsTotal ?? "0"),
   }
   if (w.memo !== undefined) p.memo = w.memo
   if (w.supersedes) p.supersedes = Fr.fromString(w.supersedes)
-  if (w.savings) {
-    p.savings = {
-      l1Executor: EthAddress.fromString(w.savings.l1Executor),
-      userPayloadHash: Fr.fromString(w.savings.userPayloadHash),
-      amount: BigInt(w.savings.amountAtomic),
-      meta: w.savings.meta.map((f) => Fr.fromString(f)),
-      ...(w.savings.build && { build: w.savings.build }),
+  if (w.out) {
+    p.out = {
+      l1Executor: EthAddress.fromString(w.out.l1Executor),
+      userPayloadHash: Fr.fromString(w.out.userPayloadHash),
+      amount: BigInt(w.out.amountAtomic),
+      meta: w.out.meta.map((f) => Fr.fromString(f)),
+      ...(w.out.build && { build: w.out.build }),
     }
   }
-  if (w.setting) p.setting = { ...w.setting }
+  if (w.approvedActions) p.approvedActions = w.approvedActions
   if (w.settles) p.settles = { ...w.settles }
   return p
+}
+
+// ── Payout tickets ───────────────────────────────────────────────────────────
+// In a pot that saves, each member signs where their own slot's money goes: an L1 executor and a user
+// payload, at least `minOut` per burn, until `validUntil`. Anyone holding the link may then push the
+// slot there with `push_out`, and nowhere else.
+
+export interface PayoutTicketInput {
+  potAddress: AztecAddress
+  chainId: Fr
+  version: Fr
+  slot: number
+  l1Executor: EthAddress
+  userPayloadHash: Fr
+  minOut: bigint
+  /** Unix seconds. */
+  validUntil: bigint
+}
+
+/** Mirrors `payout_ticket_message`. */
+export function computePayoutTicketMessage(t: PayoutTicketInput): Fr {
+  return new Fr(
+    poseidon2Hash([
+      PAYOUT_TICKET_SEP,
+      t.potAddress.toBigInt(),
+      t.chainId.toBigInt(),
+      t.version.toBigInt(),
+      BigInt(t.slot),
+      t.l1Executor.toField().toBigInt(),
+      t.userPayloadHash.toBigInt(),
+      t.minOut,
+      t.validUntil,
+    ]),
+  )
+}
+
+export async function signPayoutTicket(
+  args: PayoutTicketInput & { masterSecret: Fr },
+): Promise<string> {
+  const signature = await new Schnorr().constructSignature(
+    computePayoutTicketMessage(args),
+    derivePotSigningKey(args.masterSecret),
+  )
+  return encodePotSignature(signature)
+}
+
+/** False for any malformed input; never throws. */
+export async function verifyPayoutTicket(
+  args: PayoutTicketInput & { pubkey: Point | string; signature: string },
+): Promise<boolean> {
+  return verifyOver(args.pubkey, args.signature, () => computePayoutTicketMessage(args))
 }
 
 // ── Pot join attestation ─────────────────────────────────────────────────────
@@ -791,7 +854,7 @@ export function padSplitSignerPubkeys(pubkeys: Point[]): { x: Fr[]; y: Fr[] } {
 
 // Mirror split_link_note's separators; @zkpassport/poseidon2 matches noir stdlib.
 const MEMBERS_HASH_SEP = 4810n
-const POT_IMMUTABLES_SEP = 4818n
+const POT_IMMUTABLES_SEP = 4826n
 
 function fieldHex(v: bigint): string {
   return `0x${v.toString(16).padStart(64, "0")}`
@@ -832,14 +895,14 @@ export function computeSplitMembersHash(members: AztecAddress[], signerPubkeys: 
 /**
  * Mirrors `compute_pot_immutables_hash`: what the escrow address commits to. A link holder
  * derives the address from this and the link's keys; every call proves its calldata against it.
- * `savingsToken` is zero for a pot without savings.
+ * A pot that saves names the sUSDS portal its arrivals come from; a DAI pot passes zero.
  */
 export function computeSplitImmutablesHash(
   members: AztecAddress[],
   signerPubkeys: Point[],
   configData: Fr,
   tokenAddress: AztecAddress,
-  savingsToken: AztecAddress,
+  arrivalPortal: EthAddress,
 ): Fr {
   return Fr.fromString(
     fieldHex(
@@ -848,7 +911,7 @@ export function computeSplitImmutablesHash(
         computeSplitMembersHash(members, signerPubkeys).toBigInt(),
         configData.toBigInt(),
         tokenAddress.toBigInt(),
-        savingsToken.toBigInt(),
+        arrivalPortal.toField().toBigInt(),
       ]),
     ),
   )

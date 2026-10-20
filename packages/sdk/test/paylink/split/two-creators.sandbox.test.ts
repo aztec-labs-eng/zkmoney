@@ -277,6 +277,7 @@ describe("PaylinkSplit: two creators, one day", () => {
 
     const close = newPotProposal("close", 2, {
       shares: [FUND_AMOUNT, FUND_AMOUNT],
+      slotsTotal: FUND_AMOUNT * 2n,
       validUntil: BigInt((await getChainTimestamp(node)) + 7 * 86400),
     })
     const info = await node.getNodeInfo()

@@ -13,9 +13,11 @@ import {
   AztecPaymentRequestContentSchema,
   type AztecPaymentRequestContent,
   type GroupSplitKindWire,
+  type PayoutTicketWire,
   type PotKindWire,
   type PotPayoutModeWire,
   type PotProposalWire,
+  type SkyEscrowArgsWire,
 } from "./types.js"
 
 export interface BuildPaymentRequestArgs {
@@ -173,6 +175,8 @@ export interface BuildPotJoinArgs {
   l1Account: string
   senderTag: string
   signature: string
+  /** A pot that saves: the joiner's first payout ticket. */
+  payoutTicket?: PayoutTicketWire
 }
 
 /** Build the `pot-join` attestation. One per (pot, slot), so a re-broadcast dedupes. */
@@ -188,6 +192,78 @@ export function buildPotJoin(args: BuildPotJoinArgs): AztecPaymentRequestContent
     l1Account: normalizeHex(args.l1Account),
     senderTag: args.senderTag,
     signature: normalizeHex(args.signature),
+    ...(args.payoutTicket && { payoutTicket: args.payoutTicket }),
+  })
+}
+
+/** Build a `pot-payout-ticket`. One id per (pot, slot, expiry), so a re-broadcast dedupes. */
+export function buildPotPayoutTicket(args: {
+  potAddress: string
+  networkId: string
+  memberIndex: number
+  senderTag: string
+  ticket: PayoutTicketWire
+}): AztecPaymentRequestContent {
+  const potAddress = normalizeHex(args.potAddress)
+  return AztecPaymentRequestContentSchema.parse({
+    kind: "pot-payout-ticket",
+    requestId: `pot-ticket-${potAddress.slice(2, 18)}-${args.memberIndex}-${
+      args.ticket.validUntil
+    }`,
+    potAddress,
+    networkId: args.networkId,
+    memberIndex: args.memberIndex,
+    senderTag: args.senderTag,
+    ticket: args.ticket,
+  })
+}
+
+/** Build a `pot-paid`: what someone outside a pot needs to claim what it paid them. */
+export function buildPotPaid(args: {
+  networkId: string
+  portal: string
+  escrow: string
+  nonce: string
+  salt: string
+  recoverySalt: string
+  amountAtomic: string | bigint
+  senderTag: string
+}): AztecPaymentRequestContent {
+  const escrow = normalizeHex(args.escrow)
+  const nonce = normalizeHex(args.nonce)
+  return AztecPaymentRequestContentSchema.parse({
+    kind: "pot-paid",
+    requestId: `pot-paid-${escrow.slice(2, 18)}-${nonce.slice(2, 18)}`,
+    networkId: args.networkId,
+    portal: normalizeHex(args.portal),
+    escrow,
+    nonce,
+    salt: normalizeHex(args.salt),
+    recoverySalt: normalizeHex(args.recoverySalt),
+    amountAtomic: args.amountAtomic.toString(),
+    senderTag: args.senderTag,
+  })
+}
+
+/** Build a `pot-address`: a member's L1 deposit address for a pot that saves. */
+export function buildPotAddress(args: {
+  potAddress: string
+  networkId: string
+  memberIndex: number
+  factory: string
+  escrowArgs: SkyEscrowArgsWire
+  senderTag: string
+}): AztecPaymentRequestContent {
+  const potAddress = normalizeHex(args.potAddress)
+  return AztecPaymentRequestContentSchema.parse({
+    kind: "pot-address",
+    requestId: `pot-address-${potAddress.slice(2, 18)}-${args.escrowArgs.nonce.slice(2, 18)}`,
+    potAddress,
+    networkId: args.networkId,
+    memberIndex: args.memberIndex,
+    factory: normalizeHex(args.factory),
+    escrowArgs: args.escrowArgs,
+    senderTag: args.senderTag,
   })
 }
 

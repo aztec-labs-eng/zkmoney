@@ -9,7 +9,9 @@ import {
   canonicalHash,
   computePotApprovalMessage,
   computePotJoinMessage,
+  computePayoutTicketMessage,
   computePotMemoHash,
+  computePotOutFields,
   computePotProposalHash,
   computePotProposalHashFields,
   computeSplitImmutablesHash,
@@ -32,9 +34,13 @@ import {
   signPotProposal,
   verifyOver,
   verifyPotJoin,
+  verifyPayoutTicket,
   verifyPotSignature,
+  POT_SHARE_CAP,
   type PotProposal,
 } from "./potSigning.js"
+
+const fieldHex = (v: bigint) => `0x${v.toString(16).padStart(64, "0")}`
 
 // pnpm test src/services/paylink/potSigning.test.ts
 
@@ -63,70 +69,72 @@ const VEC = {
     ],
   ].map(([x, y]) => new Point(Fr.fromString(x!), Fr.fromString(y!))),
   hashes: {
-    PAY: "0x240a7453c49a65c0381ac42e2503f5dfa302d31074b737bfbc437721aa872779",
-    CLOSE: "0x2241da3ff64de92147cd4070b0278a929aab9b7b22803ddce0cf6cf2bbd34c27",
-    REFUND: "0x23748e800a7547b7c09156cfecb9d58582588b46e4692b9da50c0435ca18faa7",
-    SAVINGS_IN: "0x005b60e8988e25ec59a4d8e520a5d7e112a3985c082e738223f92cd76b5369c6",
-    SAVINGS_OUT: "0x133d141224ce00e9893aecf4beccb1d2d647d05479d4bb322c18dddae9ac2dc5",
-    SWEEP: "0x0b3ffa1002e96d48ecdde791edf74f29e2b78db52daf01db3d2a7d9974f06841",
-    CANCEL: "0x29dfe234397f52181d30d20903ca37a244b2f7bcdd842dc332cf931f7f6050ce",
+    PAY: "0x009041ca12432e0c68b308050a2c809af902266e15b1c5d2ec942b6daff6e03d",
+    PAY_OUT: "0x0d9d4b0c711eb87a7edfc007e41521f05a2b58ca77a7aa720d8d60e76b4c4adc",
+    CLOSE: "0x0f2f0772915bdf19db80640d8019d83f8595e253b3cf39b71d74260ac3b8fa96",
+    REFUND: "0x018eda3ba1772d436050b645128ee1370430ffda4934b5589ca34176dbed4a84",
+    SWEEP: "0x0bdf067f194235ccf28aab97c005e94feb79475149e220fa5da303c356273672",
+    CANCEL: "0x22585976d67841c3f0583208f4cad78d5a4acf409bf92b3e16a3b2e05aaac31d",
   },
   sigs: {
     PAY: [
       [
-        "0x56483525db76fb260e7dbe6b10a4f94b",
-        "0x020ef2409b108bf69135868d73d31e52",
-        "0xac86012a594b9510add5ca599e928aeb",
-        "0x15fad98fc74c58d7e0c188ea7b622fd4",
+        "0x1902fcaf900fe4468b1b03cdf7727d42",
+        "0x20aff645024f4c8d7b1f912a3383685e",
+        "0xe44e4eb6d424deb7c846778acec36ea1",
+        "0x09caa1a6e95e8f9b5caf490c9fc2cb47",
       ],
       [
-        "0xfb8da05a24a61999228dcfff17ae5024",
-        "0x1dfe360119d355d152fa7ca42c5195ff",
-        "0x4148c968cbeae11fef31504ae9b588a0",
-        "0x0cdc6e915499e9f90b0170055ff465c7",
+        "0x055b0683d35092a1194109ea418d12a6",
+        "0x0684f3153c1fd374a177f87e12cf7a5f",
+        "0xb930f55bfdf1ff9d3aa97667c6ef611c",
+        "0x161aaaa228758c32ff95aec72ab945ca",
       ],
       [
-        "0x101a808eb9721d96dde4e78cc14014d8",
-        "0x0eeb835cba54f80ab11157f7876cfc39",
-        "0x4ee826cc05d33d6e37dff78e6ad291e5",
-        "0x0779cc9c00cae053d05836a3aae87401",
+        "0x3c625ae5ff0cb5f9da03d32342f2a0db",
+        "0x299ab88f526ad38d0a16bf99257588bb",
+        "0xb67f6099aaadd7f24117dac5e82dffb2",
+        "0x234b9c9f0b41fbdca2be376cb10cba8a",
       ],
+    ],
+    PAY_OUT: [
+      "0x610b40ac6ea96fccc5302b3e08b8f987",
+      "0x04145b3d25a045dd25adb5ca656ab4e2",
+      "0x4f1abd0d9e4fcaac8ff2f6b4a2d393c1",
+      "0x10472250735707182f9b39ecc9076121",
     ],
     CLOSE: [
-      "0x6c9dede70e1bf60f45e479f6f1d3ff30",
-      "0x2e711a1af2a4e9392238135cf1ebde73",
-      "0x5eb4def19d39b4caf4cd880980c4f081",
-      "0x27a921c06c144ef69b3a84ffe351799f",
+      "0xeea2269acb139d5a174f4f145be8c47f",
+      "0x034886130ddd3d859b1b6da46d367304",
+      "0xddb7e63ec47457ca8f2322eb2ec6765f",
+      "0x07c2ef9a6d0a1c3d0f408e750c8e0f84",
     ],
     REFUND: [
-      "0x2eb2436a1c1e3f31a8b2e5f1e89c7549",
-      "0x0a16bce6a59982e6fdb12157a5a65af1",
-      "0x95326cc6037eb9d2b1277d9d97b78c4e",
-      "0x15160cb691d0f2f7c93797798cab4487",
-    ],
-    SAVINGS_IN: [
-      "0x98b22e467fd609b1196ab9f89374f761",
-      "0x0ebe2c09f3ee9d0a73424bc2e1463ff5",
-      "0xb8c3f3d5712b270696f840c2024d5949",
-      "0x07b570cce2a51136e822e46208f29ff8",
-    ],
-    SAVINGS_OUT: [
-      "0x7c1c1fd893b654d7466515e06d84d535",
-      "0x2372ff9bd658bd5cd048b0c769d8cf7a",
-      "0x9247502aa0373a543d3298cda87bbc9c",
-      "0x0367462c19ea1c46588595a8ff9a6db2",
+      "0x189481a3e523e5b61b93d707416927cb",
+      "0x0d6f281bfdcee7e623aeca46b1da4824",
+      "0x239054ab6e9a6f1a76497b09b7b98219",
+      "0x27c5cba95189eaa07519aa4899caf068",
     ],
     SWEEP: [
-      "0xccd0f3964a57022c39d53ddd09c50e1f",
-      "0x0958bf120bbc40923c7371c6318895f9",
-      "0xce35a36ebf4dca9c62f08ea616148d05",
-      "0x0476feeeee29b2efcf3864e4adee96a2",
+      "0xd78ae3d5ec5f24c9755bb75fc496564f",
+      "0x22a7dac5837bb67c3a30245fc1b8bc7c",
+      "0x9382c8e96e4b9b8bf7d7894c3fb3d609",
+      "0x0aa168c1ff3cd386e1d8baf3d781318a",
     ],
     CANCEL: [
-      "0x557e58652c6bae6323b2ce288e118f77",
-      "0x25b226b5a4b5d1be1f44534693d22aac",
-      "0x7647443c7f046ec510585fa3f944c722",
-      "0x1a5ed3aa1033fec2bbb5f7418a7a8629",
+      "0x2288211def7d0e8ef4fa6ea85286c4b6",
+      "0x18c429f5c47020c9e0d697863dfa5e49",
+      "0xc318d121e26090a9bc1ba179760f78db",
+      "0x1cfd5d2b2f302ec7e5bd6b18661892df",
+    ],
+  },
+  ticket: {
+    message: "0x0236413a8ea116ebb954c63da2b0aad9ab00e45e858fa18184ba07e02a2b8438",
+    sig: [
+      "0x6ed90128294f9936e0c677e2dfa9ec3a",
+      "0x1f000e364c94d11e153330d1e2fe5e4d",
+      "0xce9350d906c51d963a73c9d6ca0f841f",
+      "0x260e063c642573cecd989713dc5abd53",
     ],
   },
 }
@@ -155,35 +163,23 @@ function vectorProposal(partial: Partial<PotProposal> & Pick<PotProposal, "actio
 }
 
 const VECTOR_PROPOSALS: Record<Exclude<keyof typeof VEC.hashes, "PAY">, PotProposal> = {
+  PAY_OUT: vectorProposal({
+    action: "pay",
+    debits: [600n, 400n, 0n],
+    out: { l1Executor: eth(0xabn), userPayloadHash: new Fr(0x77n), amount: 1000n, meta: VEC.meta },
+  }),
   CLOSE: vectorProposal({
     action: "close",
     legs: [{ to: addr(0x2000n), amount: 50n }],
     shares: [500n, 300n, 150n],
+    slotsTotal: 1000n,
   }),
-  REFUND: vectorProposal({ action: "refund", shares: [0n, 40n, 0n] }),
-  SAVINGS_IN: vectorProposal({
-    action: "savings-in",
-    savings: {
-      l1Executor: eth(0xabn),
-      userPayloadHash: new Fr(0x77n),
-      amount: 1000n,
-      meta: VEC.meta,
-    },
-  }),
-  SAVINGS_OUT: vectorProposal({
-    action: "savings-out",
-    supersedes: VEC.supersedes,
-    savings: {
-      l1Executor: eth(0xabn),
-      userPayloadHash: new Fr(0x77n),
-      amount: 1000n,
-      meta: VEC.meta,
-    },
-  }),
+  REFUND: vectorProposal({ action: "refund", shares: [0n, 40n, 0n], slotsTotal: 700n }),
   SWEEP: vectorProposal({
     action: "sweep",
     legs: [{ to: addr(0x101n), amount: 9n }],
     shares: [7n, 8n, 0n],
+    slotsTotal: 15n,
   }),
   CANCEL: vectorProposal({ action: "cancel", supersedes: VEC.supersedes }),
 }
@@ -218,7 +214,9 @@ describe("potSigning", () => {
         legAmounts: [300n, 200n],
         shares: pad([], 10),
         debits: pad([100n, 100n, 50n], 10),
-        savings: [Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO],
+        out: [Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO],
+        slotsTotal: 0n,
+        approvedActions: 0,
       })
       expect(hash).toBe(VEC.hashes.PAY)
       const msg = computePotApprovalMessage({ potAddress: VEC.pot, ...CHAIN, proposalHash: hash })
@@ -259,8 +257,54 @@ describe("potSigning", () => {
           signature,
         }),
       ).toBe(false)
-      const inAsOut = { ...VECTOR_PROPOSALS.SAVINGS_IN, action: "savings-out" as const }
-      expect(computePotProposalHash(inAsOut)).not.toBe(VEC.hashes.SAVINGS_IN)
+    })
+
+    it("binds the action count above the slot sum, as `seen_state` packs them", () => {
+      const close = VECTOR_PROPOSALS.CLOSE
+      expect(computePotProposalHash({ ...close, approvedActions: 0 })).toBe(VEC.hashes.CLOSE)
+      const later = { ...close, approvedActions: 2 }
+      const asSlotSum = { ...close, slotsTotal: close.slotsTotal + (2n << 128n) }
+      expect(computePotProposalHash(later)).not.toBe(VEC.hashes.CLOSE)
+      expect(computePotProposalHash(later)).toBe(computePotProposalHash(asSlotSum))
+    })
+
+    it("binds the out leg and the slot sum", () => {
+      const out = VECTOR_PROPOSALS.PAY_OUT
+      for (const changed of [
+        { ...out, out: { ...out.out!, amount: 999n } },
+        { ...out, out: { ...out.out!, l1Executor: eth(0xacn) } },
+        { ...out, out: { ...out.out!, userPayloadHash: new Fr(0x78n) } },
+        { ...out, out: { ...out.out!, meta: [...VEC.meta].reverse() } },
+      ]) {
+        expect(computePotProposalHash(changed)).not.toBe(VEC.hashes.PAY_OUT)
+      }
+      expect(computePotProposalHash({ ...VECTOR_PROPOSALS.CLOSE, slotsTotal: 1001n })).not.toBe(
+        VEC.hashes.CLOSE,
+      )
+      // A zero-amount out leg hashes as none, as `out_fields` does.
+      expect(computePotOutFields({ ...out.out!, amount: 0n }).every((f) => f.isZero())).toBe(true)
+      expect(computePotOutFields(out.out)[3]!.toString()).toBe(
+        "0x16f929bc0d216df4b05bdc44222463edf2b9791bd949ab926eebda06a502d238",
+      )
+    })
+
+    it("reproduces the payout ticket vector and its slot 1 signature", async () => {
+      const ticket = {
+        potAddress: VEC.pot,
+        ...CHAIN,
+        slot: 1,
+        l1Executor: eth(0xabn),
+        userPayloadHash: new Fr(0x77n),
+        minOut: 900n,
+        validUntil: VEC.validUntil,
+      }
+      expect(computePayoutTicketMessage(ticket).toString()).toBe(VEC.ticket.message)
+      const signature = sigFromLimbs(VEC.ticket.sig)
+      expect(await verifyPayoutTicket({ ...ticket, pubkey: VEC.pks[1]!, signature })).toBe(true)
+      expect(await verifyPayoutTicket({ ...ticket, pubkey: VEC.pks[0]!, signature })).toBe(false)
+      expect(await verifyPayoutTicket({ ...ticket, slot: 0, pubkey: VEC.pks[1]!, signature })).toBe(
+        false,
+      )
     })
   })
 
@@ -311,7 +355,7 @@ describe("potSigning", () => {
     expect(computePotProposalHash(p)).not.toBe(computePotProposalHash(swapped))
   })
 
-  it("derives memo_hash from the memo, a settle binding or the savings setting; a cancel hashes 0", () => {
+  it("derives memo_hash from the memo or a settle binding; a cancel hashes 0", () => {
     const base = newPotProposal("close", 2)
     expect(computePotMemoHash(base).isZero()).toBe(true)
     expect(computePotMemoHash({ ...base, memo: "a" }).isZero()).toBe(false)
@@ -319,10 +363,6 @@ describe("potSigning", () => {
     expect(computePotMemoHash({ ...base, settles })).toEqual(
       canonicalHash("obsidion/pot-settles-round:1", ["g1", "r1"]),
     )
-    const setting = { on: false, seq: 3 }
-    expect(
-      computePotMemoHash({ ...newPotProposal("savings-setting", 2), setting }).toBigInt(),
-    ).toBe(poseidon2Hash([0n, 3n]))
     expect(computePotMemoHash({ ...newPotProposal("cancel", 2), memo: "x" }).isZero()).toBe(true)
   })
 
@@ -340,7 +380,23 @@ describe("potSigning", () => {
       /debits/,
     )
     expect(problem(newPotProposal("cancel", 2))).toMatch(/nothing to cancel/)
-    expect(problem(newPotProposal("savings-in", 2))).toMatch(/savings/)
+    const out = { l1Executor: eth(0xabn), userPayloadHash: new Fr(1n), amount: 10n, meta: VEC.meta }
+    expect(problem(newPotProposal("pay", 2, { out, debits: [6n, 4n] }))).toBeNull()
+    expect(problem(newPotProposal("pay", 2, { out, debits: [6n, 3n] }))).toMatch(/debits/)
+    expect(problem(newPotProposal("pay", 2, { out, legs: [leg], debits: [6n, 4n] }))).toMatch(
+      /no legs/,
+    )
+    expect(
+      problem(newPotProposal("pay", 2, { out: { ...out, amount: POT_SHARE_CAP + 1n } })),
+    ).toMatch(/share cap/)
+    expect(problem(newPotProposal("refund", 2, { out }))).toMatch(/burns/)
+    expect(problem(newPotProposal("close", 2, { out }))).toBeNull()
+    expect(problem(newPotProposal("pay", 2, { legs: [leg], slotsTotal: 5n }))).toMatch(/binds/)
+    expect(problem(newPotProposal("pay", 2, { legs: [leg], approvedActions: 1 }))).toMatch(/binds/)
+    expect(problem(newPotProposal("refund", 2, { approvedActions: 1.5 }))).toMatch(/action count/)
+    expect(problem({ ...newPotProposal("refund", 2), action: "savings-in" as never })).toMatch(
+      /unknown action/,
+    )
     expect(
       problem(newPotProposal("pay", 2, { legs: [leg], settles: { groupId: "g", round: "r" } })),
     ).toMatch(/settles/)
@@ -357,8 +413,12 @@ describe("potSigning", () => {
         memo: "trip",
         settles: undefined,
       }),
-      newPotProposal("close", 2, { shares: [1n, 1n], settles: { groupId: "g", round: "7" } }),
-      newPotProposal("savings-setting", 2, { setting: { on: true, seq: 2 } }),
+      newPotProposal("close", 2, {
+        shares: [1n, 1n],
+        slotsTotal: 2n,
+        approvedActions: 3,
+        settles: { groupId: "g", round: "7" },
+      }),
     ]) {
       const back = potProposalFromWire(JSON.parse(JSON.stringify(potProposalToWire(proposal))))
       expect(computePotProposalHash(back)).toBe(computePotProposalHash(proposal))
@@ -444,7 +504,7 @@ describe("potSigning", () => {
     expect(x[2]!.isZero() && y[9]!.isZero()).toBe(true)
   })
 
-  it("commits the savings token and a refund date of 0 into the immutables", async () => {
+  it("commits the token, the arrival portal and a refund date of 0 into the immutables", async () => {
     const members = [await AztecAddress.random(), await AztecAddress.random()]
     const pks = await Promise.all([Fr.random(), Fr.random()].map(derivePotSigningPubkey))
     const config = packSplitConfigData({
@@ -455,19 +515,23 @@ describe("potSigning", () => {
     })
     expect(config.toBigInt()).toBe((2n << 72n) + (2n << 64n))
     const token = await AztecAddress.random()
-    const savings = await AztecAddress.random()
-    const hash = computeSplitImmutablesHash(members, pks, config, token, savings)
+    const portal = eth(0xbeefn)
+    const hash = computeSplitImmutablesHash(members, pks, config, token, portal)
     expect(hash.toBigInt()).toBe(
       poseidon2Hash([
-        4818n,
+        4826n,
         computeSplitMembersHash(members, pks).toBigInt(),
         config.toBigInt(),
         token.toBigInt(),
-        savings.toBigInt(),
+        0xbeefn,
       ]),
     )
     expect(
-      computeSplitImmutablesHash(members, pks, config, token, AztecAddress.ZERO).equals(hash),
+      computeSplitImmutablesHash(members, pks, config, token, EthAddress.ZERO).equals(hash),
     ).toBe(false)
+    // The noir vector: members hash 1, config 2, token 0x3000, portal 0xbeef.
+    expect(fieldHex(poseidon2Hash([4826n, 1n, 2n, 0x3000n, 0xbeefn]))).toBe(
+      "0x255583a99371d8b95400ee9bee05aac0df892ff70add7335c3ae9a6b26ae04a9",
+    )
   })
 })

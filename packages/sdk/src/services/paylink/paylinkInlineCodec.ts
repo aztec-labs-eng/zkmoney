@@ -11,6 +11,7 @@
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { Buffer } from "buffer"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { Point } from "@aztec/foundation/curves/grumpkin"
@@ -56,12 +57,13 @@ const KEY_POT_EXPIRES_AT = 15
 // Roster flavors, display only: the goal in base units and the date it is for.
 const KEY_POT_GOAL = 16
 const KEY_POT_DATE = 17
-// Roster flavors: whether savings start on. Display-grade, like the name.
-const KEY_POT_SAVINGS = 18
-// Roster flavors: the savings token. Part of the immutables, so the address binds it; absent = none.
-const KEY_POT_SAVINGS_TOKEN = 19
+// Keys 18 and 19 are retired; never reuse them.
 // Roster flavors: the group a pot was started from. Display only.
 const KEY_POT_GROUP = 20
+// Roster flavors, a pot that saves: the token it holds and the portal its arrivals come from. Part of
+// the immutables, so the address binds both; absent = a DAI pot of the wallet's token.
+const KEY_POT_TOKEN = 21
+const KEY_POT_ARRIVAL_PORTAL = 22
 const MAX_GROUP_ID_LEN = 64
 const MAX_TAG_LEN = 64
 /** BYTES, not characters — a 48-char name of astral emoji is ~192 bytes. */
@@ -87,6 +89,7 @@ const MAX_FRAGMENT_BYTES = 256 // DoS guard before decode; a full packet is ~185
 // and the tighter cap above applies to the other flavors once the type is read.
 export const MAX_ROSTER_FRAGMENT_BYTES = 2560
 const FIELD_BYTES = 32
+const ETH_ADDRESS_BYTES = 20
 const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
 
 /** Standard base64 -> base64url (some Buffer polyfills lack "base64url"). */
@@ -199,8 +202,8 @@ type RosterFields = Pick<
   | "potExpiresAt"
   | "potGoal"
   | "potDate"
-  | "potSavings"
-  | "potSavingsToken"
+  | "potToken"
+  | "potArrivalPortal"
   | "potGroupId"
 >
 
@@ -245,9 +248,14 @@ function encodeRoster(m: Map<number, unknown>, params: PaylinkParams): void {
     if (!isPositiveInt(params.potDate)) throw new Error("bad pot date")
     m.set(KEY_POT_DATE, params.potDate)
   }
-  if (params.potSavings !== undefined) m.set(KEY_POT_SAVINGS, params.potSavings)
-  if (params.potSavingsToken && !params.potSavingsToken.isZero()) {
-    m.set(KEY_POT_SAVINGS_TOKEN, params.potSavingsToken.toBuffer())
+  const saves = params.potArrivalPortal !== undefined && !params.potArrivalPortal.isZero()
+  if (saves !== (params.potToken !== undefined)) {
+    throw new Error("a pot that saves names its token and arrival portal together")
+  }
+  if (saves) {
+    if (params.potToken!.isZero()) throw new Error("bad pot token")
+    m.set(KEY_POT_TOKEN, params.potToken!.toBuffer())
+    m.set(KEY_POT_ARRIVAL_PORTAL, params.potArrivalPortal!.toBuffer())
   }
   if (params.potGroupId !== undefined) {
     if (params.potGroupId.length === 0 || params.potGroupId.length > MAX_GROUP_ID_LEN) {
@@ -316,14 +324,17 @@ function decodeRoster(m: Map<number, unknown>): RosterFields {
   }
   const dateVal = m.get(KEY_POT_DATE)
   if (dateVal !== undefined && !isPositiveInt(dateVal)) throw new Error("potDate")
-  const savingsVal = m.get(KEY_POT_SAVINGS)
-  if (savingsVal !== undefined && typeof savingsVal !== "boolean") throw new Error("potSavings")
-  const savingsTokenVal = m.get(KEY_POT_SAVINGS_TOKEN)
+  const tokenVal = m.get(KEY_POT_TOKEN)
+  const portalVal = m.get(KEY_POT_ARRIVAL_PORTAL)
+  if ((tokenVal === undefined) !== (portalVal === undefined)) throw new Error("potToken")
   if (
-    savingsTokenVal !== undefined &&
-    (!(savingsTokenVal instanceof Uint8Array) || savingsTokenVal.length !== FIELD_BYTES)
+    tokenVal !== undefined &&
+    (!(tokenVal instanceof Uint8Array) ||
+      tokenVal.length !== FIELD_BYTES ||
+      !(portalVal instanceof Uint8Array) ||
+      portalVal.length !== ETH_ADDRESS_BYTES)
   ) {
-    throw new Error("potSavingsToken")
+    throw new Error("potToken")
   }
   const groupVal = m.get(KEY_POT_GROUP)
   if (
@@ -342,9 +353,9 @@ function decodeRoster(m: Map<number, unknown>): RosterFields {
     potExpiresAt: BigInt(expiresVal),
     ...(goalVal !== undefined && { potGoal: BigInt(goalVal as string) }),
     ...(dateVal !== undefined && { potDate: dateVal as number }),
-    ...(savingsVal !== undefined && { potSavings: savingsVal as boolean }),
-    ...(savingsTokenVal !== undefined && {
-      potSavingsToken: AztecAddress.fromBuffer(Buffer.from(savingsTokenVal as Uint8Array)),
+    ...(tokenVal !== undefined && {
+      potToken: AztecAddress.fromBuffer(Buffer.from(tokenVal as Uint8Array)),
+      potArrivalPortal: EthAddress.fromBuffer(Buffer.from(portalVal as Uint8Array)),
     }),
     ...(groupVal !== undefined && { potGroupId: groupVal as string }),
   }
@@ -362,9 +373,9 @@ function rejectRoster(m: Map<number, unknown>): RosterFields {
     KEY_POT_EXPIRES_AT,
     KEY_POT_GOAL,
     KEY_POT_DATE,
-    KEY_POT_SAVINGS,
-    KEY_POT_SAVINGS_TOKEN,
     KEY_POT_GROUP,
+    KEY_POT_TOKEN,
+    KEY_POT_ARRIVAL_PORTAL,
   ]) {
     if (m.has(key)) throw new Error("members")
   }

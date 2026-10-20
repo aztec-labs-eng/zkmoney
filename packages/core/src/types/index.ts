@@ -458,9 +458,10 @@ export interface SplitLinkStatus {
   threshold: number
   /** Refund date in unix seconds; 0 = none. Past it, anyone may push any slot to its member. */
   expiresAt: bigint
+  /** The token the pot holds: zk-sUSDS for a pot that saves. */
   tokenAddress: string
-  /** Zero address when the pot has no savings. */
-  savingsToken: string
+  /** The sUSDS portal a pot that saves takes arrivals from; the zero address for a DAI pot. */
+  arrivalPortal: string
   ended: SplitLinkEnded | null
   /** `ended !== null`. */
   settled: boolean
@@ -470,8 +471,6 @@ export interface SplitLinkStatus {
   potTotal: bigint
   /** Pot-token cash the escrow holds as this PXE sees it, parked deposits included. */
   held: bigint
-  /** Savings-token balance of the pot. */
-  savingsShares: bigint
   contributions: SplitContribution[]
   /** Payouts credited at close and not yet pushed; empty while open. */
   pendingPayouts: SplitPayout[]

@@ -203,6 +203,8 @@ export {
   SipaIntent as OxideSipaIntent,
 } from "@oxide/l1-contracts"
 export { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+export type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
+export { broadcastL1Operation }
 export { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()

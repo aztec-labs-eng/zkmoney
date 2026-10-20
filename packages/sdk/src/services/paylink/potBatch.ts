@@ -1,32 +1,56 @@
 /**
- * Whether a pot call fits one tx: the kernel's per-frame limits for each PaylinkSplit frame it runs,
- * and on the ClaimFPC rail the batch DA cap and call count. The composer runs this before anyone
- * signs, and the executor uses it to size the payout pushes that follow a close.
+ * Whether a pot call fits one tx: the kernel's limits for each PaylinkSplit frame it runs and for
+ * the whole tx, and on the ClaimFPC rail the batch DA cap and call count. The composer runs this before anyone
+ * signs, and the executor uses it to size the credits and payout pushes around a close. A burn of a
+ * pot that saves carries two broadcasts, and a tx carries at most one burn: the hosted relayer
+ * settles one withdrawal per tx.
  */
 import { CLAIM_FPC_MAX_BATCH_DA_GAS } from "@obsidion/core/constants"
 import { MAX_SPONSORED_CALLS } from "../../feePaymentMethod/sponsoredCall.js"
 import { MAX_SPLIT_MEMBERS } from "./processors/SplitPaylinkProcessor.js"
 import type { PotProposal } from "./potSigning.js"
+import { POT_CREDIT_BATCH } from "./potArrivals.js"
 
 /** Kernel limits per private call frame (v5.2.0). */
 export const POT_FRAME_LIMITS = { nullifiers: 16, noteHashes: 16, logs: 16, calls: 8 } as const
 
+/** Kernel limits per tx (v5.2.0). */
+export const POT_TX_LIMITS = { nullifiers: 64, noteHashes: 64, logs: 64 } as const
+
+type TxEffects = Record<keyof typeof POT_TX_LIMITS, number>
+
+// Measured from the tx effects of 10-member closes and pushes on the sandbox.
+/** One token transfer or burn out of the pot, in its own frames: notes, events and spent inputs. */
+const LEG_EFFECTS: TxEffects = { nullifiers: 3, noteHashes: 2, logs: 6 }
+/** What a TEE-attested send adds once. */
+const TEE_EFFECTS: TxEffects = { nullifiers: 1, noteHashes: 1, logs: 4 }
+
 /** Slots one `settle_slots` frame rewrites. */
 export const POT_SLOT_FRAME = 5
 
-// DA per component, from the spec table. Pin with CLAIMFPC_GAS_REPORT=1 on the sponsored sandbox case.
+// DA per component. The push and handshake figures are measured by the sponsored sandbox case's
+// 10-member close (pushes of 1 and 2 slots, with and without a handshake); it fails if a batch costs
+// more than this model says.
 const DA_FPC_ENTRYPOINT = 640
 const DA_AUTHORIZE_INTENTS = 608
+/** What an attested burn publishes. Not measured; an attested transfer adds none. */
 const DA_PUBLISH = 1_200
 /** A rewritten note: its hash, log and the old note's nullifier. */
 const DA_NOTE = 608
 const DA_NULLIFIER = 32
 /** One token transfer out of the pot. */
 const DA_LEG = 2_370
-/** First payment to a recipient: the tag handshake. */
-const DA_HANDSHAKE = 1_150
-/** One L1 broadcast riding a savings move. Not measured. */
+/** First payment to a recipient: the tag handshake. Every payout push is priced as one. */
+const DA_HANDSHAKE = 1_696
+/** One burn out of the pot: the withdraw, its change note and logs. */
+const DA_BURN = DA_LEG
+/** One L1 broadcast riding a burn. Not measured. */
 const DA_BROADCAST = 1_000
+/** A burn of a pot that saves broadcasts its release on the Sky broadcaster and its escrow run on
+ * Main's. */
+const BURN_BROADCASTS = 2
+/** One credited arrival's contribution note. */
+const DA_CONTRIBUTION = 600
 /** Headroom against the cap. */
 const DA_MARGIN = 1.1
 
@@ -55,10 +79,8 @@ export interface PotBatchContext {
   pushes?: number
   /** Legs to recipients the pot has never paid. */
   newRecipients?: number
-  /** L1 broadcasts riding a savings move. */
-  broadcasts?: number
-  /** A post-close SAVINGS_OUT: no state note. */
-  closed?: boolean
+  /** A close that also pushes one slot out on its owner's payout ticket. */
+  inlinePushOut?: boolean
 }
 
 /** Why one frame breaks the kernel limits, or null. */
@@ -112,22 +134,45 @@ function slotPlan(
   return { touched, pushed }
 }
 
+/** Why the whole tx breaks the kernel's per-tx limits, or null. */
+function potTxProblem(frames: PotFrameEffects[], transfers: number, tee: boolean): string | null {
+  for (const key of ["nullifiers", "noteHashes", "logs"] as const) {
+    const total =
+      frames.reduce((sum, frame) => sum + frame[key], 0) +
+      transfers * LEG_EFFECTS[key] +
+      (tee ? TEE_EFFECTS[key] : 0) +
+      (key === "nullifiers" ? 1 : 0)
+    if (total > POT_TX_LIMITS[key]) {
+      return `needs ${total} ${key}; a tx allows ${POT_TX_LIMITS[key]}`
+    }
+  }
+  return null
+}
+
 function finish(
   frames: PotFrameEffects[],
   ctx: PotBatchContext,
-  body: { da: number; legs: number; tee: boolean; extraCalls?: number },
+  body: { da: number; legs: number; tee: boolean; burns?: number; handshakes?: number },
 ): PotBatchEstimate {
-  let daGas = body.da + body.legs * DA_LEG + (ctx.newRecipients ?? 0) * DA_HANDSHAKE
+  const burns = body.burns ?? 0
+  const handshakes = (ctx.newRecipients ?? 0) + (body.handshakes ?? 0)
+  let daGas =
+    body.da +
+    body.legs * DA_LEG +
+    handshakes * DA_HANDSHAKE +
+    burns * (DA_BURN + BURN_BROADCASTS * DA_BROADCAST)
   let calls = 0
   if (ctx.sponsored) {
-    daGas += DA_FPC_ENTRYPOINT + DA_AUTHORIZE_INTENTS + DA_NULLIFIER + (body.tee ? DA_PUBLISH : 0)
-    calls = 2 + (body.extraCalls ?? 0) + (body.tee ? 1 : 0)
+    daGas += DA_FPC_ENTRYPOINT + DA_AUTHORIZE_INTENTS + DA_NULLIFIER + (burns > 0 ? DA_PUBLISH : 0)
+    calls = 2 + burns * BURN_BROADCASTS + (body.tee ? 1 : 0)
   }
   daGas = Math.ceil(daGas)
   for (const frame of frames) {
     const problem = potFrameProblem(frame)
     if (problem) return { daGas, frames, calls, fits: false, problem }
   }
+  const txProblem = potTxProblem(frames, body.legs + burns, body.tee)
+  if (txProblem) return { daGas, frames, calls, fits: false, problem: txProblem }
   if (ctx.sponsored && calls > MAX_SPONSORED_CALLS) {
     const problem = `needs ${calls} sponsored calls; the FPC runs at most ${MAX_SPONSORED_CALLS}`
     return { daGas, frames, calls, fits: false, problem }
@@ -151,17 +196,19 @@ export function estimatePotBatch(proposal: PotProposal, ctx: PotBatchContext): P
   switch (proposal.action) {
     case "pay": {
       const debits = proposal.debits.filter((d) => d > 0n).length
+      const burns = proposal.out ? 1 : 0
       const frame = {
         fn: "pay",
         nullifiers: head + 1 + debits,
         noteHashes: 1 + debits,
         logs: 1 + debits,
-        calls: legs,
+        calls: legs + burns,
       }
       return finish([frame], ctx, {
         da: DA_NOTE * (1 + debits) + DA_NULLIFIER * (1 + supersedes),
         legs,
-        tee: legs > 0,
+        tee: legs + burns > 0,
+        burns,
       })
     }
     case "close":
@@ -173,41 +220,37 @@ export function estimatePotBatch(proposal: PotProposal, ctx: PotBatchContext): P
         (_, i) =>
           i < ctx.memberCount && (proposal.action === "refund" || (proposal.shares[i] ?? 0n) > 0n),
       )
-      const { touched, pushed } = slotPlan(ctx.memberCount, credited, close, ctx.pushes ?? 0)
+      // Close, refund and sweep rewrite every roster slot: each checks the slot sum.
+      const { touched, pushed } = slotPlan(ctx.memberCount, credited, true, ctx.pushes ?? 0)
       const frames = slotFrames(touched, pushed)
       const pushes = pushed.filter(Boolean).length
       const rewrites = touched.filter(Boolean).length
+      const inline = close && ctx.inlinePushOut ? 1 : 0
+      if (inline && proposal.out) {
+        return {
+          daGas: 0,
+          frames: [],
+          calls: 0,
+          fits: false,
+          problem: "one burn per close: an out leg or an inline push, not both",
+        }
+      }
+      const burns = (proposal.out ? 1 : 0) + inline
       const outer = {
         fn: proposal.action === "sweep" ? "sweep" : "close",
-        nullifiers: head + (close ? 2 : 0),
-        noteHashes: close ? 1 : 0,
-        logs: close ? 1 : 0,
-        calls: frames.length + legs,
+        nullifiers: head + (close ? 2 : 0) + inline,
+        noteHashes: (close ? 1 : 0) + inline,
+        logs: (close ? 1 : 0) + inline,
+        calls: frames.length + legs + burns,
       }
       return finish([outer, ...frames], ctx, {
         da:
-          DA_NOTE * (rewrites + (close ? 1 : 0)) +
+          DA_NOTE * (rewrites + (close ? 1 : 0) + inline) +
           DA_NULLIFIER * (1 + supersedes + (close ? 1 : 0)),
         legs: legs + pushes,
-        tee: legs + pushes > 0,
-      })
-    }
-    case "savings-in":
-    case "savings-out": {
-      const state = ctx.closed ? 0 : 1
-      const frame = {
-        fn: "move_savings",
-        nullifiers: head + state,
-        noteHashes: state,
-        logs: state,
-        calls: 1,
-      }
-      const broadcasts = ctx.broadcasts ?? 0
-      return finish([frame], ctx, {
-        da: DA_NOTE * state + DA_NULLIFIER * (1 + supersedes) + DA_LEG + broadcasts * DA_BROADCAST,
-        legs: 0,
-        tee: true,
-        extraCalls: broadcasts,
+        tee: legs + pushes + burns > 0,
+        burns,
+        handshakes: pushes,
       })
     }
     case "cancel":
@@ -216,15 +259,54 @@ export function estimatePotBatch(proposal: PotProposal, ctx: PotBatchContext): P
         legs: 0,
         tee: false,
       })
-    case "savings-setting":
-      return {
-        daGas: 0,
-        frames: [],
-        calls: 0,
-        fits: false,
-        problem: "a savings setting never runs on chain",
-      }
   }
+}
+
+/** The effects of one `credit` over `arrivals` (each names its member's slot). Note-only. */
+export function estimatePotCredit(
+  arrivals: { memberIndex: number }[],
+  ctx: Pick<PotBatchContext, "memberCount" | "sponsored">,
+): PotBatchEstimate {
+  const n = arrivals.length
+  const slots = new Set(arrivals.map((a) => a.memberIndex)).size
+  const frame = {
+    fn: "credit",
+    nullifiers: n + slots,
+    noteHashes: n + slots,
+    logs: n + slots,
+    calls: 0,
+  }
+  const estimate = finish([frame], ctx, {
+    da: DA_NOTE * slots + (DA_CONTRIBUTION + DA_NULLIFIER) * n,
+    legs: 0,
+    tee: false,
+  })
+  if (n === 0 || n > POT_CREDIT_BATCH) {
+    return { ...estimate, fits: false, problem: `a credit takes 1 to ${POT_CREDIT_BATCH} arrivals` }
+  }
+  return estimate
+}
+
+/** How many arrivals, each to its own slot, one `credit` tx can take. */
+export function maxPotCredits(ctx: Pick<PotBatchContext, "memberCount" | "sponsored">): number {
+  let n = 0
+  while (
+    n < POT_CREDIT_BATCH &&
+    estimatePotCredit(
+      Array.from({ length: n + 1 }, (_, i) => ({ memberIndex: i })),
+      ctx,
+    ).fits
+  )
+    n++
+  return n
+}
+
+/** The effects of one `push_out`: a slot rewrite and one burn with its two broadcasts. */
+export function estimatePotPushOut(
+  ctx: Pick<PotBatchContext, "memberCount" | "sponsored">,
+): PotBatchEstimate {
+  const frame = { fn: "push_out", nullifiers: 1, noteHashes: 1, logs: 1, calls: 1 }
+  return finish([frame], ctx, { da: DA_NOTE, legs: 0, tee: true, burns: 1 })
 }
 
 /** The effects of one `push` over `slots` (roster indices). */
@@ -239,11 +321,13 @@ export function estimatePotPush(
     da: DA_NOTE * slots.length,
     legs: slots.length,
     tee: slots.length > 0,
+    handshakes: slots.length,
   })
 }
 
-/** How many slots one push tx can pay out. */
-export function maxPotPushes(ctx: Omit<PotBatchContext, "pushes">): number {
+/** How many slots one push tx can pay out. A pot that saves pushes one slot per `push_out` tx. */
+export function maxPotPushes(ctx: Omit<PotBatchContext, "pushes"> & { saves?: boolean }): number {
+  if (ctx.saves) return estimatePotPushOut(ctx).fits ? 1 : 0
   let n = 0
   while (n < ctx.memberCount && estimatePotPush(range(n + 1), ctx).fits) n++
   return n

@@ -2,9 +2,10 @@ import {
   planPayout,
   planWithdrawal,
   type PlannedPayout,
+  type WithdrawalDeployment,
   type WithdrawalOptions,
 } from "./plainWithdrawal.js"
-import type { PlainWithdrawalOperation } from "../oxide/plainWithdrawal.js"
+import type { PlainWithdrawalOperation, PortalWithdrawalState } from "../oxide/plainWithdrawal.js"
 // This is an MVP for a service that will be used for all the repeatable
 // boilerplate code for all the different paylink types
 
@@ -52,7 +53,7 @@ import {
   ContractName,
   ensureContractRegisteredInPXE,
 } from "@obsidion/contracts"
-import { emptyTransferMeta } from "@obsidion/core/constants"
+import { WITHDRAW_META_LEN, emptyTransferMeta } from "@obsidion/core/constants"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
 import {
   buildTransferMetaForSend,
@@ -67,7 +68,7 @@ import {
 } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
 import { type PublicKey } from "@aztec/stdlib/keys"
-import type { EthAddress } from "@aztec/aztec.js/addresses"
+import { EthAddress } from "@aztec/aztec.js/addresses"
 import { TxReceipt } from "@aztec/aztec.js/tx"
 import { Contract, ContractBase, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { TxEffect, TxHash } from "@aztec/stdlib/tx"
@@ -84,6 +85,7 @@ import {
   buildPotSignatures,
   computePotMetaHash,
   computeSplitImmutablesHash,
+  decodePotSignature,
   packSplitConfigData,
   padPotProposal,
   padSplitSignerPubkeys,
@@ -91,10 +93,36 @@ import {
   potProposalProblem,
   potTerminalNullifier,
   type PotMemberSignature,
+  type PotOutLeg,
   type PotProposal,
-  type PotSavingsMove,
 } from "./paylink/potSigning.js"
-import { maxInlinePotPushes, maxPotPushes, planPotPushBatches } from "./paylink/potBatch.js"
+import {
+  maxInlinePotPushes,
+  maxPotCredits,
+  maxPotPushes,
+  planPotPushBatches,
+} from "./paylink/potBatch.js"
+import {
+  POT_CREDIT_BATCH,
+  capSplitShares,
+  padPotCredits,
+  payoutTicketFromWire,
+  payoutTicketProblem,
+  planPotCreditBatches,
+  potArrivalCommitment,
+  potArrivalMessageHash,
+  potArrivalNullifier,
+  potArrivalSalt,
+  potOutEscrow,
+  potOutSalt,
+  skyEscrowArgsFromWire,
+  type PayoutTicket,
+  type PotArrival,
+  type PotOutDestination,
+} from "./paylink/potArrivals.js"
+import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
+import { isAlreadyClaimedDepositError } from "./depositReceipt.js"
+import { getAddress, type Hex } from "viem"
 import type { SplitLinkEnded, SplitLinkStatus, SplitPayoutMode } from "@obsidion/core/types"
 import {
   computeAppNullifierHidingKey,
@@ -220,13 +248,14 @@ export type PaylinkParams = {
   potThreshold?: number
   /** Refund date, unix seconds; 0 or absent = none. Past it, any slot can be pushed to its member. */
   potExpiresAt?: bigint
-  /** Savings token (zk-sUSDS) the pot commits to; absent = no savings. Part of the immutables. */
-  potSavingsToken?: AztecAddress
-  // Split flavor, display only: the goal in base units, its date (unix seconds), whether savings
-  // start on, and the group the pot was started from.
+  /** A pot that saves: the token it holds (zk-sUSDS). Absent = the wallet's token. Part of the immutables. */
+  potToken?: AztecAddress
+  /** A pot that saves: the sUSDS portal its arrivals come from. Absent = a DAI pot. Part of the immutables. */
+  potArrivalPortal?: EthAddress
+  // Split flavor, display only: the goal in base units, its date (unix seconds), and the group the
+  // pot was started from.
   potGoal?: bigint
   potDate?: number
-  potSavings?: boolean
   potGroupId?: string
   /** `fbpkMHash` of the creator's fallback key: the escrow address depends on it, its secret stays creator-only. */
   fallbackKeyHash: Fr
@@ -341,15 +370,31 @@ export type RecoveredPaylink = CreatedPaylinkParams & {
   claimed: boolean
 }
 
-/** A savings move's burn: where it goes and what rides it. SAVINGS_OUT passes the Sky deployment's
- * `withdrawal.tuple`, and on the ClaimFPC rail the Savings enclave's signer. */
-export interface PotSavingsExecution {
-  withdrawal: WithdrawalOptions
-  teeSigner?: TeeSigner
+/**
+ * Where a pot that saves burns: its zk-sUSDS through the Sky deployment's withdrawal executor, released
+ * on that deployment's broadcaster, into an unstake escrow that Main's relayer runs.
+ */
+export interface PotOutflow {
+  /** The Sky deployment. Its `l2Token` is the pot's token. */
+  sky: WithdrawalDeployment
+  /** The Sky portal's state at the burn. */
+  portal: PortalWithdrawalState
+  /** Main's L2 broadcaster: its relayer runs every Sky escrow. */
+  mainBroadcaster: string
+  /** L1 DAI, which the escrow holds and pays its tip in. */
+  dai: EthAddress
+  /** The Savings enclave's signer, which attests zk-sUSDS spends. */
+  teeSigner: TeeSigner
 }
 
+/** The newest usable payout ticket for a slot, or undefined. Checked again before it is used. */
+export type PotTicketSource = (slot: number) => PayoutTicket | undefined
+
 export interface PotExecuteOptions {
-  savings?: PotSavingsExecution
+  /** Required for a pot that saves. */
+  outflow?: PotOutflow
+  /** A pot that saves: the tickets its payout pushes use. */
+  tickets?: PotTicketSource
   /** After a close, refund or sweep, push every credited slot until none is left. Default true. */
   pushCredits?: boolean
 }
@@ -358,6 +403,8 @@ export interface PotExecuteOptions {
 export interface PotExecution {
   txHash: string
   pushTxHashes: string[]
+  /** Why the pushes after the run stopped. The run itself landed; any member's wallet pushes the rest. */
+  pushError?: unknown
 }
 
 export class PaylinkService extends ServiceBase {
@@ -2001,29 +2048,41 @@ export class PaylinkService extends ServiceBase {
     return { mode, threshold, memberCount: members.length, expiresAt }
   }
 
-  private splitSavingsToken(params: PaylinkParams): AztecAddress {
-    return params.potSavingsToken ?? AztecAddress.ZERO
+  /** The token the pot holds. */
+  private splitTokenOf(params: PaylinkParams): AztecAddress {
+    return params.potToken ?? this.tokenService.tokenAddress
   }
 
-  /** The escrow's immutables: the roster, the packed config and both tokens, as the address commits to them. */
+  /** The sUSDS portal a pot that saves takes arrivals from; zero for a DAI pot. */
+  private splitArrivalPortalOf(params: PaylinkParams): EthAddress {
+    return params.potArrivalPortal ?? EthAddress.ZERO
+  }
+
+  /** Whether the pot holds zk-sUSDS and pays out by burns. */
+  public splitSaves(params: PaylinkParams): boolean {
+    return !this.splitArrivalPortalOf(params).isZero()
+  }
+
+  /** The escrow's immutables: the roster, the packed config, the token and the arrival portal. */
   private splitImmutablesHash(params: PaylinkParams): Fr {
     const { members, signerPubkeys } = this.splitRosterOf(params)
     return computeSplitImmutablesHash(
       members,
       signerPubkeys,
       packSplitConfigData(this.splitConfigOf(params)),
-      this.tokenService.tokenAddress,
-      this.splitSavingsToken(params),
+      this.splitTokenOf(params),
+      this.splitArrivalPortalOf(params),
     )
   }
 
   /**
    * The calldata every split entrypoint takes: padded members, pubkey coordinates, the packed
-   * config and both tokens. The contract hashes them into the immutables and checks the address.
+   * config, the token and the arrival portal. The contract hashes them into the immutables and
+   * checks the address.
    */
   private splitRosterArgs(
     params: PaylinkParams,
-  ): [AztecAddress[], Fr[], Fr[], Fr, AztecAddress, AztecAddress] {
+  ): [AztecAddress[], Fr[], Fr[], Fr, AztecAddress, EthAddress] {
     const { members, signerPubkeys } = this.splitRosterOf(params)
     const { x, y } = padSplitSignerPubkeys(signerPubkeys)
     return [
@@ -2031,8 +2090,8 @@ export class PaylinkService extends ServiceBase {
       x,
       y,
       packSplitConfigData(this.splitConfigOf(params)),
-      this.tokenService.tokenAddress,
-      this.splitSavingsToken(params),
+      this.splitTokenOf(params),
+      this.splitArrivalPortalOf(params),
     ]
   }
 
@@ -2107,10 +2166,11 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * Mint a pot link: derive the per-link keys and register the counterfactual escrow whose
-   * address commits to the roster, config and savings token. Nothing goes on chain — the first
-   * contribution is the pot's first call — so the link is ready as soon as this returns. The
+   * address commits to the roster, config, token and arrival portal. Nothing goes on chain — the
+   * first contribution is the pot's first call — so the link is ready as soon as this returns. The
    * sender is the creator and must be roster slot 0. `expiresAt` (0 or absent = none) is the refund
-   * date; `savingsToken` is the profile's zk-sUSDS, absent when it lists no Sky asset.
+   * date. A pot that saves passes the profile's zk-sUSDS as `token` and its sUSDS portal as
+   * `arrivalPortal`; a DAI pot passes the wallet's token and no portal.
    */
   public async mintSplitLink(args: {
     members: AztecAddress[]
@@ -2119,17 +2179,19 @@ export class PaylinkService extends ServiceBase {
     mode?: SplitPayoutMode
     expiresAt?: bigint
     token: AztecAddress
-    savingsToken?: AztecAddress
+    arrivalPortal?: EthAddress
     goal?: bigint
     date?: number
-    savings?: boolean
     groupId?: string
     paylinkKeys?: PaylinkKeyMaterial
     masterSecret?: Fr
   }): Promise<CreatedPaylinkParams> {
     const paylinkType = DEFAULT_CONTRACTS.paylinkSplit
+    const arrivalPortal = args.arrivalPortal ?? EthAddress.ZERO
+    const saves = !arrivalPortal.isZero()
+    assert(!args.token.isZero(), "split link token required")
     assert(
-      args.token.equals(this.tokenService.tokenAddress),
+      saves || args.token.equals(this.tokenService.tokenAddress),
       `split link token ${args.token.toString()} does not match the wallet's token`,
     )
     assert(args.members[0]!.equals(this.sender.getAddress()), "the creator must be roster slot 0")
@@ -2144,7 +2206,6 @@ export class PaylinkService extends ServiceBase {
     )
     assert(args.paylinkKeys || args.masterSecret, "masterSecret or paylinkKeys is required")
 
-    const savingsToken = args.savingsToken ?? AztecAddress.ZERO
     const config = {
       paylinkType,
       members: args.members,
@@ -2152,7 +2213,7 @@ export class PaylinkService extends ServiceBase {
       potMode: args.mode ?? "multisig",
       potThreshold: args.threshold,
       potExpiresAt: expiresAt,
-      potSavingsToken: savingsToken,
+      ...(saves && { potToken: args.token, potArrivalPortal: arrivalPortal }),
     }
     // The link has no class id yet — the instance is what yields it — so derive from the
     // immutables alone; the shape checks run on the same fields every later call binds.
@@ -2176,10 +2237,9 @@ export class PaylinkService extends ServiceBase {
       potMode: config.potMode,
       potThreshold: args.threshold,
       potExpiresAt: expiresAt,
-      ...(!savingsToken.isZero() && { potSavingsToken: savingsToken }),
+      ...(saves && { potToken: args.token, potArrivalPortal: arrivalPortal }),
       ...(args.goal !== undefined && { potGoal: args.goal }),
       ...(args.date !== undefined && { potDate: args.date }),
-      ...(args.savings !== undefined && { potSavings: args.savings }),
       ...(args.groupId !== undefined && { potGroupId: args.groupId }),
     }
   }
@@ -2198,6 +2258,7 @@ export class PaylinkService extends ServiceBase {
     }>,
   ) {
     assert(amount > 0n, "amount must be greater than 0")
+    assert(!this.splitSaves(params), "a pot that saves is funded on the sponsored rail")
     const roster = this.splitRosterArgs(params)
     const { contract, instance } = await this.reconstructSplitContract(params)
 
@@ -2347,8 +2408,111 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * The call that runs `proposal`, and what its send needs. A close, refund or sweep pays out the
-   * credited slots it has room for in the same tx; {@link pushSplitCredits} pushes the rest.
+   * Where an out leg burns to, rebuilt from its `build`: a member's escrow from their payout ticket,
+   * or an outsider's from the link secret and the recipient. The recipient commitment never comes
+   * from the wire.
+   */
+  private async potOutDestinationOf(
+    params: PaylinkParams,
+    out: PotOutLeg,
+  ): Promise<PotOutDestination> {
+    const build = out.build
+    assert(build, "an out leg needs its build")
+    const nonce = build.escrowArgs.nonce as Hex
+    let recipientCommitment: string
+    if (build.kind === "member") {
+      assert(build.member, "a member payout names its ticket")
+      const named = payoutTicketFromWire(build.member.ticket).destination
+      const ticketArgs = named.escrowArgs
+      assert(
+        named.factory.toLowerCase() === build.factory.toLowerCase() &&
+          named.releaseTip === BigInt(build.releaseTip) &&
+          ticketArgs.route === build.escrowArgs.route &&
+          ticketArgs.recoveryCommitment.toLowerCase() === build.escrowArgs.recoveryCommitment &&
+          ticketArgs.relayerTip === BigInt(build.escrowArgs.relayerTip) &&
+          ticketArgs.nonce.toLowerCase() === nonce,
+        "the out leg differs from the member's ticket",
+      )
+      recipientCommitment = ticketArgs.recipientCommitment
+    } else {
+      assert(build.outsider, "an outsider payout names its recipient")
+      recipientCommitment = (
+        await computeRecipientCommitment(
+          potOutSalt(params.secret, nonce),
+          AztecAddress.fromStringUnsafe(build.outsider.recipient),
+        )
+      ).toString()
+    }
+    return {
+      factory: getAddress(build.factory),
+      escrowArgs: skyEscrowArgsFromWire({
+        ...build.escrowArgs,
+        recipientCommitment: recipientCommitment.toLowerCase(),
+      }),
+      releaseTip: BigInt(build.releaseTip),
+    }
+  }
+
+  /** A burn of `amount` from the pot to `destination`: the declared withdrawal and its broadcasts. */
+  private async planPotBurn(
+    params: PaylinkParams,
+    pot: AztecAddress,
+    destination: PotOutDestination,
+    amount: bigint,
+    outflow: PotOutflow,
+  ): Promise<{ withdrawal: PotWithdrawal; leg: PotOutLeg }> {
+    const { escrow, userPayload, run } = potOutEscrow(destination, outflow.dai)
+    const payout = await planPayout(
+      this.wallet,
+      this.contractService,
+      this.splitTokenOf(params),
+      { from: pot, recipient: escrow, amount },
+      {
+        tuple: outflow.sky,
+        portal: outflow.portal,
+        escrow: {
+          escrow,
+          userPayload,
+          l1Operation: run,
+          broadcaster: outflow.mainBroadcaster,
+          sky: { ...destination.escrowArgs, factory: destination.factory },
+        },
+      },
+    )
+    return {
+      withdrawal: {
+        declared: {
+          executor: payout.plainWithdrawal.executor,
+          userPayload: payout.userPayload,
+          amount,
+          proverTip: 0n,
+        },
+        plainWithdrawal: payout.plainWithdrawal,
+        broadcasts: payout.broadcasts,
+      },
+      leg: {
+        l1Executor: payout.plainWithdrawal.executor,
+        userPayloadHash: getUserPayloadHash(payout.userPayload),
+        amount,
+        meta: payout.meta,
+      },
+    }
+  }
+
+  /** The pot's zk-sUSDS and the enclave that attests its spends. */
+  private async potTokenOverride(params: PaylinkParams, outflow: PotOutflow | undefined) {
+    if (!this.splitSaves(params)) return undefined
+    assert(outflow, "a pot that saves needs its outflow")
+    return {
+      tokenContract: await this.tokenAt(this.splitTokenOf(params)),
+      teeSigner: outflow.teeSigner,
+    }
+  }
+
+  /**
+   * The call that runs `proposal`, and what its send needs. A DAI pot's close, refund or sweep pays
+   * out the credited slots it has room for in the same tx; {@link pushSplitCredits} pushes the rest.
+   * A pot that saves pays every slot out afterwards by `push_out`, one burn per tx.
    */
   private async buildPotRun(
     params: PaylinkParams,
@@ -2358,16 +2522,16 @@ export class PaylinkService extends ServiceBase {
       executor: AztecAddress
       authwitNonce: Fr
       sponsored: boolean
-      savings?: PotSavingsExecution
+      outflow?: PotOutflow
     },
   ): Promise<PotRun> {
     const { members } = this.splitRosterOf(params)
     const memberCount = members.length
     const problem = potProposalProblem(proposal, memberCount)
     if (problem) throw new Error(`pot proposal: ${problem}`)
-    if (proposal.action === "savings-setting") {
-      throw new Error("a savings setting is agreed off-chain and never runs")
-    }
+    const saves = this.splitSaves(params)
+    if (saves && proposal.legs.length > 0) throw new Error("a pot that saves pays no legs")
+    if (!saves && proposal.out) throw new Error("a DAI pot never burns")
     const roster = this.splitRosterArgs(params)
     const pot = await this.reconstructSplitContract(params)
     const { contract, instance } = pot
@@ -2376,11 +2540,36 @@ export class PaylinkService extends ServiceBase {
     const tail = [padded.memoHash, padded.supersedes, proposal.salt, proposal.validUntil] as const
     const action = POT_ACTION_CODES[proposal.action]
 
-    /** The first slots with a credit, as many as fit the tx. */
+    // In a pot that saves only a burn moves tokens.
+    let burn: { withdrawal: PotWithdrawal; leg: PotOutLeg } | undefined
+    let tokenOverride: { tokenContract: Contract; teeSigner: TeeSigner } | undefined
+    if (proposal.out) {
+      assert(run.outflow, "an out leg needs its outflow")
+      const destination = await this.potOutDestinationOf(params, proposal.out)
+      burn = await this.planPotBurn(
+        params,
+        instance.address,
+        destination,
+        proposal.out.amount,
+        run.outflow,
+      )
+      assertSignedOutMove(proposal.out, burn.leg)
+      tokenOverride = await this.potTokenOverride(params, run.outflow)
+    }
+    const out = proposal.out
+    const outArgs = out
+      ? ([out.l1Executor, out.userPayloadHash, out.amount, out.meta] as const)
+      : ([EthAddress.ZERO, Fr.ZERO, 0n, zeroWithdrawMeta()] as const)
+
+    /** The first slots with a credit, as many as fit the tx. A pot that saves pushes none inline. */
     const inlinePushes = (credits: bigint[]): boolean[] => {
-      const room = run.sponsored
-        ? maxInlinePotPushes(proposal, { memberCount, sponsored: true })
-        : memberCount
+      const room = saves
+        ? 0
+        : maxInlinePotPushes(proposal, {
+            memberCount,
+            sponsored: run.sponsored,
+            newRecipients: proposal.legs.length,
+          })
       const pushes = Array.from({ length: MAX_SPLIT_MEMBERS }, () => false)
       let left = room
       credits.forEach((credit, i) => {
@@ -2402,12 +2591,15 @@ export class PaylinkService extends ServiceBase {
             padded.recipients,
             padded.legAmounts,
             padded.debits,
+            ...outArgs,
             ...tail,
             sigs,
             run.authwitNonce,
           ),
           spends: true,
           credits: false,
+          withdrawal: burn?.withdrawal,
+          tokenOverride,
         }
       case "close":
       case "refund": {
@@ -2425,13 +2617,22 @@ export class PaylinkService extends ServiceBase {
             padded.recipients,
             padded.legAmounts,
             padded.shares,
+            proposal.slotsTotal,
+            proposal.approvedActions ?? 0,
+            ...outArgs,
             ...tail,
             pushes,
+            MAX_SPLIT_MEMBERS,
+            0n,
+            0n,
+            [Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO],
             sigs,
             run.authwitNonce,
           ),
-          spends: proposal.legs.length > 0 || pushes.some(Boolean),
+          spends: proposal.legs.length > 0 || pushes.some(Boolean) || burn !== undefined,
           credits: true,
+          withdrawal: burn?.withdrawal,
+          tokenOverride,
         }
       }
       case "sweep": {
@@ -2447,6 +2648,8 @@ export class PaylinkService extends ServiceBase {
             padded.recipients,
             padded.legAmounts,
             padded.shares,
+            proposal.slotsTotal,
+            proposal.approvedActions ?? 0,
             ...tail,
             pushes,
             sigs,
@@ -2454,61 +2657,6 @@ export class PaylinkService extends ServiceBase {
           ),
           spends: proposal.legs.length > 0 || pushes.some(Boolean),
           credits: true,
-        }
-      }
-      case "savings-in":
-      case "savings-out": {
-        const out = proposal.action === "savings-out"
-        assert(run.savings, "a savings move needs its withdrawal plan")
-        const savingsToken = this.splitSavingsToken(params)
-        assert(!savingsToken.isZero(), "this pot has no savings")
-        const ended = out ? await this.splitEnded(instance, pot.paylinkKeys) : null
-        const move = proposal.savings!
-        const escrow = run.savings.withdrawal.escrow
-        assert(escrow, "a savings move burns to its escrow")
-        const payout = await planPayout(
-          this.wallet,
-          this.contractService,
-          out ? savingsToken : this.tokenService.tokenAddress,
-          { from: instance.address, recipient: escrow.escrow, amount: move.amount },
-          run.savings.withdrawal,
-        )
-        assertSignedSavingsMove(move, {
-          l1Executor: payout.plainWithdrawal.executor,
-          userPayloadHash: getUserPayloadHash(payout.userPayload),
-          meta: payout.meta,
-        })
-        const tokenContract = out ? await this.tokenAt(savingsToken) : undefined
-        return {
-          pot,
-          interaction: contract.methods.move_savings!(
-            ...roster,
-            run.executor,
-            action,
-            ended ? POT_ACTION_CODES[ended === "closed" ? "close" : "refund"] : 0,
-            move.l1Executor,
-            move.userPayloadHash,
-            move.amount,
-            move.meta,
-            ...tail,
-            sigs,
-            run.authwitNonce,
-          ),
-          spends: true,
-          credits: false,
-          withdrawal: {
-            declared: {
-              executor: payout.plainWithdrawal.executor,
-              userPayload: payout.userPayload,
-              amount: move.amount,
-              proverTip: 0n,
-            },
-            plainWithdrawal: payout.plainWithdrawal,
-            broadcasts: payout.broadcasts,
-          },
-          tokenOverride: tokenContract
-            ? { tokenContract, teeSigner: run.savings.teeSigner ?? this.getTeeSigner() }
-            : undefined,
         }
       }
       case "cancel":
@@ -2545,12 +2693,17 @@ export class PaylinkService extends ServiceBase {
       executor: this.sender.getAddress(),
       authwitNonce: Fr.ZERO,
       sponsored: false,
-      savings: options?.savings,
+      outflow: options?.outflow,
     })
     const txHash = await this.sendPotCall(run, options)
-    const pushTxHashes =
-      run.credits && options?.pushCredits !== false ? await this.pushSplitCredits(params) : []
-    return { txHash, pushTxHashes }
+    if (!run.credits || options?.pushCredits === false) return { txHash, pushTxHashes: [] }
+    return {
+      txHash,
+      ...(await this.followUpPushes(params, {
+        outflow: options?.outflow,
+        tickets: options?.tickets,
+      })),
+    }
   }
 
   /** Sponsored twin of {@link executePotProposal}; the pushes that follow are sponsored too. */
@@ -2565,7 +2718,7 @@ export class PaylinkService extends ServiceBase {
       executor: this.asObsidionAccount().getAddress(),
       authwitNonce: Fr.random(),
       sponsored: true,
-      savings: options?.savings,
+      outflow: options?.outflow,
     })
     const txHash = await this.sendSponsoredEscrowBatch({
       sponsor,
@@ -2578,11 +2731,27 @@ export class PaylinkService extends ServiceBase {
       kind: run.withdrawal ? "withdraw" : "send",
       operationId: options?.operationId,
     })
-    const pushTxHashes =
-      run.credits && options?.pushCredits !== false
-        ? await this.pushSplitCredits(params, { sponsor })
-        : []
-    return { txHash, pushTxHashes }
+    if (!run.credits || options?.pushCredits === false) return { txHash, pushTxHashes: [] }
+    return {
+      txHash,
+      ...(await this.followUpPushes(params, {
+        sponsor,
+        outflow: options?.outflow,
+        tickets: options?.tickets,
+      })),
+    }
+  }
+
+  /** The pushes after a run. They never fail the run, which has already landed. */
+  private async followUpPushes(
+    params: PaylinkParams,
+    options: Parameters<PaylinkService["pushSplitCredits"]>[1],
+  ): Promise<Omit<PotExecution, "txHash">> {
+    try {
+      return { pushTxHashes: await this.pushSplitCredits(params, options) }
+    } catch (pushError) {
+      return { pushTxHashes: [], pushError }
+    }
   }
 
   /** Self-paid send of one pot call; resolves with its tx hash once mined. */
@@ -2616,20 +2785,32 @@ export class PaylinkService extends ServiceBase {
     return (await txPromise).txHash
   }
 
-  /** Pay `slots` (roster indices) out to their own members, up to the per-tx cap each. */
+  private sendPush(
+    params: PaylinkParams,
+    slots: number[],
+    options: { sponsor?: PaylinkSponsorContext; operationId?: string; outflow?: PotOutflow },
+  ): Promise<string> {
+    const { operationId, outflow } = options
+    return options.sponsor
+      ? this.pushSponsoredSplitSlots(params, slots, options.sponsor, { operationId, outflow })
+      : this.pushSplitSlots(params, slots, { operationId, outflow })
+  }
+
+  /**
+   * Pay `slots` (roster indices) out to their own members, up to the per-tx cap each. A pot that
+   * saves pays its zk-sUSDS, so it needs its `outflow`.
+   */
   public async pushSplitSlots(
     params: PaylinkParams,
     slots: number[],
-    options?: MethodOptions,
+    options?: MethodOptions & { outflow?: PotOutflow },
   ): Promise<string> {
     const { interaction, pot } = await this.pushCall(params, slots)
-    const { txPromise } = await this.submitEscrowSpend(
-      pot.instance,
-      pot.paylinkKeys,
-      interaction,
-      options,
-    )
-    return (await txPromise).txHash
+    // Pushing only empty slots moves no tokens, so there is nothing for the TEE to attest.
+    const { totals } = await this.readSplitSlots(params, pot.contract, this.sender)
+    const spends = slots.some((i) => totals[i]! > 0n)
+    const tokenOverride = await this.potTokenOverride(params, options?.outflow)
+    return this.sendPotCall({ pot, interaction, spends, credits: false, tokenOverride }, options)
   }
 
   /** Sponsored twin of {@link pushSplitSlots}. */
@@ -2637,15 +2818,18 @@ export class PaylinkService extends ServiceBase {
     params: PaylinkParams,
     slots: number[],
     sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string },
+    options?: { operationId?: string; outflow?: PotOutflow },
   ): Promise<string> {
     const { interaction, pot } = await this.pushCall(params, slots)
+    const { totals } = await this.readSplitSlots(params, pot.contract, this.asObsidionAccount())
+    const spends = slots.some((i) => totals[i]! > 0n)
     return this.sendSponsoredEscrowBatch({
       sponsor,
       instance: pot.instance,
       interaction,
-      escrowSpendKeys: pot.paylinkKeys,
+      escrowSpendKeys: spends ? pot.paylinkKeys : undefined,
       messagesFromEscrow: true,
+      tokenOverride: spends ? await this.potTokenOverride(params, options?.outflow) : undefined,
       kind: "send",
       operationId: options?.operationId,
     })
@@ -2662,44 +2846,288 @@ export class PaylinkService extends ServiceBase {
     const pot = await this.reconstructSplitContract(params)
     return {
       pot,
-      interaction: pot.contract.methods.push!(...this.splitRosterArgs(params), pushes),
+      interaction: pot.contract.methods.push!(...this.splitRosterArgs(params), pushes, Fr.random()),
     }
   }
 
   /**
-   * Push every credited slot to its member, in as many txs as it takes (a slot over the token's
-   * per-tx cap needs one push per cap). Any member may run it: whoever executed a close does, and
-   * any wallet that finds credits left after close does too. `afterRefundDate` also pushes open
-   * slots, which the contract allows once the refund date has passed. Returns the push tx hashes.
+   * Push every credited slot to its member, in as many txs as it takes (a slot over the per-tx cap
+   * needs one push per cap). Any member may run it: whoever executed a close does, and any wallet
+   * that finds credits left after close does too. `afterRefundDate` also pushes open slots, which the
+   * contract allows once the refund date has passed. A pot that saves pushes one slot per tx by
+   * `push_out`, each to its owner's newest valid ticket; a slot with no such ticket waits, and one
+   * under its ticket's minimum goes to its member as zk-sUSDS by `push`. A failed push is retried
+   * while the slots still change, since other members push the same slots. Returns the tx hashes.
    */
   public async pushSplitCredits(
     params: PaylinkParams,
-    options?: { sponsor?: PaylinkSponsorContext; afterRefundDate?: boolean; operationId?: string },
+    options?: {
+      sponsor?: PaylinkSponsorContext
+      afterRefundDate?: boolean
+      operationId?: string
+      outflow?: PotOutflow
+      tickets?: PotTicketSource
+    },
   ): Promise<string[]> {
     const memberCount = this.splitRosterOf(params).members.length
+    const saves = this.splitSaves(params)
     const { contract } = await this.reconstructSplitContract(params)
     const account = options?.sponsor ? this.asObsidionAccount() : this.sender
-    const batchSize = options?.sponsor
-      ? maxPotPushes({ memberCount, sponsored: true })
-      : memberCount
+    const batchSize = maxPotPushes({ memberCount, sponsored: Boolean(options?.sponsor), saves })
     assert(batchSize > 0, "a payout push does not fit one tx")
     const txHashes: string[] = []
     let last = ""
+    let failed: unknown
     for (let round = 0; round < PaylinkService.MAX_PUSH_ROUNDS; round++) {
       const { totals, closed } = await this.readSplitSlots(params, contract, account)
       const credits = totals.map((t, i) => (closed[i] || options?.afterRefundDate ? t : 0n))
+      const state = credits.join(",")
+      if (state === last) throw failed ?? new Error("a payout push left the pot unchanged")
+      last = state
+      const send = async (push: () => Promise<string>) => {
+        try {
+          txHashes.push(await push())
+          failed = undefined
+        } catch (error) {
+          failed = error
+        }
+      }
+      if (saves) {
+        assert(options?.outflow, "a pot that saves needs its outflow")
+        const ticketOf = (i: number) => (credits[i]! > 0n ? options.tickets?.(i) : undefined)
+        const slot = credits.findIndex((credit, i) => {
+          const ticket = ticketOf(i)
+          return ticket !== undefined && capSplitShares(credit).paid >= ticket.minOut
+        })
+        if (slot >= 0) {
+          await send(() =>
+            this.pushOutSplitSlot(params, slot, ticketOf(slot)!, {
+              outflow: options.outflow!,
+              sponsor: options.sponsor,
+              operationId: options.operationId,
+            }),
+          )
+          continue
+        }
+        const dust = credits.map((_, i) => i).filter((i) => ticketOf(i) !== undefined)
+        if (dust.length === 0) return txHashes
+        await send(() => this.sendPush(params, dust.slice(0, batchSize), options))
+        continue
+      }
       const [batch] = planPotPushBatches(credits, batchSize)
       if (!batch) return txHashes
-      const state = credits.join(",")
-      if (state === last) throw new Error("a payout push left the pot unchanged")
-      last = state
-      txHashes.push(
-        options?.sponsor
-          ? await this.pushSponsoredSplitSlots(params, batch, options.sponsor, options)
-          : await this.pushSplitSlots(params, batch, { operationId: options?.operationId }),
-      )
+      await send(() => this.sendPush(params, batch, options ?? {}))
     }
     throw new Error("payout pushes did not finish")
+  }
+
+  /**
+   * Burn one slot of a pot that saves to its owner's payout ticket: up to the share cap, never under
+   * the ticket's minimum. Checks the ticket against the owner's pot key, the outflow's executor and
+   * the escrow it names before anything is proven. Returns the tx hash once mined.
+   */
+  public async pushOutSplitSlot(
+    params: PaylinkParams,
+    slot: number,
+    ticket: PayoutTicket,
+    options: { outflow: PotOutflow; sponsor?: PaylinkSponsorContext; operationId?: string },
+  ): Promise<string> {
+    assert(this.splitSaves(params), "only a pot that saves pushes out")
+    const { members, signerPubkeys } = this.splitRosterOf(params)
+    assert(Number.isInteger(slot) && slot >= 0 && slot < members.length, "push outside the roster")
+    const pot = await this.reconstructSplitContract(params)
+    const { contract, instance } = pot
+    const account = options.sponsor ? this.asObsidionAccount() : this.sender
+    const { totals } = await this.readSplitSlots(params, contract, account)
+    const { paid } = capSplitShares(totals[slot]!)
+    assert(paid > 0n, "the slot is empty")
+    assert(paid >= ticket.minOut, "the slot is under the ticket's minimum")
+    const { chainId, version } = await chainInfoFields(this.wallet)
+    const problem = await payoutTicketProblem(ticket, {
+      potAddress: instance.address,
+      chainId,
+      version,
+      slot,
+      pubkey: signerPubkeys[slot]!,
+      l1Executor: EthAddress.fromString(options.outflow.sky.plainWithdrawalExecutor!),
+      factory: ticket.destination.factory,
+      dai: options.outflow.dai,
+      now: BigInt(Math.floor(Date.now() / 1000)),
+    })
+    if (problem) throw new Error(`payout ticket: ${problem}`)
+    const burn = await this.planPotBurn(
+      params,
+      instance.address,
+      ticket.destination,
+      paid,
+      options.outflow,
+    )
+    assert(
+      burn.leg.userPayloadHash.equals(ticket.userPayloadHash) &&
+        burn.leg.l1Executor.equals(ticket.l1Executor),
+      "the push differs from the ticket",
+    )
+    const interaction = contract.methods.push_out!(
+      ...this.splitRosterArgs(params),
+      slot,
+      ticket.l1Executor,
+      ticket.userPayloadHash,
+      ticket.minOut,
+      ticket.validUntil,
+      burn.leg.meta,
+      [...decodePotSignature(ticket.signature).toLimbFields()],
+      Fr.random(),
+    )
+    const tokenOverride = await this.potTokenOverride(params, options.outflow)
+    if (options.sponsor) {
+      return this.sendSponsoredEscrowBatch({
+        sponsor: options.sponsor,
+        instance,
+        interaction,
+        escrowSpendKeys: pot.paylinkKeys,
+        messagesFromEscrow: true,
+        withdrawal: burn.withdrawal,
+        tokenOverride,
+        kind: "withdraw",
+        operationId: options.operationId,
+      })
+    }
+    const { txPromise } = await this.submitEscrowSpend(
+      instance,
+      pot.paylinkKeys,
+      interaction,
+      { operationId: options.operationId },
+      { withdrawal: burn.withdrawal, tokenOverride },
+    )
+    return (await txPromise).txHash
+  }
+
+  /**
+   * What a wallet scans the sUSDS portal for, and what a member's add deposits under: each member's
+   * fixed arrival commitment and salt, in roster order.
+   */
+  public async splitArrivalCommitments(
+    params: PaylinkParams,
+  ): Promise<{ pot: AztecAddress; commitments: Fr[]; salts: Fr[] }> {
+    assert(this.splitSaves(params), "only a pot that saves takes arrivals")
+    const { instance, paylinkKeys } = await this.reconstructSplitContract(params)
+    const nhkApp = await this.potNhkApp(instance, paylinkKeys)
+    const memberCount = this.splitRosterOf(params).members.length
+    const commitments = await Promise.all(
+      Array.from({ length: memberCount }, (_, i) =>
+        potArrivalCommitment(nhkApp, i, instance.address),
+      ),
+    )
+    const salts = Array.from({ length: memberCount }, (_, i) => potArrivalSalt(nhkApp, i))
+    return { pot: instance.address, commitments, salts }
+  }
+
+  /** Which arrivals the pot has already credited, read off their arrival nullifiers. */
+  public async creditedSplitArrivals(
+    params: PaylinkParams,
+    arrivals: PotArrival[],
+  ): Promise<boolean[]> {
+    if (arrivals.length === 0) return []
+    const { instance, paylinkKeys } = await this.reconstructSplitContract(params)
+    const nhkApp = await this.potNhkApp(instance, paylinkKeys)
+    const portal = {
+      l1Portal: this.splitArrivalPortalOf(params),
+      l1ChainId: BigInt(params.chainId),
+      l2Portal: this.splitTokenOf(params),
+      rollupVersion: BigInt(params.rollupVersion),
+    }
+    const nullifiers = await Promise.all(
+      arrivals.map(async (arrival) =>
+        potArrivalNullifier(
+          await potArrivalMessageHash(portal, { nhkApp, pot: instance.address, arrival }),
+          nhkApp,
+        ),
+      ),
+    )
+    return this.potNullifiersExist(instance.address, nullifiers)
+  }
+
+  /**
+   * Park arrivals as deposits to the pot, so the token lets the pot spend them. Free utility calls;
+   * one already parked counts as parked. Fails for an arrival whose message has not reached L2.
+   */
+  public async parkSplitArrivals(params: PaylinkParams, arrivals: PotArrival[]): Promise<void> {
+    if (arrivals.length === 0) return
+    const { instance, paylinkKeys } = await this.reconstructSplitContract(params)
+    const nhkApp = await this.potNhkApp(instance, paylinkKeys)
+    const token = await this.tokenAt(this.splitTokenOf(params))
+    for (const arrival of arrivals) {
+      try {
+        await token.methods.store_deposit!(
+          new Fr(arrival.leafIndex),
+          arrival.amount,
+          instance.address,
+          potArrivalSalt(nhkApp, arrival.memberIndex),
+        ).simulate({ from: instance.address })
+      } catch (error) {
+        if (!isAlreadyClaimedDepositError(error)) throw error
+      }
+    }
+  }
+
+  /**
+   * Credit arrivals to their members' slots, `POT_CREDIT_BATCH` per call at most. No authwit: each
+   * arrival only ever reaches the slot whose salt it carries. Returns the tx hashes.
+   */
+  public async creditSplitArrivals(
+    params: PaylinkParams,
+    arrivals: PotArrival[],
+    options?: { sponsor?: PaylinkSponsorContext; operationId?: string },
+  ): Promise<string[]> {
+    assert(this.splitSaves(params), "only a pot that saves takes arrivals")
+    const memberCount = this.splitRosterOf(params).members.length
+    assert(
+      arrivals.every((a) => a.memberIndex >= 0 && a.memberIndex < memberCount),
+      "arrival outside the roster",
+    )
+    const size = options?.sponsor
+      ? maxPotCredits({ memberCount, sponsored: true })
+      : POT_CREDIT_BATCH
+    assert(size > 0, "a credit does not fit one tx")
+    const { contract, instance } = await this.reconstructSplitContract(params)
+    const roster = this.splitRosterArgs(params)
+    const txHashes: string[] = []
+    for (const batch of planPotCreditBatches(arrivals, size)) {
+      const padded = padPotCredits(batch)
+      const interaction = contract.methods.credit!(
+        ...roster,
+        padded.memberIndex,
+        padded.leafIndex,
+        padded.amount,
+      )
+      if (options?.sponsor) {
+        txHashes.push(
+          await this.sendSponsoredEscrowBatch({
+            sponsor: options.sponsor,
+            instance,
+            interaction,
+            messagesFromEscrow: true,
+            kind: "send",
+            operationId: options.operationId,
+          }),
+        )
+        continue
+      }
+      const sent = this.sendAndWait(
+        async () => ({ interaction }),
+        ({ txHash }) => txHash,
+        {
+          sendOptions: {
+            from: this.sender.getAddress(),
+            additionalScopes: [instance.address],
+            sendMessagesAs: instance.address,
+          },
+          operationId: options?.operationId,
+        },
+      )
+      txHashes.push(await sent.txPromise)
+    }
+    return txHashes
   }
 
   private static readonly MAX_PUSH_ROUNDS = 40
@@ -2755,19 +3183,32 @@ export class PaylinkService extends ServiceBase {
     params: PaylinkParams,
     amount: bigint,
     sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string },
+    options?: {
+      operationId?: string
+      /** A pot that saves pulls zk-sUSDS from the member's Savings balance: the Savings enclave. */
+      teeSigner?: TeeSigner
+    },
   ): Promise<string> {
     assert(amount > 0n, "amount must be greater than 0")
     const roster = this.splitRosterArgs(params)
     const { contract, instance } = await this.reconstructSplitContract(params)
     const user = this.asObsidionAccount().getAddress()
     const transferNonce = Fr.random()
+    let tokenOverride: { tokenContract: Contract; teeSigner: TeeSigner } | undefined
+    if (this.splitSaves(params)) {
+      assert(options?.teeSigner, "a pot that saves is funded through the Savings enclave")
+      tokenOverride = {
+        tokenContract: await this.tokenAt(this.splitTokenOf(params)),
+        teeSigner: options.teeSigner,
+      }
+    }
     return this.sendSponsoredEscrowBatch({
       sponsor,
       instance,
       interaction: contract.methods.fund!(...roster, user, amount, Fr.random(), transferNonce),
       pullAmount: amount,
       pullNonce: transferNonce,
+      tokenOverride,
       kind: "paylink-create",
       operationId: options?.operationId,
     })
@@ -2793,7 +3234,7 @@ export class PaylinkService extends ServiceBase {
     messagesFromEscrow?: boolean
     /** A burn the call makes, and the broadcasts that release it. */
     withdrawal?: PotWithdrawal
-    /** Another token than the wallet's (a pot's savings token) and the enclave that attests it. */
+    /** Another token than the wallet's (a pot's zk-sUSDS) and the enclave that attests it. */
     tokenOverride?: { tokenContract: Contract; teeSigner: TeeSigner }
     kind: "paylink-create" | "paylink-claim" | "paylink-refund" | "send" | "withdraw"
     operationId?: string
@@ -2813,7 +3254,7 @@ export class PaylinkService extends ServiceBase {
     ]
     if (args.pullAmount !== undefined) {
       assert(args.pullNonce !== undefined, "pullAmount requires pullNonce")
-      const pull = token.methods.transfer!(
+      const pull = (args.tokenOverride?.tokenContract ?? token).methods.transfer!(
         user,
         args.instance.address,
         args.pullAmount,
@@ -2937,7 +3378,7 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * The on-chain view of a split link: config, how it ended, each slot, contributions, unpushed
-   * payouts, and the pot's balances on both tokens. Signatures are off-chain (XMTP-gossiped) and
+   * payouts, and the pot's balance of its token. Signatures are off-chain (XMTP-gossiped) and
    * not part of this view.
    */
   public async getSplitLinkStatus(
@@ -2947,7 +3388,7 @@ export class PaylinkService extends ServiceBase {
     const { contract, instance, paylinkKeys } = await this.reconstructSplitContract(params)
     const scopes = { from: account.getAddress(), additionalScopes: [contract.address] }
     const { mode, threshold, memberCount, expiresAt } = this.splitConfigOf(params)
-    const savingsToken = this.splitSavingsToken(params)
+    const token = this.splitTokenOf(params)
 
     const ended = await this.splitEnded(instance, paylinkKeys)
     const { totals, closed } = await this.readSplitSlots(params, contract, account)
@@ -2957,11 +3398,12 @@ export class PaylinkService extends ServiceBase {
       bigint,
     ]
 
-    const balanceOf = async (token: Contract) =>
-      BigInt((await token.methods.balance_of!(contract.address).simulate(scopes)).result as bigint)
-    const held = await balanceOf(await this.tokenService.getTokenContract())
-    let savingsShares = 0n
-    if (!savingsToken.isZero()) savingsShares = await balanceOf(await this.tokenAt(savingsToken))
+    const tokenContract = this.splitSaves(params)
+      ? await this.tokenAt(token)
+      : await this.tokenService.getTokenContract()
+    const held = BigInt(
+      (await tokenContract.methods.balance_of!(contract.address).simulate(scopes)).result as bigint,
+    )
 
     const contributions: SplitLinkStatus["contributions"] = []
     for (let page = 0; ; page++) {
@@ -2981,14 +3423,13 @@ export class PaylinkService extends ServiceBase {
       mode,
       threshold,
       expiresAt,
-      tokenAddress: this.tokenService.tokenAddress.toString(),
-      savingsToken: savingsToken.toString(),
+      tokenAddress: token.toString(),
+      arrivalPortal: this.splitArrivalPortalOf(params).toString(),
       ended,
       settled: ended !== null,
       slots: totals,
       potTotal: totals.reduce((sum, t) => sum + t, 0n),
       held,
-      savingsShares,
       contributions,
       pendingPayouts: totals.flatMap((amount, memberIndex) =>
         closed[memberIndex] && amount > 0n ? [{ memberIndex, amount }] : [],
@@ -3021,9 +3462,9 @@ interface PotWithdrawal {
   broadcasts: ContractFunctionInteraction[]
 }
 
-/** Refuse to run a savings move whose replanned burn differs from what the members signed. */
-function assertSignedSavingsMove(
-  signed: PotSavingsMove,
+/** Refuse to run an out leg whose replanned burn differs from what the members signed. */
+function assertSignedOutMove(
+  signed: PotOutLeg,
   planned: { l1Executor: EthAddress; userPayloadHash: Fr; meta: Fr[] },
 ): void {
   if (
@@ -3031,6 +3472,11 @@ function assertSignedSavingsMove(
     !signed.userPayloadHash.equals(planned.userPayloadHash) ||
     !computePotMetaHash(signed.meta).equals(computePotMetaHash(planned.meta))
   ) {
-    throw new Error("the savings move differs from what the members approved")
+    throw new Error("the payout differs from what the members approved")
   }
+}
+
+/** The all-zero withdraw meta an entrypoint takes with no out leg. */
+function zeroWithdrawMeta(): Fr[] {
+  return Array.from({ length: WITHDRAW_META_LEN }, () => Fr.ZERO)
 }

@@ -7,16 +7,19 @@
  *   - creator-only: only the creator's approval runs
  *   - CLOSE credits shares and pushes them in the same tx; after close fund, PAY and CLOSE revert;
  *     late money leaves through SWEEP
- *   - REFUND after a late fund returns the late amount too
+ *   - a REFUND signed before a late fund reverts; proposed again, it returns the late amount too
  *   - refund date: open slots push back to their members past it, never before
- *   - a 10-member close pushes the credits it has no room for in follow-up batches
+ *   - a 10-member close pushes 8 credits inline and the other 2 in one follow-up batch
+ *   - a close signed before another payment ran, and a second sweep of the same money, revert
  *   - same-day slot allocation and two creators overlapping
+ *   - a replayed approval, a non-member's push, a 2-of-2 close paid inline, PAY outside the roster
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
  */
 
 import { beforeAll, it, describe, expect } from "vitest"
 import {
+  DEFAULT_ACCOUNT_INDEX,
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
@@ -100,11 +103,17 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     action: PotAction,
     params: PaylinkParams,
     partial: Partial<Omit<PotProposal, "action">> = {},
-  ) =>
-    newPotProposal(action, params.members!.length, {
+  ) => {
+    // Close, refund and sweep run only against the slot sum and action count their signers saw.
+    const binds = action === "close" || action === "refund" || action === "sweep"
+    const status = binds ? await senderService.getSplitLinkStatus(params) : undefined
+    return newPotProposal(action, params.members!.length, {
       validUntil: BigInt((await getChainTimestamp(node)) + 7 * 86400),
+      slotsTotal: status?.potTotal ?? 0n,
+      approvedActions: status?.approvedActions ?? 0,
       ...partial,
     })
+  }
 
   const twoMemberPot = async (
     threshold: number,
@@ -386,21 +395,47 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     ).rejects.toThrow(/leg outside roster/)
     const sweep = await proposalFor("sweep", params, { shares: [0n, 20000n] })
     await receiverService.getSplitLinkStatus(params)
+    const twice = { ...sweep, salt: Fr.random() }
     const receiverBefore = await receiverTokenService.getBalance(receiverAccount)
     await senderService.executePotProposal(params, sweep, [await sign(sweep)])
     expect((await receiverTokenService.getBalance(receiverAccount)) - receiverBefore).toBe(20000n)
     expect((await senderService.getSplitLinkStatus(params)).held).toBe(0n)
+    // A second sweep priced on the same state never runs, even with the slots back where they were.
+    await expect(
+      senderService.executePotProposal(params, twice, [await sign(twice)]),
+    ).rejects.toThrow(/pot changed since signing/)
   }, 2_400_000)
 
-  it("REFUND after a late fund returns each slot in full", async () => {
+  it("a close signed before another approved payment ran reverts", async () => {
+    const params = await twoMemberPot(1, "creator-only")
+    await fundBy(params, 100000n)
+    const sign = (p: PotProposal) => signFor(senderMaster, 0, params, p)
+    const close = await proposalFor("close", params, { shares: [100000n, 0n] })
+    // Debits nothing, so the slot sum the close names still holds.
+    const pay = await proposalFor("pay", params, {
+      legs: [{ to: receiverAccount.getAddress(), amount: 1000n }],
+    })
+    await senderService.executePotProposal(params, pay, [await sign(pay)])
+    await expect(
+      senderService.executePotProposal(params, close, [await sign(close)]),
+    ).rejects.toThrow(/pot changed since signing/)
+  }, 1_800_000)
+
+  it("REFUND signed before a late fund reverts; proposed again, it returns each slot in full", async () => {
     const params = await twoMemberPot(1, "creator-only")
     await fundBy(params, 50000n)
-    const refund = await proposalFor("refund", params)
-    const sig = await signFor(senderMaster, 0, params, refund)
-    // Signed before this contribution: a refund pays each slot as it stands when it runs.
+    const stale = await proposalFor("refund", params)
+    const staleSig = await signFor(senderMaster, 0, params, stale)
+    // A refund runs only against the slot sum its signers saw.
     await fundBy(params, 1000n)
+    await expect(senderService.executePotProposal(params, stale, [staleSig])).rejects.toThrow(
+      /slots changed since signing/,
+    )
+    const refund = await proposalFor("refund", params)
     const before = await tokenService.getBalance(senderAccount)
-    await senderService.executePotProposal(params, refund, [sig])
+    await senderService.executePotProposal(params, refund, [
+      await signFor(senderMaster, 0, params, refund),
+    ])
     expect((await tokenService.getBalance(senderAccount)) - before).toBe(51000n)
     const status = await senderService.getSplitLinkStatus(params)
     expect(status.ended).toBe("refunded")
@@ -428,7 +463,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     await senderService.pushSplitSlots(params, [0, 1])
   }, 1_800_000)
 
-  it("a 10-member close pushes what it has room for, and the follow-up batches push the rest", async () => {
+  it("a 10-member close pushes 8 inline, and one follow-up batch pushes the other 2", async () => {
     // Eight extra roster members: initializerless accounts on the receiver PXE (no deploy, no
     // fee juice). Nobody claims: pushes land on their roster addresses.
     const extras: BaseAccount[] = []
@@ -469,6 +504,8 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     expect(status.pendingPayouts).toEqual([])
     expect(status.slots.every((s) => s === 0n)).toBe(true)
     expect(run.txHash).toBeTruthy()
+    expect(run.pushError).toBeUndefined()
+    expect(run.pushTxHashes).toHaveLength(1)
 
     // Another member finding nothing left pushes nothing. Opening the pot also registers its tags.
     expect(await receiverService.pushSplitCredits(params)).toEqual([])
@@ -565,5 +602,109 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     await crossFund.txPromise
     expect((await senderService.getSplitLinkStatus(senderPot)).potTotal).toBe(100000n)
     expect((await receiverService.getSplitLinkStatus(receiverPot)).potTotal).toBe(100000n)
+  }, 1_800_000)
+
+  /** An account outside every roster, on its own PXE. */
+  let outsiderSetup:
+    | {
+        wallet: ObsidionWalletTest
+        account: BaseAccount
+        tokens: TokenService
+        service: PaylinkService
+      }
+    | undefined
+  const outsider = async () => {
+    if (outsiderSetup) return outsiderSetup
+    const setup = await setupAdditionalPXE(node)
+    const account = setup.accounts[DEFAULT_ACCOUNT_INDEX]!
+    await setup.wallet.pxe.registerContractClass(tokenArtifact)
+    await setup.wallet.pxe.registerContract(tokenInstance)
+    await setup.wallet.setAccounts([account])
+    const tokens = await TokenService.create(setup.wallet, account, token, teeSigner)
+    const service = new PaylinkService(
+      setup.wallet,
+      account,
+      tokens,
+      contractService,
+      undefined,
+      teeSigner,
+    )
+    outsiderSetup = { wallet: setup.wallet, account, tokens, service }
+    return outsiderSetup
+  }
+
+  it("a replayed approval reverts whichever member runs it", async () => {
+    const params = await twoMemberPot(2)
+    await fundBy(params, 100000n)
+    const pay = await proposalFor("pay", params, {
+      legs: [{ to: receiverAccount.getAddress(), amount: 10000n }],
+      debits: [10000n, 0n],
+    })
+    const sigs = [
+      await signFor(senderMaster, 0, params, pay),
+      await signFor(receiverMaster, 1, params, pay),
+    ]
+    // Opening the pot first lets the receiver's PXE find the payment.
+    await receiverService.getSplitLinkStatus(params)
+    const receiverBefore = await receiverTokenService.getBalance(receiverAccount)
+    await senderService.executePotProposal(params, pay, sigs)
+    const receiverPaid = await receiverTokenService.getBalance(receiverAccount)
+    expect(receiverPaid - receiverBefore).toBe(10000n)
+    await expect(receiverService.executePotProposal(params, pay, sigs)).rejects.toThrow()
+    expect(await receiverTokenService.getBalance(receiverAccount)).toBe(receiverPaid)
+    expect((await senderService.getSplitLinkStatus(params)).slots).toEqual([90000n, 0n])
+  }, 1_800_000)
+
+  it("a non-member holding the link pushes a member's slot, and the money reaches the member", async () => {
+    const out = await outsider()
+    const nowSec = Math.max(await getChainTimestamp(node), Math.floor(Date.now() / 1000))
+    const params = await twoMemberPot(1, "creator-only", BigInt(nowSec + 3))
+    await fundBy(params, 70000n)
+    const senderBefore = await tokenService.getBalance(senderAccount)
+    const outsiderBefore = await out.tokens.getBalance(out.account)
+    const pushed = await out.service.pushSplitCredits(params, { afterRefundDate: true })
+    expect(pushed).toHaveLength(1)
+    expect((await tokenService.getBalance(senderAccount)) - senderBefore).toBe(70000n)
+    expect(await out.tokens.getBalance(out.account)).toBe(outsiderBefore)
+    expect((await senderService.getSplitLinkStatus(params)).potTotal).toBe(0n)
+  }, 1_800_000)
+
+  it("a 2-of-2 close pays both shares inline, with no follow-up push", async () => {
+    const params = await twoMemberPot(2)
+    await fundBy(params, 100000n)
+    const close = await proposalFor("close", params, { shares: [30000n, 70000n] })
+    const sigs = [
+      await signFor(senderMaster, 0, params, close),
+      await signFor(receiverMaster, 1, params, close),
+    ]
+    await receiverService.getSplitLinkStatus(params)
+    const senderBefore = await tokenService.getBalance(senderAccount)
+    const receiverBefore = await receiverTokenService.getBalance(receiverAccount)
+    const run = await receiverService.executePotProposal(params, close, sigs)
+    expect(run.pushTxHashes).toEqual([])
+    expect((await tokenService.getBalance(senderAccount)) - senderBefore).toBe(30000n)
+    expect((await receiverTokenService.getBalance(receiverAccount)) - receiverBefore).toBe(70000n)
+    const status = await senderService.getSplitLinkStatus(params)
+    expect(status.ended).toBe("closed")
+    expect(status.pendingPayouts).toEqual([])
+    expect(status.held).toBe(0n)
+  }, 1_800_000)
+
+  it("PAY reaches someone outside the roster", async () => {
+    const out = await outsider()
+    const params = await twoMemberPot(1, "creator-only")
+    await fundBy(params, 50000n)
+    const pay = await proposalFor("pay", params, {
+      legs: [{ to: out.account.getAddress(), amount: 20000n }],
+      debits: [20000n, 0n],
+    })
+    const before = await out.tokens.getBalance(out.account)
+    await senderService.executePotProposal(params, pay, [
+      await signFor(senderMaster, 0, params, pay),
+    ])
+    // A payee outside the roster sees the note once its wallet knows the pot as a sender.
+    await out.wallet.registerSender(await senderService.getContractAddress(params))
+    expect((await out.tokens.getBalance(out.account)) - before).toBe(20000n)
+    expect((await senderService.getSplitLinkStatus(params)).slots).toEqual([30000n, 0n])
   }, 1_800_000)
 })

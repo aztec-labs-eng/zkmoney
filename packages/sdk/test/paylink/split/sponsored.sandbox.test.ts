@@ -9,7 +9,9 @@
  *     other members' sponsored contributions via the per-member escrow tag secrets)
  *   - PAY, then CLOSE with its shares pushed inside the close tx
  *   - a refund executed by one member on ANOTHER member's off-chain signature (the gossip shape)
- *   - a 10-member close: the executor's sponsored follow-up batches push what the close left
+ *   - the same sponsored push twice by one account (each push carries its own nonce)
+ *   - a 10-member close: the executor's sponsored follow-up batches push what the close left, in
+ *     the batch count the DA model plans
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
  */
@@ -55,6 +57,15 @@ import {
   setupAdditionalPXE,
 } from "../../utils/index.js"
 import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import {
+  estimatePotBatch,
+  estimatePotPush,
+  maxInlinePotPushes,
+  maxPotPushes,
+} from "../../../src/services/paylink/potBatch.js"
+import { withClaimFpcGasCapture } from "../../utils/claimFpcGasRecorder.js"
+import { CLAIM_FPC_MAX_BATCH_DA_GAS } from "@obsidion/core/constants"
+import type { ExecutionPayload } from "@aztec/stdlib/tx"
 import {
   derivePotSigningPubkey,
   newPotProposal,
@@ -140,7 +151,7 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
       sandbox.teeSigner,
     )
 
-    const config = await makeTestClaimFpcConfig([openRailSpec({ maxTx: 12 })])
+    const config = await makeTestClaimFpcConfig([openRailSpec({ maxTx: 16 })])
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
@@ -207,11 +218,17 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
       action: PotAction,
       params: typeof p1,
       partial: Partial<Omit<PotProposal, "action">>,
-    ) =>
-      newPotProposal(action, params.members!.length, {
+    ) => {
+      // Close, refund and sweep run only against the slot sum and action count their signers saw.
+      const binds = action === "close" || action === "refund" || action === "sweep"
+      const status = binds ? await userService.getSplitLinkStatus(params) : undefined
+      return newPotProposal(action, params.members!.length, {
         validUntil: BigInt((await getChainTimestamp(node)) + 7 * 86400),
+        slotsTotal: status?.potTotal ?? 0n,
+        approvedActions: status?.approvedActions ?? 0,
         ...partial,
       })
+    }
 
     // Pot #1. The mint is no transaction; the creator's first sponsored batch is the first fund
     // below, where the subscribe folds in.
@@ -280,6 +297,11 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
     expect(settled.pendingPayouts).toHaveLength(0)
     expect((await userTokenService.getBalance(user)) - userBefore).toBe(100000n)
 
+    // The same sponsored push by the same account twice: each carries its own intent, so the
+    // second never repeats the first's intents-note nullifier.
+    await userService.pushSponsoredSplitSlots(p1, [0], sponsor)
+    await userService.pushSponsoredSplitSlots(p1, [0], sponsor)
+
     // Pot #2: B signs off-chain (as if gossiped over XMTP) and the CREATOR executes on B's
     // signature alone — the executor need not be a signer.
     await userService.fundSponsoredSplitLink(p2, FUND_AMOUNT, sponsor)
@@ -312,13 +334,42 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
       shares: wideMembers.map((_, i) => BigInt(10000 * (i + 1))),
     })
     const userBeforeWide = await userTokenService.getBalance(user)
-    const wideRun = await userService.executeSponsoredPotProposal(
-      p3,
-      wide,
-      [await signFor(userMaster, 0, p3, wide)],
-      sponsor,
-    )
-    expect(wideRun.pushTxHashes.length).toBeGreaterThan(0)
+    // Each send's measured DA gas, to pin the batch model: the close, then the pushes.
+    const measured: number[] = []
+    const target = sandbox.wallet as unknown as {
+      sendTx: (payload: ExecutionPayload, opts: object) => Promise<unknown>
+    }
+    const send = target.sendTx
+    target.sendTx = (payload, opts) =>
+      send.call(
+        sandbox.wallet,
+        payload,
+        withClaimFpcGasCapture(payload, opts, (gas) => measured.push(gas.daGas)),
+      )
+    const wideRun = await userService
+      .executeSponsoredPotProposal(p3, wide, [await signFor(userMaster, 0, p3, wide)], sponsor)
+      .finally(() => (target.sendTx = send))
+    expect(wideRun.pushError).toBeUndefined()
+    const inline = maxInlinePotPushes(wide, { memberCount: 10, sponsored: true, newRecipients: 0 })
+    const batch = maxPotPushes({ memberCount: 10, sponsored: true })
+    expect(wideRun.pushTxHashes).toHaveLength(Math.ceil((10 - inline) / batch))
+    const modeled = [
+      estimatePotBatch(wide, { memberCount: 10, sponsored: true, pushes: inline }).daGas,
+      ...wideRun.pushTxHashes.map(
+        (_, i) =>
+          estimatePotPush(
+            Array.from({ length: Math.min(batch, 10 - inline - i * batch) }, (_, j) => j),
+            { memberCount: 10, sponsored: true },
+          ).daGas,
+      ),
+    ]
+    console.log(`[pot-da] measured ${measured.join(", ")}; modeled ${modeled.join(", ")}`)
+    expect(measured).toHaveLength(modeled.length)
+    // The model must cover what the chain charged, and every batch fit the sponsored cap.
+    measured.forEach((da, i) => {
+      expect(da).toBeLessThanOrEqual(modeled[i]!)
+      expect(da).toBeLessThanOrEqual(CLAIM_FPC_MAX_BATCH_DA_GAS)
+    })
     expect((await userService.getSplitLinkStatus(p3)).pendingPayouts).toHaveLength(0)
     expect((await userTokenService.getBalance(user)) - userBeforeWide).toBe(wide.shares[0]!)
     expect(await bService.pushSplitCredits(p3)).toEqual([])
