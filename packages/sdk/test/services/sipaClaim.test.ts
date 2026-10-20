@@ -44,6 +44,7 @@ import {
   readFundingTransfers,
   readFundingTransfersMany,
   readSipaBalancesMany,
+  readSipaDeployedMany,
   readSipaHoldingsAtHead,
   readSipaFundingStatus,
   readSweepEvents,
@@ -276,6 +277,29 @@ describe("readSipaBalancesMany", () => {
       ],
     })
     expect(balances.get(SIPA.toLowerCase())).toEqual(new Map([[TOKEN.toLowerCase(), 7n]]))
+  })
+})
+
+describe("readSipaDeployedMany", () => {
+  const OTHER = "0x00000000000000000000000000000000000000b2" as Address
+  const THIRD = "0x00000000000000000000000000000000000000b3" as Address
+
+  it("counts every address that answers or reverts as deployed, in one Multicall3 call", async () => {
+    const readContract = vi.fn(async (_request: object) => [
+      { success: true, returnData: `0x${"11".repeat(32)}` },
+      { success: true, returnData: "0x" },
+      { success: false, returnData: "0x" },
+    ])
+    const client = { readContract } as unknown as PublicClient
+
+    const deployed = await readSipaDeployedMany(client, [SIPA, OTHER, THIRD])
+
+    expect(readContract).toHaveBeenCalledOnce()
+    expect(readContract.mock.calls[0]![0]).toMatchObject({
+      address: MULTICALL3_ADDRESS,
+      functionName: "aggregate3",
+    })
+    expect(deployed).toEqual(new Set([SIPA.toLowerCase(), THIRD.toLowerCase()]))
   })
 })
 

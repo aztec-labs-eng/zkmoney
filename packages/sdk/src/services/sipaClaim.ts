@@ -12,7 +12,14 @@
  */
 
 import type { Address, Hex, PublicClient } from "viem"
-import { decodeEventLog, encodeFunctionData, erc20Abi, multicall3Abi, zeroAddress } from "viem"
+import {
+  decodeEventLog,
+  encodeFunctionData,
+  erc20Abi,
+  multicall3Abi,
+  toFunctionSelector,
+  zeroAddress,
+} from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress, type AztecAddress } from "@aztec/aztec.js/addresses"
 import type { AztecNode } from "@aztec/aztec.js/node"
@@ -405,6 +412,31 @@ export async function readSipaBalancesMany(
       out.get(sipa.toLowerCase())!.set(token.toLowerCase(), answer.result as bigint)
   })
   return out
+}
+
+/**
+ * Which of `sipas` are deployed clones, lowercased, through one Multicall3 call (`eth_getCode` cannot
+ * be batched into one). A call to an address without code succeeds with no data; a clone answers
+ * `intentHash()` or reverts. A sweep deploys its SIPA, so a deployed one was swept or recovered.
+ */
+export async function readSipaDeployedMany(
+  publicClient: PublicClient,
+  sipas: readonly Address[],
+  multicall3: Address = MULTICALL3_ADDRESS,
+): Promise<Set<string>> {
+  if (sipas.length === 0) return new Set()
+  const callData = toFunctionSelector("intentHash()")
+  const results = (await publicClient.readContract({
+    address: multicall3,
+    abi: multicall3Abi,
+    functionName: "aggregate3",
+    args: [sipas.map((target) => ({ target, allowFailure: true, callData }))],
+  } as never)) as readonly { success: boolean; returnData: Hex }[]
+  return new Set(
+    sipas
+      .filter((_, i) => !(results[i]!.success && results[i]!.returnData === "0x"))
+      .map((sipa) => sipa.toLowerCase()),
+  )
 }
 
 /** Addresses whose balances one {@link readSipaHoldingsAtHead} call reads, each with its own tokens. */

@@ -214,6 +214,19 @@ export function createRegistrationSipaDeriver(deps: {
     throw new Error("oxide manifest lacks portal — registration SIPA derivation needs it")
   }
   const sipaFactory = requireNonZeroL1Address(deps.tuple.sipaFactory, "sipaFactory") as Address
+  // The factory writes each (portal, intent) pointer once, so one read serves every derivation.
+  let implementationRead: Promise<Address> | undefined
+  const registrationImplementation = () => {
+    const read = (implementationRead ??= readRegistrationSIPAImplementation(
+      deps.publicClient,
+      sipaFactory,
+      portal as Address,
+    ))
+    read.catch(() => {
+      if (implementationRead === read) implementationRead = undefined
+    })
+    return read
+  }
 
   return async (input) => {
     const stealth = deriveStealthKey(input.masterSecret)
@@ -248,11 +261,7 @@ export function createRegistrationSipaDeriver(deps: {
     // committed word is intentHash = keccak256(registrationData). Derivation is the deposit path's
     // (predictSIPA), delegating to the registration implementation and non-resweepable.
     const registration = registrationCommitment(intent)
-    const implementation = await readRegistrationSIPAImplementation(
-      deps.publicClient,
-      sipaFactory,
-      portal as Address,
-    )
+    const implementation = await registrationImplementation()
     const recoveryCommitment = resolution.recoveryCommitment.toString() as Hex
     const common = {
       implementation,
