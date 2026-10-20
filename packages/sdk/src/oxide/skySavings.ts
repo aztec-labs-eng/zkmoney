@@ -155,15 +155,15 @@ export async function quoteSkyReleaseTip(
   withdrawalSubsidy: Address,
   route: SkyRoute,
 ): Promise<RelayerTipEstimate & { subsidy: bigint }> {
-  const [block, feed, feeValues] = await Promise.all([
+  const [block, feed] = await Promise.all([
     client.getBlock({ blockTag: "latest" }),
     client.readContract({
       address: withdrawalSubsidy,
       abi: PlainWithdrawalSubsidyAbi,
       functionName: "PRICE_FEED",
     }),
-    estimateL1OperationFeeValues(client),
   ])
+  const feeValues = await estimateL1OperationFeeValues(client, block)
   const baseFee = block.baseFeePerGas ?? 0n
   const [prices, quoted] = await Promise.all([
     readTipPrices(client, { eth: { feed }, token: SKY_TIP_TOKEN }),

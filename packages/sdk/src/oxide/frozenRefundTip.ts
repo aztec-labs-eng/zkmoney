@@ -27,9 +27,9 @@ export async function quoteFrozenRefundTip(
   client: Pick<PublicClient, "getBlock" | "estimateMaxPriorityFeePerGas" | "readContract">,
   chainId: bigint,
 ): Promise<FrozenRefundTipQuote> {
-  const [block, feeValues, prices] = await Promise.all([
-    client.getBlock({ blockTag: "latest" }),
-    estimateL1OperationFeeValues(client),
+  const block = await client.getBlock({ blockTag: "latest" })
+  const [feeValues, prices] = await Promise.all([
+    estimateL1OperationFeeValues(client, block),
     readTipPrices(client, { eth: { chainId } }),
   ])
   // The relayer covers the two gas-cost words of the executor call, as oxide's quote does.
