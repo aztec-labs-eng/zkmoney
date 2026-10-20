@@ -4,7 +4,7 @@ title: SIPA Deposits
 
 # SIPA deposits
 
-SIPA is the live L1→L2 deposit flow. A sender resolves a fresh counterfactual L1 address, transfers the supported ERC-20 to it, and a permissionless relayer deploys and sweeps that address into the Oxide Portal. The recipient discovers a private L2 notification, records the settled deposit locally, and consumes it in a later transfer or withdrawal.
+SIPA is the live L1→L2 deposit flow. A sender resolves a fresh counterfactual L1 address, transfers an accepted ERC-20 to it, and a permissionless relayer deploys and sweeps that address into the Portal of that token's row. The recipient discovers a private L2 notification, records the settled deposit locally, and consumes it in a later transfer or withdrawal.
 
 The behavior below was verified against the current wallet implementation, including [`SIPADepositStore`](../../packages/front-core/src/core/services/deposits/SIPADepositStore.ts), [`syncSipaDeposits`](../../packages/front-core/src/oxide/sipaClaims.ts), the [SIPA claim and self-sweep builders](../../packages/sdk/src/services/sipaClaim.ts), [CCIP-Read resolution](../../packages/sdk/src/services/sipaResolve.ts), and the [`recoverERC20` implementation](../../packages/front-core/src/oxide/sipaRecovery.ts).
 
@@ -25,6 +25,14 @@ Three parts have different roles in that sequence:
 - The Resolver's proof check establishes which counterfactual address belongs to the recipient and the selected deployment.
 - The token's private `SIPA` event tells the recipient which address to watch, and the L2 `Broadcaster` hands relayers the L1 sweep operation; neither moves the ERC-20.
 - The L1 SIPA and Portal move the token and enqueue the L1→L2 message. Until that sweep succeeds, the token remains at the L1 SIPA address.
+
+## Rows and accepted tokens
+
+A SIPA commits to a `ForwardingTable`, not to a Portal, so one address accepts every token the table lists. Each row of the table is one bridge of the pinned deployment: a Portal for one token, its L2 token, and that token's terms. The wallet reads the pinned deployment from the manifest (schema 5 lists it as `deployments[].bridges[]`, with `forwardingTable` and `feeToken` on the deployment) through [`pinnedOxideDeployment`](../../packages/core/src/oxide/index.ts), and reads each bridge's row off L1 with [`readDeploymentTable`](../../packages/sdk/src/oxide/deploymentTable.ts): `rowFor(token, intent)` for the deposit, registration and metadata intents, and the Portal's `TX_AMOUNT_CAP()`. A row's token is its bridge's `underlying`, the asset the Portal holds; a row that names another Portal than its bridge's is refused, and a bridge the table lists for no intent has no row.
+
+The tokens a SIPA accepts for an intent ([`depositTokenRoutes`](../../packages/front-core/src/oxide/depositTokenRoutes.ts)) are each row's own token and each token Oxide's SIPA swaps into a row's token on that chain. On mainnet a SIPA swaps USDC and USDT into DAI and reads the DAI row, so those two settle on the DAI row and a USDC or USDT row has no effect there; on other chains a SIPA swaps nothing. A deposit settles on the row of the token it funds. A registration and a metadata update settle on the fee token's row, whatever funds them, so they accept only the fee token and the tokens that swap into it. The deposit picker, the accepted-token list, the funding detection and the published-limit valuation all read this list, so a new row needs no wallet release.
+
+The profile's `assets` name and order rows they match by Portal. They add and remove no token: a row the profile omits is still listed, after the named ones, and an asset with no row adds nothing.
 
 ## Resolution and proof verification
 
@@ -104,11 +112,11 @@ Each Oxide bridge seed (`environments/deployments/seeds/<environment>/bridges/`)
 
 For each launch or redeploy, operators must set and review the rate and global limit in deployment configuration, record the intended raw-unit values and token decimals, and verify the live deployment. Do not copy these values from documentation. At minimum:
 
-1. Confirm the manifest's token, Portal, `forwardingTable`, `depositSubsidy`, `registry`, `sipaResolver`, SIPAFactory, and `l2Broadcaster` addresses all belong to the same deployment and rollup version, that `SIPAFactory.approvedTable(forwardingTable)` holds, that `SIPAFactory.implementationFor(…)` serves the deposit and registration implementations, and that the table's rows for the token name the Portal.
+1. Confirm each bridge's token, Portal and `depositSubsidy`, and the deployment's `forwardingTable`, `feeToken`, `registry`, `sipaResolver`, SIPAFactory, and `l2Broadcaster` addresses all belong to the same deployment and rollup version, that `SIPAFactory.approvedTable(forwardingTable)` holds, that `SIPAFactory.implementationFor(…)` serves the deposit and registration implementations, that each row names its bridge's Portal, and that the fee token has a bridge. The wallet's mainnet gate refuses a deployment with two bridges for one token or no bridge for its fee token.
 2. Read the deployed Portal's `TX_AMOUNT_CAP()`, `RATE()`, `GLOBAL_LIMIT()`, `getCurrentAvailable()`, `$cachedAvailable()`, and `$lastUpdatedTime()` at a recorded block and compare them with the approved deployment inputs.
 3. Confirm the manifest's `l2Token` is the address the Portal's token immutables derive (`readOxideTokenImmutables`: its `TeeRegistry`, its underlying's name, symbol and decimals, and `TX_AMOUNT_CAP()` as `maxNoteAmount`); the wallet refuses to store immutables that do not give the token's address.
 4. Test raw token amounts around the intended per-transaction and bucket limits in the launch environment, including refill behavior when `RATE` is non-zero.
-5. Verify the table's live `rowFor(token, intent)` for the deposit and registration intents separately. A fee and a cap are independent controls, and both affect whether a funded SIPA can sweep.
+5. Verify the table's live `rowFor(token, intent)` for every row, for the deposit and registration intents separately. A fee and a cap are independent controls, and both affect whether a funded SIPA can sweep.
 
 ## Trust summary
 
