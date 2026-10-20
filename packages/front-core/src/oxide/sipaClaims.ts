@@ -54,7 +54,6 @@ import {
   fetchSipaEvents,
   isAlreadyClaimedDepositError,
   readBlockTimeMs,
-  readDepositFee,
   readDepositMessageKey,
   readFpcFundingCut,
   readFundingTransfersMany,
@@ -76,7 +75,11 @@ import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
 import { isAlreadyClaimedError } from "./depositClaimErrors"
 export { isAlreadyClaimedError }
-import { depositSipaImplementation, registrationSipaImplementation } from "./sipaImplementations"
+import {
+  depositSipaImplementation,
+  implementationDepositFee,
+  registrationSipaImplementation,
+} from "./sipaImplementations"
 import {
   firstFunding,
   NATIVE_ETH,
@@ -205,6 +208,8 @@ export interface SipaDepositSyncDeps {
    * Defaults to `[token]`.
    */
   fundingTokens?: SipaFundingToken[]
+  /** The portal's `FPC_FUNDING_CUT` when the caller keeps it across runs; read once per run without it. */
+  fpcFundingCut?: () => Promise<bigint>
   l1ChainId: number
   /**
    * Fired once per SIPA when funding attribution first lands — the app-level
@@ -223,7 +228,7 @@ export interface SipaDepositSyncDeps {
    * has never been scanned, and when a replayed deposit is still unfunded after the default
    * look-back. Without it those scans take the look-back, which misses an older deposit.
    */
-  historyStartBlock?: () => Promise<bigint>
+  historyStartBlock?: (head: bigint) => Promise<bigint>
   /**
    * A claimed SIPA holds new funds. The relayer sweeps it again only after a newer publish on
    * Aztec, so the caller publishes it again. Fired once, when the record reopens.
@@ -291,19 +296,22 @@ export async function syncSipaDeposits(
   // the tuple's `depositSIPAImplementation` on purpose: this rail follows the live generation, and
   // the pointer is what the deposit-address side sent the payer to. Retired generations are the
   // historic probe's job, and it must not read this pointer at all.
-  const depositImplementation = EthAddress.fromString(
-    await depositSipaImplementation(
+  //
+  // One head bounds every SIPA's scan this run, and is what each persists as scanned-through — so
+  // `cacheTime: 0`, since viem's default caches it for a polling interval. A lagging head both hides
+  // the newest sweeps and gets persisted as the cursor, and the reorg overlap is the only thing that
+  // would ever walk back over them.
+  const [implementation, events, head] = await Promise.all([
+    depositSipaImplementation(
       deps.publicClient,
       tuple.sipaFactory as Address,
       tuple.portal as Address,
     ),
-  )
+    fetchSipaEvents(deps.wallet, AztecAddress.fromStringUnsafe(tuple.l2Token), deps.recipient),
+    deps.publicClient.getBlockNumber({ cacheTime: 0 }),
+  ])
+  const depositImplementation = EthAddress.fromString(implementation)
 
-  const events = await fetchSipaEvents(
-    deps.wallet,
-    AztecAddress.fromStringUnsafe(tuple.l2Token),
-    deps.recipient,
-  )
   const seen = new Set<string>()
   const kinds = await Promise.all(events.map((event) => eventKind(event, deps.recipient)))
   const eventKey = (i: number) => pinKey(events[i]!.sharedSecretSalt.toString(), kinds[i]!)
@@ -322,37 +330,23 @@ export async function syncSipaDeposits(
     }
   }
 
-  // One head bounds every SIPA's scan this run, and is what each persists as scanned-through — so
-  // `cacheTime: 0`, since viem's default caches it for a polling interval. A lagging head both hides
-  // the newest sweeps and gets persisted as the cursor, and the reorg overlap is the only thing that
-  // would ever walk back over them.
-  const head = await deps.publicClient.getBlockNumber({ cacheTime: 0 })
   const now = Date.now()
 
-  // Priced off the implementation the address derives from, one read per implementation per run —
-  // and none at all if no SIPA reaches the probe. A failed read is dropped from the map, so one
-  // transient RPC error leaves only its own event unpriced.
-  const fees = new Map<string, Promise<bigint>>()
-  const feeFor = (implementation: EthAddress) => {
-    const key = implementation.toString() as Address
-    const cached = fees.get(key)
-    if (cached) return cached
-    const pending = readDepositFee(deps.publicClient, key)
-    fees.set(key, pending)
-    pending.catch(() => {
-      if (fees.get(key) === pending) fees.delete(key)
-    })
-    return pending
-  }
+  // Priced off the implementation the address derives from, and read only when a SIPA reaches the
+  // probe.
+  const feeFor = (implementation: EthAddress) =>
+    implementationDepositFee(deps.publicClient, implementation.toString() as Address)
   const registrationImplementation = () =>
     registrationSipaImplementation(
       deps.publicClient,
       tuple.sipaFactory as Address,
       tuple.portal as Address,
     ).then((address) => EthAddress.fromString(address))
-  // The other half of the deposit floor. A per-deployment immutable, so one lazy read per run.
+  // The other half of the deposit floor. A per-deployment immutable, so one lazy read per run unless
+  // the caller holds it.
   let cutRead: Promise<bigint> | undefined
   const fpcFundingCut = () => {
+    if (deps.fpcFundingCut) return deps.fpcFundingCut()
     if (!cutRead) {
       const pending = (cutRead = readFpcFundingCut(deps.publicClient, tuple.portal as Address))
       pending.catch(() => {
@@ -364,7 +358,7 @@ export async function syncSipaDeposits(
   const fundingTokens = deps.fundingTokens?.length ? deps.fundingTokens : [deps.token]
   let startRead: Promise<bigint | undefined> | undefined
   const historyStart = () =>
-    (startRead ??= (deps.historyStartBlock?.() ?? Promise.resolve(undefined)).catch((err) => {
+    (startRead ??= (deps.historyStartBlock?.(head) ?? Promise.resolve(undefined)).catch((err) => {
       logger.warn("[sipaClaims] history start read failed, using the default look-back:", err)
       return undefined
     }))

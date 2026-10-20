@@ -103,6 +103,7 @@ vi.mock("@aztec/foundation/eth-address", () => ({
 
 import * as sdk from "@obsidion/sdk"
 import { syncSipaDeposits, type SipaDepositSyncDeps } from "../../src/oxide/sipaClaims"
+import { resetDepositFeesForTests } from "../../src/oxide/sipaImplementations"
 import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 import { isStuckSweep, STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
 
@@ -222,6 +223,7 @@ function sipaEvent(
 }
 
 beforeEach(() => {
+  resetDepositFeesForTests()
   vi.clearAllMocks()
   for (const mock of Object.values(mocks)) mock.mockReset()
   mocks.computeStealthRecipientHash.mockImplementation((secret: { toString(): string }) =>

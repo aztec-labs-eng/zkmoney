@@ -46,7 +46,7 @@ import {
   buildDepositIntent,
   buildSipaSweepBroadcasts,
   OxideSipaIntent,
-  predictAccountAddress,
+  predictAccountAddressLocally,
   deriveSelfSipaSecret,
   chainEpochDay,
   DEFAULT_CONTRACTS,
@@ -58,7 +58,6 @@ import {
   readSipaHoldingsAtHead,
   type ObsidionAccount,
   type ObsidionWallet,
-  readDepositFee,
   selfSipaNonce,
   type SelfResolvedSipa,
   type SipaIntent,
@@ -70,6 +69,8 @@ import {
 import {
   deploymentScanRange,
   depositSipaImplementation,
+  implementationDepositFee,
+  readResolverOperatorRecords,
   deriveSelfSipaKey,
   deriveStealthKey,
   deriveBootstrapKey,
@@ -617,7 +618,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private async quotedFee(tuple: OxideEnvTuple): Promise<bigint> {
     const [fee, cut] = await Promise.all([
       this.depositImplementation(tuple).then((implementation) =>
-        readDepositFee(this.publicClient, implementation),
+        implementationDepositFee(this.publicClient, implementation),
       ),
       fpcFundingCut(this.publicClient, requireTupleField(tuple, "portal") as Address),
     ])
@@ -992,8 +993,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     } = await selfResolver.resolveAddress({
       protocol: tuple.sipaRecoveryProtocol ?? "legacy-eoa",
       user,
-      recoveryAccount: await predictAccountAddress(
-        this.publicClient,
+      recoveryAccount: predictAccountAddressLocally(
         requireTupleField(tuple, "accountFactory") as Address,
         deriveBootstrapKey(keys.msk).address,
       ),
@@ -1507,6 +1507,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       this.tokenMeta(),
       deploymentScanRange(this.publicClient, tuple),
       this.depositImplementation(tuple),
+      // The discovery setup the first pass waits on selects from these.
+      readResolverOperatorRecords(
+        this.publicClient,
+        requireTupleField(tuple, "accountMetadataRegistry") as Address,
+        tuple,
+      ),
     ])
   }
 
@@ -1542,8 +1548,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       tuple,
       recipient: keys.account.getAddress(),
       stealthPublicKey: deriveStealthKey(keys.msk).publicKey,
-      recoveryAccount: await predictAccountAddress(
-        this.publicClient,
+      recoveryAccount: predictAccountAddressLocally(
         requireTupleField(tuple, "accountFactory") as Address,
         deriveBootstrapKey(keys.msk).address,
       ),
@@ -1560,10 +1565,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
           )
       },
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
-      historyStartBlock: async () =>
+      historyStartBlock: async (head) =>
         (
-          await deploymentScanRange(this.publicClient, tuple)
+          await deploymentScanRange(this.publicClient, tuple, head)
         ).fromBlock,
+      fpcFundingCut: () =>
+        fpcFundingCut(this.publicClient, requireTupleField(tuple, "portal") as Address),
     })
     // This pass is what creates the records the funding hashes were waiting on.
     await drainFundingTxStash(this.store, this.pendingFundingTx)
@@ -1637,8 +1644,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return readResolverDeployments({
       publicClient: this.publicClient,
       sources,
-      recoveryAccount: await predictAccountAddress(
-        this.publicClient,
+      recoveryAccount: predictAccountAddressLocally(
         requireTupleField(tuple, "accountFactory") as Address,
         deriveBootstrapKey(keys.msk).address,
       ),

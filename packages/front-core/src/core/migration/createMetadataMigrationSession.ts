@@ -7,7 +7,6 @@ import {
   metadataMigrationContext,
   readNameClaimLog,
   SipaSelfResolver,
-  fetchSipaResolverOperators,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
   type ContractService,
@@ -26,7 +25,7 @@ import {
   type MetadataConsentSigner,
 } from "../../oxide/metadataConsent"
 import { metadataMigrationBinding } from "../../oxide/metadataMigrationBinding"
-import { deploymentScanRange } from "../../oxide/deploymentScanRange"
+import { readResolverOperatorRecords } from "../../oxide/resolverOperatorRecords"
 import type { IStorageAdapter, StorageLock } from "../storages/adapter"
 import { MetadataMigrationController } from "./MetadataMigrationController"
 import { MigrationFundingStore } from "./MigrationFundingStore"
@@ -74,10 +73,10 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     "../../oxide/oxideRegistrationDeps"
   )
   const destination = metadataDestination(o.current)
-  const records = await fetchSipaResolverOperators(
+  const records = await readResolverOperatorRecords(
     o.client,
     destination.metadataRegistry,
-    await deploymentScanRange(o.client, o.current),
+    o.current,
   )
   const resolver = selectManifestResolverOperator(records, {
     portal: destination.portal,
