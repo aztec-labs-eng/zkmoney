@@ -2434,12 +2434,15 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
   })
 
   it("a matching passkey proceeds to adoption", async () => {
-    const commitSecret = vi.fn()
+    const commitSecret = vi.fn(async () => 1)
     const recordRecoveryMetadata = vi.fn()
     h.getAuthService.mockReturnValue({
       beginRecovery: async () => recovered(),
       recoverFromCache: async () => undefined,
       commitSecret,
+      sessionHeld: () => true,
+      sessionAddress: async () => undefined,
+      markRecordsStale: () => {},
       recordRecoveryMetadata,
     })
     const addWebauthnAccount = vi.fn()

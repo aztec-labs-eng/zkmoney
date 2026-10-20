@@ -10,10 +10,10 @@ import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
-  adoptKnownPasskey: vi.fn(),
+  adoptAccountPasskey: vi.fn(),
   beginRecovery: vi.fn(),
   recoverFromCache: vi.fn(),
-  commitSecret: vi.fn(async () => true),
+  commitSecret: vi.fn(async (): Promise<number | false> => 1),
   recordRecoveryMetadata: vi.fn(),
   rootCredentialId: vi.fn(),
   addWebauthnAccount: vi.fn(),
@@ -25,10 +25,13 @@ const h = vi.hoisted(() => ({
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({
     rpId: "localhost",
-    adoptKnownPasskey: h.adoptKnownPasskey,
+    adoptAccountPasskey: h.adoptAccountPasskey,
     beginRecovery: h.beginRecovery,
     recoverFromCache: h.recoverFromCache,
     commitSecret: h.commitSecret,
+    sessionHeld: () => true,
+    sessionAddress: async () => undefined,
+    markRecordsStale: () => {},
     recordRecoveryMetadata: h.recordRecoveryMetadata,
     rootCredentialId: h.rootCredentialId,
     answeredLocally: () => false,
@@ -146,7 +149,7 @@ describe("enterWithPasskey from the session's key", () => {
     })
     expect(result).toMatchObject({ entered: false, reason: "unclaimed", account })
     expect(gate).not.toHaveBeenCalled()
-    expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
+    expect(h.adoptAccountPasskey).not.toHaveBeenCalled()
     expect(h.beginRecovery).not.toHaveBeenCalled()
     expect(h.commitSecret).toHaveBeenCalledWith(
       expect.objectContaining({ secretKey: msk, authProvider: held.authProvider }),
@@ -345,7 +348,7 @@ describe("enterWithPasskey as the arrival probe", () => {
       expect(result).toEqual({ entered: false, reason: "ceremony-required" })
       expect(gate).not.toHaveBeenCalled()
       expect(h.beginRecovery).not.toHaveBeenCalled()
-      expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
+      expect(h.adoptAccountPasskey).not.toHaveBeenCalled()
       expect(h.commitSecret).not.toHaveBeenCalled()
     },
   )

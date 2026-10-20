@@ -48,7 +48,7 @@ vi.mock("../src/features/onboarding/webRegistration", () => ({
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({
     getSecretKey: async () => secret,
-    getAuthProvider: async () => undefined,
+    sessionKeys: async () => ({ secretKey: secret, authProvider: {} }),
   }),
 }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))

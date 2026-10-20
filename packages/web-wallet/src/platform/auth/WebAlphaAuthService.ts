@@ -3,8 +3,12 @@ import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import type { SignInRoute } from "@obsidion/core/types"
 import {
   DOMAIN_SEPARATORS,
+  type InstalledPasskey,
+  PasskeyEnvelopeError,
   StoredAddressMismatchError,
+  answeringKey,
   deriveKeyFromSecret,
+  envelopeSlot,
   selectRecoveredMsk,
   type IStorageAdapter,
   type RecoveredCandidates,
@@ -36,6 +40,8 @@ import {
   currentPhoneReach,
   currentUserAgentInfoSoon,
   impliedKeyTransports,
+  isPasskeyCancelled,
+  isPasskeyPolicyError,
   isPhysicalOnly,
   preferredSlot,
   recordPasskeyEnvironment,
@@ -45,6 +51,9 @@ import {
   decodeUserHandle,
   withoutManager,
 } from "@obsidion/passkey-web"
+import type { Address } from "viem"
+import { type BackupSignInFacts, noteBackupSignIn } from "../../features/onboarding/backupSignIn"
+import { openBackupEnvelope } from "./backupEnvelope"
 import {
   clearActiveCredentialId,
   clearActiveStorage,
@@ -127,11 +136,24 @@ export type Observation = {
 
 /**
  * A recovery result plus the observation the screens read to diagnose a miss, and, when the key
- * opened the wallet through its envelope, the account and envelope its record keeps.
+ * opened the wallet through its envelope, the account and envelope its record keeps and the facts
+ * the backup sign-in event reports.
  */
 export type WebRecoverResult = RecoverPasskeyResult & {
   observed?: Observation
   backup?: RecoveryMetadata["backup"]
+  backupFacts?: BackupSignInFacts
+}
+
+/**
+ * A tag's account and the keys L1 lists for it, for a sign-in pinned to that account: the
+ * answering credential is matched against the keys, never trusted. `l2Address` is diagnostic only;
+ * the anchors name the address.
+ */
+export type AccountPasskeys = {
+  account: Address
+  l2Address?: string
+  keys: readonly InstalledPasskey[]
 }
 
 /**
@@ -203,6 +225,22 @@ const setOf = (record: Pick<RecoveryMetadata, "pubkey" | "passkeySet">): string[
   (record.passkeySet ?? [record.pubkey]).map(normalKey)
 const memberOf = (passkeys: readonly string[], pubkey: string) =>
   passkeys.some((key) => sameHex(key, pubkey))
+/** Whether `set` holds every key of `subset` and more: a record ahead of the chain's list. */
+const strictlyContains = (set: readonly string[], subset: readonly string[]) =>
+  set.length > subset.length && subset.every((key) => memberOf(set, key))
+/** A record's envelope in the opener's form. */
+const envelopeOf = (backup: NonNullable<RecoveryMetadata["backup"]>) => ({
+  envelope: hexBytes(backup.envelope),
+  account: backup.account as Address,
+})
+/** What the backup sign-in event may learn: the answer's backup flag and the record's provider. */
+const backupFactsOf = (
+  assertion: PasskeyAssertResult | undefined,
+  record: RecoveryMetadata | undefined,
+): BackupSignInFacts => ({
+  ...(assertion?.backupEligible !== undefined ? { backupEligible: assertion.backupEligible } : {}),
+  ...(record?.prfAaguid ? { aaguid: record.prfAaguid } : {}),
+})
 /** The wallet's address derivation from a master key and the account's key set. */
 export type AddressDeriver = (msk: Fr, passkeys: readonly string[]) => Promise<string>
 export type WebAlphaAuthServiceOptions = {
@@ -595,7 +633,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.heldCreation = { creation, choice }
   }
 
-  /** `passkeys` is the account's key set the signer belongs to; the address derives from it. */
+  /**
+   * `passkeys` is the account's key set the signer belongs to; the address derives from it.
+   * `opened` is set when the key opened its envelope: the candidate is the master key itself, and
+   * the result carries the envelope for the record and the facts for the event.
+   */
   private recovered(
     assertion: PasskeyAssertResult,
     candidates: RecoverPasskeyResult["candidates"],
@@ -603,8 +645,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     passkeys: readonly string[],
     record: RecoveryMetadata | undefined,
     steered = false,
+    opened?: { backup: NonNullable<RecoveryMetadata["backup"]>; backupFacts: BackupSignInFacts },
   ): WebRecoverResult {
     const userHandle = decodeUserHandle(assertion.userHandle)
+    const backup = opened?.backup ?? record?.backup
     return {
       authProvider: this.buildProvider(pubkey, assertion.credentialId, passkeys),
       credentialId: assertion.credentialId,
@@ -617,10 +661,38 @@ export class WebAlphaAuthService implements AlphaAuthService {
       expectedAddress: record?.l2Address,
       authenticatorType: record?.authenticatorType ?? "platform",
       ...(userHandle ? { userHandle } : {}),
-      ...(record?.backup ? { backup: record.backup } : {}),
+      ...(backup ? { backup } : {}),
+      ...(opened ? { backupFacts: opened.backupFacts } : {}),
       // The device that answered, which the result otherwise drops; a screen reads it to diagnose a
       // miss. On a settled key it names the first assertion, never the salt-free second one.
       observed: this.observationOf(assertion, steered, record),
+    }
+  }
+
+  /**
+   * The master key a backup passkey's assertion opens from `envelope`, as the one candidate in the
+   * envelope's slot. A failure to open is reported as the backup sign-in's `failed` and rides the
+   * observation like any other refusal.
+   */
+  private async openedCandidate(
+    assertion: PasskeyAssertResult,
+    envelope: Uint8Array,
+    account: Address,
+    record: RecoveryMetadata | undefined,
+    steered: boolean,
+  ): Promise<{ candidates: RecoverPasskeyResult["candidates"]; backupFacts: BackupSignInFacts }> {
+    const backupFacts = backupFactsOf(assertion, record)
+    try {
+      const slot = envelopeSlot(envelope)
+      const msk = await openBackupEnvelope(assertion, {
+        envelope,
+        account,
+        credentialId: assertion.credentialId,
+      })
+      return { candidates: { [slot]: msk }, backupFacts }
+    } catch (err) {
+      if (err instanceof PasskeyEnvelopeError) noteBackupSignIn("failed", backupFacts)
+      throw this.withObservation(err, assertion, steered, record)
     }
   }
 
@@ -1101,12 +1173,26 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (!storageId || !credentialId || !record?.l2Address) throw new NoPasskeySessionError()
     const stillOwns = () => this.epoch === epoch && !signal?.aborted
     signal?.throwIfAborted()
-    const recovered = await this.recoverPasskey({
-      credentialId,
-      signal,
-      ...(own ? { own } : {}),
-      ...(phone ? { phone } : {}),
-    })
+    // A backup record's unlock is the backup sign-in event's; a failure to open is reported where
+    // the envelope is opened, and the rest here.
+    const backupFacts = record.backup ? backupFactsOf(undefined, record) : undefined
+    let recovered: WebRecoverResult
+    try {
+      recovered = await this.recoverPasskey({
+        credentialId,
+        signal,
+        ...(own ? { own } : {}),
+        ...(phone ? { phone } : {}),
+      })
+    } catch (err) {
+      if (backupFacts && isPasskeyCancelled(err)) noteBackupSignIn("cancelled", backupFacts)
+      else if (backupFacts && isPasskeyPolicyError(err)) noteBackupSignIn("refused", backupFacts)
+      throw err
+    }
+    // The sheet was held to the session's credential; only its own record's answer may unlock it.
+    if (recovered.credentialId !== credentialId || recovered.expectedAddress !== record.l2Address) {
+      throw new Error(UNASKED_PASSKEY_MESSAGE)
+    }
     let msk: Fr
     try {
       msk = await selectRecoveredMsk(recovered, (candidate) =>
@@ -1121,6 +1207,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       stillOwns,
     )
     if (!committed) throw new SessionChangedError()
+    if (backupFacts) noteBackupSignIn("succeeded", recovered.backupFacts ?? backupFacts)
   }
 
   /**
@@ -1199,10 +1286,26 @@ export class WebAlphaAuthService implements AlphaAuthService {
       asked?.own,
       asked?.phone,
     )
+    // The sheet was held to the named credential; an answer from any other is not the session's.
+    if (rootId && assertion.credentialId !== rootId) throw new Error(UNASKED_PASSKEY_MESSAGE)
     const record = await this.openingRecord(assertion.credentialId)
-    // The sheet was held to the recorded credential; an answer from any other is not the session's.
-    if (known && !record) throw new Error(UNASKED_PASSKEY_MESSAGE)
     const steered = asked?.phone === true
+    if (record?.backup) {
+      // The record's envelope names the key; the backup gate does not apply to a key that opens one.
+      const pubkeyCandidates = await candidatePubkeys(assertion)
+      if (!pubkeyCandidates.includes(normalKey(record.pubkey))) throw new RotatedCredentialError()
+      const { account, envelope } = envelopeOf(record.backup)
+      const opened = await this.openedCandidate(assertion, envelope, account, record, steered)
+      return this.recovered(
+        assertion,
+        opened.candidates,
+        hexBytes(record.pubkey),
+        setOf(record),
+        record,
+        steered,
+        { backup: record.backup, backupFacts: opened.backupFacts },
+      )
+    }
     let candidates: RecoverPasskeyResult["candidates"]
     try {
       candidates = toFrCandidates(candidatesFrom(assertion))
@@ -1268,47 +1371,61 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * A passkey identified by its credential and public key (a sign-in by tag): one assertion reads
-   * both PRF slots, and the hinted public key is checked against its signature before anything is
-   * committed. A hint the signature does not match throws, never selects a key.
-   * A record this browser already holds for the credential counts the same as in `beginRecovery`.
+   * A sign-in by tag: one assertion against the account's installed keys. The answering credential
+   * must name one of them, and its signature must carry that key, before anything is committed; a
+   * key named by its raw credential id derives the master key from the PRF, one named by the hash
+   * oxide's prefix carries opens its envelope. The sheet is held to the raw ids when every key has
+   * one; an envelope key hides its id behind a hash, so the list is then left open. A record this
+   * browser holds for the credential outranks the hint, and its set outranks the chain's list when
+   * the record is strictly ahead of it.
    */
-  async adoptKnownPasskey(hint: {
-    credentialId: string
-    pubkeyHex: string
-    signal?: AbortSignal
-    own?: PasskeyRequestScope
-    phone?: boolean
-  }): Promise<WebRecoverResult> {
+  async adoptAccountPasskey(
+    hint: AccountPasskeys & { signal?: AbortSignal; own?: PasskeyRequestScope; phone?: boolean },
+  ): Promise<WebRecoverResult> {
     const posture = this.posture()
-    // What this browser recorded about reaching the authenticator steers the sheet, as in
-    // `beginRecovery`; a credential it never saw sends nothing.
-    const known = await this.identityMap.get(hint.credentialId)
+    const { account, keys } = hint
+    const rawIds = keys.some((k) => k.parsed.kind === "envelope-prefixed")
+      ? []
+      : keys.flatMap((k) => (k.parsed.kind === "credential-id" ? [k.parsed.credentialId] : []))
+    // Steering from this browser's record applies when exactly one credential is named.
+    const pinned = rawIds.length === 1 ? rawIds[0] : undefined
+    const known = pinned ? await this.identityMap.get(pinned) : undefined
     const assertion = await this.assertForRecovery(
       posture,
       randomChallenge(),
-      [hint.credentialId],
+      rawIds.length > 0 ? rawIds : undefined,
       known?.transports,
-      await this.knownSecurityKey(hint.credentialId),
+      pinned ? await this.knownSecurityKey(pinned) : false,
       hint.signal,
       hint.own,
       hint.phone,
     )
     const record = await this.openingRecord(assertion.credentialId)
     const steered = hint.phone === true
-    let candidates: RecoverPasskeyResult["candidates"]
-    try {
-      candidates = toFrCandidates(candidatesFrom(assertion))
-    } catch (err) {
-      throw this.withObservation(err, assertion, steered, record)
-    }
-    const wanted = normalKey(hint.pubkeyHex)
+    const answer = answeringKey(keys, assertion.credentialId)
+    if (!answer) throw new HintedKeyMismatchError()
+    const wanted = normalKey(answer.key.pubkeyHex)
     if (!(await candidatePubkeys(assertion)).includes(wanted)) throw new HintedKeyMismatchError()
     // This browser's own record for the credential outranks the hint.
     if (record && !sameHex(record.pubkey, wanted)) throw new HintedKeyMismatchError()
     const pubkey = hexBytes(wanted)
-    const passkeys = record ? setOf(record) : [wanted]
-    return this.recovered(assertion, candidates, pubkey, passkeys, record, steered)
+    const listed = keys.map((k) => normalKey(k.pubkeyHex))
+    const passkeys = record && strictlyContains(setOf(record), listed) ? setOf(record) : listed
+    if (answer.by === "raw" || answer.key.parsed.kind !== "envelope-prefixed") {
+      let candidates: RecoverPasskeyResult["candidates"]
+      try {
+        candidates = toFrCandidates(candidatesFrom(assertion))
+      } catch (err) {
+        throw this.withObservation(err, assertion, steered, record)
+      }
+      return this.recovered(assertion, candidates, pubkey, passkeys, record, steered)
+    }
+    const envelope = answer.key.parsed.payload
+    const opened = await this.openedCandidate(assertion, envelope, account, record, steered)
+    return this.recovered(assertion, opened.candidates, pubkey, passkeys, record, steered, {
+      backup: { account, envelope: `0x${Buffer.from(envelope).toString("hex")}` },
+      backupFacts: opened.backupFacts,
+    })
   }
 
   /**

@@ -92,7 +92,15 @@ const { enterWithPasskey, PasskeyMismatchError } = await import(
 const { diagnoseMiss, diagnoseUnknown, lookupPasskeyByTag } = await import(
   "../src/features/onboarding/findPasskeyByTag"
 )
-const { composeWireNameHash, credentialIdToMetadata } = await import("@obsidion/front-core")
+const {
+  composeWireNameHash,
+  credentialIdHash,
+  credentialIdToMetadata,
+  deriveBootstrapKey,
+  parseKeyMetadata,
+  sealMasterKey,
+} = await import("@obsidion/front-core")
+const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
 
 const ADDR = `0x${"aa".repeat(32)}`
 const OTHER = `0x${"bb".repeat(32)}`
@@ -108,10 +116,36 @@ const registry: AnchorTier[] = [{ name: "registry", probes: [anchoring] }]
 const nameOf = (tag: string) => composeWireNameHash(tag, "zkmoney.eth")
 
 type Created = Awaited<ReturnType<WebAlphaAuthService["createPasskey"]>>
-const hint = (created: Created) => ({
-  credentialId: created.credentialId,
-  pubkeyHex: created.pubkey,
+/** The L1 account the identity read predicts for a master key under the catalog's factory. */
+const accountOf = (secret: Fr) =>
+  predictAccountAddressLocally(FACTORY, deriveBootstrapKey(secret).address)
+/** The chain's entry for a sign-up key: its raw credential id as metadata. */
+const rootKey = (created: Created) => {
+  const metadata = credentialIdToMetadata(created.credentialId)
+  return { pubkeyHex: created.pubkey, metadata, parsed: parseKeyMetadata(metadata) }
+}
+/** The chain's entry for a backup key: oxide's prefix over the id's hash, then its envelope. */
+const backupKey = (created: Created, envelope: Uint8Array) => {
+  const metadata = `0x01${credentialIdHash(created.credentialId).slice(2)}${Buffer.from(
+    envelope,
+  ).toString("hex")}` as const
+  return { pubkeyHex: created.pubkey, metadata, parsed: parseKeyMetadata(metadata) }
+}
+/** What a tag read hands the sign-in: the account `created`'s master key opens, and its keys. */
+const hint = (created: Created, keys = [rootKey(created)]) => ({
+  account: accountOf(created.secretKey),
+  l2Address: ADDR,
+  keys,
 })
+/** `created`'s master key sealed for `holder`, under the PRF the fake returns for it. */
+const sealFor = (ceremony: FakePasskeyCeremony, holder: Created, created: Created) =>
+  sealMasterKey({
+    masterKey: new Uint8Array(created.secretKey.toBuffer()),
+    prfOutput: ceremony.prfFor(holder.credentialId, "first"),
+    slot: "first",
+    account: accountOf(created.secretKey),
+    credentialId: holder.credentialId,
+  })
 
 /** A wallet whose address derivation recognises exactly `secret`. */
 function walletFor(secret: Fr, over: Record<string, unknown> = {}) {
@@ -328,6 +362,118 @@ describe("enterWithPasskey under a credential hint", () => {
     nothingAdopted(wallet)
     expect(await service.rootCredentialId()).toBeUndefined()
     expect(service.isUnlocked()).toBe(false)
+  })
+
+  it("a backup passkey among the account's keys opens its envelope and enters as the tag, recorded as a backup", async () => {
+    const { service, ceremony, map } = phone()
+    const a = await service.createPasskey("@alice")
+    const b = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, b, a)
+    const keys = [rootKey(a), backupKey(b, envelope)]
+    ceremony.asserts.length = 0
+    ceremony.opts.assertOverride = () => b.credentialId
+    const wallet = walletFor(a.secretKey)
+    const result = await enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
+      gate: gateFor().gate,
+      tiers: registry,
+      hints: hint(a, keys),
+    })
+    expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
+    // An envelope key hides its id behind a hash, so the sheet was left open.
+    expect(ceremony.asserts).toEqual([undefined])
+    expect((await service.getSecretKey())?.toString()).toBe(a.secretKey.toString())
+    expect(getActiveCredentialId()).toBe(b.credentialId)
+    expect(await map.get(b.credentialId)).toMatchObject({
+      pubkey: b.pubkey,
+      isMskRoot: false,
+      backup: {
+        account: accountOf(a.secretKey),
+        envelope: `0x${Buffer.from(envelope).toString("hex")}`,
+      },
+      passkeySet: [a.pubkey, b.pubkey],
+    })
+    expect(h.addWebauthnAccount).toHaveBeenCalledWith(
+      "Account 1",
+      `${ADDR}:complete`,
+      expect.objectContaining({ credentialId: b.credentialId, pubkey: b.pubkey }),
+    )
+  })
+
+  it("a backup passkey whose envelope does not open is the envelope refusal, nothing written", async () => {
+    const { service, ceremony } = phone()
+    const a = await service.createPasskey("@alice")
+    const b = await service.createPasskey("@alice")
+    // Sealed under the root's PRF, not the backup's.
+    const envelope = await sealFor(ceremony, a, a)
+    ceremony.opts.assertOverride = () => b.credentialId
+    const wallet = walletFor(a.secretKey)
+    await expect(
+      enterWithPasskey(wallet, config, "alice", {
+        contractService: {} as never,
+        gate: gateFor().gate,
+        tiers: registry,
+        hints: hint(a, [rootKey(a), backupKey(b, envelope)]),
+      }),
+    ).rejects.toMatchObject({ name: "PasskeyEnvelopeError", reason: "decrypt" })
+    nothingAdopted(wallet)
+    expect(service.isUnlocked()).toBe(false)
+  })
+
+  it("a tag whose account the key does not open enters nothing: unknown, with the evidence", async () => {
+    const { service } = phone()
+    const a = await service.createPasskey("@alice")
+    const wallet = walletFor(a.secretKey)
+    const result = await enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
+      gate: gateFor().gate,
+      tiers: registry,
+      hints: { ...hint(a), account: `0x${"99".repeat(20)}` },
+    })
+    expect(result).toMatchObject({
+      entered: false,
+      reason: "unknown",
+      credentialId: a.credentialId,
+      storedAddressMismatch: false,
+    })
+    nothingAdopted(wallet)
+    expect(service.isUnlocked()).toBe(false)
+  })
+
+  it("an unhinted sign-in whose key alone does not open the named account is sent to the tag field", async () => {
+    const { service } = phone()
+    const a = await service.createPasskey("@alice")
+    // The account holds a second key: under its whole set the address is the registry's, under
+    // this key alone another, which is all an unhinted sign-in can derive.
+    const wallet = walletFor(Fr.random(), {
+      deriveAccountAddress: async (msk: Fr) => ({
+        toString: () => (msk.equals(a.secretKey) ? OTHER : ELSEWHERE),
+      }),
+    })
+    const anchorsOther: AnchorTier[] = [
+      {
+        name: "registry",
+        probes: [async (_msk, address) => (address === OTHER ? "anchored" : "absent")],
+      },
+    ]
+    await expect(
+      enterWithPasskey(wallet, config, undefined, {
+        contractService: {} as never,
+        gate: gateFor().gate,
+        tiers: anchorsOther,
+      }),
+    ).rejects.toMatchObject({ name: "PasskeySetUnreadError" })
+    nothingAdopted(wallet)
+    // Pinned to the account's keys, the key is settled by the read: the mismatch stays the identity's.
+    await expect(
+      enterWithPasskey(wallet, config, "alice", {
+        contractService: {} as never,
+        gate: gateFor().gate,
+        tiers: anchorsOther,
+        hints: hint(a),
+      }),
+    ).rejects.toMatchObject({ name: "UnverifiedOxideIdentityError" })
+    nothingAdopted(wallet)
   })
 
   it("a hint that names a key other than this browser's record for the credential is the same refusal", async () => {
@@ -551,7 +697,9 @@ describe("enterWithPasskey under a credential hint", () => {
           contractService: {} as never,
           gate: gateFor().gate,
           tiers: registry,
-          hints: hint(a),
+          // A tag pins an account the registry names; a remembered credential enters an unnamed
+          // account's signup too.
+          hints: named ? hint(a) : { credentialId: a.credentialId },
           signal: cancel.signal,
         }),
       ).rejects.toSatisfy(isGateCancelled)
@@ -726,7 +874,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     expect(await service.rootCredentialId()).toBeUndefined()
   })
 
-  it("while the account is being built: no record, no commit", async () => {
+  it("while the account is being built: the commit stands, nothing is persisted after the cancel", async () => {
     const { service } = phone()
     const a = await service.createPasskey("@alice")
     const building = deferred<typeof account>()
@@ -744,8 +892,9 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     cancel.abort()
     building.resolve(account)
     await expect(entering).rejects.toSatisfy(isGateCancelled)
-    expect(await service.rootCredentialId()).toBeUndefined()
-    expect(service.isUnlocked()).toBe(false)
+    // The account is built after the commit, so the record and the key were already written.
+    expect(await service.rootCredentialId()).toBe(a.credentialId)
+    expect(service.isUnlocked()).toBe(true)
     expect(h.addWebauthnAccount).not.toHaveBeenCalled()
   })
 
@@ -879,24 +1028,54 @@ describe("lookupPasskeyByTag", () => {
       xmtpAddress: "0xeoa",
     })
 
-  it("two keys on-chain: the first in order is the candidate, and more were there", async () => {
+  it("two keys on-chain: both are listed in order, root and backup alike, and more were there", async () => {
     resolved()
+    const prefixed = `0x01${credentialIdHash(id(2)).slice(2)}${"00".repeat(62)}` as const
     h.readAuthKeysCounted.mockResolvedValue({
       entries: [
         { key: key(0x10), metadata: credentialIdToMetadata(id(1)) },
-        { key: key(0x20), metadata: credentialIdToMetadata(id(2)) },
+        { key: key(0x20), metadata: prefixed },
       ],
       authKeyCount: 2,
     })
     expect(await lookupPasskeyByTag("alice")).toEqual({
       kind: "resolved",
       tag: "alice",
-      candidate: { credentialId: id(1), pubkeyHex: `${"10".repeat(32)}${"11".repeat(32)}` },
+      account: ACCOUNT,
       l2Address: ADDR,
+      keys: [
+        {
+          pubkeyHex: `${"10".repeat(32)}${"11".repeat(32)}`,
+          metadata: credentialIdToMetadata(id(1)),
+          parsed: { kind: "credential-id", credentialId: id(1) },
+        },
+        {
+          pubkeyHex: `${"20".repeat(32)}${"21".repeat(32)}`,
+          metadata: prefixed,
+          parsed: expect.objectContaining({
+            kind: "envelope-prefixed",
+            credentialIdHash: credentialIdHash(id(2)),
+          }),
+        },
+      ],
       moreKeys: true,
     })
     expect(h.resolveSignInTagForCommit).toHaveBeenCalledWith("alice")
     expect(h.readAuthKeysCounted).toHaveBeenCalledWith(ACCOUNT, 8)
+  })
+
+  it("more keys than the read covers is inconclusive", async () => {
+    resolved()
+    const eight = Array.from({ length: 8 }, (_, i) => ({
+      key: key(0x30 + i),
+      metadata: credentialIdToMetadata(id(20 + i)),
+    }))
+    h.readAuthKeysCounted.mockResolvedValue({ entries: eight, authKeyCount: 9 })
+    expect(await lookupPasskeyByTag("alice")).toEqual({
+      kind: "inconclusive",
+      tag: "alice",
+      account: ACCOUNT,
+    })
   })
 
   it("one key: no more keys", async () => {
@@ -919,7 +1098,10 @@ describe("lookupPasskeyByTag", () => {
     })
     expect(await lookupPasskeyByTag("alice")).toMatchObject({
       kind: "resolved",
-      candidate: expect.objectContaining({ credentialId: id(1) }),
+      keys: [
+        expect.objectContaining({ parsed: { kind: "credential-id", credentialId: id(1) } }),
+        expect.objectContaining({ parsed: { kind: "unknown" } }),
+      ],
       moreKeys: true,
     })
   })
@@ -979,6 +1161,18 @@ describe("diagnoseMiss", () => {
     resolve()
     h.readAuthKeysCounted.mockResolvedValue({ entries: [entry(0x10, 1)], authKeyCount: 1 })
     expect(await diagnoseMiss(evidence(), "alice")).toBe("NOT_REPRODUCED_HERE")
+  })
+
+  it("a backup entry names the credential by the hash oxide's prefix carries", async () => {
+    resolve()
+    const backup = {
+      key: key(0x10),
+      metadata: `0x01${credentialIdHash(id(1)).slice(2)}${"00".repeat(62)}` as const,
+    }
+    h.readAuthKeysCounted.mockResolvedValue({ entries: [backup], authKeyCount: 1 })
+    expect(await diagnoseMiss(evidence({ addresses: [ADDR] }), "alice")).toBe("REGISTRY_UNANCHORED")
+    expect(await diagnoseMiss(evidence(), "alice")).toBe("NOT_REPRODUCED_HERE")
+    expect(await diagnoseMiss(evidence({ credentialId: id(2) }), "alice")).toBe("DIFFERENT_PASSKEY")
   })
 
   it("a credential absent from a complete set is a different passkey", async () => {

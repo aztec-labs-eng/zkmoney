@@ -75,6 +75,11 @@ describe("parseAuthenticatorDataFlags", () => {
     })
   })
 
+  it("reads UV apart from user presence", () => {
+    expect(parseAuthenticatorDataFlags(authData(0x05)).userVerified).toBe(true)
+    expect(parseAuthenticatorDataFlags(authData(0x09)).userVerified).toBe(false)
+  })
+
   it("reports attested credential data on a registration response", () => {
     expect(parseAuthenticatorDataFlags(authData(0x5d, 80)).attestedCredentialData).toBe(true)
   })

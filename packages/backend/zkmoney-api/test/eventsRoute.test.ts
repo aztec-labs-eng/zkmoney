@@ -764,6 +764,7 @@ describe("POST /events", () => {
         "passkey_wrong_credential",
         "registry_unanchored",
         "passkey_key_mismatch",
+        "backup_envelope_failed",
       ]
       for (const code of byTagCodes) {
         await post2({
@@ -1581,12 +1582,22 @@ describe("POST /events", () => {
         await postHandoff({
           event: "onboarding_in_app_exit",
           platform: "web-signup",
-          props: { when: "after_miss", in_app: "android_other", screen: "enter", control: "copy_link" },
+          props: {
+            when: "after_miss",
+            in_app: "android_other",
+            screen: "enter",
+            control: "copy_link",
+          },
         })
         await postHandoff({
           event: "onboarding_in_app_exit",
           platform: "web-signup",
-          props: { when: "after_override", in_app: "android_x", screen: "passkey", control: "try_anyway" },
+          props: {
+            when: "after_override",
+            in_app: "android_x",
+            screen: "passkey",
+            control: "try_anyway",
+          },
         })
         expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual([
           { when: "up_front", in_app: "ios_x", screen: "onboarding" },

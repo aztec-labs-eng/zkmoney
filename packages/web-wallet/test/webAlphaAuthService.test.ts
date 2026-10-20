@@ -1,7 +1,17 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 // @vitest-environment node
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
-import { StoredAddressMismatchError, selectRecoveredMsk } from "@obsidion/front-core"
+import type { PrfSlot } from "@obsidion/core/types"
+import {
+  type InstalledPasskey,
+  PasskeyEnvelopeError,
+  StoredAddressMismatchError,
+  credentialIdHash,
+  credentialIdToMetadata,
+  parseKeyMetadata,
+  sealMasterKey,
+  selectRecoveredMsk,
+} from "@obsidion/front-core"
 import { deriveMskFromPrfOutput } from "@obsidion/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { walletStorage } from "../src/platform/storage/walletStorage"
@@ -19,6 +29,7 @@ import {
 } from "@obsidion/passkey-web"
 import { localRefusalCount, noteLocalRefusal } from "../src/platform/auth/localRefusals"
 import { statusForAttempt } from "../src/platform/auth/passkeyAttemptScope"
+import { UNASKED_PASSKEY_MESSAGE } from "../src/platform/auth/unaskedPasskey"
 import { WebAlphaAuthService, isUnsettled } from "../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../src/platform/auth/WebPasskeyIdentityMap"
 import {
@@ -34,9 +45,15 @@ import {
 import {
   FakePasskeyCeremony,
   type FakeCeremonyOptions,
+  type FakeRoute,
   MemoryStorage,
 } from "./support/fakePasskeyCeremony"
 import { testWalletDbs } from "./support/fakeWalletDb"
+
+const h = vi.hoisted(() => ({ noteBackupSignIn: vi.fn() }))
+vi.mock("../src/features/onboarding/backupSignIn", () => ({
+  noteBackupSignIn: h.noteBackupSignIn,
+}))
 
 type ServiceOptions = FakeCeremonyOptions & {
   posture?: DevicePosture
@@ -93,6 +110,41 @@ const deriveFor =
       : "0xother"
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+type Passkey = Awaited<ReturnType<WebAlphaAuthService["createPasskey"]>>
+/** The L1 account a tag read names; the envelopes below are bound to it. */
+const ACCOUNT = `0x${"11".repeat(20)}` as const
+/** The chain's entry for a sign-up key: its raw credential id as metadata. */
+const rootKey = (created: Passkey): InstalledPasskey => {
+  const metadata = credentialIdToMetadata(created.credentialId)
+  return { pubkeyHex: created.pubkey, metadata, parsed: parseKeyMetadata(metadata) }
+}
+/** The chain's entry for a backup key: oxide's prefix over the id's hash, then its envelope. */
+const backupKey = (created: Passkey, envelope: Uint8Array): InstalledPasskey => {
+  const metadata = `0x01${credentialIdHash(created.credentialId).slice(2)}${Buffer.from(
+    envelope,
+  ).toString("hex")}` as const
+  return { pubkeyHex: created.pubkey, metadata, parsed: parseKeyMetadata(metadata) }
+}
+/** What a tag read hands `adoptAccountPasskey`: the account and its listed keys. */
+const accountOf = (...keys: InstalledPasskey[]) => ({ account: ACCOUNT, keys })
+/** `masterKey` sealed for `holder`, under the PRF the fake returns for it on `route`. */
+const sealFor = (
+  ceremony: FakePasskeyCeremony,
+  holder: Passkey,
+  masterKey: Fr,
+  slot: PrfSlot = "first",
+  route?: FakeRoute,
+  account: `0x${string}` = ACCOUNT,
+) =>
+  sealMasterKey({
+    masterKey: new Uint8Array(masterKey.toBuffer()),
+    prfOutput: ceremony.prfFor(holder.credentialId, slot, route),
+    slot,
+    account,
+    credentialId: holder.credentialId,
+  })
+const hex = (bytes: Uint8Array) => `0x${Buffer.from(bytes).toString("hex")}`
 
 describe("metadata consent challenge", () => {
   it("passes the exact digest to the active credential without PRF or another signing prefix", async () => {
@@ -2299,85 +2351,90 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     expect(begun.credentialId).toBe(other.credentialId)
   })
 
-  it("adoptKnownPasskey: one assertion on the hinted credential, key checked against the signature", async () => {
+  it("adoptAccountPasskey: one assertion on the listed credential, key checked against the signature", async () => {
     const { service, ceremony } = laptop()
     const created = await service.createPasskey("@alice")
     service.clear()
     ceremony.asserts = []
 
-    const adopted = await service.adoptKnownPasskey({
-      credentialId: created.credentialId,
-      pubkeyHex: created.pubkey,
-    })
+    const adopted = await service.adoptAccountPasskey(accountOf(rootKey(created)))
     expect(ceremony.asserts).toEqual([[created.credentialId]])
     expect(adopted.pubkey).toBe(created.pubkey)
     expect(adopted.candidates.first?.toString()).toBe(created.secretKey.toString())
     expect(adopted.candidates.second).toBeDefined()
+    expect(adopted.passkeys).toEqual([created.pubkey])
+    expect(adopted.backup).toBeUndefined()
 
+    // The list names the credential under another key: not the one its signature recovers.
     const other = await service.createPasskey("@bob")
     await expect(
-      service.adoptKnownPasskey({
-        credentialId: created.credentialId,
-        pubkeyHex: other.pubkey,
-      }),
+      service.adoptAccountPasskey(accountOf({ ...rootKey(created), pubkeyHex: other.pubkey })),
     ).rejects.toMatchObject({ name: "HintedKeyMismatchError" })
+    // A credential the list does not name answers: the same refusal.
+    ceremony.opts.assertOverride = () => other.credentialId
+    await expect(service.adoptAccountPasskey(accountOf(rootKey(created)))).rejects.toMatchObject({
+      name: "HintedKeyMismatchError",
+    })
   })
 
-  it("adoptKnownPasskey refuses a device-bound passkey on the device that holds it", async () => {
+  it("adoptAccountPasskey holds the sheet to every raw id and adopts the one that answers", async () => {
+    const { service, ceremony } = laptop()
+    const a = await service.createPasskey("@alice")
+    const b = await service.createPasskey("@alice")
+    service.clear()
+    ceremony.asserts = []
+    ceremony.opts.assertOverride = () => b.credentialId
+    const adopted = await service.adoptAccountPasskey(accountOf(rootKey(a), rootKey(b)))
+    expect(ceremony.asserts).toEqual([[a.credentialId, b.credentialId]])
+    expect(adopted.credentialId).toBe(b.credentialId)
+    expect(adopted.pubkey).toBe(b.pubkey)
+    expect(adopted.candidates.first?.toString()).toBe(b.secretKey.toString())
+    expect(adopted.passkeys).toEqual([a.pubkey, b.pubkey])
+  })
+
+  it("adoptAccountPasskey refuses a device-bound passkey on the device that holds it", async () => {
     const { service, ceremony } = phone()
     const created = await service.createPasskey("@alice")
     ceremony.opts.backupEligible = false
-    await expect(
-      service.adoptKnownPasskey({ credentialId: created.credentialId, pubkeyHex: created.pubkey }),
-    ).rejects.toMatchObject({ name: "DeviceBoundPasskeyError" })
+    await expect(service.adoptAccountPasskey(accountOf(rootKey(created)))).rejects.toMatchObject({
+      name: "DeviceBoundPasskeyError",
+    })
   })
 
-  it("adoptKnownPasskey accepts a security key, which reports no backup", async () => {
+  it("adoptAccountPasskey accepts a security key, which reports no backup", async () => {
     const { service } = laptop({
       manager: "security-key",
       transports: ["usb"],
       backupEligible: false,
     })
     const created = await service.createPasskey("@alice")
-    const adopted = await service.adoptKnownPasskey({
-      credentialId: created.credentialId,
-      pubkeyHex: created.pubkey,
-    })
+    const adopted = await service.adoptAccountPasskey(accountOf(rootKey(created)))
     expect(adopted.candidates.first?.toString()).toBe(created.secretKey.toString())
   })
 
-  it("adoptKnownPasskey sends a recorded hardware key's transports on a laptop, so the sheet opens on the key", async () => {
+  it("adoptAccountPasskey sends a recorded hardware key's transports on a laptop, so the sheet opens on the key", async () => {
     const { service, ceremony } = laptop(KEY)
     const created = await service.createPasskey("@alice")
     await record(service, created, "0xalice")
     service.clear()
-    await service.adoptKnownPasskey({
-      credentialId: created.credentialId,
-      pubkeyHex: created.pubkey,
-    })
+    await service.adoptAccountPasskey(accountOf(rootKey(created)))
     expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["usb"])
   })
 
-  it("adoptKnownPasskey sends nothing for a synced record on a laptop: a hybrid list would hide the local copy", async () => {
+  it("adoptAccountPasskey sends nothing for a synced record on a laptop: a hybrid list would hide the local copy", async () => {
     const { service, ceremony } = laptop({ transports: ["hybrid", "internal"] })
     const created = await service.createPasskey("@alice")
     await record(service, created, "0xalice")
     service.clear()
-    await service.adoptKnownPasskey({
-      credentialId: created.credentialId,
-      pubkeyHex: created.pubkey,
-    })
+    await service.adoptAccountPasskey(accountOf(rootKey(created)))
     expect(ceremony.assertRequests.at(-1)!.transports).toBeUndefined()
   })
 
-  it("adoptKnownPasskey sends nothing for a credential with no record, or with only an inferred list", async () => {
+  it("adoptAccountPasskey sends nothing for a credential with no record, or with only an inferred list", async () => {
     const { service, ceremony, storage } = laptop(KEY)
     const created = await service.createPasskey("@alice")
     service.clear()
-    await service.adoptKnownPasskey({
-      credentialId: created.credentialId,
-      pubkeyHex: created.pubkey,
-    })
+    await service.adoptAccountPasskey(accountOf(rootKey(created)))
     expect(ceremony.assertRequests.at(-1)!.transports).toBeUndefined()
 
     await service.recordRecoveryMetadata({
@@ -2393,24 +2450,18 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
       ["usb"],
     )
     service.clear()
-    await service.adoptKnownPasskey({
-      credentialId: created.credentialId,
-      pubkeyHex: created.pubkey,
-    })
+    await service.adoptAccountPasskey(accountOf(rootKey(created)))
     // The inference steers signatures (`steeringFor`); the recovery assertion sends only a creation list.
     expect(ceremony.assertRequests.at(-1)!.transports).toBeUndefined()
   })
 
-  it("adoptKnownPasskey names a security key on a laptop only for a credential known to be one", async () => {
+  it("adoptAccountPasskey names a security key on a laptop only for a credential known to be one", async () => {
     // A recorded hardware key: named, so the sheet keeps its row and a manager's extension stands aside.
     const key = laptop(KEY)
     const created = await key.service.createPasskey("@alice")
     await record(key.service, created, "0xalice")
     key.service.clear()
-    await key.service.adoptKnownPasskey({
-      credentialId: created.credentialId,
-      pubkeyHex: created.pubkey,
-    })
+    await key.service.adoptAccountPasskey(accountOf(rootKey(created)))
     expect(key.ceremony.assertRequests.at(-1)!.hints).toEqual(["client-device", "security-key"])
 
     // A synced record: not named, so the extension may answer from its copy.
@@ -2418,64 +2469,267 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     const made = await synced.service.createPasskey("@alice")
     await record(synced.service, made, "0xalice")
     synced.service.clear()
-    await synced.service.adoptKnownPasskey({
-      credentialId: made.credentialId,
-      pubkeyHex: made.pubkey,
-    })
+    await synced.service.adoptAccountPasskey(accountOf(rootKey(made)))
     expect(synced.ceremony.assertRequests.at(-1)!.hints).toEqual(["client-device"])
 
     // No record: not named either. The key that answers teaches the session, so the next request names one.
     const unseen = laptop(KEY)
     const fresh = await unseen.service.createPasskey("@alice")
     unseen.service.clear()
-    await unseen.service.adoptKnownPasskey({
-      credentialId: fresh.credentialId,
-      pubkeyHex: fresh.pubkey,
-    })
+    await unseen.service.adoptAccountPasskey(accountOf(rootKey(fresh)))
     expect(unseen.ceremony.assertRequests.at(-1)!.hints).toEqual(["client-device"])
-    await unseen.service.adoptKnownPasskey({
-      credentialId: fresh.credentialId,
-      pubkeyHex: fresh.pubkey,
-    })
+    await unseen.service.adoptAccountPasskey(accountOf(rootKey(fresh)))
     expect(unseen.ceremony.assertRequests.at(-1)!.hints).toEqual(["client-device", "security-key"])
   })
 
-  it("adoptKnownPasskey on a phone passes a record's list through, as beginRecovery does", async () => {
+  it("adoptAccountPasskey on a phone passes a record's list through, as beginRecovery does", async () => {
     const { service, ceremony } = phone({ transports: ["hybrid", "internal"] })
     const created = await service.createPasskey("@alice")
     await record(service, created, "0xalice")
     service.clear()
-    await service.adoptKnownPasskey({
-      credentialId: created.credentialId,
-      pubkeyHex: created.pubkey,
-    })
+    await service.adoptAccountPasskey(accountOf(rootKey(created)))
     expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["hybrid", "internal"])
   })
 
-  it("adoptKnownPasskey honours this browser's record: its address anchors, a rotated credential is refused", async () => {
+  it("adoptAccountPasskey honours this browser's record: its address anchors, a record under another key is refused", async () => {
     const { service } = laptop()
     const created = await service.createPasskey("@alice")
     await record(service, created, "0xalice")
     service.clear()
-    const hint = {
-      credentialId: created.credentialId,
-      pubkeyHex: created.pubkey,
-    }
+    const hint = accountOf(rootKey(created))
 
-    const adopted = await service.adoptKnownPasskey(hint)
+    const adopted = await service.adoptAccountPasskey(hint)
     expect(adopted.expectedAddress).toBe("0xalice")
     expect(adopted.preferredSlot).toBe("first")
     expect(adopted.hasPersistedSlot).toBe(true)
 
+    const other = await service.createPasskey("@bob")
     await service.recordRecoveryMetadata({
       credentialId: created.credentialId,
       l2Address: "0xalice",
-      pubkey: created.pubkey,
+      pubkey: other.pubkey,
+      isMskRoot: true,
+    })
+    await expect(service.adoptAccountPasskey(hint)).rejects.toMatchObject({
+      name: "HintedKeyMismatchError",
+    })
+  })
+})
+
+describe("WebAlphaAuthService backup passkeys", () => {
+  const ADDR = `0x${"aa".repeat(32)}`
+  beforeEach(() => h.noteBackupSignIn.mockClear())
+
+  it("a backup key's assertion opens its envelope: the sheet is left open, the master key is the envelope's", async () => {
+    const { service, ceremony } = phone()
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, backup, root.secretKey, "second")
+    service.clear()
+    ceremony.asserts = []
+    ceremony.opts.assertOverride = () => backup.credentialId
+    const adopted = await service.adoptAccountPasskey(
+      accountOf(rootKey(root), backupKey(backup, envelope)),
+    )
+    expect(ceremony.asserts).toEqual([undefined])
+    expect(adopted.credentialId).toBe(backup.credentialId)
+    expect(adopted.pubkey).toBe(backup.pubkey)
+    expect(adopted.candidates.first).toBeUndefined()
+    expect(adopted.candidates.second?.toString()).toBe(root.secretKey.toString())
+    expect(adopted.passkeys).toEqual([root.pubkey, backup.pubkey])
+    expect(adopted.backup).toEqual({ account: ACCOUNT, envelope: hex(envelope) })
+    expect(adopted.backupFacts).toEqual({ backupEligible: true })
+    expect(h.noteBackupSignIn).not.toHaveBeenCalled()
+  })
+
+  it("the root key answering the same list derives from its PRF, as it always did", async () => {
+    const { service, ceremony } = phone()
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, backup, root.secretKey)
+    service.clear()
+    ceremony.opts.assertOverride = () => root.credentialId
+    const adopted = await service.adoptAccountPasskey(
+      accountOf(rootKey(root), backupKey(backup, envelope)),
+    )
+    expect(adopted.credentialId).toBe(root.credentialId)
+    expect(adopted.candidates[root.prfSlot ?? "first"]?.toString()).toBe(root.secretKey.toString())
+    expect(adopted.backup).toBeUndefined()
+    expect(adopted.passkeys).toEqual([root.pubkey, backup.pubkey])
+  })
+
+  it("a device-bound backup opens on its device, where a device-bound root is refused", async () => {
+    const { service, ceremony } = phone()
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, backup, root.secretKey)
+    service.clear()
+    ceremony.opts.backupEligible = false
+    const keys = accountOf(rootKey(root), backupKey(backup, envelope))
+    ceremony.opts.assertOverride = () => backup.credentialId
+    const adopted = await service.adoptAccountPasskey(keys)
+    expect(adopted.candidates.first?.toString()).toBe(root.secretKey.toString())
+    expect(adopted.backupFacts).toEqual({ backupEligible: false })
+    ceremony.opts.assertOverride = () => root.credentialId
+    await expect(service.adoptAccountPasskey(keys)).rejects.toMatchObject({
+      name: "DeviceBoundPasskeyError",
+    })
+  })
+
+  it("an answer without user verification does not open the envelope: failed, observed", async () => {
+    const { service, ceremony } = phone({ userVerified: false })
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, backup, root.secretKey)
+    service.clear()
+    ceremony.opts.assertOverride = () => backup.credentialId
+    const err = await service
+      .adoptAccountPasskey(accountOf(rootKey(root), backupKey(backup, envelope)))
+      .catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(PasskeyEnvelopeError)
+    expect(err).toMatchObject({
+      reason: "unverified",
+      observed: { credentialId: backup.credentialId, attachment: "platform" },
+    })
+    expect(h.noteBackupSignIn).toHaveBeenCalledWith("failed", { backupEligible: true })
+  })
+
+  it("an envelope for another account, or sealed under another passkey's PRF, does not open", async () => {
+    const { service, ceremony } = phone()
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    service.clear()
+    const elsewhere = await sealFor(
+      ceremony,
+      backup,
+      root.secretKey,
+      "first",
+      undefined,
+      `0x${"22".repeat(20)}`,
+    )
+    ceremony.opts.assertOverride = () => backup.credentialId
+    await expect(
+      service.adoptAccountPasskey(accountOf(rootKey(root), backupKey(backup, elsewhere))),
+    ).rejects.toMatchObject({ name: "PasskeyEnvelopeError", reason: "decrypt" })
+    const rootsPrf = await sealFor(ceremony, root, root.secretKey)
+    ceremony.opts.assertOverride = () => backup.credentialId
+    await expect(
+      service.adoptAccountPasskey(accountOf(rootKey(root), backupKey(backup, rootsPrf))),
+    ).rejects.toMatchObject({ name: "PasskeyEnvelopeError", reason: "decrypt" })
+    expect(h.noteBackupSignIn).toHaveBeenCalledTimes(2)
+  })
+
+  it("a local copy whose PRF diverges from the one the envelope was sealed under does not open it", async () => {
+    const { service, ceremony } = laptop({ routeFromRequest: true, divergent: true })
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    // Sealed where the backup was added: on the phone, over the cross-device route.
+    const envelope = await sealFor(ceremony, backup, root.secretKey, "first", "cross-device")
+    service.clear()
+    ceremony.opts.assertOverride = () => backup.credentialId
+    await expect(
+      service.adoptAccountPasskey(accountOf(rootKey(root), backupKey(backup, envelope))),
+    ).rejects.toMatchObject({ name: "PasskeyEnvelopeError", reason: "decrypt" })
+  })
+
+  it("a record strictly ahead of the chain's list wins the set; otherwise the list does", async () => {
+    const { service, ceremony } = phone()
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    const later = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, backup, root.secretKey)
+    const listed = accountOf(rootKey(root), backupKey(backup, envelope))
+    ceremony.opts.assertOverride = () => backup.credentialId
+    await service.recordRecoveryMetadata({
+      credentialId: backup.credentialId,
+      l2Address: ADDR,
+      pubkey: backup.pubkey,
       isMskRoot: false,
+      backup: { account: ACCOUNT, envelope: hex(envelope) },
+      passkeySet: [root.pubkey, backup.pubkey, later.pubkey],
     })
-    await expect(service.adoptKnownPasskey(hint)).rejects.toMatchObject({
-      name: "RotatedCredentialError",
+    expect((await service.adoptAccountPasskey(listed)).passkeys).toEqual([
+      root.pubkey,
+      backup.pubkey,
+      later.pubkey,
+    ])
+    // A record of the same size, or one missing a listed key, is not ahead of the chain.
+    await service.recordRecoveryMetadata({
+      credentialId: backup.credentialId,
+      l2Address: ADDR,
+      pubkey: backup.pubkey,
+      isMskRoot: false,
+      backup: { account: ACCOUNT, envelope: hex(envelope) },
+      passkeySet: [backup.pubkey, later.pubkey],
     })
+    ceremony.opts.assertOverride = () => backup.credentialId
+    expect((await service.adoptAccountPasskey(listed)).passkeys).toEqual([
+      root.pubkey,
+      backup.pubkey,
+    ])
+  })
+
+  it("an unlock on a backup record opens the envelope under the record's set and reports the sign-in", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, ceremony } = phone({ aaguid: GPM_AAGUID })
+      const root = await service.createPasskey("@alice")
+      const backup = await service.createPasskey("@alice")
+      const envelope = await sealFor(ceremony, backup, root.secretKey)
+      const passkeys = [root.pubkey, backup.pubkey]
+      await service.recordRecoveryMetadata({
+        credentialId: backup.credentialId,
+        l2Address: ADDR,
+        pubkey: backup.pubkey,
+        prfSlot: "first",
+        prfAaguid: GPM_AAGUID,
+        isMskRoot: false,
+        backup: { account: ACCOUNT, envelope: hex(envelope) },
+        passkeySet: passkeys,
+      })
+      await service.commitSecret({
+        secretKey: root.secretKey,
+        authProvider: service.providerFor({
+          credentialId: backup.credentialId,
+          pubkeyHex: backup.pubkey,
+          passkeys,
+        }),
+      })
+      service.clear()
+      ceremony.asserts = []
+      const derive = vi.fn(deriveFor(root, ADDR, passkeys))
+      await service.unlock(derive, {})
+      expect(service.isUnlocked()).toBe(true)
+      expect(ceremony.asserts).toEqual([[backup.credentialId]])
+      expect(derive).toHaveBeenCalledWith(root.secretKey, passkeys)
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith("succeeded", {
+        backupEligible: true,
+        aaguid: GPM_AAGUID,
+      })
+
+      service.clear()
+      h.noteBackupSignIn.mockClear()
+      ceremony.opts.assertOverride = () => {
+        throw new DOMException("Dismissed", "NotAllowedError")
+      }
+      await expect(service.unlock(derive, {})).rejects.toBeDefined()
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith("cancelled", { aaguid: GPM_AAGUID })
+    } finally {
+      restore()
+    }
+  })
+
+  it("a sheet held to one credential refuses another's answer", async () => {
+    const { service, ceremony } = phone()
+    const alice = await service.createPasskey("@alice")
+    const bob = await service.createPasskey("@bob")
+    await record(service, alice, ADDR)
+    service.clear()
+    ceremony.opts.assertOverride = () => bob.credentialId
+    await expect(service.recoverPasskey({ credentialId: alice.credentialId })).rejects.toThrow(
+      UNASKED_PASSKEY_MESSAGE,
+    )
+    expect(service.isUnlocked()).toBe(false)
   })
 })
 
@@ -3189,19 +3443,22 @@ describe("WebAlphaAuthService and the account's key set", () => {
     const { service, ceremony } = laptop()
     const created = await service.createPasskey("@alice")
     const passkeys = [OTHER, created.pubkey]
+    const sealed = await sealFor(ceremony, created, created.secretKey)
+    const backup = { account: ACCOUNT, envelope: hex(sealed) }
     await recordWith(service, created, {
       isMskRoot: false,
-      backup: BACKUP,
+      backup,
       passkeySet: [`0x${OTHER.toUpperCase()}`, created.pubkey],
     })
     service.clear()
     const recovered = await service.recoverPasskey({ credentialId: created.credentialId })
     expect(recovered.passkeys).toEqual(passkeys)
-    expect(recovered.backup).toEqual(BACKUP)
-    const hint = { credentialId: created.credentialId, pubkeyHex: created.pubkey }
-    const hinted = await service.adoptKnownPasskey(hint)
+    expect(recovered.backup).toEqual(backup)
+    expect(recovered.candidates.first?.toString()).toBe(created.secretKey.toString())
+    const hint = accountOf(rootKey(created))
+    const hinted = await service.adoptAccountPasskey(hint)
     expect(hinted.passkeys).toEqual(passkeys)
-    expect(hinted.backup).toEqual(BACKUP)
+    expect(hinted.backup).toEqual(backup)
 
     const fresh = freshOver(ceremony)
     const begun = await fresh.beginRecovery({})
@@ -3215,7 +3472,7 @@ describe("WebAlphaAuthService and the account's key set", () => {
     await expect(begun.settle(created.pubkey, undefined, [OTHER])).rejects.toThrow(/passkey set/)
     expect((await begun.settle(created.pubkey)).passkeys).toEqual([created.pubkey])
     expect((await begun.settle()).passkeys).toEqual([created.pubkey])
-    expect((await fresh.adoptKnownPasskey(hint)).passkeys).toEqual([created.pubkey])
+    expect((await fresh.adoptAccountPasskey(hint)).passkeys).toEqual([created.pubkey])
   })
 })
 
@@ -3475,12 +3732,9 @@ describe("the wallet's own checks around the shared ceremony sequence", () => {
       ).rejects.toMatchObject({
         name: "RotatedCredentialError",
       })
-      await expect(
-        service.adoptKnownPasskey({
-          credentialId: created.credentialId,
-          pubkeyHex: created.pubkey,
-        }),
-      ).rejects.toMatchObject({ name: "RotatedCredentialError" })
+      await expect(service.adoptAccountPasskey(accountOf(rootKey(created)))).rejects.toMatchObject({
+        name: "RotatedCredentialError",
+      })
     }
   })
 })
@@ -3649,9 +3903,7 @@ describe("WebAlphaAuthService early-refusal observation", () => {
       isMskRoot: true,
     })
     service.clear()
-    const err = await service
-      .adoptKnownPasskey({ credentialId: created.credentialId, pubkeyHex: created.pubkey })
-      .catch((e) => e)
+    const err = await service.adoptAccountPasskey(accountOf(rootKey(created))).catch((e) => e)
     expect(err).toBeInstanceOf(NoPrfError)
     expect((err as { observed?: unknown }).observed).toEqual({
       credentialId: created.credentialId,
@@ -3943,11 +4195,7 @@ describe("WebAlphaAuthService steered to the phone", () => {
       isMskRoot: true,
       transports: ["internal", "hybrid"],
     })
-    await service.adoptKnownPasskey({
-      credentialId: created.credentialId,
-      pubkeyHex: created.pubkey,
-      phone: true,
-    })
+    await service.adoptAccountPasskey({ ...accountOf(rootKey(created)), phone: true })
     expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["hybrid"])
 
     const fresh = new WebAlphaAuthService({
@@ -3958,11 +4206,7 @@ describe("WebAlphaAuthService steered to the phone", () => {
       trustsAttachmentLabel: () => true,
       misreportsCrossDevice: () => false,
     })
-    await fresh.adoptKnownPasskey({
-      credentialId: created.credentialId,
-      pubkeyHex: created.pubkey,
-      phone: true,
-    })
+    await fresh.adoptAccountPasskey({ ...accountOf(rootKey(created)), phone: true })
     expect(ceremony.assertRequests.at(-1)!.transports).toEqual([
       "hybrid",
       "usb",

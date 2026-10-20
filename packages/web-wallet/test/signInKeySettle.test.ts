@@ -17,9 +17,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
   beginRecovery: vi.fn(),
-  adoptKnownPasskey: vi.fn(),
+  adoptAccountPasskey: vi.fn(),
   recoverFromCache: vi.fn(),
-  commitSecret: vi.fn(async () => true),
+  commitSecret: vi.fn(async (): Promise<number | false> => 1),
   recordRecoveryMetadata: vi.fn(),
   addWebauthnAccount: vi.fn(),
   readNameOf: vi.fn(),
@@ -35,9 +35,12 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({
     rpId: "localhost",
     beginRecovery: h.beginRecovery,
-    adoptKnownPasskey: h.adoptKnownPasskey,
+    adoptAccountPasskey: h.adoptAccountPasskey,
     recoverFromCache: h.recoverFromCache,
     commitSecret: h.commitSecret,
+    sessionHeld: () => true,
+    sessionAddress: async () => undefined,
+    markRecordsStale: () => {},
     recordRecoveryMetadata: h.recordRecoveryMetadata,
   }),
 }))
@@ -1068,7 +1071,7 @@ describe("reusePasskeyAccount settles before the address match", () => {
     const { gate, controller } = gateFor()
     h.commitSecret.mockImplementationOnce(async () => {
       controller.abort()
-      return true
+      return 1
     })
     await expect(reusePasskeyAccount(wallet, ADDR, undefined, gate)).rejects.toSatisfy(
       isGateCancelled,
@@ -1085,7 +1088,7 @@ describe("adoption builds the account only after the commit", () => {
     h.recordRecoveryMetadata.mockImplementationOnce(async () => void order.push("record"))
     h.commitSecret.mockImplementationOnce(async () => {
       order.push("commit")
-      return true
+      return 1
     })
     createObsidionAccount.mockImplementationOnce(async () => {
       order.push("account")
@@ -1122,7 +1125,7 @@ describe("adoption builds the account only after the commit", () => {
     const order: string[] = []
     h.commitSecret.mockImplementationOnce(async () => {
       order.push("commit")
-      return true
+      return 1
     })
     createObsidionAccount.mockImplementationOnce(async () => {
       order.push("account")

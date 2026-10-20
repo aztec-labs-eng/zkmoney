@@ -476,12 +476,13 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         const { ceremony, created, wallet, createObsidionAccount } = await laptopSignIn(
           "cross-device",
         )
+        const asked = ceremony.assertRequests.length
         const result = await phoneSignIn(wallet, masterKeyOnly(created.secretKey), {
           credentialId: created.credentialId,
-          pubkeyHex: created.pubkey,
         })
         expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
-        const request = ceremony.assertRequests.at(-1)!
+        // The pinned request; the key-settling second one is deliberately unsteered.
+        const request = ceremony.assertRequests[asked]!
         expect(request.hints).toEqual(PHONE_HINTS)
         expect(request.transports).toEqual(["hybrid", "usb", "nfc", "ble", "smart-card"])
         await committedTheAccount(created, createObsidionAccount)
@@ -494,10 +495,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         )
         ceremony.creds.get(created.credentialId)!.secret = new Uint8Array(32).fill(7)
         const before = held()
-        for (const hints of [
-          undefined,
-          { credentialId: created.credentialId, pubkeyHex: created.pubkey },
-        ]) {
+        for (const hints of [undefined, { credentialId: created.credentialId }]) {
           const result = await phoneSignIn(wallet, masterKeyOnly(created.secretKey), hints)
           expect(result).toMatchObject({ entered: false, reason: "unknown" })
         }

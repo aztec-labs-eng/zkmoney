@@ -17,20 +17,8 @@ import {
 import type { BoundedAuthKeys } from "./oxideRegistration"
 import { matchKind, parseKeyMetadata, type ParsedKeyMetadata } from "./passkeyEnvelope"
 
-/** A credential id shorter than this is not one any admitted authenticator mints. */
-const MIN_CREDENTIAL_ID_BYTES = 16
-/** WebAuthn's ceiling on a credential id. */
-const MAX_CREDENTIAL_ID_BYTES = 1023
 /** Output cap, and the bound the caller's key read should honour. */
 export const MAX_PASSKEY_CANDIDATES = 8
-
-/** What the pinned assertion needs: the id to ask for and the key the answer must carry. */
-export interface PasskeyCredentialCandidate {
-  /** base64url, no padding — the form WebAuthn and the identity map use. */
-  credentialId: string
-  /** Raw 64-byte `x‖y` as lowercase hex without `0x`, the form the auth service compares. */
-  pubkeyHex: string
-}
 
 /** One installed key with its metadata as read and as classified. */
 export interface InstalledPasskey {
@@ -45,9 +33,7 @@ export type PasskeyCredentialsByTag =
       kind: "resolved"
       account: Address
       l2Address: string
-      /** In on-chain order, at most {@link MAX_PASSKEY_CANDIDATES}. */
-      candidates: PasskeyCredentialCandidate[]
-      /** Every key read, in on-chain order, whatever its metadata. */
+      /** Every 64-byte key read, in on-chain order, at most {@link MAX_PASSKEY_CANDIDATES}. */
       keys: InstalledPasskey[]
       /** Whether the read covered every installed key: false when the account has more than were read. */
       complete: boolean
@@ -60,7 +46,7 @@ export type PasskeyCredentialsByTag =
   | { kind: "staleRollup" }
   /** The account holds no auth key. */
   | { kind: "noKeyInstalled"; account: Address }
-  /** Keys exist, none read carries an eligible credential id; `complete` says whether more went unread. */
+  /** Keys exist, none read is a 64-byte key with a known metadata kind; `complete` says whether more went unread. */
   | { kind: "unreadable"; account: Address; complete: boolean }
 
 export interface PasskeyCredentialsByTagDeps {
@@ -69,43 +55,10 @@ export interface PasskeyCredentialsByTagDeps {
   readAuthKeys: (account: Address) => Promise<BoundedAuthKeys>
 }
 
-/**
- * The byte inverse of `credentialIdToMetadata`: raw bytes as `0x`-hex → base64url without padding.
- * Throws on empty, unprefixed or malformed hex. Eligibility is not judged here.
- */
-export function metadataToCredentialId(metadata: Hex): string {
-  const raw = metadata.startsWith("0x") ? metadata.slice(2) : undefined
-  if (!raw || raw.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(raw)) {
-    throw new Error("metadataToCredentialId: not a non-empty 0x-hex byte string")
-  }
-  // Some Buffer polyfills lack the "base64url" encoding, so go through "base64" and swap.
-  return Buffer.from(raw, "hex")
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "")
-}
-
 /** The entry's key as raw 64-byte `x‖y` lowercase hex without `0x`, or undefined when it is not 64 bytes. */
 export function authKeyPubkeyHex(entry: AuthKeyEntry): string | undefined {
   const pubkeyHex = `${entry.key.qx.slice(2)}${entry.key.qy.slice(2)}`.toLowerCase()
   return pubkeyHex.length === 128 ? pubkeyHex : undefined
-}
-
-/** The entry as a candidate, or undefined when its metadata is not an eligible credential id. */
-export function authKeyToCandidate(entry: AuthKeyEntry): PasskeyCredentialCandidate | undefined {
-  // Bounds first: an oversized entry is never decoded.
-  const bytes = (entry.metadata.length - 2) / 2
-  if (bytes < MIN_CREDENTIAL_ID_BYTES || bytes > MAX_CREDENTIAL_ID_BYTES) return undefined
-  let credentialId: string
-  try {
-    credentialId = metadataToCredentialId(entry.metadata)
-  } catch {
-    return undefined
-  }
-  const pubkeyHex = authKeyPubkeyHex(entry)
-  if (!pubkeyHex) return undefined
-  return { credentialId, pubkeyHex }
 }
 
 /**
@@ -125,9 +78,9 @@ export function answeringKey(
 }
 
 /**
- * Tag → the account's passkey candidates. A `TagValidationError` is `notFound`; transport failures
- * from either read propagate. Scans the returned keys in order, skipping ineligible entries, until
- * it holds {@link MAX_PASSKEY_CANDIDATES} or the array ends.
+ * Tag → the account's installed keys. A `TagValidationError` is `notFound`; transport failures
+ * from either read propagate. Lists the first {@link MAX_PASSKEY_CANDIDATES} entries that carry a
+ * 64-byte key; `unreadable` when none of them has a metadata kind a sign-in can answer for.
  */
 export async function readPasskeyCredentialsByTag(
   tag: string,
@@ -146,27 +99,22 @@ export async function readPasskeyCredentialsByTag(
   const account = resolution.account as Address
   const { entries, authKeyCount } = await deps.readAuthKeys(account)
   if (authKeyCount === 0) return { kind: "noKeyInstalled", account }
-  // The read covered every key only when the account holds no more than were returned.
-  const complete = authKeyCount <= entries.length
+  // The read covered every key only when the account holds no more than are listed below.
+  const complete = authKeyCount <= Math.min(entries.length, MAX_PASSKEY_CANDIDATES)
 
-  const candidates: PasskeyCredentialCandidate[] = []
-  for (const entry of entries) {
-    if (candidates.length >= MAX_PASSKEY_CANDIDATES) break
-    const candidate = authKeyToCandidate(entry)
-    if (candidate) candidates.push(candidate)
-  }
-  if (candidates.length === 0) return { kind: "unreadable", account, complete }
   const keys: InstalledPasskey[] = []
   for (const entry of entries.slice(0, MAX_PASSKEY_CANDIDATES)) {
     const pubkeyHex = authKeyPubkeyHex(entry)
     if (pubkeyHex)
       keys.push({ pubkeyHex, metadata: entry.metadata, parsed: parseKeyMetadata(entry.metadata) })
   }
+  if (!keys.some((k) => k.parsed.kind !== "unknown")) {
+    return { kind: "unreadable", account, complete }
+  }
   return {
     kind: "resolved",
     account,
     l2Address: resolution.l2Address,
-    candidates,
     keys,
     // A key that is not 64 bytes cannot be a set member, so the set read is not whole.
     complete: complete && keys.length === Math.min(entries.length, MAX_PASSKEY_CANDIDATES),

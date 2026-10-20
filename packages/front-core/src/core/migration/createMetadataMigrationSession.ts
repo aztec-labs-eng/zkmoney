@@ -34,7 +34,12 @@ import type { IStorageAdapter, StorageLock } from "../storages/adapter"
 import { sipaSweepsReceived, type SIPADepositStore } from "../services/deposits/SIPADepositStore"
 import { MetadataMigrationController } from "./MetadataMigrationController"
 import { MigrationFundingStore } from "./MigrationFundingStore"
-import { ApprovalGate, savedChallengeSigner, webAuthnAssertionCodec } from "./savedApprovals"
+import {
+  ApprovalGate,
+  approvalsPrefix,
+  savedChallengeSigner,
+  webAuthnAssertionCodec,
+} from "./savedApprovals"
 import type { UpgradeActivity } from "./upgradeActivity"
 import { legSettled } from "./upgradeRuns"
 import type { SIPADepositRecord } from "../services/deposits/SIPADepositStore"
@@ -153,7 +158,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const bindingWitness = (nameHash: Hex) =>
     metadataMigrationBinding(o.secretKey, o.account.getAddress().toString() as Hex, nameHash)
   const storage = o.activity ? o.activity.reporting(o.key, o.storage) : o.storage
-  const approvals = `${o.key}/approvals`
+  const approvals = approvalsPrefix(o.key, o.passkey?.publicKey)
   const gate = new ApprovalGate()
   // A failed read leaves the last stored figure until a read succeeds.
   const holdings = async (): Promise<boolean> => {

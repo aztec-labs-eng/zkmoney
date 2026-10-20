@@ -1,4 +1,5 @@
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
+import { withSessionLock } from "../../platform/storage/activeStorage"
 /**
  * Web glue for the onboarding rails, over shared front-core primitives
  * (`startOxideRegistrationSession`, `resolveTagViaRegistry`): the gasless L1 NameClaim
@@ -46,8 +47,8 @@ import {
   type NameTakenReason,
   type OxideL1Reader,
   type OxideRegistrationSessionDeps,
-  type PasskeyCredentialCandidate,
   type RecoveredCandidates,
+  UnverifiedOxideIdentityError,
   type ResolvedMsk,
   type OxideRegistrationStage,
   type OxideSignDeps,
@@ -100,7 +101,9 @@ import {
 } from "@obsidion/passkey-web"
 import { GateCancelledError, type CeremonyGate } from "../identity/ceremonyGate"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import {
+  type AccountPasskeys,
   type BeginRecoveryResult,
   HintedKeyMismatchError,
   type MismatchVerdict,
@@ -110,6 +113,7 @@ import {
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
+import { noteBackupSignIn } from "./backupSignIn"
 import { bootstrapKeyProvider, enterTiers, requireResolved } from "./recoveryProbes"
 import { generationAddresses } from "./generationAddresses"
 import { generationFactories, loadOxideGenerations } from "./oxideGenerations"
@@ -121,7 +125,15 @@ export { nameGrantToken, stashInboundNameGrant } from "./nameGrant"
 export type ClaimStatus = "reserved" | "claimed"
 
 export type EnterResult =
-  | { entered: true; handle: string; address: string; account: ObsidionAccount }
+  | {
+      entered: true
+      handle: string
+      address: string
+      account: ObsidionAccount
+      /** Whether the session the account was saved under is still this page's: a sign-out or a
+       *  newer commit since ends it, and nothing after installs the account. */
+      held: () => boolean
+    }
   /** The passkey's predicted account has no Registry record: a nameless account, or onboarding
    *  died before the claim. The caller decides — nameless re-entry needs the recovered account
    *  and the bootstrap key for the admission check. */
@@ -129,6 +141,7 @@ export type EnterResult =
       entered: false
       reason: "unclaimed"
       account: ObsidionAccount
+      held: () => boolean
       bootstrap: PrivateKeyAccount
       /** The wire domain a claimed tag hashes under, to name a reservation the caller finds. */
       ensDomain: string
@@ -138,7 +151,13 @@ export type EnterResult =
       userHandle?: string
     }
   /** Claim found; the plaintext tag is needed to name it (hash-only on-chain). */
-  | { entered: false; reason: "confirm"; claim: EnteredClaim; account: ObsidionAccount }
+  | {
+      entered: false
+      reason: "confirm"
+      claim: EnteredClaim
+      account: ObsidionAccount
+      held: () => boolean
+    }
   /** A `cacheOnly` entry that no ceremony-free source answered: nothing was asked or written. */
   | { entered: false; reason: "ceremony-required" }
   /** No anchor named either candidate key. Nothing was committed or written. Under a credential
@@ -205,7 +224,9 @@ async function persistAccount(account: ObsidionAccount, credentialId: string, pu
  * Adopt a resolved candidate: record the breadcrumb against `derived`, the address the anchors
  * named, commit the MSK, then build the account on this wallet and persist its record — the shared
  * tail of every recovery flow. Only called with a candidate an anchor named. The record precedes
- * the commit so a failure after it still leaves a record the next unlock verifies against.
+ * the commit so a failure after it still leaves a record the next unlock verifies against; a stale
+ * record (one the chain's list moved past) is the exception, rewritten only once the session has
+ * switched, since the session it was opened over proves its cache against it until then.
  * `beforeCommit` runs once the record exists and before storage moves to the new account: the last
  * moment the previous account's records can be closed where they live. The account is built only
  * after the commit, because building it installs its signer on the wallet's account for that
@@ -213,8 +234,17 @@ async function persistAccount(account: ObsidionAccount, credentialId: string, pu
  * session is live would otherwise re-sign the live account before the switch and leave it so when
  * the attempt is cancelled or fails. A failure past the commit is reported as committed. The
  * attempt's cancel and the caller's `stillOwns` make one ownership predicate, asked before every
- * write and by each store under its own lock: a cancel that landed on the way ends in the cancel,
- * and nothing is written after it.
+ * write up to the commit and by each store under its own lock: a cancel that landed on the way
+ * ends in the cancel, and nothing is written after it. Past the commit the session names this
+ * account, so its record and snapshot are finished whatever the attempt did; the commit's
+ * generation is the ownership from then on, asked under the session lock — where a commit
+ * publishes its tuple and moves the generation in one turn — as the record is rewritten, before
+ * the account is built, and as its snapshot is saved: a newer commit or a sign-out since ends the
+ * work as `SessionChangedError`, with nothing written into the session that replaced it, and a
+ * commit cancelled as it saved is waited out, the session put back, the work going on.
+ * The build itself is not fenced: an account a newer session outran may still be registered and
+ * cached on the wallet; only what names the session is. The caller gets the account with `held`,
+ * the ownership it was saved under, for whatever it hands on.
  */
 async function adoptRecoveredAccount(
   wallet: ObsidionWallet,
@@ -225,35 +255,62 @@ async function adoptRecoveredAccount(
   attempt: AbortSignal,
   beforeCommit?: () => Promise<void>,
   stillOwns?: () => boolean,
-): Promise<ObsidionAccount> {
+): Promise<{ account: ObsidionAccount; held: () => boolean }> {
   const auth = getAuthService()
   const owns = () => !attempt.aborted && (stillOwns === undefined || stillOwns())
   const ended = () => !owns()
   if (ended()) throw new GateCancelledError()
-  await auth.recordRecoveryMetadata(
-    {
-      credentialId: recovered.credentialId,
-      l2Address: derived,
-      pubkey: recovered.pubkey,
-      prfSlot: slot,
-      isMskRoot: recovered.backup === undefined,
-      ...(recovered.backup ? { backup: recovered.backup } : {}),
-      passkeySet: recovered.passkeys ?? [recovered.pubkey],
-      authenticatorType: "platform",
-      transports: recovered.transports,
-    },
-    owns,
-  )
-  if (ended()) throw new GateCancelledError()
+  const writeRecord = (stillOwns?: () => boolean) =>
+    auth.recordRecoveryMetadata(
+      {
+        credentialId: recovered.credentialId,
+        l2Address: derived,
+        pubkey: recovered.pubkey,
+        prfSlot: slot,
+        isMskRoot: recovered.backup === undefined,
+        ...(recovered.backup ? { backup: recovered.backup } : {}),
+        passkeySet: recovered.passkeys ?? [recovered.pubkey],
+        authenticatorType: "platform",
+        transports: recovered.transports,
+      },
+      stillOwns,
+    )
+  const staleRecord = recovered.staleSet !== undefined
+  if (!staleRecord) {
+    await writeRecord(owns)
+    if (ended()) throw new GateCancelledError()
+  }
   await beforeCommit?.()
   // The session switches here; a cancel that landed during the awaits above must not switch it.
   if (ended()) throw new GateCancelledError()
+  // The address the page's stores were loaded for, read while that session is still the one.
+  const before = await auth.sessionAddress()
   const input = { secretKey: msk, authProvider: recovered.authProvider }
-  if ((await auth.commitSecret(input, owns)) === false) throw new GateCancelledError()
+  const generation = await auth.commitSecret(input, owns)
+  if (generation === false) throw new GateCancelledError()
+  if (recovered.backupFacts) noteBackupSignIn("succeeded", recovered.backupFacts)
+  // The address moved under the same key: the page's stores still hold the old one. The session's
+  // own address is the evidence; the incoming record's stands in only when there was no session.
+  const from = before ?? recovered.expectedAddress
+  if (from !== undefined && from.toLowerCase() !== derived.toLowerCase()) auth.markRecordsStale()
+  const held = () => auth.sessionHeld(generation)
   try {
+    // A commit saving over this session is waited out: one cancelled as it saved put the session
+    // back, and the work goes on.
+    await withSessionLock(async () => {
+      if (!held()) throw new SessionChangedError()
+      if (staleRecord) await writeRecord(held)
+      if (!held()) throw new SessionChangedError()
+    })
     const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
-    await persistAccount(account, recovered.credentialId, recovered.pubkey)
-    return account
+    await withSessionLock(async () => {
+      if (!held()) throw new SessionChangedError()
+      await persistAccount(account, recovered.credentialId, recovered.pubkey)
+      // A sign-out that landed during the save owns the session: the snapshot stays, the account
+      // reaches no caller.
+      if (!held()) throw new SessionChangedError()
+    })
+    return { account, held }
   } catch (err) {
     throw markCommitted(err)
   }
@@ -302,15 +359,14 @@ const keySetOf = (recovered: RecoverPasskeyResult): readonly string[] =>
 /**
  * Gather the key material the claim + FPC steps need. Call right after
  * `createAccount` — `getAuthService()` is the same singleton `useAccount` drove,
- * so the MSK / auth provider are already committed.
+ * so the MSK / auth provider are already committed. The pair is the session's, so the account
+ * must be too: one built for a session since replaced is refused as `SessionChangedError`.
  */
 export async function collectOnboardingKeys(account: ObsidionAccount): Promise<OnboardingKeys> {
-  const auth = getAuthService()
-  const secretKey = await auth.getSecretKey()
-  const authProvider = await auth.getAuthProvider()
-  if (!secretKey || !authProvider) {
-    throw new Error("wallet is locked — cannot continue onboarding")
-  }
+  const keys = await getAuthService().sessionKeys()
+  if (!keys) throw new Error("wallet is locked — cannot continue onboarding")
+  if (account.getAuthProvider() !== keys.authProvider) throw new SessionChangedError()
+  const { secretKey, authProvider } = keys
   const [x, y] = await authProvider.getPubkeys()
   return { account, secretKey, authProvider, pubkeyHex: pubkeyHexFrom(x, y) }
 }
@@ -355,27 +411,25 @@ export class PasskeySetUnreadError extends Error {
 }
 
 /**
- * Which existing passkey to enter with: the credential to assert with, and its public key (raw
- * 64-byte `x||y`, hex), which saves the second assertion that would otherwise recover it. A hint
- * that does not match the signature throws rather than selecting a key. `discover` leaves the
+ * Which existing passkey to enter with: the credential to assert with. `discover` leaves the
  * browser's list open instead of naming a credential; `chooser` bypasses the cache so the user
  * picking a different passkey is never answered by a saved key.
  */
 export interface PasskeyHints {
   credentialId?: string
-  pubkeyHex?: string
   discover?: boolean
   chooser?: boolean
 }
 
 /**
- * Which passkey a ceremony asks for: a known credential or the open chooser. `discover` runs a
- * discoverable ceremony (no credential pinned); `chooser` bypasses the cache so no saved key answers;
- * `phone` steers a laptop's prompt to the phone and bypasses the cache the same way.
+ * Which passkey a ceremony asks for: a tag's account and its keys, a known credential, or the open
+ * chooser. `discover` runs a discoverable ceremony (no credential pinned); `chooser` bypasses the
+ * cache so no saved key answers; `phone` steers a laptop's prompt to the phone and bypasses the
+ * cache the same way.
  */
 export type CeremonyRequest = {
+  account?: AccountPasskeys
   credentialId?: string
-  pubkeyHex?: string
   discover?: boolean
   chooser?: boolean
   phone?: boolean
@@ -398,17 +452,22 @@ export async function resolveKeySource(
   options?: { restore?: boolean },
 ): Promise<KeySource> {
   const request: CeremonyRequest = { ...hints }
-  // The chooser and the phone are the user asking for another passkey or device: no cached source
-  // may answer for them.
-  if (request.chooser || request.phone) return { kind: "ceremony-required", request }
+  // The chooser and the phone are the user asking for another passkey or device, and a tag names
+  // an account the answering key must prove it opens: no cached source may answer for them.
+  if (request.chooser || request.phone || request.account) {
+    return { kind: "ceremony-required", request }
+  }
   const service = getAuthService()
   const cached = await service.recoverFromCache(
     options?.restore === false ? { restore: false } : undefined,
   )
-  if (cached && (!request.credentialId || cached.credentialId === request.credentialId)) {
-    return { kind: "cache", result: cached }
-  }
+  if (cached && heldKeyAnswers(cached, request)) return { kind: "cache", result: cached }
   return { kind: "ceremony-required", request }
+}
+
+/** Whether the key this session holds is the credential `request` names, or any key when it names none. */
+function heldKeyAnswers(cached: WebRecoverResult, request: CeremonyRequest): boolean {
+  return !request.credentialId || cached.credentialId === request.credentialId
 }
 
 /**
@@ -426,12 +485,8 @@ async function ceremonyFor(
     ...(request.phone ? { phone: true } : {}),
   }
   if (request.discover) return getAuthService().beginRecovery({ discover: true, ...cancel })
-  return request.credentialId && request.pubkeyHex
-    ? await getAuthService().adoptKnownPasskey({
-        credentialId: request.credentialId,
-        pubkeyHex: request.pubkeyHex,
-        ...cancel,
-      })
+  return request.account
+    ? await getAuthService().adoptAccountPasskey({ ...request.account, ...cancel })
     : await getAuthService().beginRecovery({ credentialId: request.credentialId, ...cancel })
 }
 
@@ -615,9 +670,9 @@ async function keysFor(
   active?: () => boolean,
 ): Promise<OnboardingKeys> {
   // The commit has landed and the session has switched, but the keys are only now handed to the
-  // caller. A scope cancelled in that window (a modal closed, the gate cancelled), before or during
-  // the key read, stops here, so no sweep or pending step runs against a session the user walked
-  // away from.
+  // caller. A scope cancelled, or a session replaced, in that window (a modal closed, the gate
+  // cancelled, a newer commit), before or during the key read, stops here, so no sweep or pending
+  // step runs against a session the user walked away from.
   if (active && !active()) throw new GateCancelledError()
   const [x, y] = await recovered.authProvider.getPubkeys()
   if (active && !active()) throw new GateCancelledError()
@@ -629,23 +684,26 @@ async function keysFor(
   }
 }
 
+/** What a sign-in is pinned to: a tag's account and its keys, or a credential this browser remembers. */
+export type SignInHints = AccountPasskeys | { credentialId: string }
+
+const isAccountHints = (hints: SignInHints): hints is AccountPasskeys => "keys" in hints
+
 /**
- * The request a sign-in makes: pinned to the hinted credential on any posture, else discoverable
- * on a laptop (its own account chooser lists whatever holds the passkey — this computer, a phone,
- * a key) or for the chooser, else the phone's own pin straight to the biometric.
+ * The request a sign-in makes: pinned to the hinted account or credential on any posture, else
+ * discoverable on a laptop (its own account chooser lists whatever holds the passkey — this
+ * computer, a phone, a key) or for the chooser, else the phone's own pin straight to the biometric.
  */
 function signInRequest(options: {
   chooser?: boolean
-  hints?: PasskeyCredentialCandidate
+  hints?: SignInHints
   phone?: boolean
 }): CeremonyRequest | undefined {
   const phone = options.phone ? { phone: true } : {}
   if (options.hints) {
-    return {
-      credentialId: options.hints.credentialId,
-      pubkeyHex: options.hints.pubkeyHex,
-      ...phone,
-    }
+    return isAccountHints(options.hints)
+      ? { account: options.hints, ...phone }
+      : { credentialId: options.hints.credentialId, ...phone }
   }
   if (options.chooser || currentDevicePosture() === "laptop") {
     return { discover: true, ...(options.chooser ? { chooser: true } : {}), ...phone }
@@ -664,7 +722,7 @@ async function enterKeyMaterial(options: {
   gate: CeremonyGate
   chooser?: boolean
   phone?: boolean
-  hints?: PasskeyCredentialCandidate
+  hints?: SignInHints
   signal?: AbortSignal
   cacheOnly?: boolean
   restoreCache?: boolean
@@ -703,7 +761,9 @@ async function candidateDeriving(
  * registration's `l2Address`, or a nameless identity's) instead of minting a fresh credential.
  * Both candidate keys are derived and the one that reproduces `expectedL2Address` is adopted; when
  * neither does, `PasskeyMismatchError` is thrown having mutated nothing. `signal` is the caller's
- * cancel — a closed sheet — and ends the adoption wherever it lands, prompt or no prompt.
+ * cancel — a closed sheet — and ends the adoption anywhere before the commit, prompt or no prompt;
+ * past the commit the account is still built and saved, and the keys reach only a scope still open
+ * over the session that saved them.
  */
 export async function reusePasskeyAccount(
   wallet: ObsidionWallet,
@@ -721,7 +781,7 @@ export async function reusePasskeyAccount(
   const deriver = collectingDeriver(deriveAddressWith(wallet, keySetOf(settled)))
   const picked = await candidateDeriving(settled, expectedL2Address, deriver.derive)
   if (!picked) throw new PasskeyMismatchError()
-  const account = await adoptRecoveredAccount(
+  const { account, held } = await adoptRecoveredAccount(
     wallet,
     settled,
     picked.msk,
@@ -731,7 +791,7 @@ export async function reusePasskeyAccount(
     undefined,
     owns,
   )
-  return keysFor(account, settled, picked.msk, owns)
+  return keysFor(account, settled, picked.msk, () => owns() && held())
 }
 
 /**
@@ -1215,9 +1275,11 @@ export async function buildClaimSubscribeWitness(
  * link enters directly when its hash matches; otherwise the caller confirms. No anchor →
  * `unknown`, with nothing committed or written.
  *
- * `hints` pins the ceremony to one credential (the tag's, read from L1) on any posture, in place
- * of the open request; the hinted key is checked against the signature, never trusted, and the
- * anchors decide as always. `strictTag` (implied by `hints`) lets only `handle` name the claim.
+ * `hints` names either a remembered credential, which pins the ceremony to it on any posture, or
+ * the tag's L1 account with its keys: the sheet is then held to the keys' raw credential ids, or
+ * left open when a backup key hides its id behind a hash. Either way the answering key is checked
+ * against the signature, never trusted, and the anchors decide as always. `strictTag` (implied by
+ * `hints`) lets only `handle` name the claim.
  * `cacheOnly` enters from a ceremony-free source or reports `ceremony-required` before any gate or
  * prompt; `restoreCache: false` keeps a tap-driven entry from starting the cache proof on its way to
  * the prompt. `signal` is the caller's cancel: with the gate's attempt it is checked before the
@@ -1236,7 +1298,7 @@ export async function enterWithPasskey(
     chooser?: boolean
     /** Steer a laptop's prompt to the phone, the wrong-key card's way on. */
     phone?: boolean
-    hints?: PasskeyCredentialCandidate
+    hints?: SignInHints
     strictTag?: boolean
     signal?: AbortSignal
     cacheOnly?: boolean
@@ -1308,16 +1370,16 @@ export async function enterWithPasskey(
     storedAddressMismatch = true
   }
   throwIfEnded()
+  const evidence = () => ({
+    credentialId: recovered.credentialId,
+    pubkey: recovered.pubkey,
+    addresses: deriver.addresses,
+    observed,
+    ...(generations.catalogIncomplete ? { catalogIncomplete: true } : {}),
+  })
   if (resolved.kind === "unknown") {
-    const evidence = {
-      credentialId: recovered.credentialId,
-      pubkey: recovered.pubkey,
-      addresses: deriver.addresses,
-      observed,
-      ...(generations.catalogIncomplete ? { catalogIncomplete: true } : {}),
-    }
-    if (!options.hints) return { entered: false, reason: "unknown", ...evidence }
-    return { entered: false, reason: "unknown", ...evidence, storedAddressMismatch, verdict }
+    if (!options.hints) return { entered: false, reason: "unknown", ...evidence() }
+    return { entered: false, reason: "unknown", ...evidence(), storedAddressMismatch, verdict }
   }
   const { msk, slot } = requireResolved(resolved)
   const cancel = attemptFrom(attempt)
@@ -1325,15 +1387,31 @@ export async function enterWithPasskey(
   const remembered = strict ? undefined : usertagFor(config.rpId, recovered.credentialId)
 
   const derived = await deriver.derive(msk)
-  const identity = requireVerifiedIdentity(
-    await resolveOxideIdentity(
-      generations,
-      deriveBootstrapKey(msk).address,
-      derived,
-      addressesFor(msk, derived),
-    ),
-  )
+  let identity: ReturnType<typeof requireVerifiedIdentity>
+  try {
+    identity = requireVerifiedIdentity(
+      await resolveOxideIdentity(
+        generations,
+        deriveBootstrapKey(msk).address,
+        derived,
+        addressesFor(msk, derived),
+      ),
+    )
+  } catch (err) {
+    // The key was settled by the passkey, not by the account's key set: an account with more keys
+    // derives an address the key alone cannot, so the tag-first sign-in is the way in.
+    const setUnread = isUnsettled(begun) && installedKey === undefined
+    if (err instanceof UnverifiedOxideIdentityError && setUnread) throw new PasskeySetUnreadError()
+    throw err
+  }
   throwIfEnded()
+  // A tag named the account: the key must open that account and no other. Nothing is written for
+  // an account the registry does not name, or for any account but the one the tag resolved to; the
+  // name the registry holds for it now is the claim's, confirmed below when it is not the tag.
+  const pinned = options.hints && isAccountHints(options.hints) ? options.hints.account : undefined
+  if (pinned && (!identity || identity.account.toLowerCase() !== pinned.toLowerCase())) {
+    return { entered: false, reason: "unknown", ...evidence(), storedAddressMismatch, verdict }
+  }
   const adopt = async () => {
     const adopted = await adoptRecoveredAccount(
       wallet,
@@ -1354,7 +1432,7 @@ export async function enterWithPasskey(
     return {
       entered: false,
       reason: "unclaimed",
-      account: await adopt(),
+      ...(await adopt()),
       bootstrap: deriveBootstrapKey(msk),
       ensDomain,
       ...(remembered ? { usertag: remembered } : {}),
@@ -1362,7 +1440,7 @@ export async function enterWithPasskey(
     }
   }
 
-  const account = await adopt()
+  const { account, held } = await adopt()
   const claim: EnteredClaim = {
     nameHash: identity.nameHash.toLowerCase(),
     address: account.getAddress().toString(),
@@ -1378,9 +1456,9 @@ export async function enterWithPasskey(
     (carried && tagMatches(claim, carried)) ||
     null
   if (matched) {
-    return { entered: true, handle: matched, address: claim.address, account }
+    return { entered: true, handle: matched, address: claim.address, account, held }
   }
-  return { entered: false, reason: "confirm", claim, account }
+  return { entered: false, reason: "confirm", claim, account, held }
 }
 
 /** The bare form of `handle` that hashes to the entered claim's node; null when none does. */

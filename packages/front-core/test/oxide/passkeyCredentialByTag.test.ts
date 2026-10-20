@@ -5,11 +5,10 @@ import type { AuthKeyEntry } from "@oxide/l1-contracts"
 import { passkeyMetadata } from "@oxide/oxide-client/passkey_rotation.js"
 
 import { credentialIdToMetadata } from "../../src/oxide/oxideWebAuthn"
-import { credentialIdHash } from "../../src/oxide/passkeyEnvelope"
+import { metadataToCredentialId } from "../../src/oxide/oxideWebAuthn"
+import { credentialIdHash, parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
 import {
   answeringKey,
-  authKeyToCandidate,
-  metadataToCredentialId,
   readPasskeyCredentialsByTag,
   type InstalledPasskey,
 } from "../../src/oxide/passkeyCredentialByTag"
@@ -93,42 +92,36 @@ describe("metadataToCredentialId", () => {
   })
 })
 
-describe("authKeyToCandidate", () => {
-  it("yields the credential id and the key as 128 lowercase hex chars without 0x", () => {
+describe("parseKeyMetadata on a raw credential id", () => {
+  it("reads a 16..1023-byte id back; empty, too-short and too-long metadata is unknown", () => {
     const id = toBase64Url(bytesOf(16))
-    const candidate = authKeyToCandidate(key(credentialIdToMetadata(id)))
-    expect(candidate).toEqual({
+    expect(parseKeyMetadata(credentialIdToMetadata(id))).toEqual({
+      kind: "credential-id",
       credentialId: id,
-      pubkeyHex: `${"ab".repeat(32)}${"cd".repeat(32)}`,
     })
-    expect(candidate!.pubkeyHex).toHaveLength(128)
-  })
-
-  it("drops empty, too-short and too-long ids", () => {
-    expect(authKeyToCandidate(key("0x"))).toBeUndefined()
-    expect(
-      authKeyToCandidate(key(credentialIdToMetadata(toBase64Url(bytesOf(11))))),
-    ).toBeUndefined()
-    expect(
-      authKeyToCandidate(key(credentialIdToMetadata(toBase64Url(bytesOf(1024))))),
-    ).toBeUndefined()
-    expect(
-      authKeyToCandidate(key(credentialIdToMetadata(toBase64Url(bytesOf(1023))))),
-    ).toBeDefined()
+    expect(parseKeyMetadata("0x")).toEqual({ kind: "unknown" })
+    expect(parseKeyMetadata(credentialIdToMetadata(toBase64Url(bytesOf(11))))).toEqual({
+      kind: "unknown",
+    })
+    expect(parseKeyMetadata(credentialIdToMetadata(toBase64Url(bytesOf(1024))))).toEqual({
+      kind: "unknown",
+    })
+    expect(parseKeyMetadata(credentialIdToMetadata(toBase64Url(bytesOf(1023)))).kind).toBe(
+      "credential-id",
+    )
   })
 })
 
 describe("readPasskeyCredentialsByTag", () => {
   const eligible = (seed: number) => key(credentialIdToMetadata(toBase64Url(bytesOf(16, seed))))
 
-  it("one eligible key → resolved with the candidate, account and L2 address", async () => {
+  it("one eligible key → resolved with the key, account and L2 address", async () => {
     const deps = reader({ keys: [eligible(1)] })
     const out = await readPasskeyCredentialsByTag("Alice", deps)
     expect(out).toEqual({
       kind: "resolved",
       account: ACCOUNT,
       l2Address: L2,
-      candidates: [{ credentialId: toBase64Url(bytesOf(16, 1)), pubkeyHex: expect.any(String) }],
       keys: [
         {
           pubkeyHex: `${"ab".repeat(32)}${"cd".repeat(32)}`,
@@ -143,28 +136,27 @@ describe("readPasskeyCredentialsByTag", () => {
     expect(deps.readAuthKeys).toHaveBeenCalledWith(ACCOUNT)
   })
 
-  it("two keys → two candidates in on-chain order", async () => {
+  it("two keys → two keys in on-chain order", async () => {
     const out = await readPasskeyCredentialsByTag(
       "alice",
       reader({ keys: [eligible(1), eligible(2)] }),
     )
     expect(out.kind).toBe("resolved")
     if (out.kind !== "resolved") return
-    expect(out.candidates.map((c) => c.credentialId)).toEqual([
+    expect(out.keys.map((k) => metadataToCredentialId(k.metadata))).toEqual([
       toBase64Url(bytesOf(16, 1)),
       toBase64Url(bytesOf(16, 2)),
     ])
   })
 
-  it("drops ineligible entries and keeps the eligible one", async () => {
+  it("lists an entry with unknown metadata beside the eligible one", async () => {
     const out = await readPasskeyCredentialsByTag(
       "alice",
       reader({ keys: [key("0x"), eligible(1)] }),
     )
     expect(out.kind).toBe("resolved")
     if (out.kind !== "resolved") return
-    expect(out.candidates).toHaveLength(1)
-    // The dropped entry is still one of the account's keys.
+    expect(out.keys.map((k) => k.parsed.kind)).toEqual(["unknown", "credential-id"])
     expect(out.authKeyCount).toBe(2)
   })
 
@@ -189,19 +181,17 @@ describe("readPasskeyCredentialsByTag", () => {
     if (resolvedOut.kind === "resolved") expect(resolvedOut.complete).toBe(false)
   })
 
-  it("caps at eight candidates but scans past ineligible entries to find them", async () => {
+  it("caps at eight keys; an entry past the cap is not read, and the set is not whole", async () => {
     const nine = Array.from({ length: 9 }, (_, i) => eligible(i + 1))
     const capped = await readPasskeyCredentialsByTag("alice", reader({ keys: nine }))
     expect(capped.kind).toBe("resolved")
     if (capped.kind === "resolved") {
-      expect(capped.candidates.map((c) => c.credentialId)).toEqual(
-        nine.slice(0, 8).map((k) => metadataToCredentialId(k.metadata)),
-      )
+      expect(capped.keys.map((k) => k.metadata)).toEqual(nine.slice(0, 8).map((k) => k.metadata))
+      expect(capped.complete).toBe(false)
     }
     const late = [...Array.from({ length: 8 }, () => key("0x")), eligible(1)]
     const found = await readPasskeyCredentialsByTag("alice", reader({ keys: late }))
-    expect(found.kind).toBe("resolved")
-    if (found.kind === "resolved") expect(found.candidates).toHaveLength(1)
+    expect(found).toEqual({ kind: "unreadable", account: ACCOUNT, complete: false })
   })
 
   it("no keys → noKeyInstalled", async () => {
@@ -260,11 +250,6 @@ describe("readPasskeyCredentialsByTag", () => {
             payload: expect.any(Uint8Array),
           },
         },
-      ])
-      // Today's candidates still decode every 16..1023-byte entry as a credential id.
-      expect(out.candidates.map((c) => c.credentialId)).toEqual([
-        ROOT_ID,
-        metadataToCredentialId(backup.metadata),
       ])
     })
 

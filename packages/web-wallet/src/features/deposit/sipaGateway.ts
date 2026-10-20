@@ -56,6 +56,7 @@ import {
   fetchSipaEvents,
   readSipaBroadcastTxHashes,
   readSipaHoldingsAtHead,
+  type AlphaAuthProvider,
   type ObsidionAccount,
   type ObsidionWallet,
   selfSipaNonce,
@@ -564,6 +565,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private wallet?: ObsidionWallet
   private discoveryDone = false
   private account?: ObsidionAccount
+  /** The signer `account` was built with: a session with another signer rebuilds it. */
+  private accountSigner?: AlphaAuthProvider
   private broadcasters = new Map<string, BroadcasterContract>()
   // Wallet-independent caches (pure L1 reads).
   private meta?: { address: Address; symbol: string; decimals: number }
@@ -581,17 +584,19 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   /**
    * The unlocked account + MSK (re-derived from the session keys), or null
    * while locked. The account is cached: `createObsidionAccount` re-derives it
-   * each call, which the 12s sync loop would otherwise repeat every tick.
+   * each call, which the 12s sync loop would otherwise repeat every tick. A session with another
+   * signer rebuilds it, so the account handed back is the session's.
    */
   private async unlockedKeys(
     wallet: ObsidionWallet,
   ): Promise<{ account: ObsidionAccount; msk: Fr } | null> {
-    const auth = getAuthService()
-    const msk = await auth.getSecretKey()
-    const authProvider = await auth.getAuthProvider()
-    if (!msk || !authProvider) return null
-    this.account ??= await wallet.createObsidionAccount(msk, authProvider)
-    return { account: this.account, msk }
+    const keys = await getAuthService().sessionKeys()
+    if (!keys) return null
+    if (!this.account || this.accountSigner !== keys.authProvider) {
+      this.account = await wallet.createObsidionAccount(keys.secretKey, keys.authProvider)
+      this.accountSigner = keys.authProvider
+    }
+    return { account: this.account, msk: keys.secretKey }
   }
 
   async tokenMeta(): Promise<{ address: Address; symbol: string; decimals: number }> {
