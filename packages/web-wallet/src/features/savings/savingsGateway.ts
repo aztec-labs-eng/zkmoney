@@ -135,7 +135,7 @@ export async function savingsRescanToken(
   const tuple = await getSavingsTuple(getConfig())
   if (!tuple) return undefined
   const tokenService = await savingsTokenService(wallet, account, tuple.l2Token)
-  return { tokenService, tuple, label: SAVINGS_ASSET }
+  return { tokenService, tuple, label: SAVINGS_ASSET, executorKind: "sky" }
 }
 
 /** Whether a sUSDS deployment has been found for this profile: what shows the Savings surfaces. */
@@ -380,7 +380,11 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         tokenSymbol: token.symbol,
         phase: "submitting",
         startTime: Date.now(),
-        deployment: { portal: source.portal as Hex, l2Token: source.l2Token },
+        deployment: {
+          portal: source.portal as Hex,
+          l2Token: source.l2Token,
+          executor: tupleField(source, "plainWithdrawalExecutor"),
+        },
         skyMove: { ...build.skyMove, depositScanFrom, value: priced.value.toString() },
       },
       // The move is on both feeds from the seed, while the burn is still proving.

@@ -24,6 +24,9 @@ const control = vi.hoisted<FakeSwapControl>(() => ({ relayerTip: 3n * 10n ** 18n
 vi.mock("../src/features/withdraw/withdrawalFee", () => ({
   withdrawalExecutorFee: async () => FEE,
   activeWithdrawalFee: async () => FEE,
+  activeWithdrawalExecutor: async () => ({ fee: FEE }),
+  withdrawalExecutor: async () => ({ fee: FEE }),
+  withdrawalExecutorAt: async () => ({ fee: FEE }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const sdk = await importOriginal<typeof import("@obsidion/sdk")>()

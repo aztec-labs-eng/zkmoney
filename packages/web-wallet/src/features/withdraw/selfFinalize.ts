@@ -5,9 +5,10 @@
  * plus the deployment's withdrawal subsidy: the channel's `target`.
  *
  * The sdk owns the calldata (`buildWithdrawFinalizationCall`), from the burn's recovery events;
- * this file supplies the browser collaborators — the portal domain and executor, the pre-submit
- * already-released read, and the submission channel it shares with the deposit exits. A paylink
- * cash-out's burn is the link escrow's and carries no recovery data, so only a relayer releases it.
+ * this file supplies the browser collaborators — the portal domain and the record's executor, the
+ * pre-submit already-released read, and the submission channel it shares with the deposit exits. A
+ * paylink cash-out's burn is the link escrow's and carries no recovery data, so only a relayer
+ * releases it.
  *
  * Unlike the deposit exits this module exposes no `getConfig()`-shaped entry of its own: the node
  * and the TEE signer live in React context, so the call site hands them in — or hands in nothing,
@@ -82,7 +83,8 @@ export function walletFinalizationBuilder(
   wallet: FinalizeWallet,
   ctx: {
     portal: PortalDomain
-    plainWithdrawalExecutor: Hex
+    /** The executor the burn's record names. */
+    executor: Hex
     l1: PublicClient
   },
 ): FinalizationBuilder {
@@ -93,7 +95,7 @@ export function walletFinalizationBuilder(
         wallet: wallet.wallet,
         signer: wallet.signer,
         portal: ctx.portal,
-        plainWithdrawalExecutor: ctx.plainWithdrawalExecutor,
+        executor: ctx.executor,
         l1: ctx.l1,
       },
       {
@@ -250,7 +252,8 @@ export async function selfFinalize(
     (await demoBuilder(wiring.portal)) ??
     walletFinalizationBuilder(needWallet(wallet), {
       portal: await portalDomain(wiring.portal),
-      plainWithdrawalExecutor: wiring.plainWithdrawalExecutor,
+      // A record from before executor stamps paid the executor its bridge lists.
+      executor: record.deployment?.executor ?? wiring.plainWithdrawalExecutor,
       l1: publicClient,
     })
   const channel = await finalizeChannel({ config, record, publicClient, opts })

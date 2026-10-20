@@ -36,6 +36,9 @@ const SWAP_TUPLE = {
 vi.mock("../src/features/withdraw/withdrawalFee", () => ({
   withdrawalExecutorFee: async () => 0n,
   activeWithdrawalFee: async () => 0n,
+  activeWithdrawalExecutor: async () => ({ fee: 0n }),
+  withdrawalExecutor: async () => ({ fee: 0n }),
+  withdrawalExecutorAt: async () => ({ fee: 0n }),
   useActiveWithdrawalFee: () => 0n,
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -431,10 +434,13 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     const d = deps()
     const known = await submitSponsoredWithdrawal(d, RECIPIENT, "120", vi.fn())
     const ESCROW = getAddress(`0x${"e5".repeat(20)}`)
+    const RETIRED_EXECUTOR = getAddress(`0x${"e9".repeat(20)}`)
     scannedEvents.mockReturnValue([
       {
         txHash: known.l2TxHash!,
         blockNumber: 42,
+        executor: getAddress(WIRED_TUPLE.plainWithdrawalExecutor),
+        withdrawalFee: 0n,
         l1Recipient: RECIPIENT,
         amount: parseUnits("120", 18),
         proverTip: 0n,
@@ -443,6 +449,9 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       {
         txHash: `0x${"0b".repeat(32)}`,
         blockNumber: 50,
+        // An executor the bridge no longer lists: the burn's own is what the record keeps.
+        executor: RETIRED_EXECUTOR,
+        withdrawalFee: 7n,
         l1Recipient: ESCROW,
         amount: parseUnits("60", 18),
         proverTip: 0n,
@@ -461,9 +470,16 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       recipient: ESCROW,
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       startTime: 1_234_000,
-      deployment: { portal: WIRED_TUPLE.portal, l2Token: WIRED_TUPLE.l2Token },
+      deployment: {
+        portal: WIRED_TUPLE.portal,
+        l2Token: WIRED_TUPLE.l2Token,
+        executor: RETIRED_EXECUTOR,
+      },
+      withdrawalFee: "7",
       rebuilt: true,
     })
+    // A new record names the executor the bridge lists.
+    expect(known.deployment?.executor).toBe(WIRED_TUPLE.plainWithdrawalExecutor)
     expect(getWithdrawalStore().list()).toHaveLength(2)
     // Memoized per page load and token: a second call is the same pass, and a token a later call
     // adds is scanned then.

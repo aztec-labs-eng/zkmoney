@@ -23,6 +23,7 @@ const TUPLE = {
   token: `0x${"da".repeat(20)}`,
   l2Token: `0x${"2b".repeat(32)}`,
   l2Broadcaster: `0x${"2c".repeat(32)}`,
+  plainWithdrawalExecutor: `0x${"e7".repeat(20)}`,
 }
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -180,6 +181,12 @@ describe("createSavingsSource move", () => {
     h.quote.mockResolvedValue({ ...quoteOf(90n), value: 105n })
     await source().move("out", 100n, () => {})
     expect(h.runBurn.mock.calls[0][0].record.skyMove).toMatchObject({ value: "105" })
+    // The move's record names the executor its burn pays, so it finalizes after the bridge replaces it.
+    expect(h.runBurn.mock.calls[0][0].record.deployment).toEqual({
+      portal: TUPLE.portal,
+      l2Token: TUPLE.l2Token,
+      executor: TUPLE.plainWithdrawalExecutor,
+    })
   })
 
   it("connects the Savings co-signer to Savings' own enclave, never Main's", async () => {

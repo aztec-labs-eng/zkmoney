@@ -32,6 +32,7 @@ import {
   type SwapOnWithdrawPlan,
   type SwapSimulation,
   type TokenService,
+  type WithdrawalExecutorKind,
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import {
@@ -54,7 +55,12 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import {
+  getOxideTuple,
+  getPortalTuple,
+  l1PublicClient,
+  requireTupleField,
+} from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { currentTxAmountCap, portalDomain } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
@@ -67,7 +73,7 @@ import { RAIL_REGISTERED } from "../onboarding/rails"
 import { slowWhenHidden } from "../../platform/visibilityScheduler"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
-import { withdrawalExecutorFee } from "./withdrawalFee"
+import { withdrawalExecutorAt, withdrawalExecutorFee } from "./withdrawalFee"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 
 /** Progress stages the modal's proving view renders. */
@@ -88,14 +94,22 @@ function l1Client() {
   return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config) })
 }
 
-/** The live deployment's withdrawal coordinates, stamped on every new record. */
+/** The live deployment's withdrawal coordinates and executor, stamped on every new record. */
 export async function currentDeployment(
   source?: OxideEnvTuple,
 ): Promise<WithdrawalDeployment | undefined> {
   const config = getConfig()
   const tuple = source ?? (await getOxideTuple(config))
   const wiring = resolveWithdrawalWiring(tuple)
-  return wiring ? { portal: wiring.portal, l2Token: wiring.l2Token } : undefined
+  return wiring
+    ? { portal: wiring.portal, l2Token: wiring.l2Token, executor: wiring.plainWithdrawalExecutor }
+    : undefined
+}
+
+/** The executor `portal`'s bridge lists today: the one a record from before executor stamps paid. */
+async function listedExecutor(portal: Hex): Promise<Hex | undefined> {
+  const tuple = await getPortalTuple(getConfig(), portal)
+  return resolveWithdrawalWiring(tuple)?.plainWithdrawalExecutor
 }
 
 /**
@@ -134,6 +148,7 @@ export function ensureWithdrawalTracker(
         l1BlockAt: async (ms) =>
           findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
       })
+      await getWithdrawalStore().migrateExecutors(listedExecutor)
       await tracker.resumeAll()
       return tracker
     })()
@@ -150,6 +165,8 @@ export interface RescanToken {
   tokenService: Pick<TokenService, "fetchTokenInformation">
   /** The deployment the token belongs to, stamped on its rebuilt records; Main's live one when absent. */
   tuple?: OxideEnvTuple
+  /** The kind of executor the deployment's bridge deploys; plain when absent. */
+  executorKind?: WithdrawalExecutorKind
   /** What the console calls this scan; the token's own symbol when absent. */
   label?: string
 }
@@ -187,7 +204,7 @@ export async function rescanWithdrawals(
 
 async function rescanToken(
   wallet: ObsidionWallet,
-  { tokenService, tuple, label }: RescanToken,
+  { tokenService, tuple, label, executorKind = "plain" }: RescanToken,
 ): Promise<WithdrawalRecord[]> {
   const identity = loadWalletIdentity()
   if (!identity) return []
@@ -200,15 +217,12 @@ async function rescanToken(
       wallet,
       portal: await portalDomain(deployment.portal as Address),
       accountAddress: identity.address,
-      plainWithdrawalExecutor: wiring.plainWithdrawalExecutor,
+      // Every executor the account's burns name, not only the one the bridge lists today.
+      readExecutor: (address) => withdrawalExecutorAt(address, executorKind),
     }),
     store: getWithdrawalStore(),
     tokenSymbol: token.symbol,
-    // A Savings burn releases through the Sky withdrawal executor, which takes no fee.
-    ...(tuple ? {} : { withdrawalFee: await withdrawalExecutorFee(deployment) }),
-    deployment: tuple
-      ? { portal: tuple.portal as Hex, l2Token: tuple.l2Token }
-      : await currentDeployment(),
+    deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
     report: ({ tokenSymbol, events, unknown, created, savingsMoves }) =>
       console.info(
         `[withdrawGateway] rescan ${
