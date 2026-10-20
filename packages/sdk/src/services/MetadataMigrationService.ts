@@ -1,7 +1,6 @@
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { TxHash, TxStatus, TxExecutionResult } from "@aztec/stdlib/tx"
 import type { FunctionCall } from "@aztec/stdlib/abi"
 import {
@@ -43,11 +42,9 @@ import {
   registrationInbox,
   REGISTRATION_MESSAGE_SECRET,
 } from "./registrationMessage.js"
-import { readSweepEvents, readDepositMessageKey } from "./sipaClaim.js"
 import {
   migrationDepositCalls,
   migrationSipaCoordinates,
-  receiveMigrationSweeps,
   resolveMigrationDeposit,
   type MigrationDestinationContext,
 } from "./migrationDeposit.js"
@@ -632,12 +629,7 @@ export class MetadataMigrationService {
     const metadataSettled =
       (await readMetadataDestinationState(o.client, o.destination, o.owner)) ===
       userRecordStateHash(o.record)
-    const sweeps = await readSweepEvents(o.client, sipa, BigInt(plan.fromBlock))
-    const sweep = sweeps.at(-1)
-    const key =
-      sweep &&
-      (await readDepositMessageKey(o.client, o.destination.portal, sweep.txHash, sweep.index))
-    const depositReady = !!key && (await isL1ToL2MessageReady(o.wallet.node, key))
+    const depositReceived = await o.received(sipa)
     const { message } = await this.attestation(BigInt(plan.fromBlock))
     return {
       bootstrapStatus: await this.txState(record.bootstrapTx),
@@ -651,17 +643,16 @@ export class MetadataMigrationService {
       metadataSettled,
       messagesReady:
         metadataSettled &&
-        depositReady &&
+        depositReceived &&
         (message?.status === "consumable" || recurringSponsorship),
       recurringSponsorship,
       sent: (await o.source.remainingSent?.()) ?? false,
-      // A verified sweep + imported message + locally stored deposit establishes the receipt.
-      // Storing is repeatable and always uses chain events, including after a PXE restart. A
-      // destination record that was already current published no bootstrap, so no first deposit.
+      // The rail's claim of every sweep establishes the receipt. A destination record that was
+      // already current published no bootstrap, so no first deposit.
       complete:
         metadataSettled &&
         recurringSponsorship &&
-        (!record.bootstrapTx || (depositReady && (await this.claim(record.plan)))) &&
+        (!record.bootstrapTx || depositReceived) &&
         (await o.source.remainingComplete()),
     }
   }
@@ -689,7 +680,7 @@ export class MetadataMigrationService {
     ) {
       throw new Error("Destination metadata changed before sponsorship activation")
     }
-    if (!(await this.claim(raw))) throw new Error("The migration deposit is not available yet")
+    if (!(await this.received(raw))) throw new Error("The migration deposit is not available yet")
     const { message, nameHash } = await this.attestation(BigInt(plan.fromBlock))
     if (message?.status !== "consumable")
       throw new Error("The registration attestation is not available to subscribe")
@@ -722,14 +713,9 @@ export class MetadataMigrationService {
     )
   }
 
-  private async claim(raw: string): Promise<boolean> {
-    const { plan, sipa, resolution } = await this.restore(raw)
-    return receiveMigrationSweeps(
-      this.deposits,
-      sipa,
-      BigInt(plan.fromBlock),
-      resolution.messageSecret,
-    )
+  private async received(raw: string): Promise<boolean> {
+    const { sipa } = await this.restore(raw)
+    return this.options.received(sipa)
   }
 
   async reconcileRemaining(raw: string): Promise<void> {
@@ -740,7 +726,7 @@ export class MetadataMigrationService {
   async recoverRemaining(raw: string, published: boolean, signal?: AbortSignal): Promise<void> {
     await this.restore(raw)
     if (!(await this.recurring())) throw new Error("Recurring sponsorship is not available")
-    if (published && !(await this.claim(raw)))
+    if (published && !(await this.received(raw)))
       throw new Error("The first migration deposit is not available")
     await this.options.source.recoverRemaining(signal)
   }

@@ -27,6 +27,7 @@ import {
 import { metadataMigrationBinding } from "../../oxide/metadataMigrationBinding"
 import { readResolverOperatorRecords } from "../../oxide/resolverOperatorRecords"
 import type { IStorageAdapter, StorageLock } from "../storages/adapter"
+import { sipaSweepsReceived, type SIPADepositStore } from "../services/deposits/SIPADepositStore"
 import { MetadataMigrationController } from "./MetadataMigrationController"
 import { MigrationFundingStore } from "./MigrationFundingStore"
 import { ApprovalGate, savedChallengeSigner, webAuthnAssertionCodec } from "./savedApprovals"
@@ -47,6 +48,8 @@ export interface MetadataMigrationSessionOptions {
   passkey?: MetadataConsentSigner["passkey"]
   /** Told of every write, so activity lists this run's batches. */
   activity?: UpgradeActivity
+  /** The deposit rail's records: the rail observes and claims the migration's SIPAs. */
+  deposits: Pick<SIPADepositStore, "load" | "get">
   source(
     context: Pick<
       MetadataMigrationServiceOptions,
@@ -57,8 +60,8 @@ export interface MetadataMigrationSessionOptions {
       | "token"
       | "owner"
       | "destination"
-      | "tokenService"
-    >,
+      | "received"
+    > & { tokenService: TokenService },
     batches: MigrationFundingStore,
     /** Wraps the source's refund signer so each approval is asked for once. */
     savedRefundSigner: (sign: RefundChallengeSigner) => RefundChallengeSigner,
@@ -95,6 +98,10 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     owner,
     destination,
     tokenService: o.tokenService,
+    received: async (sipa: Address) => {
+      await o.deposits.load()
+      return sipaSweepsReceived(o.deposits.get(sipa))
+    },
   }
   const bindingWitness = (nameHash: Hex) =>
     metadataMigrationBinding(o.secretKey, o.account.getAddress().toString() as Hex, nameHash)
@@ -123,7 +130,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     source,
     client: o.client,
     wallet: o.wallet,
-    tokenService: o.tokenService,
     record: {
       l2Address: o.account.getAddress().toString() as Hex,
       rollupVersion: destination.rollupVersion,
