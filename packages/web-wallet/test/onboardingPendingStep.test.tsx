@@ -161,6 +161,12 @@ const h = vi.hoisted(() => ({
   },
 }))
 
+// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({
+  withdrawalExecutorFee: async () => 0n,
+  activeWithdrawalFee: async () => 0n,
+  useActiveWithdrawalFee: () => 0n,
+}))
 vi.mock("react-router-dom", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router-dom")>()
   return {
@@ -207,8 +213,6 @@ vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) =
   ...(await importOriginal<typeof import("../src/features/onboarding/registrationTerms")>()),
   // A disabled read never lands, as in the real hooks.
   useDepositSkim: (_config: unknown, enabled = true) => (enabled ? h.skim : undefined),
-  useSweepDeductions: (_config: unknown, _token: unknown, enabled = true) =>
-    enabled ? { skim: h.skim, fpcCut: 250_000_000_000_000_000n } : undefined,
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
@@ -494,6 +498,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
       registry: "0x00000000000000000000000000000000000000e4",
       accountMetadataRegistry: "0x00000000000000000000000000000000000000e8",
       sipaFactory: "0x00000000000000000000000000000000000000e7",
+      forwardingTable: "0x00000000000000000000000000000000000000e9",
       rollupVersion: "3",
       ensDomain: "zk.money",
     },
@@ -3197,13 +3202,12 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     const text = container.textContent!
     expect(text).toContain("Tag priceWaived")
     expect(termsValue("network-fee")).toBeUndefined()
-    const funding = 75n * 10n ** 16n
-    expect(termsValue("network-funding")).toBe(usd(funding))
-    expect(termsValue("opening-balance")).toBe(usd(RANDOM_ASK - funding))
+    expect(termsValue("network-funding")).toBe(usd(h.skim))
+    expect(termsValue("opening-balance")).toBe(usd(RANDOM_ASK - RANDOM.fee))
     expect(termsValue("total")).toBe(ask("earned_tag"))
     expect(summary()).toContain(
       `Send at least ${ask("earned_tag")} to activate your account. The tag is free, and ${usd(
-        funding,
+        h.skim,
       )} is network funding.`,
     )
     // The ask, never the signed floor.

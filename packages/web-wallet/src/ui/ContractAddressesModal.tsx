@@ -50,6 +50,8 @@ const OXIDE_CHAIN = {
   resolverProofVerifier: "L1",
   depositSIPAImplementation: "L1",
   registrationSIPAImplementation: "L1",
+  forwardingTable: "L1",
+  feeToken: "L1",
   depositSubsidy: "L1",
   withdrawalSubsidy: "L1",
   proverSubsidy: "L1",

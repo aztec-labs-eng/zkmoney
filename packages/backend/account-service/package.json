@@ -18,9 +18,9 @@
     "db:down": "docker compose down"
   },
   "dependencies": {
-    "@aztec/bb.js": "v5.2.0",
-    "@aztec/foundation": "v5.2.0",
-    "@aztec/stdlib": "v5.2.0",
+    "@aztec-foundation/bb.js": "v6.0.0-rc.6",
+    "@aztec-labs/foundation": "v6.0.0-nightly.20261014",
+    "@aztec-labs/stdlib": "v6.0.0-nightly.20261014",
     "@aws-sdk/client-kms": "^3.658.0",
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
@@ -34,7 +34,7 @@
     "pg": "^8.13.1",
     "random-words": "^2.0.1",
     "tsx": "^4.19.3",
-    "viem": "npm:@aztec/viem@2.38.2",
+    "viem": "2.57.1",
     "zod": "^4.4.3"
   },
   "devDependencies": {

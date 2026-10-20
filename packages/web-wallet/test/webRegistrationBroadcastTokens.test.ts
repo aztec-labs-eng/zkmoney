@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { Network } from "@obsidion/core/constants"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 
 const MANIFEST_TOKEN = `0x${"d4".repeat(20)}` as Address
 

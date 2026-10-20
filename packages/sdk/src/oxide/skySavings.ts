@@ -3,7 +3,7 @@
  * tip is priced the way the swap escrow's is, by oxide's relayer quote: the relayer's exact
  * `OperationExecutor.execute`, simulated against the counterfactual escrow funded by state override.
  */
-import { EthAddress } from "@aztec/foundation/eth-address"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
   SkyEscrowFactoryAbi,
   SkyRoute,
@@ -11,10 +11,10 @@ import {
   predictSkyEscrowAddressLocally,
   type SkyEscrowArgs,
 } from "@oxide/experiments/sky/sky_savings.js"
-import { WithdrawalSubsidyAbi, encodeEscrowRecoverERC20 } from "@oxide/l1-contracts"
+import { PlainWithdrawalSubsidyAbi, encodeEscrowRecoverERC20 } from "@oxide/l1-contracts"
 import { readUsdPerEth, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import {
-  GAS_COST_ARGS_CALLDATA_GAS,
+  UINT256_EXTRA_CALLDATA_GAS,
   WEI_PER_ETH,
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
@@ -97,7 +97,7 @@ export async function quoteSkyEscrowTip(
     findBalanceOfSlot(client, deployment.dai),
     client.readContract({
       address: deployment.withdrawalSubsidy,
-      abi: WithdrawalSubsidyAbi,
+      abi: PlainWithdrawalSubsidyAbi,
       functionName: "PRICE_FEED",
     }),
   ])
@@ -166,7 +166,7 @@ export async function quoteSkyReleaseTip(
     client.getBlock({ blockTag: "latest" }),
     client.readContract({
       address: withdrawalSubsidy,
-      abi: WithdrawalSubsidyAbi,
+      abi: PlainWithdrawalSubsidyAbi,
       functionName: "PRICE_FEED",
     }),
     estimateL1OperationFeeValues(client),
@@ -178,7 +178,7 @@ export async function quoteSkyReleaseTip(
     client.call({
       to: withdrawalSubsidy,
       data: encodeFunctionData({
-        abi: WithdrawalSubsidyAbi,
+        abi: PlainWithdrawalSubsidyAbi,
         functionName: "quoteSubsidy",
         args: [WITHDRAWAL_FLOW],
       }),
@@ -187,14 +187,15 @@ export async function quoteSkyReleaseTip(
   ])
   const subsidy = quoted.data
     ? decodeFunctionResult({
-        abi: WithdrawalSubsidyAbi,
+        abi: PlainWithdrawalSubsidyAbi,
         functionName: "quoteSubsidy",
         data: quoted.data,
       })
     : 0n
   const gasUsed = SKY_RELEASE_GAS[route]
+  // The relayer covers the two gas-cost words of the executor call, as oxide's quote does.
   const minPayout = gasCostAtQuotePrice(
-    gasUsed + GAS_COST_ARGS_CALLDATA_GAS,
+    gasUsed + 2n * UINT256_EXTRA_CALLDATA_GAS,
     block,
     feeValues,
     weiToUSD(WEI_PER_ETH, usdPerEth),

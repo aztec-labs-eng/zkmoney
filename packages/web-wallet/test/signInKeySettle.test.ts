@@ -7,7 +7,7 @@
  * address. A cancelled attempt stops before the adoption; nothing is written before the key is
  * settled and the anchor named.
  */
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { RecoverPasskeyResult } from "@obsidion/sdk"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { PhoneUnreachableError } from "@obsidion/passkey-web"

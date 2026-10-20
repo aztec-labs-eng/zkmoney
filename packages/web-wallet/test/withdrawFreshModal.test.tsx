@@ -78,7 +78,6 @@ vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => ({
     const floorAtomic = floor + proverTip
     const fee = {
       withdrawalRelayerTip: 0n,
-      fpcFundingCut: 0n,
       swapRelayerTip,
       swapGas: key === "DAI" ? undefined : SWAP_GAS,
       proverTip,

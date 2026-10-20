@@ -1,4 +1,4 @@
-import type { Fr } from "@aztec/aztec.js/fields"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Network } from "@obsidion/core/constants"
 import {
@@ -80,7 +80,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     await deploymentScanRange(o.client, o.current),
   )
   const resolver = selectManifestResolverOperator(records, {
-    portal: destination.portal,
+    forwardingTable: destination.forwardingTable,
     resolverGatewayUrl: o.current.resolverGatewayUrl,
     ...resolverSelectionPolicy(o.network),
   })

@@ -13,7 +13,7 @@ import type { LinkDeployment } from "../src/features/requests/accountlessRequest
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}` as const
-const FEE = parseUnits("0.35", 18)
+const FEE = parseUnits("0.25", 18)
 
 const capacity = vi.hoisted(() => ({
   availableAtomic: 40_000n * 10n ** 18n,
@@ -25,6 +25,9 @@ const capacity = vi.hoisted(() => ({
 vi.mock("../src/features/deposit/capacityStore", async () =>
   (await import("./fakeCapacity")).fakeCapacityStore(capacity),
 )
+vi.mock("../src/features/token/useTxAmountCap", () => ({
+  useTxAmountCap: () => 5166n * 10n ** 18n,
+}))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
 }))
@@ -186,7 +189,7 @@ describe("ExternalWalletPayModal limits", () => {
     const details = await openLimit()
     expect(maxSend(details)).toBe("2,500 TEST")
     // The credit at the maximum send, net of the current deposit fee.
-    expect(maxCredit(details)).toBe("2,499.65 TEST")
+    expect(maxCredit(details)).toBe("2,499.75 TEST")
     expect(details.textContent).toContain("counts 1 TEST as $1")
     await act(async () => {
       details.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
@@ -203,14 +206,14 @@ describe("ExternalWalletPayModal limits", () => {
   })
 
   it("offers a request whose send is exactly $2,500, fee included", async () => {
-    await render(packet("2499.65"))
+    await render(packet("2499.75"))
     expect(addressButton()?.disabled).toBe(false)
     expect(buttonNamed("Show")?.disabled).toBe(false)
     expect(buttonNamed("Copy")?.disabled).toBe(false)
     expect(document.querySelector("[data-testid='request-over-limit']")).toBeNull()
     expect(document.querySelector(".ww-paylink-summary__amount")?.textContent).toBe("$2,500.00")
     expect(document.querySelector("[data-testid='request-fee']")?.textContent).toBe(
-      "Includes a $0.35 deposit fee",
+      "Includes a $0.25 deposit fee",
     )
   })
 
@@ -227,7 +230,7 @@ describe("ExternalWalletPayModal limits", () => {
       /send (it )?again|separate|another transfer|one transfer|split|more than one/i,
     )
     // The amount is shown as asked plus the fee, never reduced to fit.
-    expect(document.querySelector(".ww-paylink-summary__amount")?.textContent).toBe("$2,500.35")
+    expect(document.querySelector(".ww-paylink-summary__amount")?.textContent).toBe("$2,500.25")
   })
 
   it("shows the limits for an open request and leaves sharing to the payer", async () => {
@@ -275,13 +278,13 @@ describe("ExternalWalletPayModal limits", () => {
         deposit: { address: SIPA },
         payee: "alice",
         fixedAmount: "100",
-        fee: "0.35",
+        fee: "0.25",
       })
       await act(async () =>
         walletSend.props!.onSent({
           address: SIPA,
           txHash: `0x${"ab".repeat(32)}`,
-          amount: "100.35",
+          amount: "100.25",
           tokenSymbol: "USDC",
         }),
       )
@@ -402,7 +405,7 @@ describe("ExternalWalletPayModal limits", () => {
       expect(document.querySelector("[data-testid='request-over-limit']")?.textContent).toBe(
         "Copy and scan are paused until this payment fits current capacity.",
       )
-      expect(document.body.textContent).toContain("$100.35")
+      expect(document.body.textContent).toContain("$100.25")
     })
 
     it("warns before sharing an open request's address while capacity is zero", async () => {
@@ -416,7 +419,7 @@ describe("ExternalWalletPayModal limits", () => {
       capacity.availableAtomic = 500n * 10n ** 18n
       await render(packet("0", false))
       expect(document.querySelector("[data-testid='address-capacity-detail']")?.textContent).toBe(
-        "To fit current capacity, send at most 500.35 TEST.",
+        "To fit current capacity, send at most 500.25 TEST.",
       )
     })
 
@@ -430,7 +433,7 @@ describe("ExternalWalletPayModal limits", () => {
       expect(buttonNamed("Copy")?.disabled).toBe(true)
       expect(buttonNamed("Show")?.disabled).toBe(true)
       expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
-      expect(document.body.textContent).toContain("$100.35")
+      expect(document.body.textContent).toContain("$100.25")
     })
 
     it("asks again on each copy inside the QR while capacity is unconfirmed", async () => {

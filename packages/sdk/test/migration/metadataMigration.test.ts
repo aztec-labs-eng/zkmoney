@@ -23,6 +23,7 @@ const destination: MetadataDestination = {
   metadataRegistry: addr(2),
   controller: addr(3),
   factory: addr(4),
+  forwardingTable: addr(20),
   portal: addr(5),
   implementation: addr(6),
   namePortal: addr(7),
@@ -35,8 +36,9 @@ const bootstrap = privateKeyToAccount(field(123))
 function fixture() {
   const state = {
     registry: destination.metadataRegistry,
-    hash: zeroHash,
+    hash: zeroHash as Hex,
     implementation: destination.implementation,
+    rowPortal: destination.portal,
     consent: "0x1626ba7e" as Hex,
   }
   const readContract = vi.fn(async ({ functionName }: { functionName: string }) => {
@@ -53,10 +55,10 @@ function fixture() {
         return state.hash
       case "predictSIPA":
         return addr(10)
-      case "depositFee":
-        return 500_000_000_000_000_000n
-      case "FPC_FUNDING_CUT":
-        return 50_000_000_000_000_000n
+      case "rowFor":
+        return [state.rowPortal, addr(0), 0n, 500_000_000_000_000_000n]
+      case "TX_AMOUNT_CAP":
+        return 5166n * 10n ** 18n
       case "isValidSignature":
         return state.consent
       default:
@@ -94,7 +96,7 @@ describe("metadata migration destination adapter", () => {
       expect(decoded.expectedStateHash).toBe(hash)
       expect(decodeUserRecordMetadata(decoded.metadata)).toEqual(args.record)
       expect(prepared.deployArgs.resweepable).toBe(false)
-      expect(prepared.fee).toBe(550_000_000_000_000_000n)
+      expect(prepared.fee).toBe(500_000_000_000_000_000n)
       expect(readContract.mock.calls.every(([call]) => call.functionName !== "userRecords")).toBe(
         true,
       )
@@ -144,6 +146,13 @@ describe("metadata migration destination adapter", () => {
     await expect(assertMetadataUpdateFresh(args.client, prepared)).rejects.toThrow(
       "metadata changed",
     )
+  })
+
+  it("refuses a table that routes metadata updates to another portal before signing", async () => {
+    const { state, args, signConsent } = fixture()
+    state.rowPortal = addr(91)
+    await expect(prepareMetadataUpdate(args)).rejects.toThrow("another portal")
+    expect(signConsent).not.toHaveBeenCalled()
   })
 
   it("refuses a factory without the advertised implementation before signing", async () => {

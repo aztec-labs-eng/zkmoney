@@ -52,6 +52,7 @@ vi.mock("../src/features/migration/historicTokenContext", () => ({
   historicChain: h.historicChain,
 }))
 vi.mock("../src/features/paylink/chainTime", () => ({ latestChainSeconds: h.latestChainSeconds }))
+vi.mock("../src/features/token/oxideToken", () => ({ portalDomain: async () => ({}) }))
 vi.mock("../src/features/migration/historicResiduals", () => ({
   probeHistoricResiduals: h.probe,
   countPendingWithdrawals: () => 0,

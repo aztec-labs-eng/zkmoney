@@ -5,14 +5,13 @@
  * placeholder record, stamped from the manifest token before anything was sent there, so the merge
  * keeps the charged figures over a placeholder's and takes every other field the store holds.
  */
-import { quotedDepositFee } from "@obsidion/core/constants"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 import type { SentDeposit } from "./DepositFromWalletModal"
 import type { DepositDisplayFacts } from "./loadDepositFacts"
 
 /**
  * Display-only stand-in for the record event discovery has not created yet. It carries the quoted
- * total and the portal's share of it, so `depositAmounts` reproduces what the user was charged.
+ * fee, so `depositAmounts` reproduces what the user was charged.
  */
 export function pendingDepositRecord(
   sent: SentDeposit,
@@ -23,8 +22,7 @@ export function pendingDepositRecord(
     sipaAddress: sent.address,
     phase: "funding",
     amount: sent.amount,
-    fee: quotedDepositFee(facts.sweepFeeAtomic, facts.fpcFundingCutAtomic).toString(),
-    fpcFundingCut: facts.fpcFundingCutAtomic.toString(),
+    fee: facts.sweepFeeAtomic.toString(),
     tokenSymbol: sent.tokenSymbol,
     l1ChainId,
     startTime: Date.now(),

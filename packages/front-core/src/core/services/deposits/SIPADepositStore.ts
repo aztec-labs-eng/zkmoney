@@ -33,6 +33,8 @@ export type SipaOrigin = {
       recoveryAccount: Address
       recoveryCommitment: Hex
       accountFactory: Address
+      /** The ForwardingTable the address commits to; its rows route each sweep. */
+      forwardingTable: Address
     }
 )
 
@@ -120,8 +122,6 @@ export interface SIPADepositRecord {
   fee?: string
   /** Registration fee paid to the beneficiary, raw token units. */
   registrationFee?: string
-  /** The portal's funding cut, raw token units: the part of `fee` the portal takes. */
-  fpcFundingCut?: string
   /** L1 deploy-and-sweep tx hash. */
   sweepTxHash?: Hash
   /** L2 claim (store_deposit consumer) tx hash, once one exists. */

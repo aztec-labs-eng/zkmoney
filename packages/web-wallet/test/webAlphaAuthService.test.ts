@@ -1,4 +1,4 @@
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 // @vitest-environment node
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
 import { StoredAddressMismatchError, selectRecoveredMsk } from "@obsidion/front-core"

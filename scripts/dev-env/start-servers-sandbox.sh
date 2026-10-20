@@ -173,7 +173,7 @@ fi
 # manifest can point at a dead deployment. Probe the manifest's portal for L1 code and redeploy
 # when it's gone. Skipped when L1 isn't answering — the deploy itself will fail loudly then.
 if [ "$NEEDS_DEPLOY" = "0" ]; then
-  PORTAL=$(node -e "process.stdout.write(require('$MANIFEST_PATH').deployments?.at(-1)?.portal ?? '')" 2>/dev/null)
+  PORTAL=$(node -e "process.stdout.write(require('$MANIFEST_PATH').deployments?.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b }))).at(-1)?.portal ?? '')" 2>/dev/null)
   if [ -n "$PORTAL" ]; then
     PORTAL_CODE=$(curl -s -m 3 -X POST http://localhost:8545 -H 'Content-Type: application/json' \
       -d "{\"jsonrpc\":\"2.0\",\"method\":\"eth_getCode\",\"params\":[\"$PORTAL\",\"latest\"],\"id\":1}" \
@@ -356,9 +356,7 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
 
   echo "Registering enclave..."
   if ! (cd "$SANDBOX_ENV_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
-    # Registration does not retry against the same enclave process: a mid-registration crash can
-    # leave a binding on L1 with no L2 consume, and re-registering the same (still-live) keys
-    # reverts AlreadyRegistered. Restart the enclave (fresh keys) before one retry.
+    # One retry against a restarted enclave (fresh keys).
     echo "Registration failed — restarting the enclave (fresh keys) before one retry..."
     kill "$PID_ENCLAVE" 2>/dev/null || true
     clear_enclave_ports
@@ -381,7 +379,9 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
     const [manifestPath, envPath] = process.argv.slice(1)
     if (!fs.existsSync(envPath)) process.exit(0)
     const portal = /^PORTAL_ADDRESS=(.*)$/m.exec(fs.readFileSync(envPath, "utf8"))?.[1]?.trim().toLowerCase()
-    const sky = require(manifestPath).deployments?.find((d) => d.label === "sky")
+    const sky = require(manifestPath)
+      .deployments?.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b })))
+      .find((d) => d.label === "sky")
     if (sky?.portal.toLowerCase() === portal) process.stdout.write(sky.portal)
   ' "$MANIFEST_PATH" "$SKY_ENCLAVE_ENV")
   register_sky_enclave() {

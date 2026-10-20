@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { DepositSubsidyAbi, MULTICALL3_ADDRESS, SipaIntent } from "@oxide/l1-contracts"
 import {
   decodeL1OperationCalldata,
@@ -38,6 +38,7 @@ const params = {
     recoveryCommitment: `0x${"00".repeat(32)}` as Hex,
     rollupVersion: 7n,
     resweepable: true,
+    forwardingTable: address("99"),
   },
   intentData: `0x${"55".repeat(32)}` as Hex,
   proofs: "0x" as Hex,
@@ -125,6 +126,7 @@ describe("SIPA sweep broadcasts", () => {
         expect(
           decoded.args?.map((value) => (typeof value === "string" ? value.toLowerCase() : value)),
         ).toEqual([
+          params.deployArgs.forwardingTable,
           intent,
           params.deployArgs.recoveryCommitment,
           params.deployArgs.resweepable,
@@ -177,7 +179,11 @@ describe("SIPA sweep broadcasts", () => {
 
   it("deploys a legacy SIPA through the legacy factory selector", () => {
     const { token, broadcaster, broadcasts } = stubs()
-    const { recoveryCommitment: _commitment, ...common } = params.deployArgs
+    const {
+      recoveryCommitment: _commitment,
+      forwardingTable: _table,
+      ...common
+    } = params.deployArgs
     buildSipaSweepBroadcasts(token, broadcaster, {
       ...params,
       tokens: [params.sipa],
@@ -215,7 +221,9 @@ describe("assertSubsidySweepsSipa", () => {
       predictSIPA: target.sipa,
       ...chain,
     }
-    const readContract = vi.fn(async ({ functionName }: { functionName: string }) => answers[functionName])
+    const readContract = vi.fn(
+      async ({ functionName }: { functionName: string; args?: unknown[] }) => answers[functionName],
+    )
     return { client: { readContract } as unknown as PublicClient, readContract }
   }
 
@@ -223,12 +231,13 @@ describe("assertSubsidySweepsSipa", () => {
     const { client, readContract } = l1()
     await expect(assertSubsidySweepsSipa(client, target)).resolves.toBeUndefined()
     const predict = readContract.mock.calls.find(([call]) => call.functionName === "predictSIPA")
-    expect((predict![0] as { args: unknown[] }).args).toEqual([
+    expect(predict![0].args).toEqual([
       target.deployArgs.implementation,
       keccak256(intentData),
       target.deployArgs.recoveryCommitment,
       target.deployArgs.rollupVersion,
       target.deployArgs.resweepable,
+      target.deployArgs.forwardingTable,
     ])
   })
 

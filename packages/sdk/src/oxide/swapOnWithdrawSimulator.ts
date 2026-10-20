@@ -151,7 +151,7 @@ export interface SwapSimulationArgs {
   output: SwapEscrowOutput
   /** The gross burn amount, raw token units. */
   amount: bigint
-  /** What the portal takes out of the burn before the escrow sees it. */
+  /** What the portal and the executor take out of the burn before the escrow sees it. */
   deductions: Omit<SwapDeductions, "relayerTip">
   /** Final L1 recipient of the swap output. The payout is measured on it. */
   recipient: Address
@@ -177,9 +177,9 @@ export class SwapOnWithdrawSimulator {
   ) {}
 
   async simulate(args: SwapSimulationArgs): Promise<SwapSimulation> {
-    const { withdrawalRelayerTip, proverTip, fpcFundingCut } = args.deductions
+    const { withdrawalFee, withdrawalRelayerTip, proverTip } = args.deductions
     const daiForGas = args.daiForGas ?? 0n
-    const escrowFunding = args.amount - withdrawalRelayerTip - proverTip - fpcFundingCut
+    const escrowFunding = args.amount - withdrawalFee - withdrawalRelayerTip - proverTip
     if (escrowFunding <= daiForGas) {
       throw new RangeError(
         `swap-on-withdraw: the amount does not cover the withdrawal fees${

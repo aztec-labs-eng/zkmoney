@@ -7,7 +7,7 @@
 name: Add OIDC aud (staging)
 
 env:
-  AZTEC_VERSION: 5.2.0
+  AZTEC_VERSION: 6.0.0-nightly.20261014
 
 on:
   workflow_dispatch:
@@ -42,7 +42,7 @@ jobs:
         run: .github/scripts/init-oxide-submodule.sh
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22 }
+        with: { node-version: 24 }
       - uses: ./.github/actions/setup-pnpm
         with:
           install: false

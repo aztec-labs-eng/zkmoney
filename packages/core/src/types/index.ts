@@ -4,12 +4,12 @@
 // any @obsidion workspace package, or @aztec/* runtime entry points.
 // All @aztec/* references are type-only.
 
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
-import type { ContractArtifact } from "@aztec/stdlib/abi"
-import type { Fr } from "@aztec/aztec.js/fields"
-import type { TxReceipt } from "@aztec/stdlib/tx"
-import type { FieldLike } from "@aztec/aztec.js/abi"
-import type { TxSendResultImmediate } from "@aztec/aztec.js/contracts"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
+import type { TxReceipt } from "@aztec-labs/stdlib/tx"
+import type { FieldLike } from "@aztec-labs/aztec.js/abi"
+import type { TxSendResultImmediate } from "@aztec-labs/aztec.js/contracts"
 import type { DEFAULT_CONTRACTS_NAME, SWAP_ON_WITHDRAW_OUTPUTS } from "../constants/index.js"
 // ── Network ──────────────────────────────────────────────────────────
 
@@ -177,7 +177,7 @@ export interface OxideEnvTuple {
   paymaster?: string
   entryPoint?: string
   ensDomain?: string
-  /** SIPA stealth-deposit surface; the implementations, `depositSubsidy` and `l2Broadcaster` roll per deployment. */
+  /** SIPA stealth-deposit surface; `forwardingTable`, `depositSubsidy` and `l2Broadcaster` roll per deployment. */
   sipaFactory?: string
   sipaRecoveryProtocol?: "legacy-eoa" | "account"
   /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
@@ -193,16 +193,18 @@ export interface OxideEnvTuple {
   resolverProofVerifier?: string
   resolverGatewayUrl?: string
   /**
-   * The generation's blessed SIPA implementations, one per intent family. Deployment-coupled
-   * (`current` only), and the word every SIPA address commits to: each bakes in this generation's
-   * portal and its own `depositFee()`, which is why a registration sweep prices higher than a plain
-   * deposit's. `SIPAFactory` keeps only one forward pointer per rollup version, and every
-   * generation deployed against that version overwrites it, so a retired generation's SIPAs are
-   * derivable from these alone. Absent on generations that predate version-scoped implementations —
-   * their SIPAs used a different address preimage and are not derivable here at all.
+   * The factory's SIPA implementation for each intent family. Every SIPA address commits to one, and the owner can
+   * point an intent at a new one, so a SIPA records the implementation it was derived against.
    */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
+  /**
+   * The ForwardingTable every SIPA of the deployment commits to. Its row for a token and intent names the portal a
+   * sweep deposits into and the sweep tip and beneficiary fee it pays.
+   */
+  forwardingTable?: string
+  /** The L1 token registrations and metadata updates settle in. */
+  feeToken?: string
   depositSubsidy?: string
   /** Pays a relayer that finalizes a withdrawal or refund through the plain withdrawal executor. */
   withdrawalSubsidy?: string

@@ -28,6 +28,7 @@ import {
 } from "./steps/DepositTermsRows"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
+import { useTxAmountCap } from "../token/useTxAmountCap"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 
 const PUBLISHING_NOTE = "Getting your fresh deposit address ready."
@@ -56,7 +57,6 @@ export interface RegistrationSheetProps {
     chainLabel: string
     /** The deposit to ask for. Unknown while the schedule it is quoted on is still being settled. */
     total?: bigint
-    fpcCut?: bigint
     fee?: bigint
     sweepFee?: bigint
     /** The least deposit the chain accepts; at or above it the sheet stops asking. */
@@ -87,7 +87,7 @@ export interface RegistrationSheetProps {
     check?: RegistrationCheck
   }
   /** Paylink-funded signup: split the note instead of asking for an L1 deposit. The quote is
-   *  absent while the cut that prices it is unread. */
+   *  absent while the figures that price it are unread. */
   settlement?: {
     quote?: PaylinkSignupQuote
     tokenSymbol: string
@@ -172,24 +172,23 @@ function RegistrationSheetPayment({
   floor,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
-  const { total, sweepFee, fpcCut, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
+  const { total, sweepFee, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
   const address = reserved
   const free = kind === "earned_tag"
-  // The relayer's sweep fee and the portal's cut are the network's, on every schedule: one figure.
-  const funding = sweepFee === undefined || fpcCut === undefined ? undefined : sweepFee + fpcCut
   const fmt = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const due = (v: bigint) => formatDepositDue(v, tokenDecimals)
   const got = (v: bigint) => formatDepositSeen(v, tokenDecimals)
   const seen = received !== undefined && received > 0n ? received : undefined
   const remaining =
     seen !== undefined && total !== undefined && total > seen ? total - seen : undefined
+  const txAmountCap = useTxAmountCap()
   const overLimit = registrationOverLimit({
     token,
     chainId,
     decimals: tokenDecimals,
     askAtomic: total,
     scheduleFeeAtomic: terms.fee,
-    fpcCutAtomic: fpcCut,
+    txAmountCap,
   })
 
   // Covered: the machine has what it needs, so the sheet stops asking and reports. A deposit at the
@@ -260,8 +259,8 @@ function RegistrationSheetPayment({
           ) : free ? (
             <>
               Send at least {due(total)} to activate your account. The tag is free
-              {funding !== undefined && funding > 0n
-                ? `, and ${fmt(funding)} is network funding`
+              {sweepFee !== undefined && sweepFee > 0n
+                ? `, and ${fmt(sweepFee)} is network funding`
                 : ""}
               .
             </>

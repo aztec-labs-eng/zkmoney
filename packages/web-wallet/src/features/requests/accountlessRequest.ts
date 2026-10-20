@@ -16,22 +16,21 @@
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  depositSipaImplementation,
+  deploymentSipaRoute,
   type RegistryTagResolution,
   type RequestInlinePacket,
   type SipaLinkPreimage,
 } from "@obsidion/front-core"
-import { quotedDepositFee } from "@obsidion/core/constants"
 import {
   Network,
   readDepositFee,
+  readDepositSIPAImplementation,
   resolveSipaAddress,
   SELF_BROADCAST_RESWEEPABLE,
 } from "@obsidion/sdk"
 import { requireTupleField } from "../../config/oxideTuple"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 import { predictSipaCandidate } from "../deposit/sipaPredict"
-import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "./eip681"
 
 export interface AccountlessResolveResult {
@@ -90,7 +89,11 @@ function predictActiveSipa(
       : {
           protocol: "account",
           sipaFactory,
-          args: { ...common, recoveryCommitment: preimage.recovery as Hex },
+          args: {
+            ...common,
+            recoveryCommitment: preimage.recovery as Hex,
+            forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
+          },
         },
   )
 }
@@ -116,15 +119,13 @@ export async function resolveAccountlessRequest(
 ): Promise<AccountlessResolveResult> {
   const token = requireTupleField(deps.tuple, "token") as Address
   // The payee is a deposit SIPA either way — embedded or CCIP-resolved — so the amount this URI
-  // asks for is priced off what its sweep costs: this portal's sweep fee and its cut.
-  const implementation = await depositSipaImplementation(
-    deps.publicClient,
-    requireTupleField(deps.tuple, "sipaFactory") as Address,
-    requireTupleField(deps.tuple, "portal") as Address,
-  )
-  const [relayerFee, cut, decimals] = await Promise.all([
-    readDepositFee(deps.publicClient, implementation),
-    fpcFundingCut(deps.publicClient, requireTupleField(deps.tuple, "portal") as Address),
+  // asks for is priced off what its sweep costs: the deployment's deposit row fee.
+  const [implementation, feeAtomic, decimals] = await Promise.all([
+    readDepositSIPAImplementation(
+      deps.publicClient,
+      requireTupleField(deps.tuple, "sipaFactory") as Address,
+    ),
+    readDepositFee(deps.publicClient, deploymentSipaRoute(deps.tuple)),
     deps.publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
   ])
   const fixed = packet.amountAtomic > 0n
@@ -133,7 +134,6 @@ export async function resolveAccountlessRequest(
   // as 6, as the codec defines. An any-amount URI carries no amount to scale.
   const declared = packet.tokenDecimals ?? 6
   if (fixed && declared !== decimals) throw new RequestDecimalsMismatchError(declared, decimals)
-  const feeAtomic = quotedDepositFee(relayerFee, cut)
 
   const pin = await pinRequester(packet, deps)
   let sipaAddress = packet.sipaAddress as Address | undefined

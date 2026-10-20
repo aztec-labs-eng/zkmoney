@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "fs"
 import { resolve } from "path"
 import dotenv from "dotenv"
-import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple, oxideManifestEntries } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { RELAYER_ENV_PATH } from "./sandboxPaths.js"
 
@@ -12,9 +12,51 @@ const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
 type SandboxDeployment = Record<string, unknown> & { portal: string }
 
+/** The sandbox edits one entry per portal, a schema 4 document; it serves {@link sandboxManifestDocument}. */
 interface SandboxManifest {
   schemaVersion: "4"
   deployments: SandboxDeployment[]
+}
+
+/** The fields one bridge of a schema 5 deployment carries; the rest are the deployment's. */
+const BRIDGE_FIELDS = new Set([
+  "bridgeId",
+  "deployedAtBlock",
+  "token",
+  "underlying",
+  "portal",
+  "l2Token",
+  "fpcFunder",
+  "fpcBeneficiary",
+  "fpcBeneficiarySalt",
+  "proverSubsidy",
+  "withdrawalSubsidy",
+  "plainWithdrawalExecutor",
+  "firstProverProofSubmitter",
+  "frozenNotesRefundVerifier",
+  "frozenDepositRefundVerifier",
+  "unprocessedDepositRefundVerifier",
+  "frozenNotesRefundVkSha256",
+  "frozenDepositRefundVkSha256",
+  "unprocessedDepositRefundVkSha256",
+  "depositSubsidy",
+])
+
+/** The manifest the sandbox serves: schema 5, one bridge per deployment. */
+export function sandboxManifestDocument(manifest: SandboxManifest): {
+  schemaVersion: "5"
+  deployments: Record<string, unknown>[]
+} {
+  return {
+    schemaVersion: "5",
+    deployments: manifest.deployments.map((entry) => {
+      const fields = Object.entries(entry)
+      return {
+        ...Object.fromEntries(fields.filter(([key]) => !BRIDGE_FIELDS.has(key))),
+        bridges: [Object.fromEntries(fields.filter(([key]) => BRIDGE_FIELDS.has(key)))],
+      }
+    }),
+  }
 }
 
 export type OxideSandboxOutputs = {
@@ -33,6 +75,9 @@ export type OxideSandboxOutputs = {
   frozenDepositRefundVerifier?: string
   unprocessedDepositRefundVerifier?: string
   portal: string
+  /** The table every SIPA of this generation commits to, and the token registrations settle in. */
+  forwardingTable: string
+  feeToken: string
   /** The blessed implementations this generation's SIPA addresses commit to. A consumer derives
    *  against these, never against a live factory read. */
   depositSIPAImplementation?: string
@@ -43,7 +88,6 @@ export type OxideSandboxOutputs = {
   proverSubsidy: string
   plainWithdrawalExecutor: string
   operationExecutor: string
-  fpcFunder: string
   registrationController?: string
   namePortal?: string
   swapEscrowFactoryV2?: string
@@ -134,10 +178,13 @@ export function sandboxDeployment(
     proverSubsidy: requireContract(outputs, "proverSubsidy"),
     plainWithdrawalExecutor: requireContract(outputs, "plainWithdrawalExecutor"),
     operationExecutor: outputs.operationExecutor,
-    fpcFunder: outputs.fpcFunder,
+    // The relayer's manifest reader requires the key; the sandbox runs no FPCFunder.
+    fpcFunder: ZERO_L1,
     fpcBeneficiary: meta.fpcBeneficiary,
     fpcBeneficiarySalt: meta.fpcBeneficiarySalt,
     ...optional("swapEscrowFactoryV2", outputs.swapEscrowFactoryV2),
+    forwardingTable: outputs.forwardingTable,
+    feeToken: outputs.feeToken,
     nameRegistry: outputs.registry,
     accountMetadataRegistry: outputs.accountMetadataRegistry,
     ...optional("registrationController", outputs.registrationController),
@@ -311,7 +358,7 @@ export function nextSandboxLabel(manifest: SandboxManifest): string {
 }
 
 export function newestPortal(manifest: unknown): string {
-  const last = (manifest as SandboxManifest | undefined)?.deployments?.at(-1)?.portal
+  const last = oxideManifestEntries(manifest).at(-1)?.portal
   if (typeof last !== "string") throw new Error("sandbox manifest has no deployments")
   return last
 }
@@ -323,11 +370,8 @@ export function readSandboxManifest(path: string): SandboxManifest {
       `sandbox manifest not found at ${resolved} — run the sandbox oxide deploy first`,
     )
   }
-  const doc = JSON.parse(readFileSync(resolved, "utf8")) as Partial<SandboxManifest>
-  if (doc?.schemaVersion !== "4" || !Array.isArray(doc.deployments)) {
-    throw new Error(`sandbox manifest at ${resolved} is not a schema 4 document`)
-  }
-  return doc as SandboxManifest
+  const doc: unknown = JSON.parse(readFileSync(resolved, "utf8"))
+  return sandboxManifest(oxideManifestEntries(doc) as SandboxDeployment[])
 }
 
 export function sandboxTuple(manifest: unknown, portal: string): OxideEnvTuple {

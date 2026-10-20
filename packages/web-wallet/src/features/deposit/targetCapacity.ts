@@ -1,15 +1,17 @@
 /**
  * Shared deposit capacity for an address the wallet shows, read from the bucket of the portal that
  * address forwards to. The active deployment is used only for an address derived from it in this
- * session; a recorded SIPA is keyed by its own implementation's portal; anything else is unknown.
+ * session; a recorded SIPA is keyed by its own forwarding-table row's portal; anything else is unknown.
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { formatUnits, type Address } from "viem"
-import { readSipaPortalTerms, SOURCE_OPERATION_CAP, type SipaPortalTerms } from "@obsidion/sdk"
+import { readSipaPortalTerms, type SipaPortalTerms } from "@obsidion/sdk"
 import {
   evaluateCapacityEligibility,
   portalCapacityKey,
+  sipaRecordRoute,
   sipaRequiredCredit,
+  sipaRouteKey,
   SIPADepositStore,
   useCachedRecords,
   type CapacityEligibility,
@@ -18,16 +20,17 @@ import {
   type PortalCapacityStore,
   type RequiredCredit,
   type SIPADepositRecord,
+  type SipaRecordRoute,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { activeCapacityKey, depositCapacityStore } from "./capacityStore"
 
 export type CapacityTarget =
   /** An address derived from the active deployment in this session. */
   | { kind: "active" }
-  /** A SIPA this wallet recorded; its origin names the implementation, and so the portal. */
+  /** A SIPA this wallet recorded; its origin names the forwarding table, and so the portal. */
   | { kind: "recorded"; sipaAddress: string }
   /** An address whose portal nothing proves. */
   | { kind: "unproven" }
@@ -42,7 +45,7 @@ export interface TargetCapacity {
   key?: PortalCapacityKey
   store?: PortalCapacityStore
   state?: PortalCapacityState
-  /** A recorded target's record and its implementation's terms, once read. */
+  /** A recorded target's record and its row's terms, once read. */
   record?: SIPADepositRecord
   terms?: SipaPortalTerms
   /** Set while no store can be named: why capacity is not known for this address. */
@@ -59,12 +62,18 @@ const UNPROVEN: CapacityEligibility = {
 
 const terms = new Map<string, Promise<SipaPortalTerms>>()
 
-/** Immutable per implementation, so one read serves every surface; a failed read is dropped. */
-function sipaPortalTerms(implementation: Address): Promise<SipaPortalTerms> {
-  const id = implementation.toLowerCase()
+/** One read per row serves every surface for the session; a failed read is dropped. */
+function sipaPortalTerms(route: SipaRecordRoute): Promise<SipaPortalTerms> {
+  const id = sipaRouteKey(route)
   let read = terms.get(id)
   if (!read) {
-    read = readSipaPortalTerms(l1PublicClient(getConfig()), implementation)
+    const config = getConfig()
+    read = getOxideTuple(config).then((tuple) =>
+      readSipaPortalTerms(l1PublicClient(config), {
+        ...route,
+        token: requireTupleField(tuple, "token") as Address,
+      }),
+    )
     read.catch(() => terms.delete(id))
     terms.set(id, read)
   }
@@ -83,15 +92,11 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
   const record = sipa ? records.find((r) => r.sipaAddress.toLowerCase() === sipa) : undefined
   // Until the stored records load, a missing record is not yet evidence of a missing origin.
   const recordLoading = !!sipa && !record && !hydrated
-  const implementation = record?.origin?.implementation
+  const route = useMemo(() => (record ? sipaRecordRoute(record) : undefined), [record])
   // A record from another L1 names a bucket this client cannot read.
   const otherChain = !!record && record.l1ChainId !== getConfig().l1ChainId
   const id =
-    target.kind === "active"
-      ? "active"
-      : implementation && !otherChain
-      ? implementation.toLowerCase()
-      : undefined
+    target.kind === "active" ? "active" : route && !otherChain ? sipaRouteKey(route) : undefined
 
   const [resolved, setResolved] = useState<Resolved>()
   const [attempt, setAttempt] = useState(0)
@@ -101,7 +106,7 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     const load: Promise<Omit<Resolved, "id">> =
       id === "active"
         ? activeCapacityKey().then((key) => ({ key }))
-        : sipaPortalTerms(implementation as Address).then((read) => ({
+        : sipaPortalTerms(route!).then((read) => ({
             terms: read,
             key: portalCapacityKey({
               chainId: getConfig().l1ChainId,
@@ -121,7 +126,7 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     return () => {
       stale = true
     }
-  }, [id, implementation, attempt])
+  }, [id, route, attempt])
 
   const current = resolved?.id === id ? resolved : undefined
   const key = current?.key
@@ -177,7 +182,6 @@ export function targetEligibility(
   return evaluateCapacityEligibility({
     state,
     required,
-    operationCap: SOURCE_OPERATION_CAP,
     now: Date.now(),
     staleAfterMs: store.policy.staleAfterMs,
   })
@@ -185,7 +189,7 @@ export function targetEligibility(
 
 /**
  * What the portal would credit for a registration ask sent to a recorded SIPA: the ask less the
- * record's signed registration fee and its portal's funding cut. Unknown until both are read.
+ * record's signed registration fee. Unknown until it is read.
  */
 export function registrationRequiredCredit(
   capacity: TargetCapacity,

@@ -110,7 +110,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AZTEC_VERSION: 5.2.0 # must match pnpm-lock.yaml
+  AZTEC_VERSION: 6.0.0-nightly.20261014 # must match pnpm-lock.yaml
   AWS_REGION: eu-west-2
   # profiles/<id>.json is COMMITTED source (tests read it), so the run's
   # composed document goes to gitignored scratch instead — landing an artifact on the tracked file

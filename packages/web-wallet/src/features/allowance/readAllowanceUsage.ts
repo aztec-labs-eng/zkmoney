@@ -2,7 +2,7 @@
  * What spent the account's current sponsored allowance: its own batches or deposit-address
  * broadcasts. A failed read returns undefined, so the count still shows without the split.
  */
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { readClaimFpcSubscriptionNotes } from "@obsidion/sdk"
 import {

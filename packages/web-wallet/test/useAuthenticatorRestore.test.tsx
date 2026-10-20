@@ -5,7 +5,7 @@
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 

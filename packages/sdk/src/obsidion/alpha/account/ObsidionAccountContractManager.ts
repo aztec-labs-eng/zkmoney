@@ -2,17 +2,17 @@ import {
   CompleteAddress,
   ContractInstanceWithAddress,
   getContractInstanceFromInstantiationParams,
-} from "@aztec/stdlib/contract"
+} from "@aztec-labs/stdlib/contract"
 import {
   computeAddressSecret,
   deriveKeys,
   deriveMasterIncomingViewingSecretKey,
-} from "@aztec/stdlib/keys"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ContractArtifact } from "@aztec/stdlib/abi"
+} from "@aztec-labs/stdlib/keys"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { ContractService, ContractName } from "@obsidion/contracts"
-import type { PXE } from "@aztec/pxe/client/lazy"
+import type { PXE } from "@aztec-labs/pxe/client/lazy"
 import type {
   DepositSpendMetadata,
   DepositSpendMetadataResolver,

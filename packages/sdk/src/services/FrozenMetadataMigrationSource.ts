@@ -1,5 +1,5 @@
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { TxHash, TxExecutionResult } from "@aztec/stdlib/tx"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { TxHash, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
 import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -40,7 +40,7 @@ export interface FrozenRefundCandidates {
   /** The portal's per-refund amount cap. */
   maxBatchAmount: bigint
   candidates: FrozenRefundCandidate[]
-  /** Unprocessed deposits the portal refunds only once the old network closes their Inbox tree. */
+  /** Raw amount in deposits the portal refunds once their L1 block is final. */
   waiting?: bigint
 }
 

@@ -23,8 +23,8 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/foundation/eth-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   buildDepositIntent,
@@ -32,8 +32,8 @@ import {
   classifyPortalCapError,
   readDepositSIPAImplementation,
   readSipaFundingStatus,
+  readSipaPortalTerms,
   SELF_BROADCAST_RESWEEPABLE,
-  TX_AMOUNT_CAP,
   type PortalCapErrorKind,
   type SipaSweepDeployArgs,
   type SipaFundingStatus,
@@ -43,6 +43,8 @@ import {
   computeAccountSIPAAddress,
   depositAmounts,
   SIPADepositStore,
+  sipaRecordIntent,
+  sipaRecordRoute,
   sipaSweepAllowed,
   type SIPADepositRecord,
   type SipaProcessingState,
@@ -53,7 +55,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { sipaProcessingObserver } from "./sipaProcessing"
 import {
@@ -170,9 +171,10 @@ export function revertedSweepMessage(
 /** The manifest surface the derivation and the sweep bind to. */
 export interface SweepManifest {
   sipaFactory: Address
-  /** The portal the factory serves this generation's implementations under. */
+  /** The deployment's ForwardingTable: part of the CREATE2 preimage, and its rows route the sweep. */
+  forwardingTable: Address
   portal: Address
-  /** Part of the CREATE2 preimage, so it stays even though the implementation is keyed on the portal. */
+  /** Part of the CREATE2 preimage. */
   rollupVersion: bigint
   token: Address
 }
@@ -180,8 +182,10 @@ export interface SweepManifest {
 export interface SweepDeps {
   channel: L1ExitChannel
   manifest: SweepManifest
-  /** The deposit implementation this portal is served by (`SIPAFactory.implementationFor`). */
+  /** The deposit implementation new SIPAs clone (`SIPAFactory.implementationFor`). */
   implementation: Address
+  /** The row portal's `TX_AMOUNT_CAP()`. */
+  txAmountCap: bigint
   /** Non-empty `getCode` — a deployed SIPA is swept directly, an undeployed one deploy-and-swept. */
   readDeployed: (sipa: Address) => Promise<boolean>
   readFunding: (sipa: Address, token: Address) => Promise<SipaFundingStatus>
@@ -222,7 +226,11 @@ export function sweepDeployArgs(
       resweepable: origin.resweepable,
     }
     return origin.protocol === "account"
-      ? { ...common, recoveryCommitment: origin.recoveryCommitment }
+      ? {
+          ...common,
+          recoveryCommitment: origin.recoveryCommitment,
+          forwardingTable: origin.forwardingTable,
+        }
       : { ...common, recoveryAddress: origin.recoveryAddress }
   }
   const { intentHash } = buildDepositIntent({
@@ -256,10 +264,10 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
     throw record.tokenAddress ? new AlreadySweptError() : new Error(UNTRACKED_TOKEN_ZERO)
   }
   if (!funding.sweepable) {
-    // The fee and the portal's cut come off first, and the ceiling measures what is forwarded after
-    // them. `scaledBalance` is the balance in the fee's denomination.
+    // The fee comes off first, and the ceiling measures what is forwarded after it. `scaledBalance`
+    // is the balance in the fee's denomination.
     throw new SweepRefusedError(
-      funding.scaledBalance - funding.fee - funding.fpcFundingCut > TX_AMOUNT_CAP
+      funding.scaledBalance - funding.fee > deps.txAmountCap
         ? BLOCKED["operation-cap"]
         : `This deposit is at or below the network's deposit fee, so it can't be moved into your private balance. ${RECOVER_INSTEAD}`,
     )
@@ -337,6 +345,7 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
   }
   return {
     sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+    forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
     portal: requireTupleField(tuple, "portal") as Address,
     rollupVersion: BigInt(rollupVersion),
     token: requireTupleField(tuple, "token") as Address,
@@ -398,26 +407,32 @@ export async function selfSweep(
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const tuple = await getOxideTuple(config)
   const manifest = sweepManifestFrom(tuple)
-  const [implementation, cut] = await Promise.all([
+  const route = sipaRecordRoute(record) ?? {
+    forwardingTable: manifest.forwardingTable,
+    intent: sipaRecordIntent(record.intent),
+  }
+  const [implementation, terms] = await Promise.all([
     record.origin
       ? Promise.resolve(record.origin.implementation)
-      : readDepositSIPAImplementation(publicClient, manifest.sipaFactory, manifest.portal),
-    fpcFundingCut(publicClient, manifest.portal),
+      : readDepositSIPAImplementation(publicClient, manifest.sipaFactory),
+    readSipaPortalTerms(publicClient, { ...route, token: manifest.token }),
   ])
+  const cap = terms.txAmountCap
   const channel = await sweepChannel({ config, record, publicClient, opts })
 
   return await selfSweepDeposit(record, {
     channel,
     manifest,
     implementation,
+    txAmountCap: cap,
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
     // A 6-dec stable on the SIPA is measured against the 18-dec DAI fee it swaps into.
     readFunding: (sipa, token) =>
       readSipaFundingStatus(publicClient, {
         sipa,
         token,
-        implementation,
-        fpcFundingCut: cut,
+        fee: terms.depositFee,
+        txAmountCap: cap,
         balanceScale:
           10n ** BigInt(Math.max(DEFAULT_DECIMALS - (record.tokenDecimals ?? DEFAULT_DECIMALS), 0)),
       }),
@@ -454,6 +469,7 @@ function sipaAddressFromArgs(sipaFactory: Address, args: SipaSweepDeployArgs): A
       : computeAccountSIPAAddress({
           ...common,
           recoveryCommitment: Fr.fromString(args.recoveryCommitment),
+          forwardingTable: EthAddress.fromString(args.forwardingTable),
         })
   ).toString() as Address
 }

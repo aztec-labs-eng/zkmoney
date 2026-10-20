@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
-import { TX_AMOUNT_CAP } from "@obsidion/sdk"
 import {
   checkProtocolCeiling,
   checkPublicLimit,
@@ -24,6 +23,8 @@ const price = (numerator: bigint, denominator = 1n): UsdValuation => ({
 const PAR = price(1n)
 const dai = (display: string) => parseUnits(display, 18)
 const usdc = (display: string) => parseUnits(display, 6)
+/** The portal's `TX_AMOUNT_CAP()`, as the caller reads it. */
+const TX_AMOUNT_CAP = dai("5166")
 
 describe("published USD limit", () => {
   it("is 2,500 US dollars", () => {
@@ -89,15 +90,18 @@ describe("depositTokenValuation", () => {
 })
 
 describe("protocol ceiling", () => {
-  it("admits TX_AMOUNT_CAP and refuses one atomic unit or one typeable unit above", () => {
-    expect(TX_AMOUNT_CAP).toBe(dai("2583"))
-    expect(checkProtocolCeiling(TX_AMOUNT_CAP)).toBe("within")
-    expect(checkProtocolCeiling(TX_AMOUNT_CAP + 1n)).toBe("over")
-    expect(checkProtocolCeiling(dai("2583.01"))).toBe("over")
+  it("admits the portal's cap and refuses one atomic unit or one typeable unit above", () => {
+    expect(checkProtocolCeiling(TX_AMOUNT_CAP, TX_AMOUNT_CAP)).toBe("within")
+    expect(checkProtocolCeiling(TX_AMOUNT_CAP + 1n, TX_AMOUNT_CAP)).toBe("over")
+    expect(checkProtocolCeiling(dai("5166.01"), TX_AMOUNT_CAP)).toBe("over")
   })
 
   it("does not guess a credit the route only learns after sending", () => {
-    expect(checkProtocolCeiling(undefined)).toBe("credit-unknown")
+    expect(checkProtocolCeiling(undefined, TX_AMOUNT_CAP)).toBe("credit-unknown")
+  })
+
+  it("is undecided before the portal's cap is read", () => {
+    expect(checkProtocolCeiling(dai("1"), undefined)).toBe("credit-unknown")
   })
 })
 
@@ -111,6 +115,7 @@ describe("depositLimits", () => {
       decimals: 18,
       valuation: PAR,
       settlementCreditAtomic: dai("2499.65"),
+      txAmountCap: TX_AMOUNT_CAP,
     })
     expect(at).toEqual({
       sendAtomic: dai("2500"),
@@ -124,6 +129,7 @@ describe("depositLimits", () => {
       decimals: 18,
       valuation: PAR,
       settlementCreditAtomic: dai("2499.66"),
+      txAmountCap: TX_AMOUNT_CAP,
     })
     expect(over.publicLimit).toBe("over")
     expect(over.protocolCeiling).toBe("within")
@@ -131,26 +137,42 @@ describe("depositLimits", () => {
 
   it("checks the net credit against the protocol ceiling separately", () => {
     // A valuation under a dollar lifts the published limit above the ceiling.
-    const cheap = price(95n, 100n)
+    const cheap = price(4n, 10n)
     const at = depositLimits({
       receiveAtomic: TX_AMOUNT_CAP,
       feeAtomic: fee,
       decimals: 18,
       valuation: cheap,
       settlementCreditAtomic: TX_AMOUNT_CAP,
+      txAmountCap: TX_AMOUNT_CAP,
     })
     expect(at.publicLimit).toBe("within")
     expect(at.protocolCeiling).toBe("within")
     expect(at.maxReceiveAtomic).toBe(TX_AMOUNT_CAP)
     const over = depositLimits({
-      receiveAtomic: dai("2583.01"),
+      receiveAtomic: dai("5166.01"),
       feeAtomic: fee,
       decimals: 18,
       valuation: cheap,
-      settlementCreditAtomic: dai("2583.01"),
+      settlementCreditAtomic: dai("5166.01"),
+      txAmountCap: TX_AMOUNT_CAP,
     })
     expect(over.publicLimit).toBe("within")
     expect(over.protocolCeiling).toBe("over")
+  })
+
+  it("leaves the ceiling undecided and the maximum uncapped before the cap is read", () => {
+    const cheap = price(95n, 100n)
+    const limits = depositLimits({
+      receiveAtomic: dai("5166.01"),
+      feeAtomic: fee,
+      decimals: 18,
+      valuation: cheap,
+      settlementCreditAtomic: dai("5166.01"),
+      txAmountCap: undefined,
+    })
+    expect(limits.protocolCeiling).toBe("credit-unknown")
+    expect(limits.maxReceiveAtomic).toBe(floorToTypeable(publicLimitAtomic(18, cheap)! - fee, 18))
   })
 
   it("leaves the credit unknown on a swap route and prices the send in the sent token", () => {
@@ -160,6 +182,7 @@ describe("depositLimits", () => {
       decimals: 6,
       valuation: PAR,
       settlementCreditAtomic: undefined,
+      txAmountCap: TX_AMOUNT_CAP,
     })
     expect(limits).toEqual({
       sendAtomic: usdc("2500"),
@@ -176,6 +199,7 @@ describe("depositLimits", () => {
       decimals: 18,
       valuation: undefined,
       settlementCreditAtomic: dai("10"),
+      txAmountCap: TX_AMOUNT_CAP,
     })
     expect(limits.publicLimit).toBe("valuation-unavailable")
     expect(limits.protocolCeiling).toBe("within")
@@ -184,8 +208,12 @@ describe("depositLimits", () => {
 })
 
 describe("withdrawal limits", () => {
+  const capped = { txAmountCap: TX_AMOUNT_CAP }
+
   it("a 5,000 balance gives a MAX of the published limit, not the balance", () => {
-    expect(withdrawalMax({ spendableAtomic: dai("5000"), decimals: 18, valuation: PAR })).toEqual({
+    expect(
+      withdrawalMax({ ...capped, spendableAtomic: dai("5000"), decimals: 18, valuation: PAR }),
+    ).toEqual({
       status: "available",
       atomic: dai("2500"),
       bound: "public-limit",
@@ -194,33 +222,57 @@ describe("withdrawal limits", () => {
 
   it("never exceeds the protocol ceiling, whatever the valuation allows", () => {
     expect(
-      withdrawalMax({ spendableAtomic: dai("5000"), decimals: 18, valuation: price(9n, 10n) }),
+      withdrawalMax({
+        ...capped,
+        spendableAtomic: dai("10000"),
+        decimals: 18,
+        valuation: price(4n, 10n),
+      }),
     ).toEqual({ status: "available", atomic: TX_AMOUNT_CAP, bound: "protocol-ceiling" })
+  })
+
+  it("is bound by the balance and the published limit alone before the cap is read", () => {
+    expect(
+      withdrawalMax({
+        spendableAtomic: dai("5000"),
+        decimals: 18,
+        valuation: price(9n, 10n),
+        txAmountCap: undefined,
+      }),
+    ).toEqual({ status: "available", atomic: dai("2777.77"), bound: "public-limit" })
   })
 
   it("rounds a smaller balance down to what can be typed", () => {
     expect(
-      withdrawalMax({ spendableAtomic: dai("1234.5678"), decimals: 18, valuation: PAR }),
+      withdrawalMax({ ...capped, spendableAtomic: dai("1234.5678"), decimals: 18, valuation: PAR }),
     ).toEqual({ status: "available", atomic: dai("1234.56"), bound: "balance" })
   })
 
   it("has no MAX without a valuation", () => {
     expect(
-      withdrawalMax({ spendableAtomic: dai("10"), decimals: 18, valuation: undefined }),
+      withdrawalMax({ ...capped, spendableAtomic: dai("10"), decimals: 18, valuation: undefined }),
     ).toEqual({ status: "valuation-unavailable" })
   })
 
   it("checks the gross debit against both limits separately", () => {
     const check = (display: string, valuation?: UsdValuation) =>
-      withdrawalLimits({ debitAtomic: dai(display), decimals: 18, valuation })
+      withdrawalLimits({ ...capped, debitAtomic: dai(display), decimals: 18, valuation })
     expect(check("2500", PAR)).toEqual({ publicLimit: "within", protocolCeiling: "within" })
     expect(check("2500.01", PAR)).toEqual({ publicLimit: "over", protocolCeiling: "within" })
-    expect(check("2583.01", PAR)).toEqual({ publicLimit: "over", protocolCeiling: "over" })
-    expect(check("2583.01", price(9n, 10n))).toEqual({
+    expect(check("5166.01", PAR)).toEqual({ publicLimit: "over", protocolCeiling: "over" })
+    expect(check("5166.01", price(4n, 10n))).toEqual({
       publicLimit: "within",
       protocolCeiling: "over",
     })
     expect(check("5")).toEqual({ publicLimit: "valuation-unavailable", protocolCeiling: "within" })
+    expect(
+      withdrawalLimits({
+        debitAtomic: dai("5"),
+        decimals: 18,
+        valuation: PAR,
+        txAmountCap: undefined,
+      }),
+    ).toEqual({ publicLimit: "within", protocolCeiling: "credit-unknown" })
   })
 })
 
@@ -231,6 +283,7 @@ describe("withdrawalMaxNet", () => {
       feeAtomic: dai(fee),
       decimals: 18,
       valuation: valuation ?? undefined,
+      txAmountCap: TX_AMOUNT_CAP,
     })
 
   it("leaves room for a fee burned on top, so the debit is exactly the published limit", () => {
@@ -251,7 +304,7 @@ describe("withdrawalMaxNet", () => {
   })
 
   it("never exceeds the protocol ceiling, whatever the valuation allows", () => {
-    expect(max("10000", "1", price(9n, 10n))).toEqual({
+    expect(max("10000", "1", price(4n, 10n))).toEqual({
       status: "available",
       atomic: floorToTypeable(TX_AMOUNT_CAP - dai("1"), 18),
       bound: "protocol-ceiling",
@@ -262,7 +315,12 @@ describe("withdrawalMaxNet", () => {
     expect(max("0.3", "0.35")).toMatchObject({ atomic: 0n, bound: "balance" })
     expect(max("-5", "0.35")).toMatchObject({ atomic: 0n, bound: "balance" })
     expect(max("1234.5678", "0")).toEqual(
-      withdrawalMax({ spendableAtomic: dai("1234.5678"), decimals: 18, valuation: PAR }),
+      withdrawalMax({
+        spendableAtomic: dai("1234.5678"),
+        decimals: 18,
+        valuation: PAR,
+        txAmountCap: TX_AMOUNT_CAP,
+      }),
     )
   })
 

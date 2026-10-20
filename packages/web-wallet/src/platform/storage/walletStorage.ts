@@ -9,9 +9,13 @@
  * at a time: the active tab's. Without OPFS (Safari Private Browsing) and in demo mode the database
  * is in memory and nothing persistent is touched.
  */
-import { createLogger } from "@aztec/foundation/log"
-import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
-import { AztecSQLiteOPFSStore, listStores, storePoolDirectory } from "@aztec/kv-store/sqlite-opfs"
+import { createLogger } from "@aztec-labs/foundation/log"
+import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
+import {
+  AztecSQLiteOPFSStore,
+  listStores,
+  storePoolDirectory,
+} from "@aztec-labs/kv-store/sqlite-opfs"
 import { openPooledStore } from "./openPooledStore"
 
 /** One write: a value, or `null` for a removal. */

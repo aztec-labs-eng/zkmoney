@@ -440,8 +440,8 @@ export function MigrationDetectionMount() {
   const amount = moving > 0n ? usd(dollars(moving)) : ""
   // Read per deployment pair; a failed read shows no fee and blocks nothing.
   const fee = useQuery({
-    queryKey: ["migration-fee", migratable?.tuple.portal, current?.portal],
-    queryFn: () => loadMigrationFee(migratable!.tuple, current!),
+    queryKey: ["migration-fee", current?.portal, migratable?.tuple.portal],
+    queryFn: () => loadMigrationFee(current!, migratable!.tuple),
     enabled: !!migratable && !!current && !metadataFlow,
     staleTime: Infinity,
     retry: false,
@@ -1040,9 +1040,9 @@ function itemLine(item: ResidualItem): string {
         one ? "it" : "them"
       } yet`
     case "waiting":
-      return `${
-        sum ?? deposits(item.count)
-      } waiting: the old network must close its Inbox tree before ${one ? "it" : "they"} can move`
+      return `${sum ?? deposits(item.count)} waiting: Ethereum hasn't finalized ${
+        one ? "it" : "them"
+      } yet`
     case "link":
       return sum
         ? `${sum} is still in ${links(item.count)} on the old version`

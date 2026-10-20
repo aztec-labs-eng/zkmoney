@@ -56,6 +56,7 @@ import type { AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay } from "./requestLink"
 import { clearPayment, holdPayment, paymentHeld } from "./unresolvedPayment"
 import ethIcon from "../../assets/deposit/ethereum.webp"
+import { useTxAmountCap } from "../token/useTxAmountCap"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
@@ -82,6 +83,7 @@ export function ExternalWalletPayModal({
   /** The payment confirmed on Ethereum. */
   onPaid?: () => void
 }) {
+  const txAmountCap = useTxAmountCap()
   const config = getConfig()
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
@@ -117,8 +119,9 @@ export function ExternalWalletPayModal({
           decimals,
           requestedAtomic: packet.amountAtomic,
           feeAtomic: result.feeAtomic,
+          txAmountCap,
         }
-      : { kind: "open-request", decimals, feeAtomic: result.feeAtomic }
+      : { kind: "open-request", decimals, feeAtomic: result.feeAtomic, txAmountCap }
   const valuation = depositTokenValuation({
     chainId: config.l1ChainId,
     portalToken: result.token,

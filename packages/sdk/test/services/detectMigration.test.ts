@@ -170,6 +170,7 @@ describe("IntraRollupMigrationService.detectMigration", () => {
       IntraRollupMigrationService.detectMigration({
         manifestUrl: MANIFEST_URL,
         portal: PORTAL_B,
+        network: Network.SANDBOX,
         cache: mapCache(),
         fetchImpl: fetchReturning(manifest(TUPLE_A)),
       }),
@@ -196,6 +197,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
       publicClient: sameUnderlying,
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_B,
+      network: Network.SANDBOX,
       fetchImpl: fetchReturning(manifest(TUPLE_B)),
     })
     expect(bare.current.portal).toBe(PORTAL_B)
@@ -205,6 +207,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
       publicClient: sameUnderlying,
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_B,
+      network: Network.SANDBOX,
       fetchImpl: fetchReturning(manifest(TUPLE_A, TUPLE_B)),
     })
     expect(rolled.current.portal).toBe(PORTAL_B)
@@ -218,6 +221,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
       publicClient: sameUnderlying,
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_C,
+      network: Network.SANDBOX,
       fetchImpl: fetchReturning(manifest(TUPLE_A, TUPLE_B, TUPLE_C)),
     })
     expect(twice.current.portal).toBe(PORTAL_C)
@@ -230,6 +234,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
       publicClient: sameUnderlying,
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_B,
+      network: Network.SANDBOX,
       fetchImpl: fetchReturning(manifest(TUPLE_A, TUPLE_B, { ...TUPLE_C, rollupVersion: "8" })),
     })
     expect(found.current.version).toBe(PORTAL_B.slice(0, 6))
@@ -255,6 +260,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
       publicClient: underlyings({ [PORTAL_C]: SUSDS }),
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_B,
+      network: Network.SANDBOX,
       fetchImpl: fetchReturning(manifest(TUPLE_A, TUPLE_B, TUPLE_C)),
     })
     expect(found.historic.map((t) => t.portal)).toEqual([PORTAL_A])
@@ -270,6 +276,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
       publicClient: noReads,
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_B,
+      network: Network.SANDBOX,
       fetchImpl: fetchReturning(manifest(TUPLE_B)),
     })
     expect(found.historic).toEqual([])
@@ -286,6 +293,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
         publicClient: failing,
         manifestUrl: MANIFEST_URL,
         portal: PORTAL_B,
+        network: Network.SANDBOX,
         fetchImpl: fetchReturning(manifest(TUPLE_A, TUPLE_B)),
       }),
     ).rejects.toThrow(/rpc down/)

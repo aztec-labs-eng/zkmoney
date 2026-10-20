@@ -39,7 +39,7 @@ on:
       - .github/scripts/web-wallet-publish.sh
 
 env:
-  AZTEC_VERSION: 5.2.0
+  AZTEC_VERSION: 6.0.0-nightly.20261014
   AWS_REGION: eu-west-2
 
 permissions:

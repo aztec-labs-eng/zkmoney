@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
+import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import {
   claimName,
   deployAccount,
@@ -150,6 +150,7 @@ export function migrationDestination(
     metadataRegistry: d.accountMetadataRegistry,
     controller: d.registrationController!,
     factory: d.sipaFactory,
+    forwardingTable: d.forwardingTable,
     portal: d.tokenPortal,
     implementation: d.updateMetadataSIPAImplementation,
     namePortal: d.namePortal!,

@@ -7,7 +7,6 @@ import {
   type PortalCapacityStore,
   type RequiredCredit,
 } from "@obsidion/front-core"
-import { SOURCE_OPERATION_CAP } from "@obsidion/sdk"
 import { activeCapacityKey, depositCapacityStore } from "./capacityStore"
 import {
   fundingCapacityView,
@@ -95,7 +94,6 @@ export function useFundingCapacity(input: {
       ? fundingEligibility({
           state,
           required,
-          operationCap: SOURCE_OPERATION_CAP,
           now: Date.now(),
           staleAfterMs: store.policy.staleAfterMs,
           unknownCapacity: input.unknownCapacity,

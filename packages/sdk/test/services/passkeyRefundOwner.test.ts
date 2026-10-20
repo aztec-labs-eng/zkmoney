@@ -5,7 +5,7 @@ vi.mock("@oxide/oxide-lib/refund_authorization.js", async (original) => ({
   deriveRefundOwnerAddress: async () => ACCOUNT,
 }))
 
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { WebAuthnAlphaAuthProvider } from "../../src/obsidion/alpha/auth/WebAuthnAlphaAuthProvider.js"
 import { passkeyRefundOwner } from "../../src/services/FrozenRefundMigrationRuntime.js"
 

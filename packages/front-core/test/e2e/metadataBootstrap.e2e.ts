@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/sdk"
 import {
   CLAIM_FPC_MAX_BATCH_DA_GAS,
@@ -16,7 +16,7 @@ import {
   L1OperationCondition,
   type BroadcastL1Operation,
 } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { buildPlainExecutorCall } from "@oxide/oxide-lib/plain_withdrawal.js"
+import { buildPlainExecutorCall } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import {
   encodeFunctionData,
   getContractAddress,
@@ -97,7 +97,7 @@ describe("metadata bootstrap: actual ClaimFPC batch and persistent discovery", (
         publicKey: deriveStealthKey(new Fr(654321n)).publicKey,
         l2Address: admin.getAddress().toString() as Hex,
         url: "http://localhost:9999",
-        oxidePortal: d.tokenPortal,
+        forwardingTable: d.forwardingTable,
       })
       const bootstrapKey = toHex(Fr.random().toBigInt(), { size: 32 })
       const nameHash = keccak256(toBytes(`metadata-${authority}-${Date.now()}`))

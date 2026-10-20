@@ -116,7 +116,7 @@ wait_ports_clear() {
 savings_profile_args() {
   [ -f "$1" ] || return 0
   node -e '
-const deployments = require(process.argv[1]).deployments
+const deployments = require(process.argv[1]).deployments.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b })))
 const sky = deployments.find((d) => d.label === "sky")
 const factory = deployments.filter((d) => d.label !== "sky").at(-1)?.skyEscrowFactory
 if (sky && factory) console.log(`--savings-portal ${sky.portal} --sky-escrow-factory ${factory}`)

@@ -8,12 +8,12 @@ type QuoteArgs = Parameters<typeof quoteL1Operation>[1]
  */
 export async function quoteEitherExecutor(
   client: Parameters<typeof quoteL1Operation>[0],
-  args: Omit<QuoteArgs, "legacyExecutor">,
+  args: Omit<QuoteArgs, "executorVersion">,
 ): ReturnType<typeof quoteL1Operation> {
   try {
     return await Promise.any([
-      quoteL1Operation(client, { ...args, legacyExecutor: false }),
-      quoteL1Operation(client, { ...args, legacyExecutor: true }),
+      quoteL1Operation(client, { ...args, executorVersion: "gas-to-cover" }),
+      quoteL1Operation(client, { ...args, executorVersion: "legacy" }),
     ])
   } catch (err) {
     const { errors } = err as AggregateError

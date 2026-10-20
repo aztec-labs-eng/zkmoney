@@ -1,20 +1,21 @@
 import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
-import { EthAddress } from "@aztec/foundation/eth-address"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 /**
  * SIPA intent builders — the wallet-side wrappers over the vendored intent codec.
  *
  * Every SIPA commits to one word, `intentHash = keccak256(intentData)`, and its CREATE2
  * address commits to `(implementation, intentHash, plumbing)` where the implementation IS
- * the intent type (a `DepositSIPA` / `RegistrationSIPA` clone). `intentData` and any
+ * the intent type (a `DepositSIPA` / `RegistrationSIPA` clone) and the plumbing names the
+ * forwarding table that routes its sweeps. `intentData` and any
  * `proofs` are revealed at sweep. The record encoders, the deploy/sweep/predict encoders,
  * and the payload frame all live in `@oxide/l1-contracts`; these builders assemble the
  * `(implementation, intentHash, intentData, proofs)` tuple one intent at a time and pack it
  * for the L2 broadcast.
  */
 
-import type { AztecAddress } from "@aztec/aztec.js/addresses"
-import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
-import type { Fr } from "@aztec/aztec.js/fields"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   encodeDepositIntentData,
   buildSipaDeployAndSweepOperation,
@@ -45,52 +46,39 @@ import { keccak256, toHex, type Address, type Hex, type PublicClient } from "vie
 
 /**
  * An unset pointer reads as the zero address rather than reverting. Deriving over it yields an
- * address whose clone can never run code, so a deposit sent there is unreachable — and a fee read
- * against it would quote zero, which reads as "everything is sweepable". Fail closed instead.
- *
- * The reads themselves come from `@oxide/l1-contracts` rather than a local ABI: the pointers are
- * keyed on the portal and the intent, and a hand-kept copy of that key is exactly what goes silently
- * wrong when oxide re-keys them.
+ * address whose clone can never run code, so a deposit sent there is unreachable. Fail closed.
  */
-function requireBlessedImplementation(
-  implementation: Address,
-  family: string,
-  portal: Address,
-): Address {
+function requireBlessedImplementation(implementation: Address, family: string): Address {
   if (/^0x0+$/i.test(implementation)) {
-    throw new Error(`SIPAFactory has no ${family} implementation blessed for portal ${portal}`)
+    throw new Error(`SIPAFactory has no ${family} implementation`)
   }
   return implementation
 }
 
-/** The deposit implementation `portal` is served by (`SIPAFactory.implementationFor`). */
+/** The deposit implementation new SIPAs clone (`SIPAFactory.implementationFor`). */
 export async function readDepositSIPAImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
-  portal: Address,
 ): Promise<Address> {
   const implementation = await readSIPAImplementation(
     publicClient,
     sipaFactory,
-    portal,
     OxideSipaIntent.Deposit,
   )
-  return requireBlessedImplementation(implementation, "deposit", portal)
+  return requireBlessedImplementation(implementation, "deposit")
 }
 
-/** The registration implementation `portal` is served by. */
+/** The registration implementation new SIPAs clone. */
 export async function readRegistrationSIPAImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
-  portal: Address,
 ): Promise<Address> {
   const implementation = await readSIPAImplementation(
     publicClient,
     sipaFactory,
-    portal,
     OxideSipaIntent.Registration,
   )
-  return requireBlessedImplementation(implementation, "registration", portal)
+  return requireBlessedImplementation(implementation, "registration")
 }
 
 /** A built intent: what a SIPA commits to plus what the sweep reveals. */
@@ -107,7 +95,7 @@ export interface SipaIntent {
 
 /**
  * The deposit intent: forward the whole balance to an L2 recipient, no fee, no side effect.
- * `implementation` is the portal's `SIPAFactory.implementationFor`.
+ * `implementation` is the factory's `implementationFor(Deposit)`.
  */
 export function buildDepositIntent(params: {
   implementation: Address
@@ -124,7 +112,7 @@ export function buildDepositIntent(params: {
 
 /**
  * The registration intent: register the identity record, fee to the beneficiary, remainder to the
- * owner. `implementation` is the portal's `SIPAFactory.implementationFor`.
+ * owner. `implementation` is the factory's `implementationFor(Registration)`.
  */
 export function buildRegistrationIntent(params: {
   implementation: Address
@@ -208,9 +196,10 @@ export { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /**
- * `DepositSubsidy.deployAndSweepForSubsidy` deploys the SIPA it derives from its own portal, factory
- * and rollup version, not from the broadcast's deploy args. Refuse to publish unless that SIPA is
- * `sipa`: otherwise a funded address is never swept. A SIPA that has code is swept as is.
+ * `DepositSubsidy.deployAndSweepForSubsidy` deploys the SIPA it derives from its own factory and
+ * rollup version and the broadcast's table, and sweeps only into its own portal. Refuse to publish
+ * unless that SIPA is `sipa` and `portal` is the subsidy's: otherwise a funded address is never
+ * swept. A SIPA that has code is swept as is.
  */
 export async function assertSubsidySweepsSipa(
   publicClient: PublicClient,
@@ -226,7 +215,11 @@ export async function assertSubsidySweepsSipa(
 ): Promise<void> {
   const { depositSubsidy, deployArgs } = params
   const [portal, sipaFactory, rollupVersion] = await Promise.all([
-    publicClient.readContract({ address: depositSubsidy, abi: DepositSubsidyAbi, functionName: "PORTAL" }),
+    publicClient.readContract({
+      address: depositSubsidy,
+      abi: DepositSubsidyAbi,
+      functionName: "PORTAL",
+    }),
     publicClient.readContract({
       address: depositSubsidy,
       abi: DepositSubsidyAbi,
@@ -239,7 +232,9 @@ export async function assertSubsidySweepsSipa(
     }),
   ])
   const refuse = (reason: string) => {
-    throw new Error(`Deposit subsidy ${depositSubsidy} would not sweep SIPA ${params.sipa}: ${reason}`)
+    throw new Error(
+      `Deposit subsidy ${depositSubsidy} would not sweep SIPA ${params.sipa}: ${reason}`,
+    )
   }
   if (!sameAddress(portal, params.portal)) refuse(`it serves portal ${portal}`)
   if (!sameAddress(sipaFactory, params.sipaFactory)) refuse(`it deploys through ${sipaFactory}`)
@@ -247,14 +242,9 @@ export async function assertSubsidySweepsSipa(
   if (intentHash.toLowerCase() !== deployArgs.intentHash.toLowerCase()) {
     refuse(`the intent data hashes to ${intentHash}, not ${deployArgs.intentHash}`)
   }
-  const implementation = await readSIPAImplementation(
-    publicClient,
-    sipaFactory,
-    portal,
-    params.intent,
-  )
+  const implementation = await readSIPAImplementation(publicClient, sipaFactory, params.intent)
   if (!sameAddress(implementation, deployArgs.implementation)) {
-    refuse(`the portal's implementation is ${implementation}`)
+    refuse(`the factory's implementation is ${implementation}`)
   }
   const predicted = await predictSIPA(
     publicClient,
@@ -264,6 +254,7 @@ export async function assertSubsidySweepsSipa(
     deployArgs.recoveryCommitment,
     rollupVersion,
     deployArgs.resweepable,
+    deployArgs.forwardingTable,
   )
   if (!sameAddress(predicted, params.sipa)) refuse(`it would deploy ${predicted}`)
 }

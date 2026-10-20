@@ -1,7 +1,7 @@
 /**
  * Node-side Aztec sandbox wallet bootstrap.
  *
- *   - in-process PXE via `ObsidionWalletBackend.create(node)` (`@aztec/pxe/server`)
+ *   - in-process PXE via `ObsidionWalletBackend.create(node)` (`@aztec-labs/pxe/server`)
  *   - deterministic Schnorr admin account derived from the CLI's Aztec secret
  *
  * The wallet must be pre-funded via the L1-deposit flow before
@@ -9,16 +9,17 @@
  * known-regression note.
  */
 
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { TxHash } from "@aztec/stdlib/tx"
-import { Fr } from "@aztec/aztec.js/fields"
-import { deriveKeys, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
-import { createExtendedL1Client } from "@aztec/ethereum/client"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { TxHash } from "@aztec-labs/stdlib/tx"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { deriveKeys, deriveMasterIncomingViewingSecretKey } from "@aztec-labs/stdlib/keys"
+import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
+import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { loadOxideManifestTuple } from "@obsidion/front-core/dist/oxide/loadOxideManifestTuple.js"
-import { Gas, GasSettings } from "@aztec/stdlib/gas"
-import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
+import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import {
   ContractService,
   NodeContractServiceStorage,
@@ -29,12 +30,13 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   loadTeeSigner,
+  readOxideTokenImmutables,
   type NetworkType,
   AZTEC_NODE_API_KEY,
   createNode,
 } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
-import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import type { ContractServiceConfig } from "@obsidion/core/types"
 import type { EffectiveOxidePointer } from "./config.ts"
 import type { Identity } from "./identity.ts"
@@ -201,8 +203,8 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   const tokenService = await TokenService.create(backend, account)
   const tokenInfo = await tokenService.fetchTokenInformation()
 
-  // Sends dispatch through the oxide TEE co-signer; wire it from the manifest's
-  // enclave. Fail-soft: receive/verify flows don't need it, and the sdk throws a
+  // Sends dispatch through the oxide TEE co-signer and need the token's immutables; wire both from
+  // the manifest's deployment. Fail-soft: receive/verify flows don't need it, and the sdk throws a
   // clear error if a send runs without one.
   try {
     const tuple = await loadOxideManifestTuple({
@@ -217,6 +219,8 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
       [opts.l1RpcUrl],
       "test test test test test test test test test test test junk",
     )
+    const portal = new OxidePortalContract(l1Client, tuple.portal as `0x${string}`)
+    TokenService.setImmutablesSource(() => readOxideTokenImmutables(portal))
     const teeSigner = await loadTeeSigner(tuple.enclaveUrl, tuple.portal as `0x${string}`, l1Client)
     tokenService.setTeeSigner(teeSigner)
     log.info("TEE signer connected", { enclaveUrl: tuple.enclaveUrl })

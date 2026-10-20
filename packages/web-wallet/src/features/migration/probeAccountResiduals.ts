@@ -4,8 +4,7 @@
  * Returns null when there is no history or the wallet is locked. Every still-escrowed historic
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   AppNotificationStore,
@@ -36,6 +35,7 @@ import {
   probeHistoricResiduals,
   type HistoricResidualSummary,
 } from "./historicResiduals"
+import { portalDomain } from "../token/oxideToken"
 
 function pendingPaylinkService(checkSpent?: CheckSpent) {
   const transactions = TransactionStorage.get(webStorage)
@@ -135,10 +135,7 @@ export async function probeAccountResiduals(
         }),
       claimed: async (tuple, deposit) =>
         isSipaDepositClaimed((await chainFor(tuple)).wallet.node as never, {
-          l1Portal: tuple.portal as Address,
-          l1ChainId: BigInt(config.l1ChainId),
-          l2Token: AztecAddress.fromStringUnsafe(tuple.l2Token),
-          rollupVersion: BigInt(tuple.rollupVersion),
+          portalDomain: await portalDomain(tuple.portal as Address),
           recipient,
           messageSecret: Fr.fromString(deposit.messageSecret),
           amount: deposit.amount,

@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { walletStorage } from "../src/platform/storage/walletStorage"
-import { TxStatus } from "@aztec/stdlib/tx"
+import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { provingProgress } from "@obsidion/proving-progress"
 import {
   AppNotificationStore,

@@ -14,7 +14,7 @@
 # vendor/oxide/yarn-project under ./runtime (gitignored). Building it
 # in-place inside vendor/oxide does not work: the wallet's pnpm install
 # plants node_modules inside the vendored packages, so an in-tree yarn build
-# mixes two copies of @aztec/foundation (pnpm's and yarn's) and `instanceof
+# mixes two copies of @aztec-labs/foundation (pnpm's and yarn's) and `instanceof
 # EthAddress` checks fail at runtime ("address.replace is not a function" in
 # OxidePortalContract). One module realm per process — hence the copy. This
 # directory is deliberately NOT a pnpm workspace member for the same reason.
@@ -164,7 +164,9 @@ PORTAL="${OXIDE_PORTAL:?set OXIDE_PORTAL, written to .env.sandbox by deploySandb
 L2_TOKEN="$(node -e '
 fetch(process.argv[1]).then(r => r.json()).then(m => {
   const pin = process.argv[2].toLowerCase()
-  const c = (m.deployments ?? []).find(d => String(d.portal).toLowerCase() === pin)
+  const c = (m.deployments ?? [])
+    .flatMap(d => (d.bridges ?? [d]).map(b => ({ ...d, ...b })))
+    .find(d => String(d.portal).toLowerCase() === pin)
   if (!c) throw new Error("no deployment " + process.argv[2] + " in the manifest")
   if (!c.l2Token) throw new Error("deployment " + process.argv[2] + " has no l2Token")
   console.log(c.l2Token)

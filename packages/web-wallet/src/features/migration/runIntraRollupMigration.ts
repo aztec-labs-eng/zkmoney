@@ -90,6 +90,7 @@ async function migrateFlow(
       recoveryProtocol: params.current.sipaRecoveryProtocol ?? "legacy-eoa",
       portal: requireTupleField(params.current, "portal") as Hex,
       sipaFactory: requireTupleField(params.current, "sipaFactory") as Hex,
+      forwardingTable: requireTupleField(params.current, "forwardingTable") as Hex,
       rollupVersion: requireTupleField(params.current, "rollupVersion"),
     },
     publicClient,
@@ -104,7 +105,7 @@ async function migrateFlow(
     // The historic portal: the tracker polls its spent bit, not the live one's.
     currentDeployment(params.historic),
     // Only prices the rows; a failed read leaves them without a fee rather than a wrong one.
-    loadMigrationFee(params.historic, params.current).catch(() => undefined),
+    loadMigrationFee(params.current, params.historic).catch(() => undefined),
   ])
 
   // Before any record exists: a refused or failed publish ends the move with nothing burned.

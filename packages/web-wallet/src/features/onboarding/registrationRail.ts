@@ -11,9 +11,9 @@
  * the Inbox but the rollup has not imported it, or this FPC already consumed the only one with the
  * note still syncing; the route gate holds sponsored flows on those states.
  */
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   findRegistrationMessage,
   readPortalChainIdentity,

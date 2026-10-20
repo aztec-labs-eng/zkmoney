@@ -31,7 +31,7 @@ Override any of these with `--nodeUrl`, `--l1RpcUrl` or `--l1ChainId`.
 
 ## The step graph
 
-The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec/aztec/deploy`) declares the whole step graph and always walks all of it — there is no per-contract scoping and no force flag. Idempotency is on-chain: every address is deterministic in (artifact, config, slot salt), so a step whose contract is already live no-ops, and changing an artifact or a config moves that contract's address and redeploys just it. On sandbox it pays deploys through Aztec's canonical SponsoredFPC, while the `sponsorFPC` registry slot is still Obsidion's custom FPC.
+The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec-labs/aztec/deploy`) declares the whole step graph and always walks all of it — there is no per-contract scoping and no force flag. Idempotency is on-chain: every address is deterministic in (artifact, config, slot salt), so a step whose contract is already live no-ops, and changing an artifact or a config moves that contract's address and redeploys just it. On sandbox it pays deploys through Aztec's canonical SponsoredFPC, while the `sponsorFPC` registry slot is still Obsidion's custom FPC.
 
 | Step                         | What it does                                                                            |
 | ---------------------------- | --------------------------------------------------------------------------------------- |

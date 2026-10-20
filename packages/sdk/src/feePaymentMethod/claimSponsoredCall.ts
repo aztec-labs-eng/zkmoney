@@ -1,17 +1,18 @@
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import type { EthAddress } from "@aztec/foundation/eth-address"
-import { PublicKeys } from "@aztec/stdlib/keys"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { PublicKeys } from "@aztec-labs/stdlib/keys"
 import {
   ContractArtifact,
   FunctionCall,
   FunctionSelector,
   FunctionType,
   encodeArguments,
-} from "@aztec/stdlib/abi"
-import type { AuthWitness } from "@aztec/stdlib/auth-witness"
-import { ExecutionPayload, HashedValues, type Capsule } from "@aztec/stdlib/tx"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+  getFunctionReturnType,
+} from "@aztec-labs/stdlib/abi"
+import type { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
+import { ExecutionPayload, HashedValues, type Capsule } from "@aztec-labs/stdlib/tx"
+import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
 import {
   MAX_SPONSORED_CALLS,
   buildIntentCapsule,
@@ -660,7 +661,7 @@ async function buildPayload(
     isStatic: false,
     hideMsgSender: false,
     args,
-    returnTypes: abi.returnTypes,
+    returnType: getFunctionReturnType(abi),
   })
 
   return new ExecutionPayload(

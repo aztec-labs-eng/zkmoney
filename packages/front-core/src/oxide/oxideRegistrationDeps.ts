@@ -6,9 +6,9 @@ import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contract
  */
 
 import { type Address, type Hex, type PublicClient, zeroAddress } from "viem"
-import { Fr } from "@aztec/foundation/curves/bn254"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   type AuthKeyEntry,
   type R1PublicKeyArg,
@@ -42,7 +42,7 @@ import {
   deriveSharedSecret,
   fetchSipaResolverOperators,
   readDepositFee,
-  readFpcFundingCut,
+  type SipaRoute,
   readRegistrationSIPAImplementation,
   readSweepEvents,
   resolverSelectionPolicy,
@@ -71,7 +71,7 @@ import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
 /**
  * The operator EOA to record into `UserRecord.resolverOperator` at signup, read from the live
  * AccountMetadataRegistry: the `ResolverOperatorUpdated` history → the record matching the
- * manifest's portal (+ gateway URL), preferring the known operator EOA among matches.
+ * manifest's forwarding table (+ gateway URL), preferring the known operator EOA among matches.
  * Same selection the SIPA discovery path uses, so signup and discovery always agree on the operator.
  */
 export async function fetchSignupResolverOperator(
@@ -88,10 +88,10 @@ export async function fetchSignupResolverRecord(
   tuple: OxideEnvTuple,
   network: Network,
 ): Promise<SipaResolverOperatorRecord> {
-  const { accountMetadataRegistry, portal } = tuple
-  if (!accountMetadataRegistry || !portal) {
+  const { accountMetadataRegistry, forwardingTable } = tuple
+  if (!accountMetadataRegistry || !forwardingTable) {
     throw new Error(
-      "oxide manifest lacks the resolver-selection surface (accountMetadataRegistry / portal) — " +
+      "oxide manifest lacks the resolver-selection surface (accountMetadataRegistry / forwardingTable) — " +
         "signup needs it to record a live resolver operator",
     )
   }
@@ -101,7 +101,7 @@ export async function fetchSignupResolverRecord(
     await deploymentScanRange(publicClient, tuple),
   )
   const record = selectManifestResolverOperator(records, {
-    portal,
+    forwardingTable,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
     ...resolverSelectionPolicy(network),
   })
@@ -209,11 +209,11 @@ export function createRegistrationSipaDeriver(deps: {
   env: OxideRegistrationEnv
   tuple: OxideEnvTuple
 }): RegistrationSipaDeriver {
-  const { portal } = deps.tuple
-  if (!portal) {
-    throw new Error("oxide manifest lacks portal — registration SIPA derivation needs it")
-  }
   const sipaFactory = requireNonZeroL1Address(deps.tuple.sipaFactory, "sipaFactory") as Address
+  const forwardingTable = requireNonZeroL1Address(
+    deps.tuple.forwardingTable,
+    "forwardingTable",
+  ) as Address
 
   return async (input) => {
     const stealth = deriveStealthKey(input.masterSecret)
@@ -248,11 +248,7 @@ export function createRegistrationSipaDeriver(deps: {
     // committed word is intentHash = keccak256(registrationData). Derivation is the deposit path's
     // (predictSIPA), delegating to the registration implementation and non-resweepable.
     const registration = registrationCommitment(intent)
-    const implementation = await readRegistrationSIPAImplementation(
-      deps.publicClient,
-      sipaFactory,
-      portal as Address,
-    )
+    const implementation = await readRegistrationSIPAImplementation(deps.publicClient, sipaFactory)
     const recoveryCommitment = resolution.recoveryCommitment.toString() as Hex
     const common = {
       implementation,
@@ -269,7 +265,7 @@ export function createRegistrationSipaDeriver(deps: {
               resolution.messageSecret,
             ).toString() as Address,
           }
-        : { ...common, recoveryCommitment }
+        : { ...common, recoveryCommitment, forwardingTable }
     const sipaAddress =
       "recoveryAddress" in sipaArgs
         ? await predictLegacySIPA(deps.publicClient, sipaFactory, sipaArgs)
@@ -281,6 +277,7 @@ export function createRegistrationSipaDeriver(deps: {
             recoveryCommitment,
             deps.env.rollupVersion,
             false,
+            forwardingTable,
           )
     return {
       sipaAddress,
@@ -333,20 +330,18 @@ const REGISTRATION_IMMUTABLES_ABI = [
 
 /**
  * L1 deposit/sweep reads for the detection tick. The `floor` is the bar a registration sweep
- * accepts: the schedule (the signed terms when held, else the immutable one read from the chain)
- * priced against the portal's funding cut, so a deposit the sweep would refuse never reads funded.
- * The schedule, the portal's cut and the implementation's sweep fee are each read once and cached;
+ * accepts: the schedule (the signed terms when held, else the immutable one read from the chain),
+ * so a deposit the sweep would refuse never reads funded.
+ * The schedule and the implementation's sweep fee are each read once and cached;
  * a failed read drops its cache, and until it lands the floor stays unknown. The floor is a
  * progress signal — the Registry read is the authoritative confirmation.
  */
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
-  /** The blessed RegistrationSIPA implementation, the one a registration address derives from. */
-  registrationImplementation: Address
+  /** The forwarding-table row a registration sweep pays. */
+  registrationRoute: SipaRoute
   /** NameRegistry. Deployments older than the RegistrationController keep the schedule immutables here. */
   registry: Address
-  /** OxidePortal, for the funding cut the floor is priced against. */
-  portal: Address
   /** The blessed RegistrationController, which holds the schedule immutables on deployments that
    *  have one. */
   registrationController?: Address
@@ -389,26 +384,15 @@ export function createRegistrationDepositReader(deps: {
         return undefined
       },
     ))
-  let fundingCut: Promise<bigint | undefined> | undefined
-  const portalFundingCut = () =>
-    (fundingCut ??= readFpcFundingCut(deps.publicClient, deps.portal).catch((err) => {
-      fundingCut = undefined
-      logger.warn("portal funding cut read failed; the floor stays unknown", {
+  let sweepFee: Promise<bigint | undefined> | undefined
+  const implementationSweepFee = () =>
+    (sweepFee ??= readDepositFee(deps.publicClient, deps.registrationRoute).catch((err) => {
+      sweepFee = undefined
+      logger.warn("registration sweep fee read failed; the floor stays unknown", {
         error: String(err),
       })
       return undefined
     }))
-  let sweepFee: Promise<bigint | undefined> | undefined
-  const implementationSweepFee = () =>
-    (sweepFee ??= readDepositFee(deps.publicClient, deps.registrationImplementation).catch(
-      (err) => {
-        sweepFee = undefined
-        logger.warn("registration sweep fee read failed; the floor stays unknown", {
-          error: String(err),
-        })
-        return undefined
-      },
-    ))
   return {
     readFunding: async (sipa, token) => {
       const found = await readFirstFunding(deps.publicClient, sipa, acceptedTokens(token))
@@ -419,16 +403,15 @@ export function createRegistrationDepositReader(deps: {
       (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
     floor: async (token, account) => {
       const terms = deps.termsFor?.(account)
-      const [schedule, cut, sweep] = await Promise.all([
+      const [schedule, sweep] = await Promise.all([
         terms
           ? Promise.resolve({ min: terms.minDeposit, fee: terms.fee })
           : registrationImmutables(),
-        portalFundingCut(),
         implementationSweepFee(),
       ])
-      if (schedule === undefined || cut === undefined || sweep === undefined) return undefined
+      if (schedule === undefined || sweep === undefined) return undefined
       if (schedule.fee < sweep) return null
-      return registrationFloor(schedule, cut)
+      return registrationFloor(schedule)
     },
     scheduleFee: () =>
       registrationImmutables().then((schedule) => {

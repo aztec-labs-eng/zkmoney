@@ -9,6 +9,7 @@ import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import { getConfig } from "../../../src/config/env"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
+import { DEMO_TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
 import { ORIGIN_PORTAL } from "./processing-origin"
 
 const STATES = ["fits", "low", "short", "empty", "unavailable", "clock-ahead", "clears"] as const
@@ -81,6 +82,7 @@ function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
           ? AVAILABLE.fits
           : 0n
         : AVAILABLE[state],
+    txAmountCapAtomic: DEMO_TX_AMOUNT_CAP,
   })
 }
 

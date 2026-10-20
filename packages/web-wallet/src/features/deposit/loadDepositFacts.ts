@@ -1,11 +1,10 @@
 import { erc20Abi, formatUnits, type Address } from "viem"
-import { quotedDepositFee } from "@obsidion/core/constants"
 import { Network, readDepositFee } from "@obsidion/sdk"
-import { depositSipaImplementation, type SipaFundingToken } from "@obsidion/front-core"
+import { deploymentSipaRoute, type SipaFundingToken } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { fpcFundingCut } from "../fees/fpcFundingCut"
+import { txAmountCap } from "../token/oxideToken"
 import daiIcon from "../../assets/deposit/dai.svg"
 import usdcIcon from "../../assets/deposit/USDCToken.svg"
 import usdtIcon from "../../assets/deposit/USDTToken.svg"
@@ -75,40 +74,35 @@ export function sipaFundingTokens(
   ]
 }
 
-/** What the deposit screen quotes: the fee, its two halves, and the manifest token address. */
+/** What the deposit screen quotes: the fee, the portal's cap, and the manifest token address. */
 export interface DepositDisplayFacts {
-  /** The whole quoted fee, display units. */
+  /** The quoted fee, display units. */
   fee: string
   token: Address
   /** The relayer's sweep fee, base units. */
   sweepFeeAtomic: bigint
-  /** The portal's funding cut, base units. */
-  fpcFundingCutAtomic: bigint
+  /** The portal's `TX_AMOUNT_CAP()`, base units. */
+  txAmountCap: bigint
 }
 
 /**
- * Quote a deposit: both halves of what it costs, read live off the portal's deposit
- * implementation and off the portal itself. The halves are stamped separately on the record a deposit creates, so the
- * detail sheet can reproduce this same total.
+ * Quote a deposit: the sweep fee read live off the deployment table's deposit row, and the portal's cap. The fee is
+ * stamped on the record a deposit creates, so the detail sheet can reproduce it.
  */
 export async function loadDepositDisplayFacts(): Promise<DepositDisplayFacts> {
   const config = getConfig()
   const publicClient = l1PublicClient(config)
   const tuple = await getOxideTuple(config)
   const token = requireTupleField(tuple, "token") as Address
-  const [decimals, sweepFeeAtomic, fpcFundingCutAtomic] = await Promise.all([
+  const [decimals, sweepFeeAtomic, cap] = await Promise.all([
     publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
-    depositSipaImplementation(
-      publicClient,
-      requireTupleField(tuple, "sipaFactory") as Address,
-      requireTupleField(tuple, "portal") as Address,
-    ).then((implementation) => readDepositFee(publicClient, implementation)),
-    fpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address),
+    readDepositFee(publicClient, deploymentSipaRoute(tuple)),
+    txAmountCap(publicClient, requireTupleField(tuple, "portal") as Address),
   ])
   return {
-    fee: formatUnits(quotedDepositFee(sweepFeeAtomic, fpcFundingCutAtomic), decimals),
+    fee: formatUnits(sweepFeeAtomic, decimals),
     token,
     sweepFeeAtomic,
-    fpcFundingCutAtomic,
+    txAmountCap: cap,
   }
 }

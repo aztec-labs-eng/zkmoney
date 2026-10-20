@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest"
-import { TxExecutionResult } from "@aztec/stdlib/tx"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { TxExecutionResult } from "@aztec-labs/stdlib/tx"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
-import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
 
 const SIPA = "0x00000000000000000000000000000000000000aa"
+const EXECUTOR = "0x00000000000000000000000000000000000000e0"
+/** The source portal's `TX_AMOUNT_CAP()`. */
+const TX_AMOUNT_CAP = 5_166n * 10n ** 18n
 const sweeps = vi.hoisted(() => ({ received: vi.fn(async () => false) }))
 vi.mock("../../src/services/migrationDeposit.js", () => ({
   migrationSipaCoordinates: () => ({ day: 3, nonce: 4 }),
@@ -16,7 +18,9 @@ vi.mock("../../src/services/migrationDeposit.js", () => ({
 vi.mock("../../src/services/sipaIntents.js", () => ({
   readDepositSIPAImplementation: async () => SIPA,
 }))
-vi.mock("../../src/services/metadataMigration.js", () => ({ readQuotedDepositFee: async () => 1n }))
+vi.mock("../../src/services/metadataMigration.js", () => ({
+  readOrdinaryDepositFee: async () => 1n,
+}))
 vi.mock("../../src/feePaymentMethod/claimSponsoredCall.js", () => ({
   buildClaimSponsorPayload: async () => ({}),
 }))
@@ -29,7 +33,8 @@ import {
   type LiveMetadataMigrationSourceOptions,
 } from "../../src/services/LiveMetadataMigrationSource.js"
 
-function fixture() {
+/** `withdrawalFee` is the source executor's `FEE()`. */
+function fixture(withdrawalFee = 0n) {
   const recipient = "0x0000000000000000000000000000000000000001" as const
   const txHash = `0x${"11".repeat(32)}`
   const account = { getAddress: () => AztecAddress.ZERO }
@@ -51,10 +56,12 @@ function fixture() {
   const receipt = vi.fn(async () => ({
     executionResult: undefined as TxExecutionResult | undefined,
   }))
-  // The source portal's funding cut; the exit fee is the relayer tip plus this.
-  const cut = vi.fn(async () => 5n)
   const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
-    functionName === "FPC_FUNDING_CUT" ? cut() : false,
+    functionName === "TX_AMOUNT_CAP"
+      ? TX_AMOUNT_CAP
+      : functionName === "FEE"
+      ? withdrawalFee
+      : false,
   )
   const balance = vi.fn(async () => 0n)
   const sendTx = vi.fn()
@@ -63,7 +70,7 @@ function fixture() {
     wallet: { node: { getTxReceipt: receipt }, sendTx },
     account,
     source: {
-      tuple: { portal: recipient },
+      tuple: { portal: recipient, plainWithdrawalExecutor: EXECUTOR },
       tokenService: {
         tokenAddress: AztecAddress.ZERO,
         exitToL1PrivateSponsored: withdraw,
@@ -85,10 +92,10 @@ function fixture() {
     binding: source.identity,
     recipient,
     amount: String(20n * WITHDRAW_RELAYER_TIP),
-    exitFee: String(WITHDRAW_RELAYER_TIP + 5n),
+    exitFee: String(WITHDRAW_RELAYER_TIP),
     fromBlock: "1",
   }
-  return { source, make, recipient, txHash, withdraw, receipt, cut, batches, balance, sendTx }
+  return { source, make, recipient, txHash, withdraw, receipt, batches, balance, sendTx }
 }
 
 describe("live migration withdrawal durability", () => {
@@ -137,7 +144,10 @@ describe("live migration withdrawal durability", () => {
     await expect(
       f.source.fund("first", "0x0000000000000000000000000000000000000002"),
     ).rejects.toThrow("does not match")
-    f.cut.mockResolvedValue(6n)
+    f.batches.get.mockResolvedValue({
+      ...(await f.batches.get())!,
+      exitFee: String(WITHDRAW_RELAYER_TIP - 1n),
+    })
     await expect(f.source.fund("first", f.recipient)).rejects.toThrow("exit fee increased")
     expect(f.withdraw).not.toHaveBeenCalled()
   })
@@ -175,7 +185,7 @@ describe("live migration withdrawal durability", () => {
     expect(saved.get("remaining-1")).toMatchObject({
       recipient: SIPA,
       amount: String(left),
-      exitFee: String(WITHDRAW_RELAYER_TIP + 5n),
+      exitFee: String(WITHDRAW_RELAYER_TIP),
       fromBlock: "7",
       day: 3,
       nonce: 4,
@@ -195,7 +205,7 @@ describe("live migration withdrawal durability", () => {
     [
       "a short batch that leaves a movable remainder",
       TX_AMOUNT_CAP + WITHDRAW_RELAYER_TIP,
-      [TX_AMOUNT_CAP - 7n, WITHDRAW_RELAYER_TIP + 7n],
+      [TX_AMOUNT_CAP - 2n, WITHDRAW_RELAYER_TIP + 2n],
     ],
   ])(
     "recovers a balance above the withdrawal cap in %s until the source is empty",
@@ -232,8 +242,8 @@ describe("live migration withdrawal durability", () => {
 })
 
 describe("live migration quote", () => {
-  // The fixture's exit is the relayer tip plus a funding cut of 5.
-  const exit = WITHDRAW_RELAYER_TIP + 5n
+  // The fixture's exit is the relayer tip.
+  const exit = WITHDRAW_RELAYER_TIP
   const minimums = { first: 100n, later: 2n }
 
   it("quotes the whole balance exactly when prepare can take a first batch", async () => {
@@ -259,6 +269,15 @@ describe("live migration quote", () => {
       waiting: 0n,
     })
     await expect(f.source.prepare(f.recipient, 100n)).rejects.toThrow("do not cover")
+  })
+
+  it("counts the source executor's fee in the exit", async () => {
+    const withdrawalFee = 7n
+    const f = fixture(withdrawalFee)
+    f.balance.mockResolvedValue(100n + exit + withdrawalFee)
+    expect((await f.source.quote(minimums)).movable).toBe(100n + exit + withdrawalFee)
+    f.balance.mockResolvedValue(99n + exit + withdrawalFee)
+    expect((await f.source.quote(minimums)).movable).toBe(0n)
   })
 
   it("quotes a balance above the withdrawal cap in full", async () => {

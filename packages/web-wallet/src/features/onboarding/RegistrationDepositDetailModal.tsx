@@ -53,7 +53,7 @@ import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
-import { reservedUntil, type RegistrationTerms, type SweepDeductions } from "./registrationTerms"
+import { reservedUntil, type RegistrationTerms } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
 import { SELF_SWEEP_PRIVACY } from "../deposit/DepositExitModal"
@@ -123,11 +123,9 @@ export function RegistrationDepositDetailModal({
   terms,
   funding,
   sweepFee,
-  deductions,
   amount,
   deposited,
   feeLabel,
-  cutLabel,
   pay,
   onClose,
 }: {
@@ -136,10 +134,9 @@ export function RegistrationDepositDetailModal({
   /** Undefined while the funding read is out; null when nothing reached the address. The gross row
    *  waits for a value. */
   funding?: RegistrationFunding | null
-  /** The relayer's cut on a sweep, and the portal's. Undefined until they are known; the refund
-   *  verdict waits on them rather than guessing. */
+  /** The relayer's cut on a sweep. Undefined until it is known; the refund verdict waits on it
+   *  rather than guessing. */
   sweepFee?: bigint
-  deductions?: SweepDeductions
   /** Headline figure, as the feed row shows it: the credit the sweep produces. */
   amount: string
   /** What the sender actually put at the address (gross), when known. */
@@ -147,8 +144,6 @@ export function RegistrationDepositDetailModal({
   /** The fee the deposit covers; an earned tag's says the tag price was waived. Absent until the
    *  schedule that prices it is known. */
   feeLabel?: string
-  /** Portal cut that funds sponsored gas. */
-  cutLabel?: string
   /** Set while the address still needs funds: renders the pay QR + address inline. */
   pay?: {
     token: Address
@@ -166,13 +161,7 @@ export function RegistrationDepositDetailModal({
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
   const stage = useRegistrationStage(record)
-  const needsRefund = registrationNeedsRefund(
-    record,
-    terms,
-    depositAdmitted || refunded,
-    sweepFee,
-    deductions?.fpcCut,
-  )
+  const needsRefund = registrationNeedsRefund(record, terms, depositAdmitted || refunded, sweepFee)
   const status = needsRefund
     ? { label: "Refund needed for earned price", badge: "pending" as const }
     : registrationDepositStatus(record.tag, stage)
@@ -258,12 +247,6 @@ export function RegistrationDepositDetailModal({
         <ConfirmationSheetDetailRow
           label="Registration fee"
           value={<span data-testid="registration-detail-fee">{feeLabel}</span>}
-        />
-      )}
-      {cutLabel && (
-        <ConfirmationSheetDetailRow
-          label="Gas sponsorship"
-          value={<span data-testid="registration-detail-cut">{cutLabel}</span>}
         />
       )}
       {holdEnds !== undefined && (

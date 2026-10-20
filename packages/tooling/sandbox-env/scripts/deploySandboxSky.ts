@@ -8,20 +8,17 @@
  */
 import { resolve } from "path"
 import { fileURLToPath } from "url"
-import { EthAddress as AztecEthAddress } from "@aztec/aztec.js/addresses"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { OxideTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
+import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
+import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
+import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
+  OxidePortalContract,
   TestERC20Abi,
   TestERC20Bytecode,
-  WithdrawalSubsidyAbi,
-  deployOxidePortal,
+  PlainWithdrawalSubsidyAbi,
+  deployPortalFactory,
   deployProverSubsidy,
-  deployWithdrawalSubsidy,
 } from "@oxide/l1-contracts"
 import { MockDaiUsdsAbi, MockDaiUsdsBytecode } from "@oxide/l1-contracts/abis/MockDaiUsds.js"
 import { MockSUsdsAbi, MockSUsdsBytecode } from "@oxide/l1-contracts/abis/MockSUsds.js"
@@ -41,7 +38,9 @@ import {
   CAPS_RATE,
   DEFAULT_AZTEC_NODE_URL,
   DEFAULT_L1_RPC_URL,
+  SANDBOX_TX_AMOUNT_CAP,
   atomicWrite,
+  deployPortalWithToken,
   ensureSponsoredFpcPublished,
 } from "./deploySandboxOxide.js"
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
@@ -49,6 +48,7 @@ import { envFile } from "./sandboxEnvFiles.js"
 import {
   reusableSky,
   readSandboxManifest,
+  sandboxManifestDocument,
   sandboxPortal,
   sandboxTuple,
   skyDeployment,
@@ -56,7 +56,6 @@ import {
   type SkySandboxOutputs,
 } from "./sandboxManifest.js"
 import { MOCK_TEE_SKY_ENV_PATH, SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
-import { SANDBOX_FPC_FUNDING_CUT } from "./sandboxRegistration.js"
 
 // The key deploySandboxOxide.ts deploys with: it owns the DAI token, so it can make the converter a minter.
 const DEFAULT_OWNER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
@@ -107,13 +106,11 @@ export async function deploySandboxSky(params: {
       throw new Error(`addMinter(${minter}) on ${token} reverted`)
     }
   }
-  const portal = await deployOxidePortal(client, {
+  // Sky's portal shares the DAI deployment's TeeRegistry, as it shares its enclave image.
+  const teeRegistry = await new OxidePortalContract(client, daiPortal).getTeeRegistry()
+  const portalFactory = await deployPortalFactory(client, {
     owner: EthAddress.fromString(owner),
-    fpcFunder: EthAddress.fromString(l1(params.dai, "fpcFunder")),
-    fpcFundingCut: SANDBOX_FPC_FUNDING_CUT,
-    certManager: EthAddress.fromString(l1(params.dai, "certManager")),
-    nitroValidator: EthAddress.fromString(l1(params.dai, "nitroValidator")),
-    underlying: EthAddress.fromString(sUsds),
+    teeRegistry,
     registry: EthAddress.fromString(nodeInfo.l1ContractAddresses.registryAddress.toString()),
     rollupVersion: BigInt(nodeInfo.rollupVersion),
     verifiers: {
@@ -121,62 +118,59 @@ export async function deploySandboxSky(params: {
       frozenDeposit: EthAddress.fromString(l1(params.dai, "frozenDepositRefundVerifier")),
       unprocessedDeposit: EthAddress.fromString(l1(params.dai, "unprocessedDepositRefundVerifier")),
     },
-    rate: CAPS_RATE,
-    globalLimit: CAPS_GLOBAL_LIMIT,
   })
-  const portalAddress = portal.address.toString() as Address
-  const route = { dai, usds, sUsds, daiUsds }
-  const executor = await deploy(SkyWithdrawalExecutorAbi, SkyWithdrawalExecutorBytecode, [
-    portalAddress,
-    route,
-  ])
-  const priceFeed = await publicClient.readContract({
-    address: l1(params.dai, "withdrawalSubsidy"),
-    abi: WithdrawalSubsidyAbi,
-    functionName: "PRICE_FEED",
-  })
-  // The executor claims its subsidy in DAI, which the subsidy takes from the portal it names.
-  const withdrawalSubsidy = await deployWithdrawalSubsidy(
-    client,
-    EthAddress.fromString(owner),
-    EthAddress.fromString(daiPortal),
-    EthAddress.fromString(executor),
-    EthAddress.fromString(priceFeed as Address),
-  )
-  const proverSubsidy = await deployProverSubsidy(
-    client,
-    EthAddress.fromString(owner),
-    portal.address,
-  )
-  const skyEscrowFactory = await deploy(SkyEscrowFactoryAbi, SkyEscrowFactoryBytecode, [
-    route,
-    daiPortal,
-    portalAddress,
-    executor,
-  ])
 
-  console.log("Deploying zk-sUSDS and its Broadcaster...")
   const { node, wallet, from, paymentMethod } = await createAztecDeploymentWallet(
     params.aztecNodeUrl,
   )
   try {
     await ensureSponsoredFpcPublished({ node, wallet, from, paymentMethod })
-    const decimals = Number(
-      await publicClient.readContract({
-        address: sUsds,
-        abi: MockSUsdsAbi,
-        functionName: "decimals",
-      }),
-    )
-    const { contract: l2Token } = await OxideTokenContract.deploy(
+    console.log("Publishing zk-sUSDS and deploying its portal...")
+    const { portal, l2Token } = await deployPortalWithToken({
+      client,
+      factory: portalFactory,
+      teeRegistry,
+      args: {
+        underlying: EthAddress.fromString(sUsds),
+        txAmountCap: SANDBOX_TX_AMOUNT_CAP,
+        rate: CAPS_RATE,
+        globalLimit: CAPS_GLOBAL_LIMIT,
+      },
       wallet,
-      await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken),
-      AztecEthAddress.fromString(portalAddress),
-      "sUSDS",
-      "sUSDS",
-      decimals,
-    ).send({ from: from.getAddress(), fee: { paymentMethod } })
-    await portal.initialize(l2Token.address.toField(), { waitForReceipt: true })
+      from: from.getAddress(),
+    })
+    const portalAddress = portal.address.toString() as Address
+    const route = { dai, usds, sUsds, daiUsds }
+    const priceFeed = await publicClient.readContract({
+      address: l1(params.dai, "withdrawalSubsidy"),
+      abi: PlainWithdrawalSubsidyAbi,
+      functionName: "PRICE_FEED",
+    })
+    const executor = await deploy(SkyWithdrawalExecutorAbi, SkyWithdrawalExecutorBytecode, [
+      portalAddress,
+      route,
+      owner,
+      priceFeed,
+    ])
+    // The executor creates its own withdrawal subsidy, which pays in DAI.
+    const withdrawalSubsidy = await publicClient.readContract({
+      address: executor as Address,
+      abi: SkyWithdrawalExecutorAbi,
+      functionName: "SUBSIDY",
+    })
+    const proverSubsidy = await deployProverSubsidy(
+      client,
+      EthAddress.fromString(owner),
+      portal.address,
+    )
+    const skyEscrowFactory = await deploy(SkyEscrowFactoryAbi, SkyEscrowFactoryBytecode, [
+      route,
+      daiPortal,
+      portalAddress,
+      executor,
+    ])
+
+    console.log("Deploying zk-sUSDS's Broadcaster...")
     const { contract: l2Broadcaster } = await BroadcasterContract.deploy(wallet).send({
       from: from.getAddress(),
       fee: { paymentMethod },
@@ -185,7 +179,7 @@ export async function deploySandboxSky(params: {
       portal: portalAddress,
       underlying: sUsds,
       deployedAtBlock,
-      l2Token: l2Token.address.toString(),
+      l2Token: l2Token.toString(),
       l2Broadcaster: l2Broadcaster.address.toString(),
       plainWithdrawalExecutor: executor,
       withdrawalSubsidy: withdrawalSubsidy.toString(),
@@ -231,7 +225,7 @@ async function main(): Promise<void> {
     const next = withSkyDeployment(manifest, daiPortal, entry, sky.skyEscrowFactory)
     sandboxTuple(next, daiPortal)
     sandboxTuple(next, sky.portal)
-    atomicWrite(manifestPath, `${JSON.stringify(next, null, 2)}\n`)
+    atomicWrite(manifestPath, `${JSON.stringify(sandboxManifestDocument(next), null, 2)}\n`)
     console.log(`Wrote Sky savings (portal ${sky.portal}) into ${manifestPath}`)
   }
   atomicWrite(

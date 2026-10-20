@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { TokenService } from "../src/services/TokenService.js"
 

@@ -13,14 +13,13 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
 import { forgetDepositAdmission, refundedEntry } from "../identity/admission"
-import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { assertEarnedQuote } from "./earnedQuote"
 import {
   assertRegistrationRefunded,
   assertRegistrationUnfunded,
   reopenRefundedDeposit,
 } from "./registrationQuoteRecovery"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { toBytes, toHex, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
@@ -54,6 +53,7 @@ import {
   type OxideSignDeps,
   goldenTicketCoverage,
 } from "@obsidion/front-core"
+import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
@@ -84,7 +84,12 @@ import {
   type PrfSlot,
   type RecoverPasskeyResult,
 } from "@obsidion/sdk"
-import { getOxideTuple, l1PublicClient, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
+import {
+  getOxideTuple,
+  l1PublicClient,
+  oxideEnvFor,
+  requireTupleField,
+} from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import {
   PasskeyPolicyError,
@@ -182,11 +187,15 @@ function pubkeyHexFrom(x: Buffer, y: Buffer): string {
 
 /** Persist the account so a reload's `useAccount` mount can recover it. */
 async function persistAccount(account: ObsidionAccount, credentialId: string, pubkey: string) {
-  await AccountStorage.get().addWebauthnAccount("Account 1", account.getCompleteAddress().toString(), {
-    credentialId,
-    pubkey,
-    authenticatorType: "platform",
-  })
+  await AccountStorage.get().addWebauthnAccount(
+    "Account 1",
+    account.getCompleteAddress().toString(),
+    {
+      credentialId,
+      pubkey,
+      authenticatorType: "platform",
+    },
+  )
 }
 
 /**
@@ -400,7 +409,8 @@ async function ceremonyFor(
 }
 
 /** A gate that hands out no attempt signal (the tests' stand-ins) gets one that never cancels. */
-const attemptFrom = (signal: AbortSignal | undefined): AbortSignal => signal ?? new AbortController().signal
+const attemptFrom = (signal: AbortSignal | undefined): AbortSignal =>
+  signal ?? new AbortController().signal
 
 /**
  * The ceremony `request` describes, after the screen's gate, with the attempt the gate started.
@@ -520,7 +530,9 @@ async function installedKeyFor(
     console.warn("[oxideOnboarding] installed passkey key: timeout; asking the passkey again")
   } else if (outcome.kind === "read-failed") {
     const name = outcome.error instanceof Error ? outcome.error.name : "unknown"
-    console.warn(`[oxideOnboarding] installed passkey key: read-failed (${name}); asking the passkey again`)
+    console.warn(
+      `[oxideOnboarding] installed passkey key: read-failed (${name}); asking the passkey again`,
+    )
   }
   return undefined
 }
@@ -665,7 +677,11 @@ export async function reusePasskeyAccount(
   const owns = () => !attempt?.aborted && !signal?.aborted
   const settled = await settleRecovery(recovered, gate, attempt)
   if (!owns()) throw new GateCancelledError()
-  const picked = await candidateDeriving(settled, expectedL2Address, deriveAddressWith(wallet, settled.pubkey))
+  const picked = await candidateDeriving(
+    settled,
+    expectedL2Address,
+    deriveAddressWith(wallet, settled.pubkey),
+  )
   if (!picked) throw new PasskeyMismatchError()
   const account = await adoptRecoveredAccount(
     wallet,
@@ -727,7 +743,9 @@ export function accountServiceFor(
 async function requireCredentialId(): Promise<string> {
   const credentialId = await resolveStoredCredentialId()
   if (!credentialId) {
-    throw new Error("no passkey credential id for the current account — cannot install the r1 key on registration")
+    throw new Error(
+      "no passkey credential id for the current account — cannot install the r1 key on registration",
+    )
   }
   return credentialId
 }
@@ -782,18 +800,17 @@ async function registrationSessionDeps(
 }
 
 /**
- * The link's note covers the ticket burn on the advertised ticket schedule at the portal's live
- * cut, with no prover tip: registration does not need one, so gas never fails a link here. An
- * unread cut or an unadvertised schedule prices nothing, and nothing is spent on a guess.
+ * The link's note covers the ticket burn on the advertised ticket schedule and the executor's fee, with no prover tip:
+ * registration does not need one, so gas never fails a link here. An unadvertised schedule prices
+ * nothing, and nothing is spent on a guess.
  */
-export async function linkCoversTicketBurn(
+export function linkCoversTicketBurn(
   amount: bigint,
   advertised: RegistrationSchedule | undefined,
-): Promise<boolean> {
+  withdrawalFee: bigint,
+): boolean {
   if (!advertised) return false
-  const cut = await currentFpcFundingCut()
-  return goldenTicketCoverage(amount, advertised, { withdrawalCut: cut, depositCut: cut }, 0n)
-    .covers
+  return goldenTicketCoverage(amount, advertised, 0n, withdrawalFee).covers
 }
 
 /** How a ticket-funded signup's redemption went before its claim was signed. */
@@ -829,7 +846,8 @@ export async function redeemLinkedGoldenTicket(
     accountService: accountServiceFor(config, keys),
     secretKey: keys.secretKey,
     fragment: ticket.fragment,
-    covers: linkCoversTicketBurn,
+    covers: async (amount, advertised) =>
+      linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee()),
     onProving,
   })
   if (outcome.amount !== undefined) updateTicketSignup({ amount: outcome.amount.toString() })
@@ -893,14 +911,7 @@ export async function claimTag(
       throw new Error("Use the original wallet to restart this registration.")
     }
     const refund = await assertRegistrationRefunded(refundedRecord, config)
-    // The entry the refund earned is priced against the cut, and it rides on the replacement from
-    // its checkpoint. Creating that replacement without one would drop the entry for good, so an
-    // unread cut stops the restart where the user can retry it.
-    const fpcCut = await currentFpcFundingCut().catch(() => undefined)
-    if (fpcCut === undefined) {
-      throw new Error("This registration's minimum is not available yet. Try again in a moment.")
-    }
-    entry = refundedEntry(refundedRecord, refund, fpcCut)
+    entry = refundedEntry(refundedRecord, refund)
   }
   const deps = await registrationSessionDeps(handle, keys, config, onStage)
   // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
@@ -972,8 +983,7 @@ export async function claimTag(
         )) === "unavailable"
       if (ticket) onStage?.("reserve")
       const claim = await accountService.signDomain(...args)
-      if (requireEarnedQuote || refundedRecord)
-        assertEarnedQuote(claim.terms, await currentFpcFundingCut().catch(() => undefined))
+      if (requireEarnedQuote || refundedRecord) assertEarnedQuote(claim.terms)
       quoted = claim
       return claim
     },
@@ -1185,9 +1195,10 @@ export async function enterWithPasskey(
   let verdict: MismatchVerdict | undefined
   try {
     const grantToken = handle ? options.grantToken : undefined
-    const grant = grantToken && handle
-      ? { nameHash: composeWireNameHash(handle, ensDomain), token: grantToken }
-      : undefined
+    const grant =
+      grantToken && handle
+        ? { nameHash: composeWireNameHash(handle, ensDomain), token: grantToken }
+        : undefined
     resolved = await resolveRecoveredMsk(
       recovered,
       deriver.derive,
@@ -1220,11 +1231,23 @@ export async function enterWithPasskey(
   const remembered = strict ? undefined : usertagFor(config.rpId, recovered.credentialId)
 
   const identity = requireVerifiedIdentity(
-    await resolveOxideIdentity(generations, deriveBootstrapKey(msk).address, await deriver.derive(msk)),
+    await resolveOxideIdentity(
+      generations,
+      deriveBootstrapKey(msk).address,
+      await deriver.derive(msk),
+    ),
   )
   throwIfEnded()
   const adopt = async () => {
-    const adopted = await adoptRecoveredAccount(wallet, recovered, msk, slot, cancel, undefined, active)
+    const adopted = await adoptRecoveredAccount(
+      wallet,
+      recovered,
+      msk,
+      slot,
+      cancel,
+      undefined,
+      active,
+    )
     // The commit stands, but a scope that ended while the account was persisted hands nothing back:
     // no result reaches a screen the user left.
     throwIfEnded()
@@ -1269,7 +1292,11 @@ export function tagMatches(entered: EnteredClaim, handle: string): string | null
 }
 
 /** The bare form of `handle` that hashes to any of `nameHashes`; null when none does. */
-export function reservedTagMatch(nameHashes: readonly Hex[], ensDomain: string, handle: string): string | null {
+export function reservedTagMatch(
+  nameHashes: readonly Hex[],
+  ensDomain: string,
+  handle: string,
+): string | null {
   for (const nameHash of nameHashes) {
     const matched = matchWireNameHash(handle, ensDomain, nameHash)
     if (matched) return matched
@@ -1277,7 +1304,10 @@ export function reservedTagMatch(nameHashes: readonly Hex[], ensDomain: string, 
   return null
 }
 
-export function confirmTag(entered: EnteredClaim, handle: string): { handle: string; address: string } {
+export function confirmTag(
+  entered: EnteredClaim,
+  handle: string,
+): { handle: string; address: string } {
   const matched = tagMatches(entered, handle)
   if (!matched) throw new Error(`@${handle} is not the tag this passkey claimed`)
   // The matched form is what re-hashes to the claim on every later detection tick.

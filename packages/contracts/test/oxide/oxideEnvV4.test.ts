@@ -213,7 +213,11 @@ describe("extractPinnedOxideEnvTuple", () => {
 describe("duplicate deployments", () => {
   it("refuses two entries with one portal, compared lowercase, through the pinned read", () => {
     const twice = clone(fixture)
-    twice.deployments.push({ ...clone(V1), portal: V1.portal.toUpperCase().replace("0X", "0x") })
+    twice.deployments.push({
+      ...clone(V1),
+      label: "v1-copy",
+      portal: V1.portal.toUpperCase().replace("0X", "0x"),
+    })
     const profile = { manifestUrl: "https://m.example/staging.v4.json", portal: V2.portal }
     expect(() => extractPinnedOxideEnvTuple(twice, profile)).toThrow(/share portal/)
   })

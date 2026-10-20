@@ -2,9 +2,10 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
-  readFpcFundingCut,
+  readPlainWithdrawalFee,
   SkyTipExceedsFundingError,
 } from "@obsidion/sdk"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { SkyEscrowFactoryAbi, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { erc4626Abi, type Address, type PublicClient } from "viem"
 import type { SavingsDirection, SavingsQuote } from "./types"
@@ -80,16 +81,29 @@ export interface SavingsQuoteDeps {
   client: PublicClient
   deployments: SavingsDeployments
   factory: SkyFactory
-  /** A portal's `FPC_FUNDING_CUT`; fronts cache it per portal. */
-  cutOf?: (portal: Address) => Promise<bigint>
 }
 
-/** The burn's value and what reaches its escrow: the burn less the source portal's cut and the release tip. */
+/**
+ * What the source's withdrawal executor takes from the burn. A move in releases through main's plain
+ * executor; a move out through the Sky withdrawal executor, which charges no fee.
+ */
+export function readSavingsWithdrawalFee(
+  client: Pick<PublicClient, "readContract">,
+  deployments: SavingsDeployments,
+  direction: SavingsDirection,
+): Promise<bigint> {
+  if (direction === "out") return Promise.resolve(0n)
+  return readPlainWithdrawalFee(
+    client,
+    EthAddress.fromString(tupleField(deployments.main, "plainWithdrawalExecutor")),
+  )
+}
+
+/** The burn's value, the executor's fee and the tip its release offers. */
 async function releaseLeg(deps: SavingsQuoteDeps, direction: SavingsDirection, amount: bigint) {
   const { client, factory } = deps
   const { main, savings } = deps.deployments
-  const [source, destination] = direction === "in" ? [main, savings] : [savings, main]
-  const cutOf = deps.cutOf ?? ((portal: Address) => readFpcFundingCut(client, portal))
+  const source = direction === "in" ? main : savings
   const route = savingsRoute(direction)
   const toDai = (shares: bigint) =>
     client.readContract({
@@ -98,21 +112,19 @@ async function releaseLeg(deps: SavingsQuoteDeps, direction: SavingsDirection, a
       functionName: "convertToAssets",
       args: [shares],
     })
-  const [sourceCut, arrivalCut, releaseTip] = await Promise.all([
-    cutOf(tupleField(source, "portal")),
-    cutOf(tupleField(destination, "portal")),
+  const [releaseTip, value, withdrawalFee] = await Promise.all([
     quoteSkyReleaseTip(client, tupleField(source, "withdrawalSubsidy"), route).then(
       (release) => release.relayerTip,
     ),
+    direction === "in" ? amount : toDai(amount),
+    readSavingsWithdrawalFee(client, deps.deployments, direction),
   ])
-  const value = direction === "in" ? amount : await toDai(amount)
-  const released = direction === "in" ? amount - sourceCut : await toDai(amount - sourceCut)
-  return { source, route, sourceCut, arrivalCut, releaseTip, value, released }
+  return { source, route, releaseTip, value, withdrawalFee }
 }
 
 /**
- * Prices a move the way the escrow settles it: the source portal's cut and the release tip come off
- * the burn, the escrow's run pays its tip, and the destination portal takes its cut on the deposit.
+ * Prices a move the way the escrow settles it: the executor's fee and the release tip come off the
+ * burn and the escrow's run pays its tip.
  */
 export async function quoteSavingsMove(
   deps: SavingsQuoteDeps,
@@ -121,14 +133,14 @@ export async function quoteSavingsMove(
 ): Promise<SavingsQuote> {
   const { client, factory } = deps
   const { main } = deps.deployments
-  const { source, route, sourceCut, arrivalCut, releaseTip, value, released } = await releaseLeg(
+  const { source, route, releaseTip, value, withdrawalFee } = await releaseLeg(
     deps,
     direction,
     amount,
   )
-  const escrowFunding = released - releaseTip
-  const feeBefore = value - released + releaseTip
-  if (escrowFunding <= 0n) throw new SavingsFeeError(feeBefore + arrivalCut)
+  const released = withdrawalFee + releaseTip
+  const escrowFunding = value - released
+  if (escrowFunding <= 0n) throw new SavingsFeeError(released)
   const tip = await quoteSkyEscrowTip(
     client,
     {
@@ -140,19 +152,18 @@ export async function quoteSavingsMove(
     { route, escrowFunding, sender: factory.address },
   ).catch((err: unknown) => {
     if (err instanceof SkyTipExceedsFundingError)
-      throw new SavingsFeeError(feeBefore + err.tip.relayerTip + arrivalCut)
+      throw new SavingsFeeError(released + err.tip.relayerTip)
     throw err
   })
-  const net = escrowFunding - tip.relayerTip - arrivalCut
-  if (net <= 0n) throw new SavingsFeeError(feeBefore + tip.relayerTip + arrivalCut)
+  const net = escrowFunding - tip.relayerTip
+  if (net <= 0n) throw new SavingsFeeError(released + tip.relayerTip)
   return {
     direction,
     amount,
     value,
+    withdrawalFee,
     releaseTip,
-    sourceCut,
     escrowTip: tip.relayerTip,
-    arrivalCut,
     escrowFunding,
     net,
     fee: value - net,

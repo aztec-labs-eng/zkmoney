@@ -5,7 +5,7 @@
  * credential, the same anchors as an open sign-in, a cancel that stops every write wherever it
  * lands, and an `unknown` the glue can tell apart. Plus the lookup glue over the L1 reader.
  */
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -520,9 +520,9 @@ describe("enterWithPasskey under a credential hint", () => {
     // Without the evidence, as the plain path calls it, nothing changes.
     expect(diagnoseUnknown(result, ADDR)).toBe("PASSKEY_KEY_MISMATCH")
     // A one-slot answer proves nothing about the other slot.
-    expect(
-      diagnoseUnknown({ ...result, addresses: [result.addresses![0]!] }, ADDR, pinned),
-    ).toBe("PASSKEY_KEY_MISMATCH")
+    expect(diagnoseUnknown({ ...result, addresses: [result.addresses![0]!] }, ADDR, pinned)).toBe(
+      "PASSKEY_KEY_MISMATCH",
+    )
     // Another device's answer is that device's, not this computer's copy.
     expect(
       diagnoseUnknown(

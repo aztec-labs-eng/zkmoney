@@ -1,7 +1,10 @@
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { InboxContract } from "@aztec/ethereum/contracts"
-import type { Hex } from "viem"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
+import { RegistryContract } from "@aztec-labs/ethereum/contracts"
+import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
+import { MockRollupAbi, MockRollupBytecode } from "@oxide/l1-contracts/artifacts.js"
+import { createWalletClient, http, parseAbi, toHex } from "viem"
+import { foundry } from "viem/chains"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
@@ -65,6 +68,41 @@ const FINALITY_BLOCKS = 64
 
 export type FrozenFunds = "notes" | "deposits"
 
+const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
+
+/**
+ * A portal freezes only once its rollup is no longer the registry's canonical one. The registry's governance makes a
+ * stand-in rollup canonical, as Oxide's own e2e does; the sandbox's nodes keep running their own rollups.
+ */
+async function makeRollupNonCanonical(stack: OxideTokenSandbox["oxideStack"]) {
+  const { portal } = stack.l1Deployment
+  const l1 = createExtendedL1Client([L1_URL], stack.relayerPrivateKey, foundry)
+  const registryAddress = (await portal.getRegistry()).toString()
+  const registry = new RegistryContract(l1, registryAddress)
+  if (!(await registry.getCanonicalAddress()).equals(await portal.getRollup())) return
+  const { address: standIn } = await deployL1Contract(l1, MockRollupAbi, MockRollupBytecode, [])
+  const governance = (await registry.getOwner()).toString()
+  const anvil = (method: string, params: unknown[]) =>
+    stack.publicClient.request({ method, params } as never)
+  await anvil("anvil_impersonateAccount", [governance])
+  try {
+    await anvil("anvil_setBalance", [governance, toHex(10n ** 18n)])
+    const hash = await createWalletClient({
+      account: governance,
+      chain: foundry,
+      transport: http(L1_URL),
+    }).writeContract({
+      address: registryAddress,
+      abi: parseAbi(["function addRollup(address)"]),
+      functionName: "addRollup",
+      args: [standIn.toString()],
+    })
+    await stack.publicClient.waitForTransactionReceipt({ hash })
+  } finally {
+    await anvil("anvil_stopImpersonatingAccount", [governance])
+  }
+}
+
 /**
  * The live-source portal, frozen by its owner, and the refund inputs of every deposit it ever took. `notes` holds two
  * notes and a deposit spent only after the freeze; `deposits` holds two unspent deposits. Both add a deposit the freeze
@@ -93,8 +131,6 @@ export async function prepareFrozenMetadataSource(
       recipient: user.getAddress(),
       amount,
       sharedSecretFr: Fr.random(),
-      l1ChainId: 31337n,
-      teeSigner: source.signer,
       tokenContract: source.tokenContract,
       nodeUrl: chain.nodeUrl,
     })
@@ -113,8 +149,7 @@ export async function prepareFrozenMetadataSource(
     nodeDebug(chain.nodeUrl),
     Number(await chain.node.getBlockNumber()),
   )
-  // One block closes the unprocessed deposit's Inbox tree, which fixes its root, and the freeze comes before a
-  // checkpoint absorbs it.
+  // The freeze comes before a checkpoint absorbs this deposit.
   const unprocessed = await l1PortalDeposit({
     oxideStack: source.stack,
     recipient: user.getAddress(),
@@ -123,46 +158,28 @@ export async function prepareFrozenMetadataSource(
   })
   descriptors.push(unprocessed)
   const { publicClient } = source.stack
-  const inbox = new InboxContract(publicClient as never, await source.portal.getInbox())
-  const block = BigInt(unprocessed.l1BlockNumber)
-  const tree = BigInt(
-    (await inbox.getMessageSentEvents(block, block)).find((log) =>
-      log.args.leaf.equals(Fr.fromString(unprocessed.messageKey)),
-    )!.args.checkpointNumber,
-  )
-  for (let mined = 0; (await inbox.getState()).treeInProgress <= tree; mined++) {
-    if (mined === 10) throw new Error(`Inbox tree ${tree} did not close`)
-    await nodeDebug(chain.nodeUrl).mineBlock()
-  }
-  // The block that closed the tree does not absorb it. Proving it first keeps freeze()'s gas estimate valid.
-  await waitForProvenBlock(
-    chain.node,
-    nodeDebug(chain.nodeUrl),
-    Number(await chain.node.getBlockNumber()),
-  )
+  await makeRollupNonCanonical(source.stack)
   await source.portal.freeze({ waitForReceipt: true })
   await (publicClient as never as { request(args: unknown): Promise<unknown> }).request({
     method: "anvil_mine",
     params: [`0x${FINALITY_BLOCKS.toString(16)}`],
   })
-  const [classified] = await readRefundableFrozenDeposits({
+  const {
+    refundable: [classified],
+  } = await readRefundableFrozenDeposits({
     portal: source.portal,
-    inbox,
     node: chain.node,
     depositMetadata: await (await user.makeDepositSpendMetadataResolver())(user.getAddress()),
     descriptors: [unprocessed],
   })
-  if (classified?.kind !== "unprocessed-deposit" || classified.waits)
+  if (classified?.kind !== "unprocessed-deposit")
     throw new Error(`The freeze left the deposit ${classified?.kind ?? "unrefundable"}`)
   if (funds === "notes") {
     // Spending more than the notes hold consumes the deposit, after the freeze archive.
     await send(FROZEN_NOTES[0] + FROZEN_NOTES[1] + SPENT_AFTER_FREEZE / 2n)
     const spent = descriptors[1]!
     const consumed = await isSipaDepositClaimed(chain.node, {
-      l1Portal: source.tuple.portal as Hex,
-      l1ChainId: 31337n,
-      l2Token: AztecAddress.fromStringUnsafe(source.tuple.l2Token),
-      rollupVersion: chain.rollupVersion,
+      portalDomain: await source.portal.getPortalDomain(),
       recipient: user.getAddress(),
       messageSecret: Fr.fromString(spent.sharedSecretSalt),
       amount: BigInt(spent.amount),

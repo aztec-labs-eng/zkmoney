@@ -17,8 +17,8 @@ import {
 import { useAztecContext } from "src/contexts"
 import { completeAddressWireFormat, isDefined } from "src/utils"
 import { assert } from "ts-essentials"
-import { CompleteAddress } from "@aztec/stdlib/contract"
-import { Fr } from "@aztec/foundation/curves/bn254"
+import { CompleteAddress } from "@aztec-labs/stdlib/contract"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { logger } from "src/utils/logger"
 
 export type UseAuthenticator = () => {

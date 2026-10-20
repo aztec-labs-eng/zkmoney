@@ -3,7 +3,7 @@
  * so nothing on a historic token — a migration burn, a paylink refund — can be co-signed by it:
  * connect to that tuple's own enclave + portal, and pin the token service to its address.
  */
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   IntraRollupMigrationService,
@@ -11,7 +11,7 @@ import {
   TokenService,
   type ObsidionAccount,
   type ObsidionWallet,
-  type TeeSigner,
+  type RegisteredTeeSigner,
 } from "@obsidion/sdk"
 import { createPublicClient, fallback, http, type Hex } from "viem"
 import { getConfig } from "../../config/env"
@@ -48,7 +48,7 @@ export async function historicTokenContext(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
   historic: OxideEnvTuple,
-): Promise<{ tokenService: TokenService; teeSigner: TeeSigner }> {
+): Promise<{ tokenService: TokenService; teeSigner: RegisteredTeeSigner }> {
   const teeSigner = await historicTeeSigner(historic)
   const tokenService = await TokenService.create(
     wallet,
@@ -59,7 +59,7 @@ export async function historicTokenContext(
   return { tokenService, teeSigner }
 }
 
-export async function historicTeeSigner(historic: OxideEnvTuple): Promise<TeeSigner> {
+export async function historicTeeSigner(historic: OxideEnvTuple): Promise<RegisteredTeeSigner> {
   const config = getConfig()
   return loadTeeSigner(
     config.enclaveUrl ? `${config.enclaveUrl}/rpc` : historic.enclaveUrl,

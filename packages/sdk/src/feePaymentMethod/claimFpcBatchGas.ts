@@ -29,8 +29,8 @@
  * declaration it is the whitelist ceiling's own refusal (the fee assert would reject the batch),
  * moved earlier and made explicit.
  */
-import { Gas, GasFees } from "@aztec/stdlib/gas"
-import type { FunctionCall } from "@aztec/stdlib/abi"
+import { Gas, GasFees } from "@aztec-labs/stdlib/gas"
+import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import {
   CLAIM_FPC_MAX_BATCH_DA_GAS,
   CLAIM_FPC_MAX_BATCH_L2_GAS,

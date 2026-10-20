@@ -13,7 +13,7 @@ import { getConfig } from "../../config/env"
 import { TimeoutError } from "../../lib/withTimeout"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { useDepositSkim, useSweepDeductions } from "../onboarding/registrationTerms"
+import { useDepositSkim } from "../onboarding/registrationTerms"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
 import { getWithdrawalStore, type WithdrawStage } from "../withdraw/withdrawGateway"
 import { usePolledChainSeconds } from "./chainTime"
@@ -51,6 +51,7 @@ import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
 import { LINK_READ_BUDGET_MS, readBefore, seededLink, watchLink } from "./linkStatus"
 import { paylinkSignupQuote } from "./paylinkSignupQuote"
+import { useActiveWithdrawalFee } from "../withdraw/withdrawalFee"
 import { useRegistrationSpeed } from "./registrationProverTip"
 import { SpeedRow } from "../withdraw/speedChoice"
 import {
@@ -242,7 +243,6 @@ export function useClaimLinkFlow(
   }, [fragment, claimDeps, continuation === null])
   const navigate = useNavigate()
   const config = getConfig()
-  const deductions = useSweepDeductions(config, undefined, continuation !== null)
   const sweepFee = useDepositSkim(config, continuation !== null)
   const [beat, setBeat] = useState<ClaimBeat>()
   const [l1Open, setL1Open] = useState(false)
@@ -635,15 +635,13 @@ export function useClaimLinkFlow(
     !submitted
   const reviewRecord = continuation?.record
   const reviewTerms = useRegistrationTerms(reviewRecord?.account, reviewRecord?.tag)
+  const reviewWithdrawalFee = useActiveWithdrawalFee(reviewShown)
   const reviewSpeed = useRegistrationSpeed({
     active: reviewShown,
     node: obsidionWallet?.node,
     noteAmount: paylinkAmount,
     schedule: reviewSchedule,
-    cuts:
-      deductions === undefined
-        ? undefined
-        : { withdrawalCut: deductions.fpcCut, depositCut: deductions.fpcCut },
+    withdrawalFee: reviewWithdrawalFee,
     initialSpeed: reviewTerms?.speed,
     onCommit: (tip, speed) => {
       if (reviewRecord)
@@ -692,14 +690,14 @@ export function useClaimLinkFlow(
       // background, its status the review's word.
       <ClaimReviewStep
         quote={
-          deductions === undefined || !reviewSchedule || proverTip === undefined
+          !reviewSchedule || proverTip === undefined || reviewWithdrawalFee === undefined
             ? undefined
             : paylinkSignupQuote({
                 ...(paylinkAmount !== undefined ? { paylink: paylinkAmount } : {}),
                 schedule: reviewSchedule,
-                cuts: { withdrawalCut: deductions.fpcCut, depositCut: deductions.fpcCut },
                 sweepFee,
                 proverTip,
+                withdrawalFee: reviewWithdrawalFee,
               })
         }
         tokenSymbol={WALLET_TOKEN_SYMBOL}

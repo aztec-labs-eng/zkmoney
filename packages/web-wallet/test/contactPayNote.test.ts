@@ -72,7 +72,7 @@ vi.mock("@obsidion/proving-progress", () => ({
   ProvingStage: { Mining: "mining" },
   provingProgress: { on: () => {}, off: () => {} },
 }))
-vi.mock("@aztec/stdlib/aztec-address", () => ({
+vi.mock("@aztec-labs/stdlib/aztec-address", () => ({
   AztecAddress: { fromStringUnsafe: (s: string) => s },
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))

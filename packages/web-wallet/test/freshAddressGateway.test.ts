@@ -7,8 +7,7 @@ import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "vie
 import { SwapRoute } from "@oxide/l1-contracts"
 
 const BURN_TX = `0x${"0b".repeat(32)}` as Hex
-// What the stubbed portal reads back as FPC_FUNDING_CUT.
-const CUT = 250_000_000_000_000_000n
+const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 const RECIPIENT = getAddress(`0x${"dd".repeat(20)}`) as Address
 const ACCOUNT = getAddress(`0x${"ac".repeat(20)}`)
 const SWAP_TUPLE = {
@@ -37,18 +36,27 @@ const INPUT = {
 const GAS = parseUnits("5", 18)
 const BURN = parseUnits("120", 18) + GAS + QUOTE.floorAtomic
 
+// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({
+  withdrawalExecutorFee: async () => 0n,
+  activeWithdrawalFee: async () => 0n,
+  useActiveWithdrawalFee: () => 0n,
+}))
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => ({ l1ChainId: 11155111 }),
   l1Transport: () => ({}),
 }))
 const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
-  functionName === "$frozen" ? false : functionName === "predictAccountAddress" ? ACCOUNT : CUT,
+  functionName === "predictAccountAddress" ? ACCOUNT : undefined,
 )
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({ ...SWAP_TUPLE }),
   l1PublicClient: () => ({ readContract }),
+}))
+vi.mock("../src/features/token/oxideToken", () => ({
+  currentTxAmountCap: async () => TX_AMOUNT_CAP,
 }))
 const claimSponsorContext = vi.fn(async () => ({ fpcAddress: {}, policy: {} }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({

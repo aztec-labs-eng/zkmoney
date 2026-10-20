@@ -46,6 +46,7 @@ import {
   type LimitProblem,
 } from "../limits/publicLimit"
 import { LimitsInfoButton, WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
+import { useTxAmountCap } from "../token/useTxAmountCap"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "connecting": "Connecting your wallet",
@@ -140,6 +141,7 @@ export function DepositFromWalletModal({
   /** What the payee receives, display units: prefilled and fixed. */
   fixedAmount?: string
 }) {
+  const txAmountCap = useTxAmountCap()
   const config = getConfig()
   const isSandbox = config.network === Network.SANDBOX
   const [amount, setAmount] = useState(fixedAmount ?? "")
@@ -183,6 +185,7 @@ export function DepositFromWalletModal({
           decimals: token.decimals,
           valuation,
           settlementCreditAtomic: token.address ? undefined : parseUnits(amount, token.decimals),
+          txAmountCap,
         })
       : undefined
   const problem: LimitProblem | undefined = !valuation

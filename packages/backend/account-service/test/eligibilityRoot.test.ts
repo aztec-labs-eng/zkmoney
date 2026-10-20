@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { beforeAll, describe, expect, it } from "vitest"
-import { BarretenbergSync } from "@aztec/bb.js"
+import { BarretenbergSync } from "@aztec-foundation/bb.js"
 import { ELIGIBILITY_ROOT } from "@obsidion/core/constants"
 import { pastUserLeaves, pastUserList, pastUserRoot } from "../src/eligibility/leaves.js"
 

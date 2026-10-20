@@ -1,5 +1,5 @@
 /**
- * Contract deployment on top of the declarative framework at `@aztec/aztec/deploy`.
+ * Contract deployment on top of the declarative framework at `@aztec-labs/aztec/deploy`.
  *
  * This module owns what the framework does not: network defaults and secrets, the step graph
  * (contracts, fee-juice funding, seeding actions), and — when the pipeline hands it a path — the
@@ -19,24 +19,22 @@
  * salt 0.
  */
 
-import { readFileSync } from "fs"
 import { loadDeploymentJwks } from "./deployOidc.js"
-import { createRequire } from "module"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import type { ContractArtifact } from "@aztec/stdlib/abi"
-import type { ContractBase } from "@aztec/aztec.js/contracts"
-import type { Wallet } from "@aztec/aztec.js/wallet"
-import { sha256ToField } from "@aztec/foundation/crypto/sha256"
-import { runDeployment } from "@aztec/aztec/deploy"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { ContractBase } from "@aztec-labs/aztec.js/contracts"
+import type { Wallet } from "@aztec-labs/aztec.js/wallet"
+import { sha256ToField } from "@aztec-labs/foundation/crypto/sha256"
+import { runDeployment } from "@aztec-labs/aztec/deploy"
 import type {
+  ContractClass,
   Ctx,
   DeploymentSpec,
   FeePolicy,
-  GeneratedContractClass,
   StepSpec,
   Steps,
-} from "@aztec/aztec/deploy"
+} from "@aztec-labs/aztec/deploy"
 import {
   DEFAULT_CONTRACTS,
   Network,
@@ -148,7 +146,7 @@ export function slotSalt(version: string): Fr {
 function generated<T extends ContractBase>(
   artifact: ContractArtifact,
   at: (address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) => T,
-): GeneratedContractClass<T> {
+): ContractClass<T> {
   return { artifact, at: (address, wallet) => at(address, artifact, wallet) }
 }
 
@@ -250,21 +248,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   const manifestHandoff = resolveManifestHandoff(options)
   // The previous generation's envelope, parsed and shape-checked before any chain call.
   const seedEnvelope = manifestHandoff ? readSeedEnvelope(manifestHandoff.slicePath) : undefined
-
-  // patches/@aztec__aztec.patch is load-bearing: without its universal hunk the ClaimFPC step
-  // publishes deployer-bound at the wrong address, and without its fee-policy hunk the run
-  // bridges fee juice to the admin. Fail before any tx when either is absent.
-  const deployDist = createRequire(import.meta.url)
-    .resolve("@aztec/aztec/deploy")
-    .replace(/index\.js$/, "")
-  if (!readFileSync(`${deployDist}runner.js`, "utf8").includes("universalDeploy")) {
-    throw new Error("@aztec/aztec is unpatched — reinstall so patches/@aztec__aztec.patch applies")
-  }
-  if (!readFileSync(`${deployDist}fees.js`, "utf8").includes("payment-method")) {
-    throw new Error(
-      "@aztec/aztec lacks the payment-method fee policy — reinstall so patches/@aztec__aztec.patch applies",
-    )
-  }
 
   const { network, version } = options
   const env = resolveEnv(options)
@@ -409,18 +392,16 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       initializerArgs: (r) => [r.account("admin"), r.account("admin")],
     },
     // Universal deploy at a fixed salt: the address must be deterministic across slots and
-    // environments (see the counterfactual pin check above). `universal` is honored by
-    // patches/@aztec__aztec.patch — the admin still sends and pays, but the address preimage
-    // omits the deployer — and rides a type assertion until the framework grows the flag.
+    // environments (see the counterfactual pin check above). The admin sends and pays.
     "claimFpc": {
       kind: "contract",
       mode: "publish",
       contract: generated(claimFpcArtifact, ClaimFPCContract.at),
-      deployer: (r) => r.account("admin"),
+      universal: true,
+      from: (r) => r.account("admin"),
       salt: claimFpcSalt,
       initializerArgs: () => [claimFpcPwHash],
-      universal: true,
-    } as StepSpec,
+    },
     "claimFpc:configure": {
       kind: "action",
       from: (r) => r.account("admin"),
@@ -563,7 +544,9 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   const spec: DeploymentSpec<Steps> = {
     // Sandbox passes the URL so the framework can reach the debug API for time-warping while
     // bridges settle; testnet+ passes a connected client so the node API key applies.
-    node: isSandbox ? env.nodeUrl : createNode(env.nodeUrl, AZTEC_NODE_API_KEY),
+    ...(isSandbox
+      ? { nodeUrl: env.nodeUrl }
+      : { node: createNode(env.nodeUrl, AZTEC_NODE_API_KEY) }),
     local: isSandbox,
     label: `${network}/${version}`,
     salt: slotSalt(version),

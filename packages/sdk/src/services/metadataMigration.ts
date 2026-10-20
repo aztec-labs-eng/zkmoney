@@ -5,7 +5,6 @@ import {
   metadataUpdateDigest,
   oxideAccountPersonalSignDigest,
   OxideAccountAbi,
-  OxidePortalAbi,
   predictSIPA,
   readAccountMetadataRegistry,
   readMetadataStateHash,
@@ -18,10 +17,9 @@ import {
   type UserRecordArg,
 } from "@oxide/l1-contracts"
 import { keccak256, zeroAddress, zeroHash, type Address, type Hex, type PublicClient } from "viem"
-import { quotedDepositFee } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { readSipaPortalTerms, type SipaRoute } from "../oxide/sipaPortalTerms.js"
 import { readDepositFee } from "./sipaClaim.js"
-import { readDepositSIPAImplementation } from "./sipaIntents.js"
 
 export interface MetadataDestination {
   chainId: bigint
@@ -30,6 +28,8 @@ export interface MetadataDestination {
   metadataRegistry: Address
   controller: Address
   factory: Address
+  /** Routes the SIPA's sweeps; its rows must name `portal`. */
+  forwardingTable: Address
   portal: Address
   implementation: Address
   namePortal: Address
@@ -93,6 +93,7 @@ export function metadataDestination(tuple: OxideEnvTuple): MetadataDestination {
     metadataRegistry: address(tuple.accountMetadataRegistry, "accountMetadataRegistry"),
     controller: address(tuple.registrationController, "registrationController"),
     factory: address(tuple.sipaFactory, "sipaFactory"),
+    forwardingTable: address(tuple.forwardingTable, "forwardingTable"),
     portal: address(tuple.portal, "portal"),
     implementation: address(
       tuple.updateMetadataSIPAImplementation,
@@ -112,16 +113,12 @@ export async function readMetadataDestinationState(
   destination: MetadataDestination,
   owner: Address,
 ) {
-  const [chainId, registry, controller, implementation, name] = await Promise.all([
+  const [chainId, registry, controller, implementation, terms, name] = await Promise.all([
     client.getChainId(),
     readAccountMetadataRegistry(client, destination.nameRegistry),
     readRegistrationController(client, destination.nameRegistry),
-    readSIPAImplementation(
-      client,
-      destination.factory,
-      destination.portal,
-      SipaIntent.UpdateMetadata,
-    ),
+    readSIPAImplementation(client, destination.factory, SipaIntent.UpdateMetadata),
+    readSipaPortalTerms(client, metadataUpdateRoute(destination)),
     readNameOf(client, destination.nameRegistry, owner),
   ])
   if (BigInt(chainId) !== destination.chainId) throw new Error("Destination L1 chain changed")
@@ -132,6 +129,9 @@ export async function readMetadataDestinationState(
   }
   if (!same(implementation, destination.implementation)) {
     throw new Error("Destination factory does not serve the requested metadata implementation")
+  }
+  if (!same(terms.portal, destination.portal)) {
+    throw new StalePlanError("Destination table routes metadata updates to another portal")
   }
   if (name === zeroHash) throw new Error("Metadata migration requires an existing registered name")
   return readMetadataStateHash(client, controller, owner)
@@ -187,6 +187,7 @@ export async function prepareMetadataUpdate(args: {
     recoveryCommitment: args.recoveryCommitment,
     rollupVersion: destination.rollupVersion,
     resweepable: false,
+    forwardingTable: destination.forwardingTable,
   }
   const sipa = await predictSIPA(
     client,
@@ -196,6 +197,7 @@ export async function prepareMetadataUpdate(args: {
     deployArgs.recoveryCommitment,
     deployArgs.rollupVersion,
     false,
+    deployArgs.forwardingTable,
   )
   const digest = metadataUpdateDigest({
     chainId: destination.chainId,
@@ -243,38 +245,27 @@ export async function assertMetadataUpdateFresh(
   }
 }
 
-/** What funding a SIPA pays before its deposit: the implementation's sweep fee and the portal's funding cut. */
-export async function readQuotedDepositFee(
-  client: PublicClient,
-  portal: Address,
-  implementation: Address,
-): Promise<bigint> {
-  const [depositFee, fpcFundingCut] = await Promise.all([
-    readDepositFee(client, implementation),
-    client.readContract({
-      address: portal,
-      abi: OxidePortalAbi,
-      functionName: "FPC_FUNDING_CUT",
-    }) as Promise<bigint>,
-  ])
-  return quotedDepositFee(depositFee, fpcFundingCut)
+function metadataUpdateRoute(
+  destination: Pick<MetadataDestination, "forwardingTable" | "token">,
+): SipaRoute {
+  return { ...destinationRoute(destination), intent: SipaIntent.UpdateMetadata }
+}
+
+function destinationRoute(destination: Pick<MetadataDestination, "forwardingTable" | "token">) {
+  return { forwardingTable: destination.forwardingTable, token: destination.token }
 }
 
 export function readMetadataUpdateFee(
   client: PublicClient,
   destination: MetadataDestination,
 ): Promise<bigint> {
-  return readQuotedDepositFee(client, destination.portal, destination.implementation)
+  return readDepositFee(client, metadataUpdateRoute(destination))
 }
 
 /** What an ordinary DepositSIPA on the destination pays before its deposit. */
 export async function readOrdinaryDepositFee(
   client: PublicClient,
-  destination: Pick<MetadataDestination, "factory" | "portal">,
+  destination: Pick<MetadataDestination, "forwardingTable" | "token">,
 ): Promise<bigint> {
-  return readQuotedDepositFee(
-    client,
-    destination.portal,
-    await readDepositSIPAImplementation(client, destination.factory, destination.portal),
-  )
+  return readDepositFee(client, { ...destinationRoute(destination), intent: SipaIntent.Deposit })
 }

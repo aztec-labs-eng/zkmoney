@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
-import { Network, quotedDepositFee } from "@obsidion/core/constants"
+import { Network } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core"
 import type { PublicClient } from "viem"
@@ -20,25 +20,16 @@ const L2 = `0x${"cc".repeat(32)}`
 const TOKEN = `0x${"22".repeat(20)}`
 const IMPLEMENTATION = `0x${"77".repeat(20)}`
 const PORTAL = `0x${"88".repeat(20)}`
-const RELAYER_FEE = 250_000n
-const FPC_FUNDING_CUT = 250_000_000_000_000_000n
-// The payer must cover the whole quoted fee: the sweep fee AND the portal's funding cut.
-const FEE = quotedDepositFee(RELAYER_FEE, FPC_FUNDING_CUT)
+const FEE = 250_000n
 
 const resolveSipaAddressMock = vi.fn(async (..._args: unknown[]) => CCIP_SIPA)
-const readDepositFeeMock = vi.fn(async (..._args: unknown[]) => RELAYER_FEE)
-const readFpcFundingCutMock = vi.fn(async (..._args: unknown[]) => FPC_FUNDING_CUT)
+const readDepositFeeMock = vi.fn(async (..._args: unknown[]) => FEE)
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   resolveSipaAddress: (...args: unknown[]) => resolveSipaAddressMock(...args),
   readDepositFee: (...args: unknown[]) => readDepositFeeMock(...args),
-  readFpcFundingCut: (...args: unknown[]) => readFpcFundingCutMock(...args),
-}))
-
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  depositSipaImplementation: async () => IMPLEMENTATION,
+  readDepositSIPAImplementation: async () => IMPLEMENTATION,
 }))
 
 const tuple = {
@@ -48,6 +39,7 @@ const tuple = {
   sipaResolver: `0x${"66".repeat(20)}`,
   ensDomain: "sandbox.oxide",
   sipaFactory: `0x${"55".repeat(20)}`,
+  forwardingTable: `0x${"99".repeat(20)}`,
   portal: PORTAL,
   rollupVersion: "4127419662",
 } as OxideEnvTuple
@@ -267,7 +259,7 @@ describe("linkDeployment", () => {
 describe("resolveAccountlessRequest deployment", () => {
   beforeEach(() => resolveSipaAddressMock.mockClear())
 
-  it("re-predicts the link's address from the active factory, implementation and rollup", async () => {
+  it("re-predicts the link's address from the active factory, implementation, rollup and table", async () => {
     const calls: unknown[][] = []
     const result = await resolveAccountlessRequest(
       packet({ sipaAddress: SIPA, sipaPreimage: PREIMAGE }),
@@ -287,6 +279,7 @@ describe("resolveAccountlessRequest deployment", () => {
         PREIMAGE.recovery,
         4127419662n,
         true,
+        tuple.forwardingTable,
       ],
     ])
     expect(result.deployment).toBe("active")

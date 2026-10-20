@@ -1,5 +1,5 @@
-import { EthAddress, type AztecAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { EthAddress, type AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { WithdrawalOptions } from "@obsidion/sdk"
 import { buildSkyEscrowWithdrawal } from "@oxide/experiments/sky/withdraw_escrow.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
@@ -59,11 +59,14 @@ export async function buildSavingsMove(
     dai: EthAddress.fromString(deps.factory.dai),
     from: deps.recipient,
     // On the Sky deployment this is the Sky withdrawal executor, which redeems the shares to DAI.
-    withdrawalExecutor: EthAddress.fromString(tupleField(source, "plainWithdrawalExecutor")),
+    withdrawalExecutor: {
+      address: EthAddress.fromString(tupleField(source, "plainWithdrawalExecutor")),
+      fee: quote.withdrawalFee,
+    },
     amount: quote.amount,
     withdrawalRelayerTip: quote.releaseTip,
     proverTip: 0n,
-    fpcFundingCut: quote.sourceCut,
+    portal: EthAddress.fromString(tupleField(source, "portal")),
     route: savingsRoute(quote.direction),
     recipientCommitment,
     recoveryAccount: EthAddress.fromString(deps.recoveryAccount),
@@ -83,6 +86,7 @@ export async function buildSavingsMove(
       // Main's relayer runs every Sky escrow, either way: it watches the DAI each escrow waits for.
       broadcaster: tupleField(main, "l2Broadcaster"),
       sky: { ...built.escrowArgs, factory: deps.factory.address },
+      withdrawalFee: quote.withdrawalFee,
     },
     skyMove: {
       direction: quote.direction,

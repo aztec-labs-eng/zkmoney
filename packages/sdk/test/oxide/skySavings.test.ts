@@ -15,14 +15,14 @@ import {
   encodeSkyEscrowDeploy,
   predictSkyEscrowAddressLocally,
 } from "@oxide/experiments/sky/sky_savings.js"
-import { WithdrawalSubsidyAbi, encodeEscrowRecoverERC20 } from "@oxide/l1-contracts"
-import { Fr } from "@aztec/foundation/curves/bn254"
+import { PlainWithdrawalSubsidyAbi, encodeEscrowRecoverERC20 } from "@oxide/l1-contracts"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { multicall3Abi } from "viem"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import { MULTICALL3_ADDRESS } from "../../src/services/sipaClaim.js"
 import { ETH_USD_FEED_DECIMALS, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import {
-  GAS_COST_ARGS_CALLDATA_GAS,
+  UINT256_EXTRA_CALLDATA_GAS,
   WEI_PER_ETH,
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
@@ -63,7 +63,7 @@ const deployment = {
 /** The relayer's floor for `gas` at the fakes' fees, with the wallet's margin. */
 const floorFor = (gas: bigint) => {
   const minPayout = gasCostAtQuotePrice(
-    gas + GAS_COST_ARGS_CALLDATA_GAS,
+    gas + 2n * UINT256_EXTRA_CALLDATA_GAS,
     { number: 7n, baseFeePerGas: BASE_FEE },
     FEES,
     weiToUSD(WEI_PER_ETH, ETH_USD),
@@ -181,7 +181,7 @@ describe("quoteSkyReleaseTip", () => {
     ...fakeClient(),
     call: vi.fn(async (_request: unknown) => ({
       data: encodeFunctionResult({
-        abi: WithdrawalSubsidyAbi,
+        abi: PlainWithdrawalSubsidyAbi,
         functionName: "quoteSubsidy",
         result: subsidy,
       }),
@@ -201,7 +201,7 @@ describe("quoteSkyReleaseTip", () => {
     expect(client.call).toHaveBeenCalledWith({
       to: SUBSIDY,
       data: encodeFunctionData({
-        abi: WithdrawalSubsidyAbi,
+        abi: PlainWithdrawalSubsidyAbi,
         functionName: "quoteSubsidy",
         args: [0],
       }),

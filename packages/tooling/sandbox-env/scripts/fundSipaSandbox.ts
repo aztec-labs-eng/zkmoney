@@ -16,7 +16,7 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { resolveSipaAddress, sendEmptyTxs } from "@obsidion/sdk"
+import { OxideSipaIntent, readDepositFee, resolveSipaAddress, sendEmptyTxs } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
 import { readSandboxManifest, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
@@ -37,8 +37,6 @@ const tokenAbi = parseAbi([
   "function decimals() view returns (uint8)",
   "function symbol() view returns (string)",
 ])
-
-const sipaImplementationAbi = parseAbi(["function depositFee() view returns (uint256)"])
 
 function env(name: string, fallback = ""): string {
   return process.env[name] || fallback
@@ -166,14 +164,13 @@ async function main(): Promise<void> {
 
   const token = tuple.token as Address
   const sipaAddress = tag ? await resolveTag(publicClient, tuple, tag) : (sipa as Address)
-  const depositImplementation = tuple.depositSIPAImplementation as Address
   const decimals = tokenDecimalsForNetwork(Network.SANDBOX)
   const [symbol, fee, beforeBalance] = await Promise.all([
     publicClient.readContract({ address: token, abi: tokenAbi, functionName: "symbol" }),
-    publicClient.readContract({
-      address: depositImplementation,
-      abi: sipaImplementationAbi,
-      functionName: "depositFee",
+    readDepositFee(publicClient as never, {
+      forwardingTable: tuple.forwardingTable as Address,
+      token,
+      intent: OxideSipaIntent.Deposit,
     }),
     publicClient.readContract({
       address: token,

@@ -59,14 +59,13 @@ function withdrawal(extra: Partial<WithdrawalRecord> = {}): ActivityItem {
       amount: "10",
       rawAmount: parseUnits("10", 18).toString(),
       relayerTip: parseUnits("0.5", 18).toString(),
-      fpcFundingCut: parseUnits("0.25", 18).toString(),
       tokenSymbol: "DAI",
       phase: "done",
       startTime: T0,
       endTime: T0 + 1000,
       l2TxHash: "0xl2",
       l1TxHash: "0xl1",
-      receivedAmount: parseUnits("9.25", 18).toString(),
+      receivedAmount: parseUnits("9.5", 18).toString(),
       ...extra,
     } as WithdrawalRecord,
   }
@@ -302,8 +301,8 @@ describe("withdrawals", () => {
 
   it("sends what arrived, with the rest of the gross burned as the fee", () => {
     expect(only({ items: [withdrawal()] })).toMatchObject({
-      sent: { amount: "9.25", currency: "DAI" },
-      fee: { amount: "0.75", currency: "DAI" },
+      sent: { amount: "9.5", currency: "DAI" },
+      fee: { amount: "0.5", currency: "DAI" },
       aztecTxHash: "0xl2",
       ethereumTxHash: "0xl1",
     })
@@ -421,8 +420,8 @@ describe("registrations", () => {
   it("a registration paid from the balance reports the gross burned and what arrived", () => {
     expect(only({ items: [withdrawal({ intent: "registration" })] })).toMatchObject({
       type: "Name registration",
-      sent: { amount: "9.25", currency: "DAI" },
-      fee: { amount: "0.75", currency: "DAI" },
+      sent: { amount: "9.5", currency: "DAI" },
+      fee: { amount: "0.5", currency: "DAI" },
     })
   })
 })

@@ -38,9 +38,8 @@ declare global {
 const FUNDER = `0x${"f0".repeat(20)}` as Address
 const WALLET = `0x${"a1".repeat(20)}`
 const FUNDING_TX = `0x${"e6".repeat(32)}` as Hash
-// Everything the deposit does not credit, and the portal's share of it.
+// Everything the deposit does not credit.
 const FEE = "750000000000000000"
-const CUT = "250000000000000000"
 
 const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
   ({
@@ -53,7 +52,6 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
     amount: "115",
     tokenSymbol: "DAI",
     fee: FEE,
-    fpcFundingCut: CUT,
     netAmount: "114250000000000000000",
     phase: "claimed",
     startTime: 1_700_000_000_000,
@@ -138,7 +136,7 @@ describe("DepositDetailModal", () => {
     await show(record({ fundingFromAddress: FUNDER, fundingTxHash: FUNDING_TX }))
 
     expect(valueOf("Sent")).toBe("$115")
-    // The whole deduction, the portal's cut included; gross and net are its two sides.
+    // The whole deduction; gross and net are its two sides.
     expect(valueOf("Fee")).toBe("$0.75")
     expect(valueOf("Received")).toBe("$114.25")
     expect(valueOf("Status")).toContain("Completed")

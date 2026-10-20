@@ -23,7 +23,7 @@ const params = (publicClient: PublicClient) =>
     feeToken: DAI,
     fundingTokens: [DAI, USDC, USDT],
     fee: 10n ** 18n,
-    fpcFundingCut: 0n,
+    txAmountCap: 10_000n * 10n ** 18n,
   })
 
 describe("readSipaFunding", () => {

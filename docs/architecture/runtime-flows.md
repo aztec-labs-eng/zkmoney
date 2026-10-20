@@ -134,7 +134,7 @@ sequenceDiagram
   S->>N: Publish the SIPA event and sweep operation
   X->>N: Read the sweep operation
   X->>L1: Deploy and sweep the SIPA into the Portal
-  L1-->>N: L1 to L2 message settles
+  L1-->>N: An L2 block takes in the L1 to L2 message
   U->>N: Detect the SIPA event and simulate store_deposit
   Note over U: Balance shows. The deposit is consumed by a later spend
 ```
@@ -143,7 +143,7 @@ Detail: [SIPA deposits](../bridge/sipa-deposits.md).
 
 ## Withdrawal
 
-A withdrawal burns the token privately on L2 and releases it on L1 once the L2 block is proven. Oxide's relayer submits the release; anyone can if it does not.
+A withdrawal burns the token privately on L2 and releases it on L1 once the L2 block is proven. Oxide's relayer submits the release; the owner can, from the burn's recovery events, if it does not.
 
 ```mermaid
 sequenceDiagram
@@ -153,8 +153,8 @@ sequenceDiagram
   participant E as Oxide enclave
   participant L1 as Ethereum L1 Portal
 
-  U->>N: One private tx with the burn and the release broadcast
-  X->>N: Read the release operation
+  U->>N: One private tx with the burn and its finalization request
+  X->>N: Read the finalization request
   Note over X: Wait until the checkpoint is proven and the message is in the Outbox
   X->>E: Get the enclave co-signature over the proven release
   X->>L1: OxidePortal.withdraw

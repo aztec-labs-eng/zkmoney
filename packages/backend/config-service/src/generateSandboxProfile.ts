@@ -8,7 +8,7 @@ import {
   SERVICE_PORTS,
   WALLET_TOKEN_SYMBOL,
 } from "@obsidion/core/constants"
-import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple, oxideManifestEntries } from "@obsidion/core/oxide"
 import {
   type ConfigContractEntry,
   type ConfigProfile,
@@ -142,8 +142,8 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     input.savings &&
     extractPinnedOxideEnvTuple(input.manifest, { portal: input.savings.portal }).tuple
   // The Sky deployment is another asset, not a newer DAI one.
-  const newest = (input.manifest as { deployments?: { portal?: unknown }[] }).deployments
-    ?.filter((entry) => String(entry.portal).toLowerCase() !== savingsTuple?.portal.toLowerCase())
+  const newest = oxideManifestEntries(input.manifest)
+    .filter((entry) => String(entry.portal).toLowerCase() !== savingsTuple?.portal.toLowerCase())
     .at(-1)?.portal
   if (typeof newest !== "string" || newest.toLowerCase() !== portal.toLowerCase()) {
     throw new Error(

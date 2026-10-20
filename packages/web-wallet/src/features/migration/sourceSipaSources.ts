@@ -2,7 +2,7 @@
  * A retired deployment's SIPAs and their swept deposits, found from chain data alone: the source
  * rollup's `SIPA` events and the L1 `Sweep` and `Deposit` logs. A new device finds them too.
  */
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createRefundDepositL1Reads,

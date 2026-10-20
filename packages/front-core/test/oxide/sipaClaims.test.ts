@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeEventTopics, erc20Abi, pad, toHex, type Address } from "viem"
-import { keccak256 } from "@aztec/foundation/crypto/keccak"
+import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { SipaIntent } from "@oxide/l1-contracts"
 
 const ZERO = "0x0000000000000000000000000000000000000000"
 
@@ -14,12 +15,14 @@ const mocks = vi.hoisted(() => ({
   readFundingTransfers: vi.fn(),
   readSipaFundingStatus: vi.fn(),
   readDepositFee: vi.fn(),
-  readFpcFundingCut: vi.fn(),
+  readTxAmountCap: vi.fn(),
   readDepositSIPAImplementation: vi.fn(),
   readRegistrationSIPAImplementation: vi.fn(),
   computeStealthRecipientHash: vi.fn(),
   deriveRecoveryAddress: vi.fn(),
   computeSIPAAddress: vi.fn(),
+  computeAccountSIPAAddress: vi.fn(),
+  deriveRecoveryCommitment: vi.fn(),
   isL1ToL2MessageReady: vi.fn(),
   canonicalGenerationStack: vi.fn(() => "v5"),
 }))
@@ -80,12 +83,17 @@ vi.mock("@obsidion/sdk", async () => ({
   readFundingTransfers: mocks.readFundingTransfers,
   readSipaFundingStatus: mocks.readSipaFundingStatus,
   readDepositFee: mocks.readDepositFee,
-  readFpcFundingCut: mocks.readFpcFundingCut,
   readDepositSIPAImplementation: mocks.readDepositSIPAImplementation,
   readRegistrationSIPAImplementation: mocks.readRegistrationSIPAImplementation,
 }))
 vi.mock("../../src/core/services/deposits/sipa/sipaAddress", () => ({
   computeSIPAAddress: mocks.computeSIPAAddress,
+}))
+vi.mock("@oxide/oxide-lib/sipa_address.js", () => ({
+  computeSIPAAddress: mocks.computeAccountSIPAAddress,
+}))
+vi.mock("@oxide/oxide-lib/sipa_recovery.js", () => ({
+  deriveRecoveryCommitment: mocks.deriveRecoveryCommitment,
 }))
 vi.mock("../../src/core/services/deposits/sipa/stealth", () => ({
   computeStealthRecipientHash: mocks.computeStealthRecipientHash,
@@ -94,10 +102,10 @@ vi.mock("../../src/core/services/deposits/sipa/stealth", () => ({
 vi.mock("src/core", () => ({
   canonicalGenerationStack: mocks.canonicalGenerationStack,
 }))
-vi.mock("@aztec/aztec.js/messaging", () => ({
+vi.mock("@aztec-labs/aztec.js/messaging", () => ({
   isL1ToL2MessageReady: mocks.isL1ToL2MessageReady,
 }))
-vi.mock("@aztec/foundation/eth-address", () => ({
+vi.mock("@aztec-labs/foundation/eth-address", () => ({
   EthAddress: { fromString: (value: string) => ({ toString: () => value.toLowerCase() }) },
 }))
 
@@ -109,7 +117,7 @@ import { isStuckSweep, STUCK_SWEEP_MS } from "../../src/core/services/deposits/s
 const SIPA_A = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Address
 const SIPA_B = "0xcccccccccccccccccccccccccccccccccccccccc" as Address
 const SIPA_C = "0xdddddddddddddddddddddddddddddddddddddddd" as Address
-/** Stand-in for the sdk's TX_AMOUNT_CAP — the sdk is mocked, so the funding read decides its own. */
+/** The portal's `TX_AMOUNT_CAP()`. The funding read is mocked, so it decides sweepability itself. */
 const CAP = 1_000n
 /** The rollup version's blessed deposit implementation, as the factory pointer reports it. */
 const IMPLEMENTATION = "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4" as Address
@@ -122,7 +130,18 @@ const TX_HASH = `0x${"ab".repeat(32)}`
 const TOKEN = "0x6b175474e89094c44da98b954eedeac495271d0f" as Address
 const TARGET = "0x45e6000000000000000000000000000000000ed64" as Address
 
+/** The deployment's ForwardingTable and settlement token: every fee read is a row of the one. */
+const FORWARDING_TABLE = "0xfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfb" as Address
+const SETTLEMENT_TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address
+const route = (intent: SipaIntent) => ({
+  forwardingTable: FORWARDING_TABLE,
+  token: SETTLEMENT_TOKEN,
+  intent,
+})
+
 const TUPLE = {
+  forwardingTable: FORWARDING_TABLE,
+  token: SETTLEMENT_TOKEN,
   registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
   sipaFactory: "0x239474855dff1eb58dca3ee877d599e3c6bd0bd2",
   l2Token: "0x0f1c7a8b2b8a1f6de4b6a2c1c7e8d9f0a1b2c3d4e5f60718293a4b5c6d7e8f90",
@@ -186,6 +205,10 @@ function makeDeps(store = makeStore()) {
     publicClient: {
       getBlockNumber: vi.fn(async () => HEAD),
       getBalance: vi.fn(async () => 0n),
+      readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+        if (functionName !== "TX_AMOUNT_CAP") throw new Error(`unexpected read: ${functionName}`)
+        return mocks.readTxAmountCap()
+      }),
     } as never,
     node: {} as never,
     wallet: { getPrivateEvents: vi.fn() } as never,
@@ -234,7 +257,7 @@ beforeEach(() => {
   mocks.isL1ToL2MessageReady.mockResolvedValue(true)
   mocks.readDepositMessageKey.mockResolvedValue(fr(`0x${"0a".repeat(32)}`))
   mocks.readDepositFee.mockResolvedValue(100n)
-  mocks.readFpcFundingCut.mockResolvedValue(40n)
+  mocks.readTxAmountCap.mockResolvedValue(CAP)
   mocks.readDepositSIPAImplementation.mockResolvedValue(IMPLEMENTATION)
   mocks.readRegistrationSIPAImplementation.mockResolvedValue(REGISTRATION_IMPLEMENTATION)
   mocks.readFundingTransfers.mockResolvedValue([])
@@ -486,21 +509,15 @@ describe("syncSipaDeposits", () => {
     await syncSipaDeposits(deps)
 
     expect(tokenService.claimSweptDeposit).not.toHaveBeenCalled()
-    expect(store.records.get(SIPA_A)).toMatchObject({
-      phase: "claimed",
-      fee: "140",
-      fpcFundingCut: "40",
-    })
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "claimed", fee: "100" })
 
     // Off the slow lane's near side, so the second pass scans rather than skips.
     store.records.get(SIPA_A)!.lastScanAt = Date.now() - 6 * 60_000
     mocks.readDepositFee.mockClear()
-    mocks.readFpcFundingCut.mockClear()
 
     await syncSipaDeposits(deps)
 
     expect(mocks.readDepositFee).not.toHaveBeenCalled()
-    expect(mocks.readFpcFundingCut).not.toHaveBeenCalled()
   })
 
   it("backfills a fee the claiming pass lost on a later tick that reads no sweep", async () => {
@@ -513,10 +530,9 @@ describe("syncSipaDeposits", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
-    mocks.readFpcFundingCut.mockRejectedValueOnce(new Error("temporary RPC failure"))
+    mocks.readDepositFee.mockRejectedValueOnce(new Error("temporary RPC failure"))
 
     await syncSipaDeposits(deps)
 
@@ -531,11 +547,7 @@ describe("syncSipaDeposits", () => {
 
     await syncSipaDeposits(deps)
 
-    expect(store.records.get(SIPA_A)).toMatchObject({
-      phase: "claimed",
-      fee: "140",
-      fpcFundingCut: "40",
-    })
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "claimed", fee: "100" })
   })
 
   it("flips a funding outside the sweep window to recoverable at either end; in-window stays sweeping", async () => {
@@ -555,31 +567,28 @@ describe("syncSipaDeposits", () => {
         balance: 50n,
         scaledBalance: 50n,
         fee: 100n,
-        fpcFundingCut: 40n,
         sweepable: false,
       })
       .mockResolvedValueOnce({
         balance: 500n,
         scaledBalance: 500n,
         fee: 100n,
-        fpcFundingCut: 40n,
         sweepable: true,
       })
-      // Past the window's top: the credited amount is `balance − fee − cut`, so the ceiling sits
-      // both of those above `CAP`.
+      // Past the window's top: the credited amount is `balance − fee`, so the ceiling sits the fee
+      // above `CAP`.
       .mockResolvedValueOnce({
         balance: CAP + 101n,
         scaledBalance: CAP + 101n,
         fee: 100n,
-        fpcFundingCut: 40n,
         sweepable: false,
       })
 
     const result = await syncSipaDeposits(deps)
 
     expect(result).toMatchObject({ discovered: 3, recoverable: 2 })
-    // The whole fee lands on every funding write, with the portal's part alongside.
-    expect(store.records.get(SIPA_B)).toMatchObject({ fee: "140", fpcFundingCut: "40" })
+    // The fee lands on every funding write.
+    expect(store.records.get(SIPA_B)).toMatchObject({ fee: "100" })
     expect(store.records.get(SIPA_A)).toMatchObject({ phase: "recoverable" })
     expect(store.records.get(SIPA_B)).toMatchObject({ phase: "sweeping" })
     expect(store.records.get(SIPA_C)).toMatchObject({ phase: "recoverable" })
@@ -880,7 +889,7 @@ describe("syncSipaDeposits", () => {
     })
   })
 
-  it("stamps the larger of the deposit fee and the seeded registration fee, plus the portal's cut", async () => {
+  it("stamps the larger of the deposit fee and the seeded registration fee", async () => {
     const store = makeStore()
     const pinned = (secret: ReturnType<typeof fr>, registrationFee: string) => ({
       phase: "broadcast",
@@ -905,9 +914,9 @@ describe("syncSipaDeposits", () => {
 
     await syncSipaDeposits(deps)
 
-    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "sweeping", fee: "180" })
-    expect(store.records.get(SIPA_B)).toMatchObject({ phase: "sweeping", fee: "140" })
-    expect(mocks.readFpcFundingCut).toHaveBeenCalledTimes(1)
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "sweeping", fee: "140" })
+    expect(store.records.get(SIPA_B)).toMatchObject({ phase: "sweeping", fee: "100" })
+    expect(mocks.readTxAmountCap).toHaveBeenCalledTimes(1)
   })
 
   it("prices a registration SIPA's floor off the routed schedule fee, not the implementation's", async () => {
@@ -935,13 +944,13 @@ describe("syncSipaDeposits", () => {
 
     expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ fee: 140n, fpcFundingCut: 40n }),
+      expect.objectContaining({ fee: 140n, txAmountCap: CAP }),
     )
   })
 
   it.each([
     ["short of the schedule minimum", 200n, "recoverable"],
-    ["at the registration floor", 341n, "sweeping"],
+    ["at the registration floor", 340n, "sweeping"],
   ])("holds a registration deposit %s", async (_case, balance, phase) => {
     const store = makeStore()
     store.records.set(SIPA_A, {
@@ -953,7 +962,7 @@ describe("syncSipaDeposits", () => {
       recipientHash: "0xset",
       recoveryAddress: "0xset",
     })
-    // fee 140 + max(min 200, cut 40 + 1) = 340: what `RegistrationController._checkPayment` takes.
+    // fee 140 + min 200 = 340: what `RegistrationController._checkPayment` takes.
     const deps: SipaDepositSyncDeps = {
       ...makeDeps(store).deps,
       registrationScheduleFor: () => ({ min: 200n, fee: 140n }),
@@ -972,7 +981,7 @@ describe("syncSipaDeposits", () => {
     expect(store.records.get(SIPA_A)).toMatchObject({ phase })
   })
 
-  it("leaves a plain deposit's window at the fee plus the cut", async () => {
+  it("leaves a plain deposit's window at the fee", async () => {
     const store = makeStore()
     const deps: SipaDepositSyncDeps = {
       ...makeDeps(store).deps,
@@ -1011,7 +1020,38 @@ describe("syncSipaDeposits", () => {
     // An unread fee prices the window at zero, under which dust reads as sweepable.
     expect(record).toMatchObject({ phase: "broadcast", amount: "0.0005" })
     expect(record.fee).toBeUndefined()
-    expect(record.fpcFundingCut).toBeUndefined()
+  })
+
+  it("holds a funded SIPA's phase when the cap read fails, and rereads the cap next run", async () => {
+    const { deps, store } = makeDeps()
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readTxAmountCap.mockRejectedValueOnce(new Error("temporary RPC failure"))
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 500n,
+      scaledBalance: 500n,
+      fee: 100n,
+      sweepable: false,
+    })
+
+    await syncSipaDeposits(deps)
+
+    const record = store.records.get(SIPA_A)!
+    expect(record).toMatchObject({ phase: "broadcast", amount: "0.0005" })
+    expect(record.fee).toBeUndefined()
+
+    record.lastScanAt = Date.now() - 6 * 60_000
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 500n,
+      scaledBalance: 500n,
+      fee: 100n,
+      sweepable: true,
+    })
+
+    await syncSipaDeposits(deps)
+
+    expect(mocks.readTxAmountCap).toHaveBeenCalledTimes(2)
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "sweeping", fee: "100" })
   })
 
   it("holds a registration SIPA's phase while its own schedule is not in hand", async () => {
@@ -1077,7 +1117,7 @@ describe("syncSipaDeposits", () => {
     expect(store.records.get(SIPA_A)).toMatchObject({ phase: "recoverable", amount: "0.0005" })
   })
 
-  it("classifies a SIPA this wallet never registered on the fee and the cut alone", async () => {
+  it("classifies a SIPA this wallet never registered on the fee alone", async () => {
     const store = makeStore()
     const deps: SipaDepositSyncDeps = {
       ...makeDeps(store).deps,
@@ -1103,7 +1143,7 @@ describe("syncSipaDeposits", () => {
     mocks.readSweepEvents.mockResolvedValue([
       { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
     ])
-    mocks.readFpcFundingCut.mockRejectedValue(new Error("temporary RPC failure"))
+    mocks.readDepositFee.mockRejectedValue(new Error("temporary RPC failure"))
 
     const result = await syncSipaDeposits(deps)
 
@@ -1142,7 +1182,7 @@ describe("syncSipaDeposits", () => {
 
     expect(mocks.readDepositFee).toHaveBeenCalledTimes(2)
     expect(store.records.get(SIPA_A)!.fee).toBeUndefined()
-    expect(store.records.get(SIPA_B)).toMatchObject({ fee: "140" })
+    expect(store.records.get(SIPA_B)).toMatchObject({ fee: "100" })
   })
 
   it("settles a recoverable SIPA emptied without a Sweep as recovered", async () => {
@@ -1155,7 +1195,6 @@ describe("syncSipaDeposits", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -1179,7 +1218,6 @@ describe("syncSipaDeposits", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -1217,7 +1255,6 @@ describe("syncSipaDeposits", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -1266,7 +1303,6 @@ describe("syncSipaDeposits", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -1285,7 +1321,7 @@ describe("syncSipaDeposits", () => {
     mocks.readSipaFundingStatus.mockImplementation(async () => {
       // `runSipaRecovery` settling the record inside the awaits this write straddles.
       await store.upsert(SIPA_A, { phase: "recovered", recoveryTxHash: TX_HASH })
-      return { balance: 0n, scaledBalance: 0n, fee: 100n, fpcFundingCut: 40n, sweepable: false }
+      return { balance: 0n, scaledBalance: 0n, fee: 100n, sweepable: false }
     })
 
     await syncSipaDeposits(deps)
@@ -1357,7 +1393,6 @@ describe("syncSipaDeposits", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -1387,7 +1422,6 @@ describe("syncSipaDeposits", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -1415,7 +1449,6 @@ describe("syncSipaDeposits", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -1584,7 +1617,7 @@ describe("syncSipaDeposits self-initiated records", () => {
 
     expect(mocks.readDepositFee).toHaveBeenCalledWith(
       expect.objectContaining({ getBlockNumber: deps.publicClient.getBlockNumber }),
-      REGISTRATION_IMPLEMENTATION,
+      route(SipaIntent.Registration),
     )
     expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
       expect.objectContaining({ getBlockNumber: deps.publicClient.getBlockNumber }),
@@ -1608,7 +1641,7 @@ describe("syncSipaDeposits self-initiated records", () => {
 
     expect(mocks.readDepositFee).toHaveBeenCalledWith(
       expect.objectContaining({ getBlockNumber: deps.publicClient.getBlockNumber }),
-      REGISTRATION_IMPLEMENTATION,
+      route(SipaIntent.Registration),
     )
   })
 
@@ -1747,7 +1780,6 @@ describe("syncSipaDeposits scan rationing", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -1773,7 +1805,6 @@ describe("syncSipaDeposits scan rationing", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -1945,7 +1976,6 @@ describe("syncSipaDeposits scan rationing", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -2056,7 +2086,6 @@ describe("syncSipaDeposits scan rationing", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -2073,7 +2102,6 @@ describe("syncSipaDeposits scan rationing", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -2104,7 +2132,6 @@ describe("syncSipaDeposits scan rationing", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -2112,7 +2139,7 @@ describe("syncSipaDeposits scan rationing", () => {
     expect(mocks.readSweepEvents).toHaveBeenCalledTimes(1)
   })
 
-  it("reads the fee floor once per run however many SIPAs reach the funding probe", async () => {
+  it("reads the fee floor and the cap once per run however many SIPAs reach the funding probe", async () => {
     const { deps } = makeDeps()
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A), sipaEvent(SECRET_B)])
     mocks.computeSIPAAddress
@@ -2123,31 +2150,24 @@ describe("syncSipaDeposits scan rationing", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
     await syncSipaDeposits(deps)
 
     expect(mocks.readDepositFee).toHaveBeenCalledTimes(1)
-    expect(mocks.readFpcFundingCut).toHaveBeenCalledTimes(1)
+    expect(mocks.readTxAmountCap).toHaveBeenCalledTimes(1)
     expect(mocks.readSipaFundingStatus).toHaveBeenCalledTimes(2)
     // The prefetched floor rides along, so the probe spends one read (balanceOf), not two.
     expect(mocks.readSipaFundingStatus.mock.calls[1][1]).toMatchObject({
       fee: 100n,
-      fpcFundingCut: 40n,
+      txAmountCap: CAP,
     })
   })
 
-  it("spends no floor read when the swept record already carries its breakdown", async () => {
+  it("spends no floor read when the swept record already carries its fee", async () => {
     const store = makeStore()
-    store.records.set(SIPA_A, {
-      phase: "claimed",
-      startTime: 1,
-      amount: "0.99",
-      fee: "140",
-      fpcFundingCut: "40",
-    })
+    store.records.set(SIPA_A, { phase: "claimed", startTime: 1, amount: "0.99", fee: "100" })
     const { deps } = makeDeps(store)
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([
@@ -2157,7 +2177,7 @@ describe("syncSipaDeposits scan rationing", () => {
     await syncSipaDeposits(deps)
 
     expect(mocks.readDepositFee).not.toHaveBeenCalled()
-    expect(mocks.readFpcFundingCut).not.toHaveBeenCalled()
+    expect(mocks.readTxAmountCap).not.toHaveBeenCalled()
   })
 
   it("stamps the fee on a deposit swept before the wallet's first scan", async () => {
@@ -2171,11 +2191,7 @@ describe("syncSipaDeposits scan rationing", () => {
 
     // The funding probe never ran, so the claim write is the only place the fee can land.
     expect(mocks.readSipaFundingStatus).not.toHaveBeenCalled()
-    expect(store.records.get(SIPA_A)).toMatchObject({
-      phase: "claimed",
-      fee: "140",
-      fpcFundingCut: "40",
-    })
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "claimed", fee: "100" })
   })
 
   it("reads the head once per run, not once per SIPA", async () => {
@@ -2189,7 +2205,6 @@ describe("syncSipaDeposits scan rationing", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -2218,7 +2233,6 @@ describe("syncSipaDeposits funding attribution", () => {
       balance: 1_000_000n,
       scaledBalance: 1_000_000n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: true,
     })
 
@@ -2255,7 +2269,6 @@ describe("syncSipaDeposits funding attribution", () => {
       balance: 1_000_000n,
       scaledBalance: 1_000_000n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: true,
     })
     mocks.readBlockTimeMs.mockImplementation(async (_client: unknown, block: bigint) =>
@@ -2282,7 +2295,6 @@ describe("syncSipaDeposits funding attribution", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
 
@@ -2312,7 +2324,6 @@ describe("syncSipaDeposits funding attribution", () => {
       balance: 1_000_000n,
       scaledBalance: 1_000_000n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: true,
     })
 
@@ -2405,7 +2416,6 @@ describe("syncSipaDeposits funding attribution", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
     // The first token resolves only once the second has started, so a serialized pass would hang.
@@ -2441,7 +2451,6 @@ describe("syncSipaDeposits funding attribution", () => {
       balance: 0n,
       scaledBalance: 0n,
       fee: 100n,
-      fpcFundingCut: 40n,
       sweepable: false,
     })
     mocks.readFundingTransfers.mockImplementation(async (_client: unknown, token: string) =>
@@ -2461,13 +2470,58 @@ describe("syncSipaDeposits funding attribution", () => {
   })
 })
 
-describe("deposit-implementation memo", () => {
-  /** Distinct factory per case: the memo is module-level and keyed by factory + portal. */
-  const withFactory = (sipaFactory: string) => ({ ...TUPLE, sipaFactory } as OxideEnvTuple)
+describe("account recovery protocol", () => {
+  it("derives a SIPA under the deployment's table and records the table on its origin", async () => {
+    const { deps, store } = makeDeps()
+    const account = {
+      ...deps,
+      tuple: {
+        ...TUPLE,
+        sipaRecoveryProtocol: "account",
+        accountFactory: "0xacc0acc0acc0acc0acc0acc0acc0acc0acc0acc0",
+      } as OxideEnvTuple,
+      recoveryAccount: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a" as Address,
+    }
+    mocks.deriveRecoveryCommitment.mockReturnValue(fr(`0x${"c0".repeat(31)}`))
+    mocks.computeAccountSIPAAddress.mockReturnValue({ toString: () => SIPA_A })
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
 
+    await syncSipaDeposits(account)
+
+    const [inputs] = mocks.computeAccountSIPAAddress.mock.calls[0]!
+    expect(inputs.forwardingTable.toString()).toBe(FORWARDING_TABLE)
+    expect(store.records.get(SIPA_A)?.origin).toMatchObject({
+      protocol: "account",
+      forwardingTable: FORWARDING_TABLE,
+    })
+  })
+
+  it("refuses discovery on a deployment that names no table", async () => {
+    const { deps } = makeDeps()
+    const account = {
+      ...deps,
+      tuple: {
+        ...TUPLE,
+        forwardingTable: undefined,
+        sipaRecoveryProtocol: "account",
+        accountFactory: "0xacc0acc0acc0acc0acc0acc0acc0acc0acc0acc0",
+      } as OxideEnvTuple,
+      recoveryAccount: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a" as Address,
+    }
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+
+    const result = await syncSipaDeposits(account)
+
+    expect(result).toMatchObject({ failed: 1, discovered: 0 })
+    expect(mocks.computeAccountSIPAAddress).not.toHaveBeenCalled()
+  })
+})
+
+describe("deposit implementation", () => {
   it("re-reads after a failed read instead of serving the rejection forever", async () => {
     const first = makeDeps()
-    first.deps.tuple = withFactory("0x1111111111111111111111111111111111111111")
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([])
     mocks.readDepositSIPAImplementation.mockRejectedValueOnce(new Error("rpc down"))
@@ -2475,24 +2529,22 @@ describe("deposit-implementation memo", () => {
     await expect(syncSipaDeposits(first.deps)).rejects.toThrow("rpc down")
 
     const second = makeDeps()
-    second.deps.tuple = first.deps.tuple
     await expect(syncSipaDeposits(second.deps)).resolves.toMatchObject({ discovered: 1 })
     expect(mocks.readDepositSIPAImplementation).toHaveBeenCalledTimes(2)
   })
 
-  it("reads once per factory + portal across syncs", async () => {
-    const tuple = withFactory("0x2222222222222222222222222222222222222222")
+  it("reads the factory's pointer on every sync, since its owner can repoint it", async () => {
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([])
 
-    const first = makeDeps()
-    first.deps.tuple = tuple
-    await syncSipaDeposits(first.deps)
-    const second = makeDeps()
-    second.deps.tuple = tuple
-    await syncSipaDeposits(second.deps)
+    await syncSipaDeposits(makeDeps().deps)
+    await syncSipaDeposits(makeDeps().deps)
 
-    expect(mocks.readDepositSIPAImplementation).toHaveBeenCalledTimes(1)
+    expect(mocks.readDepositSIPAImplementation).toHaveBeenCalledTimes(2)
+    expect(mocks.readDepositSIPAImplementation).toHaveBeenCalledWith(
+      expect.anything(),
+      TUPLE.sipaFactory,
+    )
   })
 })
 
@@ -2701,7 +2753,6 @@ describe("syncSipaDeposits history start", () => {
     balance: 0n,
     scaledBalance: 0n,
     fee: 100n,
-    fpcFundingCut: 40n,
     sweepable: false,
   }
   const stuckReplay = () => {
@@ -2959,7 +3010,7 @@ describe("syncSipaDeposits upgrade SIPAs", () => {
     expect(store.records.get(SIPA_C)).toBeUndefined()
     expect(mocks.readDepositFee).toHaveBeenCalledWith(
       expect.objectContaining({ getBlockNumber: deps.publicClient.getBlockNumber }),
-      UPGRADE_IMPLEMENTATION,
+      route(SipaIntent.UpdateMetadata),
     )
   })
 

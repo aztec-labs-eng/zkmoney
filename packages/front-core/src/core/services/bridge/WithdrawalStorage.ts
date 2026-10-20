@@ -74,7 +74,7 @@ function mergeWithdrawalRecords(
     blockNumber: incoming.blockNumber ?? existing.blockNumber,
     rawAmount: incoming.rawAmount ?? existing.rawAmount,
     relayerTip: incoming.relayerTip ?? existing.relayerTip,
-    fpcFundingCut: incoming.fpcFundingCut ?? existing.fpcFundingCut,
+    withdrawalFee: incoming.withdrawalFee ?? existing.withdrawalFee,
     withdrawalId: incoming.withdrawalId ?? existing.withdrawalId,
     l1TxHash: incoming.l1TxHash ?? existing.l1TxHash,
     receivedAmount: incoming.receivedAmount ?? existing.receivedAmount,
@@ -223,15 +223,14 @@ export class WithdrawalStorage {
   /**
    * Persist the mined L2 burn data while keeping the record keyed by localId.
    *
-   * `relayerTip` is the tip the burn offered, in raw token units. It is the deduction only the
-   * burn knows; the portal's `fpcFundingCut` sits on the record from creation. A caller that does
-   * not know the tip leaves it out and the record carries no breakdown.
+   * `rawAmount` and `relayerTip` (the tip the burn offered, in raw token units) keep the record's
+   * own values when left out; a record that never had a tip carries no breakdown.
    */
   async markMined(
     localId: string,
     l2TxHash: string,
     blockNumber: number,
-    rawAmount: string,
+    rawAmount?: string,
     relayerTip?: string,
   ): Promise<WithdrawalRecord> {
     // Fail fast on a malformed hash — silently storing a non-0x / non-hex
@@ -253,7 +252,7 @@ export class WithdrawalStorage {
         ...existing,
         l2TxHash,
         blockNumber,
-        rawAmount,
+        rawAmount: rawAmount ?? existing.rawAmount,
         relayerTip: relayerTip ?? existing.relayerTip,
         phase: "l2_mined",
         minedAt: existing.minedAt ?? Date.now(),

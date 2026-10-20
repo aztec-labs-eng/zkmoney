@@ -30,14 +30,12 @@ export interface SavingsQuote {
   amount: bigint
   /** The DAI value of `amount`. */
   value: bigint
+  /** The DAI the source's withdrawal executor takes from the burn. */
+  withdrawalFee: bigint
   /** The DAI the release pays the relayer. */
   releaseTip: bigint
-  /** The source portal's cut, in the source token. */
-  sourceCut: bigint
   /** The DAI the escrow pays whoever runs it. */
   escrowTip: bigint
-  /** The destination portal's cut on the escrow's deposit, in DAI. */
-  arrivalCut: bigint
   /** DAI the release leaves at the escrow. */
   escrowFunding: bigint
   /** DAI that lands, or the DAI value of the shares that do. */

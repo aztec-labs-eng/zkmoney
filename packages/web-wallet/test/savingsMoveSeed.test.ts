@@ -40,7 +40,6 @@ const seed = (): Omit<WithdrawalRecord, "localId" | "operationId"> => ({
   amount: "25",
   rawAmount: (25n * 10n ** 18n).toString(),
   relayerTip: "1",
-  fpcFundingCut: "0",
   tokenSymbol: "sUSDS",
   phase: "submitting",
   startTime: 1_700_000_000_000,

@@ -137,10 +137,9 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
   h.probe.mockResolvedValue(null)
-  // 0.1 tip, 0.05 old-portal cut, 0.3 arrival fee.
+  // 0.1 tip, 0.3 arrival fee.
   h.fee.mockResolvedValue({
     relayerTip: (10n ** 17n).toString(),
-    fpcFundingCut: (5n * 10n ** 16n).toString(),
     arrivalFee: (3n * 10n ** 17n).toString(),
   })
   h.reconcile.mockResolvedValue(undefined)
@@ -359,7 +358,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(residualsRow()).toMatchObject({ description: "$0.50 on a frozen version" })
   })
 
-  it("names unprocessed deposits that wait for the old network to close their Inbox tree", async () => {
+  it("names deposits that wait for L1 finality", async () => {
     withTokenService()
     session({})
     probe(frozen({ waitingDeposits: 2, waitingAmount: 20n * 10n ** 18n }))
@@ -499,7 +498,7 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
     expect(listModal()).toBeNull()
     await act(async () => openMigrationDialog())
     expect(listModal()?.textContent).toContain(
-      "A deposit waiting: the old network must close its Inbox tree before it can move",
+      "A deposit waiting: Ethereum hasn't finalized it yet",
     )
     expect(listModal()?.textContent).toContain(
       "2 deposits in transit: the old network hasn't credited them yet",
@@ -1233,9 +1232,9 @@ describe("MigrationDetectionMount — moving funds", () => {
     await render()
     await settle()
     const text = detectedModal()?.textContent
-    expect(text).toContain("Old version fee ~$0.15")
+    expect(text).toContain("Old version fee ~$0.10")
     expect(text).toContain("New version fee ~$0.30")
-    expect(text).toContain("You'll receive ~$84.55")
+    expect(text).toContain("You'll receive ~$84.60")
   })
 
   it("shows the fee loading, and no fee at all when it could not be read", async () => {

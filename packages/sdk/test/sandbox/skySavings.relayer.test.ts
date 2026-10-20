@@ -5,8 +5,8 @@
  * Run: pnpm --dir packages/sdk test:paylink-relayer test/sandbox/skySavings.relayer.test.ts
  */
 import { expect, it, vi } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   createPublicClient,
   erc4626Abi,
@@ -32,8 +32,7 @@ import {
   loadTeeSigner,
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
-  readFpcFundingCut,
-  readPortalWithdrawalState,
+  readPlainWithdrawalFee,
 } from "../../src/index.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
@@ -48,11 +47,13 @@ import {
   nameClaimGate,
 } from "../utils/claimFpcFixture.js"
 import { liveSkySandbox } from "../utils/liveSkySandbox.js"
+import { shareStackTokenImmutables } from "../utils/oxideTokenSandbox.js"
 
 const FUNDED = 20n * 10n ** 18n
 
 it("moves DAI into Sky savings and back through the running relayer", async () => {
   const { dai, sky, factory, sUsds, client, balance } = await liveSkySandbox()
+  shareStackTokenImmutables(client, dai, sky)
   const { wallet, node, accounts, sponsoredFeePaymentMethod } = await setupTest()
   try {
     const signerClient = createPublicClient({
@@ -122,21 +123,28 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
     const move = async (route: SkyRoute, amount: bigint) => {
       const staking = route === SkyRoute.Stake
       const [source, destination] = staking ? [dai, sky] : [sky, dai]
-      const cut = await readFpcFundingCut(client as never, source.portal as Address)
       const { relayerTip: releaseTip } = await quoteSkyReleaseTip(
         client as never,
         source.withdrawalSubsidy as Address,
         route,
       )
       const released = staking
-        ? amount - cut
+        ? amount
         : await client.readContract({
             address: sUsds,
             abi: erc4626Abi,
             functionName: "convertToAssets",
-            args: [amount - cut],
+            args: [amount],
           })
-      const escrowFunding = released - releaseTip
+      // A stake releases through main's plain executor; an unstake through the Sky executor, which
+      // charges no fee.
+      const withdrawalFee = staking
+        ? await readPlainWithdrawalFee(
+            client,
+            EthAddress.fromString(source.plainWithdrawalExecutor!),
+          )
+        : 0n
+      const escrowFunding = released - withdrawalFee - releaseTip
       const { relayerTip } = await quoteSkyEscrowTip(
         client as never,
         {
@@ -153,11 +161,14 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
         skyEscrowFactory: EthAddress.fromString(factory),
         dai: EthAddress.fromString(dai.token),
         from: account.getAddress(),
-        withdrawalExecutor: EthAddress.fromString(source.plainWithdrawalExecutor!),
+        withdrawalExecutor: {
+          address: EthAddress.fromString(source.plainWithdrawalExecutor!),
+          fee: withdrawalFee,
+        },
         amount,
         withdrawalRelayerTip: releaseTip,
         proverTip: 0n,
-        fpcFundingCut: cut,
+        portal: EthAddress.fromString(source.portal),
         route,
         recipientCommitment: (
           await computeRecipientCommitment(secret, account.getAddress())
@@ -177,13 +188,14 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
           proverTip: 0n,
           withdrawal: {
             tuple: source,
-            portal: await readPortalWithdrawalState(client as never, source.portal as Address),
+            l1: client,
             escrow: {
               escrow: built.escrow,
               userPayload: built.operation.userPayload,
               l1Operation: built.l1Operation,
               broadcaster: dai.l2Broadcaster!,
               sky: { ...built.escrowArgs, factory },
+              withdrawalFee,
             },
           },
         },

@@ -6,6 +6,7 @@ import { extractPinnedOxideEnvTuple, migrationSources } from "@obsidion/core/oxi
 import {
   newestPortal,
   nextSandboxLabel,
+  sandboxManifestDocument,
   readSandboxManifest,
   sandboxDeployment,
   sandboxManifest,
@@ -49,6 +50,8 @@ const REQUIRED_ENTRY_FIELDS = [
   "fpcFunder",
   "fpcBeneficiary",
   "fpcBeneficiarySalt",
+  "forwardingTable",
+  "feeToken",
   "nameRegistry",
   "accountMetadataRegistry",
   "namePortal",
@@ -80,12 +83,13 @@ const outputs = (n: string): OxideSandboxOutputs => ({
   registrationController: L1("d"),
   namePortal: L1("c"),
   portal: L1(n),
+  forwardingTable: "0x" + "fb".repeat(20),
+  feeToken: L1("2"),
   depositSubsidy: L1("9"),
   withdrawalSubsidy: L1("b"),
   proverSubsidy: L1("a"),
   plainWithdrawalExecutor: L1("7"),
   operationExecutor: L1("1"),
-  fpcFunder: L1("0"),
   l2Token: L2(n),
   l2Broadcaster: L2("b"),
   rollupVersion: "7",
@@ -117,6 +121,7 @@ describe("sandboxDeployment", () => {
       nameRegistry: L1("3"),
       registrationController: L1("d"),
       namePortal: L1("c"),
+      fpcFunder: L1("0"),
       fpcBeneficiary: META.fpcBeneficiary,
       fpcBeneficiarySalt: META.fpcBeneficiarySalt,
     })
@@ -157,6 +162,8 @@ describe("sandboxDeployment", () => {
     expect(tuple.sipaRecoveryProtocol).toBe("account")
     expect(tuple.plainWithdrawalExecutor).toBe(L1("7"))
     expect(tuple.l2Broadcaster).toBe(L2("b"))
+    expect(tuple.forwardingTable).toBe("0x" + "fb".repeat(20))
+    expect(tuple.feeToken).toBe(L1("2"))
     // The wallet routes a migration through the metadata flow only when the entry names it.
     expect(tuple.updateMetadataSIPAImplementation).toBe(L1("6"))
   })
@@ -235,15 +242,54 @@ describe("upsertDeployment", () => {
   })
 })
 
+describe("sandboxManifestDocument", () => {
+  it("serves each entry as a schema 5 deployment with one bridge", () => {
+    const a = sandboxDeployment(outputs("1"), META)
+    const b = sandboxDeployment(outputs("2"), { ...META, label: "sandbox-1" })
+    const doc = sandboxManifestDocument(sandboxManifest([a, b]))
+    expect(doc.schemaVersion).toBe("5")
+    expect(doc.deployments.map((d) => d.label)).toEqual(["sandbox", "sandbox-1"])
+    const [first] = doc.deployments
+    expect(first).not.toHaveProperty("portal")
+    expect(first).toMatchObject({ forwardingTable: a.forwardingTable, nameRegistry: L1("3") })
+    expect(first!.bridges).toEqual([
+      expect.objectContaining({
+        portal: a.portal,
+        token: L1("2"),
+        l2Token: L2("1"),
+        plainWithdrawalExecutor: L1("7"),
+        depositSubsidy: L1("9"),
+      }),
+    ])
+    expect(first!.bridges[0]).not.toHaveProperty("forwardingTable")
+  })
+
+  it("parses with the wallet reader as the entries it serves", () => {
+    const a = sandboxDeployment(outputs("1"), META)
+    const b = sandboxDeployment(outputs("2"), { ...META, label: "sandbox-1" })
+    const live = sandboxManifest([a, b])
+    const doc = sandboxManifestDocument(live)
+    expect(sandboxTuple(live, b.portal)).toEqual(
+      extractPinnedOxideEnvTuple(doc, { portal: b.portal }).tuple,
+    )
+    expect(newestPortal(doc)).toBe(b.portal)
+  })
+})
+
 describe("readSandboxManifest", () => {
-  it("reads a schema 4 document and refuses anything else", () => {
+  it("reads a schema 5 or schema 4 document as one entry per portal, and refuses anything else", () => {
     const dir = mkdtempSync(join(tmpdir(), "sandbox-manifest-"))
     const path = join(dir, "sandbox.json")
-    const doc = sandboxManifest([sandboxDeployment(outputs("1"), META)])
-    writeFileSync(path, JSON.stringify(doc))
-    expect(readSandboxManifest(path)).toEqual(doc)
+    const live = sandboxManifest([
+      sandboxDeployment(outputs("1"), META),
+      sandboxDeployment(outputs("2"), { ...META, label: "sandbox-1" }),
+    ])
+    writeFileSync(path, JSON.stringify(sandboxManifestDocument(live)))
+    expect(readSandboxManifest(path)).toEqual(live)
+    writeFileSync(path, JSON.stringify(live))
+    expect(readSandboxManifest(path)).toEqual(live)
     writeFileSync(path, JSON.stringify({ schemaVersion: "3", versions: {} }))
-    expect(() => readSandboxManifest(path)).toThrow(/schema 4/)
+    expect(() => readSandboxManifest(path)).toThrow(/unsupported schemaVersion/)
     expect(() => readSandboxManifest(join(dir, "missing.json"))).toThrow(/not found/)
   })
 })

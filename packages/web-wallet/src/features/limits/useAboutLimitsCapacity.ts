@@ -4,7 +4,6 @@ import {
   type PortalCapacityKey,
   type PortalCapacityState,
 } from "@obsidion/front-core"
-import { SOURCE_OPERATION_CAP } from "@obsidion/sdk"
 import { activeCapacityKey, depositCapacityStore } from "../deposit/capacityStore"
 import { fundingCapacityView } from "../deposit/fundingCapacity"
 import { capacityFacts } from "./aboutLimitsFacts"
@@ -74,7 +73,6 @@ export function useAboutLimitsCapacity(
       ? evaluateCapacityEligibility({
           state,
           required: { status: "unknown" },
-          operationCap: SOURCE_OPERATION_CAP,
           now: Date.now(),
           staleAfterMs: store.policy.staleAfterMs,
         })

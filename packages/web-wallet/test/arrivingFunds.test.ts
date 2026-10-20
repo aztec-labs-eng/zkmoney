@@ -20,7 +20,7 @@ const none = { deposits: [], burns: [], moves: [], transactions: [] }
 const deposit = (patch: Partial<SIPADepositRecord>): SIPADepositRecord =>
   ({ sipaAddress: SIPA, phase: "broadcast", amount: "800", ...patch } as SIPADepositRecord)
 
-/** 85 gross, 0.1 tip, 0.05 old-portal cut, 0.3 arrival fee: 84.55 reaches the new balance. */
+/** 85 gross, 0.1 tip, 0.3 arrival fee: 84.6 reaches the new balance. */
 const migration = (phase: WithdrawalPhase): WithdrawalRecord =>
   ({
     localId: "m1",
@@ -29,7 +29,6 @@ const migration = (phase: WithdrawalPhase): WithdrawalRecord =>
     amount: "85",
     rawAmount: (85n * E18).toString(),
     relayerTip: (E18 / 10n).toString(),
-    fpcFundingCut: ((5n * E18) / 100n).toString(),
     arrivalFee: ((3n * E18) / 10n).toString(),
     tokenSymbol: "DAI",
     phase,
@@ -46,13 +45,12 @@ const move = (patch: Partial<SavingsMoveRecord>): SavingsMoveRecord =>
     ...patch,
   } as SavingsMoveRecord)
 
-/** A move's burn: 800 DAI, its source cut and release tip, and the escrow's tip. */
+/** A move's burn: 800 DAI, its release tip, and the escrow's tip. */
 const moveBurn = (phase: WithdrawalPhase = "l2_mined"): WithdrawalRecord =>
   ({
     localId: "w1",
     amount: "800",
     rawAmount: (800n * E18).toString(),
-    fpcFundingCut: ((5n * E18) / 100n).toString(),
     relayerTip: (E18 / 10n).toString(),
     skyMove: { direction: "in", relayerTip: (E18 / 2n).toString() },
     tokenSymbol: "DAI",
@@ -77,7 +75,7 @@ describe("arrivingFunds", () => {
   })
 
   it("counts a migration from its burn, then from its deposit's own net, never both", () => {
-    const net = (8455n * E18) / 100n
+    const net = (846n * E18) / 10n
     const at = (burn: WithdrawalRecord, arrival?: Partial<SIPADepositRecord>) =>
       arrivingFunds({ ...none, burns: [burn], deposits: arrival ? [deposit(arrival)] : [] }).main
     expect(at(migration("l2_mined"))).toBe(net)

@@ -46,7 +46,7 @@ import {
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
   PUBLIC_TX_L2_GAS_OVERHEAD,
-} from "@aztec/constants"
+} from "@aztec-labs/constants"
 import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
 import { SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH } from "./claimFpcOverhead.js"
 import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"
@@ -61,9 +61,9 @@ export interface SideEffects {
 
 /** Every MessageDelivery.onchain_* note-delivery and event log is 16 fields. */
 const DELIVERY_LOG_LENGTH = SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH
-/** WITHDRAWAL_PUBLISHING_TAG log: tag + 5 scalars + recipient and relayer tip + 4-field Signature
- * (withdrawal.nr). */
-const WITHDRAWAL_PUBLISHING_LOG_LENGTH = 12
+/** The recovery chunk events a wallet withdrawal emits: one, plus one for an escrow's memo
+ * (`withdrawalMemo.ts`). */
+const WITHDRAWAL_RECOVERY_CHUNKS = 2
 /** TEEMetadata: 4 pubkey limbs + anchor block hash. */
 const TEE_METADATA_FIELDS = 5
 
@@ -381,12 +381,12 @@ export function worstTransferMarginal(): ClaimFpcMeasuredTx {
   )
 }
 
-/** The burn's own emissions beside the spend: the L2->L1 message, the withdrawal publishing log
- * and the Withdraw event, delivered to the withdrawer. */
+/** The burn's own emissions beside the spend: the L2->L1 message and its recovery chunk events,
+ * delivered to the withdrawer. */
 const withdrawEffects = (): SideEffects =>
   mergeEffects(
-    { ...NO_EFFECTS, privateLogEmittedLengths: [WITHDRAWAL_PUBLISHING_LOG_LENGTH], l2ToL1Msgs: 1 },
-    eventEffects(1),
+    { ...NO_EFFECTS, l2ToL1Msgs: 1 },
+    ...Array.from({ length: WITHDRAWAL_RECOVERY_CHUNKS }, () => eventEffects(1)),
   )
 
 /** Worst-case oxide_token.withdraw marginal: a ladder spend with a change note only, and the

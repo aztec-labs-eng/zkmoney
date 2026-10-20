@@ -8,7 +8,7 @@
 #   2. Aztec local network on 8080, pointed at that anvil (never the embedded
 #      one).
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
-#      (compile the L2 contracts, codegen via the repo's @aztec/builder,
+#      (compile the L2 contracts, codegen via the repo's @aztec-labs/builder,
 #      tsc) — deploySandboxOxide.ts imports its dest/ output by path.
 #   3b. Sky savings beside the oxide stack (deploySandboxSky.ts), the profile's sUSDS asset.
 #   4. Obsidion sandbox contracts (sandbox-env deploy:contracts with locally compiled artifacts;
@@ -38,10 +38,10 @@ REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 . "$HERE/lib.sh"
 
 VENDOR_YP="$REPO_ROOT/vendor/oxide/yarn-project"
-# The node, aztec-nargo and @aztec/builder all have to be the repo's pinned SDK version: bindings
-# codegen'd by one @aztec/builder against another's artifacts don't typecheck. Read the pin rather
+# The node, aztec-nargo and @aztec-labs/builder all have to be the repo's pinned SDK version: bindings
+# codegen'd by one @aztec-labs/builder against another's artifacts don't typecheck. Read the pin rather
 # than hardcoding it so a `pnpm bump` can't leave this behind. CI exports AZTEC_VERSION already.
-AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec/aztec.js'].replace(/^v/, '')")}"
+AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec-labs/aztec.js'].replace(/^v/, '')")}"
 AZTEC_BIN_DIR="$HOME/.aztec/versions/$AZTEC_VERSION/bin"
 LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/webwallet-sandbox-logs}"
 mkdir -p "$LOG_DIR"
@@ -225,7 +225,7 @@ fi
 # Probe the manifest's Registry for code; no code → wipe so the launcher redeploys.
 MANIFEST="$BACKEND_DIR/config-service/generated/oxide/sandbox.json"
 if [ -f "$MANIFEST" ]; then
-  registry_addr=$(node -e "const d = require('$MANIFEST').deployments?.at(-1); console.log(d?.nameRegistry ?? '')")
+  registry_addr=$(node -e "const d = require('$MANIFEST').deployments?.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b }))).at(-1); console.log(d?.nameRegistry ?? '')")
   code=$(cast code "$registry_addr" --rpc-url http://127.0.0.1:8545 2>/dev/null || echo "")
   if [ -z "$code" ] || [ "$code" = "0x" ]; then
     say "sandbox.json points at a dead chain (no code at Registry $registry_addr) — removing for redeploy"
@@ -236,7 +236,7 @@ fi
 # A deployment without a plain withdrawal executor predates oxide's withdraw-and-execute protocol,
 # which this tree speaks; nothing here can drive it, so it has to be wiped rather than reused.
 if [ -f "$MANIFEST" ]; then
-  executor=$(node -e "const d = require('$MANIFEST').deployments?.at(-1); console.log(d?.plainWithdrawalExecutor ?? '')")
+  executor=$(node -e "const d = require('$MANIFEST').deployments?.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b }))).at(-1); console.log(d?.plainWithdrawalExecutor ?? '')")
   if [ -z "$executor" ]; then
     echo "sandbox.json names a deployment without a plainWithdrawalExecutor (pre withdraw-and-execute)."
     echo "Wipe and redeploy:"
@@ -280,26 +280,26 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_
       broadcaster_contract) \
     > "$LOG_DIR/noir-contracts-compile.log" 2>&1 || {
     echo "oxide L2 compile failed (see $LOG_DIR/noir-contracts-compile.log)"; exit 1; }
-  # generate-types.sh expects @aztec/builder under yarn-project/node_modules; link the repo's pin.
-  # It's nobody's direct dependency (pnpm pulls it in under @aztec/pxe), so there's no hoisted copy
+  # generate-types.sh expects @aztec-labs/builder under yarn-project/node_modules; link the repo's pin.
+  # It's nobody's direct dependency (pnpm pulls it in under @aztec-labs/pxe), so there's no hoisted copy
   # to resolve — reach into the store.
-  mkdir -p "$VENDOR_YP/node_modules/@aztec"
+  mkdir -p "$VENDOR_YP/node_modules/@aztec-labs"
   # Match the version exactly, testing candidates rather than globbing: a bare `*` also matches
   # prerelease siblings of the same release (`5.2.0-nightly.<date>` sorts BEFORE
   # `5.2.0_<peerhash>`, since `-` < `_`), so a store holding both a nightly and its release would
   # silently link the nightly builder. Both pnpm layouts are candidates — bare, and peer-suffixed.
   builder_dir=""
   for candidate in \
-    "$REPO_ROOT"/node_modules/.pnpm/@aztec+builder@"$AZTEC_VERSION"/node_modules/@aztec/builder \
-    "$REPO_ROOT"/node_modules/.pnpm/@aztec+builder@"$AZTEC_VERSION"_*/node_modules/@aztec/builder; do
+    "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$AZTEC_VERSION"/node_modules/@aztec-labs/builder \
+    "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$AZTEC_VERSION"_*/node_modules/@aztec-labs/builder; do
     [ -d "$candidate" ] && { builder_dir="$candidate"; break; }
   done
-  [ -n "$builder_dir" ] || { echo "@aztec/builder@$AZTEC_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
+  [ -n "$builder_dir" ] || { echo "@aztec-labs/builder@$AZTEC_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
   # `ln -sfn TARGET DIR` when DIR already exists as a directory (oxide's own yarn-installed
-  # @aztec/builder) creates DIR/builder instead of replacing DIR. generate-types.sh then keeps
+  # @aztec-labs/builder) creates DIR/builder instead of replacing DIR. generate-types.sh then keeps
   # running the vendor dest against current nargo artifacts and dies in getStorageLayout.
-  rm -rf "$VENDOR_YP/node_modules/@aztec/builder"
-  ln -sfn "$(realpath "$builder_dir")" "$VENDOR_YP/node_modules/@aztec/builder"
+  rm -rf "$VENDOR_YP/node_modules/@aztec-labs/builder"
+  ln -sfn "$(realpath "$builder_dir")" "$VENDOR_YP/node_modules/@aztec-labs/builder"
   (cd "$VENDOR_YP/noir-contracts.js" && ./scripts/generate-types.sh && ./node_modules/.bin/tsc -p tsconfig.json) \
     > "$LOG_DIR/noir-contracts-codegen.log" 2>&1 || {
     echo "noir-contracts.js codegen failed (see $LOG_DIR/noir-contracts-codegen.log)"; exit 1; }
@@ -340,7 +340,7 @@ say "Sky savings OK"
 # ── 4. Obsidion sandbox contracts + sponsorFPC funding ──────────────────────
 if ! grep -q '^ADMIN_SECRET_KEY=' "$SANDBOX_ENV_DIR/.env" 2>/dev/null; then
   say "generating ADMIN_SECRET_KEY into packages/tooling/sandbox-env/.env"
-  (cd "$SANDBOX_ENV_DIR" && umask 077 && node -e "import('@aztec/foundation/curves/bn254').then(m => require('fs').appendFileSync(process.argv[1], 'ADMIN_SECRET_KEY=' + m.Fr.random().toString() + '\n'))" "$SANDBOX_ENV_DIR/.env")
+  (cd "$SANDBOX_ENV_DIR" && umask 077 && node -e "import('@aztec-labs/foundation/curves/bn254').then(m => require('fs').appendFileSync(process.argv[1], 'ADMIN_SECRET_KEY=' + m.Fr.random().toString() + '\n'))" "$SANDBOX_ENV_DIR/.env")
 fi
 
 ENVELOPE_JSON="$SANDBOX_DEPLOY_STATE/manifest-slice.json"
@@ -360,7 +360,7 @@ const env = require(envelopePath)
 const missing = ["sponsorFPC", "oidcKeyRegistry", "claimFpc"].filter(key => !env?.contracts?.[key]?.address)
 if (env?.slot !== deployVersion) missing.push("envelope slot " + env?.slot + " != " + deployVersion)
 const manifest = require(manifestPath)
-if (!manifest?.deployments?.at(-1)?.l2Token) missing.push("oxideToken (manifest l2Token)")
+if (!manifest?.deployments?.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b }))).at(-1)?.l2Token) missing.push("oxideToken (manifest l2Token)")
 if (missing.length) {
   console.error("missing sandbox addresses: " + missing.join(", "))
   process.exit(1)

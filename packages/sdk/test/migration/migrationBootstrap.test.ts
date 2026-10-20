@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { privateKeyToAccount } from "viem/accounts"
 import { zeroHash, type Address, type Hex, type PublicClient } from "viem"
 
@@ -45,6 +45,7 @@ const destination: MetadataDestination = {
   metadataRegistry: addr(2),
   controller: addr(3),
   factory: addr(4),
+  forwardingTable: addr(20),
   portal: addr(5),
   implementation: addr(6),
   namePortal: addr(7),
@@ -74,10 +75,10 @@ async function fixture() {
           return state.hash
         case "predictSIPA":
           return addr(10)
-        case "depositFee":
-          return 500n
-        case "FPC_FUNDING_CUT":
-          return 50n
+        case "rowFor":
+          return [destination.portal, addr(0), 0n, 500n]
+        case "TX_AMOUNT_CAP":
+          return 10n ** 24n
         case "isValidSignature":
           return "0x1626ba7e"
         default:

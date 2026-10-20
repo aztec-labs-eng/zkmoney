@@ -25,7 +25,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
         },
   Network: { TESTNET: "testnet", SANDBOX: "sandbox", MAINNET: "mainnet" },
 }))
-vi.mock("@aztec/aztec.js/addresses", () => ({
+vi.mock("@aztec-labs/aztec.js/addresses", () => ({
   AztecAddress: {
     fromStringUnsafe: (value: string) => ({ toString: () => value.toLowerCase() }),
   },
@@ -46,6 +46,7 @@ const DEPLOYED_AT = new Date(Number(DEPLOY_BLOCK) * BLOCK_SEC * 1000).toISOStrin
 const TUPLE = {
   deployedAt: DEPLOYED_AT,
   portal: "0x2c5a54e7fff0593778371ee02a8b31e39c0cf8fc",
+  forwardingTable: "0xfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfb",
   registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
   accountMetadataRegistry: "0x1c903b955dbc0c97252f1ce9e43f8c26e8f5635f",
   l2Broadcaster: "0x29c4d02a2e26828eb5efb19467719a8430b7993ce18f4a6506f79f6ce072f796",
@@ -103,7 +104,7 @@ describe("setupSipaDiscovery", () => {
       toBlock: HEAD,
     })
     expect(selectResolverMock).toHaveBeenCalledWith([RESOLVER_RECORD], {
-      portal: TUPLE.portal,
+      forwardingTable: TUPLE.forwardingTable,
       resolverGatewayUrl: TUPLE.resolverGatewayUrl,
       preferredOwner: PREFERRED_RESOLVER_OWNER,
       failOnAmbiguousMatch: false,
@@ -173,10 +174,14 @@ describe("setupSipaDiscovery", () => {
   })
 
   it("falls back to the live tuple's resolver when none matches a retired tuple", async () => {
-    const live = { ...TUPLE, portal: "0x" + "bb".repeat(20) } as unknown as OxideEnvTuple
+    const live = {
+      ...TUPLE,
+      portal: "0x" + "bb".repeat(20),
+      forwardingTable: "0x" + "bc".repeat(20),
+    } as unknown as OxideEnvTuple
     selectResolverMock
       .mockImplementationOnce(() => {
-        throw new Error("no resolver record matches the manifest portal")
+        throw new Error("no resolver record matches the manifest forwarding table")
       })
       .mockReturnValueOnce(RESOLVER_RECORD)
 
@@ -190,7 +195,9 @@ describe("setupSipaDiscovery", () => {
     })
 
     expect(selectResolverMock).toHaveBeenCalledTimes(2)
-    expect(selectResolverMock.mock.calls[1]![1]).toMatchObject({ portal: live.portal })
+    expect(selectResolverMock.mock.calls[1]![1]).toMatchObject({
+      forwardingTable: live.forwardingTable,
+    })
     expect(result.resolver).toBe(RESOLVER_RECORD)
     // Discovery still targets the RETIRED deployment's Broadcaster.
     expect(result.broadcaster.toString()).toBe(TUPLE.l2Broadcaster)
@@ -198,7 +205,7 @@ describe("setupSipaDiscovery", () => {
 
   it("without a fallback, a non-matching tuple still throws", async () => {
     selectResolverMock.mockImplementation(() => {
-      throw new Error("no resolver record matches the manifest portal")
+      throw new Error("no resolver record matches the manifest forwarding table")
     })
     await expect(
       setupSipaDiscovery({
@@ -227,6 +234,16 @@ describe("setupSipaDiscovery", () => {
       expect(pxe.registerSender).not.toHaveBeenCalled()
       expect(pxe.registerContract).not.toHaveBeenCalled()
     }
+  })
+
+  it("throws on a tuple that names no forwarding table, registering no sender", async () => {
+    const pxe = makePxe()
+    const tuple = { ...TUPLE, forwardingTable: undefined } as unknown as OxideEnvTuple
+    await expect(
+      setupSipaDiscovery({ pxe, node: makeNode(), publicClient: CLIENT, tuple, network: SANDBOX }),
+    ).rejects.toThrow(/lacks forwardingTable/)
+    expect(selectResolverMock).not.toHaveBeenCalled()
+    expect(pxe.registerSender).not.toHaveBeenCalled()
   })
 
   it("throws when the node has no instance at l2Broadcaster; the Broadcaster stays unregistered", async () => {

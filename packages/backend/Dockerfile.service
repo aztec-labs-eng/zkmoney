@@ -26,7 +26,7 @@
 #                   entry point directly; no transpile step at container boot.
 #
 # Base: node:22-trixie-slim. Node 22 ships Set.prototype.intersection (required
-# by @aztec/pxe). Alpine is out — musl can't load bb.js's glibc-linked
+# by @aztec-labs/pxe). Alpine is out — musl can't load bb.js's glibc-linked
 # nodejs_module.node, which needs up to GLIBC_2.34 and statically links libstdc++.
 #
 # Requires BuildKit (default in Docker 20.10+).
@@ -103,7 +103,7 @@ ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 # yarn@4.5.2 is the packageManager pinned by vendor/oxide/l1-contracts/package.json;
 # build-oxide-tee.mjs (the SDK prebuild) shells out to `yarn install` there
-# to pull @aztec/l1-artifacts whose source TEEPortal.sol consumes via remappings.
+# to pull @aztec-foundation/l1-artifacts whose source TEEPortal.sol consumes via remappings.
 # Pre-prepared at image-build time so the runtime yarn invocation doesn't
 # need to download yarn from corepack on first use.
 RUN corepack enable && corepack prepare pnpm@9.14.4 --activate && corepack prepare yarn@4.5.2 --activate

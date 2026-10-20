@@ -1,5 +1,5 @@
 // Dependency-free validation, extraction and acquisition for oxide's hosted deployment-env
-// manifest (schema v4: one self-contained `Deployment` entry per portal). Lives in the leaf
+// manifest (schema v4 and v5, read as one self-contained entry per portal). Lives in the leaf
 // package so every consumer shares one canonical path with zero `@aztec/*` runtime weight:
 //   - `@obsidion/contracts` OxideEnvRegistryClient (the runtime tuple client)
 //   - front-core's compatibility export (wallet-side fetch seam)
@@ -182,16 +182,19 @@ export function assertProdOxideTuple(
   }
 }
 
-/** Manifest v4: `{ schemaVersion: "4", deployments: [Deployment…] }`, one self-contained entry per portal. */
-function requireDeployments(manifest: unknown): Record<string, unknown>[] {
+/**
+ * The manifest's entries, one per portal, in document order. Schema v4 entries are already per portal. A schema v5
+ * deployment lists its bridges, and each bridge reads as the deployment's fields plus its own.
+ */
+export function oxideManifestEntries(manifest: unknown): Record<string, unknown>[] {
   if (!isRecord(manifest)) {
     throw new OxideManifestValidationError("oxide env registry: manifest is not an object")
   }
-  if (manifest.schemaVersion !== "4") {
+  if (manifest.schemaVersion !== "4" && manifest.schemaVersion !== "5") {
     throw new OxideManifestValidationError(
       `oxide env registry: unsupported schemaVersion ${JSON.stringify(
         manifest.schemaVersion,
-      )} (expected "4")`,
+      )} (expected "4" or "5")`,
     )
   }
   if (!Array.isArray(manifest.deployments)) {
@@ -205,25 +208,40 @@ function requireDeployments(manifest: unknown): Record<string, unknown>[] {
     }
     return entry
   })
-  requireUniqueDeployments(deployments)
-  return deployments
+  requireUnique(deployments, "label")
+  const entries = manifest.schemaVersion === "4" ? deployments : deployments.flatMap(bridgeEntries)
+  requireUnique(entries, "portal")
+  return entries
 }
 
-function requireUniqueDeployments(deployments: Record<string, unknown>[]): void {
-  const seen = { portal: new Map<string, number>(), label: new Map<string, number>() }
-  deployments.forEach((entry, i) => {
-    for (const key of ["portal", "label"] as const) {
-      const value = entry[key]
-      if (typeof value !== "string") continue
-      const id = key === "portal" ? value.toLowerCase() : value
-      const first = seen[key].get(id)
-      if (first !== undefined) {
-        throw new OxideManifestValidationError(
-          `oxide env registry: deployments[${first}] and deployments[${i}] share ${key} ${value}`,
-        )
-      }
-      seen[key].set(id, i)
+function bridgeEntries(deployment: Record<string, unknown>, i: number): Record<string, unknown>[] {
+  const { bridges, ...shared } = deployment
+  if (!Array.isArray(bridges) || bridges.length === 0) {
+    throw new OxideManifestValidationError(`oxide env registry: deployments[${i}] lists no bridges`)
+  }
+  return bridges.map((bridge, j) => {
+    if (!isRecord(bridge)) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: deployments[${i}].bridges[${j}] is not an object`,
+      )
     }
+    return { ...shared, ...bridge }
+  })
+}
+
+function requireUnique(entries: Record<string, unknown>[], key: "portal" | "label"): void {
+  const seen = new Map<string, number>()
+  entries.forEach((entry, i) => {
+    const value = entry[key]
+    if (typeof value !== "string") return
+    const id = key === "portal" ? value.toLowerCase() : value
+    const first = seen.get(id)
+    if (first !== undefined) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: deployments[${first}] and deployments[${i}] share ${key} ${value}`,
+      )
+    }
+    seen.set(id, i)
   })
 }
 
@@ -231,12 +249,12 @@ function samePortal(entry: Record<string, unknown>, portal: string): boolean {
   return typeof entry.portal === "string" && entry.portal.toLowerCase() === portal.toLowerCase()
 }
 
-/** The v4 entry pinned by portal. Absent ⇒ throws naming the pin and every available portal. */
+/** The entry pinned by portal. Absent ⇒ throws naming the pin and every available portal. */
 export function selectDeployment(
   manifest: unknown,
   pin: { portal: string },
 ): Record<string, unknown> {
-  const deployments = requireDeployments(manifest)
+  const deployments = oxideManifestEntries(manifest)
   const hit = deployments.find((entry) => samePortal(entry, pin.portal))
   if (!hit) {
     const available = deployments.map((entry) => String(entry.portal)).join(", ") || "none"
@@ -249,7 +267,7 @@ export function selectDeployment(
 }
 
 /**
- * One v4 entry → OxideEnvTuple, field for field. `timestamp` is the entry's `updatedAt` and moves
+ * One per-portal entry → OxideEnvTuple, field for field. `timestamp` is the entry's `updatedAt` and moves
  * on every republish; `deployedAt` is when the deployment came into existence and does not.
  */
 export function parseDeployment(entry: Record<string, unknown>): {
@@ -287,6 +305,8 @@ export function parseDeployment(entry: Record<string, unknown>): {
     resolverGatewayUrl: optionalString(entry.resolverGatewayUrl),
     depositSIPAImplementation: optionalString(entry.depositSIPAImplementation),
     registrationSIPAImplementation: optionalString(entry.registrationSIPAImplementation),
+    forwardingTable: optionalString(entry.forwardingTable),
+    feeToken: optionalString(entry.feeToken),
     depositSubsidy: optionalString(entry.depositSubsidy),
     withdrawalSubsidy: optionalString(entry.withdrawalSubsidy),
     proverSubsidy: optionalString(entry.proverSubsidy),
@@ -333,7 +353,7 @@ export function migrationSources(
   pinned: OxideEnvTuple,
   reachable: ReadonlySet<string> = new Set(),
 ): OxideEnvTuple[] {
-  return requireDeployments(manifest)
+  return oxideManifestEntries(manifest)
     .filter((entry) => !samePortal(entry, pinned.portal) && isCurrentProtocol(entry))
     .map((entry) => parseDeployment(entry).tuple)
     .filter(
@@ -351,7 +371,7 @@ export function migrationSources(
  * incomplete entry as if it were a complete deployment.
  */
 export function retiredRollupSources(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
-  return requireDeployments(manifest)
+  return oxideManifestEntries(manifest)
     .filter((entry) => sameLineage(entry, pinned))
     .map((entry) => parseDeployment(entry).tuple)
     .filter(

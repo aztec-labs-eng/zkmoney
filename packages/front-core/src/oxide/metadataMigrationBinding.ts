@@ -1,5 +1,5 @@
 import { concatHex, keccak256, toBytes, toHex, type Hex } from "viem"
-import type { Fr } from "@aztec/aztec.js/fields"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
 import type { OxideAccountBinding } from "@obsidion/sdk"
 import { deriveBootstrapKey } from "./oxideAccountKeys"

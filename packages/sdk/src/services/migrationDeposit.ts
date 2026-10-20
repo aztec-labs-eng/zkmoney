@@ -1,8 +1,8 @@
-import type { AztecAddress } from "@aztec/aztec.js/addresses"
-import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import type { Fr } from "@aztec/aztec.js/fields"
-import type { FunctionCall } from "@aztec/stdlib/abi"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
+import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { isContractDeployed } from "@oxide/l1-contracts"
 import type { L1OperationBroadcaster } from "@oxide/oxide-client/broadcaster_calls.js"
 import type { SipaNotifier } from "@oxide/oxide-client/sipa_event_calls.js"
@@ -55,7 +55,7 @@ export function resolveMigrationDeposit(
     nonce,
     publicClient: c.client,
     sipaFactory: c.destination.factory,
-    portal: c.destination.portal,
+    forwardingTable: c.destination.forwardingTable,
     rollupVersion: c.destination.rollupVersion,
   })
 }

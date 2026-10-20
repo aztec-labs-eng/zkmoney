@@ -26,7 +26,6 @@ import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { fireRequestOpened } from "../requests/requestOpened"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PayModalChrome } from "../../ui/PayModalChrome"
-import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { runContactPay, type PayStage } from "./contactPay"
@@ -323,7 +322,6 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
           />
           {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
           {!isSend && <MessagingBanner />}
-          {isSend && <TeeSignerNotice />}
 
           {notFound && <div className="ww-pay__handle">Contact not found.</div>}
 

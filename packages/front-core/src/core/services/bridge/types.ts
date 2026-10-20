@@ -110,7 +110,7 @@ export interface WithdrawalRecord {
 
   /**
    * Wallet randomness the escrow address commits to and the recovery salt derives from. Written
-   * BEFORE the burn signs, and carried in the burn's `Withdraw` event so a rescan rebuilds it.
+   * BEFORE the burn signs, and carried in the burn's recovery memo so a rescan rebuilds it.
    */
   swapNonce?: Hex
 
@@ -143,7 +143,7 @@ export interface WithdrawalRecord {
 
   /**
    * The Sky savings move a rebuilt burn funds: what its escrow, `recipient`, commits to, read off
-   * the burn's `Withdraw` event. `savingsMoveOfWithdrawal` turns it back into the move.
+   * the burn's recovery memo. `savingsMoveOfWithdrawal` turns it back into the move.
    */
   skyMove?: {
     direction: "in" | "out"
@@ -167,10 +167,6 @@ export interface WithdrawalRecord {
 
   /** Where a recovery sent the DAI. */
   recoveryTarget?: Address
-
-  /** `OxidePortal.FPC_FUNDING_CUT` at record creation (DAI base units as string) — the portal
-   *  skims it on release beside the tips. */
-  fpcFundingCut?: string
 
   /** The prover tip the burn offered (DAI base units as string); the portal deducts it first.
    *  Absent on burns that offered none. */
@@ -199,15 +195,14 @@ export interface WithdrawalRecord {
   intent?: "registration" | "migration"
 
   /**
-   * A migration's arrival fee (DAI base units as string): the new deployment's deposit fee plus its
-   * funding cut, taken as the relayer sweeps the release in. With the tip and `fpcFundingCut` it
-   * prices what the new balance receives.
+   * A migration's arrival fee (DAI base units as string): the new deployment's deposit fee, taken
+   * as the relayer sweeps the release in. With the tips it prices what the new balance receives.
    */
   arrivalFee?: string
 
   /**
    * 16 random bytes as 0x-hex, shared by the legs of one fresh-address withdrawal. Written before
-   * the burn signs and carried in the burn's meta, so a rescan regroups the legs.
+   * the burn signs.
    */
   groupId?: Hex
 
@@ -215,9 +210,8 @@ export interface WithdrawalRecord {
   groupLeg?: WithdrawalGroupLeg
 
   /**
-   * Recreated from the burn's `Withdraw` event by a rescan (`rebuildWithdrawals`), not written at
-   * Confirm: no submit-time quote, no relayer tip and no funding cut, and `startTime` is the
-   * burn's block time.
+   * Recreated from the burn's recovery events by a rescan (`rebuildWithdrawals`), not written at
+   * Confirm: no submit-time quote, and `startTime` is the burn's block time.
    */
   rebuilt?: boolean
   /** `startTime` is the rebuild's clock, not the burn's block time; no deposit search may start from it. */
@@ -234,18 +228,24 @@ export interface WithdrawalRecord {
 
   /**
    * Raw on-chain amount (bigint serialized as string) emitted by the L2 burn —
-   * the gross, before the portal deducts the tips and `fpcFundingCut`. Set at
+   * the gross, before the portal deducts the tips. Set at
    * `l2_mined` alongside `l2TxHash`/`blockNumber`.
    */
   rawAmount?: string
 
   /**
    * Relayer tip the burn's user payload offered, raw token units. The plain withdrawal executor
-   * pays it out of what the portal releases after the prover tip and `fpcFundingCut`. Stamped with
+   * pays it out of what the portal releases after the prover tip. Stamped with
    * the rest of the mined burn data. Absent where the writer did not record it, which leaves the
    * amount breakdown unrenderable rather than guessed.
    */
   relayerTip?: string
+
+  /**
+   * The fee the withdrawal executor took (raw token units), ahead of the relayer tip. Absent for an
+   * executor that takes none.
+   */
+  withdrawalFee?: string
 
   /** Token ticker for display. */
   tokenSymbol: string

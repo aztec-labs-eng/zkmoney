@@ -452,11 +452,9 @@ async function recoveryDeployment(
         continue
       const implementation =
         (candidate.depositSIPAImplementation as Address | undefined) ??
-        (await readDepositSIPAImplementation(
-          publicClient,
-          candidate.sipaFactory as Address,
-          candidate.portal as Address,
-        ).catch(() => undefined))
+        (await readDepositSIPAImplementation(publicClient, candidate.sipaFactory as Address).catch(
+          () => undefined,
+        ))
       if (implementation)
         deployments.push({
           sipaFactory: candidate.sipaFactory as Address,

@@ -1,12 +1,10 @@
 import { createPublicClient, fallback, http, type Chain, type Hex } from "viem"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { ContractService, loadTeeSigner, type TeeSigner } from "@obsidion/sdk"
+import { ContractService, loadTeeSigner, type RegisteredTeeSigner } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
 /**
- * A resolvable source of a `TeeSigner`, injected into `useAsset` so the hook
+ * A resolvable source of a `RegisteredTeeSigner`, injected into `useAsset` so the hook
  * stays environment-agnostic. The hook calls `load()`, fans the result into
  * `TokenService`/`PaylinkService`, and re-runs `load()` whenever `subscribe`
  * fires. Which concrete source is wired (attested oxide enclave vs. sandbox
@@ -17,7 +15,7 @@ export interface TeeSignerSource {
   readonly label: string
   /** Resolve a signer. Returns `undefined` for a benign skip (nothing to
    *  connect yet); throws for a real failure (which triggers `refresh`). */
-  load(): Promise<TeeSigner | undefined>
+  load(): Promise<RegisteredTeeSigner | undefined>
   /** Subscribe to "reload now" signals (e.g. an oxide manifest roll).
    *  Returns an unsubscribe fn. Static sources may omit it. */
   subscribe?(onChange: () => void): () => void
@@ -38,14 +36,6 @@ export interface OxideTeeSignerSourceOptions {
    */
   transformEnclaveUrl?(url: string): string
   /**
-   * Node the pinned enclave's L2 approval is read from. Supplied together with `getTokenAddress`;
-   * `undefined` while the app has no node yet (degraded boot) makes `load()` skip, like a missing
-   * manifest tuple. Without the pair the connect verifies the L1 binding only.
-   */
-  getNode?(): AztecNode | undefined
-  /** Active OxideToken the approval is read on; `undefined` until the contract service resolves it. */
-  getTokenAddress?(): Promise<AztecAddress | undefined>
-  /**
    * The deployment whose enclave to connect to, for a wallet that holds more than one. Without it
    * the source follows the contract service's manifest tuple and its rolls; with it the source is
    * static, and its owner builds a new one when that deployment changes.
@@ -59,18 +49,14 @@ export interface OxideTeeSignerSourceOptions {
  * source reads the current tuple per `load()` so a fresh enclave URL is never
  * mixed with a stale portal. `subscribe` refires on manifest rolls.
  *
- * With `getNode` and `getTokenAddress`, an enclave whose key the token has not approved is refused
- * at connect (`TeeSignerNotApprovedError`) and never reaches `TokenService`; the caller's retry
- * re-pins, so on a mixed fleet the connect settles on an approved enclave without user action.
+ * An enclave that the portal's `TeeRegistry` does not register is refused at connect and never
+ * reaches `TokenService`; the caller's retry re-pins.
  *
  * The client is resolved lazily inside each method — never at construction —
  * so the source can be built before `ContractService` has its singleton.
  */
 export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions): TeeSignerSource {
-  const { l1RpcUrl, l1Chain, transformEnclaveUrl, getNode, getTokenAddress, getTuple } = options
-  if (!!getNode !== !!getTokenAddress) {
-    throw new Error("[teeSignerSource] getNode and getTokenAddress must be supplied together")
-  }
+  const { l1RpcUrl, l1Chain, transformEnclaveUrl, getTuple } = options
 
   const getClient = () => {
     try {
@@ -96,18 +82,11 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
         })
         return undefined
       }
-      let l2Approval: { node: AztecNode; tokenAddress: AztecAddress } | undefined
-      if (getNode && getTokenAddress) {
-        const node = getNode()
-        const tokenAddress = await getTokenAddress()
-        if (!node || !tokenAddress) return undefined // degraded boot — nothing to check the pin against
-        l2Approval = { node, tokenAddress }
-      }
-      // `@aztec/ethereum`'s `ViemClient` requires
+      // `@aztec-labs/ethereum`'s `ViemClient` requires
       // `FallbackTransport<HttpTransport[]>` — wrap the single http transport
       // in `fallback([...])` to match what `loadTeeSigner` (and
       // `OxidePortalContract` underneath) expects. The http `timeout` bounds the
-      // L1 reads (`portal.getTeeBinding`, `portal.isPcr0Approved`) that
+      // L1 reads (the portal domain and the `TeeRegistry` registration) that
       // `FleetSigner.connect()` makes outside its own AbortController.
       //
       // `as unknown as ...` papers over a readonly-vs-mutable tuple mismatch
@@ -119,9 +98,7 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
         transport: fallback([http(l1RpcUrl, { timeout: 10_000 })]),
       }) as unknown as Parameters<typeof loadTeeSigner>[2]
       const resolvedEnclaveUrl = transformEnclaveUrl ? transformEnclaveUrl(enclaveUrl) : enclaveUrl
-      return l2Approval
-        ? await loadTeeSigner(resolvedEnclaveUrl, portal as Hex, viemClient, { l2Approval })
-        : await loadTeeSigner(resolvedEnclaveUrl, portal as Hex, viemClient)
+      return await loadTeeSigner(resolvedEnclaveUrl, portal as Hex, viemClient)
     },
     subscribe(onChange) {
       const client = getTuple ? undefined : getClient()

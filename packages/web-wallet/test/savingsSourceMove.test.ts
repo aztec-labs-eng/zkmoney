@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   runBurn: vi.fn(),
 }))
 const moves = new SavingsMoveStorage(new InMemoryStorageAdapter())
+const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 const TUPLE = {
   portal: `0x${"71".repeat(20)}`,
   token: `0x${"da".repeat(20)}`,
@@ -72,7 +73,7 @@ vi.mock("../src/config/oxideTuple", () => ({
   ASSET_TUPLE_TIMEOUT_MS: 20_000,
   l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
 }))
-vi.mock("../src/features/fees/fpcFundingCut", () => ({ fpcFundingCut: async () => 0n }))
+vi.mock("../src/features/token/oxideToken", () => ({ txAmountCap: async () => TX_AMOUNT_CAP }))
 vi.mock("../src/features/limits/withdrawalLimit", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/limits/withdrawalLimit")>()),
   assertWithinWithdrawalLimit: () => {},
@@ -89,7 +90,7 @@ vi.mock("../src/features/withdraw/withdrawGateway", () => ({
   noteSponsoredMine: () => {},
   ownSwapRecoverer: async () => ({ secret: {}, account: {} }),
   runBurn: h.runBurn,
-  withdrawalOptions: async () => ({}),
+  withdrawalOptions: () => ({}),
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => ({}) }),
@@ -105,10 +106,9 @@ const quoteOf = (net: bigint): SavingsQuote => ({
   direction: "in",
   amount: 100n,
   value: 100n,
+  withdrawalFee: 0n,
   releaseTip: 1n,
-  sourceCut: 0n,
   escrowTip: 1n,
-  arrivalCut: 0n,
   escrowFunding: 1n,
   net,
   fee: 100n - net,
@@ -167,7 +167,6 @@ describe("createSavingsSource move", () => {
   })
 
   it("refuses a move out over the network's maximum per burn before anything is signed", async () => {
-    const { TX_AMOUNT_CAP } = await import("@obsidion/sdk")
     h.signerLoad.mockResolvedValue({})
     h.quote.mockResolvedValue(quoteOf(90n))
     await expect(source().move("out", TX_AMOUNT_CAP + 1n, () => {})).rejects.toThrow(
@@ -195,7 +194,7 @@ describe("createSavingsSource move", () => {
     const old = { ...TUPLE, portal: `0x${"0d".repeat(20)}`, l2Token: `0x${"0e".repeat(32)}` }
     h.loadTuple.mockResolvedValue(old)
     h.signerLoad.mockResolvedValue({ id: "tee" })
-    const older = await savingsFinalizeDeployment({ node: {} } as never, {
+    const older = await savingsFinalizeDeployment({
       deployment: { portal: old.portal as `0x${string}`, l2Token: old.l2Token },
     })
     expect(h.loadTuple).toHaveBeenCalledWith(expect.objectContaining({ portal: old.portal }))
@@ -203,7 +202,7 @@ describe("createSavingsSource move", () => {
     const signerFor = h.signerOpts.mock.calls.at(-1)![0] as { getTuple: () => unknown }
     expect(signerFor.getTuple()).toBe(old)
     h.loadTuple.mockClear()
-    const current = await savingsFinalizeDeployment({ node: {} } as never, {})
+    const current = await savingsFinalizeDeployment({})
     expect(current.tuple).toBe(TUPLE)
     expect(h.loadTuple).not.toHaveBeenCalled()
   })

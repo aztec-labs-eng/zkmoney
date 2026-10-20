@@ -2,13 +2,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/sdk"
-import { quotedDepositFee } from "@obsidion/core/constants"
-import { OxidePortalAbi, setResolverOperator } from "@oxide/l1-contracts"
+import { SipaIntent, setResolverOperator } from "@oxide/l1-contracts"
 import { createWalletClient, erc20Abi, getContractAddress, http, keccak256, toBytes, toHex, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
@@ -32,7 +31,6 @@ import {
   readDepositMessageKey,
   readSweepEvents,
 } from "../../../sdk/src/services/sipaClaim.js"
-import { readDepositSIPAImplementation } from "../../../sdk/src/services/sipaIntents.js"
 import {
   migrationDepositCalls,
   resolveMigrationDeposit,
@@ -100,13 +98,6 @@ const MODES = SOURCE_NODE_URL
 const DESTINATION_RESOLVER_KEY =
   "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
 
-const readFpcFundingCut = (client: OxideTokenSandbox["oxideStack"]["publicClient"], portal: Hex) =>
-  client.readContract({
-    address: portal,
-    abi: OxidePortalAbi,
-    functionName: "FPC_FUNDING_CUT",
-  }) as Promise<bigint>
-
 /** The frozen source's rollup, read through its own test wallet: another node on the same L1. */
 async function sourceRollupChain(nodeUrl: string): Promise<SourceChain> {
   const node = createAztecNodeClient(nodeUrl)
@@ -166,7 +157,7 @@ describe("funded metadata migration through the real relayer", () => {
         publicKey: deriveStealthKey(new Fr(654321n)).publicKey,
         l2Address: admin.getAddress().toString() as Hex,
         url: "http://localhost:9999",
-        oxidePortal: d.tokenPortal,
+        forwardingTable: d.forwardingTable,
       })
     await operator(d.accountMetadataRegistry)
     const bootstrapKey = toHex(Fr.random().toBigInt(), { size: 32 })
@@ -484,13 +475,11 @@ describe("funded metadata migration through the real relayer", () => {
       const exits = [
         ...new Map([...stored].map(([id, b]) => [b.sourceSelection?.join() ?? id, BigInt(b.exitFee)])).values(),
       ].reduce((sum, fee) => sum + fee, 0n)
-      const ordinaryFee = quotedDepositFee(
-        await readDepositFee(
-          publicClient,
-          await readDepositSIPAImplementation(publicClient, d.sipaFactory, d.tokenPortal),
-        ),
-        await readFpcFundingCut(publicClient, d.tokenPortal),
-      )
+      const ordinaryFee = await readDepositFee(publicClient, {
+        forwardingTable: d.forwardingTable,
+        token: d.testToken,
+        intent: SipaIntent.Deposit,
+      })
       expect(await sandbox.tokenService.getBalance(user)).toBe(
         sourceFunds!.total - exits - funding.fee - ordinaryFee * BigInt(remainders),
       )

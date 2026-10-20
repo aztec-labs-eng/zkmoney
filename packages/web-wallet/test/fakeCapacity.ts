@@ -54,6 +54,7 @@ export function fakeCapacityStore(capacity: FakeCapacity) {
               rateAtomicPerSecond: 10n ** 18n,
               globalLimitAtomic: capacity.globalLimitAtomic ?? 50_000n * 10n ** 18n,
               availableAtomic: capacity.availableAtomic,
+              txAmountCapAtomic: 5166n * 10n ** 18n,
             }
           },
           policy: { maxHeadAgeMs: Infinity },
