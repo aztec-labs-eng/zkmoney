@@ -73,7 +73,8 @@ export interface PotBatchEstimate {
 
 export interface PotBatchContext {
   memberCount: number
-  /** On the ClaimFPC rail: adds its entrypoint, `authorize_intents` and the authwit nullifier. */
+  /** On the ClaimFPC rail: adds its entrypoint and the authwit nullifier, and for a signed call the
+   * account's `authorize_intents`. */
   sponsored: boolean
   /** Slots `close` or `sweep` pays out in the same tx. */
   pushes?: number
@@ -81,6 +82,8 @@ export interface PotBatchContext {
   newRecipients?: number
   /** A close that also pushes one slot out on its owner's payout ticket. */
   inlinePushOut?: boolean
+  /** Arrivals one `credit` call ahead of the signed call counts, and the slots they reach. */
+  credits?: { arrivals: number; slots: number }
 }
 
 /** Why one frame breaks the kernel limits, or null. */
@@ -149,10 +152,29 @@ function potTxProblem(frames: PotFrameEffects[], transfers: number, tee: boolean
   return null
 }
 
+/** The `credit` frame over `arrivals` arrivals reaching `slots` slots, and its DA. */
+function creditFrame(arrivals: number, slots: number): { frame: PotFrameEffects; da: number } {
+  const effects = arrivals + slots
+  return {
+    frame: { fn: "credit", nullifiers: effects, noteHashes: effects, logs: effects, calls: 0 },
+    da: DA_NOTE * slots + (DA_CONTRIBUTION + DA_NULLIFIER) * arrivals,
+  }
+}
+
 function finish(
   frames: PotFrameEffects[],
-  ctx: PotBatchContext,
-  body: { da: number; legs: number; tee: boolean; burns?: number; handshakes?: number },
+  ctx: Pick<PotBatchContext, "sponsored" | "newRecipients">,
+  body: {
+    da: number
+    legs: number
+    tee: boolean
+    burns?: number
+    handshakes?: number
+    /** Calls the account authorizes: a signed call. Credits and pushes are signed by no one. */
+    authorizes: boolean
+    /** Pot calls in the batch. */
+    ops?: number
+  },
 ): PotBatchEstimate {
   const burns = body.burns ?? 0
   const handshakes = (ctx.newRecipients ?? 0) + (body.handshakes ?? 0)
@@ -163,8 +185,13 @@ function finish(
     burns * (DA_BURN + BURN_BROADCASTS * DA_BROADCAST)
   let calls = 0
   if (ctx.sponsored) {
-    daGas += DA_FPC_ENTRYPOINT + DA_AUTHORIZE_INTENTS + DA_NULLIFIER + (burns > 0 ? DA_PUBLISH : 0)
-    calls = 2 + burns * BURN_BROADCASTS + (body.tee ? 1 : 0)
+    daGas +=
+      DA_FPC_ENTRYPOINT +
+      (body.authorizes ? DA_AUTHORIZE_INTENTS : 0) +
+      DA_NULLIFIER +
+      (burns > 0 ? DA_PUBLISH : 0)
+    calls =
+      (body.authorizes ? 1 : 0) + (body.ops ?? 1) + burns * BURN_BROADCASTS + (body.tee ? 1 : 0)
   }
   daGas = Math.ceil(daGas)
   for (const frame of frames) {
@@ -189,6 +216,24 @@ function finish(
  * are unknown here, so `ctx.pushes` counts its inline pushes against every slot.
  */
 export function estimatePotBatch(proposal: PotProposal, ctx: PotBatchContext): PotBatchEstimate {
+  const { arrivals = 0, slots = 0 } = ctx.credits ?? {}
+  if (arrivals === 0) return estimateSignedPotCall(proposal, ctx)
+  const estimate = estimateSignedPotCall(proposal, ctx, creditFrame(arrivals, slots))
+  if (arrivals > POT_CREDIT_BATCH || slots < 1 || slots > arrivals) {
+    return { ...estimate, fits: false, problem: `a credit takes 1 to ${POT_CREDIT_BATCH} arrivals` }
+  }
+  return estimate
+}
+
+function estimateSignedPotCall(
+  proposal: PotProposal,
+  ctx: PotBatchContext,
+  credit?: { frame: PotFrameEffects; da: number },
+): PotBatchEstimate {
+  const authorizes = ctx.sponsored
+  const ops = credit ? 2 : 1
+  const pre = credit ? [credit.frame] : []
+  const creditDa = credit?.da ?? 0
   const authwit = ctx.sponsored ? 1 : 0
   const supersedes = proposal.supersedes && !proposal.supersedes.isZero() ? 1 : 0
   const legs = proposal.legs.length
@@ -204,11 +249,13 @@ export function estimatePotBatch(proposal: PotProposal, ctx: PotBatchContext): P
         logs: 1 + debits,
         calls: legs + burns,
       }
-      return finish([frame], ctx, {
-        da: DA_NOTE * (1 + debits) + DA_NULLIFIER * (1 + supersedes),
+      return finish([...pre, frame], ctx, {
+        da: creditDa + DA_NOTE * (1 + debits) + DA_NULLIFIER * (1 + supersedes),
         legs,
         tee: legs + burns > 0,
         burns,
+        authorizes,
+        ops,
       })
     }
     case "close":
@@ -243,14 +290,17 @@ export function estimatePotBatch(proposal: PotProposal, ctx: PotBatchContext): P
         logs: (close ? 1 : 0) + inline,
         calls: frames.length + legs + burns,
       }
-      return finish([outer, ...frames], ctx, {
+      return finish([...pre, outer, ...frames], ctx, {
         da:
+          creditDa +
           DA_NOTE * (rewrites + (close ? 1 : 0) + inline) +
           DA_NULLIFIER * (1 + supersedes + (close ? 1 : 0)),
         legs: legs + pushes,
         tee: legs + pushes + burns > 0,
         burns,
         handshakes: pushes,
+        authorizes,
+        ops,
       })
     }
     case "cancel":
@@ -258,6 +308,7 @@ export function estimatePotBatch(proposal: PotProposal, ctx: PotBatchContext): P
         da: DA_NULLIFIER * (1 + supersedes),
         legs: 0,
         tee: false,
+        authorizes,
       })
   }
 }
@@ -268,19 +319,8 @@ export function estimatePotCredit(
   ctx: Pick<PotBatchContext, "memberCount" | "sponsored">,
 ): PotBatchEstimate {
   const n = arrivals.length
-  const slots = new Set(arrivals.map((a) => a.memberIndex)).size
-  const frame = {
-    fn: "credit",
-    nullifiers: n + slots,
-    noteHashes: n + slots,
-    logs: n + slots,
-    calls: 0,
-  }
-  const estimate = finish([frame], ctx, {
-    da: DA_NOTE * slots + (DA_CONTRIBUTION + DA_NULLIFIER) * n,
-    legs: 0,
-    tee: false,
-  })
+  const { frame, da } = creditFrame(n, new Set(arrivals.map((a) => a.memberIndex)).size)
+  const estimate = finish([frame], ctx, { da, legs: 0, tee: false, authorizes: false })
   if (n === 0 || n > POT_CREDIT_BATCH) {
     return { ...estimate, fits: false, problem: `a credit takes 1 to ${POT_CREDIT_BATCH} arrivals` }
   }
@@ -306,7 +346,7 @@ export function estimatePotPushOut(
   ctx: Pick<PotBatchContext, "memberCount" | "sponsored">,
 ): PotBatchEstimate {
   const frame = { fn: "push_out", nullifiers: 1, noteHashes: 1, logs: 1, calls: 1 }
-  return finish([frame], ctx, { da: DA_NOTE, legs: 0, tee: true, burns: 1 })
+  return finish([frame], ctx, { da: DA_NOTE, legs: 0, tee: true, burns: 1, authorizes: false })
 }
 
 /** The effects of one `push` over `slots` (roster indices). */
@@ -322,6 +362,7 @@ export function estimatePotPush(
     legs: slots.length,
     tee: slots.length > 0,
     handshakes: slots.length,
+    authorizes: false,
   })
 }
 

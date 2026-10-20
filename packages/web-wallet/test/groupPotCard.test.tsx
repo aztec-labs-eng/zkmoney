@@ -1,5 +1,6 @@
 /** The pot a group started, as the group home shows it: the way to start one, the card, and the
- *  proposals waiting on approval. A pot that saves shows its DAI value and what it has earned. */
+ *  proposals waiting on approval. A pot that saves shows its DAI value, with every add counted as
+ *  soon as it is seen, and what it has earned. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -47,6 +48,9 @@ vi.mock("../src/features/paylink/potSavingsSync", () => ({
     s.arriving ? [{ memberIndex: 1, leafIndex: 1n, amount: s.arriving, parked: s.parked }] : [],
   potEarned: () => 3_200_000n,
   potSavingsChoice: async () => s.savingsChoice,
+}))
+vi.mock("../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => ({ records: () => [] }),
 }))
 vi.mock("../src/features/paylink/potRoster", () => ({
   paylinkEscrowAddress: async () => ({ toString: () => "0xpot" }),
@@ -196,28 +200,29 @@ describe("group pot", () => {
 })
 
 describe("group pot that saves", () => {
-  it("shows the pot at its DAI value, its rate and earnings, and adds on their way", async () => {
+  it("shows the pot at its DAI value with an add the moment it is parked, its rate and earnings", async () => {
     params.potArrivalPortal = EthAddress.fromString("0x" + "5a".repeat(20))
     s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
     s.held = "104000000"
     s.arriving = 8_000_000n
     s.parked = true
     await render()
-    expect(container.textContent).toContain("$120")
+    // 104 shares held, 8 of them not credited yet: all of it counts, $130 at 1.25.
+    expect(container.textContent).toContain("$130")
     expect(container.textContent).toContain("Earning 4.5% a year · +$3.20 so far")
-    expect(container.textContent).toContain("$10 on its way")
+    expect(container.textContent).not.toMatch(/on its way/)
     expect(container.textContent).not.toContain("coming soon")
   })
 
-  it("counts an add not yet on L2 as on its way only, not out of the pot", async () => {
+  it("counts an add not yet on L2 in the pot already", async () => {
     params.potArrivalPortal = EthAddress.fromString("0x" + "5a".repeat(20))
     s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
     s.held = "96000000"
     s.arriving = 8_000_000n
     s.parked = false
     await render()
-    expect(container.textContent).toContain("$120")
-    expect(container.textContent).toContain("$10 on its way")
+    expect(container.textContent).toContain("$130")
+    expect(container.textContent).not.toMatch(/on its way/)
   })
 })
 

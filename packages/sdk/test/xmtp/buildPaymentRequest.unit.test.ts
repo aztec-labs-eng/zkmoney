@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import {
   buildPaymentRequest,
   buildPaymentRequestAccepted,
-  buildPotAddress,
   buildPotJoin,
   buildPotPaid,
   buildPotPayoutTicket,
@@ -216,16 +215,6 @@ describe("buildPotSignature", () => {
         senderTag: "bob",
       }),
     ).toMatchObject({ kind: "pot-paid", amountAtomic: "25" })
-    expect(
-      buildPotAddress({
-        potAddress: args.potAddress,
-        networkId: "aztec-sandbox",
-        memberIndex: 2,
-        factory: ticket.factory,
-        escrowArgs: { ...ticket.escrowArgs, route: 0 },
-        senderTag: "bob",
-      }),
-    ).toMatchObject({ kind: "pot-address", memberIndex: 2 })
     expect(() =>
       buildPotPayoutTicket({
         potAddress: args.potAddress,

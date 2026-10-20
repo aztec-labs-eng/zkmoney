@@ -1,6 +1,7 @@
 /** The pot screen: locked until everyone joins, what it shows, proposals that run once approved,
- *  and the payout landing after close, pushed to members with nothing to claim. A pot that saves
- *  shows its DAI value, adds by a move into the pot, and checks every burn before approving it. */
+ *  and the payout landing after close, sent to members from a tap with nothing to claim. A pot that
+ *  saves shows its DAI value with every add counted as soon as it is seen, adds by a move into the
+ *  pot, and checks every burn before approving it. Nothing on the screen sends without a tap. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -33,8 +34,13 @@ const s = vi.hoisted(() => ({
 }))
 const calls = vi.hoisted(() => ({
   sign: vi.fn(),
-  run: vi.fn(async () => ({ txHash: "0x1", pushTxHashes: [] })),
+  run: vi.fn(async () => ({
+    txHash: "0x1",
+    creditTxHashes: [],
+    followUps: Promise.resolve({ txHashes: [] }),
+  })),
   push: vi.fn(async () => []),
+  refund: vi.fn(async () => {}),
   add: vi.fn(async () => {}),
   fund: vi.fn(async () => ({ txHash: "0x2", human: 1 })),
   buildPayment: vi.fn(),
@@ -95,10 +101,14 @@ vi.mock("../src/features/paylink/splitLink", () => ({
   potJoinedSlots: async () => s.joined,
   potJoinStore: () => ({ subscribe: () => () => {} }),
   ownPotKeyMatches: async () => s.keyOk,
-  potHasCreditsToPush: (st: SplitLinkStatus) => !!st.ended && st.pendingPayouts.length > 0,
+  potHasCreditsToPush: (st: SplitLinkStatus, now: bigint) =>
+    st.ended
+      ? st.pendingPayouts.length > 0
+      : st.expiresAt > 0n && now > st.expiresAt && st.slots.some((v) => v > 0n),
   potGoalCheck: () => undefined,
   potRaised: () => undefined,
-  pushPotCredits: calls.push,
+  sendPotPayouts: calls.push,
+  refundEveryone: calls.refund,
   runPotProposal: calls.run,
   signPotProposals: calls.sign,
   syncPotJoin: async () => {},
@@ -113,6 +123,8 @@ vi.mock("../src/features/paylink/potSavingsSync", () => ({
   potSaves: (p: { potArrivalPortal?: EthAddress }) => !!p.potArrivalPortal,
   potVersionGate: async () => null,
   usePotPendingArrivals: () => s.arrivals,
+  potPendingArrivals: () => s.arrivals,
+  potSkyAddressFunded: async () => false,
   potSharePrice: async () => ({ sharePrice: s.sharePrice, apy: 0.045, readAt: Date.now() }),
   potEarned: () => s.earned,
   potValue: (shares: bigint, price?: bigint) =>
@@ -288,6 +300,7 @@ beforeEach(() => {
   }))
   calls.run.mockClear()
   calls.push.mockClear()
+  calls.refund.mockClear()
 })
 
 afterEach(async () => {
@@ -404,7 +417,7 @@ describe("pot screen", () => {
     expect(sigs.map((x) => x.memberIndex).sort()).toEqual([0, 1])
   })
 
-  it("lands a closed pot as paid out, pushes what is left, and offers nothing to claim", async () => {
+  it("lands a closed pot as paid out, and sends what is left only from a tap", async () => {
     const close = newPotProposal("close", 3, { shares: [usd(40), usd(50), 0n] })
     s.rows = [signed(close, 0, "0xclose"), signed(close, 1, "0xclose")]
     s.executed = new Set(["0xclose"])
@@ -417,9 +430,21 @@ describe("pot screen", () => {
     await render()
     expect(container.textContent).toContain("The Flights pot paid out")
     expect(container.textContent).toContain("$40.00")
-    expect(container.textContent).toContain("$50.00 · sending")
+    expect(container.textContent).toContain("$50.00 · not sent yet")
     expect(container.textContent).not.toMatch(/claim/i)
+    expect(calls.push).not.toHaveBeenCalled()
+    await click(button("Send payouts"))
     expect(calls.push).toHaveBeenCalledTimes(1)
+  })
+
+  it("offers Refund everyone past the refund date, and sends nothing until it is tapped", async () => {
+    s.status = status({ expiresAt: 1_000n })
+    await render()
+    expect(container.textContent).toContain("The refund date has passed.")
+    expect(calls.refund).not.toHaveBeenCalled()
+    expect(calls.push).not.toHaveBeenCalled()
+    await click(button("Refund everyone"))
+    expect(calls.refund).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -549,7 +574,7 @@ describe("pot that saves", () => {
     })
   })
 
-  it("shows the pot at its DAI value, what it has earned, and adds still on their way", async () => {
+  it("shows the pot at its DAI value, what it has earned, and an add the moment it is seen", async () => {
     s.earned = usd(2.5)
     s.arrivals = [{ memberIndex: 2, leafIndex: 7n, amount: shares(8), parked: true }]
     s.status = status({
@@ -562,10 +587,32 @@ describe("pot that saves", () => {
       ],
     })
     await render()
-    expect(container.textContent).toContain("$100 of $2,000")
+    // Ada's 8 shares are parked but not credited: they count, in the total and as hers.
+    expect(container.textContent).toContain("$110 of $2,000")
     // Digits tick under the cents while the pot earns.
     expect(container.textContent).toMatch(/Earning 4\.5% a year · \+\$2\.50\d+ so far/)
-    expect(container.textContent).toContain("$10 on its way")
+    expect(container.textContent).toContain("@ada$10.00")
+    expect(container.textContent).not.toMatch(/on its way/)
+  })
+
+  it("counts an add no slot holds yet into the payout it proposes", async () => {
+    s.arrivals = [{ memberIndex: 2, leafIndex: 7n, amount: shares(8), parked: true }]
+    s.status = status({
+      mode: "creator-only",
+      threshold: 1,
+      slots: [shares(40), shares(40), 0n],
+      potTotal: shares(80),
+      held: shares(88),
+    })
+    await render()
+    await click(button("Propose"))
+    await click(button("Pay out and close"))
+    await click(button("Propose payout"))
+    const [, , proposals] = calls.sign.mock.calls[0] as [unknown, unknown, PotProposal[]]
+    expect(proposals[0]!.credits).toEqual([{ memberIndex: 2, leafIndex: 7n, amount: shares(8) }])
+    expect(proposals[0]!.slotsTotal).toBe(shares(88))
+    expect(proposals[0]!.shares.reduce((a, b) => a + b, 0n)).toBe(shares(88))
+    expect(calls.run).toHaveBeenCalledTimes(1)
   })
 
   it("offers no savings switch: savings are set when the pot is made", async () => {
@@ -707,7 +754,8 @@ describe("pot that saves", () => {
     })
     await render()
     expect(container.textContent).toContain("You$50.00")
-    expect(container.textContent).toContain("On its way · about 40 min")
+    expect(container.textContent).toContain("$50.00 · not sent yet")
+    expect(calls.push).not.toHaveBeenCalled()
   })
 })
 

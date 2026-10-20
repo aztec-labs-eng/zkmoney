@@ -23,6 +23,7 @@ import { PrimaryGradientButton, RowChevron, SettingsRow } from "@obsidion/web-ds
 import { getConfig } from "../../config/env"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { listLinkRecords, rememberLink, type DraftStorage } from "../paylink/linkRecords"
 import { potDateLabel, savingsRate } from "../paylink/NewPotForm"
@@ -34,6 +35,7 @@ import {
   isApproved,
 } from "../paylink/potProposals"
 import { sharedPotLinks } from "../paylink/pendingPots"
+import { potBalanceOf } from "../paylink/potBalanceView"
 import { paylinkEscrowAddress } from "../paylink/potRoster"
 import { potSavingsPosition, PotTickingFigure } from "../paylink/potSavingsEstimate"
 import { decodeSplitFragment } from "../paylink/splitLink"
@@ -65,7 +67,8 @@ export interface GroupPotProposalRow {
 export interface GroupPotSummary {
   fragment: string
   name: string
-  /** In DAI, at the vault's price for a pot that saves. */
+  /** Everything members added and the pot still has, counted on chain or not. In DAI, at the vault's
+   * price for a pot that saves. */
   raised: bigint
   /** An open pot that saves: `raised` as a position, so it ticks. */
   position?: SavingsPosition
@@ -78,8 +81,6 @@ export interface GroupPotSummary {
   rate?: string
   /** A pot that saves: what the shares held have earned, in DAI. */
   earned: bigint
-  /** Adds seen on L1 and not credited yet, in DAI. */
-  onTheWay: bigint
   memberCount: number
   need: number
   creatorOnly: boolean
@@ -217,13 +218,21 @@ async function summarise(fragment: string, name?: string): Promise<GroupPotSumma
       proposedAt: g.proposedAt,
     }))
   const held = BigInt(snapshot?.held ?? "0")
-  const pendingArrivals = address && sync ? sync.potPendingArrivals(address) : []
-  const arriving = pendingArrivals.reduce((a, p) => a + p.amount, 0n)
-  const parked = pendingArrivals.filter((p) => p.parked).reduce((a, p) => a + p.amount, 0n)
+  const records = saves ? undefined : getSipaDepositGateway().records()
+  const { total } = potBalanceOf({
+    status: {
+      slots: (snapshot?.slots ?? []).map(BigInt),
+      held,
+      ended: snapshot?.ended ?? null,
+    },
+    fragment,
+    decimals,
+    ...(address && sync ? { arrivals: sync.potPendingArrivals(address) } : {}),
+    ...(records ? { records } : {}),
+  })
   const rate = savingsRate(price?.apy)
-  const cash = held > parked ? held - parked : 0n
-  const raised = dai(cash)
-  const position = potSavingsPosition(cash, raised, price, !snapshot?.ended)
+  const raised = dai(total)
+  const position = potSavingsPosition(total, raised, price, !snapshot?.ended)
   return {
     fragment,
     name: sanitizePotName(params.name) ?? name ?? "Pot",
@@ -234,7 +243,6 @@ async function summarise(fragment: string, name?: string): Promise<GroupPotSumma
     saves,
     ...(rate ? { rate } : {}),
     earned: sync && price && address ? sync.potEarned(address, held, price.sharePrice) : 0n,
-    onTheWay: dai(arriving),
     memberCount,
     need: approvalsNeeded(mode, threshold),
     creatorOnly: mode === "creator-only",
@@ -350,9 +358,6 @@ export function GroupPotCard({ group, desk }: { group: GroupRecord; desk?: boole
         </span>
       ) : (
         savings && <span className="ww-pot-hint">{savings}</span>
-      )}
-      {pot.onTheWay > 0n && (
-        <span className="ww-pot-hint">{money(pot.onTheWay, decimals)} on its way</span>
       )}
       <div className="ww-group-pot__buttons">
         <PrimaryGradientButton

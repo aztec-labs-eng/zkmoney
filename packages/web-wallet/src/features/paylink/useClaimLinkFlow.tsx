@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
 import { useAztecContext, useContractServiceContext, TxInFlightError } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { EmailMismatchError } from "@obsidion/sdk"
+import { EmailMismatchError, NeedsUserTap, type SigningOrigin } from "@obsidion/sdk"
 import {
   DEFAULT_CONTRACTS,
   WALLET_TOKEN_SYMBOL,
@@ -132,6 +132,7 @@ async function runClaim(
   link: PaymentLink,
   onStage: (stage: ClaimStage) => void,
   fundRegistration: boolean,
+  origin: SigningOrigin,
   signal?: AbortSignal,
 ): Promise<string> {
   try {
@@ -148,9 +149,10 @@ async function runClaim(
         signal,
       )
     }
-    const txHash = fundRegistration
-      ? await claimSponsoredLink(deps, fragment, onStage, zkProof, { fundRegistration: true })
-      : await claimSponsoredLink(deps, fragment, onStage, zkProof)
+    const txHash = await claimSponsoredLink(deps, fragment, onStage, zkProof, {
+      ...(fundRegistration && { fundRegistration: true }),
+      origin,
+    })
     // A link that funds the name stays stashed: its review reports the claim and the registration
     // until the funds land, and the continuation it names claims nothing twice.
     if (!fundRegistration) clearClaimStash(fragment)
@@ -162,6 +164,7 @@ async function runClaim(
     } else if (
       !(e instanceof EmailMismatchError) &&
       !isPasskeyCancelled(e) &&
+      !(e instanceof NeedsUserTap) &&
       !(e instanceof GoogleSignInCancelled)
     ) {
       console.error("paylink claim failed", e)
@@ -407,6 +410,8 @@ export function useClaimLinkFlow(
           if (live() && s !== "proving" && s !== "submitting") setBeat(s)
         },
         continuation !== null,
+        // Home's own try never raises the passkey: one that needs it waits for the review's Claim.
+        auto ? "background" : "tap",
         signIn.signal,
       ).then(
         () => {
@@ -437,7 +442,11 @@ export function useClaimLinkFlow(
             autoClaimGaveUp(owned)
             openClaimPrompt(owned)
           }
-          if (isPasskeyCancelled(e) || e instanceof GoogleSignInCancelled) {
+          if (
+            isPasskeyCancelled(e) ||
+            e instanceof NeedsUserTap ||
+            e instanceof GoogleSignInCancelled
+          ) {
             if (live()) setClaiming(false)
             return
           }

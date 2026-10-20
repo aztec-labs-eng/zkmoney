@@ -1,7 +1,9 @@
 /**
- * The background side of a pot that saves: finding arrivals and crediting them, the payout tickets that
- * let anyone push a member's slot to them, claiming what those pushes land, and a driver that runs one
- * pass per pot at a time. Fronts compose these with the sdk's `PaylinkService` calls.
+ * The background side of a pot that saves: finding and parking arrivals, the L1 deposit addresses and
+ * their rebroadcast, the payout tickets that let anyone push a member's slot to them, claiming what
+ * those pushes land, and a driver that runs one pass per pot at a time. None of it signs a pot tx:
+ * credits and pushes go out only inside a tapped run. Fronts compose these with the sdk's
+ * `PaylinkService` calls.
  */
 import { AztecAddress, type EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -18,7 +20,6 @@ import {
   skyEscrowArgsToWire,
   skyEscrowRun,
   type PayoutTicket,
-  type PotAction,
   type PotArrival,
   type PotOutDestination,
   type PotOutLeg,
@@ -77,6 +78,14 @@ export function pendingPotArrivals(arrivals: PotArrival[], credited: boolean[]):
   return arrivals.filter((_, i) => !credited[i])
 }
 
+const arrivalKey = (a: PotArrival) => `${a.memberIndex}:${a.leafIndex}:${a.amount}`
+
+/** The credits a proposal names that this wallet's own scan does not hold. A signer refuses any. */
+export function unknownPotCredits(credits: PotArrival[], scanned: PotArrival[]): PotArrival[] {
+  const seen = new Set(scanned.map(arrivalKey))
+  return credits.filter((c) => !seen.has(arrivalKey(c)))
+}
+
 const sum = (values: bigint[]) => values.reduce((a, b) => a + b, 0n)
 
 /**
@@ -109,58 +118,23 @@ export function potDaiValues(
   }
 }
 
-/** A proposal as the credit pause rule sees it. */
-export interface PotProposalState {
-  action: PotAction
-  /** Neither run, cancelled nor superseded, and before its deadline. */
-  live: boolean
-}
-
-/**
- * Background credits wait while a close, refund or sweep is live or any run is in flight: those check
- * the slot sum their signers saw, and a credit landing first would make the run revert.
- */
-export function potCreditsPaused(proposals: PotProposalState[], runInFlight: boolean): boolean {
-  if (runInFlight) return true
-  return proposals.some(
-    (p) => p.live && (p.action === "close" || p.action === "refund" || p.action === "sweep"),
-  )
-}
-
-/** What a background pass credits: nothing while paused, and arrivals under `minimum` only with others. */
-export function planPotCredits(
-  pending: PotArrival[],
-  opts: { paused: boolean; minimum?: bigint },
-): PotArrival[] {
-  if (opts.paused || pending.length === 0) return []
-  const minimum = opts.minimum ?? 0n
-  return pending.some((a) => a.amount >= minimum) ? pending : []
-}
-
-export interface PotSavingsPassDeps {
+export interface PotSavingsScanDeps {
   /** Arrivals under the pot's member commitments. */
   scan(): Promise<PotArrival[]>
   /** The pot's arrival nullifier read, in order. */
   credited(arrivals: PotArrival[]): Promise<boolean[]>
   /** Parks one arrival for the pot; throws while its message has not reached L2. */
   park(arrival: PotArrival): Promise<void>
-  credit(arrivals: PotArrival[]): Promise<string[]>
-  paused(): Promise<boolean>
-  /** Pays credited slots out after close or the refund date. */
-  push(): Promise<string[]>
-  minimum?: bigint
 }
 
 /**
- * One background pass: find arrivals, park each for the pot, credit the parked ones unless paused, then
- * push what the slots owe. An arrival that cannot be parked yet waits for the next pass.
+ * One read-only pass: find arrivals not credited yet and park each for the pot, so a run can move
+ * it. An arrival that cannot be parked yet waits for the next pass. Sends no tx.
  */
-export async function runPotSavingsPass(deps: PotSavingsPassDeps): Promise<{
+export async function scanPotSavings(deps: PotSavingsScanDeps): Promise<{
   pending: PotArrival[]
   /** The pending arrivals parked to the pot: in its balance, not in a slot yet. */
   parked: PotArrival[]
-  creditTxs: string[]
-  pushTxs: string[]
 }> {
   const arrivals = await deps.scan()
   const pending = pendingPotArrivals(arrivals, await deps.credited(arrivals))
@@ -173,12 +147,7 @@ export async function runPotSavingsPass(deps: PotSavingsPassDeps): Promise<{
       // Not on L2 yet.
     }
   }
-  const plan = planPotCredits(parked, { paused: await deps.paused(), minimum: deps.minimum })
-  const creditTxs = plan.length > 0 ? await deps.credit(plan) : []
-  const credited = new Set(plan.map((a) => a.leafIndex))
-  const pushTxs = await deps.push()
-  const left = (a: PotArrival) => !credited.has(a.leafIndex)
-  return { pending: pending.filter(left), parked: parked.filter(left), creditTxs, pushTxs }
+  return { pending, parked }
 }
 
 // ── L1 deposit addresses ─────────────────────────────────────────────────────
@@ -213,6 +182,51 @@ export async function buildPotDepositEscrow(args: {
   }
   const { escrow, run } = skyEscrowRun(args.factory, escrowArgs, args.dai)
   return { escrow: escrow.toString() as Address, escrowArgs, run }
+}
+
+/** A deposit address is shown again only this long after it was made: the relayer drops a waiting
+ * run after 14 days. */
+export const POT_DEPOSIT_ADDRESS_REUSE_MS = 12 * 24 * 3_600_000
+
+/**
+ * Whether the newest deposit address may be shown again: nothing has reached it, it is young, and
+ * its tip still covers a fresh quote. Each run moves the escrow's whole balance once, so a funded
+ * address gives way to the next counter.
+ */
+export function potDepositAddressReusable(args: {
+  createdAtMs: number
+  fundedAtMs?: number
+  balance: bigint
+  tipCovers: boolean
+  nowMs: number
+}): boolean {
+  return (
+    args.tipCovers &&
+    args.fundedAtMs === undefined &&
+    args.balance === 0n &&
+    args.nowMs - args.createdAtMs < POT_DEPOSIT_ADDRESS_REUSE_MS
+  )
+}
+
+/** How often one deposit address's run is broadcast again. */
+export const POT_DEPOSIT_REBROADCAST_MS = 30 * 60_000
+
+/**
+ * Whether an escrow's run should be broadcast again: it holds more than its tip, and its last
+ * broadcast is old enough that the relayer has run or dropped it. The relayer reopens the run from
+ * the newer broadcast, which covers a second deposit and the 14-day drop. The broadcast is unsigned.
+ */
+export function potDepositNeedsRebroadcast(args: {
+  balance: bigint
+  relayerTip: bigint
+  broadcastAtMs?: number
+  nowMs: number
+}): boolean {
+  if (args.balance <= args.relayerTip) return false
+  return (
+    args.broadcastAtMs === undefined ||
+    args.nowMs - args.broadcastAtMs >= POT_DEPOSIT_REBROADCAST_MS
+  )
 }
 
 /** Counters with no used address in a row before a restore stops looking. */
@@ -595,7 +609,7 @@ export async function landPotPaid(args: {
 // ── Driver ───────────────────────────────────────────────────────────────────
 
 export interface PotRunDriverOptions {
-  /** One pass for one pot: credits, parks, pushes, claims. */
+  /** One read-only pass for one pot: scans, parks, claims. */
   run: (pot: string) => Promise<void>
   /** Waits between failed passes; the last repeats. */
   retryDelaysMs?: number[]

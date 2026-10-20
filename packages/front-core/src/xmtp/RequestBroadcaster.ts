@@ -17,7 +17,6 @@ import {
   buildPaymentRequest,
   buildPaymentRequestAccepted,
   buildPaymentRequestDeclined,
-  buildPotAddress,
   buildPotJoin,
   buildPotPaid,
   buildPotPayoutTicket,
@@ -210,13 +209,6 @@ export class RequestBroadcaster {
   ): Promise<BroadcastStatus> {
     const { recipientXmtpAddress, ...args } = input
     return this.send(recipientXmtpAddress, () => buildPotPayoutTicket(args))
-  }
-
-  async broadcastPotAddress(
-    input: PotSavingsBroadcast<typeof buildPotAddress>,
-  ): Promise<BroadcastStatus> {
-    const { recipientXmtpAddress, ...args } = input
-    return this.send(recipientXmtpAddress, () => buildPotAddress(args))
   }
 
   async broadcastPotPaid(

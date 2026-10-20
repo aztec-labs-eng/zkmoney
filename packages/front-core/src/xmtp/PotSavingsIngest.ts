@@ -1,11 +1,10 @@
 /**
- * Verified ingestion of the pot savings messages. A `pot-payout-ticket` or `pot-address` is stored only
- * when this device holds the pot, the sender's tag binds to the DM peer and to the roster member at the
- * claimed slot, and (for a ticket) the slot's pot key signed it for this chain. A `pot-paid` reaches
- * someone outside the pot, so only its sender binding is checked; the claim itself proves the rest.
+ * Verified ingestion of the pot savings messages. A `pot-payout-ticket` is stored only when this device
+ * holds the pot, the sender's tag binds to the DM peer and to the roster member at the claimed slot,
+ * and the slot's pot key signed it for this chain. A `pot-paid` reaches someone outside the pot, so
+ * only its sender binding is checked; the claim itself proves the rest.
  */
 import type {
-  AztecPotAddressContent,
   AztecPotPaidContent,
   AztecPotPayoutTicketContent,
   PayoutTicketWire,
@@ -29,8 +28,6 @@ export interface PotTicketVerifier {
 }
 
 export interface PotSavingsSinks {
-  /** A member's gossiped L1 address, so any member's wallet can run it. True when new. */
-  address?(content: AztecPotAddressContent): Promise<boolean>
   /** A payout to this account from a pot it is not in. True when new. */
   paid?(content: AztecPotPaidContent): Promise<boolean>
 }
@@ -49,7 +46,7 @@ export class PotSavingsIngest {
   ) {}
 
   async ingest(
-    content: AztecPotPayoutTicketContent | AztecPotAddressContent | AztecPotPaidContent,
+    content: AztecPotPayoutTicketContent | AztecPotPaidContent,
     senderXmtpAddresses: readonly string[] | undefined,
   ): Promise<RequestReceiveStatus> {
     if (content.kind === "pot-paid") {
@@ -68,13 +65,6 @@ export class PotSavingsIngest {
     if (!memberAddress || !pubkey) return { status: "ignored", reason: "invalid-pot-savings" }
     const gate = await this.bound(content.senderTag, senderXmtpAddresses, memberAddress)
     if (gate) return gate
-
-    if (content.kind === "pot-address") {
-      if (!this.sinks.address) return { status: "ignored", reason: "pot-savings-unavailable" }
-      return (await this.sinks.address(content))
-        ? { status: "accepted", kind: content.kind }
-        : { status: "duplicate" }
-    }
 
     let valid
     try {

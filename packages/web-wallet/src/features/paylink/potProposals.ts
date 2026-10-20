@@ -2,7 +2,12 @@
  * Pure rules behind the pot composers and the approval list: grouping signatures into proposals,
  * the default debits and shares, the signer-side solvency check, and how a proposal reads.
  */
-import { potProposalFromWire, potProposalProblem, type PotProposal } from "@obsidion/sdk"
+import {
+  potProposalFromWire,
+  potProposalProblem,
+  type PotArrival,
+  type PotProposal,
+} from "@obsidion/sdk"
 import type { SplitLinkStatus, SplitPayoutMode } from "@obsidion/core/types"
 import type { PotSignatureRow } from "@obsidion/front-core"
 
@@ -111,26 +116,37 @@ export function centShares(shares: bigint[], decimals: number): bigint[] {
   return out
 }
 
-/** Each member's money in the pot: their slot plus deposits by address matched to them. */
-export function potAddedByMember(slots: bigint[], byAddress: bigint[]): bigint[] {
-  return slots.map((slot, i) => slot + (byAddress[i] ?? 0n))
-}
-
 /** What a move into or out of a pot that saves usually takes. */
 export const POT_MOVE_MINUTES = 40
 export const POT_MOVE_ETA = `Usually about ${POT_MOVE_MINUTES} min`
 
 export interface PotFunds {
-  /** What the pot holds that a proposal may move: its balance less arrivals not credited yet. */
-  cash: bigint
+  /** What the pot holds that a run can move now, parked arrivals included. */
+  spendable: bigint
   /** Credits not yet pushed. */
   pending: bigint
   slots: bigint[]
+  /** A pot that saves: parked arrivals not credited yet, which a run counts first. */
+  credits: PotArrival[]
   /** Approved actions run so far. */
   actions?: number
 }
 
 const sum = (values: bigint[]) => values.reduce((a, b) => a + b, 0n)
+
+const creditKey = (a: PotArrival) => `${a.memberIndex}:${a.leafIndex}:${a.amount}`
+
+/** Each slot as a run sees it once it has counted every parked arrival. */
+export function potSlotsWithCredits(funds: Pick<PotFunds, "slots" | "credits">): bigint[] {
+  const slots = [...funds.slots]
+  for (const a of funds.credits) slots[a.memberIndex] = (slots[a.memberIndex] ?? 0n) + a.amount
+  return slots
+}
+
+/** What a close, refund or sweep's signers must name as `slotsTotal` when it counts `credits`. */
+export function potSlotsTotal(funds: Pick<PotFunds, "slots">, credits: PotArrival[] = []): bigint {
+  return sum(funds.slots) + sum(credits.map((a) => a.amount))
+}
 
 /** What `p` sends out of the pot as payments: its legs and its burn. */
 const outflowOf = (p: PotProposal) => sum(p.legs.map((leg) => leg.amount)) + (p.out?.amount ?? 0n)
@@ -138,7 +154,9 @@ const outflowOf = (p: PotProposal) => sum(p.legs.map((leg) => leg.amount)) + (p.
 /**
  * Why the pot cannot cover `p`, or null. Slots and payouts are claims, not money, so a proposal is
  * signed only if what the pot holds still covers every claim after it runs. A close, refund or
- * sweep also names the slot sum and action count its signers saw, and runs only against them.
+ * sweep also names the slot sum and action count its signers saw, counting the arrivals it credits
+ * first, and runs only against them. An arrival already credited is in the slots; one this wallet
+ * has not seen makes the sum disagree.
  */
 export function potShortfall(
   p: PotProposal,
@@ -146,34 +164,40 @@ export function potShortfall(
   fmt: (v: bigint) => string,
 ): string | null {
   const outflow = outflowOf(p)
+  const open = new Set(funds.credits.map(creditKey))
+  const counted = (p.credits ?? []).filter((a) => open.has(creditKey(a)))
   if (
     (p.action === "close" || p.action === "refund" || p.action === "sweep") &&
-    (p.slotsTotal !== sum(funds.slots) || (p.approvedActions ?? 0) !== (funds.actions ?? 0))
+    (p.slotsTotal !== potSlotsTotal(funds, counted) ||
+      (p.approvedActions ?? 0) !== (funds.actions ?? 0))
   ) {
-    return "The pot changed since this was proposed. Propose it again."
+    return counted.length < (p.credits?.length ?? 0)
+      ? "Your wallet hasn't seen every add in this yet. Try again in a minute."
+      : "The pot changed since this was proposed. Propose it again."
   }
+  const slots = sum(potSlotsWithCredits(funds))
   switch (p.action) {
     case "pay": {
-      if (funds.cash < outflow) return `The pot holds ${fmt(funds.cash)}.`
-      const slotsAfter = sum(funds.slots.map((s, i) => s - (p.debits[i] ?? 0n)))
-      if (funds.cash - outflow < slotsAfter + funds.pending) {
+      if (funds.spendable < outflow) return `The pot holds ${fmt(funds.spendable)}.`
+      const slotsAfter = slots - sum(p.debits)
+      if (funds.spendable - outflow < slotsAfter + funds.pending) {
         return "That would leave less in the pot than members have added."
       }
       return null
     }
     case "close": {
-      const payable = funds.cash - funds.pending
+      const payable = funds.spendable - funds.pending
       if (outflow + sum(p.shares) !== payable) return `Amounts must add up to ${fmt(payable)}.`
       return null
     }
     case "refund": {
-      const need = funds.pending + sum(funds.slots) + sum(p.shares)
-      if (funds.cash < need) return `The pot needs ${fmt(need)} to refund everyone.`
+      const need = funds.pending + slots + sum(p.shares)
+      if (funds.spendable < need) return `The pot needs ${fmt(need)} to refund everyone.`
       return null
     }
     case "sweep":
-      if (funds.cash - outflow < funds.pending + sum(p.shares)) {
-        return `The pot holds ${fmt(funds.cash - funds.pending)} to send back.`
+      if (funds.spendable - outflow < funds.pending + sum(p.shares)) {
+        return `The pot holds ${fmt(funds.spendable - funds.pending)} to send back.`
       }
       return null
     default:

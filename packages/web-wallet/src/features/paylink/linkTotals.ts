@@ -9,9 +9,14 @@
  */
 import { useEffect, useRef, useState } from "react"
 import type { SplitLinkStatus } from "@obsidion/core/types"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { money } from "@obsidion/front-core"
+import { getConfig } from "../../config/env"
+import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { createLiveRefresher } from "./liveRefresh"
-import { splitLinkStatus } from "./splitLink"
+import { potBalanceOf } from "./potBalanceView"
+import { paylinkEscrowAddress } from "./potRoster"
+import { splitLinkStatus, type SplitLinkDeps } from "./splitLink"
 import type { LinkRecord } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 
@@ -32,10 +37,10 @@ function stateOf(balance: bigint, ledgerRows: number): LinkTotal["state"] {
   return balance > 0n || ledgerRows > 0 ? "open" : "unsynced"
 }
 
-export function potTotalOf(status: SplitLinkStatus): LinkTotal {
+/** `total`: the computed balance, adds no slot holds yet included; what the pot holds otherwise. */
+export function potTotalOf(status: SplitLinkStatus, total: bigint = status.held): LinkTotal {
   const ledgerRows = status.contributions.length + status.pendingPayouts.length
-  // Cash covers the slots plus deposits by address, unless some of it sits in savings.
-  const balance = status.held > status.potTotal ? status.held : status.potTotal
+  const balance = total > status.potTotal ? total : status.potTotal
   return {
     state: status.settled ? "settled" : stateOf(balance, ledgerRows),
     balance,
@@ -66,6 +71,21 @@ export function linkRowDetail(
   if (total.state === "settled") return `${total.settledLabel} · ${members}`
   if (total.state === "unsynced") return record.detail
   return `${money(total.balance, decimals)} · ${members}`
+}
+
+/** A row's total with every add this wallet has seen, counted on chain or not. */
+async function liveTotal(deps: SplitLinkDeps, fragment: string): Promise<LinkTotal> {
+  const { params, status } = await splitLinkStatus(deps, fragment)
+  const saves = !!params.potArrivalPortal && !params.potArrivalPortal.isZero()
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const seen = saves
+    ? {
+        arrivals: (await import("./potSavingsSync")).potPendingArrivals(
+          (await paylinkEscrowAddress(fragment, params)).toString(),
+        ),
+      }
+    : { records: getSipaDepositGateway().records() }
+  return potTotalOf(status, potBalanceOf({ status, fragment, decimals, ...seen }).total)
 }
 
 /** Survives navigation so returning to the list paints the last-known totals immediately. */
@@ -100,10 +120,7 @@ export function useLinkTotals(records: LinkRecord[]): Map<string, LinkTotal> {
       await Promise.all(
         shared.map(async (record) => {
           try {
-            cache.set(
-              record.fragment,
-              potTotalOf((await splitLinkStatus(reader, record.fragment)).status),
-            )
+            cache.set(record.fragment, await liveTotal(reader, record.fragment))
           } catch {
             // An unreadable row keeps its stored detail; one bad fragment never blocks the rest.
           }

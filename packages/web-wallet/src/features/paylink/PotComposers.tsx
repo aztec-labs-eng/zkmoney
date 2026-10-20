@@ -47,6 +47,8 @@ import {
   defaultPotShares,
   describePotProposal,
   potShortfall,
+  potSlotsTotal,
+  potSlotsWithCredits,
   type PotFunds,
   type PotProposalGroup,
 } from "./potProposals"
@@ -69,11 +71,11 @@ export interface PotView {
   funds: PotFunds
   /** The pot's goal, when it has one. */
   goal?: bigint
-  /** What each member put in: contributions plus deposits by address. */
+  /** What each member put in, counted on chain or not. */
   contributed: bigint[]
-  /** What each member still has in the pot: their slot plus deposits by address. */
+  /** What each member still has in the pot, counted on chain or not. */
   added: bigint[]
-  /** Deposits by address, per member. */
+  /** A DAI pot's claimed deposits by address, per member: in no slot. */
   byAddress: bigint[]
   /** What no slot or deposit address accounts for, e.g. a plain transfer to the pot. */
   unattributed: bigint
@@ -439,7 +441,7 @@ export function PotAddView({
             ` Send ${daiCount(depositAddress.minimum, view.decimals)} to ${daiCount(
               TX_AMOUNT_CAP,
               view.decimals,
-            )} DAI at a time.`}
+            )} DAI in one go. The next deposit gets a new address.`}
         </span>
         {depositAddress ? (
           <>
@@ -553,13 +555,13 @@ export function PotPayView({
     if (!view.saves) {
       return newPotProposal("pay", view.memberCount, {
         legs: [{ to: recipient, amount: atomic }],
-        debits: defaultPotDebits(view.funds.slots, atomic),
+        debits: defaultPotDebits(potSlotsWithCredits(view.funds), atomic),
         ...extra,
       })
     }
     const shares = out?.amount ?? outShares ?? 0n
     return newPotProposal("pay", view.memberCount, {
-      debits: defaultPotDebits(view.funds.slots, shares),
+      debits: defaultPotDebits(potSlotsWithCredits(view.funds), shares),
       ...(out ? { out } : {}),
       ...extra,
     })
@@ -579,7 +581,9 @@ export function PotPayView({
         (view.saves ? null : batchProblem(sized, view.memberCount))
       : null)
   const after =
-    outShares !== undefined ? view.funds.cash - (view.saves ? outShares : atomic!) : view.funds.cash
+    outShares !== undefined
+      ? view.funds.spendable - (view.saves ? outShares : atomic!)
+      : view.funds.spendable
 
   const submit = async () => {
     setBuildError(undefined)
@@ -684,7 +688,7 @@ export function PotPayView({
           }}
         />
         <span className="ww-pot-hint" data-tone={amountError ? "pink" : undefined}>
-          {amountError ?? `${view.fmt(view.funds.cash)} in the pot`}
+          {amountError ?? `${view.fmt(view.funds.spendable)} in the pot`}
         </span>
       </div>
       <div className="ww-pay__summary ww-pot-summary--tight">
@@ -743,7 +747,7 @@ export function PotCloseView({
   const tab = view.groupTab?.settle
   const tags = view.params.memberTags ?? []
   const [settle, setSettle] = useState(!!tab)
-  const payable = view.funds.cash - view.funds.pending
+  const payable = view.funds.spendable - view.funds.pending
   // A pot that saves pays out shares; the custom fields hold DAI.
   const asText = (shares: bigint) => plainAmount(view.toDai(shares), view.decimals)
   const parsed =
@@ -768,7 +772,7 @@ export function PotCloseView({
     valid && !tabProblem
       ? newPotProposal("close", view.memberCount, {
           shares,
-          slotsTotal: sum(view.funds.slots),
+          ...countedCredits(view.funds),
           approvedActions: view.funds.actions,
           ...(settle && tab ? { settles: tab.settles } : {}),
         })
@@ -879,6 +883,16 @@ export function PotCloseView({
   )
 }
 
+/** A close or refund counts every parked arrival first, so its slot sum includes them. */
+function countedCredits(
+  funds: PotFunds,
+): Pick<PotProposal, "slotsTotal"> & Partial<Pick<PotProposal, "credits">> {
+  return {
+    slotsTotal: potSlotsTotal(funds, funds.credits),
+    ...(funds.credits.length > 0 && { credits: funds.credits }),
+  }
+}
+
 /** Custom DAI amounts turned to shares miss the pot by a few units; the last row takes them. */
 const ROUNDING_SLACK = 10n ** 6n
 
@@ -927,15 +941,14 @@ export function PotRefundView({
 }) {
   // Money no slot holds rides the refund as extras: deposits by address go to whoever they belong
   // to, and anything else in proportion to what each member added.
-  const extras = view.saves
-    ? defaultPotShares("added", view.funds.slots, view.unattributed)
-    : view.byAddress
+  const slots = potSlotsWithCredits(view.funds)
+  const extras = view.saves ? defaultPotShares("added", slots, view.unattributed) : view.byAddress
   const proposal = newPotProposal("refund", view.memberCount, {
     shares: extras,
-    slotsTotal: sum(view.funds.slots),
+    ...countedCredits(view.funds),
     approvedActions: view.funds.actions,
   })
-  const amounts = view.funds.slots.map((slot, i) => slot + (extras[i] ?? 0n))
+  const amounts = slots.map((slot, i) => slot + (extras[i] ?? 0n))
   const problem =
     potShortfall(proposal, view.funds, view.fmt) ?? batchProblem(proposal, view.memberCount)
   return (

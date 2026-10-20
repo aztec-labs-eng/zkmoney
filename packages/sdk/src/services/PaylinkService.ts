@@ -20,6 +20,9 @@ import {
 import { MAX_SPONSORED_CALLS } from "../feePaymentMethod/sponsoredCall.js"
 import {
   type ClaimSponsorContext,
+  type SigningOrigin,
+  type SponsoredBatchAuthorization,
+  assertUserTap,
   authorizeSponsoredBatch,
   chainInfoFields,
   contractClassWitness,
@@ -97,6 +100,7 @@ import {
   type PotProposal,
 } from "./paylink/potSigning.js"
 import {
+  estimatePotBatch,
   maxInlinePotPushes,
   maxPotCredits,
   maxPotPushes,
@@ -395,16 +399,25 @@ export interface PotExecuteOptions {
   outflow?: PotOutflow
   /** A pot that saves: the tickets its payout pushes use. */
   tickets?: PotTicketSource
-  /** After a close, refund or sweep, push every credited slot until none is left. Default true. */
-  pushCredits?: boolean
+  /** A pay of a pot that saves: the parked arrivals it may credit to cover its debits, when the
+   * proposal names none. */
+  arrivals?: PotArrival[]
+  origin?: SigningOrigin
 }
 
-/** What running a proposal sent: its tx and the payout pushes that followed it. */
+/** The payout pushes after a run, sent with no further signature. */
+export interface PotFollowUps {
+  txHashes: string[]
+  /** Why they stopped. The run itself landed; any member's tap sends the rest. */
+  error?: unknown
+}
+
+/** What running a proposal sent: the credits before it, its tx, and the pushes still going out. */
 export interface PotExecution {
   txHash: string
-  pushTxHashes: string[]
-  /** Why the pushes after the run stopped. The run itself landed; any member's wallet pushes the rest. */
-  pushError?: unknown
+  creditTxHashes: string[]
+  /** Never rejects. */
+  followUps: Promise<PotFollowUps>
 }
 
 export class PaylinkService extends ServiceBase {
@@ -1486,6 +1499,7 @@ export class PaylinkService extends ServiceBase {
       account.getAuthProvider(),
       [intentHash],
       { chainId, version },
+      "tap",
     )
     const op = await buildSponsoredTeeOperation(
       {
@@ -1586,6 +1600,9 @@ export class PaylinkService extends ServiceBase {
       withdraw?: PaylinkClaimWithdraw
       /** Calls the enclave does not sign that ride the claim batch, e.g. a SIPA broadcast. */
       broadcasts?: ContractFunctionInteraction[]
+      /** A claim the wallet starts by itself passes "background": it throws `NeedsUserTap` where a
+       * signature is needed. */
+      origin?: SigningOrigin
     },
   ): Promise<string> {
     const isEmail = claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
@@ -1803,6 +1820,7 @@ export class PaylinkService extends ServiceBase {
       operationId?: string
       voucher?: VoucherClaimOptions
       withdraw?: PaylinkClaimWithdraw
+      origin?: SigningOrigin
     },
     extra?: Pick<
       SponsoredTeeOperationArgs,
@@ -1856,6 +1874,7 @@ export class PaylinkService extends ServiceBase {
           account.getAuthProvider(),
           intentHashes,
           { chainId, version },
+          options?.origin ?? "tap",
         )
     // The voucher is the escrow's note, so the escrow pays; the account still authorizes its calls.
     const payer = options?.voucher ? instance.address : user
@@ -1959,6 +1978,7 @@ export class PaylinkService extends ServiceBase {
       account.getAuthProvider(),
       [refundIntentHash],
       { chainId, version },
+      "tap",
     )
     const op = await buildSponsoredTeeOperation(
       {
@@ -2678,10 +2698,38 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
+   * The arrivals a run credits, none already credited. A close, refund or sweep credits the ones its
+   * signers counted into `slotsTotal`. A pay credits each debited member's arrivals until their slot
+   * covers the debit.
+   */
+  private async potRunCredits(
+    params: PaylinkParams,
+    proposal: PotProposal,
+    contract: Contract,
+    account: Account,
+    arrivals: PotArrival[] | undefined,
+  ): Promise<PotArrival[]> {
+    const named = proposal.credits ?? (proposal.action === "pay" ? arrivals : undefined) ?? []
+    if (named.length === 0 || proposal.action === "cancel") return []
+    assert(this.splitSaves(params), "only a pot that saves credits arrivals")
+    const credited = await this.creditedSplitArrivals(params, named)
+    const open = named.filter((_, i) => !credited[i])
+    if (proposal.action !== "pay") return open
+    const { totals } = await this.readSplitSlots(params, contract, account)
+    const covered = [...totals]
+    return open.filter((arrival) => {
+      const i = arrival.memberIndex
+      if (covered[i]! >= (proposal.debits[i] ?? 0n)) return false
+      covered[i] = covered[i]! + arrival.amount
+      return true
+    })
+  }
+
+  /**
    * Run an approved proposal from this account, with the members' signatures over it (see
    * `signPotProposal`): multisig pots need `threshold` of them, creator-only pots the creator's.
-   * A close, refund or sweep then pushes every credited slot to its member unless
-   * `pushCredits` is false. Resolves once every tx is mined.
+   * Credits go out first, then the run; a close, refund or sweep then pushes every credited slot to
+   * its member in `followUps`. Resolves once the run is mined.
    */
   public async executePotProposal(
     params: PaylinkParams,
@@ -2695,18 +2743,32 @@ export class PaylinkService extends ServiceBase {
       sponsored: false,
       outflow: options?.outflow,
     })
+    const credits = await this.potRunCredits(
+      params,
+      proposal,
+      run.pot.contract,
+      this.sender,
+      options?.arrivals,
+    )
+    const creditTxHashes =
+      credits.length > 0
+        ? await this.creditSplitArrivals(params, credits, { operationId: options?.operationId })
+        : []
     const txHash = await this.sendPotCall(run, options)
-    if (!run.credits || options?.pushCredits === false) return { txHash, pushTxHashes: [] }
     return {
       txHash,
-      ...(await this.followUpPushes(params, {
-        outflow: options?.outflow,
-        tickets: options?.tickets,
-      })),
+      creditTxHashes,
+      followUps: run.credits
+        ? this.followUpPushes(params, { outflow: options?.outflow, tickets: options?.tickets })
+        : Promise.resolve({ txHashes: [] }),
     }
   }
 
-  /** Sponsored twin of {@link executePotProposal}; the pushes that follow are sponsored too. */
+  /**
+   * Sponsored twin of {@link executePotProposal}, under one signature: the account signs the run
+   * first, inside the tap, and every other tx it sends (credits before, pushes after) needs none.
+   * Nothing is sent if the signature is refused. A credit that fits rides the run's own batch.
+   */
   public async executeSponsoredPotProposal(
     params: PaylinkParams,
     proposal: PotProposal,
@@ -2714,16 +2776,49 @@ export class PaylinkService extends ServiceBase {
     sponsor: PaylinkSponsorContext,
     options?: { operationId?: string } & PotExecuteOptions,
   ): Promise<PotExecution> {
+    const account = this.asObsidionAccount()
     const run = await this.buildPotRun(params, proposal, signatures, {
-      executor: this.asObsidionAccount().getAddress(),
+      executor: account.getAddress(),
       authwitNonce: Fr.random(),
       sponsored: true,
       outflow: options?.outflow,
     })
-    const txHash = await this.sendSponsoredEscrowBatch({
+    const authorization = await this.authorizePotCall(
+      run.pot.instance,
+      run.interaction,
       sponsor,
+      options?.origin ?? "tap",
+    )
+    const sponsors = sponsorRun(sponsor)
+    const credits = await this.potRunCredits(
+      params,
+      proposal,
+      run.pot.contract,
+      account,
+      options?.arrivals,
+    )
+    const memberCount = this.splitRosterOf(params).members.length
+    const inline =
+      !run.spends &&
+      credits.length > 0 &&
+      credits.length <= maxPotCredits({ memberCount, sponsored: true }) &&
+      estimatePotBatch(proposal, {
+        memberCount,
+        sponsored: true,
+        credits: {
+          arrivals: credits.length,
+          slots: new Set(credits.map((a) => a.memberIndex)).size,
+        },
+      }).fits
+    const creditTxHashes = inline
+      ? []
+      : await this.sendSponsoredCredits(params, credits, sponsors, options?.operationId)
+    const txHash = await this.sendSponsoredEscrowBatch({
+      sponsor: sponsors.next(),
       instance: run.pot.instance,
       interaction: run.interaction,
+      authorization,
+      preCalls: inline ? [this.creditCall(params, run.pot.contract, credits)] : undefined,
       escrowSpendKeys: run.spends ? run.pot.paylinkKeys : undefined,
       messagesFromEscrow: true,
       withdrawal: run.withdrawal,
@@ -2731,26 +2826,30 @@ export class PaylinkService extends ServiceBase {
       kind: run.withdrawal ? "withdraw" : "send",
       operationId: options?.operationId,
     })
-    if (!run.credits || options?.pushCredits === false) return { txHash, pushTxHashes: [] }
+    sponsors.landed()
     return {
       txHash,
-      ...(await this.followUpPushes(params, {
-        sponsor,
-        outflow: options?.outflow,
-        tickets: options?.tickets,
-      })),
+      creditTxHashes,
+      followUps: run.credits
+        ? this.followUpPushes(params, {
+            sponsor: sponsors.next(),
+            outflow: options?.outflow,
+            tickets: options?.tickets,
+            operationId: options?.operationId,
+          })
+        : Promise.resolve({ txHashes: [] }),
     }
   }
 
-  /** The pushes after a run. They never fail the run, which has already landed. */
+  /** The pushes after a run. They never reject: the run has already landed. */
   private async followUpPushes(
     params: PaylinkParams,
     options: Parameters<PaylinkService["pushSplitCredits"]>[1],
-  ): Promise<Omit<PotExecution, "txHash">> {
+  ): Promise<PotFollowUps> {
     try {
-      return { pushTxHashes: await this.pushSplitCredits(params, options) }
-    } catch (pushError) {
-      return { pushTxHashes: [], pushError }
+      return { txHashes: await this.pushSplitCredits(params, options) }
+    } catch (error) {
+      return { txHashes: [], error }
     }
   }
 
@@ -2852,12 +2951,12 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * Push every credited slot to its member, in as many txs as it takes (a slot over the per-tx cap
-   * needs one push per cap). Any member may run it: whoever executed a close does, and any wallet
-   * that finds credits left after close does too. `afterRefundDate` also pushes open slots, which the
-   * contract allows once the refund date has passed. A pot that saves pushes one slot per tx by
-   * `push_out`, each to its owner's newest valid ticket; a slot with no such ticket waits, and one
-   * under its ticket's minimum goes to its member as zk-sUSDS by `push`. A failed push is retried
-   * while the slots still change, since other members push the same slots. Returns the tx hashes.
+   * needs one push per cap). Any member may run it from a tap; no tx it sends is signed by the
+   * account. `afterRefundDate` also pushes open slots, which the contract allows once the refund date
+   * has passed. `arrivals` are credited first. A pot that saves pushes one slot per tx by `push_out`,
+   * each to its owner's newest valid ticket; a slot with no such ticket, or under its minimum, goes
+   * to its member as zk-sUSDS by `push`. A failed push is retried while the slots still change, since
+   * other members push the same slots. Returns the tx hashes.
    */
   public async pushSplitCredits(
     params: PaylinkParams,
@@ -2867,6 +2966,7 @@ export class PaylinkService extends ServiceBase {
       operationId?: string
       outflow?: PotOutflow
       tickets?: PotTicketSource
+      arrivals?: PotArrival[]
     },
   ): Promise<string[]> {
     const memberCount = this.splitRosterOf(params).members.length
@@ -2875,7 +2975,18 @@ export class PaylinkService extends ServiceBase {
     const account = options?.sponsor ? this.asObsidionAccount() : this.sender
     const batchSize = maxPotPushes({ memberCount, sponsored: Boolean(options?.sponsor), saves })
     assert(batchSize > 0, "a payout push does not fit one tx")
+    const sponsors = options?.sponsor ? sponsorRun(options.sponsor) : undefined
     const txHashes: string[] = []
+    if (options?.arrivals?.length) {
+      const credited = await this.creditedSplitArrivals(params, options.arrivals)
+      const open = options.arrivals.filter((_, i) => !credited[i])
+      txHashes.push(
+        ...(sponsors
+          ? await this.sendSponsoredCredits(params, open, sponsors, options.operationId)
+          : await this.creditSplitArrivals(params, open, { operationId: options.operationId })),
+      )
+    }
+    const push = { operationId: options?.operationId, outflow: options?.outflow }
     let last = ""
     let failed: unknown
     for (let round = 0; round < PaylinkService.MAX_PUSH_ROUNDS; round++) {
@@ -2884,9 +2995,10 @@ export class PaylinkService extends ServiceBase {
       const state = credits.join(",")
       if (state === last) throw failed ?? new Error("a payout push left the pot unchanged")
       last = state
-      const send = async (push: () => Promise<string>) => {
+      const send = async (pushTx: (sponsor?: PaylinkSponsorContext) => Promise<string>) => {
         try {
-          txHashes.push(await push())
+          txHashes.push(await pushTx(sponsors?.next()))
+          sponsors?.landed()
           failed = undefined
         } catch (error) {
           failed = error
@@ -2900,23 +3012,23 @@ export class PaylinkService extends ServiceBase {
           return ticket !== undefined && capSplitShares(credit).paid >= ticket.minOut
         })
         if (slot >= 0) {
-          await send(() =>
+          await send((sponsor) =>
             this.pushOutSplitSlot(params, slot, ticketOf(slot)!, {
               outflow: options.outflow!,
-              sponsor: options.sponsor,
+              sponsor,
               operationId: options.operationId,
             }),
           )
           continue
         }
-        const dust = credits.map((_, i) => i).filter((i) => ticketOf(i) !== undefined)
-        if (dust.length === 0) return txHashes
-        await send(() => this.sendPush(params, dust.slice(0, batchSize), options))
+        const [batch] = planPotPushBatches(credits, batchSize)
+        if (!batch) return txHashes
+        await send((sponsor) => this.sendPush(params, batch, { ...push, sponsor }))
         continue
       }
       const [batch] = planPotPushBatches(credits, batchSize)
       if (!batch) return txHashes
-      await send(() => this.sendPush(params, batch, options ?? {}))
+      await send((sponsor) => this.sendPush(params, batch, { ...push, sponsor }))
     }
     throw new Error("payout pushes did not finish")
   }
@@ -3070,9 +3182,62 @@ export class PaylinkService extends ServiceBase {
     }
   }
 
+  /** One `credit` call over at most `POT_CREDIT_BATCH` arrivals. */
+  private creditCall(
+    params: PaylinkParams,
+    contract: Contract,
+    arrivals: PotArrival[],
+  ): ContractFunctionInteraction {
+    const memberCount = this.splitRosterOf(params).members.length
+    assert(
+      arrivals.every((a) => a.memberIndex >= 0 && a.memberIndex < memberCount),
+      "arrival outside the roster",
+    )
+    const padded = padPotCredits(arrivals)
+    return contract.methods.credit!(
+      ...this.splitRosterArgs(params),
+      padded.memberIndex,
+      padded.leafIndex,
+      padded.amount,
+    )
+  }
+
+  /** Sponsored credits, `maxPotCredits` per tx. No account call: `credit` takes no caller. */
+  private async sendSponsoredCredits(
+    params: PaylinkParams,
+    arrivals: PotArrival[],
+    sponsors: SponsorRun,
+    operationId?: string,
+  ): Promise<string[]> {
+    if (arrivals.length === 0) return []
+    assert(this.splitSaves(params), "only a pot that saves takes arrivals")
+    const size = maxPotCredits({
+      memberCount: this.splitRosterOf(params).members.length,
+      sponsored: true,
+    })
+    assert(size > 0, "a credit does not fit one tx")
+    const { contract, instance } = await this.reconstructSplitContract(params)
+    const txHashes: string[] = []
+    for (const batch of planPotCreditBatches(arrivals, size)) {
+      txHashes.push(
+        await this.sendSponsoredEscrowBatch({
+          sponsor: sponsors.next(),
+          instance,
+          interaction: this.creditCall(params, contract, batch),
+          messagesFromEscrow: true,
+          kind: "send",
+          operationId,
+        }),
+      )
+      sponsors.landed()
+    }
+    return txHashes
+  }
+
   /**
    * Credit arrivals to their members' slots, `POT_CREDIT_BATCH` per call at most. No authwit: each
-   * arrival only ever reaches the slot whose salt it carries. Returns the tx hashes.
+   * arrival only ever reaches the slot whose salt it carries. Sponsored, no tx carries an account
+   * call. Returns the tx hashes.
    */
   public async creditSplitArrivals(
     params: PaylinkParams,
@@ -3080,39 +3245,18 @@ export class PaylinkService extends ServiceBase {
     options?: { sponsor?: PaylinkSponsorContext; operationId?: string },
   ): Promise<string[]> {
     assert(this.splitSaves(params), "only a pot that saves takes arrivals")
-    const memberCount = this.splitRosterOf(params).members.length
-    assert(
-      arrivals.every((a) => a.memberIndex >= 0 && a.memberIndex < memberCount),
-      "arrival outside the roster",
-    )
-    const size = options?.sponsor
-      ? maxPotCredits({ memberCount, sponsored: true })
-      : POT_CREDIT_BATCH
-    assert(size > 0, "a credit does not fit one tx")
-    const { contract, instance } = await this.reconstructSplitContract(params)
-    const roster = this.splitRosterArgs(params)
-    const txHashes: string[] = []
-    for (const batch of planPotCreditBatches(arrivals, size)) {
-      const padded = padPotCredits(batch)
-      const interaction = contract.methods.credit!(
-        ...roster,
-        padded.memberIndex,
-        padded.leafIndex,
-        padded.amount,
+    if (options?.sponsor) {
+      return this.sendSponsoredCredits(
+        params,
+        arrivals,
+        sponsorRun(options.sponsor),
+        options.operationId,
       )
-      if (options?.sponsor) {
-        txHashes.push(
-          await this.sendSponsoredEscrowBatch({
-            sponsor: options.sponsor,
-            instance,
-            interaction,
-            messagesFromEscrow: true,
-            kind: "send",
-            operationId: options.operationId,
-          }),
-        )
-        continue
-      }
+    }
+    const { contract, instance } = await this.reconstructSplitContract(params)
+    const txHashes: string[] = []
+    for (const batch of planPotCreditBatches(arrivals, POT_CREDIT_BATCH)) {
+      const interaction = this.creditCall(params, contract, batch)
       const sent = this.sendAndWait(
         async () => ({ interaction }),
         ({ txHash }) => txHash,
@@ -3173,10 +3317,10 @@ export class PaylinkService extends ServiceBase {
   }
 
   // ── ClaimFPC-sponsored split legs ────────────────────────────────────────────
-  // Same NO_FROM batch shape as the direct/email sponsored legs. Every leg carries the member's
-  // FPC-caller authwit over the escrow call, which the `#[authorize_once]` entrypoints consume.
-  // `fund` additionally carries the escrow-caller authwit for the token pull, exactly like a
-  // sponsored deposit.
+  // Same NO_FROM batch shape as the direct/email sponsored legs. The `#[authorize_once]` entrypoints
+  // (fund, pay, close, sweep, cancel) consume the member's FPC-caller authwit over the escrow call;
+  // `fund` also the escrow-caller authwit for the token pull. `credit`, `push` and `push_out` take no
+  // caller, so their batches carry no account call and need no signature.
 
   /** Sponsored `fund` — the member's contribution, pulled via the escrow-caller authwit. */
   public async fundSponsoredSplitLink(
@@ -3187,6 +3331,7 @@ export class PaylinkService extends ServiceBase {
       operationId?: string
       /** A pot that saves pulls zk-sUSDS from the member's Savings balance: the Savings enclave. */
       teeSigner?: TeeSigner
+      origin?: SigningOrigin
     },
   ): Promise<string> {
     assert(amount > 0n, "amount must be greater than 0")
@@ -3202,12 +3347,20 @@ export class PaylinkService extends ServiceBase {
         teeSigner: options.teeSigner,
       }
     }
+    const interaction = contract.methods.fund!(...roster, user, amount, Fr.random(), transferNonce)
+    const authorization = await this.authorizePotCall(
+      instance,
+      interaction,
+      sponsor,
+      options?.origin ?? "tap",
+      { amount, nonce: transferNonce, tokenContract: tokenOverride?.tokenContract },
+    )
     return this.sendSponsoredEscrowBatch({
       sponsor,
       instance,
-      interaction: contract.methods.fund!(...roster, user, amount, Fr.random(), transferNonce),
+      interaction,
+      authorization,
       pullAmount: amount,
-      pullNonce: transferNonce,
       tokenOverride,
       kind: "paylink-create",
       operationId: options?.operationId,
@@ -3215,19 +3368,69 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * The shared NO_FROM ClaimFPC batch for one split escrow call. Intent set: always the member's
-   * authwit over the call itself (caller = the FPC; the `#[authorize_once]` entrypoints consume
-   * it), plus the escrow-caller token-pull authwit for `fund`. Token-moving legs are TEE-attested,
-   * with spend metadata routed by leg: the account's own resolvers for a funding pull, the pot's
-   * for a pot spend (its own notes and deposits parked to it). Note-only legs are a plain batch.
+   * The member's one signature over a signed pot call: its FPC-caller intent, plus for `fund` the
+   * escrow-caller intent of the token pull.
+   */
+  private async authorizePotCall(
+    instance: ContractInstanceWithAddress,
+    interaction: ContractFunctionInteraction,
+    sponsor: PaylinkSponsorContext,
+    origin: SigningOrigin,
+    pull?: { amount: bigint; nonce: Fr; tokenContract?: Contract },
+  ): Promise<SponsoredBatchAuthorization> {
+    assertUserTap(origin)
+    const account = this.asObsidionAccount()
+    const user = account.getAddress()
+    const { chainId, version } = await chainInfoFields(this.wallet)
+    const intentHashes: Fr[] = [
+      await computeAuthWitMessageHash(
+        { caller: sponsor.fpcAddress, action: interaction },
+        { chainId, version },
+      ),
+    ]
+    if (pull) {
+      const token = pull.tokenContract ?? (await this.tokenService.getTokenContract())
+      const transfer = token.methods.transfer!(
+        user,
+        instance.address,
+        pull.amount,
+        emptyTransferMeta(),
+        pull.nonce,
+      )
+      intentHashes.push(
+        await computeAuthWitMessageHash(
+          { caller: instance.address, action: transfer },
+          { chainId, version },
+        ),
+      )
+    }
+    return authorizeSponsoredBatch(
+      this.wallet,
+      this.contractService,
+      sponsor,
+      user,
+      account.getAuthProvider(),
+      intentHashes,
+      { chainId, version },
+      origin,
+    )
+  }
+
+  /**
+   * The shared NO_FROM ClaimFPC batch for one split escrow call. A signed call carries the
+   * `authorization` {@link authorizePotCall} made; a call that takes no caller carries none, so no
+   * account call rides it. Token-moving legs are TEE-attested, with spend metadata routed by leg:
+   * the account's own resolvers for a funding pull, the pot's for a pot spend (its own notes and
+   * deposits parked to it). Note-only legs are a plain batch, which `preCalls` may lead.
    */
   private async sendSponsoredEscrowBatch(args: {
     sponsor: PaylinkSponsorContext
     instance: ContractInstanceWithAddress
     interaction: ContractFunctionInteraction
+    authorization?: SponsoredBatchAuthorization
+    /** Pot calls ahead of `interaction` in a plain batch. */
+    preCalls?: ContractFunctionInteraction[]
     pullAmount?: bigint
-    /** The `transfer_nonce` the fund interaction carries; the pull intent must hash over it. */
-    pullNonce?: Fr
     escrowSpendKeys?: PaylinkKeyMaterial
     /** Tag this batch's notes as the escrow — required on any leg paying someone other than the
      * caller, since only the escrow's tags are shared with every roster member. */
@@ -3242,61 +3445,39 @@ export class PaylinkService extends ServiceBase {
     const messageSender = args.messagesFromEscrow ? args.instance.address : undefined
     const account = this.asObsidionAccount()
     const user = account.getAddress()
-    const { chainId, version } = await chainInfoFields(this.wallet)
     const token = await this.tokenService.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, args.sponsor)
-
-    const intentHashes: Fr[] = [
-      await computeAuthWitMessageHash(
-        { caller: args.sponsor.fpcAddress, action: args.interaction },
-        { chainId, version },
-      ),
-    ]
-    if (args.pullAmount !== undefined) {
-      assert(args.pullNonce !== undefined, "pullAmount requires pullNonce")
-      const pull = (args.tokenOverride?.tokenContract ?? token).methods.transfer!(
-        user,
-        args.instance.address,
-        args.pullAmount,
-        emptyTransferMeta(),
-        args.pullNonce,
-      )
-      intentHashes.push(
-        await computeAuthWitMessageHash(
-          { caller: args.instance.address, action: pull },
-          { chainId, version },
-        ),
-      )
-    }
-    const authorized = await authorizeSponsoredBatch(
-      this.wallet,
-      this.contractService,
-      args.sponsor,
-      user,
-      account.getAuthProvider(),
-      intentHashes,
-      { chainId, version },
+    const authorized = args.authorization
+    assert(
+      args.pullAmount === undefined || authorized !== undefined,
+      "a funding pull needs the account's signature",
     )
 
     // A note-only leg moves no tokens, so there is nothing for the TEE to attest — it rides the
     // plain ClaimFPC batch. The TEE wrap below is for the legs whose token accounting the TEE must
     // sign: the funding pull and the pot spends.
     const teeAttested = args.pullAmount !== undefined || args.escrowSpendKeys !== undefined
+    assert(!teeAttested || !args.preCalls?.length, "only a plain batch leads with pot calls")
     if (!teeAttested) {
-      const outerCall = (await args.interaction.request()).calls[0]!
+      const potCalls = await Promise.all(
+        [...(args.preCalls ?? []), args.interaction].map(
+          async (interaction) => (await interaction.request()).calls[0]!,
+        ),
+      )
+      const potWitness = await contractClassWitness(args.instance)
       const common = {
         fpcAddress: args.sponsor.fpcAddress,
         fpcArtifact,
         railId: args.sponsor.railId,
         policy: args.sponsor.policy,
         user,
-        innerCalls: [authorized.accountCall.call, outerCall],
+        innerCalls: [...(authorized ? [authorized.accountCall.call] : []), ...potCalls],
         classWitnesses: [
-          authorized.accountCall.classWitness,
-          await contractClassWitness(args.instance),
+          ...(authorized ? [authorized.accountCall.classWitness] : []),
+          ...potCalls.map(() => potWitness),
         ],
-        intentHashes: authorized.intentHashes,
-        combinedAuthWitness: authorized.combinedAuthWitness,
+        intentHashes: authorized?.intentHashes,
+        combinedAuthWitness: authorized?.combinedAuthWitness,
       }
       const gate = args.sponsor.subscribe?.gate
       const payload = gate
@@ -3436,6 +3617,25 @@ export class PaylinkService extends ServiceBase {
       ),
       approvedActions: Number(actions),
     }
+  }
+}
+
+/**
+ * The sponsor across one tap's txs: the first tx that lands takes the rail's subscription, the
+ * later ones ride it.
+ */
+interface SponsorRun {
+  next(): PaylinkSponsorContext
+  landed(): void
+}
+
+function sponsorRun(sponsor: PaylinkSponsorContext): SponsorRun {
+  let subscribed = sponsor.subscribe === undefined
+  return {
+    next: () => (subscribed ? { ...sponsor, subscribe: undefined } : sponsor),
+    landed: () => {
+      subscribed = true
+    },
   }
 }
 

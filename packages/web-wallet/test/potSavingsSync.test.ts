@@ -1,7 +1,8 @@
 // @vitest-environment node
 /**
- * Pots that save, in the browser: which pots save at all, how a member's add reaches the pot, and
- * how the pot's arrivals and earnings are kept.
+ * Pots that save, in the browser: which pots save at all, how a member's add reaches the pot, its
+ * L1 deposit addresses (a fresh one per deposit, broadcast again when needed, found again after a
+ * restore), and how the pot's arrivals and earnings are kept.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -12,6 +13,7 @@ import { potEscrowNonce } from "@obsidion/sdk"
 const SHARE = 10n ** 18n
 const POT = AztecAddress.fromStringUnsafe("0x" + "07".repeat(32))
 const SALT = Fr.random()
+const COMMITMENT = Fr.random()
 const MSK = Fr.random()
 const SAVINGS = {
   portal: "0x" + "5a".repeat(20),
@@ -31,6 +33,9 @@ const h = vi.hoisted(() => ({
   refreshBalance: vi.fn(),
   activity: new Map<string, Record<string, unknown>>(),
   receiptLogs: [] as { address: string; topics: string[] }[],
+  balances: new Map<string, bigint>(),
+  broadcast: vi.fn(async () => "0xbroadcast"),
+  find: vi.fn(),
 }))
 
 vi.mock("../src/platform/storage/walletStorage", () => ({
@@ -45,16 +50,28 @@ vi.mock("../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 1, network:
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ portal: "0x" + "71".repeat(20) }),
   l1PublicClient: () => ({
-    readContract: async () => h.frozen,
+    readContract: async ({ functionName, args }: { functionName: string; args?: string[] }) =>
+      functionName === "balanceOf" ? h.balances.get(args![0]!.toLowerCase()) ?? 0n : h.frozen,
     getBlockNumber: async () => 1000n,
+    getCode: async () => "0x",
     getBlock: async () => ({ timestamp: 1_700_000_000n }),
     getTransactionReceipt: async () => ({ logs: h.receiptLogs }),
   }),
 }))
+vi.mock("../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => ({ broadcastOperations: h.broadcast }),
+}))
+vi.mock("../src/features/withdraw/withdrawGateway", () => ({
+  ownSwapRecoverer: async () => ({ account: "0x" + "ac".repeat(20), secret: "0x01" }),
+  withdrawalOptions: async () => ({ portal: {} }),
+}))
 vi.mock("../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: async () => h.savings,
   connectSavingsSigner: vi.fn(),
-  activeSavingsSource: () => (h.source ? { moveToPot: h.moveToPot, quote: vi.fn() } : undefined),
+  activeSavingsSource: () =>
+    h.source
+      ? { moveToPot: h.moveToPot, quote: async () => ({ escrowTip: SHARE / 10n, fee: 0n }) }
+      : undefined,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => MSK }),
@@ -63,6 +80,7 @@ vi.mock("../src/features/paylink/splitLink", () => ({
   decodeSplitFragment: () => h.params,
   splitMemberIndex: () => 1,
   ownPotKeyMatches: async () => true,
+  potJoinStore: () => ({ list: async () => [] }),
   WRONG_POT_KEY: "This pot has the wrong key for you.",
   potActivityStore: () => ({
     add: async (record: { id: string }) => {
@@ -77,7 +95,13 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   PaylinkService: class {
     async splitArrivalCommitments() {
-      return { pot: POT, commitments: [Fr.random(), Fr.random()], salts: [Fr.random(), SALT] }
+      return { pot: POT, commitments: [COMMITMENT, COMMITMENT], salts: [Fr.random(), SALT] }
+    }
+    async getSplitLinkStatus() {
+      return { ended: null, slots: [0n, 0n] }
+    }
+    async creditedSplitArrivals() {
+      return []
     }
   },
   ContractService: {
@@ -89,6 +113,22 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   resolveSkyFactory: async () => ({ address: "0x" + "fa".repeat(20), dai: "0x" + "da".repeat(20) }),
   landPotPaid: (args: unknown) => h.landPotPaid(args),
   WalletSyncCoordinator: { refreshBalance: () => h.refreshBalance() },
+  findPotDepositEscrows: (args: unknown) => h.find(args),
+  PotTicketStore: { get: () => ({ list: async () => [], add: async () => {} }) },
+  ticketNeedsRefresh: () => false,
+  quoteSavingsMove: async () => ({
+    escrowTip: SHARE / 10n,
+    releaseTip: SHARE / 10n,
+    sourceCut: 0n,
+    arrivalCut: 0n,
+    fee: 0n,
+    net: 0n,
+  }),
+  readSavingsVault: async () => "0x" + "5b".repeat(20),
+  readSavingsPrice: async () => ({ sharePrice: SHARE, apy: 0 }),
+  scanPotArrivals: async () => ({ arrivals: [], scanFrom: 1000n }),
+  potPayoutKeys: async () => [],
+  landPotPayouts: async () => ({ scanFrom: 1000n, claimed: [], landed: [] }),
 }))
 
 const sync = await import("../src/features/paylink/potSavingsSync")
@@ -105,6 +145,10 @@ beforeEach(() => {
   h.receiptLogs = []
   h.moveToPot.mockClear()
   h.source = true
+  h.balances.clear()
+  h.broadcast.mockClear()
+  h.find.mockReset()
+  h.find.mockResolvedValue({ found: [], next: 0 })
   h.params = {
     name: "Flights",
     potToken: AztecAddress.fromStringUnsafe(SAVINGS.l2Token),
@@ -159,6 +203,84 @@ describe("adding to a pot that saves", () => {
       "Made with another version.",
     )
     expect(h.moveToPot).not.toHaveBeenCalled()
+  })
+})
+
+describe("L1 deposit addresses of a pot that saves", () => {
+  const counter = () => h.store.get(`webwallet.pot.escrowCounter.${POT.toString().toLowerCase()}.1`)
+
+  it("shows one address until DAI reaches it, then makes the next", async () => {
+    const first = await sync.potSkyDepositAddress(deps, "frag")
+    await first.published
+    expect(h.broadcast).toHaveBeenCalledTimes(1)
+    const again = await sync.potSkyDepositAddress(deps, "frag")
+    await again.published
+    expect(again.address).toBe(first.address)
+    expect(h.broadcast).toHaveBeenCalledTimes(1)
+
+    h.balances.set(first.address.toLowerCase(), 20n * SHARE)
+    const next = await sync.potSkyDepositAddress(deps, "frag")
+    await next.published
+    expect(next.address).not.toBe(first.address)
+    expect(counter()).toBe("2")
+    expect(h.broadcast).toHaveBeenCalledTimes(2)
+  })
+
+  it("moves on once the screen sees the first deposit, even after the run empties it", async () => {
+    const shown = await sync.potSkyDepositAddress(deps, "frag")
+    expect(await sync.potSkyAddressFunded(deps, "frag", shown.address)).toBe(false)
+    h.balances.set(shown.address.toLowerCase(), 20n * SHARE)
+    expect(await sync.potSkyAddressFunded(deps, "frag", shown.address)).toBe(true)
+    h.balances.set(shown.address.toLowerCase(), 0n)
+    expect((await sync.potSkyDepositAddress(deps, "frag")).address).not.toBe(shown.address)
+  })
+
+  it("shows no address while the sUSDS portal is frozen", async () => {
+    h.frozen = true
+    await expect(sync.potSkyDepositAddress(deps, "frag")).rejects.toThrow(
+      "Deposits to this pot are paused.",
+    )
+    expect(h.broadcast).not.toHaveBeenCalled()
+  })
+
+  it("finds a restored wallet's addresses and moves its counter past them", async () => {
+    let restored = ""
+    h.find.mockImplementation(
+      async (args: {
+        escrowAt: (k: number, tip: bigint) => Promise<string>
+        used: (escrow: string) => Promise<boolean>
+      }) => {
+        restored = await args.escrowAt(3, SHARE / 2n)
+        return { found: [{ k: 3, relayerTip: SHARE / 2n, escrow: restored }], next: 4 }
+      },
+    )
+    const shown = await sync.potSkyDepositAddress(deps, "frag")
+    expect(h.find).toHaveBeenCalledOnce()
+    expect(shown.address).not.toBe(restored)
+    expect(counter()).toBe("5")
+    // Restored once: the counter now says where this wallet is.
+    await sync.potSkyDepositAddress(deps, "frag")
+    expect(h.find).toHaveBeenCalledOnce()
+  })
+
+  it("broadcasts a funded address's run again from the background pass, at most every half hour", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      const shown = await sync.potSkyDepositAddress(deps, "frag")
+      await shown.published
+      h.balances.set(shown.address.toLowerCase(), 20n * SHARE)
+      await sync.requestPotSavingsPass(deps, "frag", POT.toString())
+      // Its first broadcast is fresh: the relayer is still on it.
+      expect(h.broadcast).toHaveBeenCalledTimes(1)
+
+      vi.setSystemTime(Date.now() + 31 * 60_000)
+      await sync.requestPotSavingsPass(deps, "frag", POT.toString())
+      expect(h.broadcast).toHaveBeenCalledTimes(2)
+      await sync.requestPotSavingsPass(deps, "frag", POT.toString())
+      expect(h.broadcast).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

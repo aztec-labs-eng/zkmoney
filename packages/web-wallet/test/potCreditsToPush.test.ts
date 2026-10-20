@@ -1,5 +1,5 @@
-/** When any member's wallet pushes a pot's slots on its own: payouts left after it ended, or open
- *  slots past the refund date of a pot that raised less than its goal. */
+/** When a member's tap has payouts to send: payouts left after the pot ended, or every member's
+ *  money past the refund date of a pot that raised less than its goal. */
 import { describe, expect, it } from "vitest"
 import type { SplitLinkStatus } from "@obsidion/core/types"
 import { potHasCreditsToPush, potRaised } from "../src/features/paylink/splitLink"
@@ -39,9 +39,9 @@ describe("potHasCreditsToPush", () => {
 })
 
 describe("potRaised", () => {
-  it("counts a DAI pot's contributions and deposits by address, at least what it holds", () => {
+  it("counts a DAI pot's contributions and every add no slot holds, at least what it holds", () => {
     expect(potRaised(status(), { saves: false })).toBe(100n)
-    expect(potRaised(status(), { saves: false, byAddress: 30n })).toBe(130n)
+    expect(potRaised(status(), { saves: false, uncounted: 30n })).toBe(130n)
     expect(potRaised(status({ held: 500n }), { saves: false })).toBe(500n)
   })
 
@@ -49,5 +49,25 @@ describe("potRaised", () => {
     const saving = status({ contributions: [{ memberIndex: 0, amount: 80n * SHARE }] })
     expect(potRaised(saving, { saves: true, sharePrice: (125n * SHARE) / 100n })).toBe(100n * SHARE)
     expect(potRaised(saving, { saves: true })).toBeUndefined()
+  })
+
+  it("counts a pot that saves' arrivals before they are credited", () => {
+    const saving = status({ contributions: [{ memberIndex: 0, amount: 80n * SHARE }] })
+    const price = (125n * SHARE) / 100n
+    expect(potRaised(saving, { saves: true, sharePrice: price, uncounted: 20n * SHARE })).toBe(
+      125n * SHARE,
+    )
+  })
+})
+
+describe("potHasCreditsToPush with uncounted adds", () => {
+  it("refunds a member whose only money is an add no slot holds yet", () => {
+    expect(potHasCreditsToPush(status({ slots: [0n, 0n] }), 1001n, undefined, [0n, 25n])).toBe(true)
+  })
+
+  it("pays back a late add to an ended pot", () => {
+    const ended = status({ ended: "closed", slots: [0n, 0n] })
+    expect(potHasCreditsToPush(ended, 0n, undefined, [0n, 25n])).toBe(true)
+    expect(potHasCreditsToPush(ended, 0n, undefined, [0n, 0n])).toBe(false)
   })
 })

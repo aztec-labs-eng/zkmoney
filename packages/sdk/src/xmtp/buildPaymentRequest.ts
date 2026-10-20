@@ -17,7 +17,6 @@ import {
   type PotKindWire,
   type PotPayoutModeWire,
   type PotProposalWire,
-  type SkyEscrowArgsWire,
 } from "./types.js"
 
 export interface BuildPaymentRequestArgs {
@@ -241,28 +240,6 @@ export function buildPotPaid(args: {
     salt: normalizeHex(args.salt),
     recoverySalt: normalizeHex(args.recoverySalt),
     amountAtomic: args.amountAtomic.toString(),
-    senderTag: args.senderTag,
-  })
-}
-
-/** Build a `pot-address`: a member's L1 deposit address for a pot that saves. */
-export function buildPotAddress(args: {
-  potAddress: string
-  networkId: string
-  memberIndex: number
-  factory: string
-  escrowArgs: SkyEscrowArgsWire
-  senderTag: string
-}): AztecPaymentRequestContent {
-  const potAddress = normalizeHex(args.potAddress)
-  return AztecPaymentRequestContentSchema.parse({
-    kind: "pot-address",
-    requestId: `pot-address-${potAddress.slice(2, 18)}-${args.escrowArgs.nonce.slice(2, 18)}`,
-    potAddress,
-    networkId: args.networkId,
-    memberIndex: args.memberIndex,
-    factory: normalizeHex(args.factory),
-    escrowArgs: args.escrowArgs,
     senderTag: args.senderTag,
   })
 }

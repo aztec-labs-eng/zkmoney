@@ -15,7 +15,7 @@
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
  */
-import { beforeAll, describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
@@ -291,16 +291,18 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
       [await signFor(userMaster, 0, p1, close)],
       sponsor,
     )
-    expect(closed.pushTxHashes).toEqual([])
+    expect(await closed.followUps).toEqual({ txHashes: [] })
     const settled = await userService.getSplitLinkStatus(p1)
     expect(settled.ended).toBe("closed")
     expect(settled.pendingPayouts).toHaveLength(0)
     expect((await userTokenService.getBalance(user)) - userBefore).toBe(100000n)
 
-    // The same sponsored push by the same account twice: each carries its own intent, so the
-    // second never repeats the first's intents-note nullifier.
+    // A sponsored push carries no account call, so it needs no signature and the same account can
+    // send it twice.
+    const signs = vi.spyOn(EcdsaK256AlphaAuthProvider.prototype, "createAuthWit")
     await userService.pushSponsoredSplitSlots(p1, [0], sponsor)
     await userService.pushSponsoredSplitSlots(p1, [0], sponsor)
+    expect(signs).not.toHaveBeenCalled()
 
     // Pot #2: B signs off-chain (as if gossiped over XMTP) and the CREATOR executes on B's
     // signature alone — the executor need not be a signer.
@@ -346,16 +348,20 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
         payload,
         withClaimFpcGasCapture(payload, opts, (gas) => measured.push(gas.daGas)),
       )
-    const wideRun = await userService
-      .executeSponsoredPotProposal(p3, wide, [await signFor(userMaster, 0, p3, wide)], sponsor)
-      .finally(() => (target.sendTx = send))
-    expect(wideRun.pushError).toBeUndefined()
+    // One tap signs once: the close. Its follow-up pushes go out with no signature.
+    const wideSig = await signFor(userMaster, 0, p3, wide)
+    signs.mockClear()
+    const wideRun = await userService.executeSponsoredPotProposal(p3, wide, [wideSig], sponsor)
+    const followUps = await wideRun.followUps.finally(() => (target.sendTx = send))
+    expect(signs).toHaveBeenCalledTimes(1)
+    signs.mockRestore()
+    expect(followUps.error).toBeUndefined()
     const inline = maxInlinePotPushes(wide, { memberCount: 10, sponsored: true, newRecipients: 0 })
     const batch = maxPotPushes({ memberCount: 10, sponsored: true })
-    expect(wideRun.pushTxHashes).toHaveLength(Math.ceil((10 - inline) / batch))
+    expect(followUps.txHashes).toHaveLength(Math.ceil((10 - inline) / batch))
     const modeled = [
       estimatePotBatch(wide, { memberCount: 10, sponsored: true, pushes: inline }).daGas,
-      ...wideRun.pushTxHashes.map(
+      ...followUps.txHashes.map(
         (_, i) =>
           estimatePotPush(
             Array.from({ length: Math.min(batch, 10 - inline - i * batch) }, (_, j) => j),

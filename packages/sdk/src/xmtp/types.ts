@@ -196,6 +196,7 @@ const MAX_POT_SLOTS = 10
 const POT_PROPOSAL_LEGS = 2
 /** BYTES, mirroring the proposal memo cap. */
 const POT_MEMO_MAX_BYTES = 48
+const POT_MAX_CREDITS = 40
 
 /** A `SkyEscrow`'s args, as its CREATE2 address commits to them. */
 const skyEscrowArgsSchema = z.object({
@@ -271,6 +272,21 @@ const potProposalSchema = z.object({
   settles: z
     .object({ groupId: groupIdSchema, round: z.string().min(1).max(GROUP_ROUND_ID_MAX_LEN) })
     .optional(),
+  /** A pot that saves: arrivals the run credits first. Not hashed. */
+  credits: z
+    .array(
+      z.object({
+        memberIndex: z
+          .number()
+          .int()
+          .min(0)
+          .max(MAX_POT_SLOTS - 1),
+        leafIndex: decimalSchema,
+        amountAtomic: decimalSchema,
+      }),
+    )
+    .max(POT_MAX_CREDITS)
+    .optional(),
 })
 
 export type PotAction = (typeof POT_ACTIONS)[number]
@@ -326,7 +342,6 @@ function splitInconsistency(v: {
  *                           account; a pot opens once every slot has attested.
  *   - `pot-payout-ticket` — a member's fresh payout ticket for a pot that saves.
  *   - `pot-paid`          — tells someone outside a pot how to claim what it paid them.
- *   - `pot-address`       — a member's L1 deposit address for a pot that saves, so any member can run it.
  *   - `group-expense`     — one real-world cost recorded against a group's shared ledger. No money
  *                           moves: it is a signed claim about what someone paid and who shares it.
  *   - `group-expense-void`— the recorder retracts one of their own entries. Corrections are voids
@@ -473,17 +488,6 @@ const AztecPaymentRequestContentUnion = z.discriminatedUnion("kind", [
     /** Opens the escrow's recovery commitment with the recipient's own L1 account. */
     recoverySalt: z.string().regex(FIELD_HEX),
     amountAtomic: decimalSchema,
-    senderTag: z.string().min(1),
-  }),
-  z.object({
-    kind: z.literal("pot-address"),
-    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
-    potAddress: z.string().regex(AZTEC_ADDRESS_HEX),
-    networkId: z.string().min(1),
-    memberIndex: z.number().int().min(0).max(9),
-    /** The Sky escrow factory the address predicts under. */
-    factory: z.string().regex(ETH_ADDRESS_HEX),
-    escrowArgs: skyEscrowArgsSchema,
     senderTag: z.string().min(1),
   }),
   z
@@ -691,7 +695,6 @@ export type AztecPotPayoutTicketContent = Extract<
   { kind: "pot-payout-ticket" }
 >
 export type AztecPotPaidContent = Extract<AztecPaymentRequestContent, { kind: "pot-paid" }>
-export type AztecPotAddressContent = Extract<AztecPaymentRequestContent, { kind: "pot-address" }>
 
 export type AztecPaymentRequestContent = z.infer<typeof AztecPaymentRequestContentSchema>
 

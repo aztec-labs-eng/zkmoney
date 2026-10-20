@@ -250,6 +250,7 @@ async function walletRecoverer(l1: ReturnType<typeof l1PublicClient>): Promise<R
         chainId: config.l1ChainId,
         reader,
         passkey,
+        origin: "tap",
       }),
   }
 }

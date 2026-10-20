@@ -241,6 +241,7 @@ function sessionDeps(over: Partial<Record<string, unknown>> = {}) {
     beneficiary: BENEFICIARY,
     scheduleFee: async () => 1n,
     r1Key: R1KEY,
+    origin: "tap",
     credentialId: CREDENTIAL_ID,
     l1,
     deriveRegistrationSipa: vi.fn(async () => DERIVATION),
@@ -449,6 +450,7 @@ function signDeps(signDomain = vi.fn(async (): Promise<unknown> => CLAIM)) {
     masterSecret: MSK,
     accountService: { signDomain },
     r1Key: R1KEY,
+    origin: "tap" as const,
     credentialId: CREDENTIAL_ID,
     l1: {
       readAccountMetadataRegistry: vi.fn(async () => AMR),

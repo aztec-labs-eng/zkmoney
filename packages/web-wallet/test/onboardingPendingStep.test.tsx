@@ -2439,6 +2439,7 @@ describe("buildRetrySignDeps — the rebuild's sign half", () => {
       "alice",
       fakeKeys as never,
       h.config as never,
+      "tap",
     )
     expect(typeof deps.deriveRegistrationSipa).toBe("function")
     expect(deps.accountService).toBeDefined()
@@ -2454,6 +2455,7 @@ describe("buildRetrySignDeps — the rebuild's sign half", () => {
         ...h.config,
         accountServiceTestMode: true,
       } as never,
+      "background",
     )
     expect(deps.accountService).toBeDefined()
   })

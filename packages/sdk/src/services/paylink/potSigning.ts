@@ -33,6 +33,7 @@ import {
   type PotProposalWire,
 } from "../../xmtp/types.js"
 import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import type { PotArrival } from "./potArrivals.js"
 
 // Frozen 4-byte ASCII selector ("POTS"). Changing it changes every account's pot-signing key.
 const POT_SIGNING_KEY_SEPARATOR = 0x504f5453
@@ -114,6 +115,8 @@ export function potMemberStealthSecret(secret: Fr, member: AztecAddress): Fr {
 
 export const POT_LEGS = 2
 export const POT_MEMO_MAX_BYTES = 48
+/** Arrivals one proposal may credit. */
+export const POT_MAX_CREDITS = 40
 /** How long a new proposal stays runnable. */
 export const POT_PROPOSAL_TTL_SECONDS = 7n * 86_400n
 /** Mirrors split_link_note's SHARE_CAP: the largest burn of a pot that saves. */
@@ -175,6 +178,11 @@ export interface PotProposal {
   approvedActions?: number
   /** CLOSE only: the group tab round this payout settles. */
   settles?: { groupId: string; round: string }
+  /**
+   * A pot that saves: arrivals the run credits first. A close, refund or sweep counts them in
+   * `slotsTotal`; a pay may credit them to cover its debits. Not hashed: a wrong set reverts.
+   */
+  credits?: PotArrival[]
 }
 
 /** A proposal with a fresh salt, a 7-day deadline and zero slots. */
@@ -212,6 +220,14 @@ export function potProposalProblem(p: PotProposal, memberCount: number): string 
   }
   if (p.memo !== undefined && p.settles !== undefined) return "one of memo or settles"
   if (p.settles && p.action !== "close") return "only a close settles a group tab"
+  if (p.credits?.length) {
+    if (p.action === "cancel") return "a cancel credits nothing"
+    if (p.credits.length > POT_MAX_CREDITS) return `at most ${POT_MAX_CREDITS} credits`
+    if (p.credits.some((a) => a.amount <= 0n || a.memberIndex < 0 || a.memberIndex >= memberCount))
+      return "malformed credit"
+    if (new Set(p.credits.map((a) => a.leafIndex)).size !== p.credits.length)
+      return "a credit listed twice"
+  }
   if (p.slotsTotal < 0n || p.slotsTotal >= 1n << 128n) return "bad slot sum"
   const binds = p.action === "close" || p.action === "refund" || p.action === "sweep"
   if (!binds && p.slotsTotal !== 0n) return "only a close, refund or sweep binds the slots"
@@ -435,6 +451,13 @@ export function potProposalToWire(p: PotProposal): PotProposalWire {
   if (p.slotsTotal !== 0n) wire.slotsTotal = p.slotsTotal.toString()
   if (p.approvedActions) wire.approvedActions = p.approvedActions
   if (p.settles) wire.settles = { ...p.settles }
+  if (p.credits?.length) {
+    wire.credits = p.credits.map((a) => ({
+      memberIndex: a.memberIndex,
+      leafIndex: a.leafIndex.toString(),
+      amountAtomic: a.amount.toString(),
+    }))
+  }
   return wire
 }
 
@@ -465,6 +488,13 @@ export function potProposalFromWire(w: PotProposalWire): PotProposal {
   }
   if (w.approvedActions) p.approvedActions = w.approvedActions
   if (w.settles) p.settles = { ...w.settles }
+  if (w.credits?.length) {
+    p.credits = w.credits.map((a) => ({
+      memberIndex: a.memberIndex,
+      leafIndex: BigInt(a.leafIndex),
+      amount: BigInt(a.amountAtomic),
+    }))
+  }
   return p
 }
 

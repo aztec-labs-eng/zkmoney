@@ -1894,6 +1894,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
             recoveryAccount: await this.potRecoveryAccount(tuple, secrets[member]!),
             eventFilter: (e) => owners.get(e.sharedSecretSalt.toString().toLowerCase()) === member,
             recordDefaults: { intent: "pot", potFragment: pot.fragment, potMember: member },
+            // Only the member who made the address holds its job; the broadcast is unsigned.
+            onSweptAddressFunded: async (sipa) => {
+              await getBroadcastLedger().republish(sipa, Number(await wallet.node.getBlockNumber()))
+            },
             token,
             fundingTokens: sipaFundingTokens(this.config.network, token),
             l1ChainId: this.config.l1ChainId,

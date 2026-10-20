@@ -198,7 +198,6 @@ export class RequestReceiver {
         if (!this.potJoins) return { status: "ignored", reason: "pot-joins-unavailable" }
         return this.potJoins.ingest(content, senderXmtpAddresses)
       case "pot-payout-ticket":
-      case "pot-address":
       case "pot-paid":
         if (!this.potSavings) return { status: "ignored", reason: "pot-savings-unavailable" }
         return this.potSavings.ingest(content, senderXmtpAddresses)

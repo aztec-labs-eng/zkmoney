@@ -1,4 +1,5 @@
-/** The background poll: it pushes a closed pot's payouts left behind, and leaves a settled pot be. */
+/** The background poll: it records each pot's view with every member's computed share, leaves a
+ *  settled pot be, and sends nothing, even for a closed pot that still owes payouts. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -7,17 +8,35 @@ const h = vi.hoisted(() => ({
   pots: [] as { potAddress: string; fragment: string }[],
   seen: new Map<string, unknown>(),
   status: new Map<string, Record<string, unknown>>(),
-  push: vi.fn(async () => [] as string[]),
+  reads: vi.fn(),
+  send: vi.fn(async () => [] as string[]),
 }))
 
-vi.mock("../src/config/env", () => ({ getConfig: () => ({ splitLinksEnabled: true }) }))
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ splitLinksEnabled: true, network: "sandbox" }),
+}))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/platform/storage/accountLocalStorage", () => ({ accountLocalStorage: {} }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => ({}) }))
 vi.mock("../src/features/paylink/potRoster", () => ({ knownPotContexts: async () => h.pots }))
+vi.mock("../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => ({
+    records: () => [
+      {
+        intent: "pot",
+        potFragment: "owed",
+        potMember: 0,
+        phase: "claimed",
+        netAmount: "7",
+        amount: "0",
+      },
+    ],
+  }),
+}))
 vi.mock("../src/features/paylink/potSavingsSync", () => ({
   claimPotPaid: async () => undefined,
   potSaves: () => false,
+  potPendingArrivals: () => [],
   requestPotSavingsPass: vi.fn(),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -28,34 +47,32 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
       put: async (pot: string, snap: unknown) => void h.seen.set(pot, snap),
     }),
   },
-  potStatusSnapshot: (_pot: unknown, status: Record<string, unknown>) => ({
-    settled: status.ended !== null,
-    pendingPayouts: status.pendingPayouts,
-  }),
 }))
-vi.mock("../src/features/paylink/splitLink", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../src/features/paylink/splitLink")>()
-  return {
-    decodeSplitFragment: () => ({}),
-    potGoalCheck: () => undefined,
-    potHasCreditsToPush: real.potHasCreditsToPush,
-    pushPotCredits: h.push,
-    splitLinkStatus: async (_deps: unknown, fragment: string) => ({
-      params: {},
-      status: h.status.get(fragment),
-    }),
-    syncPotJoin: async () => undefined,
-  }
-})
+vi.mock("../src/features/paylink/splitLink", () => ({
+  decodeSplitFragment: () => ({}),
+  splitLinkStatus: async (_deps: unknown, fragment: string) => {
+    h.reads(fragment)
+    return { params: {}, status: h.status.get(fragment) }
+  },
+  syncPotJoin: async () => undefined,
+  sendPotPayouts: h.send,
+  refundEveryone: h.send,
+  runPotProposal: h.send,
+}))
 
 const { PotStatusMount, POT_STATUS_POLL_MS } = await import(
   "../src/features/paylink/PotStatusMount"
 )
 
 const status = (over: Record<string, unknown>) => ({
+  memberCount: 2,
   ended: "closed",
+  settled: true,
   expiresAt: 0n,
-  slots: [0n, 0n],
+  slots: [0n, 5n],
+  potTotal: 5n,
+  held: 12n,
+  contributions: [],
   pendingPayouts: [],
   ...over,
 })
@@ -76,7 +93,8 @@ beforeEach(() => {
     ["owed", status({ pendingPayouts: [{ memberIndex: 1, amount: 5n }] })],
     ["done", status({})],
   ])
-  h.push.mockClear()
+  h.reads.mockClear()
+  h.send.mockClear()
 })
 
 afterEach(() => {
@@ -85,14 +103,19 @@ afterEach(() => {
 })
 
 describe("PotStatusMount", () => {
-  it("pushes a closed pot's payouts left behind and skips a settled one, on every poll", async () => {
+  it("records a closed pot's view on every poll, skips a settled one, and never sends", async () => {
     await act(async () => root.render(<PotStatusMount />))
     await act(async () => vi.advanceTimersByTimeAsync(0))
-    expect(h.push).toHaveBeenCalledTimes(1)
-    expect(h.push).toHaveBeenCalledWith({}, "owed", { afterRefundDate: false, reason: "payout" })
-
     await act(async () => vi.advanceTimersByTimeAsync(POT_STATUS_POLL_MS))
-    expect(h.push).toHaveBeenCalledTimes(2)
-    expect(h.push.mock.calls.every((call) => (call as unknown[])[1] === "owed")).toBe(true)
+    expect(h.reads.mock.calls).toEqual([["owed"], ["owed"]])
+    expect(h.send).not.toHaveBeenCalled()
+  })
+
+  it("records each member's share with adds no slot holds yet", async () => {
+    h.status.set("owed", status({ ended: null, settled: false, slots: [3n, 5n] }))
+    await act(async () => root.render(<PotStatusMount />))
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    // Member 0's deposit by address is in no slot, and still counts as theirs.
+    expect((h.seen.get("0xowed") as { added?: string[] }).added).toEqual(["10", "5"])
   })
 })

@@ -223,6 +223,7 @@ export async function manualRegistrationSweep(
     bootstrap,
     reader,
     passkey: await oxideAccountPasskey(opts.keys.account.getAuthProvider()),
+    origin: "tap",
     hash: consentDigest(
       derivation.recordData,
       env.l1ChainId,
