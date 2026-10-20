@@ -18,7 +18,6 @@ import {
 import {
   balanceScope,
   buildSavingsMove,
-  createOxideTeeSignerSource,
   quoteSavingsMove,
   readSkyFactoryPortals,
   readSavingsApy,
@@ -73,7 +72,7 @@ import {
 } from "../withdraw/withdrawGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
 import { SavingsQuoteChangedError } from "./quoteChanged"
-import { txAmountCap } from "../token/oxideToken"
+import { teeSignerOfToken, txAmountCap } from "../token/oxideToken"
 
 const SAVINGS_ASSET = "sUSDS"
 
@@ -226,18 +225,8 @@ export function moveSummary(
 }
 
 /** The Savings deployment's co-signer, which a burn out of Savings and its release need. */
-export async function connectSavingsSigner(savings: OxideEnvTuple): Promise<RegisteredTeeSigner> {
-  const config = getConfig()
-  const signer = await createOxideTeeSignerSource({
-    l1RpcUrl: config.l1RpcUrl,
-    l1Chain: config.l1Chain,
-    // Savings' own TEE: Main's enclave cannot sign for the Savings portal.
-    transformEnclaveUrl: (url) =>
-      config.savingsEnclaveUrl ? `${config.savingsEnclaveUrl}/rpc` : url,
-    getTuple: () => savings,
-  }).load()
-  if (!signer) throw new Error("The Savings co-signer isn't reachable. Try again in a moment.")
-  return signer
+export function connectSavingsSigner(savings: OxideEnvTuple): Promise<RegisteredTeeSigner> {
+  return teeSignerOfToken(savings.l2Token)
 }
 
 /** What finalizing a move out's burn by hand runs on: the Savings deployment and its co-signer. */

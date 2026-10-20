@@ -9,7 +9,12 @@ import {
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
 } from "@obsidion/front-core"
-import { isRetiredRollupSource, loadRetiredRollupSources } from "@obsidion/core/oxide"
+import {
+  isRetiredRollupSource,
+  loadRetiredRollupSources,
+  oxideManifestEntries,
+  parseDeployment,
+} from "@obsidion/core/oxide"
 import { l1Transport, type WebWalletConfig } from "./env"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
@@ -103,6 +108,59 @@ export function getOtherManifestSources(config: WebWalletConfig): Promise<OxideE
     })
   }
   return othersCached.deployments
+}
+
+let bridgesCached: { key: string; bridges: Promise<OxideEnvTuple[]> } | undefined
+
+/**
+ * Every bridge the profile's manifest lists, then the other manifests' pinned bridges: the tokens the wallet knows
+ * exist. A malformed entry is skipped. Fetched once per profile; `fresh` fetches again. A list missing another
+ * manifest's bridges, or a failed or stalled fetch, is not kept.
+ */
+export function getManifestBridges(
+  config: WebWalletConfig,
+  opts: { fresh?: boolean } = {},
+): Promise<OxideEnvTuple[]> {
+  const key = cacheKey(config)
+  if (opts.fresh || bridgesCached?.key !== key) {
+    let complete = true
+    const bridges = withTimeout(
+      Promise.all([
+        loadManifestBridges(config.oxideProfile.manifestUrl),
+        getOtherManifestSources(config).catch(() => {
+          complete = false
+          return []
+        }),
+      ]).then(([listed, others]) => [...listed, ...others]),
+      ASSET_TUPLE_TIMEOUT_MS,
+    )
+    bridgesCached = { key, bridges }
+    const drop = () => {
+      if (bridgesCached?.bridges === bridges) bridgesCached = undefined
+    }
+    bridges.then(() => complete || drop(), drop)
+  }
+  return bridgesCached!.bridges
+}
+
+async function loadManifestBridges(manifestUrl: string): Promise<OxideEnvTuple[]> {
+  const response = await fetch(manifestUrl)
+  if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${manifestUrl})`)
+  return oxideManifestEntries(await response.json()).flatMap((entry) => {
+    try {
+      return [parseDeployment(entry).tuple]
+    } catch {
+      return []
+    }
+  })
+}
+
+/** The fleet a deployment's requests go to: the configured enclave override, else the manifest's router URL. */
+export function fleetUrl(
+  config: WebWalletConfig,
+  tuple: Pick<OxideEnvTuple, "enclaveUrl">,
+): string {
+  return config.enclaveUrl ? `${config.enclaveUrl}/rpc` : tuple.enclaveUrl
 }
 
 /**

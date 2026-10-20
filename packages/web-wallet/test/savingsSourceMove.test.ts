@@ -8,7 +8,7 @@ import { InMemoryStorageAdapter } from "./support/memoryStorage"
 
 const h = vi.hoisted(() => ({
   signerLoad: vi.fn(),
-  signerOpts: vi.fn(),
+  signerToken: vi.fn(),
   loadTuple: vi.fn(),
   settle: vi.fn(),
   portals: vi.fn(),
@@ -39,10 +39,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  createOxideTeeSignerSource: (opts: unknown) => {
-    h.signerOpts(opts)
-    return { load: h.signerLoad }
-  },
   quoteSavingsMove: h.quote,
   loadOxideManifestTuple: h.loadTuple,
   settleSavingsMoves: h.settle,
@@ -63,7 +59,6 @@ vi.mock("../src/config/env", async (importOriginal) => ({
     network: "sandbox",
     l1ChainId: 31337,
     enclaveUrl: "/svc/enclave",
-    savingsEnclaveUrl: "/svc/enclave-sky",
     oxideProfile: { manifestUrl: "http://manifest.test/sandbox.json" },
   }),
 }))
@@ -74,7 +69,13 @@ vi.mock("../src/config/oxideTuple", () => ({
   ASSET_TUPLE_TIMEOUT_MS: 20_000,
   l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
 }))
-vi.mock("../src/features/token/oxideToken", () => ({ txAmountCap: async () => TX_AMOUNT_CAP }))
+vi.mock("../src/features/token/oxideToken", () => ({
+  txAmountCap: async () => TX_AMOUNT_CAP,
+  teeSignerOfToken: (token: string) => {
+    h.signerToken(token)
+    return h.signerLoad()
+  },
+}))
 vi.mock("../src/features/limits/withdrawalLimit", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/limits/withdrawalLimit")>()),
   assertWithinWithdrawalLimit: () => {},
@@ -189,12 +190,11 @@ describe("createSavingsSource move", () => {
     })
   })
 
-  it("connects the Savings co-signer to Savings' own enclave, never Main's", async () => {
+  it("connects the Savings co-signer for the Savings token", async () => {
     h.signerLoad.mockResolvedValue({})
     h.quote.mockResolvedValue(quoteOf(90n))
     await source().move("out", 100n, () => {})
-    const opts = h.signerOpts.mock.calls[0][0] as { transformEnclaveUrl: (url: string) => string }
-    expect(opts.transformEnclaveUrl("http://localhost:5072/rpc")).toBe("/svc/enclave-sky/rpc")
+    expect(h.signerToken).toHaveBeenCalledWith(TUPLE.l2Token)
   })
 
   it("finalizes an older move on the Savings deployment its burn was made on, else the current one", async () => {
@@ -206,8 +206,7 @@ describe("createSavingsSource move", () => {
     })
     expect(h.loadTuple).toHaveBeenCalledWith(expect.objectContaining({ portal: old.portal }))
     expect(older.tuple).toBe(old)
-    const signerFor = h.signerOpts.mock.calls.at(-1)![0] as { getTuple: () => unknown }
-    expect(signerFor.getTuple()).toBe(old)
+    expect(h.signerToken).toHaveBeenLastCalledWith(old.l2Token)
     h.loadTuple.mockClear()
     const current = await savingsFinalizeDeployment({})
     expect(current.tuple).toBe(TUPLE)
