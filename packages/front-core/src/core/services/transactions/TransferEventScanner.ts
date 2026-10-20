@@ -141,6 +141,8 @@ export interface TransferEventScannerOptions {
   token: { address: string; symbol: string; decimals: number }
   /** Publishes each chunk's validated snapshot before event attribution or persistence. */
   onSynced?: (anchorBlock: number, balances?: WalletBalances) => Promise<void>
+  /** Each pass that read every chunk up to head. */
+  onCaughtUp?: () => void
   pollIntervalMs?: number
   sourceTimeoutMs?: number
   catchUpTimeoutMs?: number
@@ -335,6 +337,7 @@ export class TransferEventScanner {
       from = chunkEnd + 1
     }
     this.lastScannedHead = head
+    this.opts.onCaughtUp?.()
     return true
   }
 

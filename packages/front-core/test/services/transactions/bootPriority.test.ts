@@ -77,6 +77,12 @@ describe("BootPriority", () => {
 
     boot.depositsReplayed()
     await vi.advanceTimersByTimeAsync(0)
+    const settled = [...atStage("notes"), ...atStage("settled")].sort()
+    expect([...released].sort()).toEqual(settled)
+    expect(readers.filter((r) => boot.isReady(r)).sort()).toEqual(settled)
+
+    boot.historyReplayed()
+    await vi.advanceTimersByTimeAsync(0)
     expect(released.size).toBe(readers.length)
     expect(readers.every((r) => boot.isReady(r))).toBe(true)
   })
@@ -99,6 +105,31 @@ describe("BootPriority", () => {
     expect(balance).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
     expect(balance).toBe(true)
+  })
+
+  it("settles history only after the balance, however early the scanner reached head", async () => {
+    const boot = new BootPriority({ catchUp: catchUpSource() })
+    let released = false
+    void boot.whenReady("depositPool").then(() => (released = true))
+    boot.historyReplayed()
+    boot.notesSynced()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(released).toBe(false)
+    boot.depositsReplayed()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(released).toBe(true)
+  })
+
+  it("settles history on its own backstop after the balance", async () => {
+    const boot = new BootPriority({ historyWaitMs: 1_000, catchUp: catchUpSource() })
+    let released = false
+    void boot.whenReady("depositPool").then(() => (released = true))
+    boot.notesSynced()
+    boot.depositsReplayed()
+    await vi.advanceTimersByTimeAsync(999)
+    expect(released).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(released).toBe(true)
   })
 
   it("opens a boot sync on a catch-up before settle, holding its own catch-up until settle", async () => {

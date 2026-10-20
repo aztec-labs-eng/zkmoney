@@ -12,7 +12,8 @@
  * `Transfer` event (a claimed deposit) uses `refreshBalance()` instead, which never waits behind a
  * scan pass.
  *
- * Its first published balance settles `bootPriority`'s notes stage.
+ * Its first published balance settles `bootPriority`'s notes stage; its first pass to reach head,
+ * the history stage.
  */
 
 import { type WalletBalances, type WalletSyncSource, TokenActionEnum } from "@obsidion/sdk"
@@ -36,7 +37,7 @@ const REFRESH_WAIT_MS = 60_000
 const BALANCE_READ_ATTEMPTS = 3
 
 export interface WalletSyncCoordinatorOptions
-  extends Omit<TransferEventScannerOptions, "onSynced"> {
+  extends Omit<TransferEventScannerOptions, "onSynced" | "onCaughtUp"> {
   source: WalletSyncSource
   balance: {
     store: {
@@ -53,7 +54,7 @@ export interface WalletSyncCoordinatorOptions
     list(): readonly WithdrawalRecord[]
     onListChanged(listener: (records: readonly WithdrawalRecord[]) => void): () => void
   }
-  boot?: Pick<BootPriority, "notesSynced">
+  boot?: Pick<BootPriority, "notesSynced" | "historyReplayed">
 }
 
 export class WalletSyncCoordinator {
@@ -105,7 +106,7 @@ export class WalletSyncCoordinator {
   private generation = 0
   private balanceRead: Promise<void> | null = null
   private balanceReadQueued: Promise<void> | null = null
-  private readonly boot: Pick<BootPriority, "notesSynced">
+  private readonly boot: Pick<BootPriority, "notesSynced" | "historyReplayed">
 
   constructor(options: WalletSyncCoordinatorOptions) {
     const { balance, transactions, withdrawals, boot, ...scannerOptions } = options
@@ -117,6 +118,7 @@ export class WalletSyncCoordinator {
         await this.writeBalances(balances, anchor)
         this.boot.notesSynced()
       },
+      onCaughtUp: () => this.boot.historyReplayed(),
     })
   }
 
