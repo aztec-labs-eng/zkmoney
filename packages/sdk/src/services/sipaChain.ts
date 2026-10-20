@@ -1,7 +1,7 @@
 /**
  * The L1 logs every tracked SIPA shares, read for any number of SIPAs per request. Each filter names
- * its SIPAs in an indexed topic, never in the address list: public RPCs cap a filter's address list
- * (publicnode allows 10) but accept topic lists by the hundred. See docs/bridge/sipa-pipeline.md.
+ * its SIPAs in an indexed topic: the portal's deposits by commitment, token transfers by sender or
+ * recipient. See docs/bridge/sipa-pipeline.md.
  */
 
 import type { Address, Hex, PublicClient } from "viem"
@@ -9,7 +9,7 @@ import { erc20Abi } from "viem"
 import { OxidePortalEventsAbi } from "@oxide/l1-contracts"
 import { chunkedContractEvents } from "./l1Logs.js"
 
-/** Topic values per filter, under every public RPC's limit. */
+/** Topic values per filter. */
 export const SIPA_TOPICS_PER_FILTER = 500
 
 /** A portal `Deposit`: one sweep of a SIPA whose intent routes to `recipientCommitment`. */

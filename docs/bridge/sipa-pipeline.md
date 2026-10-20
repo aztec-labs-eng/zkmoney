@@ -12,7 +12,7 @@ This document specifies how the wallet reads the L1 state of every SIPA it track
 
 The wallet grew one reader per flavor and per symptom. The deposit rail, the registration tick, the metadata migration observer, the historic probe and four UI pollers each scan their own SIPAs with their own windows. Inside the rail, each SIPA keeps its own cursor, lane, retry blocks and fallbacks. Three properties of that design cost the most:
 
-- **Address-list filters.** `Sweep` and `Recovered` have no indexed field that names the SIPA, so the rail filters `getLogs` by an address list. Public RPCs cap that list: publicnode allows 10 addresses. With more than 10 due SIPAs, every batched read is refused, and the rail falls back to a full-range scan per SIPA, one after another.
+- **Address-keyed reads.** `Sweep` names no recipient, so the rail read each SIPA's sweeps by address, then each sweep's receipt for its message key, and fell back to a full-range scan per SIPA, one after another, whenever a batched read failed.
 - **Union windows.** A batched read spans the earliest start of every due SIPA, so one SIPA that scans from the deployment start drags every other SIPA's read back with it.
 - **Per-flavor exceptions.** Telling a registration from an upgrade costs a `getCode` and a full-history `Sweep` scan per event. Claim inputs come from a receipt per sweep. A SIPA that is not due waits for a slow lane.
 
@@ -46,7 +46,7 @@ Each tick reads, at one head and concurrently:
 | Inflows | `address ∈ funding tokens`, `topic0 = Transfer`, `topic2 ∈ unattributed subjects` | Funder, funding transaction and funding block. Skipped when every subject is attributed. |
 | Holdings | One Multicall3 `aggregate3` | Each subject's balance of each funding token, and its ETH. |
 
-Every `getLogs` filters by indexed topics, which public RPCs accept by the hundred. The address lists hold at most the funding tokens (three on mainnet). Topic lists are split into chunks of `SIPA_TOPICS_PER_FILTER`.
+SIPAs go in indexed topic lists, split into chunks of `SIPA_TOPICS_PER_FILTER`; the address lists hold at most the funding tokens (three on mainnet).
 
 A tick costs three `getLogs` and one `eth_call`, plus one `getBlock` per new block that dates a record. Message readiness and the claim itself stay L2 work.
 
@@ -57,7 +57,7 @@ The pipeline keeps one cursor per deployment (`observedThrough`), not one per SI
 - **Steady window:** `[observedThrough − SCAN_REORG_OVERLAP_BLOCKS, head]`, for every subject. At a 12 s tick it is a handful of blocks.
 - **Backfill window:** `[deployment start, observedThrough]`, only for subjects added since the last tick, read once. A new subject is one with no `observedFrom` stamp. Every subject backfills from the deployment start: one filter covers every new subject, so a narrower start per subject saves nothing.
 
-A tick advances the cursor only once its writes land. A sweep whose claim is not ready keeps its claim inputs on the record, so a later tick claims it without reading L1 again. Each window is read on its own: when one fails (a pruned history range, a refused request), its SIPAs keep their place (`rescanFrom`, or no `observedFrom` yet) and the others are observed and claimed.
+A tick advances the cursor only once its writes land. A sweep whose claim is not ready keeps its claim inputs on the record, so a later tick claims it without reading L1 again. Each window is read on its own: when one fails, its SIPAs keep their place (`rescanFrom`, or no `observedFrom` yet) and the others are observed and claimed.
 
 ### What each record becomes
 
@@ -68,7 +68,7 @@ The [per-SIPA phase machine](sipa-deposits.md#deposit-phase-machine) is unchange
 - An outflow to anything but the portal, the relayer fee or the fee recipient, with no portal deposit in its transaction, is a recovery.
 - An ETH balance that drops to zero with no outflow is an ETH recovery.
 
-Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and the registration-or-upgrade probe are gone, and so are the per-SIPA fallbacks a refused batch used to take. A record carries `observedFrom` (its history was read), `rescanFrom` (a failed pass left it a window to re-read) and `pendingSweeps` (claim inputs of sweeps not yet claimed). `lastScannedBlock`, `unresolvedSweepBlocks`, `historyScanned` and `lastScanAt` are no longer in the record type; a stored record that still holds them parses as before and the pipeline ignores them. On the first pass after an upgrade, every record lacks `observedFrom` and reads its history once, in one observation for all of them: on an archive RPC (production's Alchemy) one request per read. A look-back taken because the history start could not be read stamps nothing, so the next pass tries the history again.
+Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and the registration-or-upgrade probe are gone, and so are the per-SIPA fallbacks a refused batch used to take. A record carries `observedFrom` (its history was read), `rescanFrom` (a failed pass left it a window to re-read) and `pendingSweeps` (claim inputs of sweeps not yet claimed). `lastScannedBlock`, `unresolvedSweepBlocks`, `historyScanned` and `lastScanAt` are no longer in the record type; a stored record that still holds them parses as before and the pipeline ignores them. On the first pass after an upgrade, every record lacks `observedFrom` and reads its history once, in one observation for all of them: one request per read on production's RPC. A look-back taken because the history start could not be read stamps nothing, so the next pass tries the history again.
 
 ## How a pass works
 
@@ -112,38 +112,28 @@ A failed window leaves its SIPAs `rescanFrom` (or unobserved) and the others pro
 
 ## Benchmark
 
-`pnpm --filter @obsidion/front-core bench:sipa` runs the real `syncSipaDeposits` for one account against a local JSON-RPC L1 and a fake L2 that both answer after `SIPA_BENCH_LATENCY_MS` (default 200 ms) per HTTP request or L2 call; same-tick JSON-RPC calls share one HTTP request, as against a real RPC. The account has 25 deposits funded, swept and claimed on another device over 375k blocks, one funded address awaiting its sweep and one below the floor. Two RPC profiles: archive (no limits, like production's Alchemy) and capped (10 addresses per filter, 10k-block ranges, like publicnode). "Previous storage" is the storage the previous pipeline itself wrote on its fresh-device run.
+`pnpm --filter @obsidion/front-core bench:sipa` runs the real `syncSipaDeposits` for one account against a local JSON-RPC L1 and a fake L2 that both answer after `SIPA_BENCH_LATENCY_MS` (default 200 ms) per HTTP request or L2 call; same-tick JSON-RPC calls share one HTTP request, as against a real RPC. The L1 answers like production's archive RPC: no limit on filter lists or ranges. The account has 25 deposits funded, swept and spent on another device over 375k blocks, one funded address awaiting its sweep and one below the floor. "Previous storage" is the storage the previous pipeline itself wrote on its fresh-device run.
 
 Measured 2026-10-20, previous pipeline at `7da9b5f59`:
 
-| Scenario | Previous, archive | This, archive | Previous, capped | This, capped |
-| --- | --- | --- | --- | --- |
-| Fresh device (replays 25 spent deposits) | 9.5 s, 18 HTTP, 235 RPC, 77 L2 | 1.3 s, 4 HTTP, 60 RPC, 3 L2 | 66.2 s, 251 HTTP, 1,519 RPC, 77 L2 | 2.7 s, 11 HTTP, 211 RPC, 3 L2 |
-| Steady pass | 1.0 s, 4 HTTP | 0.6 s, 3 HTTP | 1.0 s, 4 HTTP | 0.6 s, 3 HTTP |
-| Slow-lane turn (previous: every 5 min) | 1.0 s, 4 HTTP | 0.6 s, 3 HTTP | 17.0 s, 83 HTTP | 0.6 s, 3 HTTP |
-| First pass on previous storage | — | 0.6 s, 3 HTTP | — | 2.0 s, 10 HTTP |
+| Scenario | Previous | This |
+| --- | --- | --- |
+| Fresh device (replays 25 spent deposits) | 9.5 s, 18 HTTP, 235 RPC, 77 L2 | 1.3 s, 4 HTTP, 60 RPC, 3 L2 |
+| Steady pass | 1.0 s, 4 HTTP | 0.6 s, 3 HTTP |
+| Slow-lane turn (previous: every 5 min) | 1.0 s, 4 HTTP | 0.6 s, 3 HTTP |
+| First pass on previous storage | — | 0.6 s, 3 HTTP |
 
-On previous storage nothing is claimed twice: every recorded sweep is ledgered, and the history read is one request per log query on the archive profile. A fresh device checks every unclaimed sweep's nullifier before any claim, in batched `findLeavesIndexes` lookups (100 per request, all requests at once). A sweep whose deposit was spent is recorded claimed with no readiness read and no PXE claim, so 25 replayed spent deposits cost one L2 request instead of 75. A deposit stored on another device but unspent has no nullifier yet, and is claimed into this PXE as before.
+On previous storage nothing is claimed twice: every recorded sweep is ledgered, and the history read is one request per log query. A fresh device checks every unclaimed sweep's nullifier before any claim, in batched `findLeavesIndexes` lookups (100 per request, all requests at once). A sweep whose deposit was spent is recorded claimed with no readiness read and no PXE claim, so 25 replayed spent deposits cost one L2 request instead of 75. A deposit stored on another device but unspent has no nullifier yet, and is claimed into this PXE as before.
 
 ## RPC budget
 
-`R` is the deployment's age in 10k-block chunks, `N` the subjects, `T` the funding tokens.
+`R` is the deployment's age in 10k-block chunks, `T` the funding tokens.
 
 | Situation | Before | After |
 | --- | --- | --- |
-| Steady tick, N ≤ 10 | 1 + T + 2 `getLogs`, 1 multicall | 3 `getLogs`, 1 multicall |
-| Steady tick, N > 10 on publicnode | Batched reads refused, then per SIPA: about N × (2 + T) `getLogs`, one after another | 3 `getLogs`, 1 multicall |
-| Fresh device, N replayed | About 2 × R/8 round trips one after another, plus a receipt per sweep, and per SIPA when refused | 3R `getLogs` total, R/8 round trips, no receipts |
+| Steady tick | 1 + T + 2 `getLogs`, 1 multicall, and a full rescan of every settled SIPA every 5 minutes | 3 `getLogs`, 1 multicall |
+| Fresh device, N replayed | Two rounds of R-chunk scans one after another, a receipt per sweep, and a PXE claim attempt per sweep | 3 `getLogs` (one request each), no receipts, one batched nullifier lookup |
 | Registration or upgrade event | `getCode` and an R-chunk `Sweep` scan each | Nothing extra |
-
-## Measured against publicnode Sepolia
-
-The staging profile's L1 RPC, measured on 2026-10-20:
-
-- `eth_getLogs` accepts at most 10 addresses per filter ("A maximum of 10 addresses is allowed"), and topic lists of 1,000 values.
-- Ranges over 10k blocks are refused.
-- History is pruned unevenly across the pool: a 100-block query 9k blocks back answered, 12k to 50k back failed with "pruned history unavailable", 100k back answered, and 500k back failed. A history backfill on this RPC fails until it reaches a backend that kept the range. The old pipeline had the same dependency.
-- A steady window for 600 SIPAs took 7 JSON-RPC calls and 289 ms: two chunks each for deposits, outflows and inflows, and one multicall.
 
 ## Stranded funds
 
@@ -151,7 +141,6 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 
 | Gap | Today | Closed by |
 | --- | --- | --- |
-| Batched reads refused on a capped RPC, so sweeps are found late, one SIPA at a time | Slow, not lost | Phase 1 |
 | A swept registration address that a new device never seeded | Unclaimed | Partly. Phase 1 finds a sweep to a tracked commitment from a tracked address, whatever its fee. A deposit to a tracked commitment from an untracked address is logged and dropped: seeding the address (PR #2713) is what makes it claimable |
 | A reorg demotes a claimed record to `pendingClaim` | A re-included sweep older than the reorg overlap stays pending | Open: `demote` should set `rescanFrom` to the reorged block |
 | A claimed record whose event never arrived is skipped once settled, so a second payment there goes unwatched | Unwatched | Phase 1: every subject is in every steady window |
@@ -161,7 +150,6 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 | ETH at a legacy-eoa SIPA | "Contact support" | Open: the legacy contract source is not in the pin |
 | Retired generations: the rail follows the live portal only, and the historic probe counts residuals without acting | Counted, not acted on | Phase 4 |
 | An address typed into the stranded-recovery screen with no record | No path | Open |
-| An L1 RPC that does not serve the deployment's whole log history (publicnode prunes unevenly) | A new device's backfill fails until it reaches a backend with the range | Open: the profiles need an RPC that serves the history, or the backfill needs its own source |
 
 ## Phases
 

@@ -198,13 +198,8 @@ async function buildHistory() {
 
 // ── A JSON-RPC L1 with a fixed latency per HTTP request ───────────────────────
 
-type Profile = { name: string; maxAddresses?: number; maxRange?: bigint }
-const PROFILES: Profile[] = [
-  { name: "archive (Alchemy-like)" },
-  { name: "capped (publicnode-like)", maxAddresses: 10, maxRange: 10_000n },
-]
+// Answers like production's archive RPC: no limit on filter lists or ranges.
 const stats = { http: 0, calls: new Map<string, number>() }
-let profile: Profile = PROFILES[0]!
 
 const selectors = {
   balanceOf: toFunctionSelector("balanceOf(address)"),
@@ -268,14 +263,6 @@ function handle(method: string, params: unknown[]): unknown {
       }
       const from = BigInt(filter.fromBlock)
       const to = filter.toBlock === "latest" ? HEAD : BigInt(filter.toBlock)
-      if (
-        profile.maxAddresses &&
-        Array.isArray(filter.address) &&
-        filter.address.length > profile.maxAddresses
-      )
-        throw { code: -32602, message: `A maximum of ${profile.maxAddresses} addresses is allowed` }
-      if (profile.maxRange && to - from >= profile.maxRange)
-        throw { code: -32602, message: "block range too large" }
       return logs
         .filter((l) => l.blockNumber >= from && l.blockNumber <= to && matches(l, filter))
         .map(rpcLog)
@@ -452,7 +439,6 @@ async function slowLaneTurn(store: SIPADepositStore) {
 
 type Row = {
   label: string
-  profile: string
   layout: string
   pass: number
   ms: number
@@ -495,7 +481,6 @@ async function pass(store: SIPADepositStore, layout: string, n: number) {
   const summary = `claimed ${result.claimed}, reconciled ${result.reconciled}, recoverable ${result.recoverable}, failed ${result.failed}`
   rows.push({
     label: LABEL,
-    profile: profile.name,
     layout,
     pass: n,
     ms,
@@ -505,40 +490,37 @@ async function pass(store: SIPADepositStore, layout: string, n: number) {
     result: summary,
   })
   console.log(
-    `[bench] ${LABEL} | ${profile.name} | ${layout} | pass ${n}: ${ms} ms, ${
-      stats.http
-    } HTTP, ${rpc} JSON-RPC (${[...stats.calls].map(([m, c]) => `${m} ${c}`).join(", ")}), ${
-      l2.calls
-    } L2 | ${summary}`,
+    `[bench] ${LABEL} | ${layout} | pass ${n}: ${ms} ms, ${stats.http} HTTP, ${rpc} JSON-RPC (${[
+      ...stats.calls,
+    ]
+      .map(([m, c]) => `${m} ${c}`)
+      .join(", ")}), ${l2.calls} L2 | ${summary}`,
   )
 }
 
 describe(`SIPA deposit sync, ${
   DEPOSITS + 2
 } SIPAs, ${LATENCY_MS} ms per L1 request and L2 call`, () => {
-  it("runs every layout on every RPC profile", async () => {
-    for (const p of PROFILES) {
-      profile = p
-      const fresh = await freshStore()
-      await pass(fresh.store, "fresh device (empty storage)", 1)
-      await pass(fresh.store, "fresh device (empty storage)", 2)
-      await slowLaneTurn(fresh.store)
-      await pass(fresh.store, "fresh device (empty storage), slow-lane turn", 3)
-      if (p === PROFILES[0] && process.env.SIPA_BENCH_STATE_OUT) {
-        writeFileSync(
-          process.env.SIPA_BENCH_STATE_OUT,
-          JSON.stringify(Object.fromEntries(fresh.storage.data)),
-        )
-      }
-      if (process.env.SIPA_BENCH_STATE_IN) {
-        const seed = JSON.parse(readFileSync(process.env.SIPA_BENCH_STATE_IN, "utf8")) as Record<
-          string,
-          string
-        >
-        const previous = await freshStore(seed)
-        await pass(previous.store, "previous pipeline's storage", 1)
-        await pass(previous.store, "previous pipeline's storage", 2)
-      }
+  it("runs every storage layout", async () => {
+    const fresh = await freshStore()
+    await pass(fresh.store, "fresh device (empty storage)", 1)
+    await pass(fresh.store, "fresh device (empty storage)", 2)
+    await slowLaneTurn(fresh.store)
+    await pass(fresh.store, "fresh device (empty storage), slow-lane turn", 3)
+    if (process.env.SIPA_BENCH_STATE_OUT) {
+      writeFileSync(
+        process.env.SIPA_BENCH_STATE_OUT,
+        JSON.stringify(Object.fromEntries(fresh.storage.data)),
+      )
+    }
+    if (process.env.SIPA_BENCH_STATE_IN) {
+      const seed = JSON.parse(readFileSync(process.env.SIPA_BENCH_STATE_IN, "utf8")) as Record<
+        string,
+        string
+      >
+      const previous = await freshStore(seed)
+      await pass(previous.store, "previous pipeline's storage", 1)
+      await pass(previous.store, "previous pipeline's storage", 2)
     }
     if (process.env.SIPA_BENCH_OUT)
       writeFileSync(process.env.SIPA_BENCH_OUT, JSON.stringify(rows, null, 2))

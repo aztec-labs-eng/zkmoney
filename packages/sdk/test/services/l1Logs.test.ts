@@ -8,7 +8,7 @@ import {
 
 const REQUEST = { address: `0x${"11".repeat(20)}` as const, abi: [], eventName: "Ping" }
 
-/** What a public RPC answers to a window wider than one chunk. */
+/** What an RPC that caps ranges answers to a window wider than one chunk. */
 const refuseWide = (fromBlock: bigint, toBlock: bigint) => {
   if (toBlock - fromBlock >= L1_LOG_RANGE_BLOCKS) throw new Error("block range too large")
 }
