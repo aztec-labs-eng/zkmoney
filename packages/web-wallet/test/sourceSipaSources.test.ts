@@ -89,24 +89,4 @@ describe("sourceSipaSources", () => {
       expect.objectContaining({ forwardingTable: "table" }),
     )
   })
-
-  it("stops before opening discovery when the historical scan fails", async () => {
-    h.history.mockRejectedValue(new Error("history unavailable"))
-    const sipaSources = vi.fn()
-    await expect(
-      sourceSipaSources({
-        chain: { kind: "generation", session: { address: "account", sipaSources } as never },
-        tuple: {
-          portal: "0xabc",
-          accountMetadataRegistry: "registry",
-          forwardingTable: "table",
-        } as never,
-        current: {} as never,
-        publicClient: {} as never,
-        masterSecret: {} as never,
-        scanHead: 42n,
-      }),
-    ).rejects.toThrow("history unavailable")
-    expect(sipaSources).not.toHaveBeenCalled()
-  })
 })

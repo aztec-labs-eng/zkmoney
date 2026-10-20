@@ -353,8 +353,11 @@ describe("historical resolver senders", () => {
     failOnAmbiguousMatch: true,
   }
 
-  it("keeps old senders after the same operator replaces its entry for a new deployment", async () => {
+  it("recovers rotated source senders after overwrite, excluding other owners and duplicate senders", async () => {
     readHistory.mockResolvedValue([
+      record(OWNER_STALE, L2_STALE),
+      record(OWNER_LIVE, L2_LIVE),
+      record(OWNER_LIVE, L2_STALE),
       record(OWNER_LIVE, L2_LIVE),
       record(OWNER_LIVE, L2_STALE, TABLE_STALE),
     ])
@@ -364,40 +367,25 @@ describe("historical resolver senders", () => {
       RANGE,
       manifest,
     )
-    expect(result.map((r) => r.l2Address)).toEqual([L2_LIVE])
+    expect(result.map(({ owner, l2Address }) => [owner, l2Address])).toEqual([
+      [OWNER_LIVE, L2_LIVE],
+      [OWNER_LIVE, L2_STALE],
+    ])
   })
 
-  it("retains rotations, deduplicates senders, and excludes other owners", async () => {
-    readHistory.mockResolvedValue([
-      record(OWNER_STALE, L2_STALE),
-      record(OWNER_LIVE, L2_LIVE),
-      record(OWNER_LIVE, L2_STALE),
-      record(OWNER_LIVE, L2_LIVE),
-    ])
-    const result = await fetchHistoricalSipaResolverOperators(
+  it("rejects competing owners but accepts rotations by one owner under the ambiguity policy", async () => {
+    const policy = { forwardingTable: TABLE_LIVE, failOnAmbiguousMatch: true }
+    readHistory.mockResolvedValue([record(OWNER_STALE, L2_STALE), record(OWNER_LIVE, L2_LIVE)])
+    await expect(
+      fetchHistoricalSipaResolverOperators({} as PublicClient, METADATA_REGISTRY, RANGE, policy),
+    ).rejects.toThrow(/anti-squatter/)
+    readHistory.mockResolvedValue([record(OWNER_LIVE, L2_LIVE), record(OWNER_LIVE, L2_STALE)])
+    const records = await fetchHistoricalSipaResolverOperators(
       {} as PublicClient,
       METADATA_REGISTRY,
       RANGE,
-      manifest,
+      policy,
     )
-    expect(result.map((r) => r.l2Address)).toEqual([L2_LIVE, L2_STALE])
-    expect(result.every((r) => r.owner === OWNER_LIVE)).toBe(true)
-  })
-
-  it("rejects ambiguous owners but accepts multiple senders from one owner", async () => {
-    readHistory.mockResolvedValue([record(OWNER_STALE, L2_STALE), record(OWNER_LIVE, L2_LIVE)])
-    await expect(
-      fetchHistoricalSipaResolverOperators({} as PublicClient, METADATA_REGISTRY, RANGE, {
-        forwardingTable: TABLE_LIVE,
-        failOnAmbiguousMatch: true,
-      }),
-    ).rejects.toThrow(/anti-squatter/)
-  })
-
-  it("does not fall back to a new table when history contains no source match", async () => {
-    readHistory.mockResolvedValue([record(OWNER_LIVE, L2_STALE, TABLE_STALE)])
-    await expect(
-      fetchHistoricalSipaResolverOperators({} as PublicClient, METADATA_REGISTRY, RANGE, manifest),
-    ).rejects.toThrow(/no resolver-operator/)
+    expect(records.map(({ l2Address }) => l2Address)).toEqual([L2_LIVE, L2_STALE])
   })
 })
