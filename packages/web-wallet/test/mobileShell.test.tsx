@@ -485,7 +485,7 @@ describe("phone shell", () => {
     await act(async () =>
       root.render(
         <StrictMode>
-          <MobileMenu onClose={close}>
+          <MobileMenu open onClose={close}>
             <button aria-label="Close menu" />
             <dialog aria-label="Nested test" />
           </MobileMenu>
@@ -502,6 +502,54 @@ describe("phone shell", () => {
     expect(close).not.toHaveBeenCalled()
     await act(async () => menu()!.close())
     expect(close).toHaveBeenCalledOnce()
+  })
+})
+
+describe("MobileMenu close animation", () => {
+  let finish: () => void
+  const proto = HTMLDialogElement.prototype as unknown as { getAnimations?: () => unknown[] }
+  beforeEach(() => {
+    const finished = new Promise<void>((resolve) => (finish = resolve))
+    proto.getAnimations = () => [{ finished }]
+  })
+  afterEach(() => {
+    delete proto.getAnimations
+    vi.useRealTimers()
+  })
+  const show = (open: boolean) =>
+    act(() =>
+      root.render(
+        <MobileMenu open={open} onClose={() => {}}>
+          <button aria-label="Close menu" />
+        </MobileMenu>,
+      ),
+    )
+
+  it("stays mounted, marked closing, until its slide out ends", async () => {
+    show(true)
+    show(false)
+    expect(menu()?.hasAttribute("data-closing")).toBe(true)
+    await act(async () => finish())
+    expect(menu()).toBeNull()
+  })
+
+  it("stays open when reopened mid-close, even once that slide ends", async () => {
+    show(true)
+    show(false)
+    show(true)
+    expect(menu()?.hasAttribute("data-closing")).toBe(false)
+    await act(async () => finish())
+    expect(menu()?.open).toBe(true)
+  })
+
+  it("closes after a second when the slide never reports its end", () => {
+    vi.useFakeTimers()
+    show(true)
+    show(false)
+    act(() => vi.advanceTimersByTime(999))
+    expect(menu()).not.toBeNull()
+    act(() => vi.advanceTimersByTime(1))
+    expect(menu()).toBeNull()
   })
 })
 
