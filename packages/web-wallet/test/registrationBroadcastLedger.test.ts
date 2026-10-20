@@ -24,8 +24,13 @@ const h = vi.hoisted(() => ({
 
 vi.mock("../src/features/onboarding/registrationResume", () => ({
   unlockedSessionKeys: async () => h.keys,
-  registrationBroadcastSeen: async (record: { sipaAddress: string }) =>
-    h.landed.has(record.sipaAddress.toLowerCase()),
+  // An event mined before a republish's boundary is the dropped broadcast, not the new one.
+  registrationBroadcastSeen: async (
+    record: { sipaAddress: string },
+    _config: unknown,
+    _wallet: unknown,
+    sinceBlock?: number,
+  ) => sinceBlock === undefined && h.landed.has(record.sipaAddress.toLowerCase()),
 }))
 vi.mock("../src/features/onboarding/webRegistrationBroadcast", () => ({
   createWebRegistrationBroadcaster: () => async (payload: RegistrationBroadcastPayload) => {
@@ -168,6 +173,20 @@ describe("a registration's broadcast on the ledger", () => {
     expect(h.sent).toEqual([])
     expect(h.rebuild).not.toHaveBeenCalled()
     await vi.waitFor(() => expect(getPendingStore().get(ACCOUNT)?.broadcast).toBe(true))
+  })
+
+  it("sends a republished broadcast again although its first event mined", async () => {
+    h.landed.add(SIPA.toLowerCase())
+    await oweRegistrationBroadcast(getPendingStore().get(ACCOUNT)!)
+    start()
+    await vi.waitFor(() => expect(job()?.state).toBe("landed"))
+    expect(h.sent).toEqual([])
+    stop?.()
+    const rebuilt = payload()
+    h.rebuild.mockResolvedValue({ kind: "payload", payload: rebuilt })
+    expect(await getBroadcastLedger().republish(SIPA, 100)).toBe(true)
+    start()
+    await vi.waitFor(() => expect(h.sent).toEqual([rebuilt]))
   })
 
   it("holds while the user's own transaction runs, and goes once it ends", async () => {
