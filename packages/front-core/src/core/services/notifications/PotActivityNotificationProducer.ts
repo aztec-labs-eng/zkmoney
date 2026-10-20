@@ -139,7 +139,9 @@ export class PotActivityNotificationProducer implements NotificationProducer {
       const expired = (s: PotStatusSnapshot) =>
         !s.settled && BigInt(s.expiresAt) > 0n && nowSec > BigInt(s.expiresAt)
       if (!expired(previous) && expired(next)) {
-        const mine = sumBy(next.contributions, me)
+        // The slot is what comes back: what was added, less approved payments.
+        const slot = me >= 0 ? next.slots?.[me] : undefined
+        const mine = slot !== undefined ? BigInt(slot) : sumBy(next.contributions, me)
         await store.createIfAbsent({
           ...base,
           id: `pot:expired:${pot}`,

@@ -4,7 +4,10 @@
 
 import type {
   AztecPaymentRequestContent,
+  AztecPotAddressContent,
   AztecPotJoinContent,
+  AztecPotPaidContent,
+  AztecPotPayoutTicketContent,
   AztecPotSignatureContent,
 } from "@obsidion/sdk"
 import type { GroupLedgerWireKind } from "../core/services/groups/ledgerWire.js"
@@ -113,6 +116,14 @@ export interface PotJoinIngestLike {
   ): Promise<RequestReceiveStatus>
 }
 
+/** Verified ingestion of the pot savings messages (`PotSavingsIngest`). */
+export interface PotSavingsIngestLike {
+  ingest(
+    content: AztecPotPayoutTicketContent | AztecPotAddressContent | AztecPotPaidContent,
+    senderXmtpAddresses: readonly string[] | undefined,
+  ): Promise<RequestReceiveStatus>
+}
+
 /**
  * Verified ingestion of the group-ledger messages. The receiver routes to it; the implementation
  * (`GroupLedgerIngest`) checks the roster, the sender binding and the entry's own signature before
@@ -156,6 +167,10 @@ export type RequestIgnoreReason =
   | "pot-joins-unavailable"
   /** Slot or member outside the roster, or the Schnorr check failed. */
   | "invalid-pot-join"
+  /** No pot savings ingestion is wired on this mount. */
+  | "pot-savings-unavailable"
+  /** A ticket or address outside the roster, expired, or not signed by the slot's pot key. */
+  | "invalid-pot-savings"
   /** No group-ledger ingestion is wired on this mount. */
   | "group-ledger-unavailable"
   /** The group id is not one this device holds a roster for. */

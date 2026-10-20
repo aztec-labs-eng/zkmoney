@@ -325,8 +325,9 @@ export class GroupLedgerIngest {
     const pubkey = this.pubkeyFor(roster, edge.fromTag)
     if (!pubkey) return ignored("not-a-group-member")
     if (edge.signature) {
+      // A pot payout can settle a round someone opened in Settle up; its executor signs that edge.
       if (!(await this.verifier.verifySettledEdge(edge, pubkey))) {
-        return ignored("invalid-group-entry")
+        return this.ingestPayoutEdge(groupId, roster, content, edge, ledger)
       }
     } else if (normalizeGroupTag(ledgerAuthorTag(content)) !== normalizeGroupTag(edge.fromTag)) {
       return ignored("invalid-group-entry")
@@ -450,7 +451,7 @@ export class GroupLedgerIngest {
     if (!pot || pot.groupId !== groupId) return ignored("invalid-group-entry")
     const pubkey = this.pubkeyFor(roster, pot.by)
     if (!pubkey) return ignored("not-a-group-member")
-    if (groupPotProblem(pot, roster.memberTags)) return ignored("invalid-group-entry")
+    if (groupPotProblem(pot, roster)) return ignored("invalid-group-entry")
     if (!(await this.verifier.verifyPot(pot, pubkey))) return ignored("invalid-group-entry")
     const { inserted } = await this.store.addPot(groupId, pot)
     return inserted ? { status: "accepted", kind: "group-pot" } : { status: "duplicate" }

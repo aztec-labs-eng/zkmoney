@@ -20,6 +20,8 @@ export interface PotStatusSnapshot {
   /** Atomic units, decimal. */
   potTotal: string
   held: string
+  /** Each slot's claim, in roster order; absent on a snapshot taken before it was recorded. */
+  slots?: string[]
   contributions: { memberIndex: number; amount: string }[]
   pendingPayouts: { memberIndex: number; amount: string }[]
   seenAt: number
@@ -39,6 +41,7 @@ export function potStatusSnapshot(
     expiresAt: status.expiresAt.toString(),
     potTotal: status.potTotal.toString(),
     held: status.held.toString(),
+    slots: status.slots.map(String),
     contributions: status.contributions.map((c) => ({
       memberIndex: c.memberIndex,
       amount: c.amount.toString(),

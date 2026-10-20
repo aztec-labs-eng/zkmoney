@@ -8,7 +8,7 @@
  * debt paid that the payout did not cover.
  */
 
-import { decodePaylinkInline } from "@obsidion/sdk"
+import { decodePaylinkInline, encodePotPubkey } from "@obsidion/sdk"
 import {
   normalizeGroupTag,
   type GroupPot,
@@ -22,8 +22,18 @@ import {
   type SettlementPlanVerdict,
 } from "./settlementPlan.js"
 
-/** Why a pot announcement does not belong to this group, or null. */
-export function groupPotProblem(pot: GroupPot, rosterTags: string[]): string | null {
+/** The group's roster as the pot check reads it; key and address slots this device lacks are skipped. */
+export interface GroupPotRoster {
+  memberTags: string[]
+  signerPubkeys?: (string | undefined)[]
+  memberAddresses?: (string | undefined)[]
+}
+
+/**
+ * Why a pot announcement does not belong to this group, or null. Each slot's address and pot key must
+ * be the group's for its tag, so a tag cannot front someone else's account.
+ */
+export function groupPotProblem(pot: GroupPot, group: GroupPotRoster): string | null {
   let params
   try {
     params = decodePaylinkInline(pot.potFragment)
@@ -32,10 +42,23 @@ export function groupPotProblem(pot: GroupPot, rosterTags: string[]): string | n
   }
   if (params.paylinkType !== "paylinkSplit") return "not a pot link"
   if (params.potGroupId !== pot.groupId) return "pot is for another group"
-  const roster = new Set(rosterTags.map(normalizeGroupTag))
+  const roster = group.memberTags.map(normalizeGroupTag)
+  const members = params.members ?? []
   const tags = (params.memberTags ?? []).map(normalizeGroupTag)
-  if (tags.length !== (params.members ?? []).length) return "pot names no member tags"
-  if (!tags.every((tag) => roster.has(tag))) return "pot has someone outside the group"
+  if (tags.length !== members.length) return "pot names no member tags"
+  for (const [i, tag] of tags.entries()) {
+    const at = roster.indexOf(tag)
+    if (at < 0) return "pot has someone outside the group"
+    const address = group.memberAddresses?.[at]
+    if (address && address.toLowerCase() !== members[i]!.toString().toLowerCase()) {
+      return `slot ${i} is not @${tag}'s account`
+    }
+    const key = group.signerPubkeys?.[at]
+    const potKey = params.signerPubkeys?.[i]
+    if (key && (!potKey || key.toLowerCase() !== encodePotPubkey(potKey).toLowerCase())) {
+      return `slot ${i} is not @${tag}'s pot key`
+    }
+  }
   if (!tags.includes(normalizeGroupTag(pot.by))) return "starter is not in the pot"
   return null
 }

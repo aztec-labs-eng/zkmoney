@@ -4,7 +4,7 @@
  * member is that roster member, and the signature checks against the slot's committed pot key over
  * the join message. Chain binding is injected, as for pot signatures.
  */
-import type { AztecPotJoinContent } from "@obsidion/sdk"
+import type { AztecPotJoinContent, PayoutTicketWire } from "@obsidion/sdk"
 import type { PotJoinRow, PotJoinStore } from "../core/storages/PotJoinStore.js"
 import type { PotRosterResolver, PotSenderBindingResolver } from "./PotSignatureIngest.js"
 import type { RequestReceiveStatus } from "./requestReceiverTypes.js"
@@ -21,6 +21,14 @@ export interface PotJoinVerifier {
     l1Account: string
     pubkey: string
     signature: string
+  }): Promise<boolean>
+  /** Checks a join's payout ticket against the same pot key. Without it a ticket is dropped. */
+  verifyTicket?(input: {
+    potAddress: string
+    memberIndex: number
+    pubkey: string
+    ticket: PayoutTicketWire
+    anyExpiry?: boolean
   }): Promise<boolean>
 }
 
@@ -79,11 +87,30 @@ export class PotJoinIngest {
     }
     if (!valid) return { status: "ignored", reason: "invalid-pot-join" }
 
+    let payoutTicket: PayoutTicketWire | undefined
+    if (content.payoutTicket && this.verifier.verifyTicket) {
+      try {
+        const ok = await this.verifier.verifyTicket({
+          potAddress: content.potAddress,
+          memberIndex: content.memberIndex,
+          pubkey,
+          ticket: content.payoutTicket,
+          // The ticket only marks the slot joined here; pushers pick live tickets themselves.
+          anyExpiry: true,
+        })
+        if (ok) payoutTicket = content.payoutTicket
+      } catch (cause) {
+        this.logger.warn("[PotJoinIngest] ticket verifier unavailable", { cause: String(cause) })
+        return { status: "deferred", reason: "pot-verifier-unavailable" }
+      }
+    }
+
     const row: PotJoinRow = {
       memberIndex: content.memberIndex,
       member: content.member.toLowerCase(),
       l1Account: content.l1Account.toLowerCase(),
       signature: content.signature,
+      ...(payoutTicket && { payoutTicket }),
       senderTag: content.senderTag,
       receivedAt: Date.now(),
     }

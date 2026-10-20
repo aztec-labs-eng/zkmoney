@@ -131,6 +131,24 @@ describe("PotActivityNotificationProducer", () => {
     )
   })
 
+  it("names what the slot gives back past the refund date, net of approved payments", async () => {
+    const { notifications, statuses, producer } = build()
+    await statuses.put(POT, snapshot({ name: "Dinner" }))
+    await statuses.put(
+      POT,
+      snapshot({
+        name: "Dinner",
+        expiresAt: String(Math.floor(NOW / 1000) - 1),
+        contributions: [{ memberIndex: 0, amount: "2000000" }],
+        slots: ["1500000", "0", "0"],
+      }),
+    )
+    await producer.flush()
+    expect(notifications.list().map((r) => r.description)).toContain(
+      "Your $1.50 comes back from Dinner",
+    )
+  })
+
   it("names a refund, and never calls a pot with no refund date past it", async () => {
     const { notifications, statuses, producer } = build()
     await statuses.put(POT, snapshot({ expiresAt: "0" }))

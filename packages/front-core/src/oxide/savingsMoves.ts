@@ -3,8 +3,8 @@
  * account derived from the move's nonce, and the account claims that deposit on L2 as it claims a swept SIPA deposit.
  * Fronts keep their own move records and run this step from their sync.
  */
-import type { AztecAddress } from "@aztec/aztec.js/addresses"
-import type { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { TokenService } from "@obsidion/sdk"
 import { OxidePortalAbi } from "@oxide/l1-contracts"
@@ -69,6 +69,11 @@ export interface SavingsMove {
   recovered?: { to: Address; txHashes: Hex[] }
   /** The Sky escrow factory the move was built with; its portals are where the escrow deposits. */
   factory?: Address
+  /**
+   * A move into a pot that saves: its deposit lands on the pot under this member's arrival salt, and
+   * the claim parks it for the pot. Crediting the pot follows in the pot's own pass.
+   */
+  pot?: { address: string; memberIndex: number; arrivalSalt: string }
 }
 
 /** Where a move's deposit lands, and the token service that claims it there. */
@@ -189,8 +194,10 @@ export async function settleSavingsMove(
     await claimer.claimSweptDeposit({
       inboxIndex: BigInt(deposit.inboxIndex),
       amount: BigInt(deposit.amount),
-      recipient: deps.recipient,
-      sharedSecretSalt: deriveSkyEscrowSalts(deps.masterSecret, move.nonce).recipient,
+      recipient: move.pot ? AztecAddress.fromStringUnsafe(move.pot.address) : deps.recipient,
+      sharedSecretSalt: move.pot
+        ? Fr.fromString(move.pot.arrivalSalt)
+        : deriveSkyEscrowSalts(deps.masterSecret, move.nonce).recipient,
     })
     return { move: settled(true), stored: true }
   } catch (claimError) {
@@ -455,4 +462,91 @@ async function blockAround(
     else high = mid - 1n
   }
   return low
+}
+
+/** One portal deposit under a watched commitment. */
+export interface PortalDeposit {
+  recipientCommitment: Hex
+  inboxIndex: bigint
+  amount: bigint
+  txHash?: Hex
+  blockNumber?: bigint
+}
+
+/**
+ * Every deposit `portal` made under any of `commitments` from `fromBlock`, a window at a time, at most
+ * {@link DEPOSIT_SCAN_WINDOWS_PER_SYNC} windows a call. A reused escrow, or a pot's fixed arrival
+ * commitment, deposits under one commitment many times; the inbox index tells them apart. `scanFrom` is
+ * where the next call goes on from, never past the first block that is not final.
+ */
+export async function scanPortalDeposits(
+  client: Pick<PublicClient, "getContractEvents" | "getBlockNumber" | "getBlock">,
+  args: { portal: Address; commitments: Hex[]; fromBlock: bigint },
+): Promise<{ deposits: PortalDeposit[]; scanFrom: bigint }> {
+  if (args.commitments.length === 0) return { deposits: [], scanFrom: args.fromBlock }
+  const [head, finalized] = await Promise.all([
+    client.getBlockNumber(),
+    client.getBlock({ blockTag: "finalized" }).then((block) => block.number),
+  ])
+  const deposits: PortalDeposit[] = []
+  let from = args.fromBlock
+  for (let window = 0; window < DEPOSIT_SCAN_WINDOWS_PER_SYNC && from <= head; window++) {
+    const to = from + DEPOSIT_SCAN_WINDOW - 1n < head ? from + DEPOSIT_SCAN_WINDOW - 1n : head
+    const logs = await client.getContractEvents({
+      address: args.portal,
+      abi: OxidePortalAbi,
+      eventName: "Deposit",
+      args: { recipientCommitment: args.commitments },
+      fromBlock: from,
+      toBlock: to,
+    })
+    for (const log of logs) {
+      deposits.push({
+        recipientCommitment: log.args.recipientCommitment as Hex,
+        inboxIndex: log.args.index!,
+        amount: log.args.amount!,
+        ...(log.transactionHash ? { txHash: log.transactionHash } : {}),
+        ...(log.blockNumber ? { blockNumber: log.blockNumber } : {}),
+      })
+    }
+    from = to + 1n
+  }
+  // Blocks past the last final one are searched again; callers dedupe by inbox index.
+  const next = from < finalized + 1n ? from : finalized + 1n
+  return { deposits, scanFrom: next > args.fromBlock ? next : args.fromBlock }
+}
+
+/**
+ * Claims each deposit not yet in `claimed`, all under one shared secret salt (a reused escrow's). A
+ * deposit the token already holds counts as claimed. Returns the inbox indexes claimed now, and the
+ * first error that left a deposit for a later pass.
+ */
+export async function claimDepositsUnder(
+  deposits: PortalDeposit[],
+  args: {
+    claimed: ReadonlySet<string>
+    claimer: Pick<TokenService, "claimSweptDeposit">
+    recipient: AztecAddress
+    sharedSecretSalt: Fr
+  },
+): Promise<{ claimed: string[]; error?: unknown }> {
+  const claimed: string[] = []
+  let firstError: unknown
+  for (const deposit of deposits) {
+    const key = deposit.inboxIndex.toString()
+    if (args.claimed.has(key) || claimed.includes(key)) continue
+    try {
+      await args.claimer.claimSweptDeposit({
+        inboxIndex: deposit.inboxIndex,
+        amount: deposit.amount,
+        recipient: args.recipient,
+        sharedSecretSalt: args.sharedSecretSalt,
+      })
+      claimed.push(key)
+    } catch (error) {
+      if (isAlreadyClaimedError(error)) claimed.push(key)
+      else firstError ??= error
+    }
+  }
+  return firstError === undefined ? { claimed } : { claimed, error: firstError }
 }

@@ -17,8 +17,12 @@ import {
   buildPaymentRequest,
   buildPaymentRequestAccepted,
   buildPaymentRequestDeclined,
+  buildPotAddress,
   buildPotJoin,
+  buildPotPaid,
+  buildPotPayoutTicket,
   buildPotSignature,
+  type PayoutTicketWire,
   type PotPayoutModeWire,
   type PotProposalWire,
 } from "@obsidion/sdk"
@@ -115,6 +119,12 @@ export interface BroadcastPotJoinInput {
   l1Account: string
   senderTag: string
   signature: string
+  /** A pot that saves: the joiner's first payout ticket. */
+  payoutTicket?: PayoutTicketWire
+}
+
+type PotSavingsBroadcast<T extends (...args: never[]) => unknown> = Parameters<T>[0] & {
+  recipientXmtpAddress: string | null | undefined
 }
 
 export class RequestBroadcaster {
@@ -190,8 +200,30 @@ export class RequestBroadcaster {
         l1Account: input.l1Account,
         senderTag: input.senderTag,
         signature: input.signature,
+        ...(input.payoutTicket && { payoutTicket: input.payoutTicket }),
       }),
     )
+  }
+
+  async broadcastPotPayoutTicket(
+    input: PotSavingsBroadcast<typeof buildPotPayoutTicket>,
+  ): Promise<BroadcastStatus> {
+    const { recipientXmtpAddress, ...args } = input
+    return this.send(recipientXmtpAddress, () => buildPotPayoutTicket(args))
+  }
+
+  async broadcastPotAddress(
+    input: PotSavingsBroadcast<typeof buildPotAddress>,
+  ): Promise<BroadcastStatus> {
+    const { recipientXmtpAddress, ...args } = input
+    return this.send(recipientXmtpAddress, () => buildPotAddress(args))
+  }
+
+  async broadcastPotPaid(
+    input: PotSavingsBroadcast<typeof buildPotPaid>,
+  ): Promise<BroadcastStatus> {
+    const { recipientXmtpAddress, ...args } = input
+    return this.send(recipientXmtpAddress, () => buildPotPaid(args))
   }
 
   /**

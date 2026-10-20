@@ -1,3 +1,4 @@
+import type { PayoutTicketWire } from "@obsidion/sdk"
 import type { IStorageAdapter, StorageLock } from "./adapter.js"
 import { POT_JOIN_STORAGE_PREFIX } from "./storage-constants.js"
 
@@ -9,6 +10,8 @@ export interface PotJoinRow {
   /** The member's own Oxide L1 account, where its deposit addresses recover to. */
   l1Account: string
   signature: string
+  /** A pot that saves: the member's first payout ticket, verified against their pot key. */
+  payoutTicket?: PayoutTicketWire
   /** Set when this device produced the attestation. */
   mine?: boolean
   senderTag?: string
@@ -67,18 +70,25 @@ export class PotJoinStore {
     return this.read(potAddress)
   }
 
-  /** Whether every slot of a `memberCount` roster has attested. */
-  async complete(potAddress: string, memberCount: number): Promise<boolean> {
-    const slots = new Set((await this.read(potAddress)).map((row) => row.memberIndex))
+  /** Whether every slot of a `memberCount` roster has attested; with `tickets`, each with a ticket. */
+  async complete(
+    potAddress: string,
+    memberCount: number,
+    opts?: { tickets?: boolean },
+  ): Promise<boolean> {
+    const rows = (await this.read(potAddress)).filter((row) => !opts?.tickets || row.payoutTicket)
+    const slots = new Set(rows.map((row) => row.memberIndex))
     return Array.from({ length: memberCount }, (_, i) => i).every((i) => slots.has(i))
   }
 
-  /** Insert unless the slot already has a row. */
+  /** Insert unless the slot already has a row; a row without a payout ticket takes one that has. */
   async addIfAbsent(potAddress: string, row: PotJoinRow): Promise<{ inserted: boolean }> {
     return this.mutate(async () => {
       const rows = await this.read(potAddress)
-      if (rows.some((r) => r.memberIndex === row.memberIndex)) return { inserted: false }
-      rows.push(row)
+      const at = rows.findIndex((r) => r.memberIndex === row.memberIndex)
+      if (at >= 0 && (rows[at]!.payoutTicket || !row.payoutTicket)) return { inserted: false }
+      if (at >= 0) rows[at] = { ...rows[at]!, payoutTicket: row.payoutTicket }
+      else rows.push(row)
       await this.storage.setItem(this.key(potAddress), JSON.stringify(rows))
       for (const listener of this.listeners) listener(potAddress.toLowerCase())
       return { inserted: true }

@@ -17,6 +17,7 @@ import { hasAddress } from "./tagForwardResolver.js"
 import type {
   GroupLedgerIngestLike,
   PotJoinIngestLike,
+  PotSavingsIngestLike,
   PotSignatureIngestLike,
   RequestReceiveInput,
   RequestReceiveStatus,
@@ -76,6 +77,8 @@ export class RequestReceiver {
     private readonly groupLedger?: GroupLedgerIngestLike,
     /** Optional: verified `pot-join` ingestion; without it those messages are ignored. */
     private readonly potJoins?: PotJoinIngestLike,
+    /** Optional: verified pot savings ingestion (tickets, addresses, outsider payouts). */
+    private readonly potSavings?: PotSavingsIngestLike,
   ) {}
 
   async process(input: RequestReceiveInput): Promise<RequestReceiveStatus> {
@@ -184,6 +187,11 @@ export class RequestReceiver {
       case "pot-join":
         if (!this.potJoins) return { status: "ignored", reason: "pot-joins-unavailable" }
         return this.potJoins.ingest(content, senderXmtpAddresses)
+      case "pot-payout-ticket":
+      case "pot-address":
+      case "pot-paid":
+        if (!this.potSavings) return { status: "ignored", reason: "pot-savings-unavailable" }
+        return this.potSavings.ingest(content, senderXmtpAddresses)
     }
   }
 

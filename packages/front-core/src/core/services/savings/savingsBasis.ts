@@ -75,7 +75,9 @@ export function savingsLedger(
       : burns.get(move.withdrawalLocalId)?.minedAt ??
         burns.get(move.withdrawalLocalId)?.startTime ??
         move.startTime
-  for (const move of [...moves].sort((a, b) => movedAt(a) - movedAt(b))) {
+  // An add to a pot lands its shares on the pot, not in this account's Savings.
+  const own = moves.filter((move) => !move.pot)
+  for (const move of own.sort((a, b) => movedAt(a) - movedAt(b))) {
     const burn = burns.get(move.withdrawalLocalId)
     if (move.direction === "in") {
       if (!move.deposit?.claimed) continue

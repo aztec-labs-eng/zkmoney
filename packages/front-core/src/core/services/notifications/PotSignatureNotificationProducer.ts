@@ -1,6 +1,6 @@
 /**
  * PotSignatureNotificationProducer — a proposal another member put up for approval: a payment, a
- * payout, a refund, a savings change.
+ * payout, a refund.
  *
  * A proposal is one notification however many members sign it: the rows are grouped by their
  * proposal hash and the earliest foreign signer is credited, so a multisig pot collecting its
@@ -25,14 +25,11 @@ const PRODUCER_ID = "potSignature"
 const DOMAIN = "pot"
 
 const PROPOSAL_COPY: Record<PotAction, { title: string; what: string }> = {
-  "pay": { title: "Payment proposed", what: "a payment from" },
-  "close": { title: "Payout proposed", what: "a payout for" },
-  "refund": { title: "Refund proposed", what: "a refund for" },
-  "sweep": { title: "Payout proposed", what: "sending late money back from" },
-  "savings-in": { title: "Savings move proposed", what: "a savings move for" },
-  "savings-out": { title: "Savings move proposed", what: "a savings move for" },
-  "savings-setting": { title: "Savings change proposed", what: "a savings change for" },
-  "cancel": { title: "Cancel proposed", what: "cancelling a proposal in" },
+  pay: { title: "Payment proposed", what: "a payment from" },
+  close: { title: "Payout proposed", what: "a payout for" },
+  refund: { title: "Refund proposed", what: "a refund for" },
+  sweep: { title: "Payout proposed", what: "sending late money back from" },
+  cancel: { title: "Cancel proposed", what: "cancelling a proposal in" },
 }
 
 /** One created pot as this device knows it. */

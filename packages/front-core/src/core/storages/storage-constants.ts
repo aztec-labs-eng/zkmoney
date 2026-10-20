@@ -10,6 +10,8 @@ export const REQUEST_STORAGE_KEY = "obsidion.payment-requests.v1"
 export const POT_SIGNATURE_STORAGE_PREFIX = "obsidion.pot-signatures.v2:"
 /** Per-pot key prefix for members' join attestations. */
 export const POT_JOIN_STORAGE_PREFIX = "obsidion.pot-joins.v1:"
+/** Per-pot key prefix for members' payout tickets (pots that save). */
+export const POT_TICKET_STORAGE_PREFIX = "obsidion.pot-tickets.v1:"
 /** Per-group key prefix; the group's local id follows the colon. */
 export const GROUP_LEDGER_STORAGE_PREFIX = "obsidion.group-ledger.v1:"
 

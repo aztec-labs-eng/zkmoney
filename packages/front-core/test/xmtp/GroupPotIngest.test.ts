@@ -14,6 +14,7 @@ import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapt
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   decodePaylinkInline: (fragment: string) => JSON.parse(fragment),
+  encodePotPubkey: (pubkey: unknown) => String(pubkey),
 }))
 
 const GROUP = "g1"
@@ -31,6 +32,7 @@ const fragment = (overrides: Record<string, unknown> = {}) =>
     potGroupId: GROUP,
     members: ["0x1", "0x2", "0x3"],
     memberTags: ["carol", "alice", "bob"],
+    signerPubkeys: ["0xpk-carol", "0xpk-alice", "0xpk-bob"],
     ...overrides,
   })
 
@@ -63,7 +65,7 @@ const expenseWire = {
   signature: SIG,
 }
 
-function harness(payouts: PotPayoutEvidence[] = []) {
+function harness(payouts: PotPayoutEvidence[] = [], edgeSigner?: string) {
   const store = new GroupLedgerStore(new InMemoryStorageAdapter())
   const checked: string[] = []
   const ok = async (_: unknown, pubkey: string) => (checked.push(pubkey), true)
@@ -71,7 +73,9 @@ function harness(payouts: PotPayoutEvidence[] = []) {
     verifyExpense: ok,
     verifyVoid: ok,
     verifyRound: ok,
-    verifySettledEdge: ok,
+    verifySettledEdge: async (_, pubkey) => (
+      checked.push(pubkey), edgeSigner === undefined || pubkey === edgeSigner
+    ),
     verifyMessage: ok,
     verifyReaction: ok,
     verifyNudge: ok,
@@ -80,7 +84,12 @@ function harness(payouts: PotPayoutEvidence[] = []) {
   const ingest = new GroupLedgerIngest(
     store,
     { resolveGroupRoster: async () => roster },
-    { resolveTagIdentity: async () => ({ xmtpAddress: PEER }) },
+    {
+      resolveTagIdentity: async (tag: string) => ({
+        xmtpAddress: PEER,
+        l2Address: roster.memberAddresses?.[roster.memberTags.indexOf(tag)],
+      }),
+    },
     undefined,
     verifier,
     { resolvePotPayouts: async (_g, round) => payouts.filter((p) => p.round === round) },
@@ -110,15 +119,35 @@ describe("GroupLedgerIngest — group pots", () => {
       { potFragment: fragment({ memberTags: ["alice", "bob", "alice"] }) },
     ],
     ["that is not a pot", { potFragment: fragment({ paylinkType: "paylinkDirect" }) }],
+    [
+      "with another key behind a member's tag",
+      { potFragment: fragment({ signerPubkeys: ["0xpk-carol", "0xpk-alice", "0xpk-mallory"] }) },
+    ],
   ])("refuses a pot %s", async (_label, overrides) => {
     const h = harness()
     expect(await h.ingest.ingest(potWire(overrides), [PEER])).toMatchObject({ status: "ignored" })
     expect(await h.store.listPots(GROUP)).toEqual([])
   })
+
+  it("refuses a pot with another account behind a member's tag", async () => {
+    const h = harness()
+    roster.memberAddresses = ["0x2", "0x3", "0x1"]
+    try {
+      expect(await h.ingest.ingest(potWire(), [PEER])).toEqual({
+        status: "accepted",
+        kind: "group-pot",
+      })
+      roster.memberAddresses = ["0x2", "0x9", "0x1"]
+      const other = potWire({ requestId: "grp-pot-g1-2", startedAt: 2 })
+      expect(await h.ingest.ingest(other, [PEER])).toMatchObject({ status: "ignored" })
+    } finally {
+      delete roster.memberAddresses
+    }
+  })
 })
 
 describe("GroupLedgerIngest — edges a pot payout settled", () => {
-  const setup = async (payoutShares: bigint[] = [5000n, 1000n, 1000n]) => {
+  const setup = async (payoutShares: bigint[] = [5000n, 1000n, 1000n], edgeSigner?: string) => {
     const probe = harness()
     await probe.ingest.ingest(expenseWire, [PEER])
     const plan = buildSettlementPlan({
@@ -126,7 +155,10 @@ describe("GroupLedgerIngest — edges a pot payout settled", () => {
       roster: roster.memberTags,
       expenses: await probe.store.listExpenses(GROUP),
     })
-    const h = harness([{ round: plan.round, memberTags: roster.memberTags, shares: payoutShares }])
+    const h = harness(
+      [{ round: plan.round, memberTags: roster.memberTags, shares: payoutShares }],
+      edgeSigner,
+    )
     await h.ingest.ingest(expenseWire, [PEER])
     const edge = (overrides: Record<string, unknown> = {}) => ({
       kind: "group-settled",
@@ -158,6 +190,38 @@ describe("GroupLedgerIngest — edges a pot payout settled", () => {
     expect(groupNets(ledger.expenses, roster.memberTags, ledger.settled).map((m) => m.net)).toEqual(
       [0n, 0n, 0n],
     )
+  })
+
+  it("records a payout's edges for a round someone already opened in Settle up", async () => {
+    const { h, plan, edge } = await setup(undefined, "0xpk-carol")
+    await h.store.addRound(GROUP, {
+      groupId: GROUP,
+      round: plan.round,
+      edges: plan.edges,
+      proposedBy: "alice",
+      proposedAt: 1,
+      signature: SIG,
+    })
+    // Carol ran the payout and signs bob's edge; bob's own key does not verify it.
+    expect(await h.ingest.ingest(edge(), [PEER])).toEqual({
+      status: "accepted",
+      kind: "group-settled",
+    })
+    expect((await h.store.list(GROUP)).settled).toHaveLength(1)
+  })
+
+  it("refuses an edge signed by neither its payer nor a payout's runner", async () => {
+    const { h, plan, edge } = await setup(undefined, "0xpk-mallory")
+    await h.store.addRound(GROUP, {
+      groupId: GROUP,
+      round: plan.round,
+      edges: plan.edges,
+      proposedBy: "alice",
+      proposedAt: 1,
+      signature: SIG,
+    })
+    expect(await h.ingest.ingest(edge(), [PEER])).toMatchObject({ status: "ignored" })
+    expect((await h.store.list(GROUP)).settled).toEqual([])
   })
 
   it("refuses an edge when no approved payout settles its round", async () => {
