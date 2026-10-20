@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process"
+import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test, type Page } from "@playwright/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
@@ -131,7 +132,17 @@ test("a token with no row sent to a deposit address is recovered from Settings",
   expect(balanceOf(token, WALLET) - before).toBe(AMOUNT)
 })
 
-const symbolOf = (token: string) => cast(["call", token, "symbol()(string)"]).replace(/^"|"$/g, "")
+/** What the wallet names the row of `portal`: the profile's asset symbol, else the token's ERC-20 symbol. */
+async function rowName(token: string, portal: string): Promise<string> {
+  const profile = (await (await fetch(e2eBuildEnv.VITE_CONFIG_PROFILE_URL)).json()) as {
+    current: string
+    versions: Record<string, { assets?: { symbol: string; portal: string }[] }>
+  }
+  const named = profile.versions[profile.current]?.assets?.find(
+    (asset) => asset.portal.toLowerCase() === portal.toLowerCase(),
+  )
+  return named?.symbol ?? cast(["call", token, "symbol()(string)"]).replace(/^"|"$/g, "")
+}
 
 test("the deposit surfaces offer only Main's token, never the Savings row's", async ({
   context,
@@ -141,8 +152,8 @@ test("the deposit surfaces offer only Main's token, never the Savings row's", as
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
   await injectWallet(page)
-  const { share } = await shareRow()
-  const savings = symbolOf(share)
+  const { share, portal } = await shareRow()
+  const savings = await rowName(share, portal)
 
   await onboard(page, suiteHandle("rm"), FLOW_TIMEOUT)
   await navigateTo(page, "Deposit")
