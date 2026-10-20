@@ -588,20 +588,31 @@ function tagPriceOf(record: { registrationFee?: string }): bigint {
   return fee > sweepFee ? fee - sweepFee : 0n
 }
 
-/** The Main token's symbol and decimals, which the exports report in. */
+/** How long a failed read of the Main token's metadata waits before reading again. */
+const WALLET_TOKEN_RETRY_MS = 10_000
+
+/** The Main token's symbol and decimals, which the exports report in. A failed read is retried. */
 function useWalletToken(
   tokenService: Pick<TokenService, "fetchTokenInformation"> | null | undefined,
 ): ActivityCsvToken | undefined {
   const [token, setToken] = useState<ActivityCsvToken>()
   useEffect(() => {
+    setToken(undefined)
     if (!tokenService) return
     let live = true
-    tokenService.fetchTokenInformation().then(
-      ({ symbol, decimals }) => live && setToken({ symbol, decimals }),
-      (err: unknown) => console.warn("[activity] token metadata unavailable:", err),
-    )
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const read = () =>
+      tokenService.fetchTokenInformation().then(
+        ({ symbol, decimals }) => live && setToken({ symbol, decimals }),
+        (err: unknown) => {
+          console.warn("[activity] token metadata unavailable:", err)
+          if (live) retry = setTimeout(read, WALLET_TOKEN_RETRY_MS)
+        },
+      )
+    void read()
     return () => {
       live = false
+      clearTimeout(retry)
     }
   }, [tokenService])
   return token
