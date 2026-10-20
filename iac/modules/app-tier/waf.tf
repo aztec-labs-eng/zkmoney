@@ -104,6 +104,12 @@ module "waf_web_wallet_prod_previews" {
   geo_enforce           = false
 
   block_anonymous_ips = false
+  # Report details can exceed 8 KiB; all other preview requests keep the size rule.
+  large_body_route = local.web_wallet_prod_previews_enabled ? {
+    host_regex = "^wallet-pr-[0-9]+\\.${replace(var.web_wallet_prod_preview_zone, ".", "\\.")}$"
+    method     = "POST"
+    uri_regex  = "^/svc/usage/error-reports$"
+  } : null
 
   log_retention_days       = 30
   sampled_requests_enabled = false # Viewers send basic-auth; redaction does not cover samples.

@@ -144,7 +144,7 @@ A labeled pull request publishes its bundle to a per-PR prefix in a staging-acco
 | --- | --- |
 | Zone | `preview.zk.money` in the staging account, delegated from prod |
 | Distribution | One wildcard distribution accepting only `wallet-pr-<n>` host labels; other hosts return 404 |
-| WAF | `obsidion-staging-web-wallet-prod-previews`: per-IP rate rule on `/svc/*`; geo counts only |
+| WAF | `obsidion-staging-web-wallet-prod-previews`: per-IP rate rule on `/svc/*`; geo counts only; the 8 KiB body-size rule exempts only `POST /svc/usage/error-reports` on wallet preview hosts (the API caps reports at 16 KiB) |
 | Gate | Optional KVS key `preview-basic-auth` in `obsidion-staging-web-wallet-prod-previews-auth`. Absent means public |
 | Wallet `/svc/*` | Staging's proxy and staging's routes: analytics and screening use staging credentials |
 | Publish role | `github-actions-web-wallet-prod-preview-staging`, only `previews/*` |
@@ -174,7 +174,7 @@ Entry pages are `no-store`, so the hosts go dark at once. Then remove the PR's `
 
 The campaign preview relay is removed from the configuration. Completing its retirement in a deployed environment requires these operator steps:
 
-1. Review and apply the staging app plan. It must remove the campaign origin, `/api/*` and `/invite/*` behaviors, campaign publish permissions and campaign WAF body-size exception while retaining the wallet preview distribution, bucket, DNS, certificate, auth store and publish role.
+1. Review and apply the staging app plan. It must remove the campaign origin, `/api/*` and `/invite/*` behaviors and campaign publish permissions, and replace the global WAF body-size exception with the wallet-report exception, while retaining the wallet preview distribution, bucket, DNS, certificate, auth store and publish role.
 2. Wait for the CloudFront deployment to finish. Confirm unauthenticated GETs to `https://launch-pr-1.preview.zk.money/`, `/og.png`, `/api/admission/verify`, `/api/registration/claimed`, `/api/og-images/test.png`, `/api/reminders/unsubscribe` and `/invite/test` return 404. Check an existing wallet preview still serves its bundle, link cards and `/svc/*` under the configured auth policy.
 3. Delete the `origin-secret` key from `obsidion-staging-web-wallet-prod-previews-auth` using the current KeyValueStore ETag. Preserve `preview-basic-auth`; Terraform does not manage either key's contents. Retire the corresponding `CAMPAIGN_PREVIEW_ORIGIN_SECRET` wherever campaign secrets remain, and never reuse it.
 4. Delete only `campaign/previews/` objects from `obsidion-staging-web-wallet-prod-previews` and invalidate `/*` on that distribution. Preserve `previews/` wallet bundles.
