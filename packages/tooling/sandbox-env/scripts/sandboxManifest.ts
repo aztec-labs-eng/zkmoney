@@ -200,7 +200,7 @@ function requireContract(bridge: SandboxBridgeOutputs, key: BridgeContract): str
 
 const bridgeId = (key: string, label: string): string => `brg-${key}-${label}`
 
-const feeTokenBridge = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs => ({
+const feeTokenBridgeOf = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs => ({
   key: outputs.bridgeKey,
   token: outputs.token,
   portal: outputs.portal,
@@ -210,6 +210,12 @@ const feeTokenBridge = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs => (
   proverSubsidy: outputs.proverSubsidy,
   plainWithdrawalExecutor: outputs.plainWithdrawalExecutor,
 })
+
+/** Every bridge of the deployment, the fee token's last. */
+export const deploymentBridges = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs[] => [
+  ...(outputs.bridges ?? []),
+  feeTokenBridgeOf(outputs),
+]
 
 /** The SkyEscrowFactory a feature names, which the wallet reads off the deployment. */
 function skyEscrowFactory(features: OxideSandboxOutputs["features"]): string | undefined {
@@ -228,7 +234,7 @@ export function sandboxDeployment(
   const now = new Date().toISOString()
   const gitSha = (meta.gitSha ?? "").toLowerCase()
   const label = meta.label ?? SANDBOX_LABEL
-  const bridges = [...(outputs.bridges ?? []), feeTokenBridge(outputs)]
+  const bridges = deploymentBridges(outputs)
   const keys = new Set(bridges.map((bridge) => bridge.key))
   if (keys.size !== bridges.length) {
     throw new Error(`sandbox deployment ${label} lists a forwarding-table row twice`)
