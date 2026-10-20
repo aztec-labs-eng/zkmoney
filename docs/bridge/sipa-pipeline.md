@@ -57,7 +57,7 @@ The pipeline keeps one cursor per deployment (`observedThrough`), not one per SI
 - **Steady window:** `[observedThrough − SCAN_REORG_OVERLAP_BLOCKS, head]`, for every subject. At a 12 s tick it is a handful of blocks.
 - **Backfill window:** `[deployment start, observedThrough]`, only for subjects added since the last tick, read once. A new subject is one with no `observedFrom` stamp. Every subject backfills from the deployment start: one filter covers every new subject, so a narrower start per subject saves nothing.
 
-A tick advances the cursor only once its writes land. A sweep whose claim is not ready keeps its claim inputs on the record, so a later tick claims it without reading L1 again.
+A tick advances the cursor only once its writes land. A sweep whose claim is not ready keeps its claim inputs on the record, so a later tick claims it without reading L1 again. Each window is read on its own: when one fails (a pruned history range, a refused request), its SIPAs keep their place (`rescanFrom`, or no `observedFrom` yet) and the others are observed and claimed.
 
 ### What each record becomes
 
@@ -68,7 +68,7 @@ The [per-SIPA phase machine](sipa-deposits.md#deposit-phase-machine) is unchange
 - An outflow to anything but the portal, the relayer fee or the fee recipient, with no portal deposit in its transaction, is a recovery.
 - An ETH balance that drops to zero with no outflow is an ETH recovery.
 
-Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and the registration-or-upgrade probe are gone, and so are the per-SIPA fallbacks a refused batch used to take. A record carries `observedFrom` (its history was read), `rescanFrom` (a failed pass left it a window to re-read) and `pendingSweeps` (claim inputs of sweeps not yet claimed). `lastScannedBlock`, `unresolvedSweepBlocks`, `historyScanned` and `lastScanAt` are no longer in the record type; a stored record that still holds them parses as before and the pipeline ignores them. On the first pass after an upgrade, every record lacks `observedFrom` and reads its history once, in one observation for all of them.
+Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and the registration-or-upgrade probe are gone, and so are the per-SIPA fallbacks a refused batch used to take. A record carries `observedFrom` (its history was read), `rescanFrom` (a failed pass left it a window to re-read) and `pendingSweeps` (claim inputs of sweeps not yet claimed). `lastScannedBlock`, `unresolvedSweepBlocks`, `historyScanned` and `lastScanAt` are no longer in the record type; a stored record that still holds them parses as before and the pipeline ignores them. On the first pass after an upgrade, a record the old pipeline scanned resumes from the earliest block those scans reached (`lastScannedBlock`, or an older unresolved sweep), in one shared window. A record claimed before the sweep ledger existed, a replayed unfunded record never scanned from the history start, and a record with no old scan read their history once. A look-back taken because the history start could not be read stamps nothing, so the next pass tries the history again.
 
 ## RPC budget
 
@@ -97,7 +97,8 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 | Gap | Today | Closed by |
 | --- | --- | --- |
 | Batched reads refused on a capped RPC, so sweeps are found late, one SIPA at a time | Slow, not lost | Phase 1 |
-| A swept registration address that a new device never seeded | Unclaimed | Phase 1 finds its sweep by commitment, whatever its fee. Seeding still needs the address (PR #2713) |
+| A swept registration address that a new device never seeded | Unclaimed | Partly. Phase 1 finds a sweep to a tracked commitment from a tracked address, whatever its fee. A deposit to a tracked commitment from an untracked address is logged and dropped: seeding the address (PR #2713) is what makes it claimable |
+| A reorg demotes a claimed record to `pendingClaim` | A re-included sweep older than the reorg overlap stays pending | Open: `demote` should set `rescanFrom` to the reorged block |
 | A claimed record whose event never arrived is skipped once settled, so a second payment there goes unwatched | Unwatched | Phase 1: every subject is in every steady window |
 | A resolver deposit funded after the resolver pruned its resolution (one day) never gets an event, and `ResolverPaymentWatcher` only looks at today and yesterday | No record, no exit | Open. The salt is an ECDH secret the wallet can derive, so a search over past days is possible. Needs a decision on how far back and how often |
 | A funded, sweepable address the relayer dropped after 14 days | Funds sit, no broadcast | Open. Phase 2 re-publishes a broadcast for a record that stays `sweeping` past a threshold |

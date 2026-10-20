@@ -50,7 +50,9 @@ export interface SipaObserved {
 
 /**
  * Observes `subjects` through `head`. Subjects that share a commitment are read from the earliest of
- * their starts, so a deposit to that commitment always meets the outflow that names its SIPA.
+ * their starts, so a deposit to that commitment always meets the outflow that names its SIPA. Each
+ * window is read on its own: a subject whose window failed is missing from the result, and the rest
+ * are observed.
  */
 export async function observeSipas(
   publicClient: PublicClient,
@@ -75,8 +77,8 @@ export async function observeSipas(
     windows.set(from, [...(windows.get(from) ?? []), s])
   }
 
-  const [reads, balances] = await Promise.all([
-    Promise.all(
+  const [settled, balances] = await Promise.all([
+    Promise.allSettled(
       [...windows].map(async ([from, group]) => {
         const addresses = group.map((s) => s.address)
         const [deposits, outflows, inflows] = await Promise.all([
@@ -97,7 +99,7 @@ export async function observeSipas(
             head,
           ),
         ])
-        return { deposits, outflows, inflows }
+        return { group, deposits, outflows, inflows }
       }),
     ),
     readSipaBalancesMany(
@@ -110,8 +112,13 @@ export async function observeSipas(
     }),
   ])
 
+  const reads = settled.flatMap((read, i) => {
+    if (read.status === "fulfilled") return [read.value]
+    logger.warn(`[sipaObservation] window from ${[...windows.keys()][i]} failed:`, read.reason)
+    return []
+  })
   const out = new Map<string, SipaObserved>()
-  for (const s of subjects) {
+  for (const s of reads.flatMap((read) => read.group)) {
     const key = s.address.toLowerCase()
     out.set(key, {
       sweeps: [],
@@ -130,7 +137,7 @@ export async function observeSipas(
   }
 
   const byCommitment = new Map<string, SipaSubject[]>()
-  for (const s of subjects) {
+  for (const s of reads.flatMap((read) => read.group)) {
     const key = s.commitment.toLowerCase()
     byCommitment.set(key, [...(byCommitment.get(key) ?? []), s])
   }

@@ -175,6 +175,28 @@ describe("observeSipas", () => {
     expect(h.readSipaBalancesMany).toHaveBeenCalledOnce()
   })
 
+  it("leaves out the SIPAs of a window that failed, and observes the rest", async () => {
+    h.readPortalDeposits.mockImplementation(
+      async (_c: unknown, _p: unknown, _commitments: Hex[], from: bigint) => {
+        if (from === 10n) throw new Error("pruned history unavailable")
+        return [deposit(COMMIT_B, 8n, "0x02")]
+      },
+    )
+
+    const observed = await observeSipas({} as never, {
+      portal: PORTAL,
+      tokens: [DAI],
+      head: HEAD,
+      subjects: [
+        { address: SIPA_A, commitment: COMMIT_A, fromBlock: 10n, inflows: false },
+        { address: SIPA_B, commitment: COMMIT_B, fromBlock: 990n, inflows: false },
+      ],
+    })
+
+    expect(observed.has(SIPA_A)).toBe(false)
+    expect(observed.get(SIPA_B)!.sweeps.map((s) => s.index)).toEqual([8n])
+  })
+
   it("leaves holdings unknown when their read fails, and still observes the logs", async () => {
     h.readSipaBalancesMany.mockRejectedValue(new Error("rpc down"))
     h.readPortalDeposits.mockResolvedValue([deposit(COMMIT_A, 7n, "0x01")])

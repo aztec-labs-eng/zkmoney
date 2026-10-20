@@ -330,9 +330,12 @@ export async function syncSipaDeposits(
     return cutRead
   }
   const fundingTokens = deps.fundingTokens?.length ? deps.fundingTokens : [deps.token]
+  // A look-back taken because the history start failed to read is partial, so it marks nothing read.
+  let historyFailed = false
   let startRead: Promise<bigint | undefined> | undefined
   const historyStart = () =>
     (startRead ??= (deps.historyStartBlock?.(head) ?? Promise.resolve(undefined)).catch((err) => {
+      historyFailed = true
       logger.warn("[sipaClaims] history start read failed, using the default look-back:", err)
       return undefined
     }))
@@ -433,12 +436,17 @@ export async function syncSipaDeposits(
     }
 
     const cursor = await deps.store.observedThrough?.(tuple.portal as Address)
-    const backfillFrom = planned.some((p) => windowStart(p.owner, cursor, 0n) === undefined)
+    const legacy = legacyStart(planned.map((p) => p.owner))
+    const backfillFrom = planned.some((p) => windowStart(p.owner, cursor, legacy, 0n) === undefined)
       ? (await historyStart()) ?? lookbackStart(head)
       : 0n
     const windowOf = (plan: PlannedEvent) => {
-      const start = windowStart(plan.owner, cursor, backfillFrom)
-      return { fromBlock: start ?? backfillFrom, backfilled: start === undefined }
+      const start = windowStart(plan.owner, cursor, legacy, backfillFrom)
+      return {
+        fromBlock: start ?? backfillFrom,
+        backfilled: start === undefined,
+        complete: start !== undefined || !historyFailed,
+      }
     }
     const observed = await observeSipas(deps.publicClient, {
       portal: tuple.portal as Address,
@@ -449,7 +457,8 @@ export async function syncSipaDeposits(
       subjects: planned.flatMap((plan) =>
         plan.addresses.map((address) => ({
           address,
-          commitment: plan.recipientCommitment.toString() as Hex,
+          // The stored hash is what the address was derived with.
+          commitment: (plan.owner?.recipientHash || plan.recipientCommitment.toString()) as Hex,
           fromBlock: windowOf(plan).fromBlock,
           inflows: !plan.owner?.fundingFromAddress,
         })),
@@ -458,9 +467,15 @@ export async function syncSipaDeposits(
 
     const due: DueScan[] = []
     for (const plan of planned) {
-      const scan = await attempt("event", () =>
-        finishEvent(plan, observed, windowOf(plan), result, run),
-      )
+      const window = windowOf(plan)
+      if (!plan.addresses.every((address) => observed.has(address.toLowerCase()))) {
+        // Its window failed: it keeps its place and re-reads that window next pass.
+        result.failed += 1
+        stepProgress()
+        run.record(markForRescan(deps, plan.addresses[0]!, window.fromBlock))
+        continue
+      }
+      const scan = await attempt("event", () => finishEvent(plan, observed, window, result, run))
       if (scan) due.push(scan)
     }
     await prefetchSweepReads(deps, run, due)
@@ -469,7 +484,7 @@ export async function syncSipaDeposits(
         await scanOne(scan)
       } catch (err) {
         result.failed += 1
-        run.record(markForRescan(deps, scan))
+        run.record(markForRescan(deps, scan.sipaAddress, scan.fromBlock))
         logger.warn(`[sipaClaims] ${scan.sipaAddress} sync failed (will retry next sync):`, err)
       } finally {
         stepProgress()
@@ -513,13 +528,54 @@ export async function syncSipaDeposits(
 function windowStart(
   owner: SIPADepositRecord | null,
   cursor: bigint | undefined,
+  legacy: bigint | undefined,
   backfillFrom: bigint,
 ): bigint | undefined {
-  if (cursor === undefined || !owner?.observedFrom) return undefined
-  const rescan = owner.rescanFrom ? BigInt(owner.rescanFrom) : undefined
-  const from = rescan !== undefined && rescan < cursor ? rescan : cursor
+  const from = !owner?.observedFrom
+    ? legacy !== undefined && legacyScanned(owner)
+      ? legacy
+      : undefined
+    : cursor === undefined
+    ? undefined
+    : owner.rescanFrom && BigInt(owner.rescanFrom) < cursor
+    ? BigInt(owner.rescanFrom)
+    : cursor
+  if (from === undefined) return undefined
   const start = bigMax(from - SCAN_REORG_OVERLAP_BLOCKS, 0n)
   return start < backfillFrom ? backfillFrom : start
+}
+
+/**
+ * Records written before the deployment cursor carry the block their scans reached and the blocks of
+ * sweeps they left unresolved; their history before it was read. They share one window from the
+ * earliest of those, read once, so the first pass after the cursor arrives skips their history. Two
+ * shapes still read it: a record claimed before the sweep ledger existed, and a replayed one never
+ * scanned from the history start.
+ */
+type LegacyScan = {
+  lastScannedBlock?: string
+  unresolvedSweepBlocks?: string[]
+  historyScanned?: boolean
+}
+
+function legacyScanned(owner: SIPADepositRecord | null): boolean {
+  const legacy = owner as (SIPADepositRecord & LegacyScan) | null
+  if (!legacy?.lastScannedBlock) return false
+  if (unledgeredSweeps(legacy)) return false
+  return !(legacy.replayed && isUnfundedSipaDeposit(legacy) && !legacy.historyScanned)
+}
+
+function legacyStart(owners: (SIPADepositRecord | null)[]): bigint | undefined {
+  let start: bigint | undefined
+  for (const owner of owners) {
+    if (owner?.observedFrom || !legacyScanned(owner)) continue
+    const legacy = owner as LegacyScan
+    for (const block of [legacy.lastScannedBlock!, ...(legacy.unresolvedSweepBlocks ?? [])]) {
+      const b = BigInt(block)
+      if (start === undefined || b < start) start = b
+    }
+  }
+  return start
 }
 
 function lookbackStart(head: bigint): bigint {
@@ -527,13 +583,12 @@ function lookbackStart(head: bigint): bigint {
 }
 
 /** A failed SIPA re-reads from the window it missed, however far the cursor moves meanwhile. */
-function markForRescan(deps: SipaDepositSyncDeps, scan: DueScan) {
+function markForRescan(deps: SipaDepositSyncDeps, sipaAddress: Address, fromBlock: bigint) {
   return async () => {
-    const stored = deps.store.get(scan.sipaAddress)
+    const stored = deps.store.get(sipaAddress)
     if (!stored?.observedFrom) return
-    const from = scan.fromBlock.toString()
-    if (stored.rescanFrom && BigInt(stored.rescanFrom) <= scan.fromBlock) return
-    await deps.store.upsert(scan.sipaAddress, { phase: stored.phase, rescanFrom: from })
+    if (stored.rescanFrom && BigInt(stored.rescanFrom) <= fromBlock) return
+    await deps.store.upsert(sipaAddress, { phase: stored.phase, rescanFrom: fromBlock.toString() })
   }
 }
 
@@ -836,7 +891,7 @@ type PlannedEvent = Awaited<ReturnType<typeof planEvent>>
 async function finishEvent(
   plan: PlannedEvent,
   observed: Map<string, SipaObserved>,
-  window: { fromBlock: bigint; backfilled: boolean },
+  window: { fromBlock: bigint; backfilled: boolean; complete: boolean },
   result: SipaDepositSyncResult,
   run: SyncRunContext,
 ) {
@@ -957,8 +1012,10 @@ async function finishEvent(
     observed: seen,
     /** Where this pass read the SIPA from: a failed scan re-reads from here. */
     fromBlock: window.fromBlock,
-    /** This pass read the SIPA's whole history. */
+    /** This pass read the SIPA from its history start. */
     backfilled: window.backfilled,
+    /** Everything before this pass's window was already read, or the window reaches the history start. */
+    complete: window.complete,
   }
 }
 
@@ -1380,7 +1437,7 @@ async function scanOne(due: DueScan): Promise<void> {
   // never landed, once it fell behind the reorg overlap.
   run.record(async () => {
     if (!writesLanded) {
-      await markForRescan(deps, due)()
+      await markForRescan(deps, sipaAddress, due.fromBlock)()
       return
     }
     const patch = covered(due, unresolved)
@@ -1399,7 +1456,8 @@ async function scanOne(due: DueScan): Promise<void> {
 function covered(due: DueScan, pending: SIPAPendingSweep[] = []): Partial<SIPADepositRecord> {
   const stored = due.deps.store.get(due.sipaAddress) ?? due.record
   const patch: Partial<SIPADepositRecord> = {}
-  if (due.backfilled || !stored?.observedFrom) patch.observedFrom = due.run.head.toString()
+  if (due.complete && (due.backfilled || !stored?.observedFrom))
+    patch.observedFrom = due.run.head.toString()
   if (stored?.rescanFrom) patch.rescanFrom = undefined
   const before = stored?.pendingSweeps ?? []
   const same =

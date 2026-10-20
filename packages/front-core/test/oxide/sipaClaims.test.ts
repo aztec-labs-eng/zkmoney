@@ -1880,7 +1880,7 @@ describe("syncSipaDeposits observation windows", () => {
   })
 
   it("takes the default look-back for a new SIPA when the history start cannot be read", async () => {
-    const { deps } = makeDeps()
+    const { deps, store } = makeDeps()
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([])
     mocks.readSipaFundingStatus.mockResolvedValue(empty)
@@ -1893,6 +1893,66 @@ describe("syncSipaDeposits observation windows", () => {
     })
 
     expect(scanRanges()).toEqual([[HEAD - 50_000n, HEAD]])
+    // A partial read marks nothing read: the next pass tries the history again.
+    expect(store.records.get(SIPA_A)?.observedFrom).toBeUndefined()
+  })
+
+  it("resumes a record written before the cursor from where its scans reached, once", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "broadcast",
+      messageSecret: SECRET_A.toString(),
+      recipientL2Address: RECIPIENT_HEX,
+      startTime: 1,
+      amount: "0",
+      lastScannedBlock: (HEAD - 20n).toString(),
+      unresolvedSweepBlocks: [(HEAD - 300n).toString()],
+    })
+    const { deps } = makeDeps(store)
+    const historyStartBlock = vi.fn(async () => START)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue(empty)
+
+    await syncSipaDeposits({ ...deps, historyStartBlock })
+    await syncSipaDeposits({ ...deps, historyStartBlock })
+
+    expect(scanRanges()).toEqual([
+      [HEAD - 300n - 128n, HEAD],
+      [HEAD - 128n, HEAD],
+    ])
+    expect(historyStartBlock).not.toHaveBeenCalled()
+  })
+
+  it("observes the other SIPAs when one window fails, and leaves the failed one its window", async () => {
+    const store = makeStore()
+    store.cursor = HEAD - 1n
+    store.records.set(SIPA_B, {
+      phase: "broadcast",
+      messageSecret: SECRET_B.toString(),
+      recipientL2Address: RECIPIENT_HEX,
+      startTime: 1,
+      amount: "0",
+      observedFrom: (HEAD - 1_000n).toString(),
+    })
+    const { deps, tokenService } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: HEAD, txHash: TX_HASH },
+    ])
+    const real = vi.mocked(observeSipas).getMockImplementation()!
+    vi.mocked(observeSipas).mockImplementationOnce(async (client, params) => {
+      const observed = await real(client, params)
+      observed.delete(SIPA_B.toLowerCase())
+      return observed
+    })
+
+    const result = await syncSipaDeposits({ ...deps, historyStartBlock: async () => START })
+
+    expect(result).toMatchObject({ claimed: 1, failed: 1 })
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
+    expect(store.records.get(SIPA_B)).toMatchObject({ rescanFrom: (HEAD - 1n - 128n).toString() })
+    expect(store.cursor).toBe(HEAD)
   })
 
   it("finds a deposit swept long before the cursor on a fresh device", async () => {
