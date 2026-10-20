@@ -485,9 +485,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
           ),
         masterSecret,
         recipient: deps.account.getAddress(),
-        refreshBalance: async () => {
-          await WalletSyncCoordinator.refreshBalance()
-        },
+        refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
         main: destination(main, async () => deps.tokenService),
         savings: destination(savings, savingsToken),
         destinationFor: async (move) => {
