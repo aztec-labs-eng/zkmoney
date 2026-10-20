@@ -438,7 +438,7 @@ The passkey's public key is settled before any candidate is derived, because the
 on it: the key comes from this browser's record for the credential, a hand-off's `pk`, the key
 registration installed on a candidate's L1 OxideAccount (when exactly one of the signature's two
 candidates is installed there), or a second assertion that recovers it from the two signatures. Every candidate
-address below is then `deriveAccountAddress(msk, key)` with that one key. A candidate is committed
+address below is then `deriveAccountAddress(msk, [key])` with that one key. A candidate is committed
 only when exactly one candidate is named by the first anchor tier that
 answers. A browser that already holds the account has its own record (the local identity map:
 credential → L2 address, slot), and that address is authoritative. A browser that has never held it
@@ -796,7 +796,7 @@ Layer-2 divergence can yield a _wrong_ PRF, recovery does **not** trust the re-d
    on a candidate's L1 account, or a second assertion ([above](#anchors-on-the-web)). The address depends on it, so this
    happens before any candidate is judged.
 3. The wallet derives the **account address** for each candidate (the pure, side-effect-free
-   `deriveAccountAddress(msk, key)`, bound to the settled key). When this browser holds a record
+   `deriveAccountAddress(msk, [key])`, bound to the settled key). When this browser holds a record
    for the credential, the record's address is the anchor: the record's slot is tried first and the
    other slot on mismatch. Without a record, both candidates are probed together against each
    anchor tier ([above](#anchors-on-the-web)); the route's slot, else `first`, only orders the
@@ -814,8 +814,8 @@ addresses share a partial address and differ only by the MSK-derived public keys
 compares complete addresses, which tells them apart.
 
 > Note: this section is about regenerating the _secret_ key from the passkey. The account contract
-> keeps no signing-key state: the one key it accepts is committed into its address
-> (see [`README.md` › The account contract](./README.md#the-account-contract)).
+> keeps no signing-key state: the passkey set it accepts is committed into its address, and any
+> member signs (see [`README.md` › The account contract](./README.md#the-account-contract)).
 
 ---
 
@@ -918,7 +918,7 @@ What bounds it:
 | WebAuthn wrapper (both salts, attachment, hints, transports)                                   | [`passkey-web/src/ceremony/passkeyCeremony.ts`](../../packages/passkey-web/src/ceremony/passkeyCeremony.ts)                                                                                                                                                                                                           |
 | Wallet: anchors, identity map, plain-text MSK cache, proved restore                             | [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts), [`WebPasskeyIdentityMap.ts`](../../packages/web-wallet/src/platform/auth/WebPasskeyIdentityMap.ts), [`activeStorage.ts`](../../packages/web-wallet/src/platform/storage/activeStorage.ts)                        |
 | Verify-before-commit selection over two candidates                                             | [`selectRecoveredMsk.ts`](../../packages/front-core/src/core/services/selectRecoveredMsk.ts)                                                                                                                                                                                                                          |
-| `AlphaAuthService` contract, pure `deriveAccountAddress(msk, key)`                             | [`AlphaAuthService.ts`](../../packages/sdk/src/obsidion/alpha/auth/AlphaAuthService.ts), [`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)                                                                                                                                                     |
+| `AlphaAuthService` contract, pure `deriveAccountAddress(msk, [key])`                           | [`AlphaAuthService.ts`](../../packages/sdk/src/obsidion/alpha/auth/AlphaAuthService.ts), [`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)                                                                                                                                                     |
 | Campaign: creation and slot-rule sign-in over the shared drivers, Aztec-free reduction         | [`campaignAccount.ts`](../../packages/launch-campaign-web/src/registration/campaignAccount.ts)                                                                                                                                                                                                                        |
 
 ---
