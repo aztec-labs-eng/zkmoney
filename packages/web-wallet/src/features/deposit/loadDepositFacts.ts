@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from "react"
 import { erc20Abi, formatUnits, type Address } from "viem"
 import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
 import {
-  rowSweepFee,
+  bridgeByToken,
   SIPA_INTENT_NAMES,
   type OxideTableRow,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 import { depositTokenRoutes, type SipaFundingToken } from "@obsidion/front-core"
+import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { getDeploymentTable, getOxideDeployment, l1PublicClient } from "../../config/oxideTuple"
@@ -250,30 +251,36 @@ export interface DepositDisplayFacts {
 }
 
 /**
- * Quote a deposit of `token`: the sweep fee and the cap of the row it settles on, read fresh off the table. The fee is
- * stamped on the record a deposit creates, so the detail sheet can reproduce it.
+ * Quote a deposit of `token`: the sweep fee and the cap of the row it settles on, read fresh off that row alone. The
+ * fee is stamped on the record a deposit creates, so the detail sheet can reproduce it.
  */
 export async function loadDepositDisplayFacts(
   token?: Pick<DepositTokenOption, "settlesIn">,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositDisplayFacts> {
   const config = getConfig()
-  const [table, { pinned }] = await Promise.all([
-    getDeploymentTable(config, { fresh: true }),
-    getOxideDeployment(config),
-  ])
-  const settlesIn = token?.settlesIn ?? pinned.underlying
-  const row = table.rows.find((r) => sameAddress(r.bridge.underlying, settlesIn))
-  const sweepFeeAtomic = row && rowSweepFee(row, intent)
-  if (!row || sweepFeeAtomic === undefined) {
-    throw new Error(`The forwarding table routes no ${intent} sweep of ${settlesIn}`)
+  const { deployment, pinned } = await getOxideDeployment(config)
+  const settlesIn = (token?.settlesIn ?? pinned.underlying) as Address
+  const bridge = bridgeByToken(deployment, settlesIn)
+  if (!bridge || !deployment.forwardingTable) {
+    throw new Error(`The deployment has no ${intent} row for ${settlesIn}`)
   }
-  const { decimals } = await tokenMetadata(config, settlesIn as Address)
+  const [terms, { decimals }] = await Promise.all([
+    readSipaPortalTerms(l1PublicClient(config), {
+      forwardingTable: deployment.forwardingTable as Address,
+      token: settlesIn,
+      intent: sipaIntentOf(intent),
+    }),
+    tokenMetadata(config, settlesIn),
+  ])
+  if (!sameAddress(terms.portal, bridge.portal)) {
+    throw new Error(`The forwarding table routes ${settlesIn} to ${terms.portal}, not its bridge`)
+  }
   return {
-    fee: formatUnits(sweepFeeAtomic, decimals),
-    token: settlesIn as Address,
-    sweepFeeAtomic,
-    txAmountCap: row.txAmountCap,
+    fee: formatUnits(terms.depositFee, decimals),
+    token: settlesIn,
+    sweepFeeAtomic: terms.depositFee,
+    txAmountCap: terms.txAmountCap,
   }
 }
 
