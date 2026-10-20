@@ -140,7 +140,7 @@ function scenario(options: ScenarioOptions = {}) {
       wallet,
       signer: signer as never,
       portal: PORTAL_DOMAIN,
-      plainWithdrawalExecutor: options.executor ?? EXECUTOR,
+      executor: options.executor ?? EXECUTOR,
       l1: l1 as unknown as PublicClient,
     },
   }
@@ -236,10 +236,10 @@ describe("buildWithdrawFinalizationCall", () => {
     expect(s.l1.readContract).not.toHaveBeenCalled()
   })
 
-  it("refuses a burn through another executor before the enclave signs", async () => {
+  it("refuses a burn through another executor than its record's before the enclave signs", async () => {
     const s = scenario({ executor: ("0x" + "e1".repeat(20)) as Hex })
     await expect(buildWithdrawFinalizationCall(s.deps, ARGS)).rejects.toThrow(
-      /does not withdraw through the plain withdrawal executor/,
+      /does not withdraw through executor 0xe1e1/,
     )
     expect(mocks.buildWithdrawalFinalizationCalldata).not.toHaveBeenCalled()
   })

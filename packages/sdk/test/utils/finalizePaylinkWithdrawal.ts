@@ -51,7 +51,7 @@ export async function finalizePaylinkWithdrawal(
           wallet,
           signer: sandbox.teeSigner,
           portal: sandbox.portalDomain,
-          plainWithdrawalExecutor: executor as Hex,
+          executor: executor as Hex,
           l1: publicClient,
         },
         { burnTxHash, owner, tipRecipient: client.account.address },
