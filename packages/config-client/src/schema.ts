@@ -119,8 +119,6 @@ const versionSchema = z.strictObject({
     manifestUrl: httpUrl,
     /** The pinned deployment's portal in `<env>.v4.json`. */
     portal: l1Address,
-    /** The retired deployment's resolver sender, recovered from its operator receipt. */
-    resolverL2Address: field32.optional(),
     expectedGitSha: fullGitSha.optional(),
   }),
   /**
@@ -133,7 +131,6 @@ const versionSchema = z.strictObject({
       z.strictObject({
         symbol: assetSymbol,
         portal: l1Address,
-        resolverL2Address: field32.optional(),
         expectedGitSha: fullGitSha.optional(),
       }),
     )
