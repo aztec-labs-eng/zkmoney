@@ -7,11 +7,7 @@ import {
   type OxideTableRow,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
-import {
-  depositTokenRoutes,
-  mainDepositTokenRoutes,
-  type SipaFundingToken,
-} from "@obsidion/front-core"
+import { depositRows, depositTokenRoutes, type SipaFundingToken } from "@obsidion/front-core"
 import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
@@ -90,8 +86,7 @@ export async function loadDepositTokens(
     getOxideDeployment(config),
     getDeploymentTable(config),
   ])
-  const chainId = swapChainId(config)
-  const routes = depositTokenRoutes(table, chainId, intent)
+  const routes = depositTokenRoutes(table, swapChainId(config), intent)
   if (routes.length === 0) {
     throw new Error(`The forwarding table routes no ${intent} sweep of any token`)
   }
@@ -117,13 +112,11 @@ export async function loadDepositTokens(
       }
     }),
   )
-  const main = mainDepositTokenRoutes(table, chainId, intent)
-  const offered = options.filter((t) => main.some((route) => sameAddress(route.token, t.address)))
+  const main = new Set(depositRows(table).main)
+  const offered = options.filter((_, i) => main.has(ordered[i]!.row))
   const settles = intent === "deposit" ? pinned.underlying : table.deployment.feeToken
   const settlement =
-    offered.find((t) => !t.swapped && settles && sameAddress(t.address, settles)) ??
-    offered[0] ??
-    options[0]!
+    options.find((t) => !t.swapped && settles && sameAddress(t.address, settles)) ?? options[0]!
   return { options, offered, settlement }
 }
 
