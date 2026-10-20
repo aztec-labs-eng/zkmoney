@@ -11,7 +11,7 @@ export const LIMIT_ROW = { send: "Per send", deposit: "Per deposit", withdrawal:
 
 /** `tokens` is the "DAI, USDC or USDT" list the policy values at $1; empty when not known. */
 export const limitFeesNote = (tokens: string) =>
-  `Fees count toward it.${tokens ? ` 1 ${tokens} counts as $1.` : ""}`
+  "Fees count toward it."
 
 export const LIMIT_SPLIT_NOTE = "No daily or balance limit. To move more, split it up."
 
@@ -59,8 +59,7 @@ export const swapCapacityNote = (settlement: string, symbol: string) =>
 export const SPONSORSHIP_TITLE = "Sponsored transactions"
 
 export const ALLOWANCE_SCOPE =
-  "zk.money pays the network fee for sends, payment links, withdrawals and deposit addresses. It " +
-  "counts transactions, not their value."
+  "zk.money pays the network fee for sends, payment links, withdrawals and deposit addresses. Deposit addresses are broadcast in the background and cost 1 transaction."
 
 export const SPONSORSHIP_STATUS = {
   loading: "Checking sponsored transactions…",
