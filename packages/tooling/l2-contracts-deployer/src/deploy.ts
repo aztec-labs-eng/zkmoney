@@ -388,8 +388,9 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
 
   // ─── The step graph ───
 
+  // On sandbox the framework bridges with anvil's dev key, on whichever anvil the run names.
   const l1 = isSandbox
-    ? {}
+    ? { l1RpcUrl: env.l1RpcUrl, l1ChainId: env.l1ChainId }
     : { l1FunderKey: env.l1FunderKey, l1RpcUrl: env.l1RpcUrl, l1ChainId: env.l1ChainId }
 
   const oidcRegistryAt = (ctx: Ctx) =>

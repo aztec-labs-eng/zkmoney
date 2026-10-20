@@ -4,9 +4,11 @@ title: Split Links
 
 # Split Links (`paylinkSplit`)
 
-A split link is a **pot**: an on-chain escrow a fixed roster of 2 to 10 members puts money into, and that pays out only on approved proposals. One generic pot serves every use (a trip, a flat, a poker night, a gift); uses differ only in data (goal, date, refund setting, savings, legs to non-members). Who approves is fixed at creation: in **multisig** mode `threshold` members sign; in **creator-only** mode the creator (roster slot 0) decides alone. Approvals are off-chain Schnorr signatures sent over XMTP; any member holding enough of them runs the proposal.
+A split link is a **pot**: an on-chain escrow a fixed roster of 2 to 10 members puts money into, and that pays out only on approved proposals. One generic pot serves every use (a trip, a flat, a poker night, a gift); uses differ only in data (goal, date, refund setting, savings, payments to non-members). Who approves is fixed at creation: in **multisig** mode `threshold` members sign; in **creator-only** mode the creator (roster slot 0) decides alone. Approvals are off-chain Schnorr signatures sent over XMTP; any member holding enough of them runs the proposal.
 
-Payouts are **pushed**. Closing the pot sets each member's slot to their payout; anyone holding the link then pushes slots out, and a pushed slot only ever pays its own roster address. Nobody claims.
+Payouts are **pushed**. Closing the pot sets each member's slot to their payout; anyone holding the link then pushes slots out, and a pushed slot only ever pays its own member. Nobody claims.
+
+A pot either **saves** or holds DAI, fixed at mint. A pot that saves holds only zk-sUSDS: every add is a Sky stake that deposits into the sUSDS portal with the pot as recipient, and every payment out is a Sky unstake that deposits DAI into the DAI portal for the person paid (section 6). A DAI pot pays by transfer.
 
 > Source of truth: `packages/contracts/contracts/paylink/paylink_split/src/main.nr` and the library `packages/contracts/contracts/libs/split_link_note/src/lib.nr` (pure rules and their nargo tests). SDK surface: the split methods on `packages/sdk/src/services/PaylinkService.ts` and `packages/sdk/src/services/paylink/potSigning.ts`. Test vectors: `packages/contracts/scripts/pot-vectors.ts`.
 
@@ -18,11 +20,16 @@ The config is not storage: it is the instance's immutables, which the address co
 
 ```
 members_hash    = Poseidon2([4810, members[10], pk_x[10], pk_y[10]])
-immutables_hash = Poseidon2([4818, members_hash, config_data, token, savings_token])
+immutables_hash = Poseidon2([4826, members_hash, config_data, token, arrival_portal])
 config_data     = mode (byte 21) | threshold (22) | member_count (23) | expires_at (24..31)
 ```
 
-Every entrypoint takes `members, signer_pk_x, signer_pk_y, config_data, token_address, savings_token` as calldata and proves them against `get_contract_instance(this_address)` (`bound_config`). Roster rules: 2 to 10 distinct non-zero members, distinct on-curve pubkeys, zero padding; creator-only forces `threshold == 1`. `expires_at` is the optional refund date (0 = none). `savings_token` is the Sky deployment's zk-sUSDS at mint time, or zero when the profile has no Sky asset; then `move_savings` reverts "no savings". The token must be non-zero.
+Every entrypoint takes `members, signer_pk_x, signer_pk_y, config_data, token_address, arrival_portal` as calldata and proves them against `get_contract_instance(this_address)` (`bound_config`). Roster rules: 2 to 10 distinct non-zero members, distinct on-curve pubkeys, zero padding; creator-only forces `threshold == 1`. `expires_at` is the optional refund date (0 = none). The token must be non-zero.
+
+- **A pot that saves:** `token` = the Sky deployment's zk-sUSDS, `arrival_portal` = the sUSDS portal.
+- **A DAI pot:** `token` = zk-DAI, `arrival_portal = 0`. Minted when the profile has no Sky asset or its sUSDS portal is frozen ("Savings · coming soon"). `credit` and `push_out` revert, and out legs are refused.
+
+The circuit cannot read the token's portal, so `arrival_portal` is trusted only after every wallet checks it against the token's public `portal_address` (the version gate).
 
 | Storage | Kind | Holds |
 | --- | --- | --- |
@@ -32,7 +39,7 @@ Every entrypoint takes `members, signer_pk_x, signer_pk_y, config_data, token_ad
 
 Every note is owned by the escrow and delivered `onchain_constrained().with_sender(escrow)`, so anyone holding the link syncs the whole pot. A sponsored `fund` mints the escrow's token notes tagged `(funder -> escrow)`, so opening a pot also registers one escrow tag secret per roster member (`computeEscrowTagSecret`).
 
-**Money in a pot.** A slot is a claim, not money. Before close it is what the member put in, net of approved debits; close sets it to their payout. Outside money (deposits by address parked with `store_deposit(recipient = escrow)`, plain transfers, savings returns) sits in no slot and leaves only through approved actions. Savings (`balance_of(pot)` on the savings token) sits in no slot either.
+**Money in a pot.** A slot is a claim, not money. Before close it is what the member put in, net of approved debits; close sets it to their payout. In a pot that saves, slots and contributions are in sUSDS shares, and an arrival sits in its member's slot once credited. Outside money (deposits by address parked with `store_deposit(recipient = escrow)`, plain transfers) sits in no slot and leaves only through approved actions.
 
 ## 2. Proposals
 
@@ -50,8 +57,9 @@ proposal_hash = Poseidon2([
   [8..10)  leg_amounts[2],
   [10..20) shares[10],         // CLOSE: payouts; REFUND: extras; SWEEP: late money per slot
   [20..30) debits[10],         // PAY only
-  [30..34) savings[4],         // SAVINGS_IN/OUT: l1_executor, user_payload_hash, amount, Poseidon2(meta)
-], 34)
+  [30..34) out[4],             // l1_executor, user_payload_hash, amount, Poseidon2(meta); all 0 when none
+  [34]     seen,               // CLOSE, REFUND, SWEEP: slots_total + actions * 2^128 (seen_state); else 0
+], 35)
 
 msg = Poseidon2([4814, pot, chain_id, version, proposal_hash])
 ```
@@ -63,13 +71,14 @@ Members sign `msg` with their account pot-signing key (`sha512ToGrumpkinScalar([
 | 1 | PAY | `pay` |
 | 2 | CLOSE | `close` |
 | 3 | REFUND | `close` |
-| 4 | SAVINGS_IN | `move_savings` |
-| 5 | SAVINGS_OUT | `move_savings` |
 | 6 | SWEEP | `sweep` |
 | 7 | CANCEL | `cancel` |
-| 8 | SAVINGS_SETTING | none (off-chain only) |
 
-Each entrypoint hashes with its own action, so an approval signed for one never verifies at another.
+Codes 4, 5 and 8 are retired; never reuse them. Each entrypoint hashes with its own action, so an approval signed for one never verifies at another.
+
+**Out leg.** In a pot that saves, a proposal pays by one burn of zk-sUSDS through `OxideToken::withdraw(pot, l1_executor, user_payload_hash, amount, prover_tip = 0, meta)`: no legs, `amount <= SHARE_CAP`, a non-zero executor. A DAI pot pays by legs and its `out` is zero. The hash binds the executor and payload hash, so an approved out leg reaches only the destination its signers checked.
+
+**Slot sum and action count.** CLOSE, REFUND and SWEEP rewrite every roster slot and revert unless the slots they read sum to `slots_total`. They also name `actions`, the count of approved actions run so far (`view_state`), and revert unless the state note still holds it. A credit or `fund` that lands between signing and running, or any approved PAY or SWEEP that runs first, makes the run revert instead of paying out against cash that has moved; the proposer proposes again. A SWEEP counts as an action, so two sweeps priced on the same state never both run.
 
 **Replay.** Running a proposal pushes `Poseidon2([4820, proposal_hash, nhk_app])`, so it runs at most once; a new salt is a new proposal. The message binds pot, chain and version, so a signature never carries to another pot or network.
 
@@ -77,26 +86,28 @@ Each entrypoint hashes with its own action, so an approval signed for one never 
 
 ## 3. Entrypoints
 
-`fund(cfg, funder, amount, authwit_nonce, transfer_nonce)`: a member adds any amount, any number of times, until close. Adds to the funder's own slot (so members never race each other), inserts a `ContributionNote`, and pulls the tokens behind the token authwit (`transfer_nonce` varies the pull; `authwit_nonce` is zero on a self-call). Reverts once the slot is closed.
+`fund(cfg, funder, amount, authwit_nonce, transfer_nonce)`: a member adds any amount of the pot's token, any number of times, until close. Adds to the funder's own slot (so members never race each other), inserts a `ContributionNote`, and pulls the tokens behind the token authwit (`transfer_nonce` varies the pull; `authwit_nonce` is zero on a self-call). Reverts once the slot is closed. In a pot that saves it pulls zk-sUSDS from the member's Savings balance.
 
-`pay(cfg, executor, recipients[2], leg_amounts[2], debits[10], memo_hash, supersedes, salt, valid_until, signatures, authwit_nonce)`: pays one or two legs to anyone and subtracts the signed debits from the slots (`debit <= slot`). Advances the state, so it reverts after close.
+`credit(cfg, member_index[4], leaf_index[4], amount[4])`: a pot that saves only. Credits up to `CREDIT_BATCH = 4` portal deposits, each to the member whose arrival salt it carries (section 6.1). Unused entries are all zero. No caller and no authwit: a credit only ever reaches the salt's slot.
 
-`close(cfg, executor, action, recipients[2], leg_amounts[2], shares[10], memo_hash, supersedes, salt, valid_until, pushes[10], signatures, authwit_nonce)`: ends the pot.
+`pay(cfg, executor, recipients[2], leg_amounts[2], debits[10], l1_executor, user_payload_hash, out_amount, meta, memo_hash, supersedes, salt, valid_until, signatures, authwit_nonce)`: subtracts the signed debits from the slots (`debit <= slot`). A DAI pot pays one or two legs to anyone. A pot that saves burns one out leg and `sum(debits) == out_amount`. Advances the state, so it reverts after close.
 
-- CLOSE sets each roster slot to `shares[i]` (absolute) and may pay legs to anyone.
-- REFUND sets each slot to `slot + shares[i]`: the extras cover outside money, and a `fund` landing after signing is returned too. REFUND pays no legs.
-- Every roster slot is rewritten and marked closed, funded or not, so later `fund` and debits revert.
-- The state records the end, so later PAY, CLOSE, REFUND and SAVINGS_IN revert.
+`close(cfg, executor, action, recipients[2], leg_amounts[2], shares[10], slots_total, actions, l1_executor, user_payload_hash, out_amount, meta, memo_hash, supersedes, salt, valid_until, pushes[10], inline_slot, min_out, ticket_valid_until, ticket_sig[4], signatures, authwit_nonce)`: ends the pot.
+
+- CLOSE sets each roster slot to `shares[i]` (absolute). A DAI pot may pay legs to anyone; a pot that saves may burn one out leg.
+- REFUND sets each slot to `slot + shares[i]`: the extras cover outside money. REFUND pays no legs and no out leg.
+- Every roster slot is rewritten and marked closed, funded or not, so later `fund` and debits revert. The slots read must sum to `slots_total`, and the state note must still count `actions`.
+- The state records the end, so later PAY, CLOSE and REFUND revert.
 - Pushes the terminal nullifier `Poseidon2([4821, action, nhk_app])`.
-- `pushes` is not signed: it picks slots to pay out in the same tx. The money only goes to each slot's member, so the executor choosing which is harmless.
+- Not signed, because the money only goes to slot owners: `pushes` picks slots to pay out by transfer, and `inline_slot` (`MAX_MEMBERS` = none) runs one `push_out` on that slot's ticket. The inline push uses the burn fields (`l1_executor`, `user_payload_hash`, `meta`) with `min_out`, `ticket_valid_until`, `ticket_sig`, and needs `out_amount == 0`: one burn per close.
 
-`sweep(cfg, executor, ended, recipients[2], leg_amounts[2], shares[10], …, pushes[10], …)`: after close, hands out money that arrived since. Proves the terminal nullifier `ended` names, adds shares onto the closed slots, and pays legs to roster members only.
-
-`move_savings(cfg, executor, action, closed, l1_executor, user_payload_hash, amount, meta, …)`: SAVINGS_IN burns pot-token cash, SAVINGS_OUT burns the savings token, each through `OxideToken::withdraw(pot, l1_executor, user_payload_hash, amount, prover_tip = 0, meta)`. With `closed == 0` it advances the state (so it reverts after close); SAVINGS_OUT may instead prove a terminal nullifier (`closed` = CLOSE or REFUND) and run after close, so savings are never stranded.
+`sweep(cfg, executor, ended, recipients[2], leg_amounts[2], shares[10], slots_total, actions, …, pushes[10], …)`: after close, hands out money that arrived since. Checks the state note ended as `ended` and still counts `actions`, then counts itself; rewrites every roster slot (adding the shares onto the closed slots) against `slots_total`, and in a DAI pot pays legs to roster members only. A pot that saves takes no legs.
 
 `cancel(cfg, executor, supersedes, salt, valid_until, signatures, authwit_nonce)`: spends `supersedes`. Works open or closed; reverts if the target already ran.
 
-`push(cfg, pushes[10])`: anyone holding the link pays the chosen slots out. Each pays `min(slot, TX_AMOUNT_CAP)` to `members[i]`; the rest stays for the next push. Open once the slot is closed, or once the refund date has passed (then it returns an open slot's money to its member). Pushing an empty slot pays nothing, so a second push is harmless. There is no caller argument: who runs it never changes where the money goes.
+`push(cfg, pushes[10], nonce)`: anyone holding the link pays the chosen slots out by transfer. `nonce` is unused; a sponsored caller passes a fresh one so a repeat push is a new intent, not a replay of the account's intents note. Each pays `min(slot, TX_AMOUNT_CAP)` to `members[i]`; the rest stays for the next push. Open once the slot is closed, or once the refund date has passed (then it returns an open slot's money to its member). Pushing an empty slot pays nothing, so a second push is harmless. There is no caller argument: who runs it never changes where the money goes. A pot that saves uses it for dust: a slot under its owner's ticket minimum goes to the member as zk-sUSDS.
+
+`push_out(cfg, slot, l1_executor, user_payload_hash, min_out, valid_until, meta, ticket_sig[4], nonce)`: a pot that saves only. Anyone holding the link burns one slot to the destination its owner signed (section 6.2). Checks the ticket against `signer_pk[slot]`, sets the tx expiry to `valid_until`, requires the slot closed or the refund date passed, burns `min(slot, SHARE_CAP)` and asserts it is at least `min_out`. An empty slot burns nothing. No caller and no authwit.
 
 Utility views: `view_state() -> (live, ended, actions)`, `view_slots() -> (live[10], totals[10], closed[10])`, `view_contributions(page)`. After close, a non-zero slot total is a payout not yet pushed.
 
@@ -107,44 +118,66 @@ Slot rewrites and pushes run in `#[only_self] settle_slots(start, kind, members[
 ## 4. Lifecycle
 
 1. **Mint.** No transaction. The creator derives the escrow keys and builds the immutables; the link carries the config.
-2. **Fund.** Members add money; deposit addresses add outside money (section 8).
+2. **Fund.** Members add money: a DAI pot by `fund` and deposit addresses (section 8), a pot that saves by arrivals and `credit` (section 6.1).
 3. **Propose, approve, run.** A member composes a proposal and signs it; the signature goes to every member as a `pot-signature` message. Whoever holds the threshold runs it.
 4. **Close or refund.** One approved CLOSE or REFUND ends the pot.
-5. **Push.** The wallet that runs a close follows straight on with sponsored batched pushes until every slot is zero; any member's wallet that sees non-zero slots after close pushes them too. A small pot pays out inside the close tx through `pushes`.
-6. **Late money.** Money that lands after close leaves through SWEEP (or a post-close SAVINGS_OUT, then SWEEP), then push.
+5. **Push.** The wallet that runs a close follows straight on with sponsored pushes until every slot is zero (a pot that saves: one `push_out` per tx, and `push` for a slot under its ticket minimum); any member's wallet that sees non-zero slots after close pushes them too. A push that fails because another wallet pushed the same slot is not an error: the pusher reads the slots again and carries on. The run itself has landed either way. A small DAI pot pays out inside the close tx through `pushes`.
+6. **Late money.** An arrival credited after close lands on its adder's closed slot and goes back on the next push. Outside money that lands after close leaves through SWEEP, then push.
 
 **Refund date.** `expires_at` is set only when the creator picks "Refund everyone" for a missed goal. After it, any member may push any open slot back to its member. Approved actions keep working after the date. Deposits by address come back only through an approved REFUND (extras = attributed deposits).
 
 ## 5. Invariants
 
 - Each signed proposal runs at most once; a superseding proposal and its target never both run; each entrypoint hard-codes its actions.
-- After close only `push`, `sweep`, `cancel` and SAVINGS_OUT on the closed path run. `fund` and debits revert on closed slots; everything that advances the state reverts.
+- After close only `push`, `push_out`, `credit`, `sweep` and `cancel` run. `fund` and debits revert on closed slots; everything that advances the state reverts.
 - REFUND gives each member at least their slot (read in-circuit) plus the signed extra.
-- `push` and sweep legs pay roster addresses only; a pushed slot pays its own member.
+- `push` and sweep legs pay roster addresses only; a pushed slot pays its own member, and a `push_out` burns only to the destination the slot's own key signed.
 - Slots never go negative.
-- **Claims are not money.** The contract cannot read balances; the token rejects over-spend, so the last push from an over-committed pot reverts. Solvency is a signer-side rule, checked before Sign and again before Run, with `cash` = pot-token `balance_of(pot)`, `pending` = non-zero slots after close, `savings` = net value of the savings position:
-  - PAY: `cash + savings - legs >= sum(slots after) + pending`, and `cash >= legs` at Run.
-  - SAVINGS_IN: `cash - amount` covers `pending` and the cash open proposals reserve.
-  - CLOSE and SWEEP: `savings == 0` (else a SAVINGS_OUT goes first) and `legs + sum(shares) == cash - pending`.
-  - REFUND: `cash >= pending + sum(slots) + sum(extras)`.
+- **Backing (a pot that saves).** Every credit is a proven, never-credited deposit to the pot on its own portal and token, for its exact amount. Every debit, payout and push burns at most the slot it reduces, and `pay` burns exactly its debits. CLOSE, REFUND and SWEEP run only against the slot sum their signers saw. With signers excluding pending arrivals, `sum(slots) <= balance_of(pot)` holds.
+- **Claims are not money.** The contract cannot read balances; the token rejects over-spend, so the last push from an over-committed pot reverts. Solvency is a signer-side rule, checked before Sign and again before Run. `pending` is the arrivals not yet credited (zero in a DAI pot), `cash = balance_of(pot) - pending` and `unattributed = cash - sum(slots)`. Pending arrivals are never shared out; they are credited to their adder after the proposal runs.
+  - PAY: `cash - legs - out >= sum(slots after)`.
+  - CLOSE: `legs + out + sum(shares) == sum(slots) + unattributed`.
+  - SWEEP: `legs + sum(shares) == unattributed`.
+  - REFUND: `sum(extras) <= unattributed`.
 
-## 6. Savings
+## 6. Pots that save
 
-On by default when the pot has a savings token; otherwise the row reads "Savings · coming soon".
+On by default in the new-pot form when the profile has a live Sky deployment; fixed at mint. Every move in and out of the pot is a Sky escrow run. There is no savings move, no auto-save and no unwind. Nothing in oxide changes: the pot uses `oxide_token_lib::deposit_message_hashing`, `oxide_lib::recipient_commitment` and the public Sky escrow pieces.
 
-- **In.** SAVINGS_IN burns the pot's DAI to Main's `PlainWithdrawalExecutor`; the relayer releases and runs `SkyEscrowFactory.deployAndExecute`; sUSDS lands in the sUSDS portal under `recipientCommitment = poseidon2(salt, pot)`, and each member's sync parks it with `store_deposit(pot)` on zk-sUSDS.
-- **Out.** SAVINGS_OUT burns zk-sUSDS to the Sky executor; DAI lands in the DAI portal under the pot's commitment and is parked the same way.
-- `meta = buildWithdrawMeta({ recipient: escrow, sky })`, so every member rebuilds the move from the `Withdraw` event. Salts come from `deriveSkyEscrowSalts(potSavingsSecret, nonce)`, with `potSavingsSecret = canonicalHash("obsidion/pot-savings-secret:1", [linkSecret])`. `TX_AMOUNT_CAP` bounds each burn; larger moves split over several proposals.
-- All L1 tips come out of the moved money. `prover_tip` is 0. The L2 fee rides the executing member's ClaimFPC rail.
-- **Recovery trust.** An escrow's recovery key can send its balance anywhere and can back-run the release, so it is never derived from the pot secret. If the proposer can approve alone, the recovery account is the proposer's own Oxide L1 account ("If this move stalls, @x can recover it."); otherwise it is the zero address, which no signature recovers ("If this move stalls, it waits until it can run.").
-- **Signer checks.** Before Approve, a wallet rebuilds the escrow from the wire inputs and refuses unless the payload hash, executor, recipient commitment, recovery account, meta hash and savings token match, and each tip is at most a fresh quote plus 10%.
-- **Setting.** The live setting is the fragment's initial value, overridden by the highest-`seq` threshold-approved SAVINGS_SETTING proposal (`memo_hash = Poseidon2([on ? 1 : 0, seq])`; on a tie, off wins). While on, wallets auto-save idle cash in rounded buckets at most daily, and stop 3 days before a refund date and bring savings home.
+### 6.1 Arrivals and `credit`
+
+A member adds from their balance with one L2 tx: their zk-DAI burns through the DAI deployment's withdrawal executor into a Sky Stake escrow, and `SkyEscrowFactory.deployAndExecute` deposits the sUSDS into the sUSDS portal with the pot as recipient. An L1 deposit ("From an Ethereum wallet") sends DAI to the same kind of escrow and lands the same way.
+
+```
+arrival_salt(i)    = Poseidon2([4823, nhk_app, i])                 // member i's deposit salt
+arrival_message    = compute_deposit_message_hash(arrival_portal, chain_id, token, version,
+                                                  arrival_salt(i), pot, amount, leaf_index)
+arrival_nullifier  = Poseidon2([4824, arrival_message, nhk_app])
+```
+
+`nhk_app` is the pot's app nullifier hiding key, so only link holders can make or find an arrival. Per entry, `credit` checks `member_index < member_count`, proves `arrival_message` against the anchor block's L1 -> L2 root (witness oracle with `None`, so a deposit the token already consumed still proves), pushes `arrival_nullifier` (each deposit is credited once, ever), adds the amount to slot `member_index` open or closed (a closed slot stays closed), and inserts a `ContributionNote`. Entries for one member fold into one slot rewrite. A wrong member, portal, token, recipient, amount or leaf is a message no deposit made, so its proof fails.
+
+### 6.2 Out legs and payout tickets
+
+Every payment out burns zk-sUSDS through the Sky deployment's `SkyWithdrawalExecutor`, which redeems to DAI and runs an Unstake escrow that deposits into the DAI portal under the recipient's commitment. One burn per tx: the hosted relayer settles only the first withdrawal of a tx.
+
+- **`SHARE_CAP = TX_AMOUNT_CAP * 4 / 5`.** The largest burn: covers a share price up to 1.25 under the DAI portal's per-deposit cap. `push_out` chunks with `cap_split_shares`; out legs must be at most it.
+- **Approved out legs** (pay, close) carry `[l1_executor, user_payload_hash, amount, Poseidon2(meta)]` in the proposal hash. Every signer rebuilds the escrow and payload hash with oxide's public helpers before Approve (`checkPotOut`).
+- **Payout tickets.** A permissionless push cannot be trusted with the L1 payload, so each member signs, with their pot key, the destination for their own slot:
+
+```
+ticket_msg = Poseidon2([4825, pot, chain_id, version, slot, l1_executor, user_payload_hash, min_out, valid_until], 9)
+```
+
+`push_out` verifies it against `signer_pk[slot]` and asserts the burn is at least `min_out`, so a pusher can neither redirect a slot nor burn it in fee-sized pieces. A ticket is reusable until `valid_until`, which is also the tx expiry.
+
+`meta = buildWithdrawMeta({ recipient, sky })` is display only. All L1 tips come out of the moved money; `prover_tip` is 0. The L2 fee rides the executing member's ClaimFPC rail.
 
 ## 7. Roster trust
 
 - A wallet shows fund or sign only after checking `members[me]` is the connected account and `signerPubkeys[me]` is its own pot key ("This pot has the wrong key for you.").
 - Each member broadcasts a `pot-join` attestation: a Schnorr signature with its pot key over `Poseidon2([4822, pot, chain, version, slot, member, l1Account])`. "Add to the pot", Approve and Run stay locked until the wallet holds one from every slot for the same pot address ("Opens on its own when everyone has joined."). A creator who sent members different fragments produced different addresses, so the attestations never complete.
-- **The link is the pot's key.** The fragment gates every view key and nullifier: every member can read every slot, contribution, payout and savings move; outsiders without the link see nothing. Savings moves leave a public L1 trail (amount, escrow, portal deposit) not linked to members. Share the link only with members.
+- **The link is the pot's key.** The fragment gates every view key, nullifier and arrival salt: every member can read every slot, contribution and payout; outsiders without the link see nothing. Arrivals and payouts of a pot that saves leave a public L1 trail (amount, escrow, portal deposit) not linked to members. Share the link only with members.
 
 **Pot-key domains.** Every message the account pot key signs is a fixed-length Poseidon2 hash with a registered separator, or a `canonicalHash` with its own `obsidion/...:N` domain:
 
@@ -152,20 +185,25 @@ On by default when the pot has a savings token; otherwise the row reads "Savings
 | --- | --- |
 | 4810 | members hash (not signed) |
 | 4814 | proposal approval message |
-| 4818 | immutables (not signed) |
 | 4819 | proposal hash |
 | 4820 | proposal nullifier |
 | 4821 | terminal nullifier |
 | 4822 | join attestation |
-| `obsidion/pot-savings-secret:1` | savings salt secret (not signed) |
+| 4823 | arrival salt (not signed) |
+| 4824 | arrival nullifier |
+| 4825 | payout ticket |
+| 4826 | immutables (not signed) |
+| `obsidion/pot-sky-nonce:1` | a member's Sky escrow nonce (not signed) |
+| `obsidion/pot-out-salt:1` | an outsider payment's recipient salt (not signed) |
+| `obsidion/pot-out-recovery:1` | an outsider payment's recovery salt (not signed) |
 | `obsidion/pot-settles-round:1` | memo binding for "Settle the group's tab in this payout" |
 | `obsidion/group-pot:1` | a group's pot entry |
 
-4811, 4812, 4813, 4815, 4816 and 4817 are retired; never reuse them. Signature rows dedupe by `(potAddress, proposalHash, memberIndex)`, never by signature bytes.
+4811, 4812, 4813, 4815, 4816, 4817 and 4818 are retired, as is `obsidion/pot-savings-secret:1`; never reuse them. Signature rows dedupe by `(potAddress, proposalHash, memberIndex)`, never by signature bytes.
 
 ## 8. Deposits by address
 
-A pot takes money from any Ethereum wallet through per-member deposit addresses with the escrow as the L2 recipient. Member i's stealth secret is `poseidon2("pot", secret, members[i])`; the member's account broadcasts `notify_sipa_recipient` for the escrow; every wallet attributes announced deposits to members (`potDeposits.ts`) and parks them with `store_deposit(recipient = escrow)`. Nothing on chain ties a parked deposit to a member, so the attribution lives in every member's wallet, which is what makes a wrong proposal visible to all of them.
+A DAI pot takes money from any Ethereum wallet through per-member deposit addresses with the escrow as the L2 recipient. A pot that saves shows a predicted Sky Stake escrow instead, whose run lands as an arrival (section 6.1). Member i's stealth secret is `poseidon2("pot", secret, members[i])`; the member's account broadcasts `notify_sipa_recipient` for the escrow; every wallet attributes announced deposits to members (`potDeposits.ts`) and parks them with `store_deposit(recipient = escrow)`. Nothing on chain ties a parked deposit to a member, so the attribution lives in every member's wallet, which is what makes a wrong proposal visible to all of them.
 
 **Recovery (known issue).** A member's addresses recover to an account derived from `potMemberStealthSecret`, which every link holder can compute, so any member can recover pre-sweep deposits. The fix: each address recovers to that member's own Oxide L1 account from their `pot-join` attestation, and addresses are offered only once the attestation is held. Until it lands, SWEEP is not a threshold guard for outside money.
 
@@ -176,18 +214,21 @@ Kernel limits per call frame (v5.2.0): 16 nullifiers, 16 note hashes, 16 logs, 8
 | Frame | Nullifiers | Note hashes | Logs | Calls | Gates |
 | --- | --- | --- | --- | --- | --- |
 | `fund` | 2 | 2 | 2 | 2 | 59,176 |
-| `pay` (2 legs, 10 debits) | 14 | 11 | 11 | 3 | 317,111 |
-| `close` | 5 | 1 | 1 | 1 + 2 frames + 2 legs | 54,340 |
-| `settle_slots` (5 slots) | 5 | 5 | 5 | up to 5 pushes | 163,063 |
-| `sweep` | 3 | 0 | 0 | 1 + 2 frames + 2 legs | 26,620 |
-| `move_savings` | 4 | 1 | 1 | 2 | 53,998 |
+| `credit` (4 arrivals) | up to 8 | up to 8 | up to 8 | 0 | 334,538 |
+| `pay` (2 legs or 1 out, 10 debits) | 14 | 11 | 11 | 3 | 317,708 |
+| `close` | up to 6 | up to 2 | up to 2 | 1 + 2 frames + 2 legs or 1 burn | 88,717 |
+| `settle_slots` (5 slots) | 5 | 5 | 5 | up to 5 pushes | 163,216 |
+| `sweep` | 3 | 0 | 0 | 1 + 2 frames + 2 legs | 26,773 |
 | `cancel` | 3 | 0 | 0 | 1 | 23,640 |
-| `push` | 0 | 0 | 0 | 2 frames | 9,260 |
+| `push` | 0 | 0 | 0 | 2 frames | 9,394 |
+| `push_out` | 1 | 1 | 1 | 1 burn | 35,330 |
 
-DA on the sponsored rail (cap 16,000 per batch): FPC entrypoint 640, `authorize_intents` 608, `publish_da` 600 to 1,200 (TEE batches), each slot rewrite 608, each direct transfer about 2,370 (plus 1,150 for a new recipient). So a sponsored batched push fits about 4 slots, and a close fits a few inline pushes on a small roster. The contract accepts any selection; the wallet's `estimatePotBatch` picks what fits and pushes the rest in follow-up batches.
+DA on the sponsored rail (cap 16,000 per batch): FPC entrypoint 640, `authorize_intents` 608, each slot rewrite 608, each contribution 600, each nullifier 32, each direct transfer about 2,370 (plus 1,696 for a new recipient), and 1,200 published for an attested burn (not measured). Measured on the sandbox's 10-member sponsored close: a push of 1 slot 5,888, of 2 slots 10,560 (8,864 when one recipient was paid before), the close with one inline push 11,296; an attested transfer publishes nothing beyond the base. Every payout push is priced with the new-recipient handshake, so a sponsored batched DAI push fits 2 slots, and a close fits a few inline pushes on a small roster. Self-paid, the tx's 64 logs bind first (measured on the sandbox: a push of n slots emits 4 + 7n logs), so a push fits 8 slots and a 10-member close 8 inline pushes. A Sky burn adds the withdraw (change note and logs) and two broadcasts (release on the Sky broadcaster, run on Main's), so `push_out` rides alone; a close with an out leg or inline push fits only when the wallet's estimate says so, which large rosters do not. A full `credit` is about 4 slot rewrites, 4 contributions and 8 nullifiers. The sponsored sandbox case fails if a batch costs more than the model says. The contract accepts any selection; the wallet's `estimatePotBatch` picks what fits and pushes the rest in follow-up batches.
 
 ## 10. Known limits
 
-- The wallet resolves the escrow's artifact through the config profile's `paylinkSplit` class pin; a profile without one serves the bundled artifact. A link minted under another class does not open ("made with another version").
+- The wallet resolves the escrow's artifact through the config profile's `paylinkSplit` class pin; a profile without one serves the bundled artifact. A link minted under another class does not open ("Made with another version.").
+- **Portal freeze strands pot money.** Oxide's freeze refunds need an account-contract signature a pot cannot give, so slots, pending arrivals and unreleased burns past the freeze checkpoint cannot be refunded by the pot.
+- **Liveness griefing.** Any link holder can land a credit that makes a live close or sweep revert on `slots_total`, or put two `push_out` burns in one tx so the second needs the owner's L1 release. Money is not lost; honest wallets propose again or release.
 - The signature count a wallet shows is device-local and eventually consistent over XMTP.
 - Nothing on chain enumerates a wallet's pots; the Links page indexes the pots this browser created or opened.

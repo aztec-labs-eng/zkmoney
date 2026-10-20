@@ -1,13 +1,16 @@
 use aztec::macros::aztec;
 
-/// Shared-pot escrow. A fixed roster funds it; each member's slot is their claim. Every spend,
-/// payout or savings move is one proposal the pot's approvers sign off-chain (threshold of the
-/// roster, or the creator alone), carrying a salt and a deadline, and it runs at most once. Close
-/// sets every slot to its member's payout; anyone holding the link then pushes slots to their own
-/// members. Nobody claims.
+/// Shared-pot escrow. A fixed roster funds it; each member's slot is their claim. Every spend or
+/// payout is one proposal the pot's approvers sign off-chain (threshold of the roster, or the creator
+/// alone), carrying a salt and a deadline, and it runs at most once. Close sets every slot to its
+/// member's payout; anyone holding the link then pushes slots to their own members. Nobody claims.
+///
+/// A pot that saves holds zk-sUSDS. Money arrives as portal deposits to the pot under a per-member
+/// salt and is credited to that member's slot; money leaves as burns to L1, each to an approved
+/// destination or one its slot owner signed. A DAI pot (`arrival_portal` zero) pays by transfer.
 ///
 /// Fully counterfactual: the config (roster and signing pubkeys, mode, threshold, refund date,
-/// token, savings token) is the instance's immutables, so the address commits to it and nothing is
+/// token, arrival portal) is the instance's immutables, so the address commits to it and nothing is
 /// set up on chain. Every call is handed the config and proves it against the address.
 #[aztec]
 pub contract PaylinkSplit {
@@ -16,26 +19,30 @@ pub contract PaylinkSplit {
         macros::{functions::{authorize_once, external, internal, only_self}, storage::storage},
         messages::delivery::MessageDelivery,
         note::{note_getter::view_notes, note_viewer_options::NoteViewerOptions},
-        nullifier::utils::compute_nullifier_existence_request,
-        oracle::get_contract_instance::get_contract_instance,
-        protocol::address::{AztecAddress, EthAddress},
+        oracle::{
+            get_contract_instance::get_contract_instance,
+            get_l1_to_l2_membership_witness::get_l1_to_l2_membership_witness,
+        },
+        protocol::{address::{AztecAddress, EthAddress}, merkle_tree::root::root_from_sibling_path},
         state_vars::{Map, Owned, PrivateSet, SinglePrivateMutable, StateVariable},
     };
 
     use aztec::context::PrivateContext;
     use oxide_token_contract::OxideToken;
     use paylink_note::{is_past, transfer};
-    use poseidon::poseidon2::Poseidon2;
     use split_link_note::{
-        ACTION_CANCEL, ACTION_CLOSE, ACTION_PAY, ACTION_SAVINGS_IN, ACTION_SWEEP,
-        assert_approved, assert_close_action, assert_savings_route, check_roster,
-        checked_config_data, checked_legs, checked_member_index, compute_members_hash,
-        compute_pot_approval_message, compute_pot_immutables_hash, compute_pot_proposal_hash,
-        ContributionNote, debited_slot, frame_slice, funded_slot, legs_to_roster, MAX_MEMBERS,
-        next_state, POT_LEGS, pot_proposal_nullifier, pot_terminal_nullifier, PotNote, PotStateNote,
-        push_count, SAVINGS_FIELDS, savings_fields, settle_slot, SLOT_FRAME, SLOT_PUSH,
-        slot_padding_zero, slot_touched,
+        ACTION_CANCEL, ACTION_CLOSE, ACTION_PAY, ACTION_SWEEP, arrival_message_hash,
+        arrival_nullifier, assert_approved, assert_burn_executor, assert_close_action,
+        assert_debits_match_out, assert_out, assert_slots_total, check_roster, checked_config_data,
+        checked_legs, checked_member_index, compute_members_hash, compute_pot_approval_message,
+        compute_pot_immutables_hash, compute_pot_proposal_hash, ContributionNote, CREDIT_BATCH,
+        credit_groups, debited_slot, ended_state, frame_slice, funded_slot, legs_to_roster,
+        MAX_MEMBERS, next_state, OUT_FIELDS, out_fields, payout_ticket_message, POT_LEGS,
+        pot_proposal_nullifier, pot_signature_valid, pot_terminal_nullifier, PotNote, PotStateNote,
+        push_count, push_out_slot, seen_state, settle_slot, SLOT_CREDIT, SLOT_FRAME,
+        slot_padding_zero, SLOT_PUSH, slot_touched, swept_state,
     };
+    use std::embedded_curve_ops::EmbeddedCurvePoint;
 
     global WITHDRAW_META_LEN: u32 = OxideToken::WITHDRAW_META_LEN;
 
@@ -61,12 +68,12 @@ pub contract PaylinkSplit {
         signer_pk_y: [Field; MAX_MEMBERS],
         config_data: Field,
         token_address: AztecAddress,
-        savings_token: AztecAddress,
+        arrival_portal: EthAddress,
     ) -> (Field, u32, u32, u32, u64) {
         let members_hash = compute_members_hash(members, signer_pk_x, signer_pk_y);
         let instance = get_contract_instance(context.this_address());
         assert(
-            compute_pot_immutables_hash(members_hash, config_data, token_address, savings_token)
+            compute_pot_immutables_hash(members_hash, config_data, token_address, arrival_portal)
                 == instance.immutables_hash,
             "config does not match this pot",
         );
@@ -76,8 +83,8 @@ pub contract PaylinkSplit {
         (members_hash, mode, threshold, member_count, expires_at)
     }
 
-    /// The escrow's app nullifier hiding key: keys the pot's nullifiers so only link holders can
-    /// compute them.
+    /// The escrow's app nullifier hiding key: keys the pot's nullifiers and arrival salts so only link
+    /// holders can compute them.
     #[contract_library_method]
     fn pot_nhk_app(context: &mut PrivateContext) -> Field {
         let npk_m_hash = get_public_keys(context.this_address()).npk_m_hash;
@@ -107,12 +114,38 @@ pub contract PaylinkSplit {
             context.version(),
             proposal_hash,
         );
-        assert_approved(mode, threshold, member_count, signer_pk_x, signer_pk_y, signatures, msg);
+        assert_approved(
+            mode,
+            threshold,
+            member_count,
+            signer_pk_x,
+            signer_pk_y,
+            signatures,
+            msg,
+        );
         let nhk_app = pot_nhk_app(context);
         context.push_nullifier_unsafe(pot_proposal_nullifier(proposal_hash, nhk_app));
         if supersedes != 0 {
             context.push_nullifier_unsafe(pot_proposal_nullifier(supersedes, nhk_app));
         }
+    }
+
+    /// Proves the deposit message is in the L1 -> L2 tree at the anchor block, consumed or not.
+    #[contract_library_method]
+    fn assert_arrival_in_state(
+        context: &mut PrivateContext,
+        message_hash: Field,
+        leaf_index: Field,
+    ) {
+        // Safety: the witness is only a hint for the constrained root check below.
+        let (_, sibling_path) =
+            unsafe { get_l1_to_l2_membership_witness(message_hash, Option::none()) };
+        let root = root_from_sibling_path(message_hash, leaf_index, sibling_path);
+        assert_eq(
+            root,
+            context.get_anchor_block_header().state.l1_to_l2_message_tree.root,
+            "arrival not in state",
+        );
     }
 
     #[contract_library_method]
@@ -138,7 +171,7 @@ pub contract PaylinkSplit {
     }
 
     // =============================================
-    // FUND
+    // FUND AND CREDIT
     // =============================================
 
     /// Any member adds any amount, any number of times, until the pot closes. Replaces only the
@@ -151,7 +184,7 @@ pub contract PaylinkSplit {
         signer_pk_y: [Field; MAX_MEMBERS],
         config_data: Field,
         token_address: AztecAddress,
-        savings_token: AztecAddress,
+        arrival_portal: EthAddress,
         funder: AztecAddress,
         amount: u128,
         authwit_nonce: Field,
@@ -165,7 +198,7 @@ pub contract PaylinkSplit {
             signer_pk_y,
             config_data,
             token_address,
-            savings_token,
+            arrival_portal,
         );
         let idx = checked_member_index(
             members_hash,
@@ -176,12 +209,14 @@ pub contract PaylinkSplit {
             member_count,
         );
 
-        self.storage
+        self
+            .storage
             .pots
             .at(idx as Field)
             .initialize_or_replace(|p: Option<PotNote>| funded_slot(p, amount), self.address)
             .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
-        self.storage
+        self
+            .storage
             .contributions
             .at(self.address)
             .insert(ContributionNote { member_index: idx as Field, amount })
@@ -200,11 +235,88 @@ pub contract PaylinkSplit {
             .call(self.context);
     }
 
+    /// Credits portal deposits to the pot, each to the member whose arrival salt it carries. Each
+    /// deposit is credited once, ever, open or closed; a closed slot stays closed, so a late arrival
+    /// goes back to its adder on the next push. No caller: the money only ever reaches the salt's
+    /// slot. Unused entries are all zero.
+    #[external("private")]
+    fn credit(
+        members: [AztecAddress; MAX_MEMBERS],
+        signer_pk_x: [Field; MAX_MEMBERS],
+        signer_pk_y: [Field; MAX_MEMBERS],
+        config_data: Field,
+        token_address: AztecAddress,
+        arrival_portal: EthAddress,
+        member_index: [u32; CREDIT_BATCH],
+        leaf_index: [Field; CREDIT_BATCH],
+        amount: [u128; CREDIT_BATCH],
+    ) {
+        let (_, _, _, member_count, _) = bound_config(
+            self.context,
+            members,
+            signer_pk_x,
+            signer_pk_y,
+            config_data,
+            token_address,
+            arrival_portal,
+        );
+        assert(!arrival_portal.is_zero(), "pot does not save");
+        let groups = credit_groups(member_index, amount, member_count);
+        let nhk_app = pot_nhk_app(self.context);
+        let chain_id = self.context.chain_id();
+        let version = self.context.version();
+
+        for k in 0..CREDIT_BATCH {
+            if amount[k] != 0 {
+                let message_hash = arrival_message_hash(
+                    arrival_portal,
+                    chain_id,
+                    token_address,
+                    version,
+                    nhk_app,
+                    member_index[k],
+                    self.address,
+                    amount[k],
+                    leaf_index[k],
+                );
+                assert_arrival_in_state(self.context, message_hash, leaf_index[k]);
+                self.context.push_nullifier_unsafe(arrival_nullifier(message_hash, nhk_app));
+                self
+                    .storage
+                    .contributions
+                    .at(self.address)
+                    .insert(
+                        ContributionNote {
+                            member_index: member_index[k] as Field,
+                            amount: amount[k],
+                        },
+                    )
+                    .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
+            }
+            if groups[k] != 0 {
+                let add = groups[k];
+                self
+                    .storage
+                    .pots
+                    .at(member_index[k] as Field)
+                    .initialize_or_replace(
+                        |p: Option<PotNote>| {
+                            let (note, _) = settle_slot(p, SLOT_CREDIT, add, false, false);
+                            note
+                        },
+                        self.address,
+                    )
+                    .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
+            }
+        }
+    }
+
     // =============================================
     // APPROVED ACTIONS
     // =============================================
 
-    /// Pays up to two recipients from the pot, debiting the signed slots.
+    /// Pays from the pot, debiting the signed slots. A DAI pot pays up to two legs; a pot that saves
+    /// burns exactly the debits through its one out leg.
     #[authorize_once("executor", "authwit_nonce")]
     #[external("private")]
     fn pay(
@@ -213,11 +325,15 @@ pub contract PaylinkSplit {
         signer_pk_y: [Field; MAX_MEMBERS],
         config_data: Field,
         token_address: AztecAddress,
-        savings_token: AztecAddress,
+        arrival_portal: EthAddress,
         executor: AztecAddress,
         recipients: [AztecAddress; POT_LEGS],
         leg_amounts: [u128; POT_LEGS],
         debits: [u128; MAX_MEMBERS],
+        l1_executor: EthAddress,
+        user_payload_hash: Field,
+        out_amount: u128,
+        meta: [Field; WITHDRAW_META_LEN],
         memo_hash: Field,
         supersedes: Field,
         salt: Field,
@@ -232,7 +348,7 @@ pub contract PaylinkSplit {
             signer_pk_y,
             config_data,
             token_address,
-            savings_token,
+            arrival_portal,
         );
         let _ = checked_member_index(
             members_hash,
@@ -243,8 +359,12 @@ pub contract PaylinkSplit {
             member_count,
         );
         let (count, _) = checked_legs(recipients, leg_amounts, self.address);
-        assert(count >= 1, "empty proposal");
+        let has_out = assert_out(l1_executor, out_amount, arrival_portal, count);
+        assert((count >= 1) | has_out, "empty proposal");
         slot_padding_zero(debits, member_count);
+        if has_out {
+            assert_debits_match_out(debits, out_amount);
+        }
 
         let proposal_hash = compute_pot_proposal_hash(
             ACTION_PAY,
@@ -256,7 +376,8 @@ pub contract PaylinkSplit {
             leg_amounts,
             [0; MAX_MEMBERS],
             debits,
-            [0; SAVINGS_FIELDS],
+            out_fields(l1_executor, user_payload_hash, out_amount, meta),
+            0,
         );
         authorize_proposal(
             self.context,
@@ -270,12 +391,17 @@ pub contract PaylinkSplit {
             valid_until,
             supersedes,
         );
-        self.internal.advance_state(0);
+        self
+            .storage
+            .state
+            .initialize_or_replace(|prev: Option<PotStateNote>| next_state(prev, 0), self.address)
+            .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
 
         for i in 0..MAX_MEMBERS {
             if debits[i] != 0 {
                 let debit = debits[i];
-                self.storage
+                self
+                    .storage
                     .pots
                     .at(i as Field)
                     .replace(|p: PotNote| debited_slot(p, debit), self.address)
@@ -283,11 +409,17 @@ pub contract PaylinkSplit {
             }
         }
         pay_legs(self.context, recipients, leg_amounts, token_address);
+        if has_out {
+            self.internal.burn(token_address, l1_executor, user_payload_hash, out_amount, meta);
+        }
     }
 
     /// Ends the pot. CLOSE sets each slot to its signed share; REFUND adds the signed extra to what
-    /// each slot holds, so a late `fund` comes back too. Either way every roster slot is closed, and
-    /// `pushes` (not signed: the money only goes to each slot's member) pays chosen slots out now.
+    /// each slot holds. Either way every roster slot is closed, and the run reverts unless the slot
+    /// sum and approved-action count are still the ones the signers saw. CLOSE may pay legs (DAI pot)
+    /// or one out leg (a pot that saves). Unsigned, because the money only goes to slot owners: `pushes` pays chosen
+    /// slots by transfer, and `inline_slot` (MAX_MEMBERS for none) pushes one slot out on its owner's
+    /// payout ticket, which then uses the burn fields and needs `out_amount` zero.
     #[authorize_once("executor", "authwit_nonce")]
     #[external("private")]
     fn close(
@@ -296,17 +428,27 @@ pub contract PaylinkSplit {
         signer_pk_y: [Field; MAX_MEMBERS],
         config_data: Field,
         token_address: AztecAddress,
-        savings_token: AztecAddress,
+        arrival_portal: EthAddress,
         executor: AztecAddress,
         action: Field,
         recipients: [AztecAddress; POT_LEGS],
         leg_amounts: [u128; POT_LEGS],
         shares: [u128; MAX_MEMBERS],
+        slots_total: u128,
+        actions: u32,
+        l1_executor: EthAddress,
+        user_payload_hash: Field,
+        out_amount: u128,
+        meta: [Field; WITHDRAW_META_LEN],
         memo_hash: Field,
         supersedes: Field,
         salt: Field,
         valid_until: u64,
         pushes: [bool; MAX_MEMBERS],
+        inline_slot: u32,
+        min_out: u128,
+        ticket_valid_until: u64,
+        ticket_sig: [Field; 4],
         signatures: [[Field; 4]; MAX_MEMBERS],
         authwit_nonce: Field,
     ) {
@@ -317,7 +459,7 @@ pub contract PaylinkSplit {
             signer_pk_y,
             config_data,
             token_address,
-            savings_token,
+            arrival_portal,
         );
         let _ = checked_member_index(
             members_hash,
@@ -330,6 +472,10 @@ pub contract PaylinkSplit {
         assert_close_action(action);
         let (count, _) = checked_legs(recipients, leg_amounts, self.address);
         assert((action == ACTION_CLOSE) | (count == 0), "refund pays members only");
+        let has_out = assert_out(l1_executor, out_amount, arrival_portal, count);
+        assert((action == ACTION_CLOSE) | !has_out, "refund has no out leg");
+        let inline = inline_slot != MAX_MEMBERS;
+        assert(!inline | !has_out, "one burn per close");
         slot_padding_zero(shares, member_count);
         let _ = push_count(pushes, member_count);
 
@@ -343,7 +489,8 @@ pub contract PaylinkSplit {
             leg_amounts,
             shares,
             [0; MAX_MEMBERS],
-            [0; SAVINGS_FIELDS],
+            out_fields(l1_executor, user_payload_hash, out_amount, meta),
+            seen_state(slots_total, actions),
         );
         authorize_proposal(
             self.context,
@@ -357,17 +504,47 @@ pub contract PaylinkSplit {
             valid_until,
             supersedes,
         );
-        self.internal.advance_state(action);
+        self.internal.end_state(action, actions);
 
-        self.internal.settle_frames(action, members, shares, pushes, false, member_count, token_address);
+        let seen = self.internal.settle_frames(
+            action,
+            members,
+            shares,
+            pushes,
+            false,
+            member_count,
+            token_address,
+        );
+        assert_slots_total(seen, slots_total);
         pay_legs(self.context, recipients, leg_amounts, token_address);
+        if has_out {
+            self.internal.burn(token_address, l1_executor, user_payload_hash, out_amount, meta);
+        }
+        if inline {
+            assert(!arrival_portal.is_zero(), "pot does not save");
+            self.internal.push_out_one(
+                signer_pk_x,
+                signer_pk_y,
+                member_count,
+                token_address,
+                inline_slot,
+                l1_executor,
+                user_payload_hash,
+                min_out,
+                ticket_valid_until,
+                meta,
+                ticket_sig,
+                false,
+            );
+        }
         let nhk_app = pot_nhk_app(self.context);
         self.context.push_nullifier_unsafe(pot_terminal_nullifier(action, nhk_app));
     }
 
-    /// After close, hands out money that arrived since (deposits by address, late savings returns):
-    /// shares go onto the closed slots, legs pay roster members directly. `ended` names the terminal
-    /// nullifier to prove.
+    /// After close, hands out money that arrived since: shares go onto the closed slots, and a DAI
+    /// pot may pay legs to roster members directly. Runs only against the slot sum and action count
+    /// its signers saw, and counts as an action, so two sweeps of the same money never both run.
+    /// `ended` is how the pot ended.
     #[authorize_once("executor", "authwit_nonce")]
     #[external("private")]
     fn sweep(
@@ -376,12 +553,14 @@ pub contract PaylinkSplit {
         signer_pk_y: [Field; MAX_MEMBERS],
         config_data: Field,
         token_address: AztecAddress,
-        savings_token: AztecAddress,
+        arrival_portal: EthAddress,
         executor: AztecAddress,
         ended: Field,
         recipients: [AztecAddress; POT_LEGS],
         leg_amounts: [u128; POT_LEGS],
         shares: [u128; MAX_MEMBERS],
+        slots_total: u128,
+        actions: u32,
         memo_hash: Field,
         supersedes: Field,
         salt: Field,
@@ -397,7 +576,7 @@ pub contract PaylinkSplit {
             signer_pk_y,
             config_data,
             token_address,
-            savings_token,
+            arrival_portal,
         );
         let _ = checked_member_index(
             members_hash,
@@ -408,6 +587,7 @@ pub contract PaylinkSplit {
             member_count,
         );
         let (count, _) = checked_legs(recipients, leg_amounts, self.address);
+        let _ = assert_out(EthAddress::zero(), 0, arrival_portal, count);
         legs_to_roster(recipients, members, member_count);
         slot_padding_zero(shares, member_count);
         let _ = push_count(pushes, member_count);
@@ -427,7 +607,8 @@ pub contract PaylinkSplit {
             leg_amounts,
             shares,
             [0; MAX_MEMBERS],
-            [0; SAVINGS_FIELDS],
+            [0; OUT_FIELDS],
+            seen_state(slots_total, actions),
         );
         authorize_proposal(
             self.context,
@@ -441,9 +622,16 @@ pub contract PaylinkSplit {
             valid_until,
             supersedes,
         );
-        self.internal.assert_ended(ended);
+        self
+            .storage
+            .state
+            .initialize_or_replace(
+                |prev: Option<PotStateNote>| swept_state(prev, ended, actions),
+                self.address,
+            )
+            .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
 
-        self.internal.settle_frames(
+        let seen = self.internal.settle_frames(
             ACTION_SWEEP,
             members,
             shares,
@@ -452,99 +640,8 @@ pub contract PaylinkSplit {
             member_count,
             token_address,
         );
+        assert_slots_total(seen, slots_total);
         pay_legs(self.context, recipients, leg_amounts, token_address);
-    }
-
-    /// Moves savings: SAVINGS_IN burns pot-token cash to the savings route, SAVINGS_OUT burns the
-    /// savings token back. Only SAVINGS_OUT runs after close (`closed` names the terminal nullifier),
-    /// so the position is never stranded. The pot is `from`, so no authwit.
-    #[authorize_once("executor", "authwit_nonce")]
-    #[external("private")]
-    fn move_savings(
-        members: [AztecAddress; MAX_MEMBERS],
-        signer_pk_x: [Field; MAX_MEMBERS],
-        signer_pk_y: [Field; MAX_MEMBERS],
-        config_data: Field,
-        token_address: AztecAddress,
-        savings_token: AztecAddress,
-        executor: AztecAddress,
-        action: Field,
-        closed: Field,
-        l1_executor: EthAddress,
-        user_payload_hash: Field,
-        amount: u128,
-        meta: [Field; WITHDRAW_META_LEN],
-        memo_hash: Field,
-        supersedes: Field,
-        salt: Field,
-        valid_until: u64,
-        signatures: [[Field; 4]; MAX_MEMBERS],
-        authwit_nonce: Field,
-    ) {
-        let (members_hash, mode, threshold, member_count, _) = bound_config(
-            self.context,
-            members,
-            signer_pk_x,
-            signer_pk_y,
-            config_data,
-            token_address,
-            savings_token,
-        );
-        let _ = checked_member_index(
-            members_hash,
-            members,
-            signer_pk_x,
-            signer_pk_y,
-            executor,
-            member_count,
-        );
-        assert_savings_route(action, closed);
-        assert(!savings_token.is_zero(), "no savings");
-        // The token does not bound the executor field; an over-wide value burns to an address L1
-        // can never reconstruct.
-        l1_executor.validate();
-        assert(!l1_executor.is_zero(), "executor required");
-        assert(amount > 0, "amount required");
-
-        let meta_hash = Poseidon2::hash(meta, WITHDRAW_META_LEN);
-        let proposal_hash = compute_pot_proposal_hash(
-            action,
-            salt,
-            valid_until,
-            memo_hash,
-            supersedes,
-            [AztecAddress::zero(); POT_LEGS],
-            [0; POT_LEGS],
-            [0; MAX_MEMBERS],
-            [0; MAX_MEMBERS],
-            savings_fields(l1_executor, user_payload_hash, amount, meta_hash),
-        );
-        authorize_proposal(
-            self.context,
-            mode,
-            threshold,
-            member_count,
-            signer_pk_x,
-            signer_pk_y,
-            signatures,
-            proposal_hash,
-            valid_until,
-            supersedes,
-        );
-        if closed == 0 {
-            self.internal.advance_state(0);
-        } else {
-            self.internal.assert_ended(closed);
-        }
-
-        let token = if action == ACTION_SAVINGS_IN {
-            token_address
-        } else {
-            savings_token
-        };
-        OxideToken::at(token)
-            .withdraw(self.address, l1_executor, user_payload_hash, amount, 0, meta, 0)
-            .call(self.context);
     }
 
     /// Spends an approved proposal without running it. Works open or closed.
@@ -556,7 +653,7 @@ pub contract PaylinkSplit {
         signer_pk_y: [Field; MAX_MEMBERS],
         config_data: Field,
         token_address: AztecAddress,
-        savings_token: AztecAddress,
+        arrival_portal: EthAddress,
         executor: AztecAddress,
         supersedes: Field,
         salt: Field,
@@ -571,7 +668,7 @@ pub contract PaylinkSplit {
             signer_pk_y,
             config_data,
             token_address,
-            savings_token,
+            arrival_portal,
         );
         let _ = checked_member_index(
             members_hash,
@@ -592,7 +689,8 @@ pub contract PaylinkSplit {
             [0; POT_LEGS],
             [0; MAX_MEMBERS],
             [0; MAX_MEMBERS],
-            [0; SAVINGS_FIELDS],
+            [0; OUT_FIELDS],
+            0,
         );
         authorize_proposal(
             self.context,
@@ -612,9 +710,11 @@ pub contract PaylinkSplit {
     // PUSH
     // =============================================
 
-    /// Pays the chosen slots out to their own members, up to the per-tx cap each. Anyone holding the
-    /// link may call it; the money only ever goes to the slot's roster address. Open once the pot has
-    /// closed or its refund date has passed. Pushing an empty slot pays nothing.
+    /// Pays the chosen slots out by transfer to their own members, up to the per-tx cap each. Anyone
+    /// holding the link may call it; the money only ever goes to the slot's roster address. Open once
+    /// the pot has closed or its refund date has passed. Pushing an empty slot pays nothing. A pot
+    /// that saves uses it only for dust. `_nonce` is unused; it keeps a sponsored caller's repeat
+    /// pushes distinct intents.
     #[external("private")]
     fn push(
         members: [AztecAddress; MAX_MEMBERS],
@@ -622,8 +722,9 @@ pub contract PaylinkSplit {
         signer_pk_y: [Field; MAX_MEMBERS],
         config_data: Field,
         token_address: AztecAddress,
-        savings_token: AztecAddress,
+        arrival_portal: EthAddress,
         pushes: [bool; MAX_MEMBERS],
+        _nonce: Field,
     ) {
         let (_, _, _, member_count, expires_at) = bound_config(
             self.context,
@@ -632,11 +733,11 @@ pub contract PaylinkSplit {
             signer_pk_y,
             config_data,
             token_address,
-            savings_token,
+            arrival_portal,
         );
         assert(push_count(pushes, member_count) >= 1, "nothing to push");
         let refund_date_passed = (expires_at != 0) & is_past(expires_at, self.context);
-        self.internal.settle_frames(
+        let _ = self.internal.settle_frames(
             SLOT_PUSH,
             members,
             [0; MAX_MEMBERS],
@@ -647,12 +748,61 @@ pub contract PaylinkSplit {
         );
     }
 
+    /// Burns one slot of a pot that saves to the L1 destination its owner signed in a payout ticket,
+    /// up to SHARE_CAP and never under the ticket's `min_out`. Anyone holding the link may call it.
+    /// Open once the slot is closed or the refund date has passed. An empty slot burns nothing.
+    /// `_nonce` is unused, as in `push`.
+    #[external("private")]
+    fn push_out(
+        members: [AztecAddress; MAX_MEMBERS],
+        signer_pk_x: [Field; MAX_MEMBERS],
+        signer_pk_y: [Field; MAX_MEMBERS],
+        config_data: Field,
+        token_address: AztecAddress,
+        arrival_portal: EthAddress,
+        slot: u32,
+        l1_executor: EthAddress,
+        user_payload_hash: Field,
+        min_out: u128,
+        valid_until: u64,
+        meta: [Field; WITHDRAW_META_LEN],
+        ticket_sig: [Field; 4],
+        _nonce: Field,
+    ) {
+        let (_, _, _, member_count, expires_at) = bound_config(
+            self.context,
+            members,
+            signer_pk_x,
+            signer_pk_y,
+            config_data,
+            token_address,
+            arrival_portal,
+        );
+        assert(!arrival_portal.is_zero(), "pot does not save");
+        let refund_date_passed = (expires_at != 0) & is_past(expires_at, self.context);
+        self.internal.push_out_one(
+            signer_pk_x,
+            signer_pk_y,
+            member_count,
+            token_address,
+            slot,
+            l1_executor,
+            user_payload_hash,
+            min_out,
+            valid_until,
+            meta,
+            ticket_sig,
+            refund_date_passed,
+        );
+    }
+
     // =============================================
     // INTERNAL
     // =============================================
 
     /// Rewrites one frame of slots and pushes the chosen ones. A frame is its own call, so its slot
-    /// rewrites and token calls do not count against the caller's per-call limits.
+    /// rewrites and token calls do not count against the caller's per-call limits. Returns the sum of
+    /// the slots it rewrote, as they were before.
     #[only_self]
     #[external("private")]
     fn settle_slots(
@@ -664,25 +814,32 @@ pub contract PaylinkSplit {
         refund_date_passed: bool,
         member_count: u32,
         token_address: AztecAddress,
-    ) {
+    ) -> u128 {
+        let mut seen: u128 = 0;
         for j in 0..SLOT_FRAME {
             if slot_touched(kind, start + j, member_count, amounts[j], pushes[j]) {
                 let amount = amounts[j];
                 let push = pushes[j];
                 let mut paid: u128 = 0;
+                let mut before: u128 = 0;
                 let paid_ref = &mut paid;
-                self.storage
+                let before_ref = &mut before;
+                self
+                    .storage
                     .pots
                     .at((start + j) as Field)
                     .initialize_or_replace(
                         |p: Option<PotNote>| {
-                            let (note, out) = settle_slot(p, kind, amount, push, refund_date_passed);
+                            *before_ref = p.map_or(0, |n: PotNote| n.total);
+                            let (note, out) =
+                                settle_slot(p, kind, amount, push, refund_date_passed);
                             *paid_ref = out;
                             note
                         },
                         self.address,
                     )
                     .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
+                seen += before;
                 if paid != 0 {
                     transfer(
                         self.address,
@@ -695,9 +852,10 @@ pub contract PaylinkSplit {
                 }
             }
         }
+        seen
     }
 
-    /// Calls `settle_slots` for each frame with something to do.
+    /// Calls `settle_slots` for each frame with something to do; returns the slot sum they saw.
     #[internal("private")]
     fn settle_frames(
         kind: Field,
@@ -707,15 +865,22 @@ pub contract PaylinkSplit {
         refund_date_passed: bool,
         member_count: u32,
         token_address: AztecAddress,
-    ) {
+    ) -> u128 {
+        let mut seen: u128 = 0;
         for f in 0..(MAX_MEMBERS / SLOT_FRAME) {
             let start = f * SLOT_FRAME;
             let mut busy = false;
             for j in 0..SLOT_FRAME {
-                busy |= slot_touched(kind, start + j, member_count, amounts[start + j], pushes[start + j]);
+                busy |= slot_touched(
+                    kind,
+                    start + j,
+                    member_count,
+                    amounts[start + j],
+                    pushes[start + j],
+                );
             }
             if busy {
-                let _ = self.call_self.settle_slots(
+                seen += self.call_self.settle_slots(
                     start,
                     kind,
                     frame_slice(members, start),
@@ -727,34 +892,93 @@ pub contract PaylinkSplit {
                 );
             }
         }
+        seen
+    }
+
+    /// Checks the slot owner's payout ticket, then burns the slot to it.
+    #[internal("private")]
+    fn push_out_one(
+        signer_pk_x: [Field; MAX_MEMBERS],
+        signer_pk_y: [Field; MAX_MEMBERS],
+        member_count: u32,
+        token_address: AztecAddress,
+        slot: u32,
+        l1_executor: EthAddress,
+        user_payload_hash: Field,
+        min_out: u128,
+        valid_until: u64,
+        meta: [Field; WITHDRAW_META_LEN],
+        ticket_sig: [Field; 4],
+        refund_date_passed: bool,
+    ) {
+        assert(slot < member_count, "slot outside roster");
+        assert_burn_executor(l1_executor);
+        assert(valid_until != 0, "ticket expiry required");
+        let msg = payout_ticket_message(
+            self.address,
+            self.context.chain_id(),
+            self.context.version(),
+            slot,
+            l1_executor,
+            user_payload_hash,
+            min_out,
+            valid_until,
+        );
+        let owner_pk = EmbeddedCurvePoint::new(signer_pk_x[slot], signer_pk_y[slot]);
+        assert(pot_signature_valid(owner_pk, ticket_sig, msg), "invalid ticket");
+        self.context.set_expiration_timestamp(valid_until);
+
+        let mut paid: u128 = 0;
+        let paid_ref = &mut paid;
+        self
+            .storage
+            .pots
+            .at(slot as Field)
+            .initialize_or_replace(
+                |p: Option<PotNote>| {
+                    let (note, out) = push_out_slot(p, min_out, refund_date_passed);
+                    *paid_ref = out;
+                    note
+                },
+                self.address,
+            )
+            .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
+        if paid != 0 {
+            self.internal.burn(token_address, l1_executor, user_payload_hash, paid, meta);
+        }
+    }
+
+    /// Burns pot tokens to L1. The pot is `from`, so no authwit; `prover_tip` is 0.
+    #[internal("private")]
+    fn burn(
+        token_address: AztecAddress,
+        l1_executor: EthAddress,
+        user_payload_hash: Field,
+        amount: u128,
+        meta: [Field; WITHDRAW_META_LEN],
+    ) {
+        OxideToken::at(token_address)
+            .withdraw(self.address, l1_executor, user_payload_hash, amount, 0, meta, 0)
+            .call(self.context);
     }
 
     #[internal("private")]
-    fn advance_state(end: Field) {
+    fn end_state(end: Field, actions: u32) {
         self
             .storage
             .state
-            .initialize_or_replace(|prev: Option<PotStateNote>| next_state(prev, end), self.address)
+            .initialize_or_replace(
+                |prev: Option<PotStateNote>| ended_state(prev, end, actions),
+                self.address,
+            )
             .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
-    }
-
-    /// The pot has ended as `kind`. `for_pending` alone cannot see a settled nullifier, so the
-    /// request covers pending and settled.
-    #[internal("private")]
-    fn assert_ended(kind: Field) {
-        assert_close_action(kind);
-        let nhk_app = pot_nhk_app(self.context);
-        self.context.assert_nullifier_exists(
-            compute_nullifier_existence_request(pot_terminal_nullifier(kind, nhk_app), self.address),
-        );
     }
 
     // =============================================
     // UTILITY VIEWS
     // =============================================
 
-    /// (initialized, ended, approved actions run before close). `ended` is 0, ACTION_CLOSE or
-    /// ACTION_REFUND.
+    /// (initialized, ended, approved actions run). `ended` is 0, ACTION_CLOSE or ACTION_REFUND.
     #[external("utility")]
     unconstrained fn view_state() -> pub (bool, Field, u32) {
         let notes = view_notes(

@@ -8,13 +8,14 @@ A **group** is a shared ledger of real-world costs between a fixed set of people
 something in the world, records it, and the group tracks who owes whom. One settlement at the end
 moves real money.
 
-A group is **not** a pot. A [pot](./split-links.md#1-what-a-split-link-is) pools money on chain up
-front and pays it out once. A group pools nothing: no escrow, no contract, no deploy. The only
-on-chain events in a group's life are the ordinary private transfers that settle it.
+A group is **not** a pot. A [pot](./split-links.md#1-escrow-shape) holds money on chain and pays it
+out on approved proposals, any number of times until it closes. A group holds nothing: no escrow, no
+contract, no deploy. The only on-chain events in a group's own life are the ordinary private
+transfers that settle it. A group can start a pot of its own (section 7).
 
 > Source of truth: `packages/front-core/src/core/services/groups/` (the arithmetic and the
 > settlement plan), `packages/front-core/src/core/storages/GroupLedgerStore.ts` (persistence),
-> `packages/sdk/src/xmtp/` (the four wire kinds and their canonical hashes), and the group surfaces
+> `packages/sdk/src/xmtp/` (the group wire kinds and their canonical hashes), and the group surfaces
 > under `packages/web-wallet/src/features/group/`.
 
 ## 1. Why nothing is on chain
@@ -32,13 +33,12 @@ soon as its members are known.
 
 ## 2. Membership
 
-Members are identified by **tag**. A group carries an id, a name, and a roster of tags. Invites ride
-the existing payment-request rail with `potKind: "group"`, and a join carries the joiner's own
-`joinerL2Address` — the account they actually hold, rather than one the creator guessed from a local
-contact entry, which is how members previously ended up seated under an address they could not
-prove.
-
-Because nothing is committed on chain, a roster is not frozen: members can be added later.
+Members are identified by **tag**. A group carries an id, a name, and a roster of tags, at most 10
+people, creator included. The roster is set on the setup step and fixed from then on: nobody is
+added later, and invites go out only from setup, never from the group's home. Invites ride the
+existing payment-request rail with `potKind: "group"`, and a join carries the joiner's own
+`joinerL2Address`, the account they actually hold, rather than one the creator guessed from a local
+contact entry. The group opens on its own once everyone has joined.
 
 ## 3. Expenses
 
@@ -89,14 +89,42 @@ identified so a later settlement is never deduped against an earlier one.
 
 ## 6. Wire
 
-Four kinds on the existing `obsidion.xyz/payment-request:1.0` content type: `group-expense`,
-`group-expense-void`, `group-settlement`, `group-settled`. Each is signed over a length-prefixed
-canonical hash whose parts include the group id, so an entry lifted into another group verifies
-against nothing. A receiver checks the signature against the claimed recorder's roster key **and**
-the existing sender-binding gate before storing; a failure drops that message alone and never the
-ledger.
+Eight kinds on the existing `obsidion.xyz/payment-request:1.0` content type, each signed over a
+length-prefixed canonical hash under its own domain:
 
-## 7. Limits
+| Kind                 | Domain                              | What it carries                              |
+| -------------------- | ----------------------------------- | -------------------------------------------- |
+| `group-expense`      | `obsidion/group-expense:1`          | one cost and its split                       |
+| `group-expense-void` | `obsidion/group-expense-void:1`     | the recorder retracting their own entry      |
+| `group-settlement`   | `obsidion/group-settlement-round:1` | one settle-up round, every edge              |
+| `group-settled`      | `obsidion/group-settled:1`          | one of that round's transfers, with tx hash  |
+| `group-message`      | `obsidion/group-message:1`          | one chat line                                |
+| `group-reaction`     | `obsidion/group-reaction:1`         | a reaction added to or removed from an entry |
+| `group-nudge`        | `obsidion/group-nudge:1`            | asks one member to settle up                 |
+| `group-pot`          | `obsidion/group-pot:1`              | a pot started in the group: its fragment     |
+
+Every hash includes the group id, so an entry lifted into another group verifies against nothing. A
+receiver checks the signature against the claimed sender's roster key **and** the existing
+sender-binding gate before storing; a failure drops that message alone and never the ledger. A nudge
+must name two different roster members; a reaction may arrive before what it reacts to and stays
+inert until it does.
+
+## 7. Pots in a group
+
+A member can start a pot inside a group. Its roster is the group's roster at that moment, and its
+fragment rides a `group-pot` entry to every member. A receiver attaches it only if the fragment
+names this group, every slot's tag is on the group's roster, each slot's address and pot key are the
+ones the group holds for that tag, and the starter is in the pot. So a member cannot put their own
+second account behind someone else's tag.
+
+A pot's payout can also settle the group's tab ("Settle the group's tab in this payout"): each share
+has the member's net on the tab folded in, and the payout's proposal binds the round it settles
+(`obsidion/pot-settles-round:1`). Whoever runs the payout announces the settled edges, signed with
+their own key. Every device checks those edges against the approved payout and its own ledger,
+including when someone had already opened the same round in Settle up, so nobody can mark a debt
+paid that the payout did not cover.
+
+## 8. Limits
 
 - The ledger is browser-local per device and rebuilt from XMTP history; a device that has never
   synced sees nothing until it does.
@@ -104,7 +132,7 @@ ledger.
 - Settlement transfers are ordinary payments: they can fail or be abandoned midway, leaving a round
   partly settled. The ledger shows which edges are paid.
 
-## 8. What was here before
+## 9. What was here before
 
 Groups were first built as a pooled escrow — members contributed on chain, payouts were
 threshold-signed and repeated, and the group could be closed. That model is a **kitty**, not a

@@ -6,47 +6,56 @@ use aztec::{
     },
 };
 use oxide_lib::constants::TX_AMOUNT_CAP;
+use oxide_token_lib::deposit_message_hashing::compute_deposit_message_hash;
 use poseidon::poseidon2::Poseidon2;
 use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
 mod test;
 
-/// Shared pot: a fixed roster funds it, and every spend, payout or savings move runs on one proposal
-/// that the pot's approvers sign off-chain (Schnorr over Grumpkin).
+/// Shared pot: a fixed roster funds it, and every spend or payout runs on one proposal that the pot's
+/// approvers sign off-chain (Schnorr over Grumpkin).
 pub global MAX_MEMBERS: u32 = 10;
 
 /// Direct legs a proposal carries: each is a nested token call, and the tx must fit the DA cap.
 pub global POT_LEGS: u32 = 2;
-/// Savings fields in a proposal: L1 executor, payload hash, amount, meta hash.
-pub global SAVINGS_FIELDS: u32 = 4;
-pub global PROPOSAL_HASH_LEN: u32 = 6 + 2 * POT_LEGS + 2 * MAX_MEMBERS + SAVINGS_FIELDS;
+/// The out leg of a pot that saves: L1 executor, payload hash, amount, meta hash. One burn per tx.
+pub global OUT_FIELDS: u32 = 4;
+pub global PROPOSAL_HASH_LEN: u32 = 7 + 2 * POT_LEGS + 2 * MAX_MEMBERS + OUT_FIELDS;
+
+/// Arrivals one `credit` call takes.
+pub global CREDIT_BATCH: u32 = 4;
+
+/// Largest burn of a pot that saves. The burn redeems to more DAI than its shares while the share price
+/// is above 1, and the DAI portal caps each deposit at TX_AMOUNT_CAP; this covers a price up to 1.25.
+pub global SHARE_CAP: u128 = TX_AMOUNT_CAP * 4 / 5;
 
 /// Slots one `settle_slots` frame handles. Two frames cover the roster, and each frame's pushes are
 /// its own nested calls, so a close can push every credited slot inside the kernel's per-call limits.
 pub global SLOT_FRAME: u32 = 5;
 
-// Poseidon2 domains. 4811, 4812, 4813, 4815, 4816 and 4817 are retired; never reuse them.
+// Poseidon2 domains. 4811, 4812, 4813, 4815, 4816, 4817 and 4818 are retired; never reuse them.
 pub global MEMBERS_HASH_SEP: Field = 4810;
 pub global POT_APPROVAL_MSG_SEP: Field = 4814;
-pub global POT_IMMUTABLES_SEP: Field = 4818;
 pub global POT_PROPOSAL_SEP: Field = 4819;
 pub global POT_PROPOSAL_NULLIFIER_SEP: Field = 4820;
 pub global POT_TERMINAL_NULLIFIER_SEP: Field = 4821;
 /// Off-chain join attestation; signed and checked only by wallets.
 pub global POT_JOIN_SEP: Field = 4822;
+pub global ARRIVAL_SALT_SEP: Field = 4823;
+pub global ARRIVAL_NULLIFIER_SEP: Field = 4824;
+pub global PAYOUT_TICKET_SEP: Field = 4825;
+pub global POT_IMMUTABLES_SEP: Field = 4826;
 
+// Action codes 4, 5 and 8 are retired; never reuse them.
 pub global ACTION_PAY: Field = 1;
 pub global ACTION_CLOSE: Field = 2;
 pub global ACTION_REFUND: Field = 3;
-pub global ACTION_SAVINGS_IN: Field = 4;
-pub global ACTION_SAVINGS_OUT: Field = 5;
 pub global ACTION_SWEEP: Field = 6;
 pub global ACTION_CANCEL: Field = 7;
-/// Off-chain only: no entrypoint accepts it.
-pub global ACTION_SAVINGS_SETTING: Field = 8;
 
-/// `settle_slots` kind that only pushes.
+/// `settle_slot` kinds that are not signed actions: a push alone, and a proven arrival.
 pub global SLOT_PUSH: Field = 0;
+pub global SLOT_CREDIT: Field = 0x100;
 
 /// A member's claim on the pot. Before close it is what they put in, net of approved debits; close
 /// sets it to their payout and marks it closed. Pushes pay it out to the member.
@@ -166,12 +175,13 @@ pub fn compute_members_hash(
 }
 
 /// The escrow's immutables hash: what its address commits to, so every call proves the config it
-/// was handed is the one the pot was made with. `savings_token` is zero for a pot without savings.
+/// was handed is the one the pot was made with. A pot that saves holds zk-sUSDS and names the sUSDS
+/// portal its arrivals come from; a DAI pot has `arrival_portal` zero.
 pub fn compute_pot_immutables_hash(
     members_hash: Field,
     config_data: Field,
     token_address: AztecAddress,
-    savings_token: AztecAddress,
+    arrival_portal: EthAddress,
 ) -> Field {
     Poseidon2::hash(
         [
@@ -179,25 +189,34 @@ pub fn compute_pot_immutables_hash(
             members_hash,
             config_data,
             token_address.to_field(),
-            savings_token.to_field(),
+            arrival_portal.to_field(),
         ],
         5,
     )
 }
 
-/// The savings fields of a proposal; zero for every other action.
-pub fn savings_fields(
+/// A proposal's out leg; all zero when it has none.
+pub fn out_fields<let N: u32>(
     l1_executor: EthAddress,
     user_payload_hash: Field,
     amount: u128,
-    meta_hash: Field,
-) -> [Field; SAVINGS_FIELDS] {
-    [l1_executor.to_field(), user_payload_hash, amount as Field, meta_hash]
+    meta: [Field; N],
+) -> [Field; OUT_FIELDS] {
+    if amount == 0 {
+        [0; OUT_FIELDS]
+    } else {
+        [l1_executor.to_field(), user_payload_hash, amount as Field, Poseidon2::hash(meta, N)]
+    }
+}
+
+/// What a CLOSE, REFUND or SWEEP signer saw: the slot sum, and the count of approved actions run.
+pub fn seen_state(slots_total: u128, actions: u32) -> Field {
+    slots_total as Field + (actions as Field) * 0x100000000000000000000000000000000
 }
 
 /// One approval covers exactly one action: its kind, a salt, a deadline, the proposal it replaces,
-/// every leg, every share or debit, and the savings move. Fields an action does not use are zero.
-/// Mirrored by the SDK's `computePotProposalHash`.
+/// every leg, every share or debit, the out leg, and the `seen_state` its signers saw. Fields an
+/// action does not use are zero. Mirrored by the SDK's `computePotProposalHash`.
 pub fn compute_pot_proposal_hash(
     action: Field,
     salt: Field,
@@ -208,7 +227,8 @@ pub fn compute_pot_proposal_hash(
     leg_amounts: [u128; POT_LEGS],
     shares: [u128; MAX_MEMBERS],
     debits: [u128; MAX_MEMBERS],
-    savings: [Field; SAVINGS_FIELDS],
+    out: [Field; OUT_FIELDS],
+    seen: Field,
 ) -> Field {
     let mut input: [Field; PROPOSAL_HASH_LEN] = [0; PROPOSAL_HASH_LEN];
     input[0] = POT_PROPOSAL_SEP;
@@ -225,9 +245,10 @@ pub fn compute_pot_proposal_hash(
         input[6 + 2 * POT_LEGS + i] = shares[i] as Field;
         input[6 + 2 * POT_LEGS + MAX_MEMBERS + i] = debits[i] as Field;
     }
-    for i in 0..SAVINGS_FIELDS {
-        input[6 + 2 * POT_LEGS + 2 * MAX_MEMBERS + i] = savings[i];
+    for i in 0..OUT_FIELDS {
+        input[6 + 2 * POT_LEGS + 2 * MAX_MEMBERS + i] = out[i];
     }
+    input[6 + 2 * POT_LEGS + 2 * MAX_MEMBERS + OUT_FIELDS] = seen;
     Poseidon2::hash(input, PROPOSAL_HASH_LEN)
 }
 
@@ -254,6 +275,68 @@ pub fn pot_proposal_nullifier(proposal_hash: Field, nhk_app: Field) -> Field {
 /// Marks the pot closed (`kind` = ACTION_CLOSE) or refunded (ACTION_REFUND).
 pub fn pot_terminal_nullifier(kind: Field, nhk_app: Field) -> Field {
     Poseidon2::hash([POT_TERMINAL_NULLIFIER_SEP, kind, nhk_app], 3)
+}
+
+/// Member `i`'s deposit salt: every arrival under it is that member's. Keyed by the pot's app
+/// nullifier hiding key, so only link holders can make or find one.
+pub fn arrival_salt(nhk_app: Field, member_index: u32) -> Field {
+    Poseidon2::hash([ARRIVAL_SALT_SEP, nhk_app, member_index as Field], 3)
+}
+
+/// The portal deposit message of an arrival to `pot` for member `member_index`.
+pub fn arrival_message_hash(
+    arrival_portal: EthAddress,
+    chain_id: Field,
+    token_address: AztecAddress,
+    version: Field,
+    nhk_app: Field,
+    member_index: u32,
+    pot: AztecAddress,
+    amount: u128,
+    leaf_index: Field,
+) -> Field {
+    compute_deposit_message_hash(
+        arrival_portal,
+        chain_id,
+        token_address,
+        version,
+        arrival_salt(nhk_app, member_index),
+        pot,
+        amount,
+        leaf_index,
+    )
+}
+
+/// Marks an arrival credited. Not the token's deposit nullifier, so crediting never races a spend.
+pub fn arrival_nullifier(message_hash: Field, nhk_app: Field) -> Field {
+    Poseidon2::hash([ARRIVAL_NULLIFIER_SEP, message_hash, nhk_app], 3)
+}
+
+/// What a member signs with their pot key to name where their slot's money goes.
+pub fn payout_ticket_message(
+    pot: AztecAddress,
+    chain_id: Field,
+    version: Field,
+    slot: u32,
+    l1_executor: EthAddress,
+    user_payload_hash: Field,
+    min_out: u128,
+    valid_until: u64,
+) -> Field {
+    Poseidon2::hash(
+        [
+            PAYOUT_TICKET_SEP,
+            pot.to_field(),
+            chain_id,
+            version,
+            slot as Field,
+            l1_executor.to_field(),
+            user_payload_hash,
+            min_out as Field,
+            valid_until as Field,
+        ],
+        9,
+    )
 }
 
 // =============================================
@@ -329,17 +412,91 @@ pub fn cap_split(amount: u128) -> (u128, u128) {
     }
 }
 
+/// `cap_split` for a burn of a pot that saves.
+pub fn cap_split_shares(amount: u128) -> (u128, u128) {
+    if amount > SHARE_CAP {
+        (SHARE_CAP, amount - SHARE_CAP)
+    } else {
+        (amount, 0)
+    }
+}
+
 /// Which actions an entrypoint accepts; an approval signed for one never verifies at another.
 pub fn assert_close_action(action: Field) {
     assert((action == ACTION_CLOSE) | (action == ACTION_REFUND), "bad action");
 }
 
-/// SAVINGS_IN runs only while open; SAVINGS_OUT also after close, proven by the terminal nullifier
-/// that `closed` names.
-pub fn assert_savings_route(action: Field, closed: Field) {
-    assert((action == ACTION_SAVINGS_IN) | (action == ACTION_SAVINGS_OUT), "bad action");
-    assert((closed == 0) | (closed == ACTION_CLOSE) | (closed == ACTION_REFUND), "bad closed hint");
-    assert((action == ACTION_SAVINGS_OUT) | (closed == 0), "pot is closed");
+/// A DAI pot pays by legs and never burns. A pot that saves pays no legs; its one optional out leg
+/// burns at most SHARE_CAP. Returns whether there is an out leg.
+pub fn assert_out(
+    l1_executor: EthAddress,
+    amount: u128,
+    arrival_portal: EthAddress,
+    leg_count: u32,
+) -> bool {
+    let saves = !arrival_portal.is_zero();
+    assert(!saves | (leg_count == 0), "a pot that saves pays no legs");
+    if amount != 0 {
+        assert(saves, "out leg in a DAI pot");
+        assert_burn_executor(l1_executor);
+        assert(amount <= SHARE_CAP, "out over the share cap");
+    }
+    amount != 0
+}
+
+/// The token does not bound the executor field; an over-wide value burns to an address L1 can never
+/// reconstruct.
+pub fn assert_burn_executor(l1_executor: EthAddress) {
+    l1_executor.validate();
+    assert(!l1_executor.is_zero(), "executor required");
+}
+
+/// A pay out leg burns exactly what the signed debits take from the slots.
+pub fn assert_debits_match_out(debits: [u128; MAX_MEMBERS], amount: u128) {
+    let mut sum: u128 = 0;
+    for i in 0..MAX_MEMBERS {
+        sum += debits[i];
+    }
+    assert(sum == amount, "debits must equal the out amount");
+}
+
+/// CLOSE, REFUND and SWEEP run only against the slot sum their signers saw.
+pub fn assert_slots_total(seen: u128, slots_total: u128) {
+    assert(seen == slots_total, "slots changed since signing");
+}
+
+/// Checks a `credit` batch and folds it per member: entry `k` carries the sum of every entry for its
+/// member when it is that member's first entry, else 0. Unused entries are all zero.
+pub fn credit_groups(
+    member_index: [u32; CREDIT_BATCH],
+    amounts: [u128; CREDIT_BATCH],
+    member_count: u32,
+) -> [u128; CREDIT_BATCH] {
+    let mut groups: [u128; CREDIT_BATCH] = [0; CREDIT_BATCH];
+    let mut any = false;
+    for k in 0..CREDIT_BATCH {
+        if amounts[k] == 0 {
+            assert(member_index[k] == 0, "malformed credit");
+        } else {
+            assert(member_index[k] < member_count, "credit outside roster");
+            any = true;
+            let mut first = true;
+            for j in 0..CREDIT_BATCH {
+                if (j < k) & (amounts[j] != 0) & (member_index[j] == member_index[k]) {
+                    first = false;
+                }
+            }
+            if first {
+                for j in 0..CREDIT_BATCH {
+                    if (j >= k) & (member_index[j] == member_index[k]) {
+                        groups[k] += amounts[j];
+                    }
+                }
+            }
+        }
+    }
+    assert(any, "nothing to credit");
+    groups
 }
 
 /// Asserts the approval rule over `msg`: threshold-many valid roster signatures (multisig) or a
@@ -393,6 +550,23 @@ pub fn next_state(prev: Option<PotStateNote>, end: Field) -> PotStateNote {
     PotStateNote { ended: end, actions: state.actions + 1 }
 }
 
+/// The state after CLOSE or REFUND. It runs only on the action count its signers saw, so an
+/// approved PAY run since voids it.
+pub fn ended_state(prev: Option<PotStateNote>, end: Field, actions: u32) -> PotStateNote {
+    let state = next_state(prev, end);
+    assert(state.actions == actions + 1, "pot changed since signing");
+    state
+}
+
+/// The state after a SWEEP. Each sweep counts, so two priced on the same state never both run.
+pub fn swept_state(prev: Option<PotStateNote>, ended: Field, actions: u32) -> PotStateNote {
+    assert_close_action(ended);
+    let state = prev.unwrap_or(PotStateNote { ended: 0, actions: 0 });
+    assert(state.ended == ended, "pot has not ended");
+    assert(state.actions == actions, "pot changed since signing");
+    PotStateNote { ended, actions: actions + 1 }
+}
+
 /// A slot after a `fund`.
 pub fn funded_slot(prev: Option<PotNote>, amount: u128) -> PotNote {
     let slot = prev.unwrap_or(PotNote { total: 0, closed: false });
@@ -407,21 +581,22 @@ pub fn debited_slot(prev: PotNote, debit: u128) -> PotNote {
     PotNote { total: prev.total - debit, closed: false }
 }
 
-/// Whether a `settle_slots` frame rewrites slot `i`. Close and refund rewrite every roster slot, so
-/// none is left open to a later `fund` or debit; sweep and push touch only what they change.
+/// Whether a `settle_slots` frame rewrites slot `i`. Close, refund and sweep rewrite every roster
+/// slot: they check the slot sum their signers saw, and close leaves none open to a later `fund` or
+/// debit. A push touches only what it pays.
 pub fn slot_touched(kind: Field, i: u32, member_count: u32, amount: u128, push: bool) -> bool {
     let in_roster = i < member_count;
-    if (kind == ACTION_CLOSE) | (kind == ACTION_REFUND) {
+    if (kind == ACTION_CLOSE) | (kind == ACTION_REFUND) | (kind == ACTION_SWEEP) {
         in_roster
     } else {
         in_roster & ((amount != 0) | push)
     }
 }
 
-/// One slot through a `settle_slots` frame: close sets it to the payout, refund adds the extra to
-/// what is there, sweep adds late money after close, and a push then pays out up to the per-tx cap.
-/// Returns the new slot and the amount pushed. A push is open once the slot is closed or the refund
-/// date has passed; pushing an empty slot pays nothing.
+/// One slot through a rewrite: close sets it to the payout, refund adds the extra to what is there,
+/// sweep adds late money after close, a credit adds a proven arrival open or closed, and a push then
+/// pays out up to the per-tx cap. Returns the new slot and the amount pushed. A push is open once the
+/// slot is closed or the refund date has passed; pushing an empty slot pays nothing.
 pub fn settle_slot(
     prev: Option<PotNote>,
     kind: Field,
@@ -439,6 +614,9 @@ pub fn settle_slot(
     } else if kind == ACTION_SWEEP {
         assert(slot.closed, "pot is open");
         PotNote { total: slot.total + amount, closed: true }
+    } else if kind == SLOT_CREDIT {
+        assert(!push, "a credit never pushes");
+        PotNote { total: slot.total + amount, closed: slot.closed }
     } else {
         assert(kind == SLOT_PUSH, "bad slot kind");
         assert(amount == 0, "push carries no amount");
@@ -450,6 +628,24 @@ pub fn settle_slot(
         (PotNote { total: rest, closed: settled.closed }, paid)
     } else {
         (settled, 0)
+    }
+}
+
+/// A slot through `push_out`: burns up to SHARE_CAP of it, never under the ticket's `min_out`. An
+/// empty slot burns nothing; the rest stays for the next push or the dust path.
+pub fn push_out_slot(
+    prev: Option<PotNote>,
+    min_out: u128,
+    refund_date_passed: bool,
+) -> (PotNote, u128) {
+    let slot = prev.unwrap_or(PotNote { total: 0, closed: false });
+    if slot.total == 0 {
+        (slot, 0)
+    } else {
+        assert(slot.closed | refund_date_passed, "pot is still open");
+        let (paid, rest) = cap_split_shares(slot.total);
+        assert(paid >= min_out, "payout under the ticket minimum");
+        (PotNote { total: rest, closed: slot.closed }, paid)
     }
 }
 
@@ -469,10 +665,7 @@ pub fn frame_slice<T>(values: [T; MAX_MEMBERS], start: u32) -> [T; SLOT_FRAME] {
 /// (s, e) scalar pair from the [s.lo, s.hi, e.lo, e.hi] limb encoding of the TS
 /// `SchnorrSignature.toLimbFields()`.
 pub fn schnorr_sig_from_limbs(limbs: [Field; 4]) -> (EmbeddedCurveScalar, EmbeddedCurveScalar) {
-    (
-        EmbeddedCurveScalar::new(limbs[0], limbs[1]),
-        EmbeddedCurveScalar::new(limbs[2], limbs[3]),
-    )
+    (EmbeddedCurveScalar::new(limbs[0], limbs[1]), EmbeddedCurveScalar::new(limbs[2], limbs[3]))
 }
 
 pub fn sig_limbs_present(limbs: [Field; 4]) -> bool {
@@ -499,7 +692,10 @@ pub fn checked_member_index(
     member: AztecAddress,
     member_count: u32,
 ) -> u32 {
-    assert(compute_members_hash(members, signer_pk_x, signer_pk_y) == members_hash, "members mismatch");
+    assert(
+        compute_members_hash(members, signer_pk_x, signer_pk_y) == members_hash,
+        "members mismatch",
+    );
     let mut found = false;
     let mut idx: u32 = 0;
     for i in 0..MAX_MEMBERS {
