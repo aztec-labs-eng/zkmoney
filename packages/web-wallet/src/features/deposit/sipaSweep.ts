@@ -53,6 +53,7 @@ import {
   type SipaSweepSubject,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -428,7 +429,8 @@ export async function selfSweep(
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const tuple = await getOxideTuple(config)
-  const manifest = sweepManifestFrom(tuple)
+  // A record that predates token tracking holds the pinned bridge's row token.
+  const manifest = { ...sweepManifestFrom(tuple), token: bridgeUnderlying(tuple) as Address }
   const route = sipaRecordRoute(record) ?? {
     forwardingTable: manifest.forwardingTable,
     intent: sipaRecordIntent(record.intent),
@@ -452,7 +454,9 @@ export async function selfSweep(
   const cap = terms.txAmountCap
   const channel = await sweepChannel({ config, record, publicClient, opts })
 
-  return await selfSweepDeposit(record, {
+  // The row names the swept token's decimals where the record does not.
+  const swept = { ...record, tokenDecimals: record.tokenDecimals ?? row.decimals }
+  return await selfSweepDeposit(swept, {
     channel,
     manifest,
     implementation,
