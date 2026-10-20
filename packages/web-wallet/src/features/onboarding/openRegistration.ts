@@ -89,6 +89,17 @@ export function useNameClaimPending(): boolean {
   })
 }
 
+/**
+ * Whether the active wallet's registration still has funds to move: from the address it shows until
+ * its deposit is credited. The deposit sync runs on signup for that long.
+ */
+export function useRegistrationInCustody(): boolean {
+  return useSyncExternalStore(subscribeRegistrationStage, () => {
+    const open = openRegistration()
+    return open !== null && open.stage !== "registered" && open.stage !== "failed"
+  })
+}
+
 /** Whether the active wallet's pending tag is already claimed on L1, so it can no longer be lost. */
 export function useNameClaimedOnL1(): boolean {
   return useSyncExternalStore(subscribeRegistrationStage, () => {

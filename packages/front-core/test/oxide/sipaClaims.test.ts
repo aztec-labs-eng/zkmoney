@@ -2367,6 +2367,48 @@ describe("syncSipaDeposits observation windows", () => {
     expect(onSweepOverdue).not.toHaveBeenCalled()
   })
 
+  it("records the balance it observed, in fee-token units, and an emptied one as zero", async () => {
+    const store = makeStore()
+    store.cursor = HEAD - 1n
+    store.records.set(SIPA_A, observedRecord())
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValueOnce({
+      ...empty,
+      balance: 1_000_000n,
+      scaledBalance: 1_000_000n,
+      sweepable: true,
+    })
+
+    await syncSipaDeposits(deps)
+    expect(store.records.get(SIPA_A)?.heldBalance).toBe("1000000")
+
+    mocks.readSipaFundingStatus.mockResolvedValue(empty)
+    await syncSipaDeposits(deps)
+    expect(store.records.get(SIPA_A)?.heldBalance).toBe("0")
+  })
+
+  it("observe-only: reads no events or readiness and claims nothing, keeping the sweep's claim inputs", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, observedRecord({ observedFrom: undefined }))
+    const { deps, tokenService } = makeDeps(store)
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: HEAD - 5n, txHash: TX_HASH },
+    ])
+
+    await syncSipaDeposits({ ...deps, tokenService: undefined, observeOnly: true })
+
+    expect(mocks.fetchSipaEvents).not.toHaveBeenCalled()
+    expect(mocks.isL1ToL2MessageReady).not.toHaveBeenCalled()
+    expect(tokenService.claimSweptDeposit).not.toHaveBeenCalled()
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "pendingClaim",
+      sweepTxHash: TX_HASH,
+      pendingSweeps: [expect.objectContaining({ inboxIndex: "7" })],
+    })
+  })
+
   it("counts an in-flight sweep as active however old the record is", async () => {
     const store = makeStore()
     store.records.set(SIPA_A, {

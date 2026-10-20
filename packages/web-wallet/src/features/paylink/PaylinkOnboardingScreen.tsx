@@ -3,6 +3,8 @@ import { AssetProvider } from "@obsidion/front-core"
 import { OnboardingScreen, type OnboardingScreenProps } from "../onboarding/OnboardingScreen"
 import { pendingTicketRegistration } from "./ticketContinuation"
 import { usePaylinkKit } from "./usePaylinkDeps"
+import { SignupDepositsMount } from "../deposit/useSipaDeposits"
+import { useRegistrationInCustody } from "../onboarding/openRegistration"
 
 /**
  * The signup wizard with the paylink services a ticket-funded signup claims its link with. For a
@@ -26,10 +28,19 @@ export function ClaimRoute({
   assetOptions: ComponentProps<typeof AssetProvider>["assetOptions"]
 }) {
   const [ticketFunded] = useState(pendingTicketRegistration)
-  if (!ticketFunded) return <OnboardingScreen />
+  // The registration address's record stays current while its funds move, so the detection tick
+  // reads it rather than the chain.
+  const inCustody = useRegistrationInCustody()
   return (
-    <AssetProvider assetOptions={assetOptions}>
-      <PaylinkOnboardingScreen />
-    </AssetProvider>
+    <>
+      {inCustody && <SignupDepositsMount />}
+      {ticketFunded ? (
+        <AssetProvider assetOptions={assetOptions}>
+          <PaylinkOnboardingScreen />
+        </AssetProvider>
+      ) : (
+        <OnboardingScreen />
+      )}
+    </>
   )
 }

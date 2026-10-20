@@ -155,6 +155,11 @@ export interface SIPADepositRecord {
   /** ms epoch the rail last asked for this funded, overdue SIPA to be published again. */
   republishAskedAt?: number
   /**
+   * The largest balance the rail last observed at the SIPA across its accepted tokens, raw units of
+   * the fee token. What the registration tick reads as funded.
+   */
+  heldBalance?: string
+  /**
    * On-chain funding attribution, read from the token's `Transfer(to = sipa)`. The self-initiated
    * flow also stamps `fundingTxHash` from its own receipt, which lands first; the sender address is
    * only ever the log's.

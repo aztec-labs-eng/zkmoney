@@ -491,6 +491,8 @@ export interface SipaDepositGateway {
     tokenService: TokenService,
     opts?: { onProgress?: (done: number, total: number) => void },
   ): Promise<SipaDepositSyncResult | null>
+  /** An observe-only pass: L1 reads and record writes, no PXE work. Returns null while locked. */
+  observe(wallet: ObsidionWallet): Promise<SipaDepositSyncResult | null>
   /**
    * Polls the addresses the resolver can hand out for this wallet's account and records a funded one
    * at once. `onFunded` runs after a tick recorded one.
@@ -1515,6 +1517,71 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     ])
   }
 
+  /**
+   * The observe-only pass signup runs while its registration holds custody: L1 reads and record
+   * writes, no PXE work. The recipient comes from the stored identity, so no account is built.
+   */
+  async observe(wallet: ObsidionWallet): Promise<SipaDepositSyncResult | null> {
+    const msk = await getAuthService().getSecretKey()
+    const identity = loadWalletIdentity()
+    if (!msk || !identity) return null
+    const tuple = await getOxideTuple(this.config)
+    const meta = await this.tokenMeta()
+    const token = {
+      address: requireTupleField(tuple, "token") as Address,
+      symbol: meta.symbol,
+      decimals: meta.decimals,
+    }
+    return syncSipaDeposits({
+      ...this.syncDeps(wallet, tuple, token, msk, AztecAddress.fromStringUnsafe(identity.address)),
+      observeOnly: true,
+    })
+  }
+
+  /** What every pass shares, full or observe-only. */
+  private syncDeps(
+    wallet: ObsidionWallet,
+    tuple: OxideEnvTuple,
+    token: { address: Address; symbol: string; decimals: number },
+    msk: Fr,
+    recipient: AztecAddress,
+  ) {
+    return {
+      publicClient: this.publicClient,
+      node: wallet.node as never,
+      wallet,
+      store: this.store,
+      tuple,
+      recipient,
+      stealthPublicKey: deriveStealthKey(msk).publicKey,
+      masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(msk),
+      recoveryAccount: predictAccountAddressLocally(
+        requireTupleField(tuple, "accountFactory") as Address,
+        deriveBootstrapKey(msk).address,
+      ),
+      token,
+      fundingTokens: sipaFundingTokens(this.config.network, token),
+      l1ChainId: this.config.l1ChainId,
+      registrationScheduleFor: registrationScheduleForSipa,
+      onFundingWalletDetected: upsertDepositL1WalletContact,
+      onSweptAddressFunded: async (sipa: Address) => {
+        const since = Number(await wallet.node.getBlockNumber())
+        if (!(await getBroadcastLedger().republish(sipa, since)))
+          console.warn(
+            `[sipaGateway] ${sipa} has no landed broadcast to repeat; stuck exits remain`,
+          )
+      },
+      // Only this wallet's own broadcasts can be repeated; a resolver-published address cannot.
+      onSweepOverdue: async (sipa: Address) =>
+        getBroadcastLedger().republish(sipa, Number(await wallet.node.getBlockNumber())),
+      // The account has no on-chain creation block, and no deposit to it predates the deployment.
+      historyStartBlock: async (head: bigint) =>
+        (await deploymentScanRange(this.publicClient, tuple, head)).fromBlock,
+      fpcFundingCut: () =>
+        fpcFundingCut(this.publicClient, requireTupleField(tuple, "portal") as Address),
+    }
+  }
+
   async sync(
     wallet: ObsidionWallet,
     tokenService: TokenService,
@@ -1537,43 +1604,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
 
     const result = await syncSipaDeposits({
-      publicClient: this.publicClient,
-      node: wallet.node as never,
-      wallet,
+      ...this.syncDeps(wallet, tuple, token, keys.msk, keys.account.getAddress()),
       tokenService,
       refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
       onProgress: opts.onProgress,
-      store: this.store,
-      tuple,
-      recipient: keys.account.getAddress(),
-      stealthPublicKey: deriveStealthKey(keys.msk).publicKey,
-      masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(keys.msk),
-      recoveryAccount: predictAccountAddressLocally(
-        requireTupleField(tuple, "accountFactory") as Address,
-        deriveBootstrapKey(keys.msk).address,
-      ),
-      token,
-      fundingTokens: sipaFundingTokens(this.config.network, token),
-      l1ChainId: this.config.l1ChainId,
-      registrationScheduleFor: registrationScheduleForSipa,
-      onFundingWalletDetected: upsertDepositL1WalletContact,
-      onSweptAddressFunded: async (sipa) => {
-        const since = Number(await wallet.node.getBlockNumber())
-        if (!(await getBroadcastLedger().republish(sipa, since)))
-          console.warn(
-            `[sipaGateway] ${sipa} has no landed broadcast to repeat; stuck exits remain`,
-          )
-      },
-      // Only this wallet's own broadcasts can be repeated; a resolver-published address cannot.
-      onSweepOverdue: async (sipa) =>
-        getBroadcastLedger().republish(sipa, Number(await wallet.node.getBlockNumber())),
-      // The account has no on-chain creation block, and no deposit to it predates the deployment.
-      historyStartBlock: async (head) =>
-        (
-          await deploymentScanRange(this.publicClient, tuple, head)
-        ).fromBlock,
-      fpcFundingCut: () =>
-        fpcFundingCut(this.publicClient, requireTupleField(tuple, "portal") as Address),
     })
     // This pass is what creates the records the funding hashes were waiting on.
     await drainFundingTxStash(this.store, this.pendingFundingTx)

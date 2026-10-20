@@ -33,7 +33,7 @@ import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@o
 import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { readResolverOperatorRecords } from "./resolverOperatorRecords"
-import { readFirstFunding, readSipaBalance, type SipaFundingToken } from "./sipaFunding"
+import type { SIPADepositStore } from "../core/services/deposits/SIPADepositStore"
 import {
   MAX_NONCE,
   deriveRecoveryAddress,
@@ -43,7 +43,6 @@ import {
   readDepositFee,
   readFpcFundingCut,
   readRegistrationSIPAImplementation,
-  readSweepEvents,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
   type SipaK1Point,
@@ -340,8 +339,9 @@ const REGISTRATION_IMMUTABLES_ABI = [
 ] as const
 
 /**
- * L1 deposit/sweep reads for the detection tick. The `floor` is the bar a registration sweep
- * accepts: the schedule (the signed terms when held, else the immutable one read from the chain)
+ * The detection tick's deposit reads. The address's balance, sweeps and funding come from its record
+ * in the deposit rail's store, which the rail's observation keeps current; nothing here reads them
+ * from L1. The `floor` is the bar a registration sweep accepts: the schedule (the signed terms when held, else the immutable one read from the chain)
  * priced against the portal's funding cut, so a deposit the sweep would refuse never reads funded.
  * The schedule, the portal's cut and the implementation's sweep fee are each read once and cached;
  * a failed read drops its cache, and until it lands the floor stays unknown. The floor is a
@@ -361,17 +361,12 @@ export function createRegistrationDepositReader(deps: {
   /** This account's signed-terms amounts when the wallet holds them (the record has no bearer
    *  material); undefined prices the floor off the immutable schedule. */
   termsFor?: (account: string) => { fee: bigint; minDeposit: bigint } | undefined
-  /** Every token the address may be funded with, the fee token among them. Defaults to the fee token. */
-  fundingTokens?: SipaFundingToken[]
+  /** The rail's records, one per SIPA, the registration address's among them. */
+  store: Pick<SIPADepositStore, "get" | "load">
 }): RegistrationDepositReader {
-  // The fee token first: the one balances are scaled into.
-  const acceptedTokens = (feeToken: Address): [SipaFundingToken, ...SipaFundingToken[]] => {
-    const listed = deps.fundingTokens ?? []
-    const fee = listed.find((t) => t.address.toLowerCase() === feeToken.toLowerCase())
-    return fee
-      ? [fee, ...listed.filter((t) => t !== fee)]
-      : // A lone token scales by 1 whatever its decimals.
-        [{ address: feeToken, symbol: "", decimals: 0 }]
+  const recordOf = async (sipa: Address) => {
+    await deps.store.load()
+    return deps.store.get(sipa)
   }
   const scheduleHolder = deps.registrationController ?? deps.registry
   let immutables: Promise<RegistrationSchedule | undefined> | undefined
@@ -418,13 +413,23 @@ export function createRegistrationDepositReader(deps: {
       },
     ))
   return {
-    readFunding: async (sipa, token) => {
-      const found = await readFirstFunding(deps.publicClient, sipa, acceptedTokens(token))
-      return found ? [{ amount: found.transfer.amount, txHash: found.transfer.txHash }] : []
+    readFunding: async (sipa) => {
+      const record = await recordOf(sipa)
+      return record?.fundingTxHash
+        ? [{ amount: BigInt(record.heldBalance ?? "0"), txHash: record.fundingTxHash }]
+        : []
     },
-    readBalance: (sipa, token) => readSipaBalance(deps.publicClient, sipa, acceptedTokens(token)),
-    readSweeps: async (sipa) =>
-      (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
+    // In fee-token units, the largest across the accepted tokens: what the rail last observed.
+    readBalance: async (sipa) => {
+      const record = await recordOf(sipa)
+      if (record?.heldBalance === undefined) throw new Error(`${sipa} not observed yet`)
+      return BigInt(record.heldBalance)
+    },
+    readSweeps: async (sipa) => {
+      const record = await recordOf(sipa)
+      if (record?.sweeps?.length) return record.sweeps.map((s) => ({ txHash: s.sweepTxHash }))
+      return record?.sweepTxHash ? [{ txHash: record.sweepTxHash }] : []
+    },
     floor: async (token, account) => {
       const terms = deps.termsFor?.(account)
       const [schedule, cut, sweep] = await Promise.all([

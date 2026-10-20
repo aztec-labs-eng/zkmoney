@@ -172,7 +172,14 @@ export interface SipaDepositSyncDeps {
   node: SipaClaimsNode
   /** Reads the recipient's `SIPA` events off the token. */
   wallet: Pick<Wallet, "getPrivateEvents">
-  tokenService: Pick<TokenService, "claimSweptDeposit">
+  /** Absent in an observe-only pass, which claims nothing. */
+  tokenService?: Pick<TokenService, "claimSweptDeposit">
+  /**
+   * Reads L1 and writes records only: no L2 events, no readiness reads, no claims. A claimable sweep
+   * keeps its claim inputs for a full pass. For a surface that must not compete with the PXE, such
+   * as signup's sponsored account setup.
+   */
+  observeOnly?: boolean
   /**
    * Reads the balance after a claim lands in the PXE. The claim is recorded once this settles, so
    * the balance holds the deposit before its record reads `claimed`. A failed read is logged and the
@@ -310,7 +317,9 @@ export async function syncSipaDeposits(
       tuple.sipaFactory as Address,
       tuple.portal as Address,
     ),
-    fetchSipaEvents(deps.wallet, AztecAddress.fromStringUnsafe(tuple.l2Token), deps.recipient),
+    deps.observeOnly
+      ? Promise.resolve([])
+      : fetchSipaEvents(deps.wallet, AztecAddress.fromStringUnsafe(tuple.l2Token), deps.recipient),
     deps.publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   const depositImplementation = EthAddress.fromString(implementation)
@@ -519,7 +528,7 @@ export async function syncSipaDeposits(
       if (scan) due.push(scan)
       else run.record(markForRescan(deps, plan.addresses[0]!, window.fromBlock))
     }
-    await readConsumed(deps, run, due)
+    if (!deps.observeOnly) await readConsumed(deps, run, due)
     await prefetchSweepReads(deps, run, due)
     for (const scan of due) {
       try {
@@ -855,6 +864,8 @@ async function prefetchSweepReads(
             soft(() => readBlockTimeMs(deps.publicClient, sweep.blockNumber)),
             // A consumed sweep is recorded without a claim, so its readiness is never asked.
             ...(run.consumed.has(consumedKey(scan.sipaAddress, sweep.index))
+              ? []
+              : deps.observeOnly
               ? []
               : [soft(() => run.messageReady(sweep.messageKey))]),
           ]),
@@ -1267,6 +1278,7 @@ async function scanOne(due: DueScan): Promise<void> {
     // the gross until a later pass reads the fee.
     const funded = {
       amount: formatUnits(funding.balance, fundedWith.decimals),
+      heldBalance: funding.scaledBalance.toString(),
       ...(priced ? { fee: (fee + cut).toString(), fpcFundingCut: cut.toString() } : {}),
       tokenAddress: fundedWith.address,
       tokenSymbol: fundedWith.symbol,
@@ -1331,6 +1343,7 @@ async function scanOne(due: DueScan): Promise<void> {
       // window is only the recent blocks, so a claimed deposit reads as unswept here too. A failed
       // read throws: falling through would heal a `recoverable` ETH record to `recovered`.
       const stored = deps.store.get(sipaAddress) ?? record
+      const emptied = stored?.heldBalance === "0" ? {} : { heldBalance: "0" }
       const swept =
         !!stored?.sweepTxHash || !!stored?.inboxIndex || !!stored?.claimedInboxIndexes?.length
       const eth = swept
@@ -1350,6 +1363,7 @@ async function scanOne(due: DueScan): Promise<void> {
             tokenAddress: NATIVE_ETH.address,
             tokenSymbol: NATIVE_ETH.symbol,
             tokenDecimals: NATIVE_ETH.decimals,
+            ...emptied,
             ...scanned,
           },
           fallback,
@@ -1361,7 +1375,7 @@ async function scanOne(due: DueScan): Promise<void> {
       if (recovery) {
         await deps.store.upsert(
           sipaAddress,
-          { phase: "recovered", recoveryTxHash: recovery.txHash, ...scanned },
+          { phase: "recovered", recoveryTxHash: recovery.txHash, ...emptied, ...scanned },
           fallback,
         )
         return
@@ -1375,10 +1389,11 @@ async function scanOne(due: DueScan): Promise<void> {
       // now at zero was recovered — including by a submission whose receipt wait never returned.
       // The hash stamped at submission survives the merge; none is invented here.
       const healed = current === "recoverable" && !latest?.claimedInboxIndexes?.length
-      if (healed || Object.keys(scanned).length > 0 || !latest)
+      const patch = { ...emptied, ...scanned }
+      if (healed || Object.keys(patch).length > 0 || !latest)
         await deps.store.upsert(
           sipaAddress,
-          { phase: healed ? "recovered" : current, ...scanned },
+          { phase: healed ? "recovered" : current, ...patch },
           fallback,
         )
     }
@@ -1531,7 +1546,7 @@ async function scanOne(due: DueScan): Promise<void> {
       const messageKey = sweep.messageKey
       swept = await readSwept()
 
-      if (!(await run.messageReady(messageKey))) {
+      if (deps.observeOnly || !deps.tokenService || !(await run.messageReady(messageKey))) {
         logger.log(
           `[sipaClaims] sweep ${indexKey}: message ${String(messageKey).slice(
             0,
