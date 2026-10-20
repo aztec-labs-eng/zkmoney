@@ -851,9 +851,7 @@ export function useClaimLinkFlow(
       })
     registration.waiverRunning(prior.account, true)
     const undo = () =>
-      registration
-        .undoWaiver(prior, getWithdrawalStore().list())
-        .finally(() => registration.waiverRunning(prior.account, false))
+      registration.undoWaiver(prior).finally(() => registration.waiverRunning(prior.account, false))
     try {
       const outcome = await claimTag(
         unfunded.record.tag,

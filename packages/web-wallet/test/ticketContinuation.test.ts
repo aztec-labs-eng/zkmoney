@@ -2,8 +2,12 @@
  * Which stashed link Home claims with the registration burn: only the one whose ticket paid for
  * this account's still-unfunded signup.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { PendingRegistrationStore, type PendingRegistrationRecord } from "@obsidion/front-core"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  PendingRegistrationStore,
+  WithdrawalStorage,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
 import type { Hex } from "viem"
 import {
   DAI as ONE,
@@ -480,7 +484,7 @@ describe("a golden ticket waiver that failed", () => {
   it("heals a replacement that can never be published back to the registration it replaced", async () => {
     const { fresh } = await replaced({ broadcastSpent: true })
     terms()
-    expect(await healFailedWaiver(fresh, [])).toBe(true)
+    expect(await healFailedWaiver(fresh)).toBe(true)
     const live = store().current(L2_ADDRESS)
     expect(live).toMatchObject({ sipaAddress: OLD, broadcast: true, phase: "awaiting_deposit" })
     expect(live?.replaced).toBeUndefined()
@@ -504,17 +508,47 @@ describe("a golden ticket waiver that failed", () => {
     })
     const prior = { account: ACCOUNT, tag: "taga", deadline: 5, fee: "9", minDeposit: "1" }
     terms({ waiverTried: true, waiverPrior: prior })
-    expect(await undoWaiver(old, [])).toBe(true)
+    expect(await undoWaiver(old)).toBe(true)
     expect(store().current(L2_ADDRESS)?.sipaAddress).toBe(OLD)
     expect(getBroadcastLedger().get(SIPA)).toBeNull()
     expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({ ...prior, waiverTried: true })
     expect(loadRegistrationTerms(ACCOUNT, "taga")).not.toHaveProperty("paylinkId")
   })
 
+  afterEach(async () => {
+    const withdrawals = WithdrawalStorage.get(webStorage)
+    await withdrawals.load()
+    for (const w of withdrawals.list()) await withdrawals.remove(w.localId)
+  })
+
+  /** A burn to the replacement, saved by a page before this reload. */
+  const burnSaved = async () => {
+    await WithdrawalStorage.get(webStorage).create({
+      localId: "wdraw_test",
+      recipient: SIPA,
+      recipientProvenance: "saved-recipient",
+      amount: "0.61",
+      tokenSymbol: "DAI",
+      phase: "submitting",
+      startTime: Date.now(),
+    } as never)
+    // The reloaded page's store, not read yet.
+    Reflect.set(WithdrawalStorage, "instance", null)
+  }
+
   it("keeps a replacement whose burn is on its way", async () => {
     const { old } = await replaced({ broadcastSpent: false })
     terms({ waiverTried: true })
-    expect(await undoWaiver(old, [{ recipient: SIPA, phase: "pending" }])).toBe(false)
+    await burnSaved()
+    expect(await undoWaiver(old)).toBe(false)
+    expect(store().current(L2_ADDRESS)?.sipaAddress).toBe(SIPA)
+  })
+
+  it("reads a burn saved before a reload before it heals: the replacement stays", async () => {
+    const { fresh } = await replaced({ broadcastSpent: true })
+    terms({ waiverTried: true })
+    await burnSaved()
+    expect(await healFailedWaiver(fresh)).toBe(false)
     expect(store().current(L2_ADDRESS)?.sipaAddress).toBe(SIPA)
   })
 
@@ -522,9 +556,9 @@ describe("a golden ticket waiver that failed", () => {
     const { fresh } = await replaced({ broadcastSpent: false })
     terms({ waiverTried: true })
     waiverRunning(ACCOUNT, true)
-    expect(await healFailedWaiver(fresh, [])).toBe(false)
+    expect(await healFailedWaiver(fresh)).toBe(false)
     waiverRunning(ACCOUNT, false)
-    expect(await healFailedWaiver(fresh, [])).toBe(true)
+    expect(await healFailedWaiver(fresh)).toBe(true)
     expect(store().current(L2_ADDRESS)?.sipaAddress).toBe(OLD)
   })
 
@@ -541,9 +575,10 @@ describe("a golden ticket waiver that failed", () => {
   it("leaves a published replacement, and one no ticket bought, alone", async () => {
     const { fresh } = await replaced({ broadcastSpent: false })
     saveRegistrationTerms({ account: ACCOUNT, tag: "taga", deadline: 0, waiverTried: true })
-    expect(await healFailedWaiver(fresh, [])).toBe(false)
+    expect(await healFailedWaiver(fresh)).toBe(false)
     terms({ waiverTried: true })
-    expect(await healFailedWaiver({ ...fresh, broadcast: true }, [])).toBe(false)
+    await store().upsert(ACCOUNT, { broadcast: true })
+    expect(await healFailedWaiver(fresh)).toBe(false)
     expect(store().current(L2_ADDRESS)?.sipaAddress).toBe(SIPA)
   })
 })

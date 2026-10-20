@@ -11,6 +11,7 @@ import {
   NameClaimStore,
   PendingRegistrationStore,
   SIPADepositStore,
+  WithdrawalStorage,
   matchWireNameHash,
   createOxideL1Reader,
   createRegistrationDepositReader,
@@ -135,18 +136,26 @@ export function waiverRunning(account: string, running: boolean): void {
 }
 
 /** Nothing reached the address or is on its way: no broadcast, no deposit, no burn to it. */
-function untouched(
-  record: PendingRegistrationRecord,
-  withdrawals: readonly { recipient: string; phase: string }[],
-): boolean {
+/**
+ * Nothing reached the address or is on its way: no broadcast, no deposit, no burn to it. Read off
+ * loaded stores only; a store that cannot load answers no.
+ */
+async function untouched(record: PendingRegistrationRecord): Promise<boolean> {
   if (record.broadcast) return false
-  const job = getBroadcastLedger().get(record.sipaAddress.toLowerCase())
-  if (job && job.state !== "queued") return false
-  if (Number(SIPADepositStore.get(webStorage).get(record.sipaAddress as Address)?.amount) > 0)
+  const withdrawals = WithdrawalStorage.get(webStorage)
+  const deposits = SIPADepositStore.get(webStorage)
+  const ledger = getBroadcastLedger()
+  try {
+    await Promise.all([withdrawals.load(), deposits.load(), ledger.load()])
+  } catch {
     return false
-  return !withdrawals.some(
-    (w) => sameAddress(w.recipient, record.sipaAddress) && w.phase !== "failed",
-  )
+  }
+  const job = ledger.get(record.sipaAddress.toLowerCase())
+  if (job && job.state !== "queued") return false
+  if (Number(deposits.get(record.sipaAddress as Address)?.amount) > 0) return false
+  return !withdrawals
+    .list()
+    .some((w) => sameAddress(w.recipient, record.sipaAddress) && w.phase !== "failed")
 }
 
 /**
@@ -154,15 +163,12 @@ function untouched(
  * with the link no longer bound, so the link claims as any other. The waiver stays marked as tried.
  * False where the new address holds funds or has some on their way: that one stays the registration.
  */
-export async function undoWaiver(
-  prior: PendingRegistrationRecord,
-  withdrawals: readonly { recipient: string; phase: string }[],
-): Promise<boolean> {
+export async function undoWaiver(prior: PendingRegistrationRecord): Promise<boolean> {
   const store = getPendingStore()
   await store.load()
   const live = store.current(prior.l2Address)
   if (live && !sameAddress(live.sipaAddress, prior.sipaAddress)) {
-    if (!untouched(live, withdrawals)) return false
+    if (!(await untouched(live))) return false
     await archiveReplacedRegistration(live)
     const ledger = getBroadcastLedger()
     if (ledger.get(live.sipaAddress)) await ledger.remove(live.sipaAddress)
@@ -187,11 +193,12 @@ export async function undoWaiver(
  * link's ticket but nothing reached its address, and either the waiver was marked or the address
  * can never be published. The archived registration it replaced comes back.
  */
-export async function healFailedWaiver(
-  record: PendingRegistrationRecord,
-  withdrawals: readonly { recipient: string; phase: string }[],
-): Promise<boolean> {
-  if (waiversRunning.has(record.account.toLowerCase())) return false
+export async function healFailedWaiver(shown: PendingRegistrationRecord): Promise<boolean> {
+  if (waiversRunning.has(shown.account.toLowerCase())) return false
+  const store = getPendingStore()
+  await store.load()
+  const record = store.current(shown.l2Address)
+  if (!record || !sameAddress(record.sipaAddress, shown.sipaAddress)) return false
   const replaced = record.replaced
   if (!replaced || replaced.refunded || record.phase !== "awaiting_deposit") return false
   const terms = loadRegistrationTerms(record.account, record.tag)
@@ -201,7 +208,7 @@ export async function healFailedWaiver(
   const archived = replacedRegistrations().find((r) =>
     sameAddress(r.sipaAddress, replaced.sipaAddress),
   )
-  if (!archived || !untouched(record, withdrawals)) return false
+  if (!archived || !(await untouched(record))) return false
   // A waiver from before the marker kept no terms to restore: the old address is priced off the
   // chain's schedule until its reservation is renewed.
   if (!terms.waiverPrior)
@@ -209,7 +216,7 @@ export async function healFailedWaiver(
       ...terms,
       waiverPrior: { account: record.account, tag: record.tag, deadline: 0 },
     })
-  return undoWaiver({ ...archived, phase: "awaiting_deposit", endTime: undefined }, withdrawals)
+  return undoWaiver({ ...archived, phase: "awaiting_deposit", endTime: undefined })
 }
 
 /** An address the session re-entered is live again; its archived copy has nothing left to serve. */

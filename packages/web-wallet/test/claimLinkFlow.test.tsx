@@ -229,9 +229,9 @@ const commitTip = vi.fn((_account: string, _tag: string, _tip: bigint) => {})
 /** The registration's stored terms, as the waiver marks them before it runs. */
 const storedTerms = { value: { account: "0xacct", tag: "maple-paid", deadline: 0 } as object }
 const saveTerms = vi.fn(async (_terms: object) => {})
-const undoWaiver = vi.fn(async (_prior: unknown, _withdrawals: unknown) => true)
+const undoWaiver = vi.fn(async (_prior: unknown) => true)
 vi.mock("../src/features/onboarding/webRegistration", () => ({
-  undoWaiver: (prior: unknown, withdrawals: unknown) => undoWaiver(prior, withdrawals),
+  undoWaiver: (prior: unknown) => undoWaiver(prior),
   waiverRunning: () => {},
 }))
 vi.mock("../src/features/onboarding/registrationTerms", async () => ({
@@ -1227,7 +1227,7 @@ describe("useClaimLinkFlow", () => {
       expect(saveTerms.mock.invocationCallOrder[0]).toBeLessThan(
         claimTag.mock.invocationCallOrder[0],
       )
-      expect(undoWaiver).toHaveBeenCalledWith(record, expect.anything())
+      expect(undoWaiver).toHaveBeenCalledWith(record)
     })
 
     it("puts the old registration back when the claim fails after the replace, and Home claims nothing by itself", async () => {
@@ -1241,7 +1241,7 @@ describe("useClaimLinkFlow", () => {
       undoWaiver.mockReturnValueOnce(new Promise(() => {}))
       await tap()
       expect(claimSponsoredLink).toHaveBeenCalledOnce()
-      expect(undoWaiver).toHaveBeenCalledWith(record, expect.anything())
+      expect(undoWaiver).toHaveBeenCalledWith(record)
       // The replacement reads as the link's signup until it is undone: Home does not claim it.
       continuation.value = {
         stash: { fragment: "frag", schedule: TICKET.schedule },

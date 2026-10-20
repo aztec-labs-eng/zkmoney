@@ -38,7 +38,6 @@ import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
 import { saveTagDraft } from "./tagPick"
 import { VerifyPastUserModal } from "./VerifyPastUserModal"
 import { DepositScreen } from "../deposit/DepositScreen"
-import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { healFailedWaiver } from "./webRegistration"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
@@ -335,7 +334,7 @@ export function ActivationHome() {
   const openRecord = open?.record
   // A waiver a reload interrupted, or one whose address can never be published, is undone.
   useEffect(() => {
-    if (openRecord) void healFailedWaiver(openRecord, getWithdrawalStore().list())
+    if (openRecord) void healFailedWaiver(openRecord)
   }, [openRecord])
   if (!open || open.stage === "failed") return null
   const { record } = open
