@@ -6,6 +6,7 @@ const sdk = vi.hoisted(() => ({
   quoteSkyReleaseTip: vi.fn(),
   quoteSkyEscrowTip: vi.fn(),
   readWithdrawalExecutor: vi.fn(),
+  readExecutorSubsidy: vi.fn(),
   assertExecutorServesPortal: vi.fn((executor: { portal: string }, portal: string) => {
     if (executor.portal.toLowerCase() !== portal.toLowerCase()) throw new Error("serves portal")
   }),
@@ -23,7 +24,6 @@ import { SkyTipExceedsFundingError } from "@obsidion/sdk"
 import {
   SavingsFeeError,
   quoteSavingsMove,
-  resolveSkyFactory,
 } from "../../../src/core/services/savings/savingsMoveQuote"
 
 const DAI = "0x00000000000000000000000000000000000000d1" as Address
@@ -34,6 +34,8 @@ const FACTORY = "0x00000000000000000000000000000000000000ff" as Address
 const MAIN_EXECUTOR = "0x00000000000000000000000000000000000000e1" as Address
 const SKY_EXECUTOR = "0x00000000000000000000000000000000000000e2" as Address
 const BENEFICIARY = "0x00000000000000000000000000000000000000be" as Address
+const MAIN_SUBSIDY = "0x00000000000000000000000000000000000000c1" as Address
+const SKY_SUBSIDY = "0x00000000000000000000000000000000000000c2" as Address
 const ONE = 10n ** 18n
 /** Main's plain withdrawal executor fee; the Sky withdrawal executor takes none. */
 const FEE = ONE / 10n
@@ -48,9 +50,16 @@ const tuple = (portal: Address, extra: Partial<OxideEnvTuple> = {}): OxideEnvTup
     ...extra,
   } as OxideEnvTuple)
 
+/** The Savings bridge's own executor serves direct withdrawals; a move out pays the Sky executor. */
 const deployments = {
-  main: tuple(MAIN_PORTAL, { skyEscrowFactory: FACTORY, plainWithdrawalExecutor: MAIN_EXECUTOR }),
-  savings: tuple(SKY_PORTAL, { plainWithdrawalExecutor: SKY_EXECUTOR }),
+  main: tuple(MAIN_PORTAL, { plainWithdrawalExecutor: MAIN_EXECUTOR }),
+  savings: tuple(SKY_PORTAL, { plainWithdrawalExecutor: `0x${"9".repeat(40)}` }),
+  skyExecutor: SKY_EXECUTOR,
+}
+
+const subsidies: Record<string, Address> = {
+  [MAIN_EXECUTOR]: MAIN_SUBSIDY,
+  [SKY_EXECUTOR]: SKY_SUBSIDY,
 }
 
 const executors = {
@@ -64,21 +73,10 @@ const executors = {
   [SKY_EXECUTOR]: { address: SKY_EXECUTOR, kind: "sky", portal: SKY_PORTAL, fee: 0n },
 }
 
-/** The factory's constants and a vault where one share redeems for 1.05 DAI. */
+/** A vault where one share redeems for 1.05 DAI. */
 const client = {
   readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: bigint[] }) => {
-    switch (functionName) {
-      case "DAI":
-        return DAI
-      case "DAI_PORTAL":
-        return MAIN_PORTAL
-      case "SUSDS":
-        return SUSDS
-      case "SUSDS_PORTAL":
-        return SKY_PORTAL
-      case "convertToAssets":
-        return (args![0] * 105n) / 100n
-    }
+    if (functionName === "convertToAssets") return (args![0] * 105n) / 100n
     throw new Error(functionName)
   }),
 } as never
@@ -91,22 +89,9 @@ beforeEach(() => {
   sdk.readWithdrawalExecutor
     .mockReset()
     .mockImplementation(async (_client, address: Address) => executors[address])
-})
-
-describe("resolveSkyFactory", () => {
-  it("takes the manifest's factory when it moves between this wallet's portals", async () => {
-    await expect(resolveSkyFactory(client, deployments)).resolves.toEqual(factory)
-  })
-
-  it("refuses a factory wired to other portals", async () => {
-    const other = { ...deployments, savings: tuple(`0x${"9".repeat(40)}` as Address) }
-    await expect(resolveSkyFactory(client, other)).rejects.toThrow(/not this wallet's deployments/)
-  })
-
-  it("needs a factory on one of the two entries", async () => {
-    const none = { main: tuple(MAIN_PORTAL), savings: deployments.savings }
-    await expect(resolveSkyFactory(client, none)).rejects.toThrow(/no Sky escrow factory/)
-  })
+  sdk.readExecutorSubsidy
+    .mockReset()
+    .mockImplementation(async (_client, address: Address) => subsidies[address])
 })
 
 describe("quoteSavingsMove", () => {
@@ -120,20 +105,16 @@ describe("quoteSavingsMove", () => {
     expect(quote.escrowFunding).toBe(100n * ONE - FEE - ONE)
     expect(quote.net).toBe(quote.escrowFunding - ONE / 2n)
     expect(quote.fee).toBe(quote.value - quote.net)
-    expect(sdk.quoteSkyReleaseTip).toHaveBeenCalledWith(
-      client,
-      deployments.main.withdrawalSubsidy,
-      0,
-    )
+    expect(sdk.quoteSkyReleaseTip).toHaveBeenCalledWith(client, MAIN_SUBSIDY, 0)
     expect(sdk.quoteSkyEscrowTip.mock.calls[0][1]).toEqual({
       skyEscrowFactory: FACTORY,
       operationExecutor: deployments.main.operationExecutor,
       dai: DAI,
-      withdrawalSubsidy: deployments.main.withdrawalSubsidy,
+      withdrawalSubsidy: MAIN_SUBSIDY,
     })
   })
 
-  it("prices a move out in DAI through the Sky executor, which charges no fee", async () => {
+  it("prices a move out in DAI through the Sky executor and its subsidy; the executor charges no fee", async () => {
     const quote = await quoteSavingsMove({ client, deployments, factory }, "out", 100n * ONE)
     expect(quote.unit).toBe(DAI)
     expect(quote.value).toBe(105n * ONE)
@@ -142,11 +123,8 @@ describe("quoteSavingsMove", () => {
     expect(quote).not.toHaveProperty("feeBeneficiary")
     expect(quote.escrowFunding).toBe(105n * ONE - ONE)
     expect(quote.net).toBe(105n * ONE - ONE - ONE / 2n)
-    expect(sdk.quoteSkyReleaseTip).toHaveBeenCalledWith(
-      client,
-      deployments.savings.withdrawalSubsidy,
-      1,
-    )
+    expect(sdk.readExecutorSubsidy).toHaveBeenCalledWith(client, SKY_EXECUTOR)
+    expect(sdk.quoteSkyReleaseTip).toHaveBeenCalledWith(client, SKY_SUBSIDY, 1)
   })
 
   it("nets whatever fee the source executor reports, either way", async () => {
