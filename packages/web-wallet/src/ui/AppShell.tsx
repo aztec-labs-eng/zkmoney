@@ -424,9 +424,13 @@ export function SidebarLayout({
           .join(" ")}
       >
         <div className="ww-shell__glow" aria-hidden />
-        {phone
-          ? open && <MobileMenu onClose={() => setOpen(false)}>{navigation}</MobileMenu>
-          : navigation}
+        {phone ? (
+          <MobileMenu open={open} onClose={() => setOpen(false)}>
+            {navigation}
+          </MobileMenu>
+        ) : (
+          navigation
+        )}
         <main ref={main} className="ww-main">
           <div className="ww-content">
             {!pageHeader && (

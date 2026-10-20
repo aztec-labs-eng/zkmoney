@@ -8,6 +8,7 @@
  * lives in the store.
  */
 
+import { plainText } from "@obsidion/core/text"
 import { sanitizeJoinerAddress } from "../core/joinerAddress.js"
 import { potKindOf } from "../core/potKind.js"
 import { sanitizePotName } from "../core/potName.js"
@@ -117,7 +118,7 @@ export class RequestReceiver {
           tokenAddress: content.token,
           tokenSymbol: content.tokenSymbol,
           networkId: content.networkId,
-          note: content.note,
+          note: content.note && plainText(content.note),
           link: content.link,
           invite: content.invite,
           potMode: content.potMode,

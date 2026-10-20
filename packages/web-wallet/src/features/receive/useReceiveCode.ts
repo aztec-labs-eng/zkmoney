@@ -1,10 +1,10 @@
-import { Fr } from "@aztec/aztec.js/fields"
 import {
   RequestStorage,
   SIPADepositStore,
   TransactionStorage,
   isUnfundedSipaDeposit,
   payerAddedToContacts,
+  randomCodeRequestId,
   payerForPaidLink,
   useAssetContext,
   useAztecContext,
@@ -90,7 +90,8 @@ export function useReceiveCode(enabled: boolean) {
         const token = await tokenService.fetchTokenInformation()
         return createAndStoreRequestLink(
           {
-            requestId: Fr.random().toString(),
+            requestId: randomCodeRequestId(),
+            compact: true,
             requesterTag: tag,
             requesterAddress: identity?.address,
             tokenAddress: token.address,
