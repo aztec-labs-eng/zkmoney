@@ -1,21 +1,4 @@
-/**
- * The L1->L2 message oxide's NamePortal emits for a registered user, from the client side.
- *
- * `NamePortal.notify` reads the AccountRegistry's `nameOf` and attests that an L1 OxideAccount
- * holds a name. That is all the message says: it names no L2 address, so consuming one admits
- * nobody by itself — the gate derives the same account from a bootstrap key and takes that key's
- * signature over the L2 address being subscribed. Both message witnesses are public (the secret is
- * a published constant, the leaf index comes from the Inbox's `MessageSent` logs) and the key
- * re-derives from the master secret, so a wallet restored on a new device rebuilds the whole set.
- *
- * `notify` is permissionless and repeatable, so a message is not a one-shot admission ticket: a
- * second one for the same owner is equally consumable, which is how the rail re-opens after an FPC
- * roll or a rollup migration. The rail's one-subscription-per-identity nullifier is the limiter.
- *
- * MESSAGE LAYOUT: `abi.encodeWithSignature` over the handler signature — a 4-byte keccak selector
- * then 32-byte big-endian arguments — sha256-compressed to a field. `registration.nr` mirrors it,
- * and the pinned cross-language vector in both test suites is what keeps the two in step.
- */
+/** Recovers NamePortal attestations for a bootstrap address and its registered name. */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -23,7 +6,6 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { isL1ToL2MessageReady, waitForL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import { InboxContract } from "@aztec-labs/ethereum/contracts"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
-import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { sha256ToField } from "@aztec-labs/foundation/crypto/sha256"
 import { computeSecretHash } from "@aztec-labs/stdlib/hash"
 import {
@@ -34,9 +16,6 @@ import {
 } from "@aztec-labs/stdlib/messaging"
 import type { Hex, PublicClient } from "viem"
 
-/** The L2-side handler signature the portal's message content commits to. */
-const NAME_OWNERSHIP_SIGNATURE = "name_ownership_verified(address,bytes32)"
-
 /**
  * The message's spending secret. PUBLIC BY DESIGN: it gates nothing — the message is a public
  * attestation about public L1 state, and what admits a user is the bootstrap signature the gate
@@ -44,11 +23,10 @@ const NAME_OWNERSHIP_SIGNATURE = "name_ownership_verified(address,bytes32)"
  */
 export const REGISTRATION_MESSAGE_SECRET = Fr.ZERO
 
-/** Content of the message attesting that `owner` holds `nameHash`. Mirrored by `registration.nr`. */
-export function nameOwnershipMessageContent(owner: EthAddress, nameHash: Buffer): Fr {
+/** Content of the message attesting that `bootstrap` holds `nameHash`. Mirrored by `registration.nr`. */
+export function nameOwnershipMessageContent(bootstrap: EthAddress, nameHash: Buffer): Fr {
   if (nameHash.length !== 32) throw new Error("a name hash is 32 bytes")
-  const selector = keccak256(Buffer.from(NAME_OWNERSHIP_SIGNATURE)).subarray(0, 4)
-  return sha256ToField([Buffer.concat([selector, owner.toBuffer32(), nameHash])])
+  return sha256ToField([Buffer.concat([bootstrap.toBuffer(), nameHash])])
 }
 
 /** The deployment and L1 identity a message has to name to be this account's. */
@@ -57,8 +35,8 @@ export interface RegistrationMessageTarget {
   fpc: AztecAddress
   /** The L1 NamePortal the gate's config pins as the only accepted sender. */
   namePortal: EthAddress
-  /** The user's OxideAccount — what the portal attests about, and what the gate re-derives. */
-  owner: EthAddress
+  /** The bootstrap address the portal reads from the registered OxideAccount. */
+  bootstrap: EthAddress
   /** The name that account holds, as the registry stores it. */
   nameHash: Buffer
   /** Rollup version the message is bound to; a migration re-emits against the new one. */
@@ -138,7 +116,7 @@ export async function findRegistrationMessage(
 ): Promise<RegistrationMessage | undefined> {
   const sender = new L1Actor(target.namePortal, target.l1ChainId)
   const recipient = new L2Actor(target.fpc, target.rollupVersion)
-  const content = nameOwnershipMessageContent(target.owner, target.nameHash)
+  const content = nameOwnershipMessageContent(target.bootstrap, target.nameHash)
   const secretHash = await computeSecretHash(REGISTRATION_MESSAGE_SECRET)
   const leafFor = (index: bigint) =>
     new L1ToL2Message(sender, recipient, content, secretHash, new Fr(index)).hash()

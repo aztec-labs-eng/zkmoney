@@ -78,13 +78,13 @@ const REFUND_CIRCUITS = [
   "unprocessed_deposit_refund",
 ]
 
-// Topological order: leaves first. oxide-lib has no @oxide/* deps; everything
-// else depends on it (attestation verification now lives at oxide-lib/src/attestation/).
+// Build oxide-lib-tee before oxide-lib, which re-exports its shared protocol types.
 // resolver-lib mirrors resolver_circuit/content_hash.nr (SIPA-resolution parity) and depends on oxide-lib.
 // tee-enclave hosts LocalTeeSigner (the sandbox in-process signer) and depends on oxide-lib.
 // refund-proof bundles the frozen/unprocessed refund circuits oxide-client re-exports.
 // experiments holds the experiments' clients and depends on l1-contracts and oxide-client.
 const PACKAGES = [
+  "oxide-lib-tee",
   "oxide-lib",
   "resolver-lib",
   "tee-enclave",

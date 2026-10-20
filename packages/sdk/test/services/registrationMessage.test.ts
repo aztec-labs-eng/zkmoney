@@ -40,7 +40,7 @@ const NAME_HASH = Buffer.from(
 const OTHER_OWNER = EthAddress.fromString("0x1111111111111111111111111111111111111111")
 
 /** Pinned in `claim_fpc/src/registration.nr::content_hash_matches_the_typescript_mirror`. */
-const PINNED_CONTENT_HASH = "0x0076965bb2b826b57030fd020a5c87ab48ca8086410dbb797d788534438ae5c6"
+const PINNED_CONTENT_HASH = "0x00430fd1ec5d12a2bc57833acc01e9d48e7127e07fc06e6eaebfd92b5885eb4b"
 
 async function inboxLeaf(over: {
   sender?: EthAddress
@@ -102,7 +102,7 @@ function fakeNode(imported: boolean, consumed = false): RegistrationMessageNode 
 const target = {
   fpc: FPC,
   namePortal: NAME_PORTAL,
-  owner: OWNER,
+  bootstrap: OWNER,
   nameHash: NAME_HASH,
   rollupVersion: ROLLUP_VERSION,
   l1ChainId: CHAIN_ID,

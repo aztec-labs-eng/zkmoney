@@ -97,7 +97,7 @@ describe("metadata bootstrap: actual ClaimFPC batch and persistent discovery", (
         publicKey: deriveStealthKey(new Fr(654321n)).publicKey,
         l2Address: admin.getAddress().toString() as Hex,
         url: "http://localhost:9999",
-        forwardingTable: d.forwardingTable,
+        oxidePortal: d.forwardingTable,
       })
       const bootstrapKey = toHex(Fr.random().toBigInt(), { size: 32 })
       const nameHash = keccak256(toBytes(`metadata-${authority}-${Date.now()}`))

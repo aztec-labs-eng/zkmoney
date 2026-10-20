@@ -816,7 +816,7 @@ export async function ensureSandboxResolver(params: {
     publicKey: secp256k1PublicKeyPoint(resolverPrivateKey),
     l2Address,
     url: params.resolverGatewayUrl,
-    forwardingTable: params.forwardingTable,
+    oxidePortal: params.forwardingTable,
   }
   // The record is keyed by msg.sender and written as a whole struct, so there is no enumeration to
   // check membership against: an unwritten record reads back with an empty url.
@@ -828,18 +828,18 @@ export async function ensureSandboxResolver(params: {
   if (existing.url.length > 0) {
     const matches =
       existing.url === desired.url &&
-      sameAddress(existing.forwardingTable, desired.forwardingTable) &&
+      sameAddress(existing.oxidePortal, desired.oxidePortal) &&
       existing.l2Address.toLowerCase() === l2Address.toLowerCase()
     if (matches) {
       console.log(`Sandbox resolver-operator record already registered for ${account.address}.`)
       return
     }
     const staticFieldsMatch =
-      existing.url === desired.url && sameAddress(existing.forwardingTable, desired.forwardingTable)
+      existing.url === desired.url && sameAddress(existing.oxidePortal, desired.oxidePortal)
     if (!staticFieldsMatch && !params.adoptingShared) {
       throw new Error(
         `Sandbox resolver-operator record for ${account.address} already exists but does not match the manifest ` +
-          `(url=${existing.url}, forwardingTable=${existing.forwardingTable}). ` +
+          `(url=${existing.url}, forwardingTable=${existing.oxidePortal}). ` +
           "Restart the sandbox or use a fresh L1_PRIVATE_KEY before regenerating sandbox.json.",
       )
     }
@@ -1014,7 +1014,13 @@ async function deployNameRelay(c: {
     transport: http(c.l1RpcUrl),
   })
   const domainOwner = privateKeyToAccount(c.domainOwnerKey)
-  const namePortal = await deployNamePortal(walletClient, publicClient, c.registry, c.aztecRegistry)
+  const namePortal = await deployNamePortal(
+    walletClient,
+    publicClient,
+    c.registry,
+    c.aztecRegistry,
+    c.accountFactory,
+  )
   const registrationController = await deployRegistrationController(
     walletClient,
     publicClient,

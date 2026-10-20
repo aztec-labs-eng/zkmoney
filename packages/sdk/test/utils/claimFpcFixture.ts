@@ -174,11 +174,11 @@ export async function sendRegistrationMessage(
   l1: ReturnType<typeof testL1Client>,
   inbox: Hex,
   fpc: AztecAddress,
-  registrant: Pick<TestRegistrant, "oxideAccount" | "nameHash">,
+  registrant: Pick<TestRegistrant, "bootstrapPk" | "nameHash">,
   opts: { rollupVersion: number; secret?: Fr },
 ): Promise<{ leafIndex: bigint; messageHash: Fr }> {
   const content = nameOwnershipMessageContent(
-    EthAddress.fromString(registrant.oxideAccount),
+    EthAddress.fromString(privateKeyToAccount(registrant.bootstrapPk).address),
     Buffer.from(registrant.nameHash),
   )
   const secretHash = await computeSecretHash(opts.secret ?? REGISTRATION_MESSAGE_SECRET)

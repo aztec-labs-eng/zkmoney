@@ -1609,6 +1609,9 @@ importers:
       '@hpke/core':
         specifier: ^1.9.0
         version: 1.9.0
+      '@oxide/oxide-lib-tee':
+        specifier: workspace:^
+        version: link:../oxide-lib-tee
       viem:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -1634,6 +1637,37 @@ importers:
       jest:
         specifier: ^30.0.0
         version: 30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
+      typescript:
+        specifier: ^5.3.3
+        version: 5.7.3
+
+  vendor/oxide/yarn-project/oxide-lib-tee:
+    dependencies:
+      '@aztec-labs/aztec.js':
+        specifier: 6.0.0-nightly.20261014
+        version: 6.0.0-nightly.20261014(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/blob-lib':
+        specifier: 6.0.0-nightly.20261014
+        version: 6.0.0-nightly.20261014
+      '@aztec-labs/constants':
+        specifier: 6.0.0-nightly.20261014
+        version: 6.0.0-nightly.20261014
+      '@aztec-labs/foundation':
+        specifier: 6.0.0-nightly.20261014
+        version: 6.0.0-nightly.20261014
+      '@aztec-labs/stdlib':
+        specifier: 6.0.0-nightly.20261014
+        version: 6.0.0-nightly.20261014(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@hpke/core':
+        specifier: ^1.9.0
+        version: 1.9.0
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@types/node':
+        specifier: ^22.15.17
+        version: 22.19.20
       typescript:
         specifier: ^5.3.3
         version: 5.7.3
@@ -1729,9 +1763,9 @@ importers:
       '@aztec-labs/stdlib':
         specifier: 6.0.0-nightly.20261014
         version: 6.0.0-nightly.20261014(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@oxide/oxide-lib':
+      '@oxide/oxide-lib-tee':
         specifier: workspace:^
-        version: link:../oxide-lib
+        version: link:../oxide-lib-tee
       secp256k1:
         specifier: '=5.0.1'
         version: 5.0.1
@@ -1739,6 +1773,9 @@ importers:
       '@jest/globals':
         specifier: ^30.0.0
         version: 30.4.1
+      '@oxide/oxide-lib':
+        specifier: workspace:^
+        version: link:../oxide-lib
       '@swc/core':
         specifier: ^1.10.12
         version: 1.15.40(@swc/helpers@0.5.23)
@@ -20654,7 +20691,7 @@ snapshots:
     dependencies:
       ws: 8.20.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
 
-  isows@1.0.7(ws@8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)):
+  isows@1.0.7(ws@8.21.0):
     dependencies:
       ws: 8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
 
@@ -23965,7 +24002,7 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.2.3(typescript@5.7.3)(zod@4.4.3)
-      isows: 1.0.7(ws@8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10))
+      isows: 1.0.7(ws@8.21.0)
       ox: 0.14.45(typescript@5.7.3)(zod@4.4.3)
       ws: 8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     optionalDependencies:
