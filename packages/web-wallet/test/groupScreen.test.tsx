@@ -105,6 +105,7 @@ vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({
 const outbox = { undelivered: new Set<string>() }
 vi.mock("../src/features/group/messageOutbox", () => ({
   useUndelivered: () => outbox.undelivered,
+  sendOrQueue: async () => [],
 }))
 vi.mock("../src/features/contacts/requestActions", () => ({
   resolveXmtpAddress: async (tag: string) => xmtpAddresses.byTag[tag] ?? null,

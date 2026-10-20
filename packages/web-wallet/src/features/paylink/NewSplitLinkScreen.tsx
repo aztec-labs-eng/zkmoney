@@ -42,6 +42,7 @@ import { createSplitLink, type PotSettings } from "./splitLink"
 import { NewPotForm, potDateLabel, type PotFormDraft } from "./NewPotForm"
 import { CopyField } from "./PotComposers"
 import { ProgressBar } from "../group/groupPot"
+import { sendOrQueue } from "../group/messageOutbox"
 import {
   clampPotName,
   clearPotDraft,
@@ -124,6 +125,7 @@ function potXmtpDeps(tokenAddress: string | undefined) {
   const asset = resolveAssetConstants(getConfig().network).DAI
   return {
     broadcaster: getRequestBroadcaster(),
+    sendOrQueue,
     resolveXmtpAddress,
     requesterTag,
     networkId,
@@ -593,7 +595,7 @@ export function NewSplitLinkScreen() {
     const goal = draft?.settings?.goal ? BigInt(draft.settings.goal) : undefined
     const date = draft?.settings?.date
     const pending = shareOutcomes === undefined
-    const missed = shareOutcomes?.filter((o) => !o.delivered) ?? []
+    const missed = shareOutcomes?.filter((o) => !o.delivered && o.reason !== "queued") ?? []
     const tags = (rows: { tag: string }[]) => rows.map((o) => `@${o.tag}`).join(", ")
     return page(
       "Pot created",

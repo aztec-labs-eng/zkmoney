@@ -14,7 +14,7 @@
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { PaymentRequest, RequestBroadcaster, RequestStorage } from "@obsidion/front-core"
-import type { InviteFailure } from "../paylink/inviteResend"
+import { announceToMember, type InviteFailure, type InviteRail } from "../paylink/inviteResend"
 import { potInviteRequestId, potLinkRequestId } from "../paylink/potDraft"
 import { encodeGroupManifest, groupManifestUrl, manifestUrlFits } from "./groupManifest"
 import { rosterTags, type GroupMember, type GroupRecord } from "./groupStore"
@@ -29,6 +29,7 @@ export interface GroupInviteOutcome {
 
 export interface GroupXmtpDeps {
   broadcaster: Pick<RequestBroadcaster, "announce"> | null
+  sendOrQueue: InviteRail["sendOrQueue"]
   resolveXmtpAddress(tag: string): Promise<string | null>
   requesterTag: string
   networkId: string
@@ -102,33 +103,19 @@ export async function sendGroupInvites(
           groupInviteRow(group.groupId, member, deps.networkId, deps.token.decimals, group.name),
         )
         .catch(() => {})
-      if (!deps.broadcaster) {
-        return { tag: member.tag, name: label(member), delivered: false, reason: "failed" }
-      }
-      try {
-        const xmtpAddress = await deps.resolveXmtpAddress(member.tag)
-        if (!xmtpAddress) {
-          return { tag: member.tag, name: label(member), delivered: false, reason: "unreachable" }
-        }
-        const result = await deps.broadcaster.announce({
-          recipientXmtpAddress: xmtpAddress,
-          requestId: potInviteRequestId(group.groupId, member.tag),
-          requesterTag: deps.requesterTag,
-          amountAtomic: "0",
-          token: deps.token,
-          networkId: deps.networkId,
-          note: note("Group invite", group.members.length, group.name),
-          invite: "split-pot",
-          potKind: "group",
-          potName: group.name,
-          ...(url ? { link: url } : {}),
-        })
-        return result.status === "sent"
-          ? { tag: member.tag, name: label(member), delivered: true }
-          : { tag: member.tag, name: label(member), delivered: false, reason: "failed" }
-      } catch {
-        return { tag: member.tag, name: label(member), delivered: false, reason: "failed" }
-      }
+      const delivery = await announceToMember(deps, member.tag, {
+        requestId: potInviteRequestId(group.groupId, member.tag),
+        requesterTag: deps.requesterTag,
+        amountAtomic: "0",
+        token: deps.token,
+        networkId: deps.networkId,
+        note: note("Group invite", group.members.length, group.name),
+        invite: "split-pot",
+        potKind: "group",
+        potName: group.name,
+        ...(url ? { link: url } : {}),
+      })
+      return { tag: member.tag, name: label(member), ...delivery }
     }),
   )
 }
@@ -212,6 +199,7 @@ export function groupXmtpDeps(input: {
   networkId: string | null | undefined
   token: { symbol?: string; decimals: number }
   broadcaster: Pick<RequestBroadcaster, "announce"> | null
+  sendOrQueue: GroupXmtpDeps["sendOrQueue"]
   resolveXmtpAddress(tag: string): Promise<string | null>
   store: Pick<RequestStorage, "addIfAbsent">
   origin: string
@@ -220,6 +208,7 @@ export function groupXmtpDeps(input: {
   if (!tokenAddress || !requesterTag || !networkId) return null
   return {
     broadcaster: input.broadcaster,
+    sendOrQueue: input.sendOrQueue,
     resolveXmtpAddress: input.resolveXmtpAddress,
     requesterTag,
     networkId,

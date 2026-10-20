@@ -42,6 +42,9 @@ function makeDeps(behaviour: Announce = sends) {
     addIfAbsent,
     deps: {
       broadcaster: { announce },
+      sendOrQueue: vi.fn(async (_ref: string, tags: string[]) =>
+        tags.map((tag) => ({ tag, delivered: false })),
+      ),
       resolveXmtpAddress: vi.fn(async (tag: string) => `0x${tag}`),
       requesterTag: "me",
       networkId: "net",
