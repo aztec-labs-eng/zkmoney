@@ -73,12 +73,8 @@ export interface SourceGenerationSession {
    */
   sipaSources(o: {
     tuple: OxideEnvTuple
-    /** The live deployment, whose resolver record a same-rollup roll re-points. */
-    current: OxideEnvTuple
-    /** The source resolver sender from its deployment receipt. Bypasses live registry discovery. */
-    resolverL2Address?: string
-    /** Decimal L1 block that bounds the scan. */
-    scanHead: string
+    /** Historical resolver senders selected for this deployment. */
+    resolverL2Addresses: string[]
     /** The account's stealth public key, decimal coordinates. */
     stealthPublicKey: { x: string; y: string }
     /** The owner's L1 account, which an account-protocol deployment's SIPAs commit to. */
