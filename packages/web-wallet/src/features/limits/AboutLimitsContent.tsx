@@ -3,6 +3,7 @@ import { Icon } from "@obsidion/web-ds"
 import {
   aboutLimitsView,
   type AboutLimitsFacts,
+  type AboutLimitsFormat,
   type LimitsRow,
   type LimitsSectionView,
   type LimitsTopic,
@@ -118,7 +119,7 @@ function LimitsSection({
   )
 }
 
-const ORDER: LimitsTopic[] = ["limit", "sponsorship"]
+const ORDER: LimitsTopic[] = ["limit", "capacity", "sponsorship"]
 
 /** A calling surface's own lines, by section. */
 export type LimitsDetails = Partial<Record<LimitsTopic, ReactNode>>
@@ -132,14 +133,21 @@ export function AboutLimitsContent({
   facts,
   topic,
   details,
+  onRetryCapacity,
   onRetrySponsorship,
+  format,
+  showCapacity = true,
 }: {
   facts: AboutLimitsFacts
   topic?: LimitsTopic
   details?: LimitsDetails
+  onRetryCapacity?: () => void
   onRetrySponsorship?: () => void
+  format?: AboutLimitsFormat
+  /** False leaves the capacity section out. */
+  showCapacity?: boolean
 }) {
-  const view = aboutLimitsView(facts)
+  const view = aboutLimitsView(facts, format)
   const [open, setOpen] = useState<ReadonlySet<LimitsTopic>>(() => new Set(topic ? [topic] : ORDER))
   const section = (key: LimitsTopic) => {
     const props = {
@@ -163,6 +171,17 @@ export function AboutLimitsContent({
             {...props}
           />
         )
+      case "capacity":
+        return (
+          <LimitsSection
+            key={key}
+            testId="about-limits-capacity"
+            title={copy.CAPACITY_TITLE}
+            view={view.capacity}
+            onRetry={onRetryCapacity}
+            {...props}
+          />
+        )
       case "sponsorship":
         return (
           <LimitsSection
@@ -176,7 +195,8 @@ export function AboutLimitsContent({
         )
     }
   }
-  const order = topic ? [topic, ...ORDER.filter((key) => key !== topic)] : ORDER
+  const shown = showCapacity ? ORDER : ORDER.filter((key) => key !== "capacity")
+  const order = topic ? [topic, ...shown.filter((key) => key !== topic)] : shown
   return (
     <div className="ww-about-limits">
       {order.map(section)}

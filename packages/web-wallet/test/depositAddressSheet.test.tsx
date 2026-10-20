@@ -10,7 +10,7 @@ import { getAddress } from "viem"
 import { l1AddressParts, shortL1Addr } from "../src/ui/format"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
-import { CAPACITY_UNAVAILABLE } from "../src/features/deposit/fundingCapacity"
+import * as copy from "../src/features/limits/limitsCopy"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
@@ -450,7 +450,7 @@ describe("DepositScreen with the address sheet", () => {
     capacity.readFails = true
     await render()
     await openCoin("USDC")
-    expect(byTestId("deposit-capacity-note")!.textContent).toBe(CAPACITY_UNAVAILABLE)
+    expect(byTestId("deposit-capacity-note")!.textContent).toBe(copy.CAPACITY_UNAVAILABLE)
     expect(copyButton()!.disabled).toBe(false)
 
     await closeSheet()

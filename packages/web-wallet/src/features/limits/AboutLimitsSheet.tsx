@@ -1,9 +1,20 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Modal } from "../../ui/Modal"
+import { getConfig } from "../../config/env"
 import { useSponsoredAllowance } from "../allowance/useSponsoredAllowance"
+import { depositTokensFor } from "../deposit/loadDepositFacts"
+import type { SipaCapacityKey } from "@obsidion/front-core"
+import { sipaProcessingObserver } from "../deposit/sipaProcessing"
 import { AboutLimitsContent, type LimitsDetails } from "./AboutLimitsContent"
+import { sourceFromSipaKey } from "./capacitySources"
+import { useAboutLimitsCapacity, type CapacitySource } from "./useAboutLimitsCapacity"
 import { productLimitFacts, sponsorshipFacts } from "./aboutLimitsFacts"
-import type { AboutLimitsFacts, LimitsTopic, SponsorshipFacts } from "./aboutLimitsView"
+import type {
+  AboutLimitsFacts,
+  AboutLimitsFormat,
+  LimitsTopic,
+  SponsorshipFacts,
+} from "./aboutLimitsView"
 import { InfoButton } from "./InfoButton"
 import { SHEET_TITLE } from "./limitsCopy"
 
@@ -13,7 +24,10 @@ export function AboutLimitsSheet({
   topic,
   details,
   onClose,
+  onRetryCapacity,
   onRetrySponsorship,
+  format,
+  showCapacity,
 }: {
   facts: AboutLimitsFacts
   /** The section to open first; without one, every section is expanded. */
@@ -21,7 +35,10 @@ export function AboutLimitsSheet({
   /** The calling surface's own lines, by section. */
   details?: LimitsDetails
   onClose: () => void
+  onRetryCapacity?: () => void
   onRetrySponsorship?: () => void
+  format?: AboutLimitsFormat
+  showCapacity?: boolean
 }) {
   return (
     <Modal title={SHEET_TITLE} onClose={onClose}>
@@ -30,7 +47,10 @@ export function AboutLimitsSheet({
           facts={facts}
           topic={topic}
           details={details}
+          onRetryCapacity={onRetryCapacity}
           onRetrySponsorship={onRetrySponsorship}
+          format={format}
+          showCapacity={showCapacity}
         />
       </div>
     </Modal>
@@ -41,18 +61,39 @@ interface WalletSheetProps {
   onClose: () => void
   topic?: LimitsTopic
   details?: LimitsDetails
+  /** `false` leaves the capacity section out, for Settings, where no deposit is in view. */
+  capacity?: CapacitySource | false
+  /** The token the bucket is metered in; defaults to the deployment's settlement token. */
+  settlementSymbol?: string
 }
 
-function PolicySheet({
+/** The product policy and the bucket `capacity` names. */
+function PolicyAndCapacitySheet({
+  onClose,
+  topic,
+  details,
+  capacity = { kind: "active" },
+  settlementSymbol,
   sponsorship,
   onRetrySponsorship,
-  ...props
 }: WalletSheetProps & { sponsorship: SponsorshipFacts; onRetrySponsorship?: () => void }) {
+  const symbol = settlementSymbol ?? depositTokensFor(getConfig().network)[0].symbol
+  // An unresolved source reads no store.
+  const shared = useAboutLimitsCapacity(capacity || { kind: "unresolved" }, symbol)
+  const facts: AboutLimitsFacts = {
+    product: productLimitFacts(),
+    capacity: capacity ? shared.facts : undefined,
+    sponsorship,
+  }
   return (
     <AboutLimitsSheet
-      {...props}
-      facts={{ product: productLimitFacts(), sponsorship }}
+      facts={facts}
+      topic={topic}
+      details={details}
+      onClose={onClose}
+      onRetryCapacity={shared.retry}
       onRetrySponsorship={onRetrySponsorship}
+      showCapacity={capacity !== false}
     />
   )
 }
@@ -66,7 +107,11 @@ function AccountAboutLimitsSheet(props: WalletSheetProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per opening
   }, [])
   return (
-    <PolicySheet {...props} sponsorship={sponsorshipFacts(snapshot)} onRetrySponsorship={refresh} />
+    <PolicyAndCapacitySheet
+      {...props}
+      sponsorship={sponsorshipFacts(snapshot)}
+      onRetrySponsorship={refresh}
+    />
   )
 }
 
@@ -81,21 +126,52 @@ export function WalletAboutLimitsSheet({
   return account ? (
     <AccountAboutLimitsSheet {...props} />
   ) : (
-    <PolicySheet {...props} sponsorship={{ state: "no-account" }} />
+    <PolicyAndCapacitySheet {...props} sponsorship={{ state: "no-account" }} />
   )
 }
 
-/** An info button beside a limit; opens the sheet on `topic`. */
+/** The info button beside a recorded deposit's processing reason, on that deposit's own bucket. */
+export function PendingLimitsLink({
+  sipaAddress,
+  capacityKey,
+  settlementSymbol,
+  detail,
+}: {
+  sipaAddress: string
+  capacityKey: SipaCapacityKey | undefined
+  settlementSymbol?: string
+  detail?: ReactNode
+}) {
+  const capacity = sourceFromSipaKey(
+    capacityKey,
+    () => void sipaProcessingObserver()?.retry(sipaAddress),
+  )
+  return (
+    <LimitsInfoButton
+      topic="capacity"
+      label="About this wait"
+      capacity={capacity}
+      settlementSymbol={settlementSymbol}
+      details={{ capacity: detail }}
+    />
+  )
+}
+
+/** An info button beside a limit or reason; opens the sheet on `topic` for this context's bucket. */
 export function LimitsInfoButton({
   topic,
   label,
   details,
+  capacity,
+  settlementSymbol,
   account,
 }: {
   topic: LimitsTopic
   /** The button's accessible name. */
   label: string
   details?: LimitsDetails
+  capacity: CapacitySource
+  settlementSymbol?: string
   account?: boolean
 }) {
   const [open, setOpen] = useState(false)
@@ -106,6 +182,8 @@ export function LimitsInfoButton({
         <WalletAboutLimitsSheet
           topic={topic}
           details={details}
+          capacity={capacity}
+          settlementSymbol={settlementSymbol}
           account={account}
           onClose={() => setOpen(false)}
         />

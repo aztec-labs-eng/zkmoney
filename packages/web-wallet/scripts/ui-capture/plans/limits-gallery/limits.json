@@ -42,7 +42,7 @@
     {
       "action": "screenshot",
       "file": "01-fits-available-top.png",
-      "state": "Settings > Limits: every section expanded; 42 sponsored transactions"
+      "state": "Settings > Limits: every section expanded, no capacity section; 42 sponsored transactions"
     },
     {
       "action": "scroll",
@@ -217,12 +217,16 @@
     },
     {
       "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-capacity\"][data-state=\"fresh\"][data-expanded=\"false\"]"
+    },
+    {
+      "action": "waitFor",
       "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"available\"]"
     },
     {
       "action": "screenshot",
       "file": "07-funding-modal-about-limits.png",
-      "state": "Info from the funding amount: the limit section first"
+      "state": "Info from the funding amount: the limit section first; capacity collapsed with its status (active bucket, quiet on the form)"
     },
     {
       "action": "press",

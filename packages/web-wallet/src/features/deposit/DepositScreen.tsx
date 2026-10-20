@@ -53,9 +53,11 @@ import {
 } from "./loadDepositFacts"
 import { sentDepositRecord } from "./sentDepositRecord"
 import { AddressLimitsDetail } from "./AddressLimits"
+import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "../limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { InfoButton } from "../limits/InfoButton"
 import { formatPublicLimit, usdFigureGrouped } from "../limits/publicLimit"
+import { sourceFromTarget } from "../limits/capacitySources"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import { targetEligibility, useTargetCapacity } from "./targetCapacity"
 import { fundingCapacityView } from "./fundingCapacity"
@@ -528,7 +530,7 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
           <InfoButton
             label="About network capacity"
             testId="about-capacity-link"
-            onClick={() => setAboutLimits("limit")}
+            onClick={() => setAboutLimits("capacity")}
           />
         }
         action={
@@ -585,6 +587,16 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
         maxCreditAtomic={maximumCreditAtomic(route, valuation)}
         swapInto={swap ? settlement.symbol : undefined}
       />
+    ),
+    capacity: (
+      <>
+        {swap && (
+          <p className="ww-about-limits__note" data-testid="address-capacity-swap">
+            {swapCapacityNote(settlement.symbol, token.symbol)}
+          </p>
+        )}
+        <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p>
+      </>
     ),
   }
 
@@ -1007,6 +1019,8 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
         <WalletAboutLimitsSheet
           topic={aboutLimits}
           details={limitsDetails}
+          capacity={sourceFromTarget(capacity)}
+          settlementSymbol={settlement.symbol}
           onClose={() => setAboutLimits(undefined)}
         />
       )}

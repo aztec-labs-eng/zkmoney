@@ -30,6 +30,7 @@ export function originFixture(): "other" | "failing" | null {
 }
 
 const RETRY_CONTROLS = [
+  '[data-testid="about-limits-capacity-retry"]',
   '[data-testid="deposit-pending-reason"] button',
   '[data-testid="funding-capacity-retry"]',
 ].join(", ")

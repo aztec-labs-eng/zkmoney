@@ -48,22 +48,34 @@
       "state": "the funding panel on the same card reads the same original bucket"
     },
     {
-      "action": "waitFor",
-      "selector": "[data-testid=\"deposit-pending-reason\"]:has-text(\"needs 0.65 DAI; 0 DAI of network capacity\")"
+      "action": "click",
+      "selector": "[data-testid=\"deposit-pending-reason-help\"] [data-testid=\"about-limits-link\"]"
     },
     {
       "action": "waitFor",
-      "selector": "[data-testid=\"deposit-pending-reason\"]:has-text(\"48,250\")",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-capacity\"][data-state=\"fresh\"]"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-capacity\"]:has-text(\"needs 0.65 DAI; 0 DAI of network capacity\")"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-capacity\"]:has-text(\"48,250\")",
       "state": "detached"
     },
     {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"available\"]"
+    },
+    {
       "action": "hover",
-      "testId": "deposit-pending-reason"
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-capacity-state\"]"
     },
     {
       "action": "screenshot",
       "file": "registration-original-help.png",
-      "state": "the wait's reason names the original bucket's 0.65 DAI need and 0 DAI, not the active 48,250"
+      "state": "the wait's details name the original bucket's 0.65 DAI need and 0 DAI, not the active 48,250 DAI"
     }
   ]
 }

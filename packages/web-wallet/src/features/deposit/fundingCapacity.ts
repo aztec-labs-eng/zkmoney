@@ -3,12 +3,14 @@
  * connected deposit form, address surfaces and the limits sheet word the same state the same way.
  */
 import { formatUnits } from "viem"
+import { CAPACITY_CHECKING, CAPACITY_UNAVAILABLE } from "../limits/limitsCopy"
 import {
   evaluateCapacityEligibility,
   floorToTypeable,
   PortalCapacityReferenceError,
   type CapacityEligibility,
   type CapacityEligibilityInput,
+  type PortalCapacityState,
 } from "@obsidion/front-core"
 
 /** `editable`: the user types the amount. `fixed`: a request fixes it. `address`: no amount; never gates sharing. */
@@ -91,8 +93,6 @@ export function fundingEligibility(
   return finding === "short" || finding === "unsupported" ? last : eligibility
 }
 
-export const CAPACITY_CHECKING = "Checking capacity…"
-export const CAPACITY_UNAVAILABLE = "Capacity could not be checked."
 export const CAPACITY_FITS = "Fits the current capacity."
 export const CAPACITY_LOW = "Network capacity is low."
 export const CAPACITY_NONE = "No network capacity is available right now."
@@ -132,6 +132,23 @@ export function capacityAmount(atomic: bigint, decimals: number, symbol: string)
   const whole = (cents / 100n).toLocaleString("en-US")
   const fraction = (cents % 100n).toString().padStart(2, "0").replace(/0+$/, "")
   return `${fraction ? `${whole}.${fraction}` : whole} ${symbol}`
+}
+
+/** The capacity row's text for a store state. The limits sheet uses the same words. */
+export function capacityStateLabel(state: PortalCapacityState | undefined, symbol: string): string {
+  if (!state || state.status === "loading") return CAPACITY_CHECKING
+  if (state.status === "unsupported") return "Unavailable"
+  if (state.status === "unavailable") {
+    return state.lastSnapshot
+      ? `${capacityAmount(
+          state.lastSnapshot.availableAtomic,
+          state.lastSnapshot.decimals,
+          symbol,
+        )} (not current)`
+      : "Unavailable"
+  }
+  const figure = capacityAmount(state.snapshot.availableAtomic, state.snapshot.decimals, symbol)
+  return state.status === "stale" ? `${figure} (not current)` : figure
 }
 
 function refillText(estimate: { status: string; seconds?: bigint }): string {

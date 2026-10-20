@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest"
-import { deriveAllowanceState, type AllowanceSnapshot } from "@obsidion/front-core"
+import {
+  deriveAllowanceState,
+  type AllowanceSnapshot,
+  type PortalCapacityState,
+} from "@obsidion/front-core"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
-import { productLimitFacts, sponsorshipFacts } from "../src/features/limits/aboutLimitsFacts"
+import {
+  capacityFacts,
+  productLimitFacts,
+  sponsorshipFacts,
+} from "../src/features/limits/aboutLimitsFacts"
 import { aboutLimitsView } from "../src/features/limits/aboutLimitsView"
 import * as copy from "../src/features/limits/limitsCopy"
+import { CAPACITY_LOW } from "../src/features/deposit/fundingCapacity"
 
+const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 describe("productLimitFacts", () => {
   it("states the published maximum for each operation", () => {
     expect(productLimitFacts()).toEqual({
@@ -65,13 +75,76 @@ describe("sponsorshipFacts", () => {
   })
 
   it("states the renewal period, not a renewal time, for a stored zero that may renew", () => {
-    const view = aboutLimitsView({
-      product: {},
-      sponsorship: sponsorshipFacts(ready(allowance())),
-    }).sponsorship
+    const view = aboutLimitsView(
+      { product: {}, sponsorship: sponsorshipFacts(ready(allowance())) },
+      { time: String },
+    ).sponsorship
     expect(view.status?.text).toBe(copy.SPONSORSHIP_STATUS.renewalUnknown)
     expect(view.rows.find((row) => row.label === copy.SPONSORSHIP_ROW.renews)?.value).toBe(
       copy.renewsAfter("24 hours", "the last renewal"),
     )
+  })
+})
+
+describe("capacityFacts", () => {
+  const key = { chainId: 1, portal: "0xportal", token: DAI } as PortalCapacityState["key"]
+  const snapshot = {
+    chainId: 1,
+    portal: "0xportal",
+    token: DAI,
+    decimals: 18,
+    blockNumber: 9n,
+    blockTimestamp: 1_000n,
+    rateAtomicPerSecond: 5n,
+    globalLimitAtomic: 50_000n * 10n ** 18n,
+    availableAtomic: 1_234_567n * 10n ** 15n,
+  } as Extract<PortalCapacityState, { status: "fresh" }>["snapshot"]
+
+  it("maps a read with its values and the funding panel's figure", () => {
+    const fresh = capacityFacts({ status: "fresh", key, snapshot, fetchedAt: 42 }, "DAI")
+    expect(fresh).toEqual({
+      state: "fresh",
+      observation: {
+        available: snapshot.availableAtomic,
+        ceiling: snapshot.globalLimitAtomic,
+        ratePerSecond: 5n,
+        decimals: 18,
+        tokenSymbol: "DAI",
+        observedAt: 42,
+      },
+      label: "1,234.56 DAI",
+      notice: undefined,
+      offerRetry: undefined,
+    })
+    const panel = { statusText: CAPACITY_LOW, offerRetry: false }
+    expect(
+      capacityFacts({ status: "fresh", key, snapshot, fetchedAt: 42 }, "DAI", panel),
+    ).toMatchObject({ notice: CAPACITY_LOW, offerRetry: false })
+    const stale = capacityFacts(
+      { status: "stale", key, snapshot, fetchedAt: 42, reason: "age" },
+      "DAI",
+    )
+    expect(stale.state).toBe("stale")
+    expect(stale.label).toBe("1,234.56 DAI (not current)")
+  })
+
+  it("keeps a pending, failed or unsupported read free of amounts", () => {
+    expect(capacityFacts(undefined, "DAI")).toEqual({ state: "loading" })
+    expect(capacityFacts({ status: "loading", key }, "DAI")).toEqual({ state: "loading" })
+    const failed = capacityFacts(
+      {
+        status: "unavailable",
+        key,
+        error: new Error("rpc"),
+        failedAt: 1,
+        lastSnapshot: snapshot,
+        lastFetchedAt: 1,
+      },
+      "DAI",
+    )
+    expect(failed).toEqual({ state: "unavailable" })
+    expect(
+      capacityFacts({ status: "unsupported", key, reason: "token-mismatch", detail: "x" }, "DAI"),
+    ).toEqual({ state: "unsupported" })
   })
 })

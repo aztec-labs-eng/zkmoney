@@ -20,6 +20,39 @@ export const CHECKING = "Checking…"
 export const swapCreditNote = (symbol: string, into: string) =>
   `${symbol} is swapped to ${into} at the market rate, so the ${into} credited can differ.`
 
+// Shared deposit capacity
+
+export const CAPACITY_TITLE = "Shared deposit capacity"
+export const CAPACITY_CHECKING = "Checking capacity…"
+export const CAPACITY_UNAVAILABLE = "Capacity could not be checked."
+export const CAPACITY_FRESH = "Capacity up to date"
+export const CAPACITY_STALE = "Capacity out of date"
+export const CAPACITY_UNSUPPORTED = "Capacity can't be checked on this network."
+
+export const CAPACITY_ROW = {
+  available: "Available",
+  total: "Total capacity",
+  rate: "Refill rate",
+  checked: "Last checked",
+}
+
+export const NO_REFILL = "No automatic refill"
+export const rateUnderCent = (symbol: string) => `Less than 0.01 ${symbol} per minute`
+export const ratePerMinute = (amount: string) => `${amount} per minute`
+
+export const CAPACITY_DISCLOSURE =
+  "Capacity is shared by everyone and refills continuously. It does not reset at midnight."
+export const NO_REFILL_DISCLOSURE =
+  "Capacity is shared by everyone. No automatic refill is configured. It does not reset at midnight."
+export const WITHDRAWALS_NOTE = "Withdrawals do not restore deposit capacity."
+export const CAPACITY_NOT_RESERVED_NOTE =
+  "Sending doesn't reserve capacity. If it runs out first, processing waits and your funds stay at the deposit address."
+export const ADDRESS_RECHECK_NOTE =
+  "Anyone with this address can still send to it, and the wallet can't stop that transfer. A saved address or QR code doesn't keep this capacity check, so check again before each transfer."
+
+export const swapCapacityNote = (settlement: string, symbol: string) =>
+  `Maximum send amount for current capacity unavailable: the ${settlement} credited from ${symbol} is set by the swap.`
+
 // Sponsored transactions
 
 export const SPONSORSHIP_TITLE = "Sponsored transactions"

@@ -313,7 +313,7 @@ describe("DepositFromWalletModal paying someone else", () => {
 })
 
 describe("DepositFromWalletModal", () => {
-  it("keeps healthy capacity out of the form, and opens the limit details from the limit", async () => {
+  it("keeps healthy capacity out of the form, and its details on the same active bucket", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     await render("0.5")
     await type("2")
@@ -333,6 +333,13 @@ describe("DepositFromWalletModal", () => {
     expect(sheet.open).toBe(true)
     expect(byTestId("about-limits-operation-toggle")!.getAttribute("aria-expanded")).toBe("true")
     expect(byTestId("about-limits-operation")!.textContent).toContain(copy.LIMIT_FEES_NOTE)
+    const section = byTestId("about-limits-capacity")!
+    expect(section.dataset.state).toBe("fresh")
+    await act(async () => byTestId("about-limits-capacity-toggle")!.click())
+    const available = [...section.querySelectorAll("dl > div")].find(
+      (row) => row.querySelector("dt")?.textContent === "Available",
+    )
+    expect(available?.querySelector("dd")?.textContent).toBe("50,000 DAI")
     await act(async () => {
       sheet.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
     })
@@ -341,7 +348,7 @@ describe("DepositFromWalletModal", () => {
     vi.restoreAllMocks()
   })
 
-  it("opens the limits sheet from a capacity reason", async () => {
+  it("opens a capacity reason's details on capacity", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     capacity.availableAtomic = 500n * DAI
     balance.current = holds("5000")
@@ -352,9 +359,12 @@ describe("DepositFromWalletModal", () => {
     expect(info.getAttribute("aria-label")).toBe("About network capacity")
     await act(async () => info.click())
     await settleReads()
-    expect(container.querySelector(`dialog[aria-label="${copy.SHEET_TITLE}"]`)).not.toBeNull()
-    expect(byTestId("about-limits-operation-toggle")!.getAttribute("aria-expanded")).toBe("true")
-    expect(byTestId("about-limits-more")).not.toBeNull()
+    const order = [
+      ...container.querySelectorAll(`dialog[aria-label="${copy.SHEET_TITLE}"] section`),
+    ].map((section) => (section as HTMLElement).dataset.testid)
+    expect(order[0]).toBe("about-limits-capacity")
+    expect(byTestId("about-limits-capacity-toggle")!.getAttribute("aria-expanded")).toBe("true")
+    expect(byTestId("about-limits-capacity")!.textContent).toContain("500 DAI")
     vi.restoreAllMocks()
   })
 

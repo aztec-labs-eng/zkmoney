@@ -374,7 +374,13 @@ export function WithdrawFreshModal({
               kind="eachWithdrawal"
               minimum="$1"
               testId="operation-limits"
-              info={<LimitsInfoButton topic="limit" label="About the withdrawal limit" />}
+              info={
+                <LimitsInfoButton
+                  topic="limit"
+                  label="About the withdrawal limit"
+                  capacity={{ kind: "active" }}
+                />
+              }
             />
             {short ? (
               <span className="ww-pay__error">{short}</span>

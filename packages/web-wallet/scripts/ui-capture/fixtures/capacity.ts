@@ -36,6 +36,7 @@ const AVAILABLE: Record<Exclude<CapacityState, "unavailable" | "clears">, bigint
 
 const CHECK_AGAIN = [
   '[data-testid="deposit-pending-reason"] > button',
+  '[data-testid="about-limits-capacity-retry"]',
   '[data-testid="funding-capacity-retry"]',
 ].join(", ")
 // `clears` reports an empty bucket until the user presses a capacity Check again, then `fits`.

@@ -76,7 +76,7 @@ vi.mock("../src/config/oxideTuple", () => ({
 import { DepositAddressRow, DepositPayBlock } from "../src/features/onboarding/steps/DepositAddress"
 import { clearWalletPrompt } from "../src/features/deposit/walletPrompt"
 import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"
-import { CAPACITY_UNAVAILABLE } from "../src/features/deposit/fundingCapacity"
+import { CAPACITY_UNAVAILABLE } from "../src/features/limits/limitsCopy"
 
 const DAI = 10n ** 18n
 const BUCKET = {

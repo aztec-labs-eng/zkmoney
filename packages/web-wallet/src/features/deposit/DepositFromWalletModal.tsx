@@ -455,7 +455,14 @@ export function DepositFromWalletModal({
               <OperationLimits
                 operation="deposit"
                 minimum={usdFigureGrouped(String(minimum))}
-                info={<LimitsInfoButton topic="limit" label="About the deposit limit" />}
+                info={
+                  <LimitsInfoButton
+                    topic="limit"
+                    label="About the deposit limit"
+                    capacity={{ kind: "active" }}
+                    settlementSymbol={capacitySymbol}
+                  />
+                }
               />
               {problem && (problem === "valuation" || amount) && (
                 <LimitNotice
@@ -543,7 +550,12 @@ export function DepositFromWalletModal({
         {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
       </Modal>
       {aboutLimits && (
-        <WalletAboutLimitsSheet topic="limit" onClose={() => setAboutLimits(false)} />
+        <WalletAboutLimitsSheet
+          topic="capacity"
+          capacity={{ kind: "active" }}
+          settlementSymbol={capacitySymbol}
+          onClose={() => setAboutLimits(false)}
+        />
       )}
     </>
   )

@@ -41,8 +41,21 @@ vi.mock("../src/features/onboarding/steps/DepositAddress", async (importOriginal
 
 // The sheet's own content is covered elsewhere; this suite checks which context the terms open it in.
 vi.mock("../src/features/limits/AboutLimitsSheet", () => ({
-  WalletAboutLimitsSheet: ({ topic, account = true }: { topic?: string; account?: boolean }) => (
-    <div data-testid="about-limits-sheet" data-topic={topic} data-account={String(account)} />
+  WalletAboutLimitsSheet: ({
+    topic,
+    account = true,
+    capacity,
+  }: {
+    topic?: string
+    account?: boolean
+    capacity?: { kind: string }
+  }) => (
+    <div
+      data-testid="about-limits-sheet"
+      data-topic={topic}
+      data-account={String(account)}
+      data-capacity={capacity?.kind}
+    />
   ),
 }))
 
@@ -324,14 +337,16 @@ describe("the sheet's per-deposit limit", () => {
       "Deposit limit: $2,500 incl. fees",
     )
     await openLimit()
-    // No claim yet: no account to read an allowance for.
-    expect(sheet()?.dataset).toMatchObject({ topic: "limit", account: "false" })
+    // No claim yet: no account to read an allowance for, and the address will come from the active
+    // deployment.
+    expect(sheet()?.dataset).toMatchObject({ topic: "limit", account: "false", capacity: "active" })
   })
 
-  it("explains the limit with the account once the address exists", async () => {
+  it("explains the limit on the address's own bucket once the address exists", async () => {
     await render({})
     await openLimit()
     expect(sheet()?.dataset.account).toBe("true")
+    expect(sheet()?.dataset.capacity).not.toBe("active")
   })
 
   it("offers an ask of exactly $2,500", async () => {

@@ -75,9 +75,21 @@ vi.mock("../src/features/limits/AboutLimitsSheet", async () => {
   const { Modal } = await import("../src/ui/Modal")
   const { SHEET_TITLE } = await import("../src/features/limits/limitsCopy")
   return {
-    WalletAboutLimitsSheet: ({ onClose, topic }: { onClose: () => void; topic?: string }) => (
+    WalletAboutLimitsSheet: ({
+      onClose,
+      topic,
+      capacity,
+    }: {
+      onClose: () => void
+      topic?: string
+      capacity?: false
+    }) => (
       <Modal title={SHEET_TITLE} onClose={onClose}>
-        <div data-testid="about-limits-sheet" data-topic={topic ?? "all"} />
+        <div
+          data-testid="about-limits-sheet"
+          data-topic={topic ?? "all"}
+          data-capacity={String(capacity ?? "shown")}
+        />
       </Modal>
     ),
   }
@@ -186,14 +198,16 @@ describe("SettingsScreen Sponsored transactions row", () => {
     await act(async () => sponsored().click())
     const sheet = document.querySelector<HTMLElement>('[data-testid="about-limits-sheet"]')!
     expect(sheet.dataset.topic).toBe("sponsorship")
+    // Settings has no deposit in view, so neither entry shows capacity.
+    expect(sheet.dataset.capacity).toBe("false")
     await act(async () => {
       dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
     })
     expect(document.activeElement).toBe(sponsored())
     await act(async () => row().click())
-    expect(
-      document.querySelector<HTMLElement>('[data-testid="about-limits-sheet"]')!.dataset.topic,
-    ).toBe("all")
+    const limits = document.querySelector<HTMLElement>('[data-testid="about-limits-sheet"]')!
+    expect(limits.dataset.topic).toBe("all")
+    expect(limits.dataset.capacity).toBe("false")
   })
 })
 

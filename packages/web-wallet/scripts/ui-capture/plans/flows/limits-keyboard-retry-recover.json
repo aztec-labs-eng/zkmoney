@@ -17,6 +17,38 @@
       "testId": "deposit-pending-reason"
     },
     {
+      "action": "click",
+      "selector": "[data-testid=\"deposit-pending-reason-help\"] [data-testid=\"about-limits-link\"]"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-capacity\"][data-state=\"unavailable\"]"
+    },
+    {
+      "action": "press",
+      "testId": "about-limits-capacity-retry",
+      "key": "Enter"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-capacity\"][data-state=\"fresh\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "retry-by-keyboard.png",
+      "state": "Enter on Check again: the original bucket resolves"
+    },
+    {
+      "action": "press",
+      "selector": "dialog[aria-label=\"About limits\"]",
+      "key": "Escape"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"About limits\"]",
+      "state": "hidden"
+    },
+    {
       "action": "press",
       "selector": "dialog:modal",
       "key": "Escape"

@@ -348,16 +348,35 @@ describe("ExternalWalletPayModal limits", () => {
       expect(document.querySelector("[data-testid='request-over-limit']")).toBeNull()
     })
 
-    it("opens About limits from the capacity panel without an account", async () => {
+    it("opens About limits as unavailable for a link's own address, with no active read or Retry", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {})
       await render(packet("100"))
       await click(panel()!.querySelector("[data-testid='about-limits-link']")!)
       const sheet = document.querySelector(`dialog[aria-label="${copy.SHEET_TITLE}"]`)!
+      expect(
+        sheet
+          .querySelector("[data-testid='about-limits-capacity-toggle']")!
+          .getAttribute("aria-expanded"),
+      ).toBe("true")
+      const section = sheet.querySelector<HTMLElement>("[data-testid='about-limits-capacity']")!
+      expect(section.dataset.state).toBe("unavailable")
+      expect(sheet.querySelector("[data-testid='about-limits-capacity-retry']")).toBeNull()
+      expect(capacity.keys).toEqual([])
       // No account context on the request page: the allowance section says so instead of reading one.
       const sponsorship = sheet.querySelector<HTMLElement>(
         "[data-testid='about-limits-sponsorship']",
       )!
       expect(sponsorship.dataset.state).toBe("no-account")
+      vi.restoreAllMocks()
+    })
+
+    it("opens About limits on the active bucket for an address resolved just now", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      await render(packet("100", false))
+      const sheet = await openLimit()
+      const section = sheet.querySelector<HTMLElement>("[data-testid='about-limits-capacity']")!
+      expect(section.dataset.state).toBe("fresh")
+      expect(section.textContent).toContain("40,000 TEST")
       vi.restoreAllMocks()
     })
 
