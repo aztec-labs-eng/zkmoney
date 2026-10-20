@@ -269,6 +269,54 @@ export class SingleSaltProviderError extends PasskeyPolicyError {
   }
 }
 
+/** Why a passkey could not become a backup passkey. */
+export const BACKUP_REFUSAL_KINDS = [
+  "provider",
+  "no-prf",
+  "key-no-prf",
+  "unverified",
+  "other-credential",
+] as const
+export type BackupRefusalKind = (typeof BACKUP_REFUSAL_KINDS)[number]
+
+/** A passkey that cannot be a backup passkey. Screens may branch on `kind` for their own copy. */
+export class BackupPasskeyRefusedError extends PasskeyPolicyError {
+  readonly providerName?: string
+
+  constructor(readonly kind: BackupRefusalKind, options: { providerName?: string } = {}) {
+    super(backupRefusalMessage(kind, options.providerName))
+    this.providerName = options.providerName
+    this.name = "BackupPasskeyRefusedError"
+  }
+}
+
+function backupRefusalMessage(kind: BackupRefusalKind, providerName: string | undefined): string {
+  switch (kind) {
+    case "provider":
+      return (
+        `${providerName ?? "This passkey manager"} can't hold a backup passkey yet. Try again ` +
+        "with iCloud Keychain, Google Password Manager, 1Password, or a security key."
+      )
+    case "no-prf":
+      return (
+        "This passkey manager can't make a backup key on this device. Try again with a different " +
+        "passkey manager, or a security key."
+      )
+    case "key-no-prf":
+      return (
+        "Your security key answered, but this device couldn't get the key material a backup " +
+        "needs. Try another security key, or this device's passkey manager."
+      )
+    case "unverified":
+      return (
+        "The passkey was saved without checking it was you, so it can't be a backup. Try again " +
+        "and unlock with your face, fingerprint, or PIN when asked."
+      )
+    case "other-credential":
+      return "A different passkey answered than the one just made. Try again and pick the new one."
+  }
+}
+
 /** Neither candidate key was named by any anchor: nothing was written. */
 export class NoWalletForPasskeyError extends PasskeyPolicyError {
   constructor() {

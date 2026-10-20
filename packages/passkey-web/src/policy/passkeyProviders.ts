@@ -78,7 +78,8 @@ export function providerNameFor(aaguid: string | undefined): string | undefined 
   if (!aaguid) return undefined
   const id = aaguid.toLowerCase()
   if (id === ZERO_AAGUID) return undefined
-  return PROVIDERS[id]?.name ?? (SECURITY_KEY_AAGUIDS.has(id) ? "YubiKey" : undefined)
+  if (Object.hasOwn(PROVIDERS, id)) return PROVIDERS[id]!.name
+  return SECURITY_KEY_AAGUIDS.has(id) ? "YubiKey" : undefined
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
