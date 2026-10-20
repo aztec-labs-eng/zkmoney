@@ -248,7 +248,7 @@ describe("phone shell", () => {
       ...(phone ? ["Requests", "Send"] : ["Send", "Requests"]),
       "Withdraw",
       "Activity",
-      "Groups & Links",
+      "Groups and pots",
       "Settings",
     ])
   })

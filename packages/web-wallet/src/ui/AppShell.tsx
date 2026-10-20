@@ -67,7 +67,7 @@ const NAV_MAIN: NavItem[] = [
   { label: "Requests", icon: "payments-arrows", path: REQUESTS_PATH },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
-  { label: "Groups & Links", icon: "link", path: "/pots" },
+  { label: "Groups and pots", icon: "users-line", path: "/pots" },
 ]
 const NAV_PHONE: NavItem[] = [
   { label: "Home", icon: "home", path: "/" },
@@ -77,7 +77,7 @@ const NAV_PHONE: NavItem[] = [
   { label: "Send", icon: "send", path: "/send" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
-  { label: "Groups & Links", icon: "link", path: "/pots" },
+  { label: "Groups and pots", icon: "users-line", path: "/pots" },
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
 /** Phone tab bar: Home and the four payment actions, in the menu's order. */

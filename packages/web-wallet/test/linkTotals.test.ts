@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** What a pot row on the Groups & Links page says once its balance has been read, and the case a
+/** What a pot row on the Groups and pots page says once its balance has been read, and the case a
  *  device that has not discovered the escrow's notes yet must not claim: "$0.00". */
 import { describe, expect, it } from "vitest"
 import type { SplitLinkStatus } from "@obsidion/core/types"

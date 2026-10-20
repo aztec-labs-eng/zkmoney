@@ -525,7 +525,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                               />
                             }
                           >
-                            {/* `/links…` URLs forward to the Groups & Links surface with their fragment
+                            {/* `/links…` URLs forward to the Groups and pots surface with their fragment
                                 intact. Outside every gate: forwarding a URL needs no PXE. */}
                             {Object.entries(LEGACY_POT_PATHS).map(([from, to]) => (
                               <Route key={from} path={from} element={<LegacyRedirect to={to} />} />

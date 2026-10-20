@@ -69,7 +69,7 @@ function DirectOrEmailLinkView() {
   const [visitor] = useState(() => !loadOnboardedIdentity())
   const handoff = !visitor && decoded !== null
 
-  // A link this browser has opened belongs on the Groups & Links surface, claimed here or not.
+  // A link this browser has opened belongs on the Groups and pots surface, claimed here or not.
   useEffect(() => {
     if (!decoded) return
     rememberLink(accountLocalStorage, {

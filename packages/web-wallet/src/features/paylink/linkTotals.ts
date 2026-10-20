@@ -1,5 +1,5 @@
 /**
- * Live totals for the pot rows on the Groups & Links page. The stored `LinkRecord` carries only
+ * Live totals for the pot rows on the Groups and pots page. The stored `LinkRecord` carries only
  * what was true when the link was first seen, which is why two pots look alike in a list; the money
  * is read from chain here, in the background, and swapped in as each row resolves.
  *

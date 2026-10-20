@@ -1,7 +1,7 @@
 /**
  * An invitation a member has not answered yet, seen from their side: a pot that has yet to be
  * created, or a group they have yet to join. Either way the invite row in chat is the whole of
- * what they hold, so that row IS the pending entry, and it renders in Groups & Links above the
+ * what they hold, so that row IS the pending entry, and it renders in Groups and pots above the
  * live ones.
  *
  * Pairing is by draft id: the invite row id carries it, and the created pot's own message lands
