@@ -96,35 +96,23 @@ export function portalDomain(portal: Address): Promise<PortalDomain> {
   return value
 }
 
-/** The manifest bridge that lists `token`. */
+/** The manifest bridge that lists `token`. A token the cached list lacks is looked up in a fresh fetch. */
 export async function bridgeOfToken(token: string): Promise<OxideEnvTuple> {
   const key = token.toLowerCase()
-  const bridge = (await getManifestBridges(getConfig())).find(
-    (t) => t.l2Token.toLowerCase() === key,
-  )
+  const find = (bridges: OxideEnvTuple[]) => bridges.find((t) => t.l2Token.toLowerCase() === key)
+  const bridge =
+    find(await getManifestBridges(getConfig())) ??
+    find(await getManifestBridges(getConfig(), { fresh: true }))
   if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
   return bridge
 }
 
-const immutablesByToken = new Map<string, Promise<OxideTokenImmutables>>()
-
 /** The immutables of the token at `token`, read off the portal of the bridge that lists it. */
-export function oxideTokenImmutablesOf(
+export async function oxideTokenImmutablesOf(
   token: AztecAddress | string,
 ): Promise<OxideTokenImmutables> {
-  const key = token.toString().toLowerCase()
-  let value = immutablesByToken.get(key)
-  if (!value) {
-    const pending = bridgeOfToken(key).then((bridge) =>
-      tokenImmutables(l1PublicClient(getConfig()), bridge.portal as Address),
-    )
-    immutablesByToken.set(key, pending)
-    pending.catch(() => {
-      if (immutablesByToken.get(key) === pending) immutablesByToken.delete(key)
-    })
-    value = pending
-  }
-  return value
+  const bridge = await bridgeOfToken(token.toString())
+  return tokenImmutables(l1PublicClient(getConfig()), bridge.portal as Address)
 }
 
 /** The portal `token`'s immutables commit to. */
