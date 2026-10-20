@@ -554,6 +554,10 @@ async function attributeFunding(
     patch.tokenAddress = fundedWith.address
     patch.tokenSymbol = fundedWith.symbol
     patch.tokenDecimals = fundedWith.decimals
+    if (current) {
+      const row = sipaRowByFunding(deps.rows, fundedWith.address)
+      patch.fee = feeOnRow(deps, current, current.intent, row, undefined)
+    }
   }
   // Backfill the display identity so third-party deposits thread under a
   // contact; a connected-session identity is never overwritten.
@@ -1101,10 +1105,6 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
     if (read.status !== "fulfilled") return undefined
     return bigMax(read.value, BigInt(stored?.registrationFee ?? 0)).toString()
   }
-  // The row a record's fee was priced on: its token's, or before any token, the default one.
-  const pricedRow = (stored: SIPADepositRecord) =>
-    (stored.tokenAddress && sipaRowByFunding(deps.rows, stored.tokenAddress)) ||
-    defaultRow(deps, intent)
   const feeBreakdown = async (row: SipaRow): Promise<Partial<SIPADepositRecord>> => {
     const stored = deps.store.get(sipaAddress) ?? record
     if (stored?.fee != null) return {}
@@ -1118,7 +1118,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
   const repriceIfUnpriced = async () => {
     const stored = deps.store.get(sipaAddress) ?? record
     if (!stored || stored.fee != null) return
-    const patch = await feeBreakdown(pricedRow(stored))
+    const patch = await feeBreakdown(pricedRow(deps, stored, intent))
     if (Object.keys(patch).length === 0) return
     await deps.store.upsert(sipaAddress, { ...patch, phase: stored.phase })
   }
@@ -1202,20 +1202,16 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
     // sweepable, or the registration's schedule is not in hand. The balance is recorded and the
     // phase held for a pass that can price it.
     const undecided = !priced || schedule === null
-    const stored = deps.store.get(sipaAddress) ?? record
-    // A fee priced on another row is not this balance's: it goes until this row is priced.
-    const repriced = stored?.fee != null && pricedRow(stored) !== fundedRow
+    const fundedFee = priced
+      ? routes.find((r) => r.token === fundedWith)!.fee.toString()
+      : undefined
     // Capture the gross funding + fee here — the third-party flow has no hook
     // to stamp them, and this is the only point both are in hand before a
     // sweep overwrites `amount` with the net. An unpriced pass writes neither, and the UI shows
     // the gross until a later pass reads the fee.
     const funded = {
       amount: formatUnits(funding.balance, fundedWith.decimals),
-      ...(priced
-        ? { fee: routes.find((r) => r.token === fundedWith)!.fee.toString() }
-        : repriced
-        ? { fee: undefined }
-        : {}),
+      fee: feeOnRow(deps, deps.store.get(sipaAddress) ?? record, intent, fundedRow, fundedFee),
       tokenAddress: fundedWith.address,
       rowToken:
         fundedRow && fundedRow.token.address !== fundedWith.address
@@ -1415,19 +1411,9 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
             fundingTokenDecimals: swept.token.decimals,
           }),
     })
-    // The record's fee is its latest sweep's: the one the funding probe stamped while the sweep
-    // settles on the row it priced, the sweep's row's own otherwise.
-    const pricedHere = (row: SipaRow) => {
-      const stored = deps.store.get(sipaAddress) ?? record
-      return stored?.fee != null && pricedRow(stored) === row ? stored.fee : undefined
-    }
-    const rowFee = async (row: SipaRow) => pricedHere(row) ?? (await sweepFee(row))
-    const recordFee = (row: SipaRow, fee: string | undefined): Partial<SIPADepositRecord> => {
-      if (pricedHere(row) !== undefined) return {}
-      if (fee !== undefined) return { fee }
-      // The stored fee was priced on another row; a later pass prices this one.
-      return (deps.store.get(sipaAddress) ?? record)?.fee != null ? { fee: undefined } : {}
-    }
+    // A sweep's fee is its own row's, read for this pass; the record's fee is its latest sweep's.
+    const rowFee = async (row: SipaRow) =>
+      feeOnRow(deps, deps.store.get(sipaAddress) ?? record, intent, row, await sweepFee(row))
 
     // A sweep claimed before the ledger existed gets its entry from the reads a claim makes.
     // Isolated: the ledger only reports, and a failed read leaves it to the next scan from the start.
@@ -1469,7 +1455,6 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
     const markClaimed = async (row: SipaRow) => {
       claimedIndexes.add(indexKey)
       const fee = await rowFee(row)
-      const fees = recordFee(row, fee)
       const entry = ledgerEntry(row, fee)
       const patch = credited(row)
       run.claimed(
@@ -1481,7 +1466,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
             ...patch,
             claimedInboxIndexes: Array.from(claimedIndexes),
             sweeps: withSweep(stored?.sweeps, entry),
-            ...fees,
+            fee,
             // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
             reorgEpoch: stored?.reorgEpoch,
           })
@@ -1509,7 +1494,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
         )
         const pending: Partial<SIPADepositRecord> = {
           ...credited(row),
-          ...recordFee(row, await rowFee(row)),
+          fee: await rowFee(row),
         }
         run.record(
           landing(async () => {
@@ -1606,6 +1591,32 @@ function defaultRow(deps: SipaDepositSyncDeps, intent: SIPADepositRecord["intent
     rows[0] ||
     deps.rows[0]!
   )
+}
+
+/** The row a record's stored fee was priced on: its funds' row, or before any funds, the default one. */
+function pricedRow(
+  deps: SipaDepositSyncDeps,
+  stored: SIPADepositRecord,
+  intent: SIPADepositRecord["intent"],
+): SipaRow {
+  return sipaRowByFunding(deps.rows, stored.tokenAddress) ?? defaultRow(deps, intent)
+}
+
+/**
+ * The fee a record names once its funds or its sweep sit on `row`: `fresh`, read off that row, else the
+ * stored fee when it was priced on that row. A fee priced on another row goes until a pass prices this one.
+ */
+function feeOnRow(
+  deps: SipaDepositSyncDeps,
+  stored: SIPADepositRecord | null,
+  intent: SIPADepositRecord["intent"],
+  row: SipaRow | undefined,
+  fresh: string | undefined,
+): string | undefined {
+  if (fresh !== undefined) return fresh
+  return stored?.fee != null && row && pricedRow(deps, stored, intent) === row
+    ? stored.fee
+    : undefined
 }
 
 /** What a sweep through `row` credits: the row's portal, L2 token and token. */
