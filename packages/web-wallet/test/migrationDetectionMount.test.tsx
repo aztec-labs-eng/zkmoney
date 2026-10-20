@@ -50,7 +50,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     runMetadataMigration: h.runMetadata,
     readSavingsVault: async () => "0x" + "0e".repeat(20),
     // One sUSDS is worth 1.2 DAI.
-    readSavingsPosition: async () => ({ sharePrice: 12n * 10n ** 17n }),
+    readSavingsPrice: async () => ({ sharePrice: 12n * 10n ** 17n }),
   }
 })
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about the sheet's content.

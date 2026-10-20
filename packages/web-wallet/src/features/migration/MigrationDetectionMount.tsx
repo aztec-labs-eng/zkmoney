@@ -27,7 +27,7 @@ import {
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
-  readSavingsPosition,
+  readSavingsPrice,
   readSavingsVault,
   runMetadataMigration,
   savingsValue,
@@ -358,7 +358,7 @@ export function MigrationDetectionMount() {
         try {
           const client = l1PublicClient(getConfig())
           const vault = await readSavingsVault(client, destination.portal as `0x${string}`)
-          prices.set(portal, (await readSavingsPosition(client, vault, 0n)).sharePrice)
+          prices.set(portal, (await readSavingsPrice(client, vault)).sharePrice)
         } catch (error) {
           failed = true
           console.warn(`[migration] share price read failed for ${destination.portal}:`, error)
