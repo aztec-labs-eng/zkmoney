@@ -2,9 +2,11 @@ import {
   TagValidationError,
   type RegistryTagResolution,
 } from "../core/services/RegistryTagResolver.js"
+import { normalizeGroupTag } from "../core/services/groups/ledgerTypes.js"
 import { normalizeTag } from "../utils/normalizeTag.js"
 import type { ClaimedTagVerifier } from "./ConnectBackReceiver.js"
 import type { ITagForwardResolver } from "./receiverTypes.js"
+import type { OwnAuthor } from "./requestReceiverTypes.js"
 
 /**
  * Sender-tag forward resolution over an injected Registry resolver — always a fresh registry
@@ -59,4 +61,17 @@ export function createClaimedTagVerifier(
 export function hasAddress(addresses: readonly string[], address: string): boolean {
   const needle = address.toLowerCase()
   return addresses.some((a) => a.toLowerCase() === needle)
+}
+
+/**
+ * `own` when a message this wallet's inbox sent stands on this wallet's own tag; such a message
+ * skips the registry binding. `own` is only ever set from the authenticated sender inbox.
+ */
+export function ownClaim(
+  own: OwnAuthor | undefined,
+  tag: string | null | undefined,
+): OwnAuthor | null {
+  if (!own) return null
+  const claimed = normalizeGroupTag(tag)
+  return claimed.length > 0 && claimed === normalizeGroupTag(own.tag) ? own : null
 }

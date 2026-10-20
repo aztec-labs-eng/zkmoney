@@ -2,7 +2,9 @@
  * Verified ingestion of the pot savings messages. A `pot-payout-ticket` is stored only when this device
  * holds the pot, the sender's tag binds to the DM peer and to the roster member at the claimed slot,
  * and the slot's pot key signed it for this chain. A `pot-paid` reaches whoever a pot paid by tag, in
- * the pot or not, so only its sender binding is checked; the claim itself proves the rest.
+ * the pot or not, so only its sender binding is checked; the claim itself proves the rest. This
+ * wallet's own ticket, sent from another of its devices, is stored as `mine`; its own `pot-paid`
+ * went to someone else and is ignored.
  */
 import type {
   AztecPotPaidContent,
@@ -11,9 +13,9 @@ import type {
 } from "@obsidion/sdk"
 import type { PotTicketStore } from "../core/storages/PotTicketStore.js"
 import type { PotRosterResolver, PotSenderBindingResolver } from "./PotSignatureIngest.js"
-import type { RequestReceiveStatus } from "./requestReceiverTypes.js"
+import type { OwnAuthor, RequestReceiveStatus } from "./requestReceiverTypes.js"
 import type { RequestReceiverLogger } from "./RequestReceiver.js"
-import { hasAddress } from "./tagForwardResolver.js"
+import { hasAddress, ownClaim } from "./tagForwardResolver.js"
 
 export interface PotTicketVerifier {
   /** Checks the ticket against the slot's pot key, the profile's executor and factory, and its expiry
@@ -48,8 +50,11 @@ export class PotSavingsIngest {
   async ingest(
     content: AztecPotPayoutTicketContent | AztecPotPaidContent,
     senderXmtpAddresses: readonly string[] | undefined,
+    own?: OwnAuthor,
   ): Promise<RequestReceiveStatus> {
+    const self = ownClaim(own, content.senderTag)
     if (content.kind === "pot-paid") {
+      if (self) return { status: "ignored", reason: "own-message" }
       const gate = await this.bound(content.senderTag, senderXmtpAddresses)
       if (gate) return gate
       if (!this.sinks.paid) return { status: "ignored", reason: "pot-savings-unavailable" }
@@ -63,8 +68,14 @@ export class PotSavingsIngest {
     const memberAddress = roster.memberAddresses[content.memberIndex]
     const pubkey = roster.signerPubkeys[content.memberIndex]
     if (!memberAddress || !pubkey) return { status: "ignored", reason: "invalid-pot-savings" }
-    const gate = await this.bound(content.senderTag, senderXmtpAddresses, memberAddress)
-    if (gate) return gate
+    if (self) {
+      if (self.l2Address.toLowerCase() !== memberAddress.toLowerCase()) {
+        return { status: "ignored", reason: "sender-binding-mismatch" }
+      }
+    } else {
+      const gate = await this.bound(content.senderTag, senderXmtpAddresses, memberAddress)
+      if (gate) return gate
+    }
 
     let valid
     try {
@@ -84,7 +95,7 @@ export class PotSavingsIngest {
       {
         memberIndex: content.memberIndex,
         ticket: content.ticket,
-        senderTag: content.senderTag,
+        ...(self ? { mine: true } : { senderTag: content.senderTag }),
         receivedAt: Date.now(),
       },
       this.now(),

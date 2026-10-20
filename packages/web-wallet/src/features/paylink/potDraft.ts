@@ -86,6 +86,12 @@ export function newPotDraftId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+/** When the draft was started, read off its id. */
+export function potDraftStartedAt(draftId: string): number | undefined {
+  const ms = Number(draftId.split("-")[0])
+  return Number.isSafeInteger(ms) && ms > 0 ? ms : undefined
+}
+
 // ── Invite link ──────────────────────────────────────────────────────────────
 //
 // `<origin>/join#<draftId>.<creatorTag>.<mode>`: enough for the invitee's wallet to send the same

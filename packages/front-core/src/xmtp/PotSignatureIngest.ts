@@ -4,6 +4,8 @@
  * on the DM peer's inbox AND to the roster address at the claimed slot, (3) the proposal is well
  * formed for the roster and hashes to the wire's `proposalHash`, and (4) the Schnorr check against
  * the roster-committed pubkey passes. Chain binding is injected so this stays platform-neutral.
+ * This wallet's own signature, sent from another of its devices, binds by its own address instead
+ * of the registry and is stored as `mine`.
  */
 import {
   computePotProposalHash,
@@ -14,9 +16,9 @@ import {
 } from "@obsidion/sdk"
 import type { PotSignatureRow, PotSignatureStore } from "../core/storages/PotSignatureStore.js"
 import { potKindOf, type PotKind } from "../core/potKind.js"
-import type { RequestReceiveStatus } from "./requestReceiverTypes.js"
+import type { OwnAuthor, RequestReceiveStatus } from "./requestReceiverTypes.js"
 import type { RequestReceiverLogger } from "./RequestReceiver.js"
-import { hasAddress } from "./tagForwardResolver.js"
+import { hasAddress, ownClaim } from "./tagForwardResolver.js"
 
 /** Roster of a pot this device holds a link for: member L2 addresses + signer pubkeys, in slot order. */
 export interface PotRoster {
@@ -75,6 +77,7 @@ export class PotSignatureIngest {
   async ingest(
     content: AztecPotSignatureContent,
     senderXmtpAddresses: readonly string[] | undefined,
+    own?: OwnAuthor,
   ): Promise<RequestReceiveStatus> {
     const roster = await this.roster.resolvePotRoster(content.potAddress)
     if (!roster) return { status: "ignored", reason: "unknown-pot" }
@@ -91,24 +94,33 @@ export class PotSignatureIngest {
       return { status: "ignored", reason: "invalid-pot-signature" }
     }
 
-    let identity
-    try {
-      identity = await this.binding.resolveTagIdentity(content.senderTag)
-    } catch (cause) {
-      this.logger.warn("[PotSignatureIngest] binding resolver threw", { cause: String(cause) })
-      return { status: "deferred", reason: "binding-resolver-unavailable" }
-    }
-    if (!identity?.xmtpAddress) return { status: "ignored", reason: "sender-unresolved" }
-    if (
-      !identity.l2Address ||
-      !hasAddress(senderXmtpAddresses ?? [], identity.xmtpAddress) ||
-      identity.l2Address.toLowerCase() !== memberAddress.toLowerCase()
-    ) {
-      this.logger.warn("[PotSignatureIngest] sender binding mismatch — signature dropped", {
-        tag: content.senderTag,
-        memberIndex: content.memberIndex,
-      })
-      return { status: "ignored", reason: "sender-binding-mismatch" }
+    const self = ownClaim(own, content.senderTag)
+    let senderXmtpAddress: string | undefined
+    if (self) {
+      if (self.l2Address.toLowerCase() !== memberAddress.toLowerCase()) {
+        return { status: "ignored", reason: "sender-binding-mismatch" }
+      }
+    } else {
+      let identity
+      try {
+        identity = await this.binding.resolveTagIdentity(content.senderTag)
+      } catch (cause) {
+        this.logger.warn("[PotSignatureIngest] binding resolver threw", { cause: String(cause) })
+        return { status: "deferred", reason: "binding-resolver-unavailable" }
+      }
+      if (!identity?.xmtpAddress) return { status: "ignored", reason: "sender-unresolved" }
+      if (
+        !identity.l2Address ||
+        !hasAddress(senderXmtpAddresses ?? [], identity.xmtpAddress) ||
+        identity.l2Address.toLowerCase() !== memberAddress.toLowerCase()
+      ) {
+        this.logger.warn("[PotSignatureIngest] sender binding mismatch — signature dropped", {
+          tag: content.senderTag,
+          memberIndex: content.memberIndex,
+        })
+        return { status: "ignored", reason: "sender-binding-mismatch" }
+      }
+      senderXmtpAddress = identity.xmtpAddress
     }
 
     let verdict
@@ -135,8 +147,9 @@ export class PotSignatureIngest {
       memberIndex: content.memberIndex,
       pubkey,
       signature: content.signature,
-      senderTag: content.senderTag,
-      senderXmtpAddress: identity.xmtpAddress,
+      ...(self
+        ? { mine: true }
+        : { senderTag: content.senderTag, senderXmtpAddress: senderXmtpAddress! }),
       receivedAt: Date.now(),
     }
     const { inserted } = await this.store.addIfAbsent(content.potAddress, row)

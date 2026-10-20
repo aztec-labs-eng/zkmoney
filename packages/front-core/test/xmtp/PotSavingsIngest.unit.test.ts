@@ -50,19 +50,36 @@ const ticketMessage = (validUntil: number, sig?: string) =>
 function harness(verify: () => Promise<boolean> = async () => true) {
   const tickets = new PotTicketStore(new InMemoryStorageAdapter())
   const paid: AztecPotPaidContent[] = []
+  const lookups: string[] = []
   const ingest = new PotSavingsIngest(
     tickets,
     { resolvePotRoster: async (address) => (address === POT ? roster : null) },
     { verify },
-    { resolveTagIdentity: async () => ({ xmtpAddress: PEER, l2Address: MEMBERS[1] }) },
+    {
+      resolveTagIdentity: async (tag) => (
+        lookups.push(tag), { xmtpAddress: PEER, l2Address: MEMBERS[1] }
+      ),
+    },
     {
       paid: async (c) => (paid.push(c), true),
     },
     undefined,
     () => NOW,
   )
-  return { tickets, ingest, paid }
+  return { tickets, ingest, paid, lookups }
 }
+
+const potPaid = (senderTag = "bob") =>
+  buildPotPaid({
+    networkId: "aztec-sandbox",
+    portal: "0x" + "66".repeat(20),
+    escrow: "0x" + "77".repeat(20),
+    nonce: "0x" + "03".repeat(32),
+    salt: "0x" + "08".repeat(32),
+    recoverySalt: "0x" + "09".repeat(32),
+    amountAtomic: 5n,
+    senderTag,
+  }) as AztecPotPaidContent
 
 describe("PotSavingsIngest", () => {
   it("keeps a verified ticket for its slot, newest first, and drops expired ones", async () => {
@@ -178,5 +195,53 @@ describe("PotSavingsIngest", () => {
     // A row that has a ticket keeps it.
     await join.ingest(joinWith(ticket(NOW + 100)), [PEER])
     expect((await store.list(POT))[0]?.payoutTicket?.validUntil).toBe(NOW - 100)
+  })
+})
+
+describe("PotSavingsIngest — this wallet's own messages from its other device", () => {
+  const own = { tag: "bob", l2Address: MEMBERS[1]! }
+  const ALICE_PEER = "0xpeeralice"
+
+  it("stores its own ticket as mine with no registry read; a repeat is a duplicate", async () => {
+    const { tickets, ingest, lookups } = harness()
+    const message = ticketMessage(NOW + 100)
+    expect(await ingest.ingest(message, [ALICE_PEER], own)).toEqual({
+      status: "accepted",
+      kind: "pot-payout-ticket",
+    })
+    expect(lookups).toEqual([])
+    const [row] = await tickets.list(POT, NOW, 1)
+    expect(row).toMatchObject({ memberIndex: 1, mine: true })
+    expect(row!.senderTag).toBeUndefined()
+    expect(await ingest.ingest(message, [ALICE_PEER], own)).toEqual({ status: "duplicate" })
+  })
+
+  it("refuses its own ticket for another slot, or one that does not verify", async () => {
+    const message = ticketMessage(NOW + 100)
+    expect(
+      await harness().ingest.ingest(message, [ALICE_PEER], { tag: "bob", l2Address: MEMBERS[0]! }),
+    ).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
+    expect(await harness(async () => false).ingest.ingest(message, [ALICE_PEER], own)).toEqual({
+      status: "ignored",
+      reason: "invalid-pot-savings",
+    })
+  })
+
+  it("ignores its own pot-paid: that money went to someone else", async () => {
+    const { ingest, paid, lookups } = harness()
+    expect(await ingest.ingest(potPaid(), [ALICE_PEER], own)).toEqual({
+      status: "ignored",
+      reason: "own-message",
+    })
+    expect(paid).toEqual([])
+    expect(lookups).toEqual([])
+  })
+
+  it("still hands on a peer's pot-paid", async () => {
+    const { ingest, paid } = harness()
+    expect(
+      await ingest.ingest(potPaid(), [PEER], { tag: "alice", l2Address: MEMBERS[0]! }),
+    ).toEqual({ status: "accepted", kind: "pot-paid" })
+    expect(paid).toHaveLength(1)
   })
 })

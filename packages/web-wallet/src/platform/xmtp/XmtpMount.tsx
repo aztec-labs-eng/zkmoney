@@ -44,6 +44,7 @@ import { accountLocalStorage } from "../storage/accountLocalStorage"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createGroupLedgerIngest,
+  createOwnInboxResolver,
   createPotJoinIngest,
   createPotSavingsIngest,
   createPotSignatureIngest,
@@ -153,7 +154,8 @@ async function mountReceivePipeline(
 
   // Sender-, binding- and verification-gated — see RequestReceiver. Pot signatures are checked
   // against the pot's committed roster before they are stored — see PotSignatureIngest; group-ledger
-  // entries against the group's roster — see GroupLedgerIngest.
+  // entries against the group's roster — see GroupLedgerIngest. What this account sent from its
+  // other devices arrives here too and is told apart by the authenticated sender inbox.
   const requestReceiver = new RequestReceiver(
     createRequestStoreWrites(RequestStorage.get()),
     receiverLogger,
@@ -173,6 +175,7 @@ async function mountReceivePipeline(
       getWallet,
       receiverLogger,
     ),
+    createOwnInboxResolver(client),
   )
 
   // Pot and group messages that name a pot or member this device does not know yet wait here.

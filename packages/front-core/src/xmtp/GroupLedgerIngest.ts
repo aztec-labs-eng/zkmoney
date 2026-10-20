@@ -14,6 +14,9 @@
  *  - a paid edge must be one a stored round actually calls for, at the amount it calls for, so
  *    nobody clears their own debt by announcing a transfer nobody agreed to. An edge no round calls
  *    for counts only when an approved pot payout settled it (see `verifyPotPayoutEdge`).
+ *
+ * An entry this wallet sent from another of its devices (`own`, see `ownClaim`) skips the registry
+ * binding and those two gates, which guard against other members, but still needs its signature.
  */
 
 import {
@@ -64,8 +67,12 @@ import {
 import type { GroupLedgerStore } from "../core/storages/GroupLedgerStore.js"
 import type { PotSenderBindingResolver } from "./PotSignatureIngest.js"
 import type { RequestReceiverLogger } from "./RequestReceiver.js"
-import { hasAddress } from "./tagForwardResolver.js"
-import type { RequestIgnoreReason, RequestReceiveStatus } from "./requestReceiverTypes.js"
+import { hasAddress, ownClaim } from "./tagForwardResolver.js"
+import type {
+  OwnAuthor,
+  RequestIgnoreReason,
+  RequestReceiveStatus,
+} from "./requestReceiverTypes.js"
 
 export { isGroupLedgerKind }
 export type { GroupLedgerWireKind }
@@ -147,6 +154,7 @@ export class GroupLedgerIngest {
   async ingest(
     content: unknown,
     senderXmtpAddresses: readonly string[] | undefined,
+    own?: OwnAuthor,
   ): Promise<RequestReceiveStatus> {
     const kind = (content as { kind?: unknown } | null)?.kind
     if (!isGroupLedgerKind(kind)) return ignored("invalid-group-entry")
@@ -162,7 +170,8 @@ export class GroupLedgerIngest {
     }
     if (!roster) return ignored("unknown-group")
 
-    const gate = await this.senderGate(roster, content, senderXmtpAddresses)
+    const self = ownClaim(own, ledgerAuthorTag(content))
+    const gate = await this.senderGate(roster, content, senderXmtpAddresses, self)
     if (gate) return gate
 
     switch (kind) {
@@ -171,9 +180,9 @@ export class GroupLedgerIngest {
       case "group-expense-void":
         return this.ingestVoid(groupId, roster, content)
       case "group-settlement":
-        return this.ingestRound(groupId, roster, content)
+        return this.ingestRound(groupId, roster, content, self)
       case "group-settled":
-        return this.ingestSettledEdge(groupId, roster, content)
+        return this.ingestSettledEdge(groupId, roster, content, self)
       case "group-message":
         return this.ingestMessage(groupId, roster, content)
       case "group-reaction":
@@ -181,7 +190,7 @@ export class GroupLedgerIngest {
       case "group-nudge":
         return this.ingestNudge(groupId, roster, content)
       case "group-pot":
-        return this.ingestPot(groupId, roster, content)
+        return this.ingestPot(groupId, roster, content, self)
     }
   }
 
@@ -195,17 +204,26 @@ export class GroupLedgerIngest {
     return typeof pubkey === "string" && pubkey.length > 0 ? pubkey : null
   }
 
-  /** The tag the message stands on must bind to the DM peer's inbox and sit in the roster. */
+  /** The tag the message stands on must bind to the DM peer's inbox (or be this wallet's own) and
+   * sit in the roster. */
   private async senderGate(
     roster: GroupLedgerRoster,
     content: unknown,
     senderXmtpAddresses: readonly string[] | undefined,
+    self: OwnAuthor | null,
   ): Promise<RequestReceiveStatus | null> {
     const senderTag = normalizeGroupTag(ledgerAuthorTag(content))
     if (senderTag.length === 0) return ignored("invalid-group-entry")
 
     const slot = roster.memberTags.findIndex((t) => normalizeGroupTag(t) === senderTag)
     if (slot < 0) return ignored("not-a-group-member")
+
+    if (self) {
+      const memberAddress = roster.memberAddresses?.[slot]
+      return memberAddress && memberAddress.toLowerCase() !== self.l2Address.toLowerCase()
+        ? ignored("sender-binding-mismatch")
+        : null
+    }
 
     let identity
     try {
@@ -273,6 +291,7 @@ export class GroupLedgerIngest {
     groupId: string,
     roster: GroupLedgerRoster,
     content: unknown,
+    self: OwnAuthor | null,
   ): Promise<RequestReceiveStatus> {
     const round = parseGroupSettlementWire(content)
     if (!round || round.groupId !== groupId) return ignored("invalid-group-entry")
@@ -280,6 +299,12 @@ export class GroupLedgerIngest {
     const pubkey = this.pubkeyFor(roster, round.proposedBy)
     if (!pubkey) return ignored("not-a-group-member")
     if (!(await this.verifier.verifyRound(round, pubkey))) return ignored("invalid-group-entry")
+
+    // This wallet proposed it on another device, against a ledger this one may not fully hold.
+    if (self && ownClaim(self, round.proposedBy)) {
+      const { inserted } = await this.store.addRound(groupId, round)
+      return inserted ? { status: "accepted", kind: "group-settlement" } : { status: "duplicate" }
+    }
 
     const ledger = await this.store.list(groupId)
     // Checked against the ledger as it stood when the round went out. Its own paid edges are left
@@ -309,13 +334,18 @@ export class GroupLedgerIngest {
     groupId: string,
     roster: GroupLedgerRoster,
     content: unknown,
+    self: OwnAuthor | null,
   ): Promise<RequestReceiveStatus> {
     const edge = parseGroupSettledWire(content)
     if (!edge || edge.groupId !== groupId) return ignored("invalid-group-entry")
 
     const ledger = await this.store.list(groupId)
-    const round = resolveSettledEdgeRound(edge, ledger.rounds)
-    if (!round) return this.ingestPayoutEdge(groupId, roster, content, edge, ledger)
+    // This wallet's own edge may name a round this device has not received yet.
+    const round = resolveSettledEdgeRound(edge, ledger.rounds) ?? (self ? edge.round : null)
+    if (!round) {
+      if (self) return ignored("invalid-group-entry")
+      return this.ingestPayoutEdge(groupId, roster, content, edge, ledger, self)
+    }
 
     // Only the payer announces their own transfer. Without a signature the binding gate is the only
     // evidence, and it only speaks for the sender — so the sender must be the payer.
@@ -324,23 +354,19 @@ export class GroupLedgerIngest {
     if (edge.signature) {
       // A pot payout can settle a round someone opened in Settle up; its executor signs that edge.
       if (!(await this.verifier.verifySettledEdge(edge, pubkey))) {
-        return this.ingestPayoutEdge(groupId, roster, content, edge, ledger)
+        return this.ingestPayoutEdge(groupId, roster, content, edge, ledger, self)
       }
     } else if (normalizeGroupTag(ledgerAuthorTag(content)) !== normalizeGroupTag(edge.fromTag)) {
       return ignored("invalid-group-entry")
     }
 
-    const { inserted } = await this.store.addSettledEdge(groupId, {
-      ...edge,
-      round,
-      settledAt: edge.settledAt ?? Date.now(),
-    })
-    return inserted ? { status: "accepted", kind: "group-settled" } : { status: "duplicate" }
+    return this.storeSettledEdge(groupId, edge, round)
   }
 
   /**
    * An edge a pot payout settled. Whoever ran the payout announces it, so the sender's key signs;
    * the evidence is the approved payout and this device's own ledger, not the announcer's word.
+   * This wallet's own announcement needs only its signature.
    */
   private async ingestPayoutEdge(
     groupId: string,
@@ -348,8 +374,10 @@ export class GroupLedgerIngest {
     content: unknown,
     edge: GroupSettledEdge,
     ledger: Awaited<ReturnType<GroupLedgerWrites["list"]>>,
+    self: OwnAuthor | null,
   ): Promise<RequestReceiveStatus> {
-    if (!edge.round || !edge.signature || !this.potPayouts) {
+    const round = edge.round
+    if (!round || !edge.signature || (!self && !this.potPayouts)) {
       return ignored("settlement-plan-mismatch")
     }
     const pubkey = this.pubkeyFor(roster, ledgerAuthorTag(content) ?? "")
@@ -357,9 +385,10 @@ export class GroupLedgerIngest {
     if (!(await this.verifier.verifySettledEdge(edge, pubkey))) {
       return ignored("invalid-group-entry")
     }
+    if (self) return this.storeSettledEdge(groupId, edge, round)
     let payouts: PotPayoutEvidence[]
     try {
-      payouts = await this.potPayouts.resolvePotPayouts(groupId, edge.round)
+      payouts = await this.potPayouts!.resolvePotPayouts(groupId, round)
     } catch (cause) {
       this.logger.warn("[GroupLedgerIngest] pot payout resolver threw", { cause: String(cause) })
       return ignored("settlement-plan-mismatch")
@@ -368,19 +397,27 @@ export class GroupLedgerIngest {
       groupId,
       roster: roster.memberTags,
       expenses: ledger.expenses,
-      settled: ledger.settled.filter((e) => e.round !== edge.round),
+      settled: ledger.settled.filter((e) => e.round !== round),
     })
     if (!verdict.ok) {
       this.logger.warn("[GroupLedgerIngest] pot payout edge refused", {
         groupId,
-        round: edge.round,
+        round,
         reason: verdict.reason,
       })
       return ignored("settlement-plan-mismatch")
     }
+    return this.storeSettledEdge(groupId, edge, round)
+  }
+
+  private async storeSettledEdge(
+    groupId: string,
+    edge: GroupSettledEdge,
+    round: string,
+  ): Promise<RequestReceiveStatus> {
     const { inserted } = await this.store.addSettledEdge(groupId, {
       ...edge,
-      round: edge.round,
+      round,
       settledAt: edge.settledAt ?? Date.now(),
     })
     return inserted ? { status: "accepted", kind: "group-settled" } : { status: "duplicate" }
@@ -443,12 +480,14 @@ export class GroupLedgerIngest {
     groupId: string,
     roster: GroupLedgerRoster,
     content: unknown,
+    self: OwnAuthor | null,
   ): Promise<RequestReceiveStatus> {
     const pot = parseGroupPotWire(content)
     if (!pot || pot.groupId !== groupId) return ignored("invalid-group-entry")
     const pubkey = this.pubkeyFor(roster, pot.by)
     if (!pubkey) return ignored("not-a-group-member")
-    if (groupPotProblem(pot, roster)) return ignored("invalid-group-entry")
+    // This device's roster may still lack a member the starting device had.
+    if (!self && groupPotProblem(pot, roster)) return ignored("invalid-group-entry")
     if (!(await this.verifier.verifyPot(pot, pubkey))) return ignored("invalid-group-entry")
     const { inserted } = await this.store.addPot(groupId, pot)
     return inserted ? { status: "accepted", kind: "group-pot" } : { status: "duplicate" }

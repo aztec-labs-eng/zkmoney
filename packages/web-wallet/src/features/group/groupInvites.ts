@@ -39,7 +39,8 @@ export interface GroupXmtpDeps {
 
 const label = (member: GroupMember): string => member.name ?? `@${member.tag}`
 
-function inviteRow(
+/** The creator's outgoing row for one member's invite; joins flip it. */
+export function groupInviteRow(
   groupId: string,
   member: GroupMember,
   networkId: string,
@@ -98,7 +99,7 @@ export async function sendGroupInvites(
     targets.map(async (member) => {
       await deps.store
         .addIfAbsent(
-          inviteRow(group.groupId, member, deps.networkId, deps.token.decimals, group.name),
+          groupInviteRow(group.groupId, member, deps.networkId, deps.token.decimals, group.name),
         )
         .catch(() => {})
       if (!deps.broadcaster) {

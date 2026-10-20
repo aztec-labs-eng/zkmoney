@@ -2,14 +2,15 @@
  * Verified ingestion of `pot-join` attestations. Stored only when this device holds the pot, the
  * sender's tag binds to the DM peer and to the roster member at the claimed slot, the attested
  * member is that roster member, and the signature checks against the slot's committed pot key over
- * the join message. Chain binding is injected, as for pot signatures.
+ * the join message. Chain binding is injected, as for pot signatures. This wallet's own join, sent
+ * from another of its devices, binds by its own address and is stored as `mine`.
  */
 import type { AztecPotJoinContent, PayoutTicketWire } from "@obsidion/sdk"
 import type { PotJoinRow, PotJoinStore } from "../core/storages/PotJoinStore.js"
 import type { PotRosterResolver, PotSenderBindingResolver } from "./PotSignatureIngest.js"
-import type { RequestReceiveStatus } from "./requestReceiverTypes.js"
+import type { OwnAuthor, RequestReceiveStatus } from "./requestReceiverTypes.js"
 import type { RequestReceiverLogger } from "./RequestReceiver.js"
-import { hasAddress } from "./tagForwardResolver.js"
+import { hasAddress, ownClaim } from "./tagForwardResolver.js"
 
 export interface PotJoinVerifier {
   /** Checks the Schnorr signature over the join message for this chain. Throw when the chain
@@ -46,6 +47,7 @@ export class PotJoinIngest {
   async ingest(
     content: AztecPotJoinContent,
     senderXmtpAddresses: readonly string[] | undefined,
+    own?: OwnAuthor,
   ): Promise<RequestReceiveStatus> {
     const roster = await this.roster.resolvePotRoster(content.potAddress)
     if (!roster) return { status: "ignored", reason: "unknown-pot" }
@@ -55,20 +57,27 @@ export class PotJoinIngest {
       return { status: "ignored", reason: "invalid-pot-join" }
     }
 
-    let identity
-    try {
-      identity = await this.binding.resolveTagIdentity(content.senderTag)
-    } catch (cause) {
-      this.logger.warn("[PotJoinIngest] binding resolver threw", { cause: String(cause) })
-      return { status: "deferred", reason: "binding-resolver-unavailable" }
-    }
-    if (!identity?.xmtpAddress) return { status: "ignored", reason: "sender-unresolved" }
-    if (
-      !identity.l2Address ||
-      !hasAddress(senderXmtpAddresses ?? [], identity.xmtpAddress) ||
-      identity.l2Address.toLowerCase() !== memberAddress.toLowerCase()
-    ) {
-      return { status: "ignored", reason: "sender-binding-mismatch" }
+    const self = ownClaim(own, content.senderTag)
+    if (self) {
+      if (self.l2Address.toLowerCase() !== memberAddress.toLowerCase()) {
+        return { status: "ignored", reason: "sender-binding-mismatch" }
+      }
+    } else {
+      let identity
+      try {
+        identity = await this.binding.resolveTagIdentity(content.senderTag)
+      } catch (cause) {
+        this.logger.warn("[PotJoinIngest] binding resolver threw", { cause: String(cause) })
+        return { status: "deferred", reason: "binding-resolver-unavailable" }
+      }
+      if (!identity?.xmtpAddress) return { status: "ignored", reason: "sender-unresolved" }
+      if (
+        !identity.l2Address ||
+        !hasAddress(senderXmtpAddresses ?? [], identity.xmtpAddress) ||
+        identity.l2Address.toLowerCase() !== memberAddress.toLowerCase()
+      ) {
+        return { status: "ignored", reason: "sender-binding-mismatch" }
+      }
     }
 
     let valid
@@ -111,7 +120,7 @@ export class PotJoinIngest {
       l1Account: content.l1Account.toLowerCase(),
       signature: content.signature,
       ...(payoutTicket && { payoutTicket }),
-      senderTag: content.senderTag,
+      ...(self ? { mine: true } : { senderTag: content.senderTag }),
       receivedAt: Date.now(),
     }
     const { inserted } = await this.store.addIfAbsent(content.potAddress, row)

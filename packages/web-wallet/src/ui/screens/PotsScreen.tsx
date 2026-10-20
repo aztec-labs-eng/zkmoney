@@ -6,10 +6,11 @@ import { Card, GlassCircleButton, Icon, IconCircle, PrimaryGradientButton } from
 import { getConfig } from "../../config/env"
 import { GroupAvatar, GroupListRows, GroupPage } from "../../features/group/GroupListRows"
 import { useGroupPotFragments } from "../../features/group/groupPot"
-import { listGroups, type GroupRecord } from "../../features/group/groupStore"
+import { GROUP_RECORDS_KEY, listGroups, type GroupRecord } from "../../features/group/groupStore"
 import { syncGroupsFromRequests } from "../../features/group/groupSync"
 import {
   forgetLink,
+  LINK_RECORDS_KEY,
   listLinkRecords,
   type LinkRecord,
   type LinkRecordFlavor,
@@ -28,7 +29,11 @@ import {
 } from "../../features/paylink/pendingPots"
 import { loadPotDraft } from "../../features/paylink/potDraft"
 import { decodeSplitFragment } from "../../features/paylink/splitLink"
-import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
+import {
+  accountLocalStorage,
+  accountNamespacedKey,
+} from "../../platform/storage/accountLocalStorage"
+import { walletStorage } from "../../platform/storage/walletStorage"
 import { useBack } from "../hooks"
 
 const FLAVOR_LABELS: Record<LinkRecordFlavor, string> = {
@@ -126,6 +131,18 @@ export function PotsScreen() {
     read()
     return RequestStorage.get().subscribe(read)
   }, [])
+
+  // A pot or roster this wallet's other device sent lands in these indexes with no request row.
+  useEffect(
+    () =>
+      walletStorage.onCommit((ops) => {
+        const keys = [LINK_RECORDS_KEY, GROUP_RECORDS_KEY].map(accountNamespacedKey)
+        if (!ops.some(([key]) => keys.includes(key))) return
+        setStored(listLinkRecords(accountLocalStorage))
+        setGroups(listGroups(accountLocalStorage))
+      }),
+    [],
+  )
 
   const pending = pendingPotRows(requests)
   // A group whose invite is still unanswered shows as the invite, not as a group: joining is what

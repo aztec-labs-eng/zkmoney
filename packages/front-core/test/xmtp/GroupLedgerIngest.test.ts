@@ -70,17 +70,23 @@ interface HarnessOptions {
   rosterOverride?: GroupLedgerRoster | null
   rosterThrows?: boolean
   bindingThrows?: boolean
+  /** Whose key a settled edge's signature verifies under; any key when unset. */
+  edgeSigner?: string
 }
 
 function harness(options: HarnessOptions = {}) {
   const store = new GroupLedgerStore(new InMemoryStorageAdapter())
   /** Records which pubkey each entry was checked against, so the roster binding is observable. */
   const checked: string[] = []
+  const lookups: string[] = []
   const verifier: GroupEntryVerifier = {
     verifyExpense: async (_e, pubkey) => (checked.push(pubkey), options.valid ?? true),
     verifyVoid: async (_v, pubkey) => (checked.push(pubkey), options.valid ?? true),
     verifyRound: async (_r, pubkey) => (checked.push(pubkey), options.valid ?? true),
-    verifySettledEdge: async (_s, pubkey) => (checked.push(pubkey), options.valid ?? true),
+    verifySettledEdge: async (_s, pubkey) => (
+      checked.push(pubkey),
+      (options.valid ?? true) && (options.edgeSigner === undefined || pubkey === options.edgeSigner)
+    ),
     verifyMessage: async (_m, pubkey) => (checked.push(pubkey), options.valid ?? true),
     verifyReaction: async (_r, pubkey) => (checked.push(pubkey), options.valid ?? true),
     verifyNudge: async (_n, pubkey) => (checked.push(pubkey), options.valid ?? true),
@@ -95,7 +101,8 @@ function harness(options: HarnessOptions = {}) {
       },
     },
     {
-      resolveTagIdentity: async () => {
+      resolveTagIdentity: async (tag) => {
+        lookups.push(tag)
         if (options.bindingThrows) throw new Error("registry down")
         return options.identity === undefined ? { xmtpAddress: PEER } : options.identity
       },
@@ -103,7 +110,7 @@ function harness(options: HarnessOptions = {}) {
     undefined,
     verifier,
   )
-  return { store, ingest, checked }
+  return { store, ingest, checked, lookups }
 }
 
 describe("GroupLedgerIngest — expenses", () => {
@@ -531,6 +538,126 @@ describe("GroupLedgerIngest — settled edges", () => {
     await h.ingest.ingest(settledWire(), [PEER])
     expect(await h.ingest.ingest(settledWire({ txHash: "0xbb" }), [PEER])).toEqual({
       status: "duplicate",
+    })
+  })
+})
+
+describe("GroupLedgerIngest — this wallet's own entries from its other device", () => {
+  // Alice's second device reads the copies of what her first device sent bob.
+  const own = { tag: "alice", l2Address: "0xalice" }
+  const BOB = "0xpeerbob"
+  const ownRound = (overrides: Record<string, unknown> = {}) => ({
+    kind: "group-settlement",
+    requestId: "grp-round-g1-r-own",
+    groupId: GROUP,
+    round: "r-own",
+    edges: [{ fromTag: "bob", toTag: "alice", amountAtomic: "2000" }],
+    proposedBy: "alice",
+    proposedAt: 1_700_000_100_000,
+    senderTag: "alice",
+    signature: SIG,
+    ...overrides,
+  })
+
+  it("stores its own expense with no registry read, checked against its own roster key", async () => {
+    const h = harness()
+    expect(await h.ingest.ingest(expenseWire(), [BOB], own)).toEqual({
+      status: "accepted",
+      kind: "group-expense",
+    })
+    expect(h.lookups).toEqual([])
+    expect(h.checked).toEqual(["0xpk-alice"])
+    expect(await h.ingest.ingest(expenseWire(), [BOB], own)).toEqual({ status: "duplicate" })
+    expect(await h.store.listExpenses(GROUP)).toHaveLength(1)
+  })
+
+  it("still drops its own entry when the signature does not verify", async () => {
+    const h = harness({ valid: false })
+    expect(await h.ingest.ingest(expenseWire(), [BOB], own)).toEqual({
+      status: "ignored",
+      reason: "invalid-group-entry",
+    })
+    expect(await h.store.listExpenses(GROUP)).toEqual([])
+  })
+
+  it("refuses its own entry when the roster seats another account in its slot", async () => {
+    const withAddresses = { ...roster, memberAddresses: ["0xsomeoneelse", "0xbob", "0xcarol"] }
+    expect(
+      await harness({ rosterOverride: withAddresses }).ingest.ingest(expenseWire(), [BOB], own),
+    ).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
+    const mine = { ...roster, memberAddresses: ["0xALICE", "0xbob", "0xcarol"] }
+    expect(
+      await harness({ rosterOverride: mine }).ingest.ingest(expenseWire(), [BOB], own),
+    ).toMatchObject({ status: "accepted" })
+  })
+
+  it("takes the peer path for another member's entry, and for its own tag from another inbox", async () => {
+    const h = harness()
+    expect(
+      await h.ingest.ingest(expenseWire({ recordedBy: "bob", senderTag: "bob" }), [BOB], own),
+    ).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
+    expect(await h.ingest.ingest(expenseWire(), [BOB])).toEqual({
+      status: "ignored",
+      reason: "sender-binding-mismatch",
+    })
+    expect(h.lookups).toEqual(["bob", "alice"])
+  })
+
+  it("reports an unknown group, so its own entry parks until the group arrives", async () => {
+    expect(
+      await harness({ rosterOverride: null }).ingest.ingest(expenseWire(), [BOB], own),
+    ).toEqual({ status: "ignored", reason: "unknown-group" })
+  })
+
+  it("keeps its own round although this device's ledger disagrees; a peer's is still refused", async () => {
+    const h = harness()
+    expect(await h.ingest.ingest(ownRound(), [BOB], own)).toEqual({
+      status: "accepted",
+      kind: "group-settlement",
+    })
+    expect(h.checked).toEqual(["0xpk-alice"])
+    expect(await h.ingest.ingest(ownRound(), [BOB], own)).toEqual({ status: "duplicate" })
+
+    const peer = harness({ identity: { xmtpAddress: BOB } })
+    expect(
+      await peer.ingest.ingest(ownRound({ proposedBy: "bob", senderTag: "bob" }), [BOB]),
+    ).toEqual({ status: "ignored", reason: "settlement-plan-mismatch" })
+    // Its own tag on someone else's proposal is not its own round.
+    expect(
+      await harness().ingest.ingest(ownRound({ proposedBy: "bob" }), [BOB], own),
+    ).toMatchObject({ reason: "settlement-plan-mismatch" })
+  })
+
+  it("keeps its own paid edge under the round it names before this device holds the round", async () => {
+    const h = harness()
+    const edge = settledWire({ fromTag: "alice", toTag: "bob", senderTag: "alice", round: "r-own" })
+    expect(await h.ingest.ingest(edge, [BOB], own)).toEqual({
+      status: "accepted",
+      kind: "group-settled",
+    })
+    expect((await h.store.list(GROUP)).settled[0]).toMatchObject({ round: "r-own", amount: 2000n })
+    expect(await h.ingest.ingest(edge, [BOB], own)).toEqual({ status: "duplicate" })
+
+    const noRound = settledWire({ fromTag: "alice", toTag: "bob", senderTag: "alice" })
+    expect(await harness().ingest.ingest(noRound, [BOB], own)).toEqual({
+      status: "ignored",
+      reason: "invalid-group-entry",
+    })
+  })
+
+  it("keeps an edge it announced as a payout's runner without the payout evidence", async () => {
+    const h = harness({ edgeSigner: "0xpk-alice" })
+    const edge = settledWire({ fromTag: "bob", toTag: "carol", senderTag: "alice", round: "r-pot" })
+    expect(await h.ingest.ingest(edge, [BOB], own)).toEqual({
+      status: "accepted",
+      kind: "group-settled",
+    })
+    expect(h.checked).toEqual(["0xpk-bob", "0xpk-alice"])
+
+    const forged = harness({ edgeSigner: "0xpk-mallory" })
+    expect(await forged.ingest.ingest(edge, [BOB], own)).toEqual({
+      status: "ignored",
+      reason: "invalid-group-entry",
     })
   })
 })

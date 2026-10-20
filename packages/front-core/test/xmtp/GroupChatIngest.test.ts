@@ -314,6 +314,65 @@ describe("GroupLedgerIngest — real signatures", () => {
   })
 })
 
+describe("GroupLedgerIngest — this wallet's own chat from its other device, real signatures", () => {
+  const ALICE = new Fr(111n)
+  const MALLORY = new Fr(222n)
+  const BOB_PEER = "0xpeerbob"
+  const own = { tag: "alice", l2Address: "0xalice" }
+
+  it("lands what its own pot key signed with no registry read, and still refuses a forged signer", async () => {
+    const store = new GroupLedgerStore(new InMemoryStorageAdapter())
+    const lookups: string[] = []
+    const ingest = new GroupLedgerIngest(
+      store,
+      {
+        resolveGroupRoster: async () => ({
+          memberTags: ["alice", "bob"],
+          signerPubkeys: [
+            encodePotPubkey(await derivePotSigningPubkey(ALICE)),
+            encodePotPubkey(await derivePotSigningPubkey(new Fr(333n))),
+          ],
+        }),
+      },
+      { resolveTagIdentity: async (tag) => (lookups.push(tag), { xmtpAddress: "0xpeeralice" }) },
+    )
+    const draft = { groupId: GROUP, id: "m1", text: "hi", sentBy: "alice", sentAt: 1 }
+    const good = buildGroupMessage({
+      groupId: GROUP,
+      messageId: "m1",
+      text: "hi",
+      sentBy: "alice",
+      sentAt: 1,
+      signature: await signMessage(ALICE, draft),
+    })
+    expect(await ingest.ingest(good, [BOB_PEER], own)).toEqual({
+      status: "accepted",
+      kind: "group-message",
+    })
+    expect(await ingest.ingest(good, [BOB_PEER], own)).toEqual({ status: "duplicate" })
+
+    const forged = buildGroupMessage({
+      groupId: GROUP,
+      messageId: "m2",
+      text: "pay me",
+      sentBy: "alice",
+      sentAt: 2,
+      signature: await signMessage(MALLORY, { ...draft, id: "m2", text: "pay me", sentAt: 2 }),
+    })
+    expect(await ingest.ingest(forged, [BOB_PEER], own)).toEqual({
+      status: "ignored",
+      reason: "invalid-group-entry",
+    })
+    // Without the own inbox the same signed message is the peer's to vouch for, and bob is not alice.
+    expect(await ingest.ingest({ ...good, messageId: "m3" }, [BOB_PEER])).toEqual({
+      status: "ignored",
+      reason: "sender-binding-mismatch",
+    })
+    expect(lookups).toEqual(["alice"])
+    expect((await store.listChat(GROUP)).messages.map((m) => m.id)).toEqual(["m1"])
+  })
+})
+
 describe("RequestReceiver routing", () => {
   it("hands the chat kinds to the group ingest, not the request store", async () => {
     const h = harness()

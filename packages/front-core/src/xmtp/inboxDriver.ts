@@ -70,6 +70,7 @@ export interface RequestReceiverLike {
   process(input: {
     content: AztecPaymentRequestContent
     senderXmtpAddresses: string[]
+    senderInboxId?: string
   }): Promise<RequestReceiveStatus>
 }
 
@@ -1042,6 +1043,7 @@ export class XmtpInboxReceiverDriver {
           requestResult = await this.opts.requestReceiver.process({
             content: requestContent,
             senderXmtpAddresses: requestSenders,
+            ...(msg.senderInboxId ? { senderInboxId: msg.senderInboxId } : {}),
           })
         } catch (err) {
           // The receiver never throws; a throw is treated as deferred — hold
