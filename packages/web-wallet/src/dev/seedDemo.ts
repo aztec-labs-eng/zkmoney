@@ -167,16 +167,16 @@ async function seedContactsAndRequests(
 /**
  * What this origin already holds, named for the refusal message — or null when it holds nothing
  * but the demo's own prior seed. Both halves of the app's onboarded definition count: the claimed
- * handle AND the MSK-root passkey breadcrumb. An onboarding that died between the two leaves only
- * the breadcrumb, and the passkey behind it is still a real account key.
+ * handle AND the breadcrumb of a passkey that opens it. An onboarding that died between the two
+ * leaves only the breadcrumb, and the passkey behind it is still a real account key.
  */
 async function foreignWalletState(rpId: string): Promise<string | null> {
   const identity = loadWalletIdentity()
   if (identity && identity.address !== DEMO_L2_ADDRESS) {
     return `a wallet identity ("${identity.handle}")`
   }
-  const mskRoot = await new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId).getMskRoot()
-  if (mskRoot && mskRoot.l2Address !== DEMO_L2_ADDRESS) return "a passkey for another account"
+  const opening = await new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId).getOpeningRecord()
+  if (opening && opening.l2Address !== DEMO_L2_ADDRESS) return "a passkey for another account"
   return null
 }
 

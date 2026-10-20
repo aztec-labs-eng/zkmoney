@@ -86,9 +86,9 @@ export function UnlockGate({ children }: { children: ReactNode }) {
       try {
         await tracked.run((own) =>
           getAuthService().unlock(
-            (msk, pubkeyHex) =>
+            (msk, passkeys) =>
               obsidionWallet
-                .deriveAccountAddress(msk, [pubkeyHex])
+                .deriveAccountAddress(msk, passkeys)
                 .then((address) => address.toString()),
             { signal: controller.signal, own, ...(phone ? { phone } : {}) },
           ),

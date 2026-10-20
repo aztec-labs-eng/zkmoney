@@ -99,9 +99,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
   }
 })
 
-const { enterWithPasskey, reusePasskeyAccount, PasskeyMismatchError } = await import(
-  "../src/features/onboarding/oxideOnboarding"
-)
+const { enterWithPasskey, reusePasskeyAccount, PasskeyMismatchError, isCommittedFailure } =
+  await import("../src/features/onboarding/oxideOnboarding")
 const { GateCancelledError, isGateCancelled } = await import(
   "../src/features/identity/ceremonyGate"
 )
@@ -112,6 +111,9 @@ const sibling = Fr.random()
 const ADDR = `0x${"aa".repeat(32)}`
 const REAL = "ab".repeat(64)
 const WRONG = "cd".repeat(64)
+/** Another key of the real account, in its set beside the passkey's. */
+const OTHER = "ef".repeat(64)
+const BACKUP = { account: `0x${"11".repeat(20)}`, envelope: `01${"00".repeat(61)}` }
 const NAME = `0x${"ab".repeat(32)}`
 const NAMELESS = `0x${"0".repeat(64)}`
 /** The L1 account the installed-key read predicts for a master key under the catalog's factory. */
@@ -122,10 +124,10 @@ const account = {
   getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),
 }
 const createObsidionAccount = vi.fn(async () => account)
-/** The account address is a function of the master key AND the signing key: only the real pair derives it. */
-const deriveAccountAddress = vi.fn(async (candidate: Fr, [pubkeyHex]: readonly string[]) => ({
+/** The account address is a function of the master key AND the key set: only a set holding the real key derives it. */
+const deriveAccountAddress = vi.fn(async (candidate: Fr, passkeys: readonly string[]) => ({
   toString: () =>
-    candidate.toString() === msk.toString() && pubkeyHex === REAL ? ADDR : "0xother",
+    candidate.toString() === msk.toString() && passkeys.includes(REAL) ? ADDR : "0xother",
 }))
 const wallet = { deriveAccountAddress, createObsidionAccount } as never
 const config = { rpId: "localhost" } as never
@@ -148,8 +150,8 @@ function installs(pubkeyHex: string) {
   h.readAuthKeys.mockResolvedValue([authKey(pubkeyHex)])
 }
 
-/** A settled recovery for `pubkey`, as `settle` produces. */
-function settled(pubkey: string): RecoverPasskeyResult {
+/** A settled recovery for `pubkey`, as `settle` produces; `passkeys` is the set it was settled with. */
+function settled(pubkey: string, passkeys?: readonly string[]): RecoverPasskeyResult {
   return {
     authProvider: {
       getPubkeys: async () => [
@@ -159,6 +161,7 @@ function settled(pubkey: string): RecoverPasskeyResult {
     } as never,
     credentialId: "cred",
     pubkey,
+    ...(passkeys ? { passkeys } : {}),
     candidates: { first: msk, second: sibling },
     preferredSlot: "first",
     hasPersistedSlot: false,
@@ -169,12 +172,14 @@ function settled(pubkey: string): RecoverPasskeyResult {
 
 /** What `beginRecovery` returns on a fresh browser: both keys, and a settle step to spy on. */
 function unsettled() {
-  const settle = vi.fn(async (pubkey?: string) => {
-    if (pubkey !== undefined && ![REAL, WRONG].includes(pubkey)) {
-      throw new Error("That key is not a candidate of this sign-in's signature")
-    }
-    return settled(pubkey ?? REAL)
-  })
+  const settle = vi.fn(
+    async (pubkey?: string, _attempt?: AbortSignal, passkeys?: readonly string[]) => {
+      if (pubkey !== undefined && ![REAL, WRONG].includes(pubkey)) {
+        throw new Error("That key is not a candidate of this sign-in's signature")
+      }
+      return settled(pubkey ?? REAL, passkeys)
+    },
+  )
   return {
     credentialId: "cred",
     candidates: { first: msk, second: sibling },
@@ -220,8 +225,8 @@ const expectNothingAdopted = () => {
   expect(h.addWebauthnAccount).not.toHaveBeenCalled()
 }
 
-/** The signing keys the wallet was asked to derive under. */
-const keysDerivedUnder = () => new Set(deriveAccountAddress.mock.calls.map(([, [key]]) => key))
+/** Every key of the sets the wallet was asked to derive under. */
+const keysDerivedUnder = () => new Set(deriveAccountAddress.mock.calls.flatMap(([, keys]) => keys))
 
 /** A promise and the functions that settle it. */
 function deferred<T>() {
@@ -296,11 +301,17 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
       signal: expect.anything(),
     })
     expect(gate).toHaveBeenCalledTimes(1)
-    expect(begun.settle).toHaveBeenCalledWith(REAL)
+    expect(begun.settle).toHaveBeenCalledWith(REAL, undefined, [REAL])
     expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
-      expect.objectContaining({ pubkey: REAL }),
+      expect.objectContaining({
+        pubkey: REAL,
+        passkeySet: [REAL],
+        l2Address: ADDR,
+        isMskRoot: true,
+      }),
       expect.any(Function),
     )
+    expect(h.recordRecoveryMetadata.mock.calls[0]![0]).not.toHaveProperty("backup")
     expect(h.commitSecret).toHaveBeenCalledWith(
       expect.objectContaining({ secretKey: msk }),
       expect.any(Function),
@@ -334,7 +345,7 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     await enter(gate)
     expect(h.beginRecovery).toHaveBeenCalledWith({ discover: true, signal: expect.anything() })
     expect(gate).toHaveBeenCalledTimes(1)
-    expect(begun.settle).toHaveBeenCalledWith(REAL)
+    expect(begun.settle).toHaveBeenCalledWith(REAL, undefined, [REAL])
     expect(h.installedNameOf).toHaveBeenCalledWith(REGISTRY, accountOf(sibling))
     expect(h.getCode).toHaveBeenCalledWith(accountOf(msk))
   })
@@ -431,15 +442,43 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     expectNothingAdopted()
   })
 
-  it("a two-key account settles with the matched key in one prompt", async () => {
+  it("a two-key account settles with the matched key in one prompt, and derives under both keys", async () => {
     const begun = unsettled()
     h.beginRecovery.mockResolvedValue(begun)
     installs(REAL)
-    h.readAuthKeys.mockResolvedValue([authKey(REAL), authKey("ef".repeat(64))])
+    h.readAuthKeys.mockResolvedValue([authKey(OTHER), authKey(REAL)])
     const { gate } = gateFor()
     await enter(gate)
     expect(gate).toHaveBeenCalledTimes(1)
-    expect(begun.settle).toHaveBeenCalledWith(REAL)
+    expect(begun.settle).toHaveBeenCalledWith(REAL, undefined, [OTHER, REAL])
+    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, [OTHER, REAL])
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({ pubkey: REAL, passkeySet: [OTHER, REAL], isMskRoot: true }),
+      expect.any(Function),
+    )
+  })
+
+  it("a recovery settled by a backup record is recorded as one, with its set and envelope", async () => {
+    h.beginRecovery.mockResolvedValue({
+      ...settled(REAL, [OTHER, REAL]),
+      backup: BACKUP,
+      expectedAddress: ADDR,
+    })
+    const { gate } = gateFor()
+    const result = await enter(gate)
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+    expect(h.readAuthKeys).not.toHaveBeenCalled()
+    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, [OTHER, REAL])
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pubkey: REAL,
+        passkeySet: [OTHER, REAL],
+        l2Address: ADDR,
+        isMskRoot: false,
+        backup: BACKUP,
+      }),
+      expect.any(Function),
+    )
   })
 
   it("the L1 read's key derives no anchored address: unknown, nothing adopted, no second prompt", async () => {
@@ -698,7 +737,7 @@ describe("a key read still running when the wait ends", () => {
       const second = gateFor()
       await expect(enter(second.gate)).resolves.toMatchObject({ reason: "unclaimed" })
       expect(second.gate).toHaveBeenCalledTimes(1)
-      expect(fresh.settle).toHaveBeenCalledWith(REAL)
+      expect(fresh.settle).toHaveBeenCalledWith(REAL, undefined, [REAL])
       expect(h.commitSecret).toHaveBeenCalledTimes(1)
       expect(stale.settle).not.toHaveBeenCalled()
     })
@@ -793,7 +832,7 @@ describe("a cancelled attempt stops before the adoption", () => {
     const second = gateFor()
     await expect(enter(second.gate)).resolves.toMatchObject({ reason: "unclaimed" })
     expect(second.gate).toHaveBeenCalledTimes(1)
-    expect(fresh.settle).toHaveBeenCalledWith(REAL)
+    expect(fresh.settle).toHaveBeenCalledWith(REAL, undefined, [REAL])
 
     staleCode.resolve("0x6080")
     await drain()
@@ -1035,5 +1074,71 @@ describe("reusePasskeyAccount settles before the address match", () => {
       isGateCancelled,
     )
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("adoption builds the account only after the commit", () => {
+  it("records the set against the derived address, commits, then builds and persists the account", async () => {
+    h.beginRecovery.mockResolvedValue(unsettled())
+    installs(REAL)
+    const order: string[] = []
+    h.recordRecoveryMetadata.mockImplementationOnce(async () => void order.push("record"))
+    h.commitSecret.mockImplementationOnce(async () => {
+      order.push("commit")
+      return true
+    })
+    createObsidionAccount.mockImplementationOnce(async () => {
+      order.push("account")
+      return account
+    })
+    h.addWebauthnAccount.mockImplementationOnce(async () => void order.push("persist"))
+    const { gate } = gateFor()
+    await enter(gate)
+    expect(order).toEqual(["record", "commit", "account", "persist"])
+  })
+
+  it("a commit the store refuses builds no account", async () => {
+    h.beginRecovery.mockResolvedValue(unsettled())
+    installs(REAL)
+    h.commitSecret.mockResolvedValueOnce(false)
+    const { gate } = gateFor()
+    await expect(enter(gate)).rejects.toSatisfy(isGateCancelled)
+    expect(createObsidionAccount).not.toHaveBeenCalled()
+    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+  })
+
+  it("a wallet failure after the commit is reported as committed", async () => {
+    h.beginRecovery.mockResolvedValue(unsettled())
+    installs(REAL)
+    createObsidionAccount.mockRejectedValueOnce(new Error("pxe down"))
+    const { gate } = gateFor()
+    await expect(enter(gate)).rejects.toSatisfy(isCommittedFailure)
+    expect(h.commitSecret).toHaveBeenCalledTimes(1)
+    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+  })
+
+  it("the reuse of a known account takes the same path", async () => {
+    h.beginRecovery.mockResolvedValue(unsettled())
+    const order: string[] = []
+    h.commitSecret.mockImplementationOnce(async () => {
+      order.push("commit")
+      return true
+    })
+    createObsidionAccount.mockImplementationOnce(async () => {
+      order.push("account")
+      return account
+    })
+    const { gate } = gateFor()
+    await reusePasskeyAccount(wallet, ADDR, undefined, gate)
+    expect(order).toEqual(["commit", "account"])
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pubkey: REAL,
+        passkeySet: [REAL],
+        l2Address: ADDR,
+        isMskRoot: true,
+      }),
+      expect.any(Function),
+    )
   })
 })

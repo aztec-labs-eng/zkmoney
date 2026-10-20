@@ -1293,9 +1293,9 @@ export function OnboardingScreen({
       if (!fromPaylink && namelessAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         // The identity's own passkey is the one the session pointers name; a browser with several
-        // roots must not be pinned to the newest. A session with no passkey opens the chooser; only
-        // a tab with no session falls back to the root recorded for this account, and to the open
-        // prompt when it holds none.
+        // opening records must not be pinned to the newest. A session with no passkey opens the
+        // chooser; only a tab with no session falls back to the record that opened this account,
+        // and to the open prompt when it holds none.
         const credentialId = getActiveCredentialId()
         const hints: PasskeyHints = getActiveStorageId()
           ? credentialId

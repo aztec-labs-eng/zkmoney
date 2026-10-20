@@ -80,7 +80,7 @@ import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
 import { UNASKED_PASSKEY_MESSAGE } from "./unaskedPasskey"
 import { type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
-import { type PasskeyAnswer, WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
+import { type PasskeyAnswer, WebPasskeyIdentityMap, opensWallet } from "./WebPasskeyIdentityMap"
 
 /** The package's PRF candidates as the field elements the wallet's anchors compare. */
 const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] => ({
@@ -125,8 +125,14 @@ export type Observation = {
   recordAaguid?: string
 }
 
-/** A recovery result plus the observation the screens read to diagnose a miss. */
-export type WebRecoverResult = RecoverPasskeyResult & { observed?: Observation }
+/**
+ * A recovery result plus the observation the screens read to diagnose a miss, and, when the key
+ * opened the wallet through its envelope, the account and envelope its record keeps.
+ */
+export type WebRecoverResult = RecoverPasskeyResult & {
+  observed?: Observation
+  backup?: RecoveryMetadata["backup"]
+}
 
 /**
  * What a record-anchored mismatch means for the UI. `wrong-key` is a certain wrong key on this
@@ -161,7 +167,12 @@ export type UnsettledRecovery = RecoveredCandidates & {
   pubkeyCandidates: readonly string[]
   /** Which device answered the first assertion; a key-settling second one never overwrites it. */
   observed?: Observation
-  settle: (pubkey?: string, attempt?: AbortSignal) => Promise<WebRecoverResult>
+  /** `passkeys` is the account's whole key set when the caller read it beside `pubkey`. */
+  settle: (
+    pubkey?: string,
+    attempt?: AbortSignal,
+    passkeys?: readonly string[],
+  ) => Promise<WebRecoverResult>
 }
 
 export type BeginRecoveryResult = WebRecoverResult | UnsettledRecovery
@@ -184,9 +195,16 @@ export type StoredAccountSnapshot =
   | { kind: "webauthn"; credentialId: string; pubkey: string; address: string }
   | { kind: "other" }
 
-const hexBytes = (hex: string) => new Uint8Array(Buffer.from(hex.replace(/^0x/i, ""), "hex"))
-const sameHex = (a: string, b: string) =>
-  a.replace(/^0x/i, "").toLowerCase() === b.replace(/^0x/i, "").toLowerCase()
+const normalKey = (hex: string) => hex.replace(/^0x/i, "").toLowerCase()
+const hexBytes = (hex: string) => new Uint8Array(Buffer.from(normalKey(hex), "hex"))
+const sameHex = (a: string, b: string) => normalKey(a) === normalKey(b)
+/** The record's key set in the candidate form; a record without one is its key alone. */
+const setOf = (record: Pick<RecoveryMetadata, "pubkey" | "passkeySet">): string[] =>
+  (record.passkeySet ?? [record.pubkey]).map(normalKey)
+const memberOf = (passkeys: readonly string[], pubkey: string) =>
+  passkeys.some((key) => sameHex(key, pubkey))
+/** The wallet's address derivation from a master key and the account's key set. */
+export type AddressDeriver = (msk: Fr, passkeys: readonly string[]) => Promise<string>
 export type WebAlphaAuthServiceOptions = {
   storage: IStorageAdapter
   /** Production: `"auth.zk.money"` (via related-origins). Dev/e2e: `"localhost"`. */
@@ -265,7 +283,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private sessionWritesInFlight = 0
   /** Set once a commit moves the session under record stores loaded for another account. */
   private staleRecords = false
-  private deriveAddress?: (msk: Fr, pubkeyHex: string) => Promise<string>
+  private deriveAddress?: AddressDeriver
   private readAccount?: () => Promise<StoredAccountSnapshot | null>
   private readonly derivedKeys = new Map<string, Uint8Array>()
 
@@ -442,8 +460,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
     }
   }
 
-  /** The wallet's address derivation from a master key and a signing key; a cache restore proves the key with it. */
-  setAddressDeriver(derive: (msk: Fr, pubkeyHex: string) => Promise<string>): void {
+  /** The wallet's address derivation from a master key and a key set; a cache restore proves the key with it. */
+  setAddressDeriver(derive: AddressDeriver): void {
     this.deriveAddress = derive
   }
 
@@ -452,9 +470,16 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.readAccount = read
   }
 
-  /** A signing provider for a known passkey; no ceremony, so its first signature costs a prompt. */
-  providerFor(passkey: { credentialId: string; pubkeyHex: string }): AlphaAuthProvider {
-    return this.buildProvider(hexBytes(passkey.pubkeyHex), passkey.credentialId)
+  /**
+   * A signing provider for a known passkey inside its account's key set; no ceremony, so its first
+   * signature costs a prompt. A key outside the set throws.
+   */
+  providerFor(passkey: {
+    credentialId: string
+    pubkeyHex: string
+    passkeys: readonly string[]
+  }): AlphaAuthProvider {
+    return this.buildProvider(hexBytes(passkey.pubkeyHex), passkey.credentialId, passkey.passkeys)
   }
 
   /**
@@ -529,10 +554,16 @@ export class WebAlphaAuthService implements AlphaAuthService {
     }
   }
 
-  /** This browser's record for the credential. A rotated signing credential never derives the key. */
-  private async rootRecord(credentialId: string): Promise<RecoveryMetadata | undefined> {
+  /**
+   * This browser's record for the credential, when it opens a wallet with a key inside its own set.
+   * A rotated signing credential never opens one; a record naming a key outside its set could not
+   * sign for the address it names.
+   */
+  private async openingRecord(credentialId: string): Promise<RecoveryMetadata | undefined> {
     const record = await this.identityMap.get(credentialId)
-    if (record && !record.isMskRoot) throw new RotatedCredentialError()
+    if (record && (!opensWallet(record) || !memberOf(setOf(record), record.pubkey))) {
+      throw new RotatedCredentialError()
+    }
     return record
   }
 
@@ -564,18 +595,21 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.heldCreation = { creation, choice }
   }
 
+  /** `passkeys` is the account's key set the signer belongs to; the address derives from it. */
   private recovered(
     assertion: PasskeyAssertResult,
     candidates: RecoverPasskeyResult["candidates"],
     pubkey: Uint8Array,
+    passkeys: readonly string[],
     record: RecoveryMetadata | undefined,
     steered = false,
   ): WebRecoverResult {
     const userHandle = decodeUserHandle(assertion.userHandle)
     return {
-      authProvider: this.buildProvider(pubkey, assertion.credentialId),
+      authProvider: this.buildProvider(pubkey, assertion.credentialId, passkeys),
       credentialId: assertion.credentialId,
       pubkey: Buffer.from(pubkey).toString("hex"),
+      passkeys,
       candidates,
       preferredSlot: preferredSlot(assertion.authenticatorAttachment, record?.prfSlot),
       hasPersistedSlot: record?.prfSlot !== undefined,
@@ -583,14 +617,27 @@ export class WebAlphaAuthService implements AlphaAuthService {
       expectedAddress: record?.l2Address,
       authenticatorType: record?.authenticatorType ?? "platform",
       ...(userHandle ? { userHandle } : {}),
+      ...(record?.backup ? { backup: record.backup } : {}),
       // The device that answered, which the result otherwise drops; a screen reads it to diagnose a
       // miss. On a settled key it names the first assertion, never the salt-free second one.
       observed: this.observationOf(assertion, steered, record),
     }
   }
 
-  private buildProvider(pubkey: Uint8Array, credentialId: string): WebAuthnAlphaAuthProvider {
+  /**
+   * The signer for a key inside `passkeys`, the set its account's address derives from. A key
+   * outside the set is refused here: the set-derived address proves the master key, not the
+   * signer, so nothing later would catch a provider that cannot sign.
+   */
+  private buildProvider(
+    pubkey: Uint8Array,
+    credentialId: string,
+    passkeys: readonly string[],
+  ): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
+    if (!memberOf(passkeys, buf.toString("hex"))) {
+      throw new Error("the signing key is not in its account's passkey set")
+    }
     const sign = makeWebauthnSignFn(
       this.ceremony,
       this.rpId,
@@ -598,19 +645,34 @@ export class WebAlphaAuthService implements AlphaAuthService {
       pubkey,
       this.steeringFor(credentialId),
     )
-    const provider = new WebAuthnAlphaAuthProvider(buf.subarray(0, 32), buf.subarray(32, 64), sign)
+    const provider = new WebAuthnAlphaAuthProvider(
+      buf.subarray(0, 32),
+      buf.subarray(32, 64),
+      sign,
+      passkeys,
+    )
     this.providerCredential.set(provider, credentialId)
     return provider
   }
 
+  /**
+   * The session's signer: the provider the commit or the cache proof installed, else one built from
+   * the session's own record, so a browser holding a root and a backup record for one account signs
+   * with the key that opened the session. Only with no session open does the newest opening record
+   * stand in.
+   */
   async getAuthProvider(): Promise<AlphaAuthProvider | undefined> {
     if (!this.msk) await this.restoreFromCache()
     if (this.authProvider) return this.authProvider
-    const root = await this.identityMap.getMskRoot()
-    if (!root) return undefined
+    const credentialId = getActiveCredentialId()
+    const record = credentialId
+      ? await this.identityMap.get(credentialId)
+      : await this.identityMap.getOpeningRecord()
+    if (!record) return undefined
     this.authProvider = this.buildProvider(
-      new Uint8Array(Buffer.from(root.pubkey, "hex")),
-      root.credentialId,
+      hexBytes(record.pubkey),
+      record.credentialId,
+      setOf(record),
     )
     return this.authProvider
   }
@@ -680,7 +742,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
     }
     this.msk = proof.msk
     this.derivedKeys.clear()
-    this.authProvider = this.buildProvider(hexBytes(proof.record.pubkey), cache.credentialId)
+    this.authProvider = this.buildProvider(
+      hexBytes(proof.record.pubkey),
+      cache.credentialId,
+      setOf(proof.record),
+    )
   }
 
   /**
@@ -719,7 +785,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
       return { kind: "invalid" }
     }
     const record = await this.identityMap.get(cache.credentialId)
-    if (!record?.l2Address || !record.isMskRoot) return { kind: "invalid" }
+    if (!record?.l2Address || !opensWallet(record) || !memberOf(setOf(record), record.pubkey)) {
+      return { kind: "invalid" }
+    }
     let msk: Fr
     try {
       msk = Fr.fromHexString(cache.msk)
@@ -733,7 +801,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     let derived: string
     try {
       snapshot = await readAccount()
-      derived = await deriveAddress(msk, record.pubkey)
+      derived = await deriveAddress(msk, setOf(record))
     } catch {
       return { kind: "unknown" }
     }
@@ -849,13 +917,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
       throw err
     })
     const secretKey = deriveMskFromPrfOutput(prfOutput)
-    const authProvider = this.buildProvider(created.pubkey, created.credentialId)
+    const pubkey = Buffer.from(created.pubkey).toString("hex")
+    const authProvider = this.buildProvider(created.pubkey, created.credentialId, [pubkey])
     this.createdHandles.set(created.credentialId, bytesToBase64Url(created.userHandle))
 
     return {
       authProvider,
       credentialId: created.credentialId,
-      pubkey: Buffer.from(created.pubkey).toString("hex"),
+      pubkey,
       secretKey,
       prfSlot: slot,
       prfAaguid: created.aaguid,
@@ -865,11 +934,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * The credential this origin derives its wallet key from, if one was recorded: the one that
-   * opened `l2Address` when given, so a browser with several roots never pins another account's.
+   * The credential this origin opens its wallet with, if one was recorded: the one that opened
+   * `l2Address` when given, so a browser with several records never pins another account's.
    */
   async rootCredentialId(l2Address?: string): Promise<string | undefined> {
-    return (await this.identityMap.getMskRoot(l2Address))?.credentialId
+    return (await this.identityMap.getOpeningRecord(l2Address))?.credentialId
   }
 
   /** `stillOwns` is checked under the map's lock, so a cancel that landed while waiting writes nothing. */
@@ -995,7 +1064,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * `SessionChangedError`, and whoever changed it owns the tab.
    */
   async unlock(
-    deriveAddress: (msk: Fr, pubkeyHex: string) => Promise<string>,
+    deriveAddress: AddressDeriver,
     options?: { signal?: AbortSignal; own?: PasskeyRequestScope; phone?: boolean },
   ): Promise<void> {
     await this.restoreFromCache()
@@ -1020,7 +1089,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   private async runUnlock(
-    deriveAddress: (msk: Fr, pubkeyHex: string) => Promise<string>,
+    deriveAddress: AddressDeriver,
     signal?: AbortSignal,
     own?: PasskeyRequestScope,
     phone?: boolean,
@@ -1041,7 +1110,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     let msk: Fr
     try {
       msk = await selectRecoveredMsk(recovered, (candidate) =>
-        deriveAddress(candidate, recovered.pubkey),
+        deriveAddress(candidate, recovered.passkeys ?? [recovered.pubkey]),
       )
     } catch (err) {
       throw this.tagRecordMismatch(err, recovered)
@@ -1111,12 +1180,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
   async beginRecovery(request?: string | RecoverPasskeyRequest): Promise<BeginRecoveryResult> {
     const posture = this.posture()
     const asked = typeof request === "string" ? { credentialId: request } : request
-    // A recorded root passkey is named to the authenticator, so the browser never asks the user
-    // to pick one. A discoverable request, and a fresh device (no record), leave the list open, so
-    // the browser's sheet offers every passkey for the relying party.
+    // A recorded passkey is named to the authenticator, so the browser never asks the user to pick
+    // one. A discoverable request, and a fresh device (no record), leave the list open, so the
+    // browser's sheet offers every passkey for the relying party.
     const rootId = asked?.discover
       ? undefined
-      : asked?.credentialId ?? (await this.identityMap.getMskRoot())?.credentialId
+      : asked?.credentialId ?? (await this.identityMap.getOpeningRecord())?.credentialId
     // The record for that credential, when this browser holds one: what it says about reaching the
     // authenticator is what steers the sheet. A credential this browser never saw sends nothing.
     const known = rootId ? await this.identityMap.get(rootId) : undefined
@@ -1130,7 +1199,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       asked?.own,
       asked?.phone,
     )
-    const record = await this.rootRecord(assertion.credentialId)
+    const record = await this.openingRecord(assertion.credentialId)
     // The sheet was held to the recorded credential; an answer from any other is not the session's.
     if (known && !record) throw new Error(UNASKED_PASSKEY_MESSAGE)
     const steered = asked?.phone === true
@@ -1145,9 +1214,15 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const pubkeyCandidates = await candidatePubkeys(assertion)
     if (record) {
       // A record whose key the signature cannot have come from is another credential's.
-      if (!pubkeyCandidates.includes(record.pubkey.toLowerCase()))
-        throw new RotatedCredentialError()
-      return this.recovered(assertion, candidates, hexBytes(record.pubkey), record, steered)
+      if (!pubkeyCandidates.includes(normalKey(record.pubkey))) throw new RotatedCredentialError()
+      return this.recovered(
+        assertion,
+        candidates,
+        hexBytes(record.pubkey),
+        setOf(record),
+        record,
+        steered,
+      )
     }
 
     return {
@@ -1159,13 +1234,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
       credentialId: assertion.credentialId,
       pubkeyCandidates,
       observed: this.observationOf(assertion, steered),
-      settle: async (pubkey?: string, attempt?: AbortSignal) => {
+      settle: async (pubkey?: string, attempt?: AbortSignal, passkeys?: readonly string[]) => {
         if (pubkey !== undefined) {
-          const wanted = pubkey.toLowerCase().replace(/^0x/, "")
+          const wanted = normalKey(pubkey)
           if (!pubkeyCandidates.includes(wanted)) {
             throw new Error("That key is not a candidate of this sign-in's signature")
           }
-          return this.recovered(assertion, candidates, hexBytes(wanted), undefined, steered)
+          const set = passkeys ? passkeys.map(normalKey) : [wanted]
+          return this.recovered(assertion, candidates, hexBytes(wanted), set, undefined, steered)
         }
         // The second assertion signs another random challenge, so the two signatures share exactly
         // one recovered key. It sends no salts and is deliberately left unsteered and unchecked: a
@@ -1179,7 +1255,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
         })
         void this.learnAnswer(second, () => !attempt?.aborted)
         const recoveredKey = await recoverPubkeyFromAssertions(assertion, second)
-        return this.recovered(assertion, candidates, recoveredKey, undefined, steered)
+        const own = Buffer.from(recoveredKey).toString("hex")
+        return this.recovered(assertion, candidates, recoveredKey, [own], undefined, steered)
       },
     }
   }
@@ -1217,7 +1294,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       hint.own,
       hint.phone,
     )
-    const record = await this.rootRecord(assertion.credentialId)
+    const record = await this.openingRecord(assertion.credentialId)
     const steered = hint.phone === true
     let candidates: RecoverPasskeyResult["candidates"]
     try {
@@ -1225,12 +1302,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
     } catch (err) {
       throw this.withObservation(err, assertion, steered, record)
     }
-    const wanted = hint.pubkeyHex.toLowerCase().replace(/^0x/, "")
+    const wanted = normalKey(hint.pubkeyHex)
     if (!(await candidatePubkeys(assertion)).includes(wanted)) throw new HintedKeyMismatchError()
     // This browser's own record for the credential outranks the hint.
     if (record && !sameHex(record.pubkey, wanted)) throw new HintedKeyMismatchError()
-    const pubkey = new Uint8Array(Buffer.from(wanted, "hex"))
-    return this.recovered(assertion, candidates, pubkey, record, steered)
+    const pubkey = hexBytes(wanted)
+    const passkeys = record ? setOf(record) : [wanted]
+    return this.recovered(assertion, candidates, pubkey, passkeys, record, steered)
   }
 
   /**
@@ -1240,25 +1318,25 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * the key already in memory: a caller answering a tap must not start the cache proof, which reads
    * the account and derives its address, on the way to the prompt.
    */
-  async recoverFromCache(options?: {
-    restore?: boolean
-  }): Promise<RecoverPasskeyResult | undefined> {
+  async recoverFromCache(options?: { restore?: boolean }): Promise<WebRecoverResult | undefined> {
     if (!this.msk && options?.restore !== false) await this.restoreFromCache()
     const credentialId = getActiveCredentialId()
     if (!this.msk || !this.authProvider || !credentialId) return undefined
-    const record = await this.rootRecord(credentialId)
+    const record = await this.openingRecord(credentialId)
     if (!record?.l2Address) return undefined
     const slot = record.prfSlot ?? "first"
     return {
       authProvider: this.authProvider,
       credentialId,
       pubkey: record.pubkey,
+      passkeys: setOf(record),
       candidates: { [slot]: this.msk },
       preferredSlot: slot,
       hasPersistedSlot: false,
       candidateSource: "webauthn",
       expectedAddress: record.l2Address,
       authenticatorType: record.authenticatorType ?? "platform",
+      ...(record.backup ? { backup: record.backup } : {}),
     }
   }
 

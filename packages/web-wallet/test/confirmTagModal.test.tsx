@@ -78,6 +78,7 @@ const ROW = {
   pubkeyHex: "ab".repeat(64),
   l2Address: `0x${"ac".repeat(32)}`,
   usertag: "alice",
+  backup: false,
 }
 
 const start = (over: Partial<SignInStart> = {}): SignInStart => ({

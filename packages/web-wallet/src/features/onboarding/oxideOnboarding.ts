@@ -202,21 +202,26 @@ async function persistAccount(account: ObsidionAccount, credentialId: string, pu
 }
 
 /**
- * Adopt a resolved candidate: rebuild the account on this wallet, record the breadcrumb, then
- * commit the MSK and persist the account record — the shared tail of every recovery flow. Only
- * called with a candidate an anchor named. Everything that can fail runs before the session
- * switches, and the identity-map record precedes the commit so a failure after it still leaves a
- * record the next unlock verifies against. `beforeCommit` runs once the account and its record
- * exist and before storage moves to the new account: the last moment the previous account's
- * records can be closed where they live. The attempt's cancel and the caller's `stillOwns` make one
- * ownership predicate, asked before every write and by each store under its own lock: a cancel
- * that landed on the way ends in the cancel, and nothing is written after it.
+ * Adopt a resolved candidate: record the breadcrumb against `derived`, the address the anchors
+ * named, commit the MSK, then build the account on this wallet and persist its record — the shared
+ * tail of every recovery flow. Only called with a candidate an anchor named. The record precedes
+ * the commit so a failure after it still leaves a record the next unlock verifies against.
+ * `beforeCommit` runs once the record exists and before storage moves to the new account: the last
+ * moment the previous account's records can be closed where they live. The account is built only
+ * after the commit, because building it installs its signer on the wallet's account for that
+ * address: two keys of one account derive one address, so a backup sign-in on a browser whose root
+ * session is live would otherwise re-sign the live account before the switch and leave it so when
+ * the attempt is cancelled or fails. A failure past the commit is reported as committed. The
+ * attempt's cancel and the caller's `stillOwns` make one ownership predicate, asked before every
+ * write and by each store under its own lock: a cancel that landed on the way ends in the cancel,
+ * and nothing is written after it.
  */
 async function adoptRecoveredAccount(
   wallet: ObsidionWallet,
-  recovered: RecoverPasskeyResult,
+  recovered: WebRecoverResult,
   msk: Fr,
   slot: PrfSlot,
+  derived: string,
   attempt: AbortSignal,
   beforeCommit?: () => Promise<void>,
   stillOwns?: () => boolean,
@@ -225,15 +230,15 @@ async function adoptRecoveredAccount(
   const owns = () => !attempt.aborted && (stillOwns === undefined || stillOwns())
   const ended = () => !owns()
   if (ended()) throw new GateCancelledError()
-  const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
-  if (ended()) throw new GateCancelledError()
   await auth.recordRecoveryMetadata(
     {
       credentialId: recovered.credentialId,
-      l2Address: account.getAddress().toString(),
+      l2Address: derived,
       pubkey: recovered.pubkey,
       prfSlot: slot,
-      isMskRoot: true,
+      isMskRoot: recovered.backup === undefined,
+      ...(recovered.backup ? { backup: recovered.backup } : {}),
+      passkeySet: recovered.passkeys ?? [recovered.pubkey],
       authenticatorType: "platform",
       transports: recovered.transports,
     },
@@ -246,11 +251,12 @@ async function adoptRecoveredAccount(
   const input = { secretKey: msk, authProvider: recovered.authProvider }
   if ((await auth.commitSecret(input, owns)) === false) throw new GateCancelledError()
   try {
+    const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
     await persistAccount(account, recovered.credentialId, recovered.pubkey)
+    return account
   } catch (err) {
     throw markCommitted(err)
   }
-  return account
 }
 
 /**
@@ -284,9 +290,14 @@ function collectingDeriver(derive: (msk: Fr) => Promise<string>) {
   }
 }
 
-/** `deriveAccountAddress` bound to the wallet and a settled signing key, in the string form every anchor compares. */
-const deriveAddressWith = (wallet: ObsidionWallet, pubkeyHex: string) => async (msk: Fr) =>
-  (await wallet.deriveAccountAddress(msk, [pubkeyHex])).toString()
+/** `deriveAccountAddress` bound to the wallet and the account's key set, in the string form every anchor compares. */
+const deriveAddressWith =
+  (wallet: ObsidionWallet, passkeys: readonly string[]) => async (msk: Fr) =>
+    (await wallet.deriveAccountAddress(msk, passkeys)).toString()
+
+/** The key set a settled recovery derives with: the account's when it was read, else the signer alone. */
+const keySetOf = (recovered: RecoverPasskeyResult): readonly string[] =>
+  recovered.passkeys ?? [recovered.pubkey]
 
 /**
  * Gather the key material the claim + FPC steps need. Call right after
@@ -375,7 +386,7 @@ export type CeremonyRequest = {
  * ceremony described by `request`.
  */
 export type KeySource =
-  | { kind: "cache"; result: RecoverPasskeyResult }
+  | { kind: "cache"; result: WebRecoverResult }
   | { kind: "ceremony-required"; request: CeremonyRequest }
 
 /**
@@ -569,20 +580,20 @@ async function installedKeyFor(
 
 /**
  * Settle a recovery's public key before the master key is resolved: the address depends on both,
- * so the key comes first. `key`, the one the sign-in's L1 accounts installed at registration,
- * settles without a prompt; otherwise the passkey is asked a second time, behind
- * the gate so the user taps before a prompt that would otherwise open seconds after the last one.
- * The attempt's cancel is checked before every step this adds; nothing here writes.
+ * so the key comes first. `installed`, the key the sign-in's L1 accounts installed at registration
+ * with that account's key set, settles without a prompt; otherwise the passkey is asked a second
+ * time, behind the gate so the user taps before a prompt that would otherwise open seconds after
+ * the last one. The attempt's cancel is checked before every step this adds; nothing here writes.
  */
 async function settleRecovery(
   recovered: BeginRecoveryResult,
   gate: CeremonyGate,
   attempt: AbortSignal = attemptFrom(undefined),
-  key?: string,
+  installed?: InstalledKey,
 ): Promise<WebRecoverResult> {
   if (!isUnsettled(recovered)) return recovered
   throwIfCancelled(attempt)
-  if (key) return recovered.settle(key)
+  if (installed) return recovered.settle(installed.pubkeyHex, undefined, installed.passkeys)
   await gate({ again: attempt })
   throwIfCancelled(attempt)
   let settled: WebRecoverResult
@@ -707,17 +718,15 @@ export async function reusePasskeyAccount(
   const owns = () => !attempt?.aborted && !signal?.aborted
   const settled = await settleRecovery(recovered, gate, attempt)
   if (!owns()) throw new GateCancelledError()
-  const picked = await candidateDeriving(
-    settled,
-    expectedL2Address,
-    deriveAddressWith(wallet, settled.pubkey),
-  )
+  const deriver = collectingDeriver(deriveAddressWith(wallet, keySetOf(settled)))
+  const picked = await candidateDeriving(settled, expectedL2Address, deriver.derive)
   if (!picked) throw new PasskeyMismatchError()
   const account = await adoptRecoveredAccount(
     wallet,
     settled,
     picked.msk,
     picked.slot,
+    await deriver.derive(picked.msk),
     attemptFrom(attempt),
     undefined,
     owns,
@@ -1269,14 +1278,9 @@ export async function enterWithPasskey(
     )
     throwIfEnded()
   }
-  const recovered = await settleRecovery(
-    begun,
-    options.gate,
-    attemptFrom(attempt),
-    installedKey?.pubkeyHex,
-  )
+  const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey)
   throwIfEnded()
-  const deriver = collectingDeriver(deriveAddressWith(wallet, recovered.pubkey))
+  const deriver = collectingDeriver(deriveAddressWith(wallet, keySetOf(recovered)))
   const addressesFor = generationAddresses(config, recovered.pubkey)
   const { observed } = recovered
   const auth = getAuthService()
@@ -1320,13 +1324,13 @@ export async function enterWithPasskey(
   // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
   const remembered = strict ? undefined : usertagFor(config.rpId, recovered.credentialId)
 
-  const l2Address = await deriver.derive(msk)
+  const derived = await deriver.derive(msk)
   const identity = requireVerifiedIdentity(
     await resolveOxideIdentity(
       generations,
       deriveBootstrapKey(msk).address,
-      l2Address,
-      addressesFor(msk, l2Address),
+      derived,
+      addressesFor(msk, derived),
     ),
   )
   throwIfEnded()
@@ -1336,6 +1340,7 @@ export async function enterWithPasskey(
       recovered,
       msk,
       slot,
+      derived,
       cancel,
       undefined,
       active,
