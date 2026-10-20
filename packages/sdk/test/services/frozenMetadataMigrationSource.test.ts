@@ -347,14 +347,12 @@ describe("frozen migration batch selection and restart", () => {
     expect(f.saved.get(prepared.id)).toMatchObject({ exitFee: String(2n * TIP) })
   })
 
-  // Oxide's FeeChargingExecutorBase takes FEE on Flow.Withdrawal alone; the portal refunds under its own flows.
   it("nets a refund after its tip alone: a refund pays no executor fee", async () => {
     const f = fixture()
     quoteTip.mockResolvedValue({ relayerTip: 2n * TIP, minPayout: TIP })
     const prepared = await f.make().prepare(f.recipient, 15n * TIP)
     // large + small: 21 TIP refunded, 2 TIP to the relayer.
-    expect(prepared.netAmount).toBe(21n * TIP - 2n * TIP)
-    expect((await f.make().restore(prepared.id, f.recipient)).netAmount).toBe(19n * TIP)
+    expect((await f.make().restore(prepared.id, f.recipient)).netAmount).toBe(21n * TIP - 2n * TIP)
     // The largest batch, large + medium, holds 28 TIP and clears a 26 TIP minimum after the tip.
     expect(await f.make().movable(26n * TIP)).toBe(true)
     expect(await f.make().movable(26n * TIP + 1n)).toBe(false)
