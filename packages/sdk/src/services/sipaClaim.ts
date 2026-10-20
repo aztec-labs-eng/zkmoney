@@ -1,19 +1,12 @@
 /**
- * SIPA claim-input reads + sweep-call builder — the contract-touching
- * primitives of the deposit claim path. The broadcast note carries the
- * `shared_secret_salt` + `resweepable` flag; the claim inputs (inbox leaf
- * index + the amount credited on L2) exist solely in the SIPA's L1 `Sweep`
- * event, and the
- * L1→L2 message key needed for the settlement check lives in the portal's
- * `Deposit` event inside the same sweep transaction. Everything here is a
- * read or a calldata builder; the one L2 write-shaped call
- * (`store_deposit`) is a TokenService method because the token
- * contract lives there.
+ * SIPA reads and sweep-call builders: the contract-touching primitives of the deposit claim path.
+ * The claim inputs (inbox index, credited amount, L1→L2 message key) come from the portal's
+ * `Deposit` event, which `sipaChain.ts` reads for every SIPA at once. The one L2 write-shaped call
+ * (`store_deposit`) is a TokenService method because the token contract lives there.
  */
 
 import type { Address, Hex, PublicClient } from "viem"
 import {
-  decodeEventLog,
   encodeFunctionData,
   erc20Abi,
   multicall3Abi,
@@ -21,18 +14,14 @@ import {
   zeroAddress,
 } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress, type AztecAddress } from "@aztec/aztec.js/addresses"
+import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import { MAX_RPC_LEN } from "@aztec/stdlib/interfaces/api-limit"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
-import {
-  computeDepositMessageHash,
-  computeSiloedDepositMessageNullifier,
-} from "@oxide/oxide-lib/deposit_message_hashing.js"
+import { computeSiloedDepositMessageNullifier } from "@oxide/oxide-lib/deposit_message_hashing.js"
 import {
   SIPAAbi,
-  OxidePortalEventsAbi,
   encodeDeploySIPA,
   encodeRegistrationProofs,
   encodeLegacyRegistrationProofs,
@@ -67,59 +56,10 @@ export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" a
 /** Inner calls per Multicall3 `eth_call`: at ~8k gas each a batch stays far under node gas caps. */
 const BALANCE_CALLS_PER_MULTICALL = 1_000
 
-/** What every deposit of one recipient through one portal shares in its consumed check. */
+/** What every deposit of one recipient through one token shares in its consumed check. */
 export interface SipaDepositClaimScope {
-  l1Portal: Address
-  l1ChainId: bigint
   l2Token: AztecAddress
-  rollupVersion: bigint
-  recipient: AztecAddress
   masterNullifierHidingKey: GrumpkinScalar
-}
-
-/** One swept deposit's claim inputs. */
-export interface SipaDepositClaim {
-  messageSecret: Fr
-  amount: bigint
-  inboxIndex: bigint
-}
-
-/** The siloed nullifier a deposit's claim emits, from its message and the recipient's NHK. */
-async function depositNullifier(scope: SipaDepositClaimScope, claim: SipaDepositClaim) {
-  // oxide-lib currently resolves its Aztec value classes through a second workspace pin. The
-  // values are wire-identical; keep the nominal-version bridge at this package boundary.
-  const messageHash = await computeDepositMessageHash(
-    {
-      l1Portal: EthAddress.fromString(scope.l1Portal),
-      l1ChainId: scope.l1ChainId,
-      l2Portal: scope.l2Token,
-      rollupVersion: scope.rollupVersion,
-    } as never,
-    {
-      sharedSecretSalt: claim.messageSecret,
-      recipient: scope.recipient,
-      amount: claim.amount,
-      messageLeafIndex: new Fr(claim.inboxIndex),
-    } as never,
-  )
-  return computeSiloedDepositMessageNullifier(
-    scope.l2Token as never,
-    messageHash,
-    scope.masterNullifierHidingKey as never,
-  )
-}
-
-/**
- * Chain-authoritative consumed check for one same-rollup SIPA sweep. The nullifier is derived from
- * the deposit message and the recipient's NHK, then looked up at the live rollup tip; no wallet
- * deposit record or local claimed-index list participates.
- */
-export async function isSipaDepositClaimed(
-  node: Pick<AztecNode, "getNullifierMembershipWitness">,
-  params: SipaDepositClaimScope & SipaDepositClaim,
-): Promise<boolean> {
-  const nullifier = await depositNullifier(params, params)
-  return (await node.getNullifierMembershipWitness("latest", nullifier as never)) !== undefined
 }
 
 /**
@@ -130,7 +70,7 @@ export async function isSipaDepositClaimed(
  */
 export async function readSipaDepositsConsumed(
   node: Pick<AztecNode, "findLeavesIndexes">,
-  scope: Pick<SipaDepositClaimScope, "l2Token" | "masterNullifierHidingKey">,
+  scope: SipaDepositClaimScope,
   messageHashes: readonly Hex[],
 ): Promise<boolean[]> {
   const nullifiers = await Promise.all(
@@ -169,55 +109,6 @@ async function sweepScanWindow(
   const to = toBlock ?? (await publicClient.getBlockNumber({ cacheTime: 0 }))
   const from = fromBlock ?? (to > SWEEP_MAX_LOOKBACK_BLOCKS ? to - SWEEP_MAX_LOOKBACK_BLOCKS : 0n)
   return { from, to }
-}
-
-/** A SIPA `Sweep(index, amount)` event plus the tx that emitted it. */
-export interface SipaSweepEvent {
-  /** L1→L2 inbox leaf index — the claim's `inbox_index`. */
-  index: bigint
-  /** The amount credited on L2: gross minus the sweep fee and the portal's cut — the claim's
-   *  `amount`. */
-  amount: bigint
-  blockNumber: bigint
-  /** The deploy-and-sweep tx; its receipt carries the portal `Deposit` event. */
-  txHash: Hex
-}
-
-/**
- * Read a SIPA's `Sweep` events — the ONLY source of the claim inputs.
- *
- * Bounded and chunked rather than one `earliest → latest` sweep: an unbounded range is rejected by
- * every rate-limited RPC and is slow even where it is allowed. A SIPA can be topped up and re-swept,
- * so this returns EVERY sweep in the window, not just the newest — each inbox index claims
- * independently, and stopping at the first hit would strand the earlier ones.
- *
- * Pass `fromBlock` when the caller knows when the deposit was funded; the default look-back is
- * finite, so a sweep older than it is invisible here. Pass `toBlock` to pin the upper bound —
- * one head shared across many SIPAs, and the value a caller persists as scanned-through.
- */
-export async function readSweepEvents(
-  publicClient: PublicClient,
-  sipa: Address,
-  fromBlock?: bigint,
-  toBlock?: bigint,
-): Promise<SipaSweepEvent[]> {
-  const window = await sweepScanWindow(publicClient, fromBlock, toBlock)
-  const logs = await chunkedContractEvents(
-    publicClient,
-    { address: sipa, abi: SIPAAbi, eventName: "Sweep" },
-    window.from,
-    window.to,
-  )
-  return logs.map(toSweepEvent)
-}
-
-function toSweepEvent(log: unknown): SipaSweepEvent {
-  const { args, blockNumber, transactionHash } = log as {
-    args: { index: bigint; amount: bigint }
-    blockNumber: bigint
-    transactionHash: Hex
-  }
-  return { index: args.index, amount: args.amount, blockNumber, txHash: transactionHash }
 }
 
 /** An ERC-20 `Transfer` into a SIPA — the funding-attribution source. */
@@ -400,42 +291,6 @@ export async function readSipaHoldingsAtHead(
       balances.get(sipa.toLowerCase())!.set(token.toLowerCase(), answer.result as bigint)
   })
   return { timestamp: stamp.result as bigint, balances }
-}
-
-/**
- * Extract the L1→L2 message key for one swept deposit from the sweep tx's
- * receipt: the portal's `Deposit` event whose inbox `index` matches the
- * `Sweep`'s. A relayer batch can carry several sweeps in one Multicall3 tx,
- * so matching on the leaf index (not "first event") is load-bearing.
- * Returns null when no matching event exists (wrong tx / wrong portal).
- */
-export async function readDepositMessageKey(
-  publicClient: PublicClient,
-  portal: Address,
-  txHash: Hex,
-  inboxIndex: bigint,
-): Promise<Fr | null> {
-  const receipt = await publicClient.getTransactionReceipt({ hash: txHash })
-  for (const log of receipt.logs) {
-    if (log.address.toLowerCase() !== portal.toLowerCase()) continue
-    let decoded: { args: { key: Hex; index: bigint } }
-    try {
-      decoded = decodeEventLog({
-        abi: OxidePortalEventsAbi,
-        eventName: "Deposit",
-        topics: log.topics,
-        data: log.data,
-      }) as never as { args: { key: Hex; index: bigint } }
-    } catch {
-      // Not a Deposit event — skip. (Only the decode is guarded: a matching
-      // event with a key outside the field must throw, not vanish.)
-      continue
-    }
-    if (decoded.args.index === inboxIndex) {
-      return Fr.fromHexString(decoded.args.key)
-    }
-  }
-  return null
 }
 
 /** Where a SIPA's current funding sits between the deposit floor and the per-transaction cap. */
