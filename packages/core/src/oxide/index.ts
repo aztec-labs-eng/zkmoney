@@ -421,15 +421,15 @@ function sameLineage(entry: Record<string, unknown>, pinned: OxideEnvTuple): boo
   )
 }
 
-/** The pinned entry as a tuple, with the mainnet gate applied when `opts` says so. */
+/** The pinned entry as a tuple. With `opts`, the mainnet gate holds its whole deployment, every bridge and the table. */
 export function extractPinnedOxideEnvTuple(
   manifest: unknown,
   profile: Pick<OxideEnvProfile, "portal">,
   opts?: ExtractOxideEnvTupleOptions,
 ): { tuple: OxideEnvTuple; timestampMs: number } {
-  const parsed = parseDeployment(selectDeployment(manifest, { portal: profile.portal }))
-  if (opts) assertProdOxideTuple(parsed.tuple, opts)
-  return parsed
+  if (!opts) return parseDeployment(selectDeployment(manifest, { portal: profile.portal }))
+  const { pinned, timestampMs } = pinnedOxideDeployment(manifest, profile, opts)
+  return { tuple: pinned.tuple, timestampMs }
 }
 
 /** The pinned deployment, its pinned bridge, and the pinned entry's `updatedAt`. */

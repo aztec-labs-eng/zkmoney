@@ -3,6 +3,7 @@ import { test } from "node:test"
 import { Network } from "../dist/constants/index.js"
 import {
   OxideManifestValidationError,
+  loadOxideManifestTuple,
   bridgeByPortal,
   bridgeByToken,
   extractPinnedOxideEnvTuple,
@@ -216,4 +217,20 @@ test("table rows answer by portal, by fee token and by intent", () => {
   assert.equal(sipaIntentRow(table, "metadata", USDC), undefined)
   assert.equal(rowSweepFee(table.rows[1], "deposit"), 5n)
   assert.equal(rowSweepFee(table.rows[1], "registration"), undefined)
+})
+
+test("the mainnet tuple read gates the pinned bridge's siblings too", async () => {
+  const manifest = twoBridges()
+  delete manifest.deployments[0].bridges[1].plainWithdrawalExecutor
+
+  await assert.rejects(
+    loadOxideManifestTuple({
+      manifestUrl: "https://oxide.example/manifest.json",
+      portal: DAI_PORTAL,
+      network: Network.MAINNET,
+      expectedGitSha: GIT_SHA,
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => manifest }),
+    }),
+    /plainWithdrawalExecutor/,
+  )
 })
