@@ -55,6 +55,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => TUPLE,
+  getFeeTokenBridgeTuple: async () => TUPLE,
   l1PublicClient: () => ({}),
 }))
 vi.mock("../src/config/classArtifacts", () => ({
