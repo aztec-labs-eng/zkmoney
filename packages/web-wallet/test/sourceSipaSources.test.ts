@@ -40,7 +40,6 @@ describe("sourceSipaSources", () => {
     await sourceSipaSources({
       chain: { kind: "generation", session: { address: "account", sipaSources } as never },
       tuple,
-      current: {} as never,
       publicClient,
       masterSecret: {} as never,
       scanHead: 42n,

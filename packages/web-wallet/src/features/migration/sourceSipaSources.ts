@@ -28,8 +28,6 @@ export interface SourceSipaScan {
   /** Where the deployment's rollup is read. */
   chain: SourceChain
   tuple: OxideEnvTuple
-  /** The live deployment, whose resolver record a same-rollup roll re-points. */
-  current: OxideEnvTuple
   publicClient: PublicClient
   masterSecret: Parameters<typeof deriveStealthKey>[0]
   /** One L1 head bounds every scan of one pass. */

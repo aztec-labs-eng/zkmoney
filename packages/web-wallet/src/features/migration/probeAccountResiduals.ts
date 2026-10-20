@@ -138,7 +138,6 @@ export async function probeAccountResiduals(
         sourceSipaSources({
           chain: await chainFor(tuple),
           tuple,
-          current,
           publicClient,
           masterSecret: msk,
           scanHead,
