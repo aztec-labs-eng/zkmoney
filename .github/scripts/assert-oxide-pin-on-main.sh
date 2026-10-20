@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Fail when the committed `vendor/oxide` pin is not an ancestor of oxide's `main`.
+# Fail when the committed `vendor/oxide` pin is not an ancestor of oxide's `main`,
+# or of `OXIDE_BRANCH` when set.
 #
 # A pin reachable only from an unmerged oxide branch builds fine and passes every
 # other gate, so it goes unnoticed until a downstream branch pins something else
@@ -47,8 +48,8 @@ case "$status" in
     cat <<MSG
 Remedy — one of:
   * Land the oxide work on ${OXIDE_BRANCH} and re-pin to the merged SHA.
-  * If the pin is deliberately ahead of merge, this PR is not ready for
-    next/main. Add the 'pin-pre-merge' label to record that and unblock,
+  * If the pin is deliberately ahead of merge, this PR is not ready to
+    merge. Add the 'pin-pre-merge' label to record that and unblock,
     then drop the label once oxide has merged.
 Ancestry: https://github.com/${OXIDE_REPO}/compare/${OXIDE_BRANCH}...${pin}
 MSG
