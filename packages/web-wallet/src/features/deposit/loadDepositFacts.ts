@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react"
 import { erc20Abi, formatUnits, type Address } from "viem"
 import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
-import { rowSweepFee, type OxideTableRow, type SipaIntentName } from "@obsidion/core/oxide"
+import {
+  rowSweepFee,
+  SIPA_INTENT_NAMES,
+  type OxideTableRow,
+  type SipaIntentName,
+} from "@obsidion/core/oxide"
 import { depositTokenRoutes, type SipaFundingToken } from "@obsidion/front-core"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
@@ -165,6 +170,30 @@ export async function sipaFundingTokens(
   const listed = tokens.options.find((t) => sameAddress(t.address, head))
   const decimals = listed?.decimals ?? (await tokenMetadata(config, head)).decimals
   return fundingTokensFrom(tokens, { address: head, symbol: listed?.symbol ?? "", decimals })
+}
+
+/**
+ * Every token a SIPA of the pinned table accepts for any intent, `head` first: what a recovery probes an address for.
+ * Without the table it is `head` alone, so a recovery still moves the token it names.
+ */
+export async function recoveryProbeTokens(
+  config: WebWalletConfig,
+  head: Address,
+): Promise<[SipaFundingToken, ...SipaFundingToken[]]> {
+  const reads = await Promise.allSettled(
+    SIPA_INTENT_NAMES.map((intent) => loadDepositTokens(config, intent)),
+  )
+  const options: DepositTokenOption[] = []
+  for (const read of reads) {
+    if (read.status === "rejected")
+      console.warn("[recovery] accepted tokens unavailable:", read.reason)
+    else
+      for (const option of read.value.options)
+        if (!options.some((t) => sameAddress(t.address, option.address))) options.push(option)
+  }
+  const listed = options.find((t) => sameAddress(t.address, head))
+  const decimals = listed?.decimals ?? (await tokenMetadata(config, head)).decimals
+  return fundingTokensFrom({ options }, { address: head, symbol: listed?.symbol ?? "", decimals })
 }
 
 /** What the deposit screen quotes for one picked token: its row's fee and cap, and the row's token. */

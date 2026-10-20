@@ -43,6 +43,25 @@ export function mainnetTokens(dai: Address = MAINNET_DAI): DepositTokens {
   }
 }
 
+export const ROW_DAI = "0x00000000000000000000000000000000000000da" as Address
+export const ROW_USDC = "0x00000000000000000000000000000000000000c6" as Address
+
+/**
+ * A two-row table off mainnet: DAI and USDC each settle on their own row, so neither swaps. `settles` is the default
+ * pick: the pinned bridge's token for a deposit, the fee token for a registration.
+ */
+export function twoRowTokens(settles: "DAI" | "USDC" = "DAI"): DepositTokens {
+  const dai = tokenOption("DAI", ROW_DAI)
+  const usdc = tokenOption("USDC", ROW_USDC, 6)
+  return { options: [dai, usdc], settlement: settles === "DAI" ? dai : usdc }
+}
+
+/** A registration on a two-row table whose fee token is USDC: only the fee token's row is listed. */
+export function usdcFeeTokens(): DepositTokens {
+  const usdc = tokenOption("USDC", ROW_USDC, 6)
+  return { options: [usdc], settlement: usdc }
+}
+
 /** A one-row table of `token`. */
 export function singleToken(token: Address, symbol = "DAI", decimals = 18): DepositTokens {
   const settlement = tokenOption(symbol, token, decimals)
@@ -75,6 +94,15 @@ export async function mockLoadDepositFacts(
     ) => {
       const value = await loaded()
       if (typeof head !== "string") return actual.fundingTokensFrom(value, head)
+      const listed = value.options.find((t) => t.address.toLowerCase() === head.toLowerCase())
+      return actual.fundingTokensFrom(value, {
+        address: head,
+        symbol: listed?.symbol ?? "",
+        decimals: listed?.decimals ?? 18,
+      })
+    },
+    recoveryProbeTokens: async (_config: unknown, head: Address) => {
+      const value = await loaded()
       const listed = value.options.find((t) => t.address.toLowerCase() === head.toLowerCase())
       return actual.fundingTokensFrom(value, {
         address: head,
