@@ -637,9 +637,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * Scoped to the deployment AND the account: the portal rolls with every redeploy, and the same
-   * @tag can be re-claimed by a different account. A hit from either would hand out an address this
-   * wallet cannot sweep. Deliberately outside `WEB_STORAGE_PREFIX` — a published address cost a
+   * Scoped to the forwarding table AND the account: every address commits to the table, and the same
+   * @tag can be re-claimed by a different account. A repoint gives new addresses; an earlier table's
+   * stay owed to the ledger and recoverable from their records. Deliberately outside `WEB_STORAGE_PREFIX` — a published address cost a
    * proof and survives a front-core state reset, so `WebStorageAdapter.clear()` must not take it.
    */
   private addressCacheKey(tuple: OxideEnvTuple, tag: string): string {
@@ -649,8 +649,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   /** What every tag's slot for this account on this deployment starts with. */
   private addressCachePrefix(tuple: OxideEnvTuple): string {
     const account = loadWalletIdentity()?.address ?? "unknown"
-    const portal = requireTupleField(tuple, "portal")
-    return `webwallet.sipa.address.${this.config.network}.${portal}.${account}.`
+    const table = requireTupleField(tuple, "forwardingTable").toLowerCase()
+    return `webwallet.sipa.address.${this.config.network}.${table}.${account}.`
   }
 
   async nextSelfNonce(wallet: ObsidionWallet, day: number): Promise<number> {
