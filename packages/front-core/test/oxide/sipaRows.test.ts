@@ -106,6 +106,16 @@ describe("sipaRows", () => {
     ])
   })
 
+  it("takes the swap inputs of a row that settles registrations alone", async () => {
+    const rows = table([
+      [DAI, ["registration", "metadata"]],
+      [SUSDS, ["deposit"]],
+    ])
+    const read = await sipaRows(rows, 1, metadata)
+    expect(read[0]!.intents).toEqual(["registration", "metadata"])
+    expect(read[0]!.swapped.map((t) => t.symbol)).toEqual(["USDC", "USDT"])
+  })
+
   it("leaves out a row no intent settles on", async () => {
     const rows = table([
       [TEST, ["deposit", "registration"]],

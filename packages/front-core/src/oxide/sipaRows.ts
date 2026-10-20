@@ -41,14 +41,21 @@ export async function sipaRows(
   )
   return Promise.all(
     rows.map(async (row): Promise<SipaRow> => {
-      const swapped = routes
-        .find((r) => r.intent === "deposit")!
-        .routes.filter((route) => route.row === row && route.swapped)
+      // Every intent's swap inputs: a row that settles registrations alone still takes them.
+      const swapped = [
+        ...new Set(
+          routes.flatMap((r) =>
+            r.routes
+              .filter((route) => route.row === row && route.swapped)
+              .map((route) => route.token),
+          ),
+        ),
+      ]
       return {
         portal: row.bridge.portal as Address,
         l2Token: row.bridge.l2Token,
         token: await meta(row.bridge.underlying as Address),
-        swapped: await Promise.all(swapped.map((route) => meta(route.token))),
+        swapped: await Promise.all(swapped.map(meta)),
         intents: routes
           .filter((r) => r.routes.some((route) => route.row === row))
           .map((r) => r.intent),
