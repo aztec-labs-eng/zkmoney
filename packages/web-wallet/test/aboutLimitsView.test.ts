@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
   aboutLimitsView,
-  CAPACITY_DISCLOSURE,
   type AboutLimitsFacts,
   type AboutLimitsView,
   type CapacityFacts,
@@ -9,8 +8,12 @@ import {
   type ProductLimitFacts,
   type SponsorshipFacts,
 } from "../src/features/limits/aboutLimitsView"
-import { ALLOWANCE_SCOPE } from "../src/features/allowance/allowanceView"
-import { CAPACITY_NONE, CAPACITY_NOT_RESERVED_NOTE } from "../src/features/deposit/fundingCapacity"
+import { CAPACITY_NONE } from "../src/features/deposit/fundingCapacity"
+import {
+  ALLOWANCE_SCOPE,
+  CAPACITY_DISCLOSURE,
+  CAPACITY_NOT_RESERVED_NOTE,
+} from "../src/features/limits/limitsCopy"
 
 const E18 = 10n ** 18n
 const format = { time: (ms: number) => `time:${ms}` }

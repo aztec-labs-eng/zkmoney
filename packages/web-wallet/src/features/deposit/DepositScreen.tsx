@@ -53,7 +53,7 @@ import {
 } from "./loadDepositFacts"
 import { sentDepositRecord } from "./sentDepositRecord"
 import { AddressLimitsDetail } from "./AddressLimits"
-import { ADDRESS_RECHECK_NOTE } from "./AddressCapacity"
+import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "../limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { InfoButton } from "../limits/InfoButton"
 import { formatPublicLimit, usdFigureGrouped } from "../limits/publicLimit"
@@ -592,8 +592,7 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
       <>
         {swap && (
           <p className="ww-about-limits__note" data-testid="address-capacity-swap">
-            Maximum send amount for current capacity unavailable: the {settlement.symbol} credited
-            from {token.symbol} is set by the swap.
+            {swapCapacityNote(settlement.symbol, token.symbol)}
           </p>
         )}
         <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p>

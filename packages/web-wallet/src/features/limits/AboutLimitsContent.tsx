@@ -8,6 +8,7 @@ import {
   type LimitsSectionView,
   type LimitsTopic,
 } from "./aboutLimitsView"
+import * as copy from "./limitsCopy"
 import "./aboutLimits.css"
 
 /** Label and value rows in the sheet's style, for a caller's own detail. */
@@ -101,7 +102,7 @@ function LimitsSection({
             onRetry!()
           }}
         >
-          Check again
+          {copy.CHECK_AGAIN}
         </button>
       )}
       <div id={bodyId} className="ww-about-limits__body" hidden={!expanded}>
@@ -161,7 +162,7 @@ export function AboutLimitsContent({
           <LimitsSection
             key={key}
             testId="about-limits-operation"
-            title="Maximum per transaction"
+            title={copy.LIMIT_TITLE}
             view={view.operation}
             {...props}
           />
@@ -171,7 +172,7 @@ export function AboutLimitsContent({
           <LimitsSection
             key={key}
             testId="about-limits-capacity"
-            title="Shared deposit capacity"
+            title={copy.CAPACITY_TITLE}
             view={view.capacity}
             onRetry={onRetryCapacity}
             {...props}
@@ -182,7 +183,7 @@ export function AboutLimitsContent({
           <LimitsSection
             key={key}
             testId="about-limits-sponsorship"
-            title="Sponsored transactions"
+            title={copy.SPONSORSHIP_TITLE}
             view={view.sponsorship}
             onRetry={onRetrySponsorship}
             {...props}

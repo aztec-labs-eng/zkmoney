@@ -19,6 +19,7 @@ import type {
   SponsorshipFacts,
 } from "./aboutLimitsView"
 import { InfoButton } from "./InfoButton"
+import { SHEET_TITLE } from "./limitsCopy"
 
 /** The About limits sheet, drawn from the facts it is given. */
 export function AboutLimitsSheet({
@@ -41,7 +42,7 @@ export function AboutLimitsSheet({
   format?: AboutLimitsFormat
 }) {
   return (
-    <Modal title="About limits" onClose={onClose}>
+    <Modal title={SHEET_TITLE} onClose={onClose}>
       <div data-testid="about-limits-sheet">
         <AboutLimitsContent
           facts={facts}

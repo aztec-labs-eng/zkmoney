@@ -99,7 +99,7 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { DepositScreen, QUOTE_PENDING } = await import("../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
-const { MAX_SEND_UNAVAILABLE } = await import("../src/features/deposit/AddressLimits")
+const { UNAVAILABLE: MAX_SEND_UNAVAILABLE } = await import("../src/features/limits/limitsCopy")
 const { depositCapacityStore } = await import("../src/features/deposit/capacityStore")
 const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
 import { seedBootConfig } from "./seedBootConfig"

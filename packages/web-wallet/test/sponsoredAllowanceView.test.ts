@@ -7,11 +7,11 @@ import { describe, expect, it } from "vitest"
 import { deriveAllowanceState, type AllowanceSnapshot } from "@obsidion/front-core"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
 import {
-  ALLOWANCE_SCOPE,
   allowanceView,
   formatPeriod,
   sponsoredActionBlock,
 } from "../src/features/allowance/allowanceView"
+import { ALLOWANCE_SCOPE } from "../src/features/limits/limitsCopy"
 
 type Ready = Extract<AllowanceSnapshot, { status: "ready" }>
 
