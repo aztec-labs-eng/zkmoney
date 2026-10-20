@@ -99,61 +99,80 @@ export function potAddedByMember(slots: bigint[], byAddress: bigint[]): bigint[]
   return slots.map((slot, i) => slot + (byAddress[i] ?? 0n))
 }
 
+/** What a move into or out of a pot that saves usually takes. */
+export const POT_MOVE_MINUTES = 40
+export const POT_MOVE_ETA = `Usually about ${POT_MOVE_MINUTES} min`
+
 export interface PotFunds {
-  /** Pot-token cash, parked deposits included. */
+  /** What the pot holds that a proposal may move: its balance less arrivals not credited yet. */
   cash: bigint
-  /** What the savings would bring back now. */
-  savings: bigint
   /** Credits not yet pushed. */
   pending: bigint
   slots: bigint[]
+  /** Approved actions run so far. */
+  actions?: number
 }
 
 const sum = (values: bigint[]) => values.reduce((a, b) => a + b, 0n)
 
+/** What `p` sends out of the pot as payments: its legs and its burn. */
+const outflowOf = (p: PotProposal) => sum(p.legs.map((leg) => leg.amount)) + (p.out?.amount ?? 0n)
+
 /**
  * Why the pot cannot cover `p`, or null. Slots and payouts are claims, not money, so a proposal is
- * signed only if what the pot holds still covers every claim after it runs.
+ * signed only if what the pot holds still covers every claim after it runs. A close, refund or
+ * sweep also names the slot sum and action count its signers saw, and runs only against them.
  */
 export function potShortfall(
   p: PotProposal,
   funds: PotFunds,
   fmt: (v: bigint) => string,
 ): string | null {
-  const legs = sum(p.legs.map((leg) => leg.amount))
+  const outflow = outflowOf(p)
+  if (
+    (p.action === "close" || p.action === "refund" || p.action === "sweep") &&
+    (p.slotsTotal !== sum(funds.slots) || (p.approvedActions ?? 0) !== (funds.actions ?? 0))
+  ) {
+    return "The pot changed since this was proposed. Propose it again."
+  }
   switch (p.action) {
     case "pay": {
-      if (funds.cash < legs) return `The pot holds ${fmt(funds.cash)} in cash.`
+      if (funds.cash < outflow) return `The pot holds ${fmt(funds.cash)}.`
       const slotsAfter = sum(funds.slots.map((s, i) => s - (p.debits[i] ?? 0n)))
-      if (funds.cash + funds.savings - legs < slotsAfter + funds.pending) {
+      if (funds.cash - outflow < slotsAfter + funds.pending) {
         return "That would leave less in the pot than members have added."
       }
       return null
     }
     case "close": {
-      if (funds.savings > 0n) return "Bring the savings back first."
       const payable = funds.cash - funds.pending
-      const total = legs + sum(p.shares)
-      if (total !== payable) return `Amounts must add up to ${fmt(payable)}.`
+      if (outflow + sum(p.shares) !== payable) return `Amounts must add up to ${fmt(payable)}.`
       return null
     }
     case "refund": {
-      if (funds.savings > 0n) return "Bring the savings back first."
       const need = funds.pending + sum(funds.slots) + sum(p.shares)
-      if (funds.cash < need) return `The pot needs ${fmt(need)} in cash to refund everyone.`
+      if (funds.cash < need) return `The pot needs ${fmt(need)} to refund everyone.`
       return null
     }
     case "sweep":
-      if (funds.cash - legs < funds.pending + sum(p.shares)) {
+      if (funds.cash - outflow < funds.pending + sum(p.shares)) {
         return `The pot holds ${fmt(funds.cash - funds.pending)} to send back.`
       }
-      return null
-    case "savings-in":
-      if (funds.cash - (p.savings?.amount ?? 0n) < funds.pending) return "Not enough cash to save."
       return null
     default:
       return null
   }
+}
+
+/** Who a payment pays: its legs' recipients, or the member or outsider its burn names. */
+export function potPaymentRecipients(p: PotProposal, members: string[]): string[] {
+  const build = p.out?.build
+  const burn = build?.member
+    ? members[build.member.memberIndex]
+    : build?.outsider
+    ? build.outsider.recipient
+    : undefined
+  return [...p.legs.map((leg) => leg.to.toString()), ...(burn ? [burn] : [])]
 }
 
 /** The proposal in words: "Pay @maya $600", "Pay out $1,240 and close". */
@@ -161,49 +180,24 @@ export function describePotProposal(
   p: PotProposal,
   who: (address: string) => string,
   fmt: (v: bigint) => string,
+  members: string[] = [],
 ): string {
   switch (p.action) {
-    case "pay":
-      return p.legs.map((leg) => `Pay ${who(leg.to.toString())} ${fmt(leg.amount)}`).join(" and ")
+    case "pay": {
+      const legs = p.legs.map((leg) => `Pay ${who(leg.to.toString())} ${fmt(leg.amount)}`)
+      const [burnTo] = potPaymentRecipients({ ...p, legs: [] }, members)
+      if (p.out) legs.push(`Pay ${burnTo ? who(burnTo) : "someone"} ${fmt(p.out.amount)}`)
+      return legs.join(" and ")
+    }
     case "close":
-      return `Pay out ${fmt(sum(p.shares) + sum(p.legs.map((l) => l.amount)))} and close`
+      return `Pay out ${fmt(sum(p.shares) + outflowOf(p))} and close`
     case "refund":
       return "Refund everyone"
     case "sweep":
-      return `Send ${fmt(sum(p.shares) + sum(p.legs.map((l) => l.amount)))} of late money back`
-    case "savings-in":
-      return `Move ${fmt(p.savings?.amount ?? 0n)} into savings`
-    case "savings-out":
-      return "Bring savings back"
-    case "savings-setting":
-      return p.setting?.on ? "Turn savings on" : "Turn savings off"
+      return `Send ${fmt(sum(p.shares) + outflowOf(p))} of late money back`
     case "cancel":
       return "Cancel a proposal"
   }
-}
-
-/**
- * Whether savings are on: the pot's initial setting, overridden by the approved setting proposal
- * with the highest sequence. On a tie, off wins.
- */
-export function livePotSavings(
-  initial: boolean,
-  groups: PotProposalGroup[],
-  mode: SplitPayoutMode,
-  threshold: number,
-): boolean {
-  let best: { seq: number; on: boolean } | undefined
-  for (const g of groups) {
-    const s = g.proposal.setting
-    if (g.proposal.action !== "savings-setting" || !s) continue
-    if (!isApproved(g.signers, mode, threshold)) continue
-    if (!best || s.seq > best.seq || (s.seq === best.seq && !s.on)) best = { seq: s.seq, on: s.on }
-  }
-  return best ? best.on : initial
-}
-
-export function nextSavingsSeq(groups: PotProposalGroup[]): number {
-  return groups.reduce((max, g) => Math.max(max, g.proposal.setting?.seq ?? -1), -1) + 1
 }
 
 /** Proposals a run or a cancel made obsolete: their nullifier is pushed, yet they never ran. */

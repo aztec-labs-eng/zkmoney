@@ -1,8 +1,11 @@
 /**
  * Reads every pot this wallet holds from the chain on a slow cadence and records the view, so the
  * bell learns of a contribution or the payout while the pot screen is closed. On the way it sends
- * this wallet's join attestation where it is missing and pushes any payout credits left behind. A
- * pot seen ended with nothing left to push is left alone.
+ * this wallet's join attestation where it is missing and pushes any payout credits left behind; for
+ * a pot that saves, its background pass also credits arrivals and claims what landed for this
+ * wallet. A pot seen ended with nothing left to push is not read again; one that saves still runs
+ * its pass, which claims payouts that land later. Payments pots made to this wallet from outside
+ * them are claimed here too.
  */
 import { useEffect } from "react"
 import { PotStatusStore, potStatusSnapshot } from "@obsidion/front-core"
@@ -10,8 +13,10 @@ import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 import { knownPotContexts } from "./potRoster"
+import { claimPotPaid, potSaves, requestPotSavingsPass } from "./potSavingsSync"
 import {
   decodeSplitFragment,
+  potGoalCheck,
   potHasCreditsToPush,
   pushPotCredits,
   splitLinkStatus,
@@ -30,16 +35,25 @@ export function PotStatusMount() {
     let stopped = false
     const store = PotStatusStore.get(webStorage)
     const tick = async () => {
+      void claimPotPaid(deps).catch((err) => console.warn("[pots] pot payment claim failed", err))
       for (const pot of await knownPotContexts(accountLocalStorage)) {
         if (stopped) return
         try {
           const seen = await store.get(pot.potAddress)
-          if (seen?.settled && seen.pendingPayouts.length === 0) continue
+          const saves = potSaves(decodeSplitFragment(pot.fragment))
+          if (seen?.settled && seen.pendingPayouts.length === 0) {
+            if (saves) void requestPotSavingsPass(deps, pot.fragment, pot.potAddress)
+            continue
+          }
           void syncPotJoin(deps, pot.fragment).catch(() => undefined)
-          const { status } = await splitLinkStatus(deps, pot.fragment)
+          const { params, status } = await splitLinkStatus(deps, pot.fragment)
           await store.put(pot.potAddress, potStatusSnapshot(pot, status))
+          if (saves) {
+            void requestPotSavingsPass(deps, pot.fragment, pot.potAddress)
+            continue
+          }
           const now = BigInt(Math.floor(Date.now() / 1000)) - REFUND_DATE_MARGIN_S
-          if (potHasCreditsToPush(status, now, decodeSplitFragment(pot.fragment).potGoal)) {
+          if (potHasCreditsToPush(status, now, potGoalCheck(params, status, { saves: false }))) {
             void pushPotCredits(deps, pot.fragment, { afterRefundDate: !status.ended }).catch(
               (err) => console.warn(`[pots] payout push failed for ${pot.potAddress}`, err),
             )

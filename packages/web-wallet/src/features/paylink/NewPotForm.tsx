@@ -1,6 +1,8 @@
 /**
  * The one new-pot form, for a pot on its own or one started in a group: what it is for, an optional
- * goal and date, and the settings rows. The roster is the caller's; it renders as `children`.
+ * goal and date, and the settings rows. The roster is the caller's; it renders as `children`. The
+ * name field and approval rows are shared with the invite step, so a pot is set up with one set of
+ * controls.
  */
 import { useEffect, useState, type ReactNode } from "react"
 import { parseEscrowAmount, POT_NAME_MAX_BYTES, sanitizePotName } from "@obsidion/front-core"
@@ -12,11 +14,11 @@ import {
   TextField,
 } from "@obsidion/web-ds"
 import { clampPotName, potNameBytes } from "./potDraft"
-import { potSavingsToken, type PotSettings } from "./splitLink"
+import type { PotSettings } from "./splitLink"
 import { useLiveSavingsApy } from "../savings/savingsGateway"
 
 type GoalChip = "date" | "no-date" | "no-goal"
-type Row = "decides" | "needs" | "savings" | "missed"
+type Row = "savings" | "missed"
 
 /** End of the picked day, local time, in unix seconds. */
 export function potDateSeconds(day: string): number | undefined {
@@ -31,6 +33,143 @@ export function potDateLabel(seconds: number): string {
 /** "4.5% a year", or undefined while the rate is unknown. */
 export function savingsRate(apy: number | undefined): string | undefined {
   return apy === undefined ? undefined : `${(apy * 100).toFixed(1)}% a year`
+}
+
+interface SegOption {
+  label: string
+  selected: boolean
+  disabled?: boolean
+  pick: () => void
+}
+
+function Seg({ options, onPicked }: { options: SegOption[]; onPicked: () => void }) {
+  return (
+    <div className="ww-seg ww-seg--wrap" role="group">
+      {options.map((o) => (
+        <button
+          key={o.label}
+          type="button"
+          className="zkm-btn-reset ww-seg__option"
+          data-selected={o.selected || undefined}
+          aria-pressed={o.selected}
+          disabled={o.disabled}
+          onClick={() => {
+            o.pick()
+            onPicked()
+          }}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function RowValue({ text }: { text: string }) {
+  return (
+    <span className="ww-pot-row__status">
+      {text}
+      <RowChevron />
+    </span>
+  )
+}
+
+/** "What it's for". Capped in bytes, as the wire measures a name. */
+export function PotNameField({
+  value,
+  onChange,
+}: {
+  value: string
+  onChange: (next: string) => void
+}) {
+  return (
+    <TextField
+      label="What it's for"
+      placeholder="Flights"
+      value={value}
+      onChange={(next: string) => onChange(clampPotName(next))}
+      trailing={
+        potNameBytes(value) > POT_NAME_MAX_BYTES - 10 ? (
+          <span className="ww-pot-hint">
+            {potNameBytes(value)}/{POT_NAME_MAX_BYTES}
+          </span>
+        ) : undefined
+      }
+    />
+  )
+}
+
+/** Who approves moving money: `threshold` of the roster, or the creator alone. */
+export function PotApprovalRows({
+  creatorOnly,
+  threshold,
+  memberCount,
+  onChange,
+}: {
+  creatorOnly: boolean
+  threshold: number
+  memberCount: number
+  onChange: (next: { creatorOnly: boolean; threshold: number }) => void
+}) {
+  const [open, setOpen] = useState<"decides" | "needs">()
+  const k = Math.min(Math.max(1, threshold), memberCount)
+  const toggle = (row: "decides" | "needs") => setOpen((o) => (o === row ? undefined : row))
+  const close = () => setOpen(undefined)
+  return (
+    <>
+      <SettingsRow
+        label="Who decides"
+        labelSize={14}
+        onClick={() => toggle("decides")}
+        trailing={<RowValue text={creatorOnly ? "Just me" : `Everyone · ${memberCount}`} />}
+      />
+      {open === "decides" && (
+        <Seg
+          onPicked={close}
+          options={[
+            {
+              label: `Everyone · ${memberCount}`,
+              selected: !creatorOnly,
+              pick: () => onChange({ creatorOnly: false, threshold: k }),
+            },
+            {
+              label: "Just me",
+              selected: creatorOnly,
+              pick: () => onChange({ creatorOnly: true, threshold: k }),
+            },
+          ]}
+        />
+      )}
+      <SettingsRow
+        label="Who can add"
+        labelSize={14}
+        trailing={<span className="ww-pot-row__status">Members</span>}
+      />
+      <SettingsRow
+        label="Moving money needs"
+        labelSize={14}
+        onClick={() => toggle("needs")}
+        trailing={<RowValue text={creatorOnly ? "Just me" : `${k} of ${memberCount}`} />}
+      />
+      {open === "needs" && (
+        <Seg
+          onPicked={close}
+          options={[
+            {
+              label: "Just me",
+              selected: creatorOnly,
+              pick: () => onChange({ creatorOnly: true, threshold: k }),
+            },
+            ...Array.from({ length: memberCount }, (_, i) => ({
+              label: `${i + 1} of ${memberCount}`,
+              selected: !creatorOnly && k === i + 1,
+              pick: () => onChange({ creatorOnly: false, threshold: i + 1 }),
+            })),
+          ]}
+        />
+      )}
+    </>
+  )
 }
 
 export interface NewPotFormProps {
@@ -71,7 +210,9 @@ export function NewPotForm({
   const apy = useLiveSavingsApy()
   useEffect(() => {
     let live = true
-    void potSavingsToken().then((token) => live && setSavingsReady(!!token))
+    void import("./potSavingsSync")
+      .then((sync) => sync.potSavingsChoice())
+      .then((choice) => live && setSavingsReady(!!choice))
     return () => {
       live = false
     }
@@ -93,33 +234,9 @@ export function NewPotForm({
   const refundOn = refund && !noGoal && date !== undefined
   const toggle = (row: Row) => setOpen((o) => (o === row ? undefined : row))
 
-  const value = (text: string) => (
-    <span className="ww-pot-row__status">
-      {text}
-      <RowChevron />
-    </span>
-  )
-  const seg = (
-    options: { label: string; selected: boolean; disabled?: boolean; pick: () => void }[],
-  ) => (
-    <div className="ww-seg ww-seg--wrap" role="group">
-      {options.map((o) => (
-        <button
-          key={o.label}
-          type="button"
-          className="zkm-btn-reset ww-seg__option"
-          data-selected={o.selected || undefined}
-          aria-pressed={o.selected}
-          disabled={o.disabled}
-          onClick={() => {
-            o.pick()
-            setOpen(undefined)
-          }}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
+  const value = (text: string) => <RowValue text={text} />
+  const seg = (options: SegOption[]) => (
+    <Seg options={options} onPicked={() => setOpen(undefined)} />
   )
 
   const submit = () =>
@@ -137,19 +254,7 @@ export function NewPotForm({
       <span className="ww-pot-hint" style={{ textAlign: "center" }}>
         {groupName ? `In ${groupName}` : "On its own, not in a group"}
       </span>
-      <TextField
-        label="What it's for"
-        placeholder="Flights"
-        value={name}
-        onChange={(next: string) => setName(clampPotName(next))}
-        trailing={
-          potNameBytes(name) > POT_NAME_MAX_BYTES - 10 ? (
-            <span className="ww-pot-hint">
-              {potNameBytes(name)}/{POT_NAME_MAX_BYTES}
-            </span>
-          ) : undefined
-        }
-      />
+      <PotNameField value={name} onChange={setName} />
       {children}
       <div>
         <TextField
@@ -186,44 +291,15 @@ export function NewPotForm({
       </div>
 
       <div className="ww-pay__summary">
-        <SettingsRow
-          label="Who decides"
-          labelSize={14}
-          onClick={() => toggle("decides")}
-          trailing={value(creatorOnly ? "Just me" : `Everyone · ${memberCount}`)}
+        <PotApprovalRows
+          creatorOnly={creatorOnly}
+          threshold={threshold}
+          memberCount={memberCount}
+          onChange={(next) => {
+            setCreatorOnly(next.creatorOnly)
+            setThreshold(next.threshold)
+          }}
         />
-        {open === "decides" &&
-          seg([
-            {
-              label: `Everyone · ${memberCount}`,
-              selected: !creatorOnly,
-              pick: () => setCreatorOnly(false),
-            },
-            { label: "Just me", selected: creatorOnly, pick: () => setCreatorOnly(true) },
-          ])}
-        <SettingsRow
-          label="Who can add"
-          labelSize={14}
-          trailing={<span className="ww-pot-row__status">Members</span>}
-        />
-        <SettingsRow
-          label="Moving money needs"
-          labelSize={14}
-          onClick={() => toggle("needs")}
-          trailing={value(creatorOnly ? "Just me" : `${k} of ${memberCount}`)}
-        />
-        {open === "needs" &&
-          seg([
-            { label: "Just me", selected: creatorOnly, pick: () => setCreatorOnly(true) },
-            ...Array.from({ length: memberCount }, (_, i) => ({
-              label: `${i + 1} of ${memberCount}`,
-              selected: !creatorOnly && k === i + 1,
-              pick: () => {
-                setCreatorOnly(false)
-                setThreshold(i + 1)
-              },
-            })),
-          ])}
         {savingsReady === false ? (
           <SettingsRow label="Savings" labelSize={14} disabled trailing={<ComingSoonPill />} />
         ) : (

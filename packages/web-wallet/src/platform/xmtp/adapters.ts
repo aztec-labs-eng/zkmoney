@@ -13,6 +13,7 @@ import {
   contactRowFromEntry,
   incomingRequestToRow,
   PotJoinIngest,
+  PotSavingsIngest,
   PotSignatureIngest,
   isPaymentContactEntry,
   type Contact,
@@ -22,6 +23,8 @@ import {
   type LinkJoinInput,
   type PotJoinStore,
   type PotSignatureStore,
+  type PotTicketStore,
+  type PotTicketVerifier,
   type RequestSenderPolicy,
   type RequestStorage,
   type RequestStoreWrites,
@@ -171,6 +174,18 @@ export function createPotSignatureIngest(
   )
 }
 
+/** Payout tickets checked against the slot's pot key and the profile's Sky deployment, loaded on use. */
+function createLazyPotTicketVerifier(
+  getWallet: () => ObsidionWallet | undefined,
+): PotTicketVerifier {
+  return {
+    verify: async (input) =>
+      (await import("../../features/paylink/potSavingsSync"))
+        .createPotTicketVerifier(getWallet)
+        .verify(input),
+  }
+}
+
 /** Verified `pot-join` ingestion over the local link index, the live node, and the Registry. */
 export function createPotJoinIngest(
   store: PotJoinStore,
@@ -178,11 +193,35 @@ export function createPotJoinIngest(
   getWallet: () => ObsidionWallet | undefined,
   logger?: { warn(message: string, context?: Record<string, unknown>): void },
 ): PotJoinIngest {
+  const tickets = createLazyPotTicketVerifier(getWallet)
   return new PotJoinIngest(
     store,
     createPotRosterResolver(linkIndex),
-    createPotJoinVerifier(getWallet),
+    { ...createPotJoinVerifier(getWallet), verifyTicket: (input) => tickets.verify(input) },
     createPotSenderBindingResolver(),
+    logger,
+  )
+}
+
+/**
+ * Verified payout tickets for pots that save, over the local link index and the Registry, and the
+ * payments pots make to this account from outside them.
+ */
+export function createPotSavingsIngest(
+  store: PotTicketStore,
+  linkIndex: DraftStorage,
+  getWallet: () => ObsidionWallet | undefined,
+  logger?: { warn(message: string, context?: Record<string, unknown>): void },
+): PotSavingsIngest {
+  return new PotSavingsIngest(
+    store,
+    createPotRosterResolver(linkIndex),
+    createLazyPotTicketVerifier(getWallet),
+    createPotSenderBindingResolver(),
+    {
+      paid: async (content) =>
+        (await import("../../features/paylink/potSavingsSync")).recordPotPaid(content),
+    },
     logger,
   )
 }

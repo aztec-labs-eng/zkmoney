@@ -2,10 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { Point } from "@aztec/foundation/curves/grumpkin"
-import type { SplitPayoutMode } from "@obsidion/core/types"
 import {
   getActiveNetworkId,
-  POT_NAME_MAX_BYTES,
   resolveAssetConstants,
   sanitizePotName,
   RequestStorage,
@@ -20,10 +18,8 @@ import {
   ConfirmationSheetDetailRow,
   CopyableLinkRow,
   DoubleCheckIcon,
-  GradientToggle,
   Icon,
   PrimaryGradientButton,
-  TextField,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
@@ -37,16 +33,14 @@ import type { CreateStage, PaymentLink } from "./types"
 import { rememberLink } from "./linkRecords"
 import { inviteRowState, useInviteResend, type InviteDelivery } from "./inviteResend"
 import { createSplitLink, type PotSettings } from "./splitLink"
-import { NewPotForm, potDateLabel } from "./NewPotForm"
+import { NewPotForm, PotApprovalRows, PotNameField, potDateLabel } from "./NewPotForm"
 import {
-  clampPotName,
   clearPotDraft,
   linkJoinerRows,
   loadPotDraft,
   newPotDraftId,
   potInviteLink,
   potInviteRequestId,
-  potNameBytes,
   savePotDraft,
   type PotDraft,
   type PotDraftMember,
@@ -486,70 +480,6 @@ export function NewSplitLinkScreen() {
     </span>
   )
 
-  /** Optional, and capped in BYTES: the wire measures a name in UTF-8, so a name of emoji runs out
-   *  long before 48 characters. The counter only appears once that matters. */
-  const nameField = (value: string, onChange: (next: string) => void) => (
-    <TextField
-      label="Name (optional)"
-      placeholder="Ski trip"
-      value={value}
-      onChange={(next: string) => onChange(clampPotName(next))}
-      trailing={
-        potNameBytes(value) > POT_NAME_MAX_BYTES - 10 ? (
-          <span className="ww-pot-hint">
-            {potNameBytes(value)}/{POT_NAME_MAX_BYTES}
-          </span>
-        ) : undefined
-      }
-    />
-  )
-
-  /** Who approves moving money. The tick box is the decision; the count is the detail it takes
-   *  over, so it stays in place and greys out rather than disappearing under the pointer. */
-  const payoutRules = (
-    creatorOnly: boolean,
-    value: number,
-    of: number,
-    onToggle: (on: boolean) => void,
-    onDec: () => void,
-    onInc: () => void,
-  ) => (
-    <div>
-      <div className="ww-pay__summary">
-        <div className="ww-pot-row">
-          <span className="ww-pot-row__who">Just me</span>
-          <GradientToggle isOn={creatorOnly} onChange={onToggle} />
-        </div>
-        <div className="ww-pot-row" data-disabled={creatorOnly || undefined}>
-          <span className="ww-pot-row__who">Moving money needs</span>
-          <span className="ww-pot-step">
-            <button
-              type="button"
-              className="zkm-btn-reset ww-pot-step__btn"
-              aria-label="Fewer approvals"
-              disabled={creatorOnly}
-              onClick={onDec}
-            >
-              <Icon name="minus" size={14} color="var(--text-primary)" />
-            </button>
-            <b>
-              {creatorOnly ? 1 : value} of {of}
-            </b>
-            <button
-              type="button"
-              className="zkm-btn-reset ww-pot-step__btn"
-              aria-label="More approvals"
-              disabled={creatorOnly}
-              onClick={onInc}
-            >
-              <Icon name="plus" size={14} color="var(--text-primary)" />
-            </button>
-          </span>
-        </div>
-      </div>
-    </div>
-  )
-
   const removeButton = (name: string, onClick: () => void) => (
     <button
       type="button"
@@ -701,10 +631,13 @@ export function NewSplitLinkScreen() {
 
               {phase === "waiting" && draft && (
                 <div className="ww-pay__form">
-                  {nameField(name, (next) => {
-                    setName(next)
-                    persistDraft({ ...draft, name: sanitizePotName(next) })
-                  })}
+                  <PotNameField
+                    value={name}
+                    onChange={(next) => {
+                      setName(next)
+                      persistDraft({ ...draft, name: sanitizePotName(next) })
+                    }}
+                  />
                   <div className="ww-pay__summary">
                     <div className="ww-pot-row">
                       <span className="ww-pot-row__who">You</span>
@@ -777,23 +710,20 @@ export function NewSplitLinkScreen() {
                       </span>
                     </div>
                   )}
-                  {payoutRules(
-                    draft.mode === "creator-only",
-                    Math.min(draft.threshold, rosterSize),
-                    rosterSize,
-                    (on) => {
-                      const next: SplitPayoutMode = on ? "creator-only" : "multisig"
-                      persistDraft({ ...draft, mode: next })
-                    },
-                    () => {
-                      const t = Math.max(1, draft.threshold - 1)
-                      persistDraft({ ...draft, threshold: t })
-                    },
-                    () => {
-                      const t = Math.min(rosterSize, draft.threshold + 1)
-                      persistDraft({ ...draft, threshold: t })
-                    },
-                  )}
+                  <div className="ww-pay__summary">
+                    <PotApprovalRows
+                      creatorOnly={draft.mode === "creator-only"}
+                      threshold={Math.min(draft.threshold, rosterSize)}
+                      memberCount={rosterSize}
+                      onChange={(next) =>
+                        persistDraft({
+                          ...draft,
+                          mode: next.creatorOnly ? "creator-only" : "multisig",
+                          threshold: next.threshold,
+                        })
+                      }
+                    />
+                  </div>
                   <span className="ww-pot-hint">
                     {leftOut.length > 0 && canCreate
                       ? `The pot starts when ${leftOut.join(", ")} ${

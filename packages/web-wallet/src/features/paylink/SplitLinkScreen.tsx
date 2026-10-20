@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import {
-  newPotProposal,
-  type PaylinkParams,
-  type PotMemberSignature,
-  type PotProposal,
-} from "@obsidion/sdk"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { type PaylinkParams, type PotMemberSignature, type PotProposal } from "@obsidion/sdk"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SplitLinkStatus } from "@obsidion/core/types"
 import {
+  isSavingsMovePending,
+  parseEscrowAmount,
   PotSignatureStore,
   sanitizePotName,
+  useCachedRecords,
   useContactsDirectory,
   type PotSignatureRow,
+  type SavingsPrice,
   useBalance,
   PotStatusStore,
   potStatusSnapshot,
@@ -36,10 +36,11 @@ import {
   knownSplitSignatures,
   nudgePotProposal,
   ownPotKeyMatches,
+  potGoalCheck,
   potHasCreditsToPush,
+  potRaised,
   potJoinedSlots,
   potJoinStore,
-  potSavingsValue,
   pushPotCredits,
   runPotProposal,
   signPotProposals,
@@ -59,7 +60,7 @@ import { walletStorage } from "../../platform/storage/walletStorage"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 import { ProgressBar, usePotGroupTab, type PotRouteState } from "../group/groupPot"
 import { potDateLabel, savingsRate } from "./NewPotForm"
-import { useLiveSavingsApy } from "../savings/savingsGateway"
+import { getSavingsMoveStore } from "../savings/savingsMoveStore"
 import { usdAtomic } from "../../ui/format"
 import {
   approvalsNeeded,
@@ -67,13 +68,28 @@ import {
   endingProposal,
   groupPotProposals,
   isApproved,
-  livePotSavings,
-  nextSavingsSeq,
   payoutAmounts,
+  POT_MOVE_ETA,
+  POT_MOVE_MINUTES,
   potAddedByMember,
   type PotFunds,
   type PotProposalGroup,
 } from "./potProposals"
+import {
+  addToSavingPot,
+  buildPotPayment,
+  potAddQuote,
+  potEarned,
+  potGrossUp,
+  potOutProblem,
+  potSaves,
+  potShares,
+  potSharePrice,
+  potSkyDepositAddress,
+  potValue,
+  potVersionGate,
+  usePotPendingArrivals,
+} from "./potSavingsSync"
 import {
   PotAddView,
   PotCloseView,
@@ -117,6 +133,9 @@ const LIVE_REFRESH_MS = 20_000
 /** How long after the refund date a wallet waits before pushing slots, so the chain has passed it. */
 const REFUND_DATE_MARGIN_S = 300n
 const NUDGE_EVERY_MS = 60 * 60 * 1000
+
+const addFee = (amount: bigint) => potAddQuote(amount).then((q) => q.fee)
+const paymentFee = (dai: bigint) => potGrossUp(dai).then((r) => r.fee)
 
 const declinedKey = (pot: string) => `webwallet.pot.declined.${pot.toLowerCase()}`
 const nudgedKey = (hash: string) => `webwallet.pot.nudged.${hash.toLowerCase()}`
@@ -204,14 +223,19 @@ export function SplitLinkScreen({
   const [executed, setExecuted] = useState<Set<string>>(new Set())
   const [joined, setJoined] = useState<number[]>([])
   const [keyOk, setKeyOk] = useState<boolean>()
-  const [savings, setSavings] = useState<{ value: bigint; apy?: number }>()
+  const [price, setPrice] = useState<SavingsPrice>()
+  const [versionProblem, setVersionProblem] = useState<string | null>()
+  const [addressProblem, setAddressProblem] = useState<string>()
   const [potAddress, setPotAddress] = useState<string>()
   const [loadError, setLoadError] = useState<string>()
   const [busy, setBusy] = useState<Busy>()
   const [declined, setDeclined] = useState<string[]>([])
   const { walletBalance } = useBalance()
-  const liveApy = useLiveSavingsApy()
-  const [depositAddress, setDepositAddress] = useState<{ address: string; ready: boolean }>()
+  const [depositAddress, setDepositAddress] = useState<{
+    address: string
+    ready: boolean
+    minimum?: bigint
+  }>()
   const deriving = useRef(false)
   const { copied, copy } = useCopy()
   const [depositRecords, setDepositRecords] = useState(() => getSipaDepositGateway().records())
@@ -221,6 +245,16 @@ export function SplitLinkScreen({
   const memberCount = params?.members?.length ?? 0
   const everyoneJoined = memberCount > 0 && joined.length >= memberCount
   const open = !!status && !status.ended
+  const saves = !!params && potSaves(params)
+  const arrivals = usePotPendingArrivals(saves ? potAddress : undefined)
+  const { records: savingsMoves } = useCachedRecords(useMemo(getSavingsMoveStore, []))
+
+  useEffect(() => {
+    if (!params) return
+    void potVersionGate(params)
+      .then(setVersionProblem)
+      .catch(() => setVersionProblem(undefined))
+  }, [params])
 
   useEffect(() => {
     if (!params || memberIndex < 0) return
@@ -236,7 +270,8 @@ export function SplitLinkScreen({
   // A member's deposit address is offered once everyone has joined: the stored one while nothing
   // reached it, else a fresh derivation, announced in the background.
   useEffect(() => {
-    if (!deps || !params || memberIndex < 0 || !open || !everyoneJoined || deriving.current) return
+    if (!deps || !params || saves || memberIndex < 0 || !open || !everyoneJoined) return
+    if (deriving.current) return
     let stale = false
     deriving.current = true
     void (async () => {
@@ -273,7 +308,36 @@ export function SplitLinkScreen({
     return () => {
       stale = true
     }
-  }, [deps, params, fragment, memberIndex, open, everyoneJoined, depositRecords])
+  }, [deps, params, saves, fragment, memberIndex, open, everyoneJoined, depositRecords])
+
+  // In a pot that saves the address is a Sky escrow, shown once its run is broadcast.
+  useEffect(() => {
+    if (!deps || !params || !saves || memberIndex < 0 || !open || !everyoneJoined) return
+    if (deriving.current || versionProblem !== null || depositAddress) return
+    deriving.current = true
+    void potSkyDepositAddress(deps, fragment)
+      .then(async ({ address, minimum, published }) => {
+        await published
+        setAddressProblem(undefined)
+        setDepositAddress((d) =>
+          d?.address === address && d.minimum === minimum ? d : { address, ready: true, minimum },
+        )
+      })
+      .catch((e: unknown) => setAddressProblem(e instanceof Error ? e.message : String(e)))
+      .finally(() => {
+        deriving.current = false
+      })
+  }, [
+    deps,
+    params,
+    saves,
+    fragment,
+    memberIndex,
+    open,
+    everyoneJoined,
+    versionProblem,
+    depositAddress,
+  ])
 
   const refresh = useCallback(async () => {
     if (!deps || !params) return
@@ -291,9 +355,15 @@ export function SplitLinkScreen({
       void executedPotProposals(deps, fragment, hashes)
         .then(setExecuted)
         .catch(() => undefined)
-      void potSavingsValue(status.savingsShares)
-        .then(setSavings)
-        .catch(() => undefined)
+      if (potSaves(params)) {
+        void potSharePrice()
+          .then((next) =>
+            setPrice((prev) =>
+              prev?.sharePrice === next.sharePrice && prev.apy === next.apy ? prev : next,
+            ),
+          )
+          .catch(() => undefined)
+      }
       void syncPotJoin(deps, fragment).catch((e) => console.warn("[pots] join sync failed", e))
       // The bell diffs these reads; the screen's are the freshest.
       void paylinkEscrowAddress(fragment, params).then((escrow) =>
@@ -331,15 +401,22 @@ export function SplitLinkScreen({
   // Payouts are pushed, never claimed: any member's wallet that sees credits left pays them out.
   const pushTried = useRef(0)
   useEffect(() => {
-    if (!deps || !status || busy) return
+    if (!deps || !params || !status || busy) return
     const now = BigInt(Math.floor(Date.now() / 1000))
-    if (!potHasCreditsToPush(status, now - REFUND_DATE_MARGIN_S, params?.potGoal)) return
+    const byAddress = saves
+      ? 0n
+      : potDepositTally(depositRecords, fragment, status.memberCount, decimals).byMember.reduce(
+          (a, b) => a + b,
+          0n,
+        )
+    const goal = potGoalCheck(params, status, { saves, sharePrice: price?.sharePrice, byAddress })
+    if (!potHasCreditsToPush(status, now - REFUND_DATE_MARGIN_S, goal)) return
     if (Date.now() - pushTried.current < LIVE_REFRESH_MS * 3) return
     pushTried.current = Date.now()
     void pushPotCredits(deps, fragment, { afterRefundDate: !status.ended })
       .then(() => refresh())
       .catch((e) => console.warn("[pots] payout push failed", e))
-  }, [deps, params, status, busy, fragment, refresh])
+  }, [deps, params, status, busy, fragment, refresh, saves, price, depositRecords, decimals])
 
   if (!getConfig().splitLinksEnabled) {
     return (
@@ -416,48 +493,62 @@ export function SplitLinkScreen({
     const idx = members.findIndex((m) => m.toString().toLowerCase() === address.toLowerCase())
     return idx >= 0 ? who(idx) : `${address.slice(0, 6)}…${address.slice(-4)}`
   }
-  const fmt = (v: bigint) => usdAtomic(v, decimals)
+  const sharePrice = saves ? price?.sharePrice : undefined
+  const toDai = (shares: bigint) => potValue(shares, sharePrice)
+  const toShares = (dai: bigint) => potShares(dai, sharePrice)
+  const fmtDai = (v: bigint) => usdAtomic(v, decimals)
+  /** Pot amounts: shares in a pot that saves, shown at their DAI value. */
+  const fmt = (v: bigint) => fmtDai(toDai(v))
   const creatorOnly = status.mode === "creator-only"
   const need = approvalsNeeded(status.mode, status.threshold)
 
   const contributed = members.map((_, i) =>
     status.contributions.filter((c) => c.memberIndex === i).reduce((acc, c) => acc + c.amount, 0n),
   )
-  const tally = potDepositTally(depositRecords, fragment, members.length, decimals)
+  // A pot that saves takes no SIPA deposits: its arrivals are credited to slots instead.
+  const tally = saves
+    ? { byMember: [] as bigint[], inFlight: [] as bigint[] }
+    : potDepositTally(depositRecords, fragment, members.length, decimals)
   const byAddress = members.map((_, i) => tally.byMember[i] ?? 0n)
   const matched = byAddress.reduce((a, b) => a + b, 0n)
-  const outside = status.held > status.potTotal ? status.held - status.potTotal : 0n
+  const arriving = members.map((_, i) =>
+    arrivals.filter((a) => a.memberIndex === i).reduce((acc, a) => acc + a.amount, 0n),
+  )
+  // Only parked arrivals are in the balance; the rest are still on their way to L2.
+  const parked = arrivals.filter((a) => a.parked).reduce((acc, a) => acc + a.amount, 0n)
+  const cash = status.held - parked
+  const outside = cash > status.potTotal ? cash - status.potTotal : 0n
   const unmatched = outside > matched ? outside - matched : 0n
   const pending = status.pendingPayouts.reduce((a, p) => a + p.amount, 0n)
   const funds: PotFunds = {
-    cash: status.held,
-    savings: savings?.value ?? 0n,
+    cash: cash > 0n ? cash : 0n,
     pending,
     slots: status.slots,
+    actions: status.approvedActions,
   }
+  const myAdds = savingsMoves.filter(
+    (m) => m.pot?.address.toLowerCase() === potAddress?.toLowerCase() && isSavingsMovePending(m),
+  )
+  const adding = myAdds.reduce((a, m) => a + BigInt(m.net ?? m.amount), 0n)
 
   const groups = groupPotProposals(signatureRows, members.length)
-  const savingsAvailable = BigInt(status.savingsToken || "0") !== 0n
-  const savingsOn =
-    savingsAvailable &&
-    livePotSavings(params.potSavings ?? true, groups, status.mode, status.threshold)
   const nowSec = Date.now() / 1000
   const openGroups = groups.filter(
     (g) =>
-      !executed.has(g.hash) &&
-      Number(g.proposal.validUntil) > nowSec &&
-      !declined.includes(g.hash) &&
-      g.proposal.action !== "savings-setting",
+      !executed.has(g.hash) && Number(g.proposal.validUntil) > nowSec && !declined.includes(g.hash),
   )
   const signaturesOf = (g: PotProposalGroup) =>
     g.rows.map((r) => ({ memberIndex: r.memberIndex, signature: r.signature }))
 
-  const locked =
-    keyOk === false
-      ? WRONG_POT_KEY
-      : !everyoneJoined
-      ? "Opens on its own when everyone has joined."
-      : null
+  const locked = versionProblem
+    ? versionProblem
+    : keyOk === false
+    ? WRONG_POT_KEY
+    : !everyoneJoined
+    ? "Opens on its own when everyone has joined."
+    : saves && !price
+    ? "Loading…"
+    : null
 
   const view: PotView = {
     params,
@@ -472,11 +563,21 @@ export function SplitLinkScreen({
     contributed: potAddedByMember(contributed, byAddress),
     added: potAddedByMember(status.slots, byAddress),
     byAddress,
+    unattributed: unmatched,
     need,
     creatorOnly,
     ...(groupTab ? { groupTab } : {}),
-    savingsAvailable,
-    savingsOn,
+    saves,
+    toShares,
+    toDai,
+    fmtDai,
+    ...(saves && potAddress
+      ? {
+          buildPayment: async (to, dai) =>
+            await buildPotPayment(params, AztecAddress.fromStringUnsafe(potAddress), to, dai),
+          paymentFee,
+        }
+      : {}),
     busy,
   }
 
@@ -499,7 +600,6 @@ export function SplitLinkScreen({
     const rows = mine ? [...group.rows.filter((r) => r.memberIndex !== meIdx), mine] : group.rows
     const signers = [...new Set(rows.map((r) => r.memberIndex))]
     if (!isApproved(signers, status.mode, status.threshold)) return
-    if (group.proposal.action === "savings-setting") return
     setBusy("execute")
     await run(
       group.proposal,
@@ -513,8 +613,21 @@ export function SplitLinkScreen({
     if (proposal.settles) groupTab?.onPayout?.(proposal, result.txHash)
   }
 
+  /** A burn is checked against the profile, the link and the member's ticket before it is signed. */
+  const assertOutOk = async (proposal: PotProposal) => {
+    if (!proposal.out || !potAddress) return
+    const problem = await potOutProblem(
+      deps.wallet,
+      params,
+      AztecAddress.fromStringUnsafe(potAddress),
+      proposal.out,
+    )
+    if (problem) throw new Error(`This payment can't be approved: ${problem}.`)
+  }
+
   const propose = (proposals: PotProposal[]) =>
     act("sign", async () => {
+      for (const proposal of proposals) await assertOutOk(proposal)
       const { signed } = await signPotProposals(deps, fragment, proposals)
       setScreen("home")
       for (const row of signed) {
@@ -532,6 +645,7 @@ export function SplitLinkScreen({
 
   const approve = (group: PotProposalGroup) =>
     act("sign", async () => {
+      await assertOutOk(group.proposal)
       const { signed } = await signPotProposals(deps, fragment, [group.proposal])
       await runIfApproved(group, signed[0])
       setScreen("home")
@@ -552,13 +666,6 @@ export function SplitLinkScreen({
     walletStorage.setItem(nudgedKey(group.hash), String(Date.now()))
     void act("sign", () => nudgePotProposal(deps, fragment, mine))
   }
-
-  const toggleSavings = (on: boolean) =>
-    propose([
-      newPotProposal("savings-setting", members.length, {
-        setting: { on, seq: nextSavingsSeq(groups) },
-      }),
-    ])
 
   const subtitle = groupTab
     ? `In ${groupTab.name}`
@@ -593,16 +700,22 @@ export function SplitLinkScreen({
               depositAddress={depositAddress}
               copied={copied}
               onCopy={(a) => void copy(a)}
+              {...(saves ? { feeFor: addFee } : {})}
+              {...(addressProblem ? { addressProblem } : {})}
               onAdd={(amount) =>
                 void act("fund", async () => {
-                  await fundSplitLinkWeb(deps, params, amount)
+                  if (saves) {
+                    await addToSavingPot(deps, fragment, parseEscrowAmount(amount, decimals).atomic)
+                  } else {
+                    await fundSplitLinkWeb(deps, params, amount)
+                  }
                   setScreen("home")
                 })
               }
             />
           )
         ) : screen === "propose" ? (
-          <PotProposeView view={view} onPick={setScreen} onSavings={toggleSavings} />
+          <PotProposeView view={view} onPick={setScreen} />
         ) : screen === "pay" ? (
           <PotPayView view={view} onPropose={(p) => void propose([p])} />
         ) : screen === "close" ? (
@@ -662,7 +775,15 @@ export function SplitLinkScreen({
             <Row
               key={i}
               label={who(i)}
-              value={stillPending(i) ? `${fmt(amounts[i] ?? 0n)} · sending` : fmt(amounts[i] ?? 0n)}
+              value={
+                !stillPending(i)
+                  ? saves
+                    ? `Paid out ${fmt(amounts[i] ?? 0n)}`
+                    : fmt(amounts[i] ?? 0n)
+                  : saves
+                  ? `On its way · about ${POT_MOVE_MINUTES} min`
+                  : `${fmt(amounts[i] ?? 0n)} · sending`
+              }
               tone={stillPending(i) ? undefined : "green"}
             />
           ))}
@@ -681,34 +802,34 @@ export function SplitLinkScreen({
   }
 
   // ── Open ──
-  const held = status.held + (savings?.value ?? 0n)
+  // The goal is in DAI; the pot's figures are at the vault's price when it saves.
+  const held = toDai(funds.cash)
   const goal = params.potGoal
   const percent = goal && goal > 0n ? Number((held * 100n) / goal) : 0
+  const raised = potRaised(status, { saves, sharePrice, byAddress: matched })
   const pastRefundDate =
     status.expiresAt > 0n &&
     BigInt(Math.floor(nowSec)) > status.expiresAt &&
-    !(goal && status.held >= goal)
+    !(goal && (raised === undefined || raised >= goal))
   const goalLine = goal
-    ? `${held >= goal ? "Goal reached · " : ""}${fmt(held)} of ${fmt(goal)}${
+    ? `${held >= goal ? "Goal reached · " : ""}${fmtDai(held)} of ${fmtDai(goal)}${
         params.potDate ? ` by ${potDateLabel(params.potDate)}` : ""
       }`
     : undefined
-  const savedIn = groups
-    .filter((g) => g.proposal.action === "savings-in" && executed.has(g.hash))
-    .reduce((a, g) => a + (g.proposal.savings?.amount ?? 0n), 0n)
-  const earned = savings && savedIn > 0n && savings.value > savedIn ? savings.value - savedIn : 0n
-  const rate = savingsRate(savings?.apy ?? (liveApy.settled ? liveApy.apy : undefined))
+  const earned =
+    saves && price && potAddress ? potEarned(potAddress, status.held, price.sharePrice) : 0n
+  const rate = savingsRate(price?.apy)
 
   return (
     <Shell host={host} title={title} subtitle={subtitle} onBack={leave}>
       <div className="ww-pot-hero">
         <span className="ww-pot-hero__label">In the pot</span>
-        <span className="ww-pot-hero__amount">{fmt(held)}</span>
+        <span className="ww-pot-hero__amount">{fmtDai(held)}</span>
         {goalLine && <span className="ww-pot-hero__sub">{goalLine}</span>}
-        {savingsOn && (
+        {saves && (
           <span className="ww-pot-hero__sub">
-            {rate ? `Earning ${rate}` : "Savings on"}
-            {earned > 0n ? ` · +${fmt(earned)} so far` : ""}
+            {rate ? `Earning ${rate}` : "Savings"}
+            {earned > 0n ? ` · +${fmtDai(earned)} so far` : ""}
           </span>
         )}
         {pastRefundDate && (
@@ -760,7 +881,12 @@ export function SplitLinkScreen({
             return (
               <SettingsRow
                 key={g.hash}
-                label={describePotProposal(g.proposal, whoAddress, fmt)}
+                label={describePotProposal(
+                  g.proposal,
+                  whoAddress,
+                  fmt,
+                  members.map((m) => m.toString()),
+                )}
                 labelSize={14}
                 description={`${who(g.proposer)} · ${Math.min(counted, need)} of ${need}`}
                 onClick={() => setScreen({ proposal: g.hash })}
@@ -784,13 +910,13 @@ export function SplitLinkScreen({
         <div className="ww-pay__summary">
           {members.map((_, i) => {
             const amount = contributed[i]! + byAddress[i]!
-            const onTheWay = tally.inFlight[i]
+            const onTheWay = saves ? arriving[i] : tally.inFlight[i]
             const value = !joined.includes(i)
               ? "Waiting to join"
               : amount > 0n
-              ? fmt(amount) + (onTheWay ? ` · ${fmt(onTheWay)} on the way` : "")
+              ? fmt(amount) + (onTheWay ? ` · ${fmt(onTheWay)} on its way` : "")
               : onTheWay
-              ? `${fmt(onTheWay)} on the way`
+              ? `${fmt(onTheWay)} on its way`
               : "Nothing yet"
             return (
               <Row
@@ -802,6 +928,9 @@ export function SplitLinkScreen({
             )
           })}
           {unmatched > 0n && <Row label="Not matched to a member" value={fmt(unmatched)} />}
+          {adding > 0n && (
+            <Row label="Adding to the pot" value={`${fmtDai(adding)} · ${POT_MOVE_ETA}`} />
+          )}
         </div>
       </div>
 

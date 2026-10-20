@@ -28,6 +28,18 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/features/savings/savingsGateway", () => ({
   useLiveSavingsApy: () => ({ settled: false }),
 }))
+vi.mock("../src/features/paylink/potSavingsSync", () => ({
+  potSaves: () => false,
+  potVersionGate: async () => null,
+  usePotPendingArrivals: () => [],
+}))
+vi.mock("../src/features/savings/savingsMoveStore", () => ({
+  getSavingsMoveStore: () => ({
+    load: async () => {},
+    list: () => [],
+    onListChanged: () => () => {},
+  }),
+}))
 vi.mock("../src/features/paylink/potRoster", () => ({
   paylinkEscrowAddress: async () => ({ toString: () => "0xpot" }),
 }))
@@ -74,9 +86,9 @@ vi.mock("../src/features/paylink/splitLink", () => ({
   potJoinedSlots: async () => [],
   potJoinStore: () => ({ subscribe: () => () => {} }),
   ownPotKeyMatches: async () => true,
-  potSavingsValue: async () => undefined,
-  potSavingsToken: async () => undefined,
   potHasCreditsToPush: () => false,
+  potGoalCheck: () => undefined,
+  potRaised: () => undefined,
   pushPotCredits: vi.fn(),
   runPotProposal: vi.fn(),
   signPotProposals: vi.fn(),

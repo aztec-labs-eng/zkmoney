@@ -1370,7 +1370,7 @@ export function useActivityEntries(): ActivityEntriesState {
       !catchingUp,
     requestsUnavailable: directory.failed,
     csvSources: { transactions, items, requests },
-    savingsCsvSources: { moves: savingsMoves, burns },
+    savingsCsvSources: { moves: savingsMoves.filter((move) => !move.pot), burns },
     detailModals: (
       <>
         {registrationDeposit?.modal}

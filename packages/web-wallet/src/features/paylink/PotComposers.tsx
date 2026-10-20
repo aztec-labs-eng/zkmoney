@@ -3,20 +3,23 @@
  * refund composers, and one proposal to approve. The screen owns the data and the signing; these
  * render it and hand back proposals.
  */
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   estimatePotBatch,
   newPotProposal,
   POT_MEMO_MAX_BYTES,
   potProposalProblem,
+  TX_AMOUNT_CAP,
   type PaylinkParams,
+  type PotOutLeg,
   type PotProposal,
 } from "@obsidion/sdk"
 import type { SplitLinkStatus } from "@obsidion/core/types"
 import {
   normalizeGroupTag,
   parseEscrowAmount,
+  SavingsFeeError,
   settleTabInPayout,
   type MemberNet,
   type TabPayout,
@@ -38,6 +41,8 @@ import {
   defaultPotDebits,
   defaultPotShares,
   describePotProposal,
+  POT_MOVE_ETA,
+  POT_MOVE_MINUTES,
   potShortfall,
   type PotFunds,
   type PotProposalGroup,
@@ -60,14 +65,28 @@ export interface PotView {
   added: bigint[]
   /** Deposits by address, per member. */
   byAddress: bigint[]
+  /** What no slot or deposit address accounts for, e.g. a plain transfer to the pot. */
+  unattributed: bigint
   need: number
   creatorOnly: boolean
   /** Set for a pot started in a group. */
   groupTab?: PotGroupTab
-  savingsAvailable: boolean
-  savingsOn: boolean
+  /** The pot holds sUSDS: its amounts are shares, which `fmt` shows at their DAI value. */
+  saves: boolean
+  /** Shares worth `dai`, and the DAI `shares` are worth; the identity for a DAI pot. */
+  toShares: (dai: bigint) => bigint
+  toDai: (shares: bigint) => bigint
+  /** Formats a DAI amount, such as a fee. */
+  fmtDai: (dai: bigint) => string
+  /** A pot that saves: the burn that lands `dai` with whoever `to` names, and its fees. */
+  buildPayment?: (to: PotPayee, dai: bigint) => Promise<{ out: PotOutLeg; fee: bigint }>
+  /** A pot that saves: the fees on a payment of `dai`. Stable across renders. */
+  paymentFee?: (dai: bigint) => Promise<bigint>
   busy?: string
 }
+
+/** Who a pot that saves pays: a roster slot, or someone outside the pot by their tag. */
+export type PotPayee = { slot: number } | { recipient: AztecAddress; tag: string }
 
 /** The group a pot was started in, as the group side supplies it. */
 export interface PotGroupTab {
@@ -82,6 +101,7 @@ export interface PotGroupTab {
 }
 
 const byteLength = (text: string) => new TextEncoder().encode(text).length
+const sum = (values: bigint[]) => values.reduce((a, b) => a + b, 0n)
 
 function clampMemo(text: string): string {
   let out = text
@@ -96,6 +116,41 @@ function parseAtomic(text: string, decimals: number): bigint | undefined {
   } catch {
     return undefined
   }
+}
+
+/** Whole DAI without trailing zeros: "2583", "0.5". */
+function daiCount(atomic: bigint, decimals: number): string {
+  return formatPlain(atomic, decimals)
+}
+
+/** The fee `feeFor` quotes for `atomic`, re-read as the amount settles. */
+function useFee(
+  feeFor: ((atomic: bigint) => Promise<bigint>) | undefined,
+  atomic: bigint | undefined,
+): { value?: bigint; error?: string } {
+  const [state, setState] = useState<{ value?: bigint; error?: string }>({})
+  useEffect(() => {
+    setState({})
+    if (!feeFor || atomic === undefined || atomic <= 0n) return
+    let live = true
+    const timer = setTimeout(() => {
+      feeFor(atomic).then(
+        (value) => live && setState({ value }),
+        (e: unknown) =>
+          live &&
+          setState(
+            e instanceof SavingsFeeError
+              ? { value: e.fee }
+              : { error: "Fees can't be read. Try again." },
+          ),
+      )
+    }, 300)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [feeFor, atomic])
+  return state
 }
 
 /** Why `p` cannot run in one sponsored tx, or null. */
@@ -171,17 +226,27 @@ export function PotAddView({
   copied,
   onCopy,
   onAdd,
+  feeFor,
+  addressProblem,
 }: {
   view: PotView
   walletBalance: string
-  depositAddress?: { address: string; ready: boolean }
+  depositAddress?: { address: string; ready: boolean; minimum?: bigint }
   copied: boolean
   onCopy: (address: string) => void
   onAdd: (amount: string) => void
+  /** A pot that saves: what adding `atomic` DAI costs in fees. */
+  feeFor?: (atomic: bigint) => Promise<bigint>
+  /** Why no address can be shown yet. */
+  addressProblem?: string
 }) {
   const [amount, setAmount] = useState("")
   const parsed = Number.parseFloat(amount)
-  const valid = Number.isFinite(parsed) && parsed > 0
+  const atomic = parseAtomic(amount, view.decimals)
+  const fee = useFee(feeFor, atomic)
+  const overCap = view.saves && atomic !== undefined && atomic > TX_AMOUNT_CAP
+  const underMin = fee.value !== undefined && atomic !== undefined && atomic < fee.value * 10n
+  const valid = Number.isFinite(parsed) && parsed > 0 && !overCap && !underMin && !fee.error
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 16 }}>
       <Card radius={16} padding={16}>
@@ -198,6 +263,31 @@ export function PotAddView({
           selectedValue={valid ? parsed : undefined}
           onSelect={(v) => setAmount(String(v))}
         />
+        {feeFor && (
+          <div className="ww-pay__summary" style={{ marginTop: 12 }}>
+            <Row
+              label="Fee"
+              value={fee.value !== undefined ? `About ${view.fmtDai(fee.value)}` : "…"}
+            />
+            <Row label="Arrives" value={POT_MOVE_ETA} />
+          </div>
+        )}
+        {overCap && (
+          <span className="ww-pot-hint" data-tone="pink">{`Add at most ${daiCount(
+            TX_AMOUNT_CAP,
+            view.decimals,
+          )} DAI at a time.`}</span>
+        )}
+        {underMin && fee.value !== undefined && (
+          <span className="ww-pot-hint" data-tone="pink">
+            {`Add at least ${daiCount(fee.value * 10n, view.decimals)} DAI.`}
+          </span>
+        )}
+        {fee.error && (
+          <span className="ww-pot-hint" data-tone="pink">
+            {fee.error}
+          </span>
+        )}
         <div style={{ marginTop: 12 }}>
           <PrimaryGradientButton
             title={view.busy === "fund" ? "Adding…" : valid ? `Add $${amount}` : "Add"}
@@ -211,8 +301,18 @@ export function PotAddView({
           <span className="zkm-field__label">From an Ethereum wallet</span>
         </div>
         <span className="ww-pot-hint">
-          Your own address for this pot. Money sent here counts as yours.
+          {view.saves
+            ? `Send DAI on Ethereum. It lands in the pot in about ${POT_MOVE_MINUTES} min.`
+            : "Your own address for this pot. Money sent here counts as yours."}
         </span>
+        {view.saves && depositAddress?.minimum !== undefined && (
+          <span className="ww-pot-hint" style={{ display: "block" }}>
+            {`Add at least ${daiCount(
+              depositAddress.minimum,
+              view.decimals,
+            )} DAI. Add at most ${daiCount(TX_AMOUNT_CAP, view.decimals)} DAI at a time.`}
+          </span>
+        )}
         {depositAddress ? (
           <button
             type="button"
@@ -225,7 +325,7 @@ export function PotAddView({
           </button>
         ) : (
           <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
-            Getting your address…
+            {addressProblem ?? "Getting your address…"}
           </span>
         )}
         {depositAddress && !depositAddress.ready && (
@@ -244,11 +344,9 @@ export type PotComposer = "pay" | "close" | "refund"
 export function PotProposeView({
   view,
   onPick,
-  onSavings,
 }: {
   view: PotView
   onPick: (composer: PotComposer) => void
-  onSavings: (on: boolean) => void
 }) {
   const rule = view.creatorOnly
     ? view.meIdx === 0
@@ -265,20 +363,6 @@ export function PotProposeView({
         onClick={() => onPick("pay")}
         trailing={<RowChevron />}
       />
-      {view.savingsAvailable && (
-        <SettingsRow
-          label={view.savingsOn ? "Turn savings off" : "Turn savings on"}
-          labelSize={15}
-          description={
-            view.savingsOn
-              ? "Hold the pot as cash instead."
-              : "Money goes into savings as it arrives."
-          }
-          disabled={!!view.busy}
-          onClick={() => onSavings(!view.savingsOn)}
-          trailing={<RowChevron />}
-        />
-      )}
       <SettingsRow
         label="Pay out and close"
         labelSize={15}
@@ -313,42 +397,90 @@ export function PotPayView({
   const [otherError, setOtherError] = useState<string>()
   const [amount, setAmount] = useState("")
   const [memo, setMemo] = useState("")
+  const [building, setBuilding] = useState(false)
+  const [buildError, setBuildError] = useState<string>()
   const atomic = parseAtomic(amount, view.decimals)
   const amountError =
     amount.trim() !== "" && atomic === undefined ? "Enter a valid amount" : undefined
+  // A pot that saves pays the amount asked; the fees come out of the pot on top.
+  const fee = useFee(view.paymentFee, atomic)
+  const outShares =
+    atomic === undefined ? undefined : view.toShares(atomic + (view.saves ? fee.value ?? 0n : 0n))
 
-  const draft = (recipient: AztecAddress): PotProposal | undefined =>
-    atomic && atomic > 0n
-      ? newPotProposal("pay", view.memberCount, {
-          legs: [{ to: recipient, amount: atomic }],
-          debits: defaultPotDebits(view.funds.slots, atomic),
-          ...(memo.trim() ? { memo: memo.trim() } : {}),
-        })
-      : undefined
+  const draft = (recipient: AztecAddress, out?: PotOutLeg): PotProposal | undefined => {
+    if (!atomic || atomic <= 0n) return undefined
+    const extra = memo.trim() ? { memo: memo.trim() } : {}
+    if (!view.saves) {
+      return newPotProposal("pay", view.memberCount, {
+        legs: [{ to: recipient, amount: atomic }],
+        debits: defaultPotDebits(view.funds.slots, atomic),
+        ...extra,
+      })
+    }
+    const shares = out?.amount ?? outShares ?? 0n
+    return newPotProposal("pay", view.memberCount, {
+      debits: defaultPotDebits(view.funds.slots, shares),
+      ...(out ? { out } : {}),
+      ...extra,
+    })
+  }
   // Checked against a member until another recipient resolves; the leg's cost is the same.
   const preview = draft(view.params.members![to !== undefined && to >= 0 ? to : 0]!)
-  const problem = preview
-    ? potShortfall(preview, view.funds, view.fmt) ?? batchProblem(preview, view.memberCount)
-    : null
-  const after = atomic !== undefined ? view.funds.cash - atomic : view.funds.cash
+  // Until the payee's escrow is built, a pot that saves checks the burn by its size alone.
+  const sized =
+    preview && view.saves && outShares !== undefined
+      ? { ...preview, out: { amount: outShares } as PotOutLeg }
+      : preview
+  const problem =
+    buildError ??
+    fee.error ??
+    (sized
+      ? potShortfall(sized, view.funds, view.fmt) ??
+        (view.saves ? null : batchProblem(sized, view.memberCount))
+      : null)
+  const after =
+    outShares !== undefined ? view.funds.cash - (view.saves ? outShares : atomic!) : view.funds.cash
 
   const submit = async () => {
+    setBuildError(undefined)
     let recipient: AztecAddress | undefined
+    let tag: string | undefined
     if (to !== undefined && to >= 0) recipient = view.params.members![to]
     else {
       const text = other.trim()
-      if (/^0x[0-9a-fA-F]{64}$/.test(text)) recipient = AztecAddress.fromStringUnsafe(text)
-      else {
-        const found = await verifyTag(text.replace(/^@/, "")).catch(() => null)
+      if (!view.saves && /^0x[0-9a-fA-F]{64}$/.test(text)) {
+        recipient = AztecAddress.fromStringUnsafe(text)
+      } else {
+        tag = text.replace(/^@/, "")
+        const found = await verifyTag(tag).catch(() => null)
         if (found?.l2Address) recipient = AztecAddress.fromStringUnsafe(found.l2Address)
       }
       if (!recipient) {
-        setOtherError("No one found with that tag or address")
+        setOtherError(
+          view.saves ? "No one found with that tag" : "No one found with that tag or address",
+        )
         return
       }
     }
-    const p = draft(recipient!)
-    if (p) onPropose(p)
+    if (!view.saves || !view.buildPayment || !atomic) {
+      const p = draft(recipient!)
+      if (p) onPropose(p)
+      return
+    }
+    setBuilding(true)
+    try {
+      const payee: PotPayee =
+        to !== undefined && to >= 0 ? { slot: to } : { recipient: recipient!, tag: tag! }
+      const { out } = await view.buildPayment(payee, atomic)
+      const p = draft(recipient!, out)
+      const shortfall = p ? potShortfall(p, view.funds, view.fmt) : null
+      if (shortfall) setBuildError(shortfall)
+      else if (p) onPropose(p)
+    } catch (e) {
+      setBuildError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBuilding(false)
+    }
   }
 
   return (
@@ -363,12 +495,15 @@ export function PotPayView({
             { value: String(ANYONE), label: "Someone else" },
           ]}
           value={to === undefined ? "" : String(to)}
-          onChange={(v) => setTo(Number(v))}
+          onChange={(v) => {
+            setTo(Number(v))
+            setBuildError(undefined)
+          }}
         />
         {to === ANYONE && (
           <div style={{ marginTop: 8 }}>
             <TextField
-              placeholder="@tag or address"
+              placeholder={view.saves ? "@tag" : "@tag or address"}
               value={other}
               onChange={(v: string) => {
                 setOther(v)
@@ -384,13 +519,26 @@ export function PotPayView({
         placeholder="0.00"
         inputMode="decimal"
         value={amount}
-        onChange={setAmount}
+        onChange={(v: string) => {
+          setAmount(v)
+          setBuildError(undefined)
+        }}
         error={amountError}
       />
       <div className="ww-pay__summary">
-        <Row label="Comes out of" value="The pot's cash" />
+        <Row label="Comes out of" value="The pot" />
         <Row label="Pot after" value={view.fmt(after > 0n ? after : 0n)} />
-        <Row label="Fee" value="Covered" />
+        <Row
+          label="Fee"
+          value={
+            !view.saves
+              ? "Covered"
+              : fee.value !== undefined
+              ? `About ${view.fmtDai(fee.value)}`
+              : "…"
+          }
+        />
+        {view.saves && <Row label="Arrives" value={POT_MOVE_ETA} />}
       </div>
       <TextField
         label="What for"
@@ -404,9 +552,10 @@ export function PotPayView({
         </span>
       )}
       <PrimaryGradientButton
-        title={view.busy === "sign" ? "Proposing…" : "Propose and approve"}
+        title={view.busy === "sign" || building ? "Proposing…" : "Propose and approve"}
         isDisabled={
           !!view.busy ||
+          building ||
           !preview ||
           !!problem ||
           to === undefined ||
@@ -439,10 +588,15 @@ export function PotCloseView({
   const [settle, setSettle] = useState(!!tab)
   const payable = view.funds.cash - view.funds.pending
   const base = defaultPotShares(split === "equal" ? "equal" : "added", view.added, payable)
+  const asText = (shares: bigint) => formatPlain(view.toDai(shares), view.decimals)
   const parsed =
     split === "custom"
-      ? (custom ?? base.map((v) => formatPlain(v, view.decimals))).map(
-          (t) => parseAtomic(t || "0", view.decimals) ?? -1n,
+      ? absorbRounding(
+          (custom ?? base.map(asText)).map((t) => {
+            const dai = parseAtomic(t || "0", view.decimals)
+            return dai === undefined ? -1n : view.toShares(dai)
+          }),
+          payable,
         )
       : base
   const valid = parsed.every((v) => v >= 0n)
@@ -457,6 +611,8 @@ export function PotCloseView({
     valid && !tabProblem
       ? newPotProposal("close", view.memberCount, {
           shares,
+          slotsTotal: sum(view.funds.slots),
+          approvedActions: view.funds.actions,
           ...(settle && tab ? { settles: tab.settles } : {}),
         })
       : undefined
@@ -480,7 +636,7 @@ export function PotCloseView({
         ]}
         value={split}
         onChange={(v) => {
-          if (v === "custom" && !custom) setCustom(base.map((s) => formatPlain(s, view.decimals)))
+          if (v === "custom" && !custom) setCustom(base.map(asText))
           setSplit(v)
         }}
       />
@@ -519,7 +675,11 @@ export function PotCloseView({
       {tab && (
         <div className="ww-pot-row">
           <span className="ww-pot-row__who">Settle the group's tab in this payout</span>
-          <GradientToggle isOn={settle} onChange={setSettle} />
+          <GradientToggle
+            isOn={settle}
+            onChange={setSettle}
+            ariaLabel="Settle the group's tab in this payout"
+          />
         </div>
       )}
       <span className="ww-pot-hint">The pot closes after this.</span>
@@ -538,6 +698,17 @@ export function PotCloseView({
       </span>
     </div>
   )
+}
+
+/** Custom DAI amounts turned to shares miss the pot by a few units; the last row takes them. */
+const ROUNDING_SLACK = 10n ** 6n
+
+function absorbRounding(shares: bigint[], payable: bigint): bigint[] {
+  if (shares.some((v) => v < 0n) || shares.length === 0) return shares
+  const diff = payable - sum(shares)
+  if (diff === 0n || diff > ROUNDING_SLACK || -diff > ROUNDING_SLACK) return shares
+  const last = shares[shares.length - 1]! + diff
+  return last < 0n ? shares : [...shares.slice(0, -1), last]
 }
 
 function netLabel(net: bigint, fmt: (v: bigint) => string): string {
@@ -576,9 +747,17 @@ export function PotRefundView({
   view: PotView
   onPropose: (p: PotProposal) => void
 }) {
-  // Deposits by address are not in any slot, so they ride the refund as extras.
-  const proposal = newPotProposal("refund", view.memberCount, { shares: view.byAddress })
-  const amounts = view.funds.slots.map((slot, i) => slot + (view.byAddress[i] ?? 0n))
+  // Money no slot holds rides the refund as extras: deposits by address go to whoever they belong
+  // to, and anything else in proportion to what each member added.
+  const extras = view.saves
+    ? defaultPotShares("added", view.funds.slots, view.unattributed)
+    : view.byAddress
+  const proposal = newPotProposal("refund", view.memberCount, {
+    shares: extras,
+    slotsTotal: sum(view.funds.slots),
+    approvedActions: view.funds.actions,
+  })
+  const amounts = view.funds.slots.map((slot, i) => slot + (extras[i] ?? 0n))
   const problem =
     potShortfall(proposal, view.funds, view.fmt) ?? batchProblem(proposal, view.memberCount)
   return (
@@ -615,6 +794,7 @@ export function PotProposalView({
   group,
   approved,
   canNudge,
+  checkProblem,
   onApprove,
   onRun,
   onDecline,
@@ -624,6 +804,8 @@ export function PotProposalView({
   group: PotProposalGroup
   approved: boolean
   canNudge: boolean
+  /** Why this wallet's own check of the payment refuses it, once the check has run. */
+  checkProblem?: string | null
   onApprove: () => void
   onRun: () => void
   onDecline: () => void
@@ -634,15 +816,22 @@ export function PotProposalView({
   const counted = view.creatorOnly ? (group.signers.includes(0) ? 1 : 0) : group.signers.length
   const percent = Math.round((Math.min(counted, view.need) / view.need) * 100)
   const asker = group.proposer === view.meIdx ? "You asked" : `${view.who(group.proposer)} asks`
-  const problem = approved
-    ? null
-    : potShortfall(p, view.funds, view.fmt) ?? view.groupTab?.payoutProblem?.(p) ?? null
+  const problem =
+    checkProblem ??
+    (approved
+      ? null
+      : potShortfall(p, view.funds, view.fmt) ?? view.groupTab?.payoutProblem?.(p) ?? null)
   return (
     <div className="ww-pay__form" style={{ marginTop: 16 }}>
       <div className="ww-pot-hero" style={{ padding: 0 }}>
         <span className="ww-pot-hero__label">{asker} the pot to</span>
         <span className="ww-pot-hero__amount" style={{ fontSize: 28 }}>
-          {describePotProposal(p, view.whoAddress, view.fmt)}
+          {describePotProposal(
+            p,
+            view.whoAddress,
+            view.fmt,
+            view.params.members!.map((m) => m.toString()),
+          )}
         </span>
         {p.memo && <span className="ww-pot-hero__sub">"{p.memo}"</span>}
       </div>
@@ -672,7 +861,7 @@ export function PotProposalView({
       {approved ? (
         <PrimaryGradientButton
           title={view.busy === "execute" ? "Running…" : "Run it now"}
-          isDisabled={!!view.busy}
+          isDisabled={!!view.busy || !!checkProblem}
           onClick={onRun}
         />
       ) : signed ? (

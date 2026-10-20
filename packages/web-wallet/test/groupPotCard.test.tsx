@@ -1,9 +1,10 @@
 /** The pot a group started, as the group home shows it: the way to start one, the card, and the
- *  proposals waiting on approval. */
+ *  proposals waiting on approval. A pot that saves shows its DAI value and what it has earned. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { newPotProposal, potProposalToWire } from "@obsidion/sdk"
 import type { PotSignatureRow } from "@obsidion/front-core"
@@ -15,10 +16,13 @@ const s = vi.hoisted(() => ({
   pots: [] as { potFragment: string; by: string; startedAt: number }[],
   rows: [] as unknown[],
   held: "0",
+  arriving: 0n,
+  parked: true,
+  savingsChoice: undefined as unknown,
 }))
 const navigate = vi.hoisted(() => vi.fn())
 
-const params = {
+const params: Record<string, unknown> = {
   members: MEMBERS,
   memberTags: ["me", "maya", "ada"],
   name: "Flights",
@@ -34,6 +38,16 @@ vi.mock("../src/features/group/groupActions", () => ({
   ledgerStore: () => ({ listPots: async () => s.pots, subscribe: () => () => {} }),
 }))
 vi.mock("../src/features/paylink/splitLink", () => ({ decodeSplitFragment: () => params }))
+// A share redeems for 1.25 DAI.
+vi.mock("../src/features/paylink/potSavingsSync", () => ({
+  potSharePrice: async () => ({ sharePrice: 125n * 10n ** 16n, apy: 0.045 }),
+  potValue: (shares: bigint, price?: bigint) =>
+    price === undefined ? shares : (shares * price) / 10n ** 18n,
+  potPendingArrivals: () =>
+    s.arriving ? [{ memberIndex: 1, leafIndex: 1n, amount: s.arriving, parked: s.parked }] : [],
+  potEarned: () => 3_200_000n,
+  potSavingsChoice: async () => s.savingsChoice,
+}))
 vi.mock("../src/features/paylink/potRoster", () => ({
   paylinkEscrowAddress: async () => ({ toString: () => "0xpot" }),
 }))
@@ -109,6 +123,8 @@ beforeEach(() => {
   s.pots = []
   s.rows = []
   s.held = "0"
+  s.arriving = 0n
+  delete params.potArrivalPortal
   navigate.mockClear()
 })
 
@@ -137,6 +153,18 @@ describe("group pot", () => {
     expect(navigate).toHaveBeenCalledWith("/pots/pot#frag", { state: { potScreen: "add" } })
   })
 
+  it("shows savings off, not coming soon, for a pot made without savings where it was offered", async () => {
+    s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
+    s.held = "120000000"
+    s.savingsChoice = { token: "0xtoken" }
+    await render()
+    // The card loads the savings module, which takes a macrotask, to ask whether savings could be had.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(container.textContent).toContain("Savings off")
+    expect(container.textContent).not.toContain("coming soon")
+    s.savingsChoice = undefined
+  })
+
   it("lists a proposal waiting on the viewer with Approve, opening it on the pot", async () => {
     s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
     const pay = newPotProposal("pay", 3, { legs: [{ to: MEMBERS[2]!, amount: 5_000_000n }] })
@@ -157,5 +185,31 @@ describe("group pot", () => {
     )!
     await act(async () => approve.click())
     expect(navigate).toHaveBeenCalledWith("/pots/pot#frag", { state: { proposal: "0xpay" } })
+  })
+})
+
+describe("group pot that saves", () => {
+  it("shows the pot at its DAI value, its rate and earnings, and adds on their way", async () => {
+    params.potArrivalPortal = EthAddress.fromString("0x" + "5a".repeat(20))
+    s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
+    s.held = "104000000"
+    s.arriving = 8_000_000n
+    s.parked = true
+    await render()
+    expect(container.textContent).toContain("$120")
+    expect(container.textContent).toContain("Earning 4.5% a year · +$3.2 so far")
+    expect(container.textContent).toContain("$10 on its way")
+    expect(container.textContent).not.toContain("coming soon")
+  })
+
+  it("counts an add not yet on L2 as on its way only, not out of the pot", async () => {
+    params.potArrivalPortal = EthAddress.fromString("0x" + "5a".repeat(20))
+    s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
+    s.held = "96000000"
+    s.arriving = 8_000_000n
+    s.parked = false
+    await render()
+    expect(container.textContent).toContain("$120")
+    expect(container.textContent).toContain("$10 on its way")
   })
 })

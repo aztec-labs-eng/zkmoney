@@ -3,6 +3,7 @@
  * move burns into a Sky escrow through `runBurn`; Main's relayer releases and runs the escrow; the
  * settle pass claims its deposit on the destination token. Nothing here calls a contract itself.
  */
+import type { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -214,8 +215,9 @@ export function moveSummary(
   direction: SavingsDirection,
   amount: bigint,
   sharePrice?: bigint,
+  potName?: string,
 ): string {
-  const to = direction === "in" ? "Savings" : "Main Account"
+  const to = potName ?? (direction === "in" ? "Savings" : "Main Account")
   const value =
     direction === "in"
       ? amount
@@ -262,7 +264,30 @@ export async function savingsFinalizeDeployment(
   return { tuple, signer: await connectSavingsSigner(wallet, tuple) }
 }
 
-export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): SavingsSource {
+/** A member's add to a pot that saves: the stake lands on the pot under the member's arrival salt. */
+export interface PotMoveTarget {
+  potAddress: string
+  memberIndex: number
+  arrivalSalt: Fr
+  /** The pot's deterministic escrow nonce for this add. */
+  nonce: Hex
+  name: string
+}
+
+export interface WebSavingsSource extends SavingsSource {
+  moveToPot(
+    target: PotMoveTarget,
+    amount: bigint,
+    onStage: (stage: SavingsMoveStage) => void,
+  ): Promise<SavingsMoveRecord>
+}
+
+let activeSource: WebSavingsSource | undefined
+
+/** The source the Savings provider composed last; pots add through it. Undefined until then. */
+export const activeSavingsSource = (): WebSavingsSource | undefined => activeSource
+
+export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): WebSavingsSource {
   const config = getConfig()
   const client = l1PublicClient(config)
   const moves = getSavingsMoveStore()
@@ -322,6 +347,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     direction: SavingsDirection,
     amount: bigint,
     onStage: (stage: SavingsMoveStage) => void,
+    target?: PotMoveTarget,
   ): Promise<SavingsMoveRecord> => {
     onStage("building")
     const { main, savings } = await deployments()
@@ -351,6 +377,11 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         recoveryAccount: recoverer.account,
       },
       priced,
+      target && {
+        recipient: AztecAddress.fromStringUnsafe(target.potAddress),
+        recipientSalt: target.arrivalSalt,
+        nonce: target.nonce,
+      },
     )
     const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
     const options = await withdrawalOptions(source)
@@ -371,6 +402,13 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       startTime: record.startTime,
       value: priced.value.toString(),
       net: priced.net.toString(),
+      ...(target && {
+        pot: {
+          address: target.potAddress,
+          memberIndex: target.memberIndex,
+          arrivalSalt: target.arrivalSalt.toString(),
+        },
+      }),
     })
     let seeded: WithdrawalRecord | undefined
     const { record, result } = await runBurn({
@@ -379,7 +417,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       record: {
         recipient: build.escrow,
         recipientProvenance: "saved-recipient",
-        recipientAlias: direction === "in" ? "Savings" : "Main Account",
+        recipientAlias: target?.name ?? (direction === "in" ? "Savings" : "Main Account"),
         amount: formatUnits(amount, DEFAULT_DECIMALS),
         rawAmount: amount.toString(),
         relayerTip: priced.releaseTip.toString(),
@@ -438,6 +476,16 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       (op) => moveFlow(op, direction, amount, onStage),
     )
   }
+
+  const moveToPot: WebSavingsSource["moveToPot"] = (target, amount, onStage) =>
+    runOperation(
+      {
+        operationId: nextOperationId("withdraw"),
+        flow: "savings",
+        summary: moveSummary("in", amount, undefined, target.name),
+      },
+      (op) => moveFlow(op, "in", amount, onStage, target),
+    )
 
   // An older move's escrow deposits into the portals its factory was built with: those are read
   // once per factory, and an older portal's token service is made once per token.
@@ -516,5 +564,6 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     )
   }
 
-  return { moves, balance, readPrice, quote, move, settle }
+  activeSource = { moves, balance, readPrice, quote, move, settle, moveToPot }
+  return activeSource
 }

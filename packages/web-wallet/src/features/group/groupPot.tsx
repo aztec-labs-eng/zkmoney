@@ -30,8 +30,8 @@ import {
   describePotProposal,
   groupPotProposals,
   isApproved,
-  livePotSavings,
 } from "../paylink/potProposals"
+import { savingsRate } from "../paylink/NewPotForm"
 import { paylinkEscrowAddress } from "../paylink/potRoster"
 import { decodeSplitFragment } from "../paylink/splitLink"
 import { money } from "./balanceRows"
@@ -56,12 +56,17 @@ export interface GroupPotProposalRow {
 export interface GroupPotSummary {
   fragment: string
   name: string
+  /** In DAI, at the vault's price for a pot that saves. */
   raised: bigint
   goal?: bigint
-  /** Savings is on for the pot. */
-  earning: boolean
-  /** The profile has no savings deployment. */
-  savingsUnavailable: boolean
+  /** The pot holds sUSDS. */
+  saves: boolean
+  /** A pot that saves: "4.5% a year", once the rate is read. */
+  rate?: string
+  /** A pot that saves: what the shares held have earned, in DAI. */
+  earned: bigint
+  /** Adds seen on L1 and not credited yet, in DAI. */
+  onTheWay: bigint
   memberCount: number
   need: number
   creatorOnly: boolean
@@ -130,30 +135,39 @@ async function summarise(fragment: string, name?: string): Promise<GroupPotSumma
     )
     return idx === meIdx ? "You" : tags[idx] ? `@${tags[idx]}` : "someone"
   }
+  const saves = !!params.potArrivalPortal && !params.potArrivalPortal.isZero()
+  const sync = saves ? await import("../paylink/potSavingsSync") : undefined
+  const price = sync ? await sync.potSharePrice().catch(() => undefined) : undefined
+  const dai = (shares: bigint) => (sync ? sync.potValue(shares, price?.sharePrice) : shares)
   const proposals = groups
-    .filter(
-      (g) =>
-        g.proposal.action !== "savings-setting" &&
-        Number(g.proposal.validUntil) > now &&
-        !isApproved(g.signers, mode, threshold),
-    )
+    .filter((g) => Number(g.proposal.validUntil) > now && !isApproved(g.signers, mode, threshold))
     .map((g) => ({
       hash: g.hash,
-      label: describePotProposal(g.proposal, who, (v) => usdAtomic(v, decimals)),
+      label: describePotProposal(
+        g.proposal,
+        who,
+        (v) => usdAtomic(dai(v), decimals),
+        (params.members ?? []).map((m) => m.toString()),
+      ),
       by: g.proposer === meIdx ? "You" : tags[g.proposer] ? `@${tags[g.proposer]}` : "someone",
       approvals: mode === "creator-only" ? (g.signers.includes(0) ? 1 : 0) : g.signers.length,
       mine: g.signers.includes(meIdx),
       proposedAt: g.proposedAt,
     }))
-  const savingsUnavailable = !params.potSavingsToken || params.potSavingsToken.isZero()
+  const held = BigInt(snapshot?.held ?? "0")
+  const pendingArrivals = address && sync ? sync.potPendingArrivals(address) : []
+  const arriving = pendingArrivals.reduce((a, p) => a + p.amount, 0n)
+  const parked = pendingArrivals.filter((p) => p.parked).reduce((a, p) => a + p.amount, 0n)
+  const rate = savingsRate(price?.apy)
   return {
     fragment,
     name: sanitizePotName(params.name) ?? name ?? "Pot",
-    raised: BigInt(snapshot?.held ?? "0"),
+    raised: dai(held > parked ? held - parked : 0n),
     ...(params.potGoal ? { goal: params.potGoal } : {}),
-    earning:
-      !savingsUnavailable && livePotSavings(params.potSavings ?? true, groups, mode, threshold),
-    savingsUnavailable,
+    saves,
+    ...(rate ? { rate } : {}),
+    earned: sync && price && address ? sync.potEarned(address, held, price.sharePrice) : 0n,
+    onTheWay: dai(arriving),
     memberCount,
     need: approvalsNeeded(mode, threshold),
     creatorOnly: mode === "creator-only",
@@ -213,6 +227,7 @@ export function GroupPotCard({ group }: { group: GroupRecord }) {
   const navigate = useNavigate()
   const pot = useGroupPots([group.groupId]).get(group.groupId)
   const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const savingsOff = useSavingsOffered(pot !== undefined && !pot.saves)
   if (!pot || pot.ended) {
     return (
       <div style={{ marginTop: 16 }}>
@@ -249,12 +264,13 @@ export function GroupPotCard({ group }: { group: GroupRecord }) {
       </span>
       {pot.goal && <ProgressBar percent={percent} />}
       <span className="ww-pot-hint" style={{ display: "block", marginTop: 4 }}>
-        {pot.savingsUnavailable
-          ? "Savings · coming soon"
-          : pot.earning
-          ? "Savings on"
-          : "Savings off"}
+        {potSavingsLine({ ...pot, savingsOff }, (v) => money(v, decimals))}
       </span>
+      {pot.onTheWay > 0n && (
+        <span className="ww-pot-hint" style={{ display: "block" }}>
+          {money(pot.onTheWay, decimals)} on its way
+        </span>
+      )}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 12 }}>
         <PrimaryGradientButton title="Add to the pot" onClick={() => open({ potScreen: "add" })} />
         <PrimaryGradientButton
@@ -265,6 +281,35 @@ export function GroupPotCard({ group }: { group: GroupRecord }) {
       </div>
     </Card>
   )
+}
+
+/** Whether savings can be had here, read once for a pot that does not save. */
+function useSavingsOffered(ask: boolean): boolean {
+  const [offered, setOffered] = useState(false)
+  useEffect(() => {
+    if (!ask) return
+    let live = true
+    void import("../paylink/potSavingsSync")
+      .then((sync) => sync.potSavingsChoice())
+      .then((choice) => live && setOffered(!!choice))
+    return () => {
+      live = false
+    }
+  }, [ask])
+  return offered
+}
+
+/**
+ * "Earning 4.5% a year · +$3.20 so far" for a pot that saves; "Savings off" for one made without
+ * it where savings can be had; "Savings · coming soon" where it cannot.
+ */
+export function potSavingsLine(
+  pot: Pick<GroupPotSummary, "saves" | "rate" | "earned"> & { savingsOff?: boolean },
+  fmt: (v: bigint) => string,
+): string {
+  if (!pot.saves) return pot.savingsOff ? "Savings off" : "Savings · coming soon"
+  const head = pot.rate ? `Earning ${pot.rate}` : "Savings"
+  return pot.earned > 0n ? `${head} · +${fmt(pot.earned)} so far` : head
 }
 
 /** The group pot's proposals still waiting on approvals, for the group's activity. */
@@ -417,7 +462,7 @@ export function GroupPotStrip({ pot, decimals }: { pot: GroupPotSummary; decimal
       <span className="ww-pot-row">
         <span className="ww-pot-row__who">
           {pot.name}
-          {pot.earning ? " · earning" : ""}
+          {pot.saves ? " · earning" : ""}
         </span>
         <span className="ww-pot-row__status">
           {money(pot.raised, decimals)}

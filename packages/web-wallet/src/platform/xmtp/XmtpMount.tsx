@@ -19,6 +19,7 @@ import {
   IssuedConnectStorage,
   PendingConnectBackStorage,
   PotJoinStore,
+  PotTicketStore,
   PotSignatureStore,
   RequestReceiver,
   RequestStorage,
@@ -43,6 +44,7 @@ import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter
 import {
   createGroupLedgerIngest,
   createPotJoinIngest,
+  createPotSavingsIngest,
   createPotSignatureIngest,
   createRequestBindingResolver,
   createRequestSenderPolicy,
@@ -161,6 +163,12 @@ async function mountReceivePipeline(
     ),
     createGroupLedgerIngest(GroupLedgerStore.get(storage), accountLocalStorage, receiverLogger),
     createPotJoinIngest(PotJoinStore.get(storage), accountLocalStorage, getWallet, receiverLogger),
+    createPotSavingsIngest(
+      PotTicketStore.get(storage),
+      accountLocalStorage,
+      getWallet,
+      receiverLogger,
+    ),
   )
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({

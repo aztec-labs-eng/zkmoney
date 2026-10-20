@@ -1,14 +1,18 @@
 /** The pot screen: locked until everyone joins, what it shows, proposals that run once approved,
- *  and the payout landing after close, pushed to members with nothing to claim. */
+ *  and the payout landing after close, pushed to members with nothing to claim. A pot that saves
+ *  shows its DAI value, adds by a move into the pot, and checks every burn before approving it. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { Fr } from "@aztec/aztec.js/fields"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { newPotProposal, potProposalToWire, type PotProposal } from "@obsidion/sdk"
+import { newPotProposal, potProposalToWire, type PotOutLeg, type PotProposal } from "@obsidion/sdk"
 import type { SplitLinkStatus } from "@obsidion/core/types"
 import type { PotSignatureRow } from "@obsidion/front-core"
 
+const POT = vi.hoisted(() => "0x" + "09".repeat(32))
 const M = (n: number) => AztecAddress.fromStringUnsafe("0x" + n.toString(16).padStart(64, "0"))
 const MEMBERS = [M(1), M(2), M(3)]
 const usd = (n: number) => BigInt(Math.round(n * 1e6))
@@ -20,19 +24,32 @@ const s = vi.hoisted(() => ({
   joined: [0, 1, 2],
   keyOk: true,
   meIdx: 0,
+  /** DAI one share redeems for, 18 decimals; a pot that saves reads it. */
+  sharePrice: 125n * 10n ** 16n,
+  arrivals: [] as { memberIndex: number; leafIndex: bigint; amount: bigint; parked?: boolean }[],
+  earned: 0n,
+  outProblem: null as string | null,
+  moves: [] as unknown[],
 }))
 const calls = vi.hoisted(() => ({
   sign: vi.fn(),
   run: vi.fn(async () => ({ txHash: "0x1", pushTxHashes: [] })),
   push: vi.fn(async () => []),
+  add: vi.fn(async () => {}),
+  fund: vi.fn(async () => ({ txHash: "0x2", human: 1 })),
+  buildPayment: vi.fn(),
 }))
 
-const params = {
+const params: Record<string, unknown> = {
   members: MEMBERS,
   signerPubkeys: [{}, {}, {}],
   memberTags: ["me", "maya", "ada"],
   name: "Flights",
   potGoal: usd(2000),
+}
+const SUSDS_PORTAL = EthAddress.fromString("0x" + "5a".repeat(20))
+const saving = () => {
+  params.potArrivalPortal = SUSDS_PORTAL
 }
 
 const status = (over: Partial<SplitLinkStatus> = {}): SplitLinkStatus => ({
@@ -41,13 +58,12 @@ const status = (over: Partial<SplitLinkStatus> = {}): SplitLinkStatus => ({
   threshold: 2,
   expiresAt: 0n,
   tokenAddress: "0xtoken",
-  savingsToken: "0x0",
+  arrivalPortal: "0x0000000000000000000000000000000000000000",
   ended: null,
   settled: false,
   slots: [usd(30), usd(30), usd(30)],
   potTotal: usd(90),
   held: usd(90),
-  savingsShares: 0n,
   contributions: [
     { memberIndex: 0, amount: usd(30) },
     { memberIndex: 1, amount: usd(30) },
@@ -73,27 +89,52 @@ vi.mock("../src/features/paylink/splitLink", () => ({
   decodeSplitFragment: () => params,
   splitMemberIndex: () => s.meIdx,
   splitLinkStatus: async () => ({ params, status: s.status }),
-  knownSplitSignatures: async () => ({ potAddress: "0xpot", rows: s.rows }),
+  knownSplitSignatures: async () => ({ potAddress: POT, rows: s.rows }),
   executedPotProposals: async () => s.executed,
   potJoinedSlots: async () => s.joined,
   potJoinStore: () => ({ subscribe: () => () => {} }),
   ownPotKeyMatches: async () => s.keyOk,
-  potSavingsValue: async () => undefined,
-  potSavingsToken: async () => undefined,
   potHasCreditsToPush: (st: SplitLinkStatus) => !!st.ended && st.pendingPayouts.length > 0,
+  potGoalCheck: () => undefined,
+  potRaised: () => undefined,
   pushPotCredits: calls.push,
   runPotProposal: calls.run,
   signPotProposals: calls.sign,
   syncPotJoin: async () => {},
-  fundSplitLinkWeb: vi.fn(),
+  fundSplitLinkWeb: calls.fund,
   nudgePotProposal: vi.fn(),
   WRONG_POT_KEY: "This pot has the wrong key for you.",
 }))
 vi.mock("../src/features/paylink/potRoster", () => ({
-  paylinkEscrowAddress: async () => ({ toString: () => "0xpot" }),
+  paylinkEscrowAddress: async () => ({ toString: () => POT }),
 }))
-vi.mock("../src/features/savings/savingsGateway", () => ({
-  useLiveSavingsApy: () => ({ settled: true, apy: 0.045 }),
+vi.mock("../src/features/paylink/potSavingsSync", () => ({
+  potSaves: (p: { potArrivalPortal?: EthAddress }) => !!p.potArrivalPortal,
+  potVersionGate: async () => null,
+  usePotPendingArrivals: () => s.arrivals,
+  potSharePrice: async () => ({ sharePrice: s.sharePrice, apy: 0.045 }),
+  potEarned: () => s.earned,
+  potValue: (shares: bigint, price?: bigint) =>
+    price === undefined ? shares : (shares * price) / 10n ** 18n,
+  potShares: (dai: bigint, price?: bigint) =>
+    price === undefined ? dai : (dai * 10n ** 18n) / price,
+  addToSavingPot: calls.add,
+  potAddQuote: async () => ({ fee: usd(3) }),
+  potGrossUp: async () => ({ shares: 0n, fee: usd(2) }),
+  buildPotPayment: calls.buildPayment,
+  potOutProblem: async () => s.outProblem,
+  potSkyDepositAddress: async () => ({
+    address: "0x" + "cd".repeat(20),
+    minimum: usd(5),
+    published: Promise.resolve(),
+  }),
+}))
+vi.mock("../src/features/savings/savingsMoveStore", () => ({
+  getSavingsMoveStore: () => ({
+    load: async () => {},
+    list: () => s.moves,
+    onListChanged: () => () => {},
+  }),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -224,6 +265,14 @@ beforeEach(() => {
   s.joined = [0, 1, 2]
   s.keyOk = true
   s.meIdx = 0
+  s.arrivals = []
+  s.earned = 0n
+  s.outProblem = null
+  s.moves = []
+  delete params.potArrivalPortal
+  calls.add.mockClear()
+  calls.fund.mockClear()
+  calls.buildPayment.mockReset()
   calls.sign.mockReset()
   calls.sign.mockImplementation(async (_d: unknown, _f: unknown, proposals: PotProposal[]) => ({
     signed: proposals.map((p, i) => ({ ...signed(p, s.meIdx, `0xmine${i}`), mine: true })),
@@ -430,6 +479,7 @@ describe("pot in a group", () => {
   it("holds back approval of a payout that does not match this device's tab", async () => {
     const close = newPotProposal("close", 3, {
       shares: [usd(30), usd(30), usd(30)],
+      slotsTotal: usd(90),
       settles: SETTLES,
     })
     s.rows = [signed(close, 1, "0xclose")]
@@ -437,5 +487,129 @@ describe("pot in a group", () => {
     await click(button("Pay out $90.00 and close"))
     expect(container.textContent).toContain("This payout doesn't match the group's tab.")
     expect(button("Approve")!.disabled).toBe(true)
+  })
+})
+
+describe("pot that saves", () => {
+  // The vault pays 1.25 DAI a share, so 80 shares are worth 100 DAI.
+  const shares = (n: number) => BigInt(Math.round(n * 1e6))
+  const burn = (amount: bigint, memberIndex = 1): PotOutLeg => ({
+    l1Executor: EthAddress.fromString("0x" + "5e".repeat(20)),
+    userPayloadHash: Fr.random(),
+    amount,
+    meta: [Fr.ZERO],
+    build: {
+      kind: "member",
+      factory: "0x" + "fa".repeat(20),
+      escrowArgs: {
+        route: 1,
+        recoveryCommitment: "0x" + "00".repeat(32),
+        relayerTip: "1",
+        nonce: "0x" + "01".repeat(32),
+      },
+      releaseTip: "1",
+      fpcCut: "0",
+      member: { memberIndex, ticket: {} as never },
+    },
+  })
+
+  beforeEach(() => {
+    saving()
+    s.status = status({
+      slots: [shares(40), shares(40), 0n],
+      potTotal: shares(80),
+      held: shares(80),
+      contributions: [
+        { memberIndex: 0, amount: shares(40) },
+        { memberIndex: 1, amount: shares(40) },
+      ],
+    })
+  })
+
+  it("shows the pot at its DAI value, what it has earned, and adds still on their way", async () => {
+    s.earned = usd(2.5)
+    s.arrivals = [{ memberIndex: 2, leafIndex: 7n, amount: shares(8), parked: true }]
+    s.status = status({
+      slots: [shares(40), shares(40), 0n],
+      potTotal: shares(80),
+      held: shares(88),
+      contributions: [
+        { memberIndex: 0, amount: shares(40) },
+        { memberIndex: 1, amount: shares(40) },
+      ],
+    })
+    await render()
+    expect(container.textContent).toContain("$100.00 of $2,000.00")
+    expect(container.textContent).toContain("Earning 4.5% a year · +$2.50 so far")
+    expect(container.textContent).toContain("$10.00 on its way")
+  })
+
+  it("offers no savings switch: savings are set when the pot is made", async () => {
+    await render()
+    await click(button("Propose"))
+    expect(container.textContent).not.toMatch(/Turn savings/)
+  })
+
+  it("adds from the balance by a move into the pot, with its fee, and shows the pot's L1 address", async () => {
+    await render()
+    await click(button("Add to the pot"))
+    expect(container.textContent).toContain(
+      "Send DAI on Ethereum. It lands in the pot in about 40 min.",
+    )
+    expect(container.textContent!.toLowerCase()).toContain("0x" + "cd".repeat(20))
+    await type("0.00", "50")
+    await act(async () => new Promise((r) => setTimeout(r, 350)))
+    expect(container.textContent).toContain("About $3.00")
+    await click(button("Add $50"))
+    expect(calls.add).toHaveBeenCalledWith(expect.anything(), "frag", usd(50))
+    expect(calls.fund).not.toHaveBeenCalled()
+  })
+
+  it("pays a member by a burn whose debits match it", async () => {
+    calls.buildPayment.mockImplementation(async () => ({ out: burn(shares(10)), fee: usd(2) }))
+    await render()
+    await click(button("Propose"))
+    await click(button("Pay someone"))
+    await click(buttonByText("@maya"))
+    await type("Amount", "10")
+    await click(button("Propose and approve"))
+
+    expect(calls.buildPayment).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      { slot: 1 },
+      usd(10),
+    )
+    const [, , proposals] = calls.sign.mock.calls[0] as [unknown, unknown, PotProposal[]]
+    expect(proposals[0]!.legs).toEqual([])
+    expect(proposals[0]!.out!.amount).toBe(shares(10))
+    expect(proposals[0]!.debits.reduce((a, b) => a + b, 0n)).toBe(shares(10))
+  })
+
+  it("refuses to approve a burn its own check rejects", async () => {
+    const pay = newPotProposal("pay", 3, { out: burn(shares(10)), debits: [shares(10), 0n, 0n] })
+    s.rows = [signed(pay, 1, "0xpay")]
+    s.outProblem = "the payout pays another escrow"
+    await render()
+    await click(container.querySelector<HTMLButtonElement>('button[aria-label^="Pay @maya"]'))
+    await click(button("Approve"))
+    expect(calls.sign).not.toHaveBeenCalled()
+    expect(calls.run).not.toHaveBeenCalled()
+  })
+
+  it("lands a closed pot as paid out, with payouts still on their way to members", async () => {
+    const close = newPotProposal("close", 3, { shares: [shares(40), shares(40), 0n] })
+    s.rows = [signed(close, 0, "0xclose"), signed(close, 1, "0xclose")]
+    s.executed = new Set(["0xclose"])
+    s.status = status({
+      ended: "closed",
+      settled: true,
+      slots: [0n, shares(40), 0n],
+      held: shares(40),
+      pendingPayouts: [{ memberIndex: 1, amount: shares(40) }],
+    })
+    await render()
+    expect(container.textContent).toContain("Paid out $50.00")
+    expect(container.textContent).toContain("On its way · about 40 min")
   })
 })

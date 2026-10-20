@@ -42,6 +42,8 @@ import { DEFAULT_DECIMALS, quotedDepositFee } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   assertSubsidySweepsSipa,
+  broadcastL1Operation,
+  type BroadcastL1Operation,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildDepositIntent,
@@ -549,6 +551,16 @@ export interface SipaDepositGateway {
   ): Promise<{ address: Address; published: Promise<void> }>
   /** What the broadcast ledger runs for a pot's deposit addresses. */
   potExecutor(wallet: ObsidionWallet): BroadcastExecutor
+  /**
+   * Broadcasts L1 operations on Main's broadcaster in one sponsored tx, for Main's relayer to run: a
+   * pot's Sky deposit escrow. Resolves with the tx hash once mined.
+   */
+  broadcastOperations(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    operations: BroadcastL1Operation[],
+    operationId?: string,
+  ): Promise<string>
   /** Txs from `fromBlock` on that broadcast one of `user`'s deposit addresses. */
   broadcastTxHashes(
     wallet: ObsidionWallet,
@@ -1510,6 +1522,41 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
     maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
     return txHash
+  }
+
+  async broadcastOperations(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    operations: BroadcastL1Operation[],
+    operationId?: string,
+  ): Promise<string> {
+    this.bind(wallet)
+    const keys = await this.unlockedKeys(wallet)
+    if (!keys) throw new Error("no account for this session — enter with your passkey first")
+    const tuple = await getOxideTuple(this.config)
+    const { fpcAddress, fpcArtifact, railId, policy, subscribe } = await claimSponsorContext(
+      { wallet, account: keys.account, contractService },
+      RAIL_REGISTERED,
+    )
+    const broadcaster = await this.broadcasterFor(wallet, tuple)
+    const innerCalls = (
+      await Promise.all(operations.map((op) => broadcastL1Operation(broadcaster, op).request()))
+    ).flatMap((payload) => payload.calls)
+    const user = keys.account.getAddress()
+    const common = { fpcAddress, fpcArtifact, railId, policy, user, innerCalls, classWitnesses: [] }
+    const payload = subscribe
+      ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
+      : await buildClaimSponsorPayload(common)
+    const { receipt } = await wallet.sendTx(payload, {
+      from: NO_FROM,
+      sendMessagesAs: user,
+      additionalScopes: [user],
+      fee: claimFpcSponsoredFee(policy, innerCalls),
+      operationId,
+    })
+    if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
+    maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
+    return receipt.txHash.toString()
   }
 
   async broadcastTxHashes(

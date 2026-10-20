@@ -41,7 +41,7 @@ const addressByFragment = new Map<string, Promise<AztecAddress>>()
 
 /** The escrow address from a roster link's fragment: the class the link names, salt 0, no
  * deployer, the public keys the link's secret and fallback hash rebuild, and the immutables the
- * roster, config, token and savings token hash to. */
+ * roster, config, token and arrival portal hash to. */
 export function paylinkEscrowAddress(
   fragment: string,
   params: PaylinkParams,
@@ -55,9 +55,9 @@ export function paylinkEscrowAddress(
       if (params.potThreshold === undefined || params.potExpiresAt === undefined) {
         throw new Error("pot link carries no config")
       }
-      const token = await ContractService.getInstance().getContractAddress(
-        DEFAULT_CONTRACTS.oxideToken,
-      )
+      const token =
+        params.potToken ??
+        (await ContractService.getInstance().getContractAddress(DEFAULT_CONTRACTS.oxideToken))
       if (!token) throw new Error("no token address for this deployment")
       const preInstance: ContractInstance = {
         currentContractClassId: classId,
@@ -77,7 +77,7 @@ export function paylinkEscrowAddress(
             expiresAt: params.potExpiresAt,
           }),
           token,
-          params.potSavingsToken ?? AztecAddress.ZERO,
+          params.potArrivalPortal ?? EthAddress.ZERO,
         ),
       }
       return computeContractAddressFromInstance(preInstance)

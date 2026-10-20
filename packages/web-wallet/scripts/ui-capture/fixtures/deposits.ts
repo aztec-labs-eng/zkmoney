@@ -74,6 +74,7 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
       published: new Promise<void>(() => {}),
     }),
     potExecutor: () => ({ landed: async () => true, send: async () => "0x" }),
+    broadcastOperations: async () => TX_HASH,
   }
   return gateway
 }

@@ -97,10 +97,14 @@ export function SavingsMoveRow({
   const note =
     recoveredTo(move) ??
     (eta && status === savingsMoveLabel(move.direction) ? savingsEtaCopy(eta) : undefined)
-  const route = move.direction === "in" ? "Main Account → Savings" : "Savings → Main Account"
+  const route = move.pot
+    ? "Main Account → Pot"
+    : move.direction === "in"
+    ? "Main Account → Savings"
+    : "Savings → Main Account"
   return (
     <ActivityListRow
-      counterparty={LABEL[perspective][move.direction]}
+      counterparty={move.pot ? "To a pot" : LABEL[perspective][move.direction]}
       timestamp={`${note ?? route} · ${rowTimestamp(move.startTime)}`}
       amount={figure === undefined ? "—" : `${credit ? "+" : "-"}${usdAtomicFloor(figure)}`}
       statusLabel={status}
@@ -112,7 +116,7 @@ export function SavingsMoveRow({
   )
 }
 
-/** The Savings feed: one row per move, as Savings sees it. */
+/** The Savings feed: one row per move, as Savings sees it. An add to a pot never touches Savings. */
 export function savingsMoveEntries(
   moves: SavingsMoveRecord[],
   burns: Map<string, WithdrawalRecord>,
@@ -120,7 +124,8 @@ export function savingsMoveEntries(
   sharePrice?: bigint,
   etaFor?: (move: SavingsMoveRecord, burn?: WithdrawalRecord) => SavingsMoveEta | undefined,
 ): ActivityEntry[] {
-  return moves.map((move) => {
+  return moves.flatMap((move) => {
+    if (move.pot) return []
     const burn = burns.get(move.withdrawalLocalId)
     return {
       id: move.withdrawalLocalId,

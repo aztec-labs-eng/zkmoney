@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const savingsToken = vi.hoisted(() => ({ value: "0x01" as string | undefined }))
 
-vi.mock("../src/features/paylink/splitLink", () => ({
-  potSavingsToken: async () => savingsToken.value,
+// No Sky deployment, or a frozen sUSDS portal, reads as no choice: the pot holds DAI.
+vi.mock("../src/features/paylink/potSavingsSync", () => ({
+  potSavingsChoice: async () =>
+    savingsToken.value ? { token: savingsToken.value, arrivalPortal: "0x5a" } : undefined,
 }))
 vi.mock("../src/features/savings/savingsGateway", () => ({
   useLiveSavingsApy: () => ({ settled: true, apy: 0.045 }),
@@ -138,7 +140,7 @@ describe("NewPotForm", () => {
     expect(settings.date).toBeGreaterThan(Date.now() / 1000)
   })
 
-  it("shows savings as coming soon where the profile has none", async () => {
+  it("shows savings as coming soon where the profile has none or its portal is frozen", async () => {
     savingsToken.value = undefined
     await render()
     expect(container.textContent).toContain("Coming soon")

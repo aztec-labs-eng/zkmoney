@@ -1,6 +1,5 @@
 /** The pot create surface: the form's choices ride the draft into the pot; while invites are out
- *  the "Just me" box takes over the approval stepper, which stays put rather than vanishing under
- *  the pointer. A pot cannot start until at least two members have delivered a signing key, so who
+ *  the same name field and approval rows edit the draft. A pot cannot start until at least two members have delivered a signing key, so who
  *  is seated and who is left out is checked. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -117,6 +116,26 @@ vi.mock("../src/features/paylink/linkRecords", () => ({ rememberLink: vi.fn() })
 vi.mock("../src/features/paylink/splitLink", () => ({ createSplitLink }))
 vi.mock("../src/features/paylink/NewPotForm", () => ({
   potDateLabel: () => "1 Dec",
+  PotNameField: () => <input aria-label="What it's for" />,
+  PotApprovalRows: ({
+    creatorOnly,
+    threshold,
+    memberCount,
+    onChange,
+  }: {
+    creatorOnly: boolean
+    threshold: number
+    memberCount: number
+    onChange: (next: { creatorOnly: boolean; threshold: number }) => void
+  }) => (
+    <div>
+      <span>{creatorOnly ? "Just me" : `${threshold} of ${memberCount}`}</span>
+      <button onClick={() => onChange({ creatorOnly: !creatorOnly, threshold })}>
+        Who decides
+      </button>
+      <button onClick={() => onChange({ creatorOnly, threshold: threshold - 1 })}>Fewer</button>
+    </div>
+  ),
   NewPotForm: ({
     children,
     onSubmit,
@@ -189,7 +208,6 @@ describe("NewSplitLinkScreen", () => {
 
   const button = (label: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!
-  const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"]')!
 
   /** The waiting-roster row for one member, addressed by the name it leads with. */
   const rowFor = (who: string) =>
@@ -202,8 +220,6 @@ describe("NewSplitLinkScreen", () => {
     [...(rowFor(who)?.querySelectorAll("button") ?? [])].find(
       (b) => !b.getAttribute("aria-label")?.startsWith("Remove"),
     )
-  const stepper = (label: string) =>
-    container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!
 
   beforeEach(() => {
     container = document.createElement("div")
@@ -380,20 +396,20 @@ describe("NewSplitLinkScreen", () => {
     })
   })
 
-  it("greys the approval stepper out when only the creator decides", async () => {
+  it("edits who approves with the form's rows, and keeps it on the draft", async () => {
     seedDraft()
     requestRows.rows = [joinRow("bob", false), joinRow("carol", false)]
     await render()
-    expect(container.textContent).toContain("Just me")
-    expect(stepper("Fewer approvals").disabled).toBe(false)
-    await act(async () => toggle().click())
-    expect(toggle().getAttribute("aria-checked")).toBe("true")
-    // Still on screen, so the row does not jump; just inert, and reading the one approval
-    // creator-only always means.
-    expect(stepper("Fewer approvals").disabled).toBe(true)
-    expect(stepper("More approvals").disabled).toBe(true)
+    expect(container.querySelector('[aria-label="What it\'s for"]')).not.toBeNull()
+    expect(container.textContent).toContain("2 of 3")
+    await act(async () => button("Fewer").click())
     expect(container.textContent).toContain("1 of 3")
-    await act(async () => toggle().click())
-    expect(stepper("Fewer approvals").disabled).toBe(false)
+    await act(async () => button("Who decides").click())
+    expect(container.textContent).toContain("Just me")
+    const draft = JSON.parse(walletStorage.getItem("obsidion.pot-draft")!) as {
+      mode: string
+      threshold: number
+    }
+    expect(draft).toMatchObject({ mode: "creator-only", threshold: 1 })
   })
 })

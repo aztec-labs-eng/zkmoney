@@ -67,6 +67,8 @@ export function arrivingFunds({
 
   const burnById = new Map(burns.map((burn) => [burn.localId, burn] as const))
   for (const move of moves) {
+    // An add to a pot lands on the pot, not in this wallet's Savings.
+    if (move.pot) continue
     const burn = burnById.get(move.withdrawalLocalId)
     const into = move.direction === "in"
     const storedAt = move.deposit?.claimed ? move.deposit.storedAt : undefined

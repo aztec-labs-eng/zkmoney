@@ -16,10 +16,12 @@ import {
   encodePotPubkey,
   nextOperationId,
   PaylinkActionEnum,
+  payoutTicketToWire,
   potProposalToWire,
   signPotJoin,
   signPotProposal,
   type PaylinkParams,
+  type PayoutTicketWire,
   type PotExecution,
   type PotMemberSignature,
   type PotProposal,
@@ -31,11 +33,9 @@ import {
   parseEscrowAmount,
   PotJoinStore,
   PotSignatureStore,
-  readSavingsPrice,
-  savingsValue,
-  readSavingsVault,
+  PotTicketStore,
   sanitizePotName,
-  tupleField,
+  savingsValue,
   type PotSignatureRow,
 } from "@obsidion/front-core"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -46,7 +46,7 @@ import { resolveXmtpAddress } from "../contacts/requestActions"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { chainBinding, paylinkEscrowAddress, rosterTags } from "./potRoster"
 import { getConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { getOxideTuple } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
@@ -133,35 +133,12 @@ export interface PotSettings {
   date?: number
   /** A missed goal refunds everyone after `date`; otherwise the members decide then. */
   refundIfMissed: boolean
-  /** Savings start on. */
+  /** The pot saves: it holds sUSDS from its first add to its last payout. Fixed at creation. */
   savings: boolean
   groupId?: string
 }
 
-/** The profile's savings token, or undefined where it lists no Sky deployment. */
-export async function potSavingsToken(): Promise<AztecAddress | undefined> {
-  const { getSavingsTuple } = await import("../savings/savingsGateway")
-  const tuple = await getSavingsTuple(getConfig()).catch(() => undefined)
-  return tuple ? AztecAddress.fromStringUnsafe(tuple.l2Token) : undefined
-}
-
-/** What the pot's savings shares redeem for now, and the rate they earn. */
-export async function potSavingsValue(
-  shares: bigint,
-): Promise<{ value: bigint; apy?: number } | undefined> {
-  const { getSavingsTuple } = await import("../savings/savingsGateway")
-  const config = getConfig()
-  const tuple = await getSavingsTuple(config).catch(() => undefined)
-  if (!tuple) return undefined
-  if (shares === 0n) return { value: 0n }
-  const client = l1PublicClient(config)
-  const vault = await readSavingsVault(client, tupleField(tuple, "portal"))
-  const price = await readSavingsPrice(client, vault, { l1ChainId: config.l1ChainId })
-  return {
-    value: savingsValue(shares, price.sharePrice),
-    ...(price.apy !== undefined ? { apy: price.apy } : {}),
-  }
-}
+const savingsSync = () => import("./potSavingsSync")
 
 /** The refund date the escrow commits to: only a goal that refunds when missed has one. */
 export function potRefundDate(
@@ -179,18 +156,18 @@ export async function createSplitLink(
 ): Promise<PaymentLink> {
   onStage?.("building")
   const masterSecret = await requireMasterSecret()
-  const savingsToken = await potSavingsToken()
+  // A pot that cannot save here (no Sky deployment, or a frozen portal) is a DAI pot.
+  const saving = settings.savings ? await (await savingsSync()).potSavingsChoice() : undefined
   const params = await service(deps).mintSplitLink({
     members: roster.members,
     signerPubkeys: roster.signerPubkeys,
     mode: settings.mode,
     threshold: settings.mode === "creator-only" ? 1 : settings.threshold,
     expiresAt: potRefundDate(settings),
-    token: deps.tokenService.tokenAddress,
-    savingsToken,
+    token: saving?.token ?? deps.tokenService.tokenAddress,
+    ...(saving && { arrivalPortal: saving.arrivalPortal }),
     goal: settings.goal,
     date: settings.date,
-    savings: !!savingsToken && settings.savings,
     groupId: settings.groupId,
     masterSecret,
   })
@@ -351,8 +328,10 @@ export async function nudgePotProposal(
 }
 
 /**
- * Run an approved proposal on the sponsored rail. A close or refund then pushes every credited
- * slot to its member in follow-up batches.
+ * Run an approved proposal on the sponsored rail. Resolves once it lands; a close, refund or sweep
+ * then pushes the credited slots in the background through {@link pushPotCredits}. In a pot that
+ * saves, a burn is checked again before it runs, and someone outside the pot is told how to claim
+ * what it paid them.
  */
 export async function runPotProposal(
   deps: SplitLinkDeps,
@@ -362,13 +341,49 @@ export async function runPotProposal(
 ): Promise<PotExecution> {
   const params = decodeSplitFragment(fragment)
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-  const result = await svc.executeSponsoredPotProposal(params, proposal, signatures, sponsor, {
-    operationId: nextOperationId("send"),
-  })
-  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
-  maybeRefuelFpc(deps)
-  return result
+  const run = async (options: Partial<Awaited<ReturnType<typeof savingsOptions>>>) => {
+    const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
+    const result = await svc.executeSponsoredPotProposal(params, proposal, signatures, sponsor, {
+      operationId: nextOperationId("send"),
+      ...options,
+      pushCredits: false,
+    })
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+    maybeRefuelFpc(deps)
+    return result
+  }
+  const pushAfter = <T>(result: T): T => {
+    if (proposal.action !== "pay" && proposal.action !== "cancel") {
+      void pushPotCredits(deps, fragment).catch((e) => console.warn("[pots] payout push failed", e))
+    }
+    return result
+  }
+  if (!svc.splitSaves(params)) return pushAfter(await run({}))
+  const sync = await savingsSync()
+  const pot = await paylinkEscrowAddress(fragment, params)
+  if (proposal.out) {
+    const problem = await sync.potOutProblem(deps.wallet, params, pot, proposal.out)
+    if (problem) throw new Error(`This payment can't run: ${problem}.`)
+  }
+  const result = await sync.withPotRun(pot.toString(), async () =>
+    run(await savingsOptions(deps, params, pot.toString())),
+  )
+  if (proposal.out?.build?.kind === "outsider") {
+    void sync
+      .sendPotPaid(proposal.out, params)
+      .catch((e) => console.warn("[pots] the payee was not told how to claim", e))
+  }
+  return pushAfter(result)
+}
+
+/** A pot that saves burns through the Sky deployment, and pushes to each member's ticket. */
+async function savingsOptions(deps: SplitLinkDeps, params: PaylinkParams, pot: string) {
+  const sync = await savingsSync()
+  const [outflow, tickets] = await Promise.all([
+    sync.potOutflow(deps.wallet),
+    sync.potTicketSource(pot, params.members?.length ?? 0),
+  ])
+  return { outflow, tickets }
 }
 
 const pushing = new Map<string, Promise<string[]>>()
@@ -386,11 +401,20 @@ export function pushPotCredits(
   if (running) return running
   const run = (async () => {
     const params = decodeSplitFragment(fragment)
+    const svc = service(deps)
+    const saving = svc.splitSaves(params)
+      ? await savingsOptions(
+          deps,
+          params,
+          (await paylinkEscrowAddress(fragment, params)).toString(),
+        )
+      : {}
     const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-    const hashes = await service(deps).pushSplitCredits(params, {
+    const hashes = await svc.pushSplitCredits(params, {
       sponsor,
       afterRefundDate: options.afterRefundDate,
       operationId: nextOperationId("send"),
+      ...saving,
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     return hashes
@@ -400,17 +424,46 @@ export function pushPotCredits(
 }
 
 /**
+ * What the pot raised toward its goal, in DAI: every contribution, and deposits by address. Spending
+ * never lowers it. Undefined for a pot that saves without a share price. A DAI pot's deposits by
+ * address are `byAddress` when known; what the pot holds bounds them otherwise.
+ */
+export function potRaised(
+  status: Pick<SplitLinkStatus, "contributions" | "held">,
+  opts: { saves: boolean; sharePrice?: bigint; byAddress?: bigint },
+): bigint | undefined {
+  const added = status.contributions.reduce((a, c) => a + c.amount, 0n)
+  if (opts.saves)
+    return opts.sharePrice === undefined ? undefined : savingsValue(added, opts.sharePrice)
+  const raised = added + (opts.byAddress ?? 0n)
+  return raised > status.held ? raised : status.held
+}
+
+/**
  * Whether the pot has credits a push would pay out now: payouts left after it ended, or, past the
- * refund date of a pot that missed its goal, the members' own slots.
+ * refund date, the members' own slots. With a goal, only when what was raised fell short of it; an
+ * unknown `raised` never refunds.
  */
 export function potHasCreditsToPush(
   status: SplitLinkStatus,
   nowSec: bigint,
-  goal?: bigint,
+  goal?: { goal: bigint; raised: bigint | undefined },
 ): boolean {
   if (status.ended) return status.pendingPayouts.length > 0
-  if (goal !== undefined && status.held >= goal) return false
-  return status.expiresAt > 0n && nowSec > status.expiresAt && status.slots.some((s) => s > 0n)
+  if (status.expiresAt === 0n || nowSec <= status.expiresAt) return false
+  if (goal && (goal.raised === undefined || goal.raised >= goal.goal)) return false
+  return status.slots.some((s) => s > 0n)
+}
+
+/** {@link potHasCreditsToPush}'s goal check for a pot, or undefined when it has no goal. */
+export function potGoalCheck(
+  params: Pick<PaylinkParams, "potGoal">,
+  status: Pick<SplitLinkStatus, "contributions" | "held">,
+  opts: { saves: boolean; sharePrice?: bigint; byAddress?: bigint },
+): { goal: bigint; raised: bigint | undefined } | undefined {
+  return params.potGoal === undefined
+    ? undefined
+    : { goal: params.potGoal, raised: potRaised(status, opts) }
 }
 
 /** The signatures this device knows for one pot. */
@@ -470,11 +523,12 @@ function readJoinSent(potAddress: string): Record<number, number> {
   }
 }
 
-/** The slots that have attested, as this device knows it. */
+/** The slots that have attested, as this device knows it; in a pot that saves, with a payout ticket. */
 export async function potJoinedSlots(fragment: string): Promise<number[]> {
   const params = decodeSplitFragment(fragment)
   const potAddress = (await paylinkEscrowAddress(fragment, params)).toString()
-  const rows = await potJoinStore().list(potAddress)
+  const saves = !!params.potArrivalPortal && !params.potArrivalPortal.isZero()
+  const rows = (await potJoinStore().list(potAddress)).filter((r) => !saves || r.payoutTicket)
   return [...new Set(rows.map((r) => r.memberIndex))].sort((a, b) => a - b)
 }
 
@@ -492,6 +546,14 @@ export async function syncPotJoin(deps: SplitLinkDeps, fragment: string): Promis
     const { account } = await ownSwapRecoverer(await getOxideTuple(getConfig()))
     const l1Account = EthAddress.fromString(account)
     const member = deps.account.getAddress()
+    // A pot that saves opens once every slot has said where its money goes.
+    let payoutTicket: PayoutTicketWire | undefined
+    if (service(deps).splitSaves(params)) {
+      const sync = await savingsSync()
+      const version = await sync.potVersionGate(params)
+      if (version) throw new Error(version)
+      payoutTicket = payoutTicketToWire(await sync.signOwnPayoutTicket(deps, potAddress, meIdx))
+    }
     const signature = await signPotJoin({
       masterSecret: await requireMasterSecret(),
       potAddress,
@@ -505,6 +567,7 @@ export async function syncPotJoin(deps: SplitLinkDeps, fragment: string): Promis
       member: member.toString(),
       l1Account: l1Account.toString(),
       signature,
+      ...(payoutTicket && { payoutTicket }),
       mine: true,
       receivedAt: Date.now(),
     }
@@ -517,6 +580,15 @@ export async function syncPotJoin(deps: SplitLinkDeps, fragment: string): Promis
   if (!broadcaster || !senderTag || !networkId) return
   const sent = readJoinSent(potAddress.toString())
   const tags = await rosterTags(params)
+  // The newest ticket rides the join, so a member opening the pot late still gets a live one.
+  const [newest] = mine.payoutTicket
+    ? await PotTicketStore.get(webStorage).list(
+        potAddress.toString(),
+        Math.floor(Date.now() / 1000),
+        meIdx,
+      )
+    : []
+  const payoutTicket = newest?.ticket ?? mine.payoutTicket
   let changed = false
   for (let i = 0; i < params.members!.length; i++) {
     if (i === meIdx) continue
@@ -535,6 +607,7 @@ export async function syncPotJoin(deps: SplitLinkDeps, fragment: string): Promis
         l1Account: mine.l1Account,
         senderTag,
         signature: mine.signature,
+        ...(payoutTicket && { payoutTicket }),
       })
       if (result.status === "sent") {
         sent[i] = Date.now()
