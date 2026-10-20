@@ -207,7 +207,7 @@ export function createPotJoinIngest(
 
 /**
  * Verified payout tickets for pots that save, over the local link index and the Registry, and the
- * payments pots make to this account from outside them.
+ * payments pots make to this account by its tag.
  */
 export function createPotSavingsIngest(
   store: PotTicketStore,

@@ -495,8 +495,9 @@ export function buildPotMemberOut(args: {
 }
 
 /**
- * A burn of `amount` shares to someone outside the pot: an unstake escrow under a salt every link
- * holder can compute, recovering to the recipient's own L1 account, tips a fresh quote plus 10%.
+ * A burn of `amount` shares to anyone by their tag, outside the pot or a member with no fresh ticket:
+ * an unstake escrow under a salt every link holder can compute, recovering to the recipient's own L1
+ * account, tips a fresh quote plus 10%.
  */
 export async function buildPotOutsiderOut(args: {
   linkSecret: Fr
@@ -544,7 +545,7 @@ export async function buildPotOutsiderOut(args: {
   }
 }
 
-/** What someone outside the pot needs to claim an outsider burn once its escrow has run. */
+/** What the recipient of a burn by tag needs to claim it once its escrow has run. */
 export async function potPaidClaim(
   out: PotOutLeg,
   args: { linkSecret: Fr; dai: EthAddress },

@@ -100,7 +100,7 @@ export function potEscrowNonce(
   ]).toString() as Hex
 }
 
-/** The deposit salt of a payment to someone outside the pot. Every link holder can compute it. */
+/** The deposit salt of a payment by tag. Every link holder can compute it. */
 export function potOutSalt(linkSecret: Fr, nonce: Hex): Fr {
   return canonicalHash(POT_OUT_SALT_DOMAIN, [linkSecret.toString(), nonce.toLowerCase()])
 }

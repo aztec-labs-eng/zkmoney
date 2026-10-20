@@ -1,8 +1,8 @@
 /**
  * Verified ingestion of the pot savings messages. A `pot-payout-ticket` is stored only when this device
  * holds the pot, the sender's tag binds to the DM peer and to the roster member at the claimed slot,
- * and the slot's pot key signed it for this chain. A `pot-paid` reaches someone outside the pot, so
- * only its sender binding is checked; the claim itself proves the rest.
+ * and the slot's pot key signed it for this chain. A `pot-paid` reaches whoever a pot paid by tag, in
+ * the pot or not, so only its sender binding is checked; the claim itself proves the rest.
  */
 import type {
   AztecPotPaidContent,
@@ -28,7 +28,7 @@ export interface PotTicketVerifier {
 }
 
 export interface PotSavingsSinks {
-  /** A payout to this account from a pot it is not in. True when new. */
+  /** A payment a pot made to this account by its tag. True when new. */
   paid?(content: AztecPotPaidContent): Promise<boolean>
 }
 

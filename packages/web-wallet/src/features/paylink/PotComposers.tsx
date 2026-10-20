@@ -99,7 +99,7 @@ export interface PotView {
   busy?: string
 }
 
-/** Who a pot that saves pays: a roster slot, or someone outside the pot by their tag. */
+/** Who a pot that saves pays: a roster slot, or anyone by their tag. */
 export type PotPayee = { slot: number } | { recipient: AztecAddress; tag: string }
 
 /** The group a pot was started in, as the group side supplies it. */

@@ -337,7 +337,7 @@ export async function nudgePotProposal(
  * Run an approved proposal on the sponsored rail, from the user's tap: one signature covers the run,
  * the credits it needs and the payout pushes after it. Resolves once the run lands; `followUps`
  * carries the pushes. In a pot that saves, a burn is checked again before it runs, a pay credits the
- * parked arrivals it needs, and someone outside the pot is told how to claim what it paid them.
+ * parked arrivals it needs, and whoever it paid by tag is told how to claim it.
  */
 export async function runPotProposal(
   deps: SplitLinkDeps,

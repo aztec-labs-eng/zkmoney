@@ -182,6 +182,32 @@ describe("pot sends", () => {
     expect(createAuthWit).not.toHaveBeenCalled()
   })
 
+  it("pays a ticketed slot to its ticket and a ticketless one as zk-sUSDS, unsigned", async () => {
+    const { service, stub, pot } = makeService()
+    const left = [7n, 7n, 0n]
+    stub.readSplitSlots = async () => ({ totals: [...left], closed: [true, true, false] })
+    const pushOut = vi.fn(async (_p: unknown, slot: number) => {
+      left[slot] = 0n
+      return "0xout"
+    })
+    stub.pushOutSplitSlot = pushOut
+    ;(pot.contract.methods.push as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      left[1] = 0n
+      return call("push")
+    })
+    const ticket = { minOut: 1n }
+    const hashes = await service.pushSplitCredits(params, {
+      sponsor,
+      outflow: {} as never,
+      tickets: (slot) => (slot === 0 ? (ticket as never) : undefined),
+    })
+    expect(hashes).toEqual(["0xout", expect.any(String)])
+    expect(pushOut.mock.calls.map((c) => c[1])).toEqual([0])
+    const pushArgs = (pot.contract.methods.push as ReturnType<typeof vi.fn>).mock.calls[0]!
+    expect((pushArgs[0] as boolean[]).slice(0, 3)).toEqual([false, true, false])
+    expect(createAuthWit).not.toHaveBeenCalled()
+  })
+
   describe("running a proposal", () => {
     const close = () =>
       newPotProposal("close", 3, { shares: [5n, 5n, 0n], slotsTotal: 10n, credits: arrivals(2) })

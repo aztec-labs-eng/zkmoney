@@ -363,7 +363,7 @@ export async function potOutProblem(
 
 type PotPayee = { slot: number } | { recipient: AztecAddress; tag: string }
 
-/** A burn to `to` (a roster slot, or an outsider and their tag) of enough shares that `dai` lands. */
+/** A burn to `to` (a roster slot, or anyone by their tag) of enough shares that `dai` lands. */
 export async function buildPotPayment(
   params: PaylinkParams,
   pot: AztecAddress,
@@ -406,7 +406,8 @@ async function potPaymentOut(
   if ("slot" in to) {
     const tickets = await potTicketSource(pot.toString(), params.members?.length ?? 0)
     const ticket = tickets(to.slot)
-    if (!ticket) throw new Error("They need to open the pot once before they can be paid.")
+    // A member with no fresh ticket is paid by their tag, as anyone outside the pot is.
+    if (!ticket) return potPaymentOut(params, pot, await memberPayee(params, to.slot), shares)
     if (shares < ticket.minOut) throw new Error(`Pay at least ${inDai(ticket.minOut)} DAI.`)
     return buildPotMemberOut({
       ticket,
@@ -419,9 +420,11 @@ async function potPaymentOut(
   const resolved = await resolveTagViaRegistry(to.tag)
   if (
     resolved.status !== "resolved" ||
-    resolved.l2Address.toLowerCase() !== to.recipient.toString().toLowerCase()
+    resolved.l2Address.toLowerCase() !== to.recipient.toString().toLowerCase() ||
+    EthAddress.fromString(resolved.account).isZero()
   ) {
-    throw new Error("No one found with that tag")
+    const member = params.members?.some((m) => m.equals(to.recipient))
+    throw new Error(member ? unregistered(to.tag) : "No one found with that tag")
   }
   return buildPotOutsiderOut({
     linkSecret: params.secret,
@@ -437,7 +440,18 @@ async function potPaymentOut(
   })
 }
 
-/** Tells someone outside the pot how to claim a payment it made them, once it has run. */
+const unregistered = (tag: string) =>
+  `${tag ? `@${tag}` : "They"} can't be paid yet: their name isn't registered.`
+
+/** Member `slot` and their tag. */
+async function memberPayee(params: PaylinkParams, slot: number): Promise<PotPayee> {
+  const recipient = params.members?.[slot]
+  const tag = (await rosterTags(params))[slot]
+  if (!recipient || !tag) throw new Error(unregistered(""))
+  return { recipient, tag }
+}
+
+/** Tells whoever a pot paid by tag how to claim it, once it has run. */
 export async function sendPotPaid(out: PotOutLeg, params: PaylinkParams): Promise<void> {
   const sky = await requireSky()
   const claim = await potPaidClaim(out, { linkSecret: params.secret, dai: sky.dai })
@@ -784,7 +798,7 @@ async function landOwnPayouts(
   if (result.error) throw result.error
 }
 
-// ── Payments from pots this wallet is not in ─────────────────────────────────
+// ── Payments by tag ──────────────────────────────────────────────────────────
 
 interface PotPaidRow {
   escrow: string
@@ -825,7 +839,10 @@ export async function recordPotPaid(content: AztecPotPaidContent): Promise<boole
   return true
 }
 
-/** Claims into this wallet's balance every recorded pot payment whose escrow has run. */
+/**
+ * Claims into this wallet's balance every recorded pot payment whose escrow has run. Its salt is the
+ * link's, never a ticket's, so a payout {@link landOwnPayouts} claims is never claimed here too.
+ */
 export async function claimPotPaid(deps: SplitLinkDeps): Promise<void> {
   const client = l1PublicClient(getConfig())
   for (const row of readPotPaid().filter((r) => r.claimed.length === 0)) {
