@@ -63,7 +63,6 @@ import {
 import { DepositProcessingNotice } from "./DepositProcessingNotice"
 import { useSipaProcessing } from "./sipaProcessing"
 import { heldDepositLine } from "./processingCopy"
-import { PendingLimitsLink } from "../limits/AboutLimitsSheet"
 import { depositTokensFor } from "./loadDepositFacts"
 
 /** Which exit the user is running. */
@@ -173,11 +172,7 @@ export function DepositExitModal({
     setStage(undefined)
     setPhase("form")
   }
-  const {
-    state: processingState,
-    shown: processing,
-    capacityKey,
-  } = useSipaProcessing(record.sipaAddress)
+  const { state: processingState, shown: processing } = useSipaProcessing(record.sipaAddress)
   // Capacity gates the sweep live; recovery never waits on it.
   const sweepBlocked = !sipaSweepAllowed(processingState)
   // Only a live state with no blocker counts; a swept or settled deposit has no state at all.
@@ -369,16 +364,6 @@ export function DepositExitModal({
               sipaAddress={record.sipaAddress}
               state={processing}
               symbol={depositTokensFor(config.network)[0]?.symbol ?? record.tokenSymbol}
-              help={(detail) => (
-                <PendingLimitsLink
-                  sipaAddress={record.sipaAddress}
-                  capacityKey={capacityKey}
-                  settlementSymbol={
-                    depositTokensFor(config.network)[0]?.symbol ?? record.tokenSymbol
-                  }
-                  detail={detail}
-                />
-              )}
             />
           )}
           <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>

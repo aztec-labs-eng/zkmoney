@@ -2,70 +2,26 @@ import { describe, expect, it } from "vitest"
 import {
   aboutLimitsView,
   type AboutLimitsFacts,
-  type AboutLimitsView,
-  type CapacityFacts,
-  type CapacityObservation,
   type ProductLimitFacts,
   type SponsorshipFacts,
 } from "../src/features/limits/aboutLimitsView"
-import { CAPACITY_LOW, CAPACITY_NONE } from "../src/features/deposit/fundingCapacity"
 import * as copy from "../src/features/limits/limitsCopy"
-
-const E18 = 10n ** 18n
-const format = { time: (ms: number) => `time:${ms}` }
 
 const product: ProductLimitFacts = {
   deposit: { maximumUsd: "2500" },
   withdrawal: { maximumUsd: "2500" },
   send: { maximumUsd: "2500" },
-  valuation: { tokens: ["DAI", "USDC", "USDT"] },
-}
-
-const dai: CapacityObservation = {
-  available: 1_234_567_890_000_000_000_000n,
-  ceiling: 50_000n * E18,
-  // 50,000 per 86,400 s, floored to base units.
-  ratePerSecond: 578_703_703_703_703_703n,
-  decimals: 18,
-  tokenSymbol: "DAI",
-  observedAt: 1_000,
 }
 
 const view = (facts: Partial<AboutLimitsFacts>) =>
-  aboutLimitsView(
-    {
-      product,
-      capacity: { state: "fresh", observation: dai },
-      sponsorship: { state: "available", uses: 3, renews: true, refillPeriodSeconds: 86_400 },
-      ...facts,
-    },
-    format,
-  )
+  aboutLimitsView({
+    product,
+    sponsorship: { state: "available", uses: 3, renews: true, refillPeriodSeconds: 86_400 },
+    ...facts,
+  })
 
 const row = (section: { rows: { label: string; value: string }[] }, label: string) =>
   section.rows.find((r) => r.label === label)?.value
-
-const sectionText = (section: AboutLimitsView[keyof AboutLimitsView]) =>
-  [
-    section.status?.text ?? "",
-    ...section.rows.flatMap((r) => [r.label, r.value]),
-    ...section.notes,
-  ].join("\n")
-
-const allText = (v: AboutLimitsView) =>
-  [v.operation, v.capacity, v.sponsorship].map(sectionText).join("\n")
-
-const CAPACITY_STATES: (CapacityFacts | undefined)[] = [
-  undefined,
-  { state: "loading" },
-  { state: "fresh", observation: dai },
-  { state: "fresh", observation: { ...dai, ratePerSecond: 0n } },
-  { state: "stale", observation: dai },
-  { state: "unavailable" },
-  { state: "unavailable", observation: dai },
-  { state: "unsupported" },
-  { state: "fresh" },
-]
 
 const SPONSORSHIP_STATES: SponsorshipFacts[] = [
   { state: "loading" },
@@ -84,20 +40,20 @@ const SPONSORSHIP_STATES: SponsorshipFacts[] = [
 ]
 
 describe("aboutLimitsView per-transaction maximum", () => {
-  it("states each supplied maximum, the fees inside it and the nominal valuation", () => {
+  it("states each supplied maximum and the fees inside it", () => {
     const { operation } = view({})
     expect(operation.state).toBe("known")
     expect(row(operation, copy.LIMIT_ROW.send)).toBe("$2,500")
     expect(row(operation, copy.LIMIT_ROW.deposit)).toBe("$2,500")
     expect(row(operation, copy.LIMIT_ROW.withdrawal)).toBe("$2,500")
-    expect(operation.notes).toContain(copy.limitFeesNote("DAI, USDC or USDT"))
+    expect(operation.notes).toContain(copy.LIMIT_FEES_NOTE)
   })
 
   it("keeps a missing or malformed maximum unknown instead of inventing one", () => {
     const partial = view({ product: { deposit: product.deposit } }).operation
     expect(partial.state).toBe("partial")
     expect(row(partial, copy.LIMIT_ROW.withdrawal)).toBe(copy.UNAVAILABLE)
-    expect(partial.notes).toContain(copy.limitFeesNote(""))
+    expect(partial.notes).toContain(copy.LIMIT_FEES_NOTE)
 
     const malformed = view({
       product: { deposit: { maximumUsd: "2,500" } },
@@ -108,143 +64,10 @@ describe("aboutLimitsView per-transaction maximum", () => {
     const none = view({ product: {} }).operation
     expect(none.state).toBe("unknown")
     expect(none.notes).toEqual([])
-    // A valuation with no maximum to apply it to says nothing.
-    expect(view({ product: { valuation: product.valuation } }).operation.notes).toEqual([])
   })
 
   it("scopes the maximum to each transaction, not a day or a balance", () => {
     expect(view({}).operation.notes).toContain(copy.LIMIT_SPLIT_NOTE)
-  })
-})
-
-describe("aboutLimitsView shared capacity", () => {
-  it("shows a fresh read in token units, floored, with the injected check time", () => {
-    const { capacity } = view({})
-    expect(capacity.state).toBe("fresh")
-    expect(capacity.status?.text).toBe(copy.CAPACITY_FRESH)
-    // 1,234.56789 must not round up to .57.
-    expect(row(capacity, copy.CAPACITY_ROW.available)).toBe("1,234.56 DAI")
-    expect(row(capacity, copy.CAPACITY_ROW.total)).toBe("50,000 DAI")
-    expect(row(capacity, copy.CAPACITY_ROW.rate)).toBe(copy.ratePerMinute("34.72 DAI"))
-    expect(row(capacity, copy.CAPACITY_ROW.checked)).toBe("time:1000")
-    expect(capacity.rows.some((r) => r.value.includes("$"))).toBe(false)
-    expect(capacity.canRetry).toBe(false)
-  })
-
-  it("keeps 6-decimal precision and never shows a positive rate as zero", () => {
-    const usdc = {
-      ...dai,
-      decimals: 6,
-      tokenSymbol: "USDC",
-      available: 1_500_000_000n,
-      ceiling: 2_000_000_000n,
-    }
-    const at = (ratePerSecond: bigint) =>
-      view({ capacity: { state: "fresh", observation: { ...usdc, ratePerSecond } } }).capacity
-    const slow = at(1n)
-    expect(row(slow, copy.CAPACITY_ROW.available)).toBe("1,500 USDC")
-    expect(row(slow, copy.CAPACITY_ROW.rate)).toBe(copy.rateUnderCent("USDC"))
-    expect(row(at(200n), copy.CAPACITY_ROW.rate)).toBe(copy.ratePerMinute("0.01 USDC"))
-  })
-
-  it("states the refill model, that withdrawals do not restore it, and no reservation", () => {
-    const { notes } = view({}).capacity
-    expect(notes).toEqual([
-      copy.CAPACITY_DISCLOSURE,
-      copy.WITHDRAWALS_NOTE,
-      copy.CAPACITY_NOT_RESERVED_NOTE,
-    ])
-  })
-
-  it("does not claim a refill when the read shows a zero rate", () => {
-    const capacity = view({
-      capacity: { state: "fresh", observation: { ...dai, ratePerSecond: 0n } },
-    }).capacity
-    expect(row(capacity, copy.CAPACITY_ROW.rate)).toBe(copy.NO_REFILL)
-    expect(capacity.notes).toContain(copy.NO_REFILL_DISCLOSURE)
-    expect(capacity.notes).not.toContain(copy.CAPACITY_DISCLOSURE)
-  })
-
-  it("uses the funding panel's figure for the available amount when it is given", () => {
-    const capacity = view({
-      capacity: { state: "stale", observation: dai, label: "1,234.56 DAI (not current)" },
-    }).capacity
-    expect(row(capacity, copy.CAPACITY_ROW.available)).toBe("1,234.56 DAI (not current)")
-    expect(row(capacity, copy.CAPACITY_ROW.total)).toBe("50,000 DAI")
-  })
-
-  it("shows the funding panel's sentence and retry for a current read", () => {
-    const low = view({
-      capacity: {
-        state: "fresh",
-        observation: dai,
-        notice: CAPACITY_LOW,
-        offerRetry: false,
-      },
-    }).capacity
-    expect(low.state).toBe("fresh")
-    expect(low.status).toEqual({ text: CAPACITY_LOW, icon: "alert-triangle" })
-    expect(low.canRetry).toBe(false)
-    const empty = view({
-      capacity: { state: "fresh", observation: dai, notice: CAPACITY_NONE, offerRetry: true },
-    }).capacity
-    expect(empty.status).toEqual({ text: CAPACITY_NONE, icon: "alert-triangle" })
-    expect(empty.canRetry).toBe(true)
-    // A stale read keeps its own status: the panel's sentence describes a current read only.
-    const stale = view({
-      capacity: { state: "stale", observation: dai, notice: CAPACITY_NONE, offerRetry: true },
-    }).capacity
-    expect(stale.status?.text).toBe(copy.CAPACITY_STALE)
-  })
-
-  it("marks a stale read out of date and offers a retry", () => {
-    const capacity = view({ capacity: { state: "stale", observation: dai } }).capacity
-    expect(capacity.status?.text).toBe(copy.CAPACITY_STALE)
-    expect(row(capacity, copy.CAPACITY_ROW.available)).toBe("1,234.56 DAI")
-    expect(capacity.canRetry).toBe(true)
-  })
-
-  it("never shows amounts for a failed, loading, unsupported or empty read", () => {
-    for (const facts of [
-      { state: "unavailable", observation: dai },
-      { state: "loading", observation: dai },
-      { state: "unsupported" },
-      { state: "fresh" },
-      { state: "stale" },
-    ] as CapacityFacts[]) {
-      const capacity = view({ capacity: facts }).capacity
-      expect(capacity.rows).toEqual([])
-      expect(sectionText(capacity)).not.toMatch(/\b0 DAI\b/)
-    }
-    expect(view({ capacity: { state: "fresh" } }).capacity.state).toBe("unavailable")
-    expect(view({ capacity: { state: "unavailable" } }).capacity.status?.text).toBe(
-      copy.CAPACITY_UNAVAILABLE,
-    )
-    // Unsupported means the wallet cannot read capacity, not that the network has none.
-    expect(view({ capacity: { state: "unsupported" } }).capacity.status?.text).toBe(
-      copy.CAPACITY_UNSUPPORTED,
-    )
-  })
-
-  it("shows only the explanation when no capacity source is connected", () => {
-    const { capacity } = aboutLimitsView({ product, sponsorship: { state: "loading" } }, format)
-    expect(capacity.state).toBe("general")
-    expect(capacity.status).toBeUndefined()
-    expect(capacity.rows).toEqual([])
-    expect(capacity.canRetry).toBe(false)
-    expect(capacity.notes).toEqual([
-      copy.CAPACITY_DISCLOSURE,
-      copy.WITHDRAWALS_NOTE,
-      copy.CAPACITY_NOT_RESERVED_NOTE,
-    ])
-  })
-
-  it("offers a retry only when a read failed or went stale", () => {
-    const retry = (facts: CapacityFacts) => view({ capacity: facts }).capacity.canRetry
-    expect(retry({ state: "loading" })).toBe(false)
-    expect(retry({ state: "unsupported" })).toBe(false)
-    expect(retry({ state: "unavailable" })).toBe(true)
-    expect(retry({ state: "stale", observation: dai })).toBe(true)
   })
 })
 
@@ -364,16 +187,6 @@ describe("aboutLimitsView sponsorship allowance", () => {
   it("states the allowance scope with the allowance sheet's wording", () => {
     for (const facts of SPONSORSHIP_STATES) {
       expect(sponsorship(facts).notes[0]).toBe(copy.ALLOWANCE_SCOPE)
-    }
-  })
-})
-
-describe("aboutLimitsView wording across every state", () => {
-  it("never shows the internal ceiling", () => {
-    for (const capacity of CAPACITY_STATES) {
-      for (const sponsorship of SPONSORSHIP_STATES) {
-        expect(allText(view({ capacity, sponsorship }))).not.toMatch(/2,?583/)
-      }
     }
   })
 })

@@ -3,11 +3,11 @@ import { Icon } from "@obsidion/web-ds"
 import {
   aboutLimitsView,
   type AboutLimitsFacts,
-  type AboutLimitsFormat,
   type LimitsRow,
   type LimitsSectionView,
   type LimitsTopic,
 } from "./aboutLimitsView"
+import { LIMITS_DOCS_URL } from "../../lib/links"
 import * as copy from "./limitsCopy"
 import "./aboutLimits.css"
 
@@ -118,7 +118,7 @@ function LimitsSection({
   )
 }
 
-const ORDER: LimitsTopic[] = ["limit", "capacity", "sponsorship"]
+const ORDER: LimitsTopic[] = ["limit", "sponsorship"]
 
 /** A calling surface's own lines, by section. */
 export type LimitsDetails = Partial<Record<LimitsTopic, ReactNode>>
@@ -132,18 +132,14 @@ export function AboutLimitsContent({
   facts,
   topic,
   details,
-  onRetryCapacity,
   onRetrySponsorship,
-  format,
 }: {
   facts: AboutLimitsFacts
   topic?: LimitsTopic
   details?: LimitsDetails
-  onRetryCapacity?: () => void
   onRetrySponsorship?: () => void
-  format?: AboutLimitsFormat
 }) {
-  const view = aboutLimitsView(facts, format)
+  const view = aboutLimitsView(facts)
   const [open, setOpen] = useState<ReadonlySet<LimitsTopic>>(() => new Set(topic ? [topic] : ORDER))
   const section = (key: LimitsTopic) => {
     const props = {
@@ -167,17 +163,6 @@ export function AboutLimitsContent({
             {...props}
           />
         )
-      case "capacity":
-        return (
-          <LimitsSection
-            key={key}
-            testId="about-limits-capacity"
-            title={copy.CAPACITY_TITLE}
-            view={view.capacity}
-            onRetry={onRetryCapacity}
-            {...props}
-          />
-        )
       case "sponsorship":
         return (
           <LimitsSection
@@ -192,5 +177,18 @@ export function AboutLimitsContent({
     }
   }
   const order = topic ? [topic, ...ORDER.filter((key) => key !== topic)] : ORDER
-  return <div className="ww-about-limits">{order.map(section)}</div>
+  return (
+    <div className="ww-about-limits">
+      {order.map(section)}
+      <a
+        className="ww-about-limits__more"
+        href={LIMITS_DOCS_URL}
+        target="_blank"
+        rel="noreferrer"
+        data-testid="about-limits-more"
+      >
+        {copy.MORE_INFO}
+      </a>
+    </div>
+  )
 }

@@ -23,7 +23,6 @@ import {
   passkeyEvents,
   passkeyTelemetryHarness,
 } from "./support/passkeyTelemetryHarness"
-import * as copy from "../src/features/limits/limitsCopy"
 
 const EXPLORER = "https://sepolia.etherscan.io"
 const SWEEP_HASH = `0x${"5e".repeat(32)}` as Hex
@@ -38,7 +37,6 @@ const h = vi.hoisted(() => ({
   wallet: { current: undefined as unknown },
   processing: { current: undefined as unknown },
   retry: vi.fn(async (_sipa: string) => undefined),
-  capacityKey: { current: undefined as unknown },
   /** One observer object, like the production singleton. */
   observer: { retry: (sipa: string) => h.retry(sipa) },
 }))
@@ -71,11 +69,9 @@ vi.mock("../src/features/deposit/sipaProcessing", () => ({
   useSipaProcessing: () => ({
     state: h.processing.current,
     shown: h.processing.current,
-    capacityKey: h.capacityKey.current,
   }),
   sipaProcessingObserver: () => h.observer,
 }))
-// About limits reads its bucket from the shared registry; these fake stores record which bucket was asked for.
 const capacity = vi.hoisted(() => ({
   availableAtomic: 700n * 10n ** 18n,
   epoch: 0,
@@ -312,8 +308,10 @@ describe("DepositExitModal — network capacity", () => {
     const reason = container.querySelector('[data-testid="deposit-pending-reason"]')
     expect(reason?.textContent).toContain("Waiting for network capacity")
     expect(reason?.textContent).toContain("Your funds remain at your Ethereum deposit address.")
-    // The amounts are in the reason's details, not repeated on the sheet.
-    expect(reason?.textContent).not.toContain("This deposit needs")
+    // The settlement token comes from the deployment; this test's config names none.
+    expect(reason?.textContent).toMatch(
+      /This deposit needs 17 (\w+); 5 \1 of network capacity is available now\./,
+    )
     expect(button("Sweep now")!.disabled).toBe(true)
     expect(button("Recover to an Ethereum address")!.disabled).toBe(false)
     // The held action says why, and nothing beside it says it can be used.
@@ -325,21 +323,6 @@ describe("DepositExitModal — network capacity", () => {
     await act(async () => button("Check again")!.click())
     expect(h.retry).toHaveBeenCalledWith(stuck.sipaAddress)
     expect(h.selfSweep).not.toHaveBeenCalled()
-
-    await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>(
-          "[data-testid='deposit-pending-reason-help'] [data-testid='about-limits-link']",
-        )!
-        .click(),
-    )
-    const details = document.querySelector(
-      `dialog[aria-label="${copy.SHEET_TITLE}"] [data-testid='about-limits-capacity']`,
-    )
-    // The settlement token comes from the deployment; this test's config names none.
-    expect(details?.textContent).toMatch(
-      /This deposit needs 17 (\w+); 5 \1 of network capacity is available now\./,
-    )
   })
 
   it("says the ETH cost beside Sweep now and keeps the sweep's explanation one tap away", async () => {
@@ -355,84 +338,6 @@ describe("DepositExitModal — network capacity", () => {
     expect(more.open).toBe(false)
     expect(more.querySelector("summary")?.textContent).toBe('How "Sweep now" works')
     expect(more.textContent).toContain("If a relayer sweeps first, your transaction fails")
-  })
-
-  describe("About limits beside the reason", () => {
-    const ORIGINAL = {
-      chainId: 11155111,
-      portal: "0x9999999999999999999999999999999999999999",
-      token: "0x2222222222222222222222222222222222222222",
-    } as const
-    const openSheet = async () => {
-      await act(async () =>
-        container
-          .querySelector<HTMLButtonElement>(
-            "[data-testid='deposit-pending-reason-help'] [data-testid='about-limits-link']",
-          )!
-          .click(),
-      )
-      for (let i = 0; i < 5; i++) await act(async () => {})
-      return () =>
-        document.querySelector<HTMLElement>(
-          `dialog[aria-label="${copy.SHEET_TITLE}"] [data-testid='about-limits-capacity']`,
-        )!
-    }
-    const readActive = () =>
-      capacity.keys.some((id) => id.includes("0x1111111111111111111111111111111111111111"))
-    const readOriginal = () => capacity.keys.some((id) => id.includes(ORIGINAL.portal))
-
-    beforeEach(() => {
-      capacity.epoch += 1
-      capacity.keys.length = 0
-      vi.spyOn(console, "warn").mockImplementation(() => {})
-    })
-    afterEach(() => {
-      h.capacityKey.current = undefined
-    })
-
-    it("opens on the deposit's original bucket from the observer, never the active one", async () => {
-      h.processing.current = blocked
-      h.capacityKey.current = { status: "known", key: ORIGINAL }
-      await render({ reason: "stuck", canSweep: true })
-      const section = await openSheet()
-      expect(section().dataset.state).toBe("fresh")
-      expect(section().textContent).toContain("700")
-      expect(readOriginal()).toBe(true)
-      expect(readActive()).toBe(false)
-    })
-
-    it("retries a failed portal lookup through the observer and then shows the original bucket", async () => {
-      h.processing.current = blocked
-      h.capacityKey.current = { status: "unknown", retryable: true }
-      await render({ reason: "stuck", canSweep: true })
-      const section = await openSheet()
-      expect(section().dataset.state).toBe("unavailable")
-      expect(capacity.keys).toEqual([])
-      await act(async () =>
-        document
-          .querySelector<HTMLButtonElement>("[data-testid='about-limits-capacity-retry']")!
-          .click(),
-      )
-      expect(h.retry).toHaveBeenCalledWith(stuck.sipaAddress)
-      expect(readActive()).toBe(false)
-      // The observer notifies once the lookup settles; the sheet then reads the original bucket.
-      h.capacityKey.current = { status: "known", key: ORIGINAL }
-      await render({ reason: "stuck", canSweep: true })
-      for (let i = 0; i < 5; i++) await act(async () => {})
-      expect(section().dataset.state).toBe("fresh")
-      expect(readOriginal()).toBe(true)
-      expect(readActive()).toBe(false)
-    })
-
-    it("offers no Retry when no lookup can name the bucket", async () => {
-      h.processing.current = blocked
-      h.capacityKey.current = { status: "unknown", retryable: false }
-      await render({ reason: "stuck", canSweep: true })
-      const section = await openSheet()
-      expect(section().dataset.state).toBe("unavailable")
-      expect(document.querySelector("[data-testid='about-limits-capacity-retry']")).toBeNull()
-      expect(capacity.keys).toEqual([])
-    })
   })
 
   it("keeps recovery open when capacity cannot be read", async () => {
@@ -853,19 +758,7 @@ describe("DepositExitModal — opened from Recover", () => {
     expect(container.textContent).not.toContain("may yet land")
     expect(button("Sweep now")).toBeUndefined()
     expect(button("Recover to 0x00000…000AA")!.disabled).toBe(false)
-    // The recover-only sheet reaches the limits details, where the reason's full wording is.
-    await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>(
-          "[data-testid='deposit-pending-reason-help'] [data-testid='about-limits-link']",
-        )!
-        .click(),
-    )
-    for (let i = 0; i < 5; i++) await act(async () => {})
-    const details = document.querySelector(
-      `dialog[aria-label="${copy.SHEET_TITLE}"] [data-testid='about-limits-capacity']`,
-    )
-    expect(details?.textContent).toContain("Waiting won't change this.")
+    expect(container.textContent).toContain("Waiting won't change this.")
     warn.mockRestore()
   })
 })

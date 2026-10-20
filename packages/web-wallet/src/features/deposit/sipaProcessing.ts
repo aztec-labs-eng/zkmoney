@@ -9,7 +9,6 @@ import {
   sipaReasonShown,
   SIPADepositStore,
   STUCK_SWEEP_MS,
-  type SipaCapacityKey,
   type SipaProcessingState,
   UpgradeActivity,
 } from "@obsidion/front-core"
@@ -47,13 +46,11 @@ export function bridgeActivityFeed(): ActivityFeed {
 
 /**
  * One deposit's live processing state. `state` gates the manual sweep; `shown` is what a sheet states, by the shared
- * `sipaReasonShown` rule, and turns on by itself when the deposit reaches the stuck clock. `capacityKey` is the
- * original-portal bucket the observer reads, for a limits link beside the reason.
+ * `sipaReasonShown` rule, and turns on by itself when the deposit reaches the stuck clock.
  */
 export function useSipaProcessing(sipaAddress: string | undefined): {
   state?: SipaProcessingState
   shown?: SipaProcessingState
-  capacityKey?: SipaCapacityKey
 } {
   const source = sipaProcessingObserver()
   const [state, setState] = useState(() =>
@@ -85,6 +82,5 @@ export function useSipaProcessing(sipaAddress: string | undefined): {
   }, [stuckAt])
   // With no rail record the deposit is not on the stuck clock: only a blocker is stated.
   const shown = sipaReasonShown(state, record ?? { phase: "funded", startTime: now }, now)
-  const capacityKey = sipaAddress ? source?.capacityKeyFor(sipaAddress) : undefined
-  return { state, shown: shown ? state : undefined, capacityKey }
+  return { state, shown: shown ? state : undefined }
 }

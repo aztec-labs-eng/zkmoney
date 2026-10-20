@@ -188,7 +188,7 @@ describe("ExternalWalletPayModal limits", () => {
     expect(maxSend(details)).toBe("2,500 TEST")
     // The credit at the maximum send, net of the current deposit fee.
     expect(maxCredit(details)).toBe("2,499.65 TEST")
-    expect(details.textContent).toContain(copy.limitFeesNote("TEST"))
+    expect(details.textContent).toContain(copy.LIMIT_FEES_NOTE)
     await act(async () => {
       details.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
     })
@@ -348,35 +348,16 @@ describe("ExternalWalletPayModal limits", () => {
       expect(document.querySelector("[data-testid='request-over-limit']")).toBeNull()
     })
 
-    it("opens About limits as unavailable for a link's own address, with no active read or Retry", async () => {
+    it("opens About limits from the capacity panel without an account", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {})
       await render(packet("100"))
       await click(panel()!.querySelector("[data-testid='about-limits-link']")!)
       const sheet = document.querySelector(`dialog[aria-label="${copy.SHEET_TITLE}"]`)!
-      expect(
-        sheet
-          .querySelector("[data-testid='about-limits-capacity-toggle']")!
-          .getAttribute("aria-expanded"),
-      ).toBe("true")
-      const section = sheet.querySelector<HTMLElement>("[data-testid='about-limits-capacity']")!
-      expect(section.dataset.state).toBe("unavailable")
-      expect(sheet.querySelector("[data-testid='about-limits-capacity-retry']")).toBeNull()
-      expect(capacity.keys).toEqual([])
       // No account context on the request page: the allowance section says so instead of reading one.
       const sponsorship = sheet.querySelector<HTMLElement>(
         "[data-testid='about-limits-sponsorship']",
       )!
       expect(sponsorship.dataset.state).toBe("no-account")
-      vi.restoreAllMocks()
-    })
-
-    it("opens About limits on the active bucket for an address resolved just now", async () => {
-      vi.spyOn(console, "warn").mockImplementation(() => {})
-      await render(packet("100", false))
-      const sheet = await openLimit()
-      const section = sheet.querySelector<HTMLElement>("[data-testid='about-limits-capacity']")!
-      expect(section.dataset.state).toBe("fresh")
-      expect(section.textContent).toContain("40,000 TEST")
       vi.restoreAllMocks()
     })
 

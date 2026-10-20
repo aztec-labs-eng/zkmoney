@@ -25,7 +25,7 @@
     {
       "action": "screenshot",
       "file": "03-request-sheet.png",
-      "state": "Request payment sheet: the link's own address, then the limit line; capacity for it can't be confirmed"
+      "state": "Request payment sheet: the link's own address, then the limit line"
     },
     {
       "action": "click",
@@ -33,21 +33,12 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-capacity\"][data-state=\"unavailable\"]"
-    },
-    {
-      "action": "waitFor",
-      "testId": "about-limits-capacity-retry",
-      "state": "hidden"
-    },
-    {
-      "action": "hover",
-      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-capacity-state\"]"
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"no-account\"]"
     },
     {
       "action": "screenshot",
-      "file": "01-request-embedded-unproven.png",
-      "state": "A request link's own address: capacity unavailable, no Check again, no active bucket (R-D4); accountless"
+      "file": "01-request-about-limits.png",
+      "state": "About limits from a request link: no account, so the allowance says it needs one"
     },
     {
       "action": "press",

@@ -2,6 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AboutLimitsFacts } from "../src/features/limits/aboutLimitsView"
+import { LIMITS_DOCS_URL } from "../src/lib/links"
 import * as copy from "../src/features/limits/limitsCopy"
 
 vi.mock("@obsidion/web-ds", () => ({
@@ -10,24 +11,12 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { AboutLimitsContent } = await import("../src/features/limits/AboutLimitsContent")
 
-const E18 = 10n ** 18n
-const format = { time: (ms: number) => `time:${ms}` }
-const observation = {
-  available: 500n * E18,
-  ceiling: 50_000n * E18,
-  ratePerSecond: 578_703_703_703_703_703n,
-  decimals: 18,
-  tokenSymbol: "DAI",
-  observedAt: 1_000,
-}
 const facts = (overrides: Partial<AboutLimitsFacts> = {}): AboutLimitsFacts => ({
   product: {
     deposit: { maximumUsd: "2500" },
     withdrawal: { maximumUsd: "2500" },
     send: { maximumUsd: "2500" },
-    valuation: { tokens: ["DAI", "USDC", "USDT"] },
   },
-  capacity: { state: "fresh", observation },
   sponsorship: { state: "renewal-unknown", maxTx: 100, refillPeriodSeconds: 86_400 },
   ...overrides,
 })
@@ -47,12 +36,12 @@ afterEach(async () => {
 })
 
 const render = (props: React.ComponentProps<typeof AboutLimitsContent>) =>
-  act(async () => root.render(<AboutLimitsContent format={format} {...props} />))
+  act(async () => root.render(<AboutLimitsContent {...props} />))
 
 const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
 describe("AboutLimitsContent", () => {
-  it("renders the three controls as named regions with machine-readable states", async () => {
+  it("renders each control as a named region with a machine-readable state", async () => {
     await render({ facts: facts() })
     const regions = [...container.querySelectorAll("section")].map((section) => ({
       name: document.getElementById(section.getAttribute("aria-labelledby")!)?.textContent,
@@ -61,7 +50,6 @@ describe("AboutLimitsContent", () => {
     }))
     expect(regions).toEqual([
       { name: copy.LIMIT_TITLE, testId: "about-limits-operation", state: "known" },
-      { name: copy.CAPACITY_TITLE, testId: "about-limits-capacity", state: "fresh" },
       {
         name: copy.SPONSORSHIP_TITLE,
         testId: "about-limits-sponsorship",
@@ -73,86 +61,11 @@ describe("AboutLimitsContent", () => {
     )
   })
 
-  it("announces the capacity state without announcing the check time", async () => {
-    await render({ facts: facts() })
-    const status = byTestId("about-limits-capacity-state")!
+  it("pairs the state label with an icon hidden from assistive technology", async () => {
+    await render({ facts: facts({ sponsorship: { state: "spent" } }) })
+    const status = byTestId("about-limits-sponsorship-state")!
     expect(status.getAttribute("role")).toBe("status")
-    expect(status.textContent).toBe(copy.CAPACITY_FRESH)
-    expect(byTestId("about-limits-capacity")?.textContent).toContain("time:1000")
-
-    const later = { ...observation, observedAt: 61_000 }
-    await render({ facts: facts({ capacity: { state: "fresh", observation: later } }) })
-    expect(byTestId("about-limits-capacity-state")).toBe(status)
-    expect(status.textContent).toBe(copy.CAPACITY_FRESH)
-    expect(byTestId("about-limits-capacity")?.textContent).toContain("time:61000")
-
-    await render({ facts: facts({ capacity: { state: "stale", observation } }) })
-    expect(status.textContent).toBe(copy.CAPACITY_STALE)
-  })
-
-  it("pairs every state label with an icon hidden from assistive technology", async () => {
-    await render({
-      facts: facts({ capacity: { state: "unavailable" }, sponsorship: { state: "spent" } }),
-    })
-    for (const id of ["about-limits-capacity-state", "about-limits-sponsorship-state"]) {
-      const status = byTestId(id)!
-      expect(status.textContent?.trim()).not.toBe("")
-      expect(status.querySelector('[aria-hidden="true"] svg[data-icon]')).not.toBeNull()
-    }
-    expect(byTestId("about-limits-capacity-state")?.textContent).toBe(copy.CAPACITY_UNAVAILABLE)
-  })
-
-  it("offers Check again for a failed read and calls the supplied retry", async () => {
-    const retry = vi.fn()
-    await render({ facts: facts({ capacity: { state: "unavailable" } }), onRetryCapacity: retry })
-    const button = byTestId("about-limits-capacity-retry") as HTMLButtonElement
-    expect(button.tagName).toBe("BUTTON")
-    expect(button.type).toBe("button")
-    expect(button.textContent).toBe(copy.CHECK_AGAIN)
-    expect(byTestId("about-limits-capacity")?.contains(button)).toBe(true)
-    await act(async () => button.click())
-    expect(retry).toHaveBeenCalledTimes(1)
-  })
-
-  it("hides Check again for a current read or when no retry is supplied", async () => {
-    await render({ facts: facts(), onRetryCapacity: vi.fn() })
-    expect(byTestId("about-limits-capacity-retry")).toBeNull()
-    await render({ facts: facts({ capacity: { state: "stale", observation } }) })
-    expect(byTestId("about-limits-capacity-retry")).toBeNull()
-  })
-
-  it("keeps keyboard focus in the section when a retry succeeds", async () => {
-    await render({
-      facts: facts({ capacity: { state: "stale", observation } }),
-      onRetryCapacity: vi.fn(),
-    })
-    const button = byTestId("about-limits-capacity-retry")!
-    button.focus()
-    await act(async () => button.click())
-    await render({ facts: facts(), onRetryCapacity: vi.fn() })
-    expect(byTestId("about-limits-capacity-retry")).toBeNull()
-    expect(document.activeElement).toBe(byTestId("about-limits-capacity-state"))
-    expect(byTestId("about-limits-capacity-state")?.tabIndex).toBe(-1)
-  })
-
-  it("does not take focus back after the user moved it elsewhere", async () => {
-    const elsewhere = document.createElement("button")
-    document.body.appendChild(elsewhere)
-    await render({ facts: facts({ capacity: { state: "unavailable" } }), onRetryCapacity: vi.fn() })
-    const button = byTestId("about-limits-capacity-retry")!
-    button.focus()
-    await act(async () => button.click())
-    elsewhere.focus()
-    await render({ facts: facts(), onRetryCapacity: vi.fn() })
-    expect(document.activeElement).toBe(elsewhere)
-    elsewhere.remove()
-  })
-
-  it("shows no capacity amount when the read failed", async () => {
-    await render({ facts: facts({ capacity: { state: "unavailable", observation } }) })
-    const capacity = byTestId("about-limits-capacity")!
-    expect(capacity.querySelector("dl")).toBeNull()
-    expect(capacity.textContent).not.toMatch(/\d DAI/)
+    expect(status.querySelector('[aria-hidden="true"] svg[data-icon]')).not.toBeNull()
   })
 
   it("presents rows as a description list", async () => {
@@ -167,13 +80,13 @@ describe("AboutLimitsContent", () => {
     ])
   })
 
-  it("shows only the capacity explanation when no source is connected", async () => {
-    await render({ facts: facts({ capacity: undefined }), onRetryCapacity: vi.fn() })
-    const capacity = byTestId("about-limits-capacity")!
-    expect(capacity.dataset.state).toBe("general")
-    expect(byTestId("about-limits-capacity-state")).toBeNull()
-    expect(byTestId("about-limits-capacity-retry")).toBeNull()
-    expect(capacity.textContent).toContain(copy.CAPACITY_DISCLOSURE)
+  it("ends with a link to the limits docs", async () => {
+    await render({ facts: facts() })
+    const link = byTestId("about-limits-more") as HTMLAnchorElement
+    expect(link.href).toBe(LIMITS_DOCS_URL)
+    expect(link.target).toBe("_blank")
+    expect(link.textContent).toBe(copy.MORE_INFO)
+    expect(container.firstElementChild!.lastElementChild).toBe(link)
   })
 
   it("offers Check again for a failed allowance read and keeps focus when it succeeds", async () => {
@@ -182,7 +95,9 @@ describe("AboutLimitsContent", () => {
       facts: facts({ sponsorship: { state: "unavailable" } }),
       onRetrySponsorship: retry,
     })
-    const button = byTestId("about-limits-sponsorship-retry")!
+    const button = byTestId("about-limits-sponsorship-retry") as HTMLButtonElement
+    expect(button.type).toBe("button")
+    expect(button.textContent).toBe(copy.CHECK_AGAIN)
     button.focus()
     await act(async () => button.click())
     expect(retry).toHaveBeenCalledTimes(1)
@@ -192,6 +107,26 @@ describe("AboutLimitsContent", () => {
     })
     expect(byTestId("about-limits-sponsorship-retry")).toBeNull()
     expect(document.activeElement).toBe(byTestId("about-limits-sponsorship-state"))
+    expect(byTestId("about-limits-sponsorship-state")?.tabIndex).toBe(-1)
+  })
+
+  it("does not take focus back after the user moved it elsewhere", async () => {
+    const elsewhere = document.createElement("button")
+    document.body.appendChild(elsewhere)
+    await render({
+      facts: facts({ sponsorship: { state: "unavailable" } }),
+      onRetrySponsorship: vi.fn(),
+    })
+    const button = byTestId("about-limits-sponsorship-retry")!
+    button.focus()
+    await act(async () => button.click())
+    elsewhere.focus()
+    await render({
+      facts: facts({ sponsorship: { state: "available", uses: 4, renews: true } }),
+      onRetrySponsorship: vi.fn(),
+    })
+    expect(document.activeElement).toBe(elsewhere)
+    elsewhere.remove()
   })
 })
 
@@ -202,11 +137,7 @@ describe("AboutLimitsContent topics", () => {
 
   it("expands every section when no topic is given", async () => {
     await render({ facts: facts() })
-    for (const id of [
-      "about-limits-operation",
-      "about-limits-capacity",
-      "about-limits-sponsorship",
-    ]) {
+    for (const id of ["about-limits-operation", "about-limits-sponsorship"]) {
       expect(toggle(id).getAttribute("aria-expanded")).toBe("true")
       expect(body(id).hidden).toBe(false)
     }
@@ -217,52 +148,40 @@ describe("AboutLimitsContent topics", () => {
     const order = [...container.querySelectorAll("section")].map(
       (section) => section.dataset.testid,
     )
-    expect(order).toEqual([
-      "about-limits-sponsorship",
-      "about-limits-operation",
-      "about-limits-capacity",
-    ])
+    expect(order).toEqual(["about-limits-sponsorship", "about-limits-operation"])
     expect(toggle("about-limits-sponsorship").getAttribute("aria-expanded")).toBe("true")
     expect(body("about-limits-sponsorship").hidden).toBe(false)
-    for (const id of ["about-limits-operation", "about-limits-capacity"]) {
-      expect(toggle(id).getAttribute("aria-expanded")).toBe("false")
-      expect(body(id).hidden).toBe(true)
-    }
+    expect(toggle("about-limits-operation").getAttribute("aria-expanded")).toBe("false")
+    expect(body("about-limits-operation").hidden).toBe(true)
   })
 
   it("keeps a collapsed section's state and retry visible, and opens it on activation", async () => {
     const retry = vi.fn()
     await render({
-      facts: facts({ capacity: { state: "unavailable" } }),
+      facts: facts({ sponsorship: { state: "unavailable" } }),
       topic: "limit",
-      onRetryCapacity: retry,
+      onRetrySponsorship: retry,
     })
-    expect(body("about-limits-capacity").hidden).toBe(true)
-    expect(byTestId("about-limits-capacity-state")?.textContent).toContain(
-      copy.CAPACITY_UNAVAILABLE,
+    expect(body("about-limits-sponsorship").hidden).toBe(true)
+    expect(byTestId("about-limits-sponsorship-state")?.textContent).toContain(
+      copy.SPONSORSHIP_STATUS.unavailable,
     )
-    await act(async () => byTestId("about-limits-capacity-retry")!.click())
+    await act(async () => byTestId("about-limits-sponsorship-retry")!.click())
     expect(retry).toHaveBeenCalledTimes(1)
 
-    await act(async () => toggle("about-limits-capacity").click())
-    expect(toggle("about-limits-capacity").getAttribute("aria-expanded")).toBe("true")
-    expect(body("about-limits-capacity").hidden).toBe(false)
-    await act(async () => toggle("about-limits-capacity").click())
-    expect(body("about-limits-capacity").hidden).toBe(true)
+    await act(async () => toggle("about-limits-sponsorship").click())
+    expect(toggle("about-limits-sponsorship").getAttribute("aria-expanded")).toBe("true")
+    expect(body("about-limits-sponsorship").hidden).toBe(false)
+    await act(async () => toggle("about-limits-sponsorship").click())
+    expect(body("about-limits-sponsorship").hidden).toBe(true)
   })
 
-  it("shows the calling surface's lines in their own section only", async () => {
+  it("shows the calling surface's lines first in their own section", async () => {
     await render({
       facts: facts(),
-      topic: "capacity",
-      details: {
-        capacity: <p data-testid="own-capacity-line">Recheck before each transfer.</p>,
-        limit: <p data-testid="own-limit-line">At most 2,500 DAI here.</p>,
-      },
+      details: { limit: <p data-testid="own-limit-line">At most 2,500 DAI here.</p> },
     })
-    expect(body("about-limits-capacity").contains(byTestId("own-capacity-line"))).toBe(true)
-    expect(body("about-limits-operation").contains(byTestId("own-limit-line"))).toBe(true)
-    // A section's own lines come before its general rows and notes.
-    expect(body("about-limits-capacity").firstElementChild).toBe(byTestId("own-capacity-line"))
+    expect(body("about-limits-operation").firstElementChild).toBe(byTestId("own-limit-line"))
+    expect(body("about-limits-sponsorship").contains(byTestId("own-limit-line"))).toBe(false)
   })
 })

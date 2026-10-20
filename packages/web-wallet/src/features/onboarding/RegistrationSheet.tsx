@@ -14,10 +14,8 @@ import {
   useRegistrationFunding,
 } from "./steps/DepositAddress"
 import { AddressCapacityPanel } from "../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
 import { CheckAgainPill, WaitingBlock } from "../deposit/WaitingBlock"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "../limits/capacitySources"
 import { InfoButton } from "../limits/InfoButton"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import {
@@ -324,7 +322,7 @@ function RegistrationSheetPayment({
             <AddressCapacityPanel
               view={registration.view}
               onRetry={registration.capacity.retry}
-              onAboutLimits={() => setAboutLimits("capacity")}
+              onAboutLimits={() => setAboutLimits("limit")}
             />
           </>
         )}
@@ -357,11 +355,7 @@ function RegistrationSheetPayment({
       {aboutLimits && (
         <WalletAboutLimitsSheet
           topic={aboutLimits}
-          details={{
-            capacity: address && <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p>,
-          }}
-          // Before the claim: no account yet, and the address will come from the active deployment.
-          capacity={address ? sourceFromTarget(registration.capacity) : { kind: "active" }}
+          // Before the claim there is no account yet.
           account={!!address}
           onClose={() => setAboutLimits(undefined)}
         />

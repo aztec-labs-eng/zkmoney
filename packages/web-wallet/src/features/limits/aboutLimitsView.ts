@@ -1,13 +1,11 @@
 /**
- * View model for the About limits sheet; its words live in `limitsCopy`. The sheet explains three separate controls: the per-transaction
- * product maximum, the deposit capacity every user shares, and the account's sponsored-transaction
- * allowance. Every value is supplied by its owner; a value that was not read stays unknown rather
- * than falling back to a default.
+ * View model for the About limits sheet; its words live in `limitsCopy`. The sheet explains the
+ * per-transaction product maximum and the account's sponsored-transaction allowance. Every value is
+ * supplied by its owner; a value that was not read stays unknown rather than falling back to a default.
  */
 import type { AllowanceUsage } from "@obsidion/front-core"
 import type { IconName } from "@obsidion/web-ds"
 import { formatPeriod } from "../allowance/allowanceView"
-import { capacityAmount } from "../deposit/fundingCapacity"
 import * as copy from "./limitsCopy"
 
 /** Product maximum for one kind of transaction, as the product-limit policy defines it. */
@@ -16,45 +14,11 @@ export interface OperationLimitFact {
   maximumUsd: string
 }
 
-/** The tokens the policy values at a fixed $1 each. It is not a market price. */
-export interface NominalValuationFact {
-  tokens: string[]
-}
-
 export interface ProductLimitFacts {
   send?: OperationLimitFact
   deposit?: OperationLimitFact
   withdrawal?: OperationLimitFact
-  valuation?: NominalValuationFact
 }
-
-export type CapacityReadState = "loading" | "fresh" | "stale" | "unavailable" | "unsupported"
-
-/** One read of the shared deposit capacity, in the settlement token's base units. */
-export interface CapacityObservation {
-  available: bigint
-  ceiling: bigint
-  ratePerSecond: bigint
-  decimals: number
-  tokenSymbol: string
-  /** Epoch ms. */
-  observedAt: number
-}
-
-export interface CapacityFacts {
-  state: CapacityReadState
-  /** Shown only for a fresh or stale read. */
-  observation?: CapacityObservation
-  /** The available figure in the funding panel's words; the view formats `observation` without it. */
-  label?: string
-  /** The funding panel's sentence for a current read, such as low or no capacity. */
-  notice?: string
-  /** The funding panel offers Check again for this current read. */
-  offerRetry?: boolean
-}
-
-/** `general`: no capacity source is connected, so only the explanation is shown. */
-export type CapacityViewState = CapacityReadState | "general"
 
 /**
  * `maxTx` and `refillPeriodSeconds` are the rail's configured allowance and renewal period.
@@ -85,22 +49,12 @@ export type SponsorshipState = SponsorshipFacts["state"]
 
 export interface AboutLimitsFacts {
   product: ProductLimitFacts
-  capacity?: CapacityFacts
   sponsorship: SponsorshipFacts
-}
-
-export interface AboutLimitsFormat {
-  /** Clock time of a capacity read. */
-  time: (ms: number) => string
-}
-
-const DEFAULT_FORMAT: AboutLimitsFormat = {
-  time: (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
 }
 
 export type LimitsStatusIcon = Extract<
   IconName,
-  "hourglass" | "check-circle" | "clock" | "alert-triangle" | "info-circle" | "x-circle"
+  "hourglass" | "check-circle" | "alert-triangle" | "info-circle" | "x-circle"
 >
 
 export interface LimitsRow {
@@ -118,7 +72,6 @@ export interface LimitsSectionView<S extends string> {
 
 export interface AboutLimitsView {
   operation: LimitsSectionView<"known" | "partial" | "unknown">
-  capacity: LimitsSectionView<CapacityViewState> & { canRetry: boolean }
   sponsorship: LimitsSectionView<SponsorshipState> & { canRetry: boolean }
 }
 
@@ -129,19 +82,6 @@ function usdLabel(decimal: string): string | undefined {
   if (!match) return undefined
   const cents = match[2]?.replace(/0+$/, "")
   return `$${group(match[1])}${cents ? `.${cents.padEnd(2, "0")}` : ""}`
-}
-
-function rateLabel({ ratePerSecond, decimals, tokenSymbol }: CapacityObservation): string {
-  if (ratePerSecond === 0n) return copy.NO_REFILL
-  const perMinute = ratePerSecond * 60n
-  const cent = 10n ** BigInt(Math.max(decimals - 2, 0))
-  return perMinute < cent
-    ? copy.rateUnderCent(tokenSymbol)
-    : copy.ratePerMinute(capacityAmount(perMinute, decimals, tokenSymbol))
-}
-
-function orList(items: string[]): string {
-  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`
 }
 
 function operationView(product: ProductLimitFacts): AboutLimitsView["operation"] {
@@ -157,68 +97,7 @@ function operationView(product: ProductLimitFacts): AboutLimitsView["operation"]
       label: copy.LIMIT_ROW[kind],
       value: maxima[i] ?? copy.UNAVAILABLE,
     })),
-    notes:
-      known > 0
-        ? [copy.limitFeesNote(orList(product.valuation?.tokens ?? [])), copy.LIMIT_SPLIT_NOTE]
-        : [],
-  }
-}
-
-const CAPACITY_STATUS: Record<CapacityReadState, { text: string; icon: LimitsStatusIcon }> = {
-  loading: { text: copy.CAPACITY_CHECKING, icon: "hourglass" },
-  fresh: { text: copy.CAPACITY_FRESH, icon: "check-circle" },
-  stale: { text: copy.CAPACITY_STALE, icon: "clock" },
-  unavailable: { text: copy.CAPACITY_UNAVAILABLE, icon: "alert-triangle" },
-  unsupported: { text: copy.CAPACITY_UNSUPPORTED, icon: "info-circle" },
-}
-
-function capacityView(
-  capacity: CapacityFacts | undefined,
-  format: AboutLimitsFormat,
-): AboutLimitsView["capacity"] {
-  if (!capacity) {
-    return {
-      state: "general",
-      rows: [],
-      notes: [copy.CAPACITY_DISCLOSURE, copy.WITHDRAWALS_NOTE, copy.CAPACITY_NOT_RESERVED_NOTE],
-      canRetry: false,
-    }
-  }
-  const read = capacity.state === "fresh" || capacity.state === "stale"
-  // A read state without its values is shown as a failed read, never as zero capacity.
-  const state = read && !capacity.observation ? "unavailable" : capacity.state
-  const observation = read ? capacity.observation : undefined
-  const rows = observation
-    ? [
-        {
-          label: copy.CAPACITY_ROW.available,
-          value:
-            capacity.label ??
-            capacityAmount(observation.available, observation.decimals, observation.tokenSymbol),
-        },
-        {
-          label: copy.CAPACITY_ROW.total,
-          value: capacityAmount(observation.ceiling, observation.decimals, observation.tokenSymbol),
-        },
-        { label: copy.CAPACITY_ROW.rate, value: rateLabel(observation) },
-        { label: copy.CAPACITY_ROW.checked, value: format.time(observation.observedAt) },
-      ]
-    : []
-  const noRefill = observation?.ratePerSecond === 0n
-  return {
-    state,
-    status:
-      state === "fresh" && capacity.notice
-        ? { text: capacity.notice, icon: "alert-triangle" }
-        : CAPACITY_STATUS[state],
-    rows,
-    notes: [
-      noRefill ? copy.NO_REFILL_DISCLOSURE : copy.CAPACITY_DISCLOSURE,
-      copy.WITHDRAWALS_NOTE,
-      copy.CAPACITY_NOT_RESERVED_NOTE,
-    ],
-    canRetry:
-      state === "stale" || state === "unavailable" || (state === "fresh" && !!capacity.offerRetry),
+    notes: known > 0 ? [copy.LIMIT_FEES_NOTE, copy.LIMIT_SPLIT_NOTE] : [],
   }
 }
 
@@ -330,16 +209,12 @@ function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponso
   }
 }
 
-export function aboutLimitsView(
-  facts: AboutLimitsFacts,
-  format: AboutLimitsFormat = DEFAULT_FORMAT,
-): AboutLimitsView {
+export function aboutLimitsView(facts: AboutLimitsFacts): AboutLimitsView {
   return {
     operation: operationView(facts.product),
-    capacity: capacityView(facts.capacity, format),
     sponsorship: sponsorshipView(facts.sponsorship),
   }
 }
 
-/** The section a caller opens the sheet on: the per-transaction limit, capacity or sponsorship. */
-export type LimitsTopic = "limit" | "capacity" | "sponsorship"
+/** The section a caller opens the sheet on: the per-transaction limit or sponsorship. */
+export type LimitsTopic = "limit" | "sponsorship"

@@ -1,8 +1,7 @@
 import type { ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import { InfoButton } from "../limits/InfoButton"
-import type { FundingCapacityView } from "./fundingCapacity"
-import { CAPACITY_CHECKING } from "../limits/limitsCopy"
+import { CAPACITY_CHECKING, type FundingCapacityView } from "./fundingCapacity"
 
 const TONE_ICON: Record<FundingCapacityView["tone"], string | undefined> = {
   ok: "check-circle",

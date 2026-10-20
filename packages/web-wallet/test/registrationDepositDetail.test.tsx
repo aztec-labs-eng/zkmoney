@@ -20,6 +20,7 @@ import {
   passkeyTelemetryHarness,
 } from "./support/passkeyTelemetryHarness"
 import * as copy from "../src/features/limits/limitsCopy"
+import { CAPACITY_UNAVAILABLE } from "../src/features/deposit/fundingCapacity"
 
 const h = vi.hoisted(() => ({
   copied: [] as string[],
@@ -368,7 +369,7 @@ describe("RegistrationDepositDetailModal", () => {
     const sheet = document.querySelector(`dialog[aria-label="${copy.SHEET_TITLE}"]`)!
     const operation = sheet.querySelector<HTMLElement>("[data-testid='about-limits-operation']")!
     expect(sheet.querySelector("section")).toBe(operation)
-    expect(operation.textContent).toContain(copy.limitFeesNote(""))
+    expect(operation.textContent).toContain(copy.LIMIT_FEES_NOTE)
   })
 
   it("holds copy and a new payment for an ask over the maximum, and keeps the address", async () => {
@@ -600,67 +601,10 @@ describe("RegistrationDepositDetailModal", () => {
       expect(payButton().disabled).toBe(true)
     })
 
-    describe("About limits", () => {
-      const openSheet = async () => {
-        await act(async () =>
-          container
-            .querySelector<HTMLButtonElement>(
-              "[data-testid='deposit-terms-maximum'] [data-testid='about-limits-link']",
-            )!
-            .click(),
-        )
-        await settle()
-        const sheet = document.querySelector(`dialog[aria-label="${copy.SHEET_TITLE}"]`)!
-        return {
-          sheet,
-          section: sheet.querySelector<HTMLElement>("[data-testid='about-limits-capacity']")!,
-          retry: () =>
-            sheet.querySelector<HTMLButtonElement>("[data-testid='about-limits-capacity-retry']"),
-        }
-      }
-      const readActive = () => capacity.keys.some((id) => id.includes(FAKE_ACTIVE_KEY.portal))
-      const readOriginal = () =>
-        capacity.keys.some((id) => id.includes(ORIGINAL_PORTAL.toLowerCase()))
-
-      it("opens on the registration's original bucket, never the active one", async () => {
-        await openFor()
-        const { section } = await openSheet()
-        expect(section.dataset.state).toBe("fresh")
-        // This suite's testnet settlement token is TEST; the figure is the original bucket's.
-        expect(section.textContent).toContain("40,000 TEST")
-        expect(readOriginal()).toBe(true)
-        expect(readActive()).toBe(false)
-      })
-
-      it("retries a failed original-terms read through the address's own reader", async () => {
-        h.termsFail = true
-        const implementation = await openFor()
-        const { section, retry } = await openSheet()
-        expect(section.dataset.state).toBe("unavailable")
-        expect(retry()).not.toBeNull()
-        h.termsFail = false
-        await act(async () => retry()!.click())
-        await settle()
-        expect(h.termsReads).toEqual([implementation, implementation])
-        expect(section.dataset.state).toBe("fresh")
-        expect(readOriginal()).toBe(true)
-        expect(readActive()).toBe(false)
-      })
-
-      it("shows a record with no origin as unavailable, with no Retry and no read", async () => {
-        await openFor({ withoutOrigin: true })
-        const { section, retry } = await openSheet()
-        expect(section.dataset.state).toBe("unavailable")
-        expect(retry()).toBeNull()
-        expect(capacity.keys).toEqual([])
-        expect(h.termsReads).toEqual([])
-      })
-    })
-
     it("offers Check again after the original terms fail to read, and reads them again", async () => {
       h.termsFail = true
       const implementation = await openFor()
-      expect(panel()?.textContent).toContain(copy.CAPACITY_UNAVAILABLE)
+      expect(panel()?.textContent).toContain(CAPACITY_UNAVAILABLE)
       expect(capacity.keys).toEqual([])
       h.termsFail = false
       await act(async () =>
@@ -802,15 +746,8 @@ describe("RegistrationDepositDetailModal", () => {
     expect(reason?.textContent).toContain("Waiting for network capacity")
     expect(reason?.textContent).toContain("Your funds remain at your Ethereum deposit address.")
     expect((byTestId("manual-sweep") as HTMLButtonElement).disabled).toBe(true)
-    // The amounts and refill are the reason's details, on the capacity topic.
-    await act(async () =>
-      reason!.querySelector<HTMLButtonElement>("[data-testid='about-limits-link']")!.click(),
-    )
-    const details = document.querySelector(
-      `dialog[aria-label="${copy.SHEET_TITLE}"] [data-testid='about-limits-capacity']`,
-    )
-    expect(details?.textContent).toContain("No network capacity is available now.")
-    expect(details?.textContent).toContain("No automatic refill is configured.")
+    expect(reason?.textContent).toContain("No network capacity is available now.")
+    expect(reason?.textContent).toContain("No automatic refill is configured.")
   })
 
   it("labels no fresh deposit delayed, and leaves the manual sweep to its own rules, when capacity cannot be read", async () => {

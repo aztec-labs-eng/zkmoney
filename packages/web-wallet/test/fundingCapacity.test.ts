@@ -10,15 +10,14 @@ import {
   type RequiredCredit,
 } from "@obsidion/front-core"
 import { SOURCE_OPERATION_CAP, type PortalCapacitySnapshot } from "@obsidion/sdk"
-import { CAPACITY_CHECKING, CAPACITY_UNAVAILABLE } from "../src/features/limits/limitsCopy"
 import {
   CAPACITY_FITS,
+  CAPACITY_UNAVAILABLE,
   CAPACITY_LOW,
   CAPACITY_NONE,
   capacityAllowsFunding,
   capacityAmount,
   capacityFinding,
-  capacityStateLabel,
   fundingCapacityView,
   fundingEligibility,
   type FundingMode,
@@ -199,7 +198,6 @@ describe("fundingCapacityView", () => {
   it("pauses while loading, and never calls a stale or failed reading current", () => {
     const loadingState: PortalCapacityState = { status: "loading", key }
     expect(view(loadingState, known(10n))).toMatchObject({ tone: "checking", canFund: false })
-    expect(capacityStateLabel(loadingState, "DAI")).toBe(CAPACITY_CHECKING)
 
     const agedState: PortalCapacityState = {
       status: "stale",
@@ -209,7 +207,6 @@ describe("fundingCapacityView", () => {
       fetchedAt: NOW - 40_000,
     }
     expect(view(agedState, known(10n))).toMatchObject({ canFund: false, offerRetry: true })
-    expect(capacityStateLabel(agedState, "DAI")).toBe("500 DAI (not current)")
 
     const failedState: PortalCapacityState = {
       status: "unavailable",
@@ -224,7 +221,6 @@ describe("fundingCapacityView", () => {
       offerRetry: true,
       statusText: CAPACITY_UNAVAILABLE,
     })
-    expect(capacityStateLabel(failedState, "DAI")).toBe("500 DAI (not current)")
   })
 
   it("points at the device clock when the block reads as old, without promising Retry fixes it", () => {
@@ -528,9 +524,5 @@ describe("capacity figures", () => {
     expect(capacityAmount(12_400n * DAI + 5n * 10n ** 17n, 18, "DAI")).toBe("12,400.5 DAI")
     expect(capacityAmount(999n, 18, "DAI")).toBe("0 DAI")
     expect(capacityAmount(1_234_567n, 6, "USDC")).toBe("1.23 USDC")
-  })
-
-  it("labels a missing state as checking", () => {
-    expect(capacityStateLabel(undefined, "DAI")).toBe(CAPACITY_CHECKING)
   })
 })

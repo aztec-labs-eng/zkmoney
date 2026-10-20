@@ -37,9 +37,7 @@ import {
 } from "../deposit/OneTimeAddressWarning"
 import { AddressLimits, AddressLimitsDetail, tokenAmountLabel } from "../deposit/AddressLimits"
 import { AddressCapacityPanel, capacityShareWarning } from "../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "../limits/capacitySources"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import {
   capacityHold,
@@ -165,7 +163,7 @@ export function ExternalWalletPayModal({
         view={capacityView}
         onRetry={capacity.retry}
         detail={capacityDetail}
-        onAboutLimits={() => setAboutLimits("capacity")}
+        onAboutLimits={() => setAboutLimits("limit")}
       />
     </>
   )
@@ -178,7 +176,6 @@ export function ExternalWalletPayModal({
         maxCreditAtomic={maximumCreditAtomic(route, valuation)}
       />
     ),
-    capacity: <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p>,
   }
   // Every share is checked when it happens: a reading can change while a sheet or warning is open.
   const copyAddress = () => {
@@ -434,7 +431,6 @@ export function ExternalWalletPayModal({
         <WalletAboutLimitsSheet
           topic={aboutLimits}
           details={limitsDetails}
-          capacity={sourceFromTarget(capacity)}
           // The request page sits outside the account context; a visitor may have no account.
           account={false}
           onClose={() => setAboutLimits(undefined)}

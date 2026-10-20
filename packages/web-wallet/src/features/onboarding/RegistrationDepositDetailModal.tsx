@@ -68,9 +68,7 @@ import {
   useRegistrationFunding,
 } from "./steps/DepositAddress"
 import { AddressCapacityPanel } from "../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
-import { PendingLimitsLink, WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "../limits/capacitySources"
+import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { DepositLimitRows, type DepositTerms } from "./steps/DepositTermsRows"
 import { InfoButton } from "../limits/InfoButton"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
@@ -172,7 +170,7 @@ export function RegistrationDepositDetailModal({
     !isTerminalRegistrationPhase(record.phase) &&
     record.sweptAt === undefined
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
-  const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
+  const { shown: processing } = useSipaProcessing(record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
   // The manual sweep's passkey attempt: closing the modal is the user's cancel of it.
   const sweepAttempt = useRef<PasskeyAttemptHandle | undefined>(undefined)
@@ -213,16 +211,6 @@ export function RegistrationDepositDetailModal({
           sipaAddress={record.sipaAddress}
           state={processing}
           symbol={depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL}
-          help={(detail) => (
-            <PendingLimitsLink
-              sipaAddress={record.sipaAddress}
-              capacityKey={capacityKey}
-              settlementSymbol={
-                depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL
-              }
-              detail={detail}
-            />
-          )}
         />
       )}
       <ConfirmationSheetDetailRow label="Name" value={`${record.tag}.zk.money`} />
@@ -355,15 +343,10 @@ function PayAtAddress({
       <AddressCapacityPanel
         view={view}
         onRetry={capacity.retry}
-        onAboutLimits={() => setAboutLimits("capacity")}
+        onAboutLimits={() => setAboutLimits("limit")}
       />
       {aboutLimits && (
-        <WalletAboutLimitsSheet
-          topic={aboutLimits}
-          details={{ capacity: <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p> }}
-          capacity={sourceFromTarget(capacity)}
-          onClose={() => setAboutLimits(undefined)}
-        />
+        <WalletAboutLimitsSheet topic={aboutLimits} onClose={() => setAboutLimits(undefined)} />
       )}
       <DepositLimitRows
         info={
@@ -436,7 +419,7 @@ export function ManualSweepAction({
     setStage("idle")
   }
   // Capacity gates the sweep live; recovery never waits on it.
-  const { state: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
+  const { state: processing } = useSipaProcessing(record.sipaAddress)
   const sweepBlocked = !sipaSweepAllowed(processing)
 
   const run = async () => {
@@ -526,16 +509,6 @@ export function ManualSweepAction({
           sipaAddress={record.sipaAddress}
           state={processing}
           symbol={depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL}
-          help={(detail) => (
-            <PendingLimitsLink
-              sipaAddress={record.sipaAddress}
-              capacityKey={capacityKey}
-              settlementSymbol={
-                depositTokensFor(getConfig().network)[0]?.symbol ?? WALLET_TOKEN_SYMBOL
-              }
-              detail={detail}
-            />
-          )}
         />
       )}
       {stage === "destination" && (

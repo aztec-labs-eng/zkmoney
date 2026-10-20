@@ -103,6 +103,7 @@ const { depositCapacityStore } = await import("../src/features/deposit/capacityS
 const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
 import { seedBootConfig } from "./seedBootConfig"
 import * as copy from "../src/features/limits/limitsCopy"
+import { CAPACITY_UNAVAILABLE } from "../src/features/deposit/fundingCapacity"
 
 const FACTS = {
   fee: "0.35",
@@ -196,7 +197,7 @@ describe("DepositScreen limits in the address sheet", () => {
     await openDrawer()
     expect(limitNow()).toBe("$2,500 incl. fees")
     const details = await openLimit()
-    expect(details.textContent).toContain(copy.limitFeesNote("TEST"))
+    expect(details.textContent).toContain(copy.LIMIT_FEES_NOTE)
     expect(maxSend(details)).toBe("2,500 TEST")
     // Net of the current fee: 0.25 sweep fee + 0.1 funding cut.
     expect(maxCredit(details)).toBe("2,499.65 TEST")
@@ -262,7 +263,7 @@ describe("DepositScreen limits in the address sheet", () => {
   })
 
   describe("shared capacity", () => {
-    it("keeps healthy capacity quiet, with its details one tap away in the drawer", async () => {
+    it("keeps healthy capacity quiet, with the limits sheet one tap away in the drawer", async () => {
       loadDepositFacts()
       await render()
       await openSheet()
@@ -271,14 +272,10 @@ describe("DepositScreen limits in the address sheet", () => {
       expect(limitNow()).toBe("$2,500 incl. fees")
       await act(async () => byTestId("about-capacity-link")!.click())
       for (let i = 0; i < 3; i++) await act(async () => {})
-      const capacitySection = aboutLimits()!.querySelector<HTMLElement>(
-        "[data-testid='about-limits-capacity']",
-      )!
-      expect(capacitySection.textContent).toContain("40,000 TEST")
-      expect(capacitySection.textContent).toContain("A saved address or QR code doesn't keep this")
+      expect(aboutLimits()!.querySelector("[data-testid='about-limits-more']")).not.toBeNull()
     })
 
-    it("says zero capacity above Copy, with Check again and its details in the drawer", async () => {
+    it("says zero capacity above Copy, with Check again and the limits sheet in the drawer", async () => {
       capacity.availableAtomic = 0n
       loadDepositFacts()
       await render()
@@ -292,8 +289,7 @@ describe("DepositScreen limits in the address sheet", () => {
       expect(info.getAttribute("aria-label")).toBe("About network capacity")
       await act(async () => info.click())
       for (let i = 0; i < 3; i++) await act(async () => {})
-      const toggle = aboutLimits()!.querySelector("[data-testid='about-limits-capacity-toggle']")!
-      expect(toggle.getAttribute("aria-expanded")).toBe("true")
+      expect(aboutLimits()).not.toBeNull()
     })
 
     it("names the most that fits current capacity as the limit right now", async () => {
@@ -325,7 +321,7 @@ describe("DepositScreen limits in the address sheet", () => {
       await openSheet()
       await openDrawer()
       expect(limitNow()).toBe("Could not check")
-      expect(capacityNote()?.textContent).toContain(copy.CAPACITY_UNAVAILABLE)
+      expect(capacityNote()?.textContent).toContain(CAPACITY_UNAVAILABLE)
       await act(async () => copyButton()!.click())
       expect(warningDialog()).toBeNull()
       expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1)
@@ -355,13 +351,8 @@ describe("DepositScreen limits in the address sheet", () => {
       await render()
       await openSheet("USDC")
       await openDrawer()
-      // No figure fits a swap; the reason is in the capacity details, not on the sheet.
+      // No capacity figure fits a swap.
       expect(limitNow()).toBe("$2,500 incl. fees")
-      await act(async () => byTestId("about-capacity-link")!.click())
-      for (let i = 0; i < 3; i++) await act(async () => {})
-      expect(
-        aboutLimits()!.querySelector("[data-testid='address-capacity-swap']")?.textContent,
-      ).toBe(copy.swapCapacityNote("DAI", "USDC"))
     })
   })
 })

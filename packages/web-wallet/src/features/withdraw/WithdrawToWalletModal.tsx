@@ -352,13 +352,7 @@ export function WithdrawToWalletModal({
             <OperationLimits
               operation="withdrawal"
               minimum="$1"
-              info={
-                <LimitsInfoButton
-                  topic="limit"
-                  label="About the withdrawal limit"
-                  capacity={{ kind: "active" }}
-                />
-              }
+              info={<LimitsInfoButton topic="limit" label="About the withdrawal limit" />}
             />
             {short ? (
               <span className="ww-pay__error">{short}</span>
