@@ -448,13 +448,21 @@ describe("ResolverPaymentWatcher", () => {
         } as never,
         node: {} as never,
         wallet: {} as never,
-        tokenService: { claimSweptDeposit: vi.fn() },
+        tokenServiceFor: async () => ({ claimSweptDeposit: vi.fn() }),
         store: target,
         tuple,
         recipient: RECIPIENT,
         stealthPublicKey: STEALTH_PUBLIC,
         recoveryAccount: RECOVERY_ACCOUNT,
-        token: DAI_TOKEN,
+        rows: [
+          {
+            portal: DAI_PORTAL as Address,
+            l2Token: tuple.l2Token,
+            token: DAI_TOKEN,
+            swapped: [],
+            intents: ["deposit", "registration", "metadata"],
+          },
+        ],
         l1ChainId: 11155111,
       })
 

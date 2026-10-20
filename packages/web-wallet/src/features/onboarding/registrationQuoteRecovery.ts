@@ -10,7 +10,7 @@ import {
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL, registrationFloor } from "@obsidion/core/constants"
 import {
   SIPADepositStore,
-  feeScale,
+  inRowUnits,
   readSipaBalance,
   readSipaHolding,
   sweepsInto,
@@ -161,7 +161,7 @@ async function refundedAmount(
         topics: log.topics,
       })
       if (event.args.from.toLowerCase() === record.sipaAddress.toLowerCase())
-        refunded += event.args.value * feeScale(tokens[0], sent)
+        refunded += inRowUnits(event.args.value, sent, tokens[0])
     } catch {
       /* Not a Transfer. */
     }
