@@ -155,6 +155,15 @@ export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
           value: text(tuple?.[field as keyof typeof OXIDE_CHAIN]),
         }),
       )
+      const featureRows = (tuple?.features ?? []).flatMap((feature) =>
+        Object.entries(feature.contracts).map(
+          ([name, address]): Row => ({
+            label: `${feature.id} ${name}`,
+            chain: "L1",
+            value: text(address),
+          }),
+        ),
+      )
       const nodeRows: Row[] = [
         ...Object.entries(NODE_L1).map(
           ([label, key]): Row => ({
@@ -171,7 +180,7 @@ export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
       ]
       setGroups([
         { title: "zk.money contracts", rows: l2Rows },
-        { title: "Oxide deployment", rows: oxideRows },
+        { title: "Oxide deployment", rows: [...oxideRows, ...featureRows] },
         { title: "Aztec protocol", rows: nodeRows },
       ])
     })()
