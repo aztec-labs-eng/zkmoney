@@ -31,11 +31,13 @@ import {
   ContractService,
   ensureContractRegisteredInPXE,
   type ObsidionAccount,
+  type SipaSweepRoute,
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import {
   composeWireNameHash,
   NameClaimStore,
+  sipaBroadcastPlan,
   type RegistrationBroadcaster,
   type RegistrationBroadcastPayload,
 } from "@obsidion/front-core"
@@ -45,6 +47,7 @@ import { RAIL_REGISTRATION_BROADCAST } from "./rails"
 import {
   getFeeTokenBridgeTuple,
   getOxideTuple,
+  getSipaDeploymentTable,
   l1PublicClient,
   requireTupleField,
 } from "../../config/oxideTuple"
@@ -118,9 +121,9 @@ async function registeredBroadcaster(
 }
 
 /**
- * The calls that publish a registration SIPA: the token's `SIPA` event to the account and the
- * sweep the relayer runs. Its own broadcast sends them, and so does a ticket claim batch that
- * carries them. Refuses an address the subsidy would not sweep.
+ * The calls that publish a registration SIPA: the `SIPA` event to the account and the sweeps the
+ * relayer runs. Its own broadcast sends them, and so does a ticket claim batch that carries them.
+ * Refuses an address the subsidy would not sweep.
  */
 export async function registrationBroadcastCalls(
   deps: Omit<WebRegistrationBroadcasterDeps, "account" | "handle">,
@@ -130,12 +133,12 @@ export async function registrationBroadcastCalls(
   // A registration settles on the fee token's row, so it sweeps through that bridge.
   const tuple = await getFeeTokenBridgeTuple(config)
   const l1 = l1PublicClient(config)
-  const [deployed, broadcaster, token] = await Promise.all([
+  const plan = await registrationPlan(config, tuple, payload.sipaArgs)
+  const [deployed, broadcaster, notifiers] = await Promise.all([
     readSipaDeployed(l1, payload.sipaAddress).then(async (deployed) => {
       if (!deployed && !("recoveryAddress" in payload.sipaArgs)) {
         await assertSubsidySweepsSipa(l1, {
-          depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
-          portal: requireTupleField(tuple, "portal") as Address,
+          routes: plan.routes,
           sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
           intent: OxideSipaIntent.Registration,
           deployArgs: payload.sipaArgs,
@@ -146,9 +149,9 @@ export async function registrationBroadcastCalls(
       return deployed
     }),
     registeredBroadcaster(wallet, tuple),
-    getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
+    Promise.all(plan.l2Tokens.map((l2Token) => getWebOxideToken(wallet, contractService, l2Token))),
   ])
-  return buildSipaSweepBroadcasts(token, broadcaster, {
+  return buildSipaSweepBroadcasts(notifiers, broadcaster, {
     recipient: AztecAddress.fromStringUnsafe(payload.recipient),
     sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
     resweepable: payload.sipaArgs.resweepable,
@@ -169,12 +172,35 @@ export async function registrationBroadcastCalls(
       r1Install: payload.r1Install,
     }),
     operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
-    depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
     chainId: BigInt(config.l1ChainId),
-    // TODO(benesjan): the relayer copies this sweep for each other token it accepts.
-    // https://linear.app/aztec-labs/issue/OX-1877/for-v6-handle-multi-token-balance-condition-l1-operations-properly
-    tokens: [bridgeUnderlying(tuple) as Address],
+    routes: plan.routes,
   })
+}
+
+/**
+ * The sweeps a registration needs: every token the fee token's row of the SIPA's table accepts. A legacy SIPA commits
+ * to no table and sweeps the fee token's bridge alone.
+ */
+async function registrationPlan(
+  config: WebWalletConfig,
+  tuple: OxideEnvTuple,
+  sipaArgs: RegistrationBroadcastPayload["sipaArgs"],
+): Promise<{ routes: SipaSweepRoute[]; l2Tokens: string[] }> {
+  if ("recoveryAddress" in sipaArgs) {
+    return {
+      routes: [
+        {
+          token: bridgeUnderlying(tuple) as Address,
+          portal: requireTupleField(tuple, "portal") as Address,
+          depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
+        },
+      ],
+      l2Tokens: [requireTupleField(tuple, "l2Token")],
+    }
+  }
+  const table = await getSipaDeploymentTable(config, sipaArgs.forwardingTable)
+  const { routes, rows } = sipaBroadcastPlan(table, config.l1ChainId, "registration")
+  return { routes, l2Tokens: rows.map((row) => row.bridge.l2Token) }
 }
 
 /**
