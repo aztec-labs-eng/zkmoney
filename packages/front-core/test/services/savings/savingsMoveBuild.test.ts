@@ -24,6 +24,7 @@ const tuple = (n: string): OxideEnvTuple =>
 const quote: SavingsQuote = {
   direction: "in",
   amount: 100n * ONE,
+  unit: `0x${"d1".repeat(20)}`,
   value: 100n * ONE,
   withdrawalFee: ONE / 10n,
   releaseTip: ONE,

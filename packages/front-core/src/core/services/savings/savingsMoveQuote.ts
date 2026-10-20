@@ -1,11 +1,12 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  assertExecutorServesPortal,
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
-  readPlainWithdrawalFee,
+  readWithdrawalExecutor,
   SkyTipExceedsFundingError,
+  type WithdrawalExecutor,
 } from "@obsidion/sdk"
-import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { SkyEscrowFactoryAbi, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { erc4626Abi, type Address, type PublicClient } from "viem"
 import type { SavingsDirection, SavingsQuote } from "./types"
@@ -84,19 +85,22 @@ export interface SavingsQuoteDeps {
 }
 
 /**
- * What the source's withdrawal executor takes from the burn. A move in releases through main's plain
- * executor; a move out through the Sky withdrawal executor, which charges no fee.
+ * The source's withdrawal executor, checked to serve its portal. A move in releases through Main's plain executor,
+ * which charges its fee in DAI; a move out through the Sky withdrawal executor, which charges none.
  */
-export function readSavingsWithdrawalFee(
+export async function readSavingsExecutor(
   client: Pick<PublicClient, "readContract">,
   deployments: SavingsDeployments,
   direction: SavingsDirection,
-): Promise<bigint> {
-  if (direction === "out") return Promise.resolve(0n)
-  return readPlainWithdrawalFee(
+): Promise<WithdrawalExecutor> {
+  const source = direction === "in" ? deployments.main : deployments.savings
+  const executor = await readWithdrawalExecutor(
     client,
-    EthAddress.fromString(tupleField(deployments.main, "plainWithdrawalExecutor")),
+    tupleField(source, "plainWithdrawalExecutor"),
+    direction === "in" ? "plain" : "sky",
   )
+  assertExecutorServesPortal(executor, tupleField(source, "portal"))
+  return executor
 }
 
 /** The burn's value, the executor's fee and the tip its release offers. */
@@ -112,14 +116,14 @@ async function releaseLeg(deps: SavingsQuoteDeps, direction: SavingsDirection, a
       functionName: "convertToAssets",
       args: [shares],
     })
-  const [releaseTip, value, withdrawalFee] = await Promise.all([
+  const [releaseTip, value, executor] = await Promise.all([
     quoteSkyReleaseTip(client, tupleField(source, "withdrawalSubsidy"), route).then(
       (release) => release.relayerTip,
     ),
     direction === "in" ? amount : toDai(amount),
-    readSavingsWithdrawalFee(client, deps.deployments, direction),
+    readSavingsExecutor(client, deps.deployments, direction),
   ])
-  return { source, route, releaseTip, value, withdrawalFee }
+  return { source, route, releaseTip, value, executor }
 }
 
 /**
@@ -133,11 +137,8 @@ export async function quoteSavingsMove(
 ): Promise<SavingsQuote> {
   const { client, factory } = deps
   const { main } = deps.deployments
-  const { source, route, releaseTip, value, withdrawalFee } = await releaseLeg(
-    deps,
-    direction,
-    amount,
-  )
+  const { source, route, releaseTip, value, executor } = await releaseLeg(deps, direction, amount)
+  const withdrawalFee = executor.fee
   const released = withdrawalFee + releaseTip
   const escrowFunding = value - released
   if (escrowFunding <= 0n) throw new SavingsFeeError(released)
@@ -160,8 +161,10 @@ export async function quoteSavingsMove(
   return {
     direction,
     amount,
+    unit: factory.dai,
     value,
     withdrawalFee,
+    ...(executor.beneficiary ? { feeBeneficiary: executor.beneficiary } : {}),
     releaseTip,
     escrowTip: tip.relayerTip,
     escrowFunding,

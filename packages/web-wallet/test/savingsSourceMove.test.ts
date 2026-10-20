@@ -107,6 +107,7 @@ const { SavingsQuoteChangedError } = await import("../src/features/savings/quote
 const quoteOf = (net: bigint): SavingsQuote => ({
   direction: "in",
   amount: 100n,
+  unit: `0x${"d1".repeat(20)}`,
   value: 100n,
   withdrawalFee: 0n,
   releaseTip: 1n,
