@@ -371,6 +371,8 @@ describe("paying a member of a pot that saves", () => {
     })
     expect(h.resolve).toHaveBeenCalledWith("maya")
     expect(await sync.potOutProblem({} as never, member(), POT, out)).toBeNull()
+    // The leg's tips are 10% over the quote's 0.1 + 0.1, so 0.02 more burns and Maya still gets 88.
+    expect(out.amount).toBe(88n * SHARE + SHARE / 50n)
   })
 
   it("keeps the ticket path for a member with a fresh ticket", async () => {
@@ -400,6 +402,8 @@ describe("paying a member of a pot that saves", () => {
     const { out } = await sync.buildPotPayment(member(), POT, { slot: 0 }, 88n * SHARE)
     expect(out.build).toMatchObject({ kind: "member", member: { memberIndex: 0 } })
     expect(h.resolve).not.toHaveBeenCalled()
+    // Sized to the ticket's own tips.
+    expect(out.amount).toBe(88n * SHARE + SHARE / 50n)
   })
 
   it("blocks a member whose name the Registry does not know", async () => {
