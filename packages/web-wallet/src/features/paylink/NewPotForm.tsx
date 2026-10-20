@@ -157,7 +157,10 @@ export function NewPotForm({
     let live = true
     void import("./potSavingsSync")
       .then((sync) => sync.potSavingsChoice())
-      .then((choice) => live && setSavingsReady(!!choice))
+      .then(
+        (choice) => live && setSavingsReady(!!choice),
+        () => live && setSavingsReady(false),
+      )
     return () => {
       live = false
     }
@@ -358,7 +361,8 @@ export function NewPotForm({
       <div className="ww-pot-foot">
         <PrimaryGradientButton
           title={submitLabel ?? (groupName ? "Start the pot" : "Create pot")}
-          isDisabled={!!busy || !!disabled || !!goalError || pastDate}
+          // Until the savings check settles, a tap would make a DAI pot that was meant to save.
+          isDisabled={!!busy || !!disabled || !!goalError || pastDate || savingsReady === undefined}
           onClick={submit}
         />
       </div>

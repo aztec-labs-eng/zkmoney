@@ -5,11 +5,14 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const savingsToken = vi.hoisted(() => ({ value: "0x01" as string | undefined }))
+const savingsCheck = vi.hoisted(() => ({ wait: undefined as Promise<void> | undefined }))
 
 // No Sky deployment, or a frozen sUSDS portal, reads as no choice: the pot holds DAI.
 vi.mock("../src/features/paylink/potSavingsSync", () => ({
-  potSavingsChoice: async () =>
-    savingsToken.value ? { token: savingsToken.value, arrivalPortal: "0x5a" } : undefined,
+  potSavingsChoice: async () => {
+    await savingsCheck.wait
+    return savingsToken.value ? { token: savingsToken.value, arrivalPortal: "0x5a" } : undefined
+  },
 }))
 vi.mock("../src/features/savings/savingsGateway", () => ({
   useLiveSavingsApy: () => ({ settled: true, apy: 0.045 }),
@@ -89,6 +92,7 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   savingsToken.value = "0x01"
+  savingsCheck.wait = undefined
   onSubmit.mockClear()
 })
 
@@ -163,6 +167,17 @@ describe("NewPotForm", () => {
     expect(container.textContent).toContain("Coming soon")
     await click(control("Create pot"))
     expect(onSubmit.mock.calls[0]![1].savings).toBe(false)
+  })
+
+  it("waits for the savings check before it can start a pot", async () => {
+    let settle!: () => void
+    savingsCheck.wait = new Promise((resolve) => (settle = resolve))
+    await render()
+    expect(control("Create pot")!.disabled).toBe(true)
+    await act(async () => settle())
+    expect(control("Create pot")!.disabled).toBe(false)
+    await click(control("Create pot"))
+    expect(onSubmit.mock.calls[0]![1].savings).toBe(true)
   })
 
   it("lets the creator alone decide", async () => {
