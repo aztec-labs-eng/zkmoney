@@ -110,11 +110,12 @@
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
+  gap: 6px;
   min-height: 44px;
-  color: var(--accent-green, #6c9);
+  color: var(--text-primary);
   font-size: 14px;
   font-weight: 600;
-  text-decoration: none;
+  text-decoration: underline;
 }
 
 /* Info icon after a limit or reason. It inherits the text's metrics: one line tall, glyph one em. */

@@ -228,7 +228,7 @@ function renewsRow(
 }
 
 const renewalNotes = (renews: boolean | undefined) =>
-  renews ? [copy.RENEWAL_NOTE] : renews === false ? [copy.NO_RENEWAL_NOTE] : []
+  renews === false ? [copy.NO_RENEWAL_NOTE] : []
 
 const status = (text: string, icon: LimitsStatusIcon) => ({ text, icon })
 
@@ -301,7 +301,7 @@ function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponso
           ...usageRows(sponsorship.usage),
           renewsRow(true, refillPeriodSeconds, "the last renewal"),
         ],
-        [copy.RENEWAL_UNKNOWN_NOTE, copy.RENEWAL_NOTE],
+        [copy.RENEWAL_UNKNOWN_NOTE],
       )
     }
     case "spent":

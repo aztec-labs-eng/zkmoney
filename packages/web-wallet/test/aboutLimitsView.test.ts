@@ -274,7 +274,6 @@ describe("aboutLimitsView sponsorship allowance", () => {
     expect(row(available, copy.SPONSORSHIP_ROW.renews)).toBe(
       copy.renewsAfter("24 hours", "the last renewal"),
     )
-    expect(available.notes).toContain(copy.RENEWAL_NOTE)
     expect(row(sponsorship({ state: "available", uses: 3 }), copy.SPONSORSHIP_ROW.renews)).toBe(
       copy.RENEWS_VALUE.unknown,
     )
@@ -309,7 +308,6 @@ describe("aboutLimitsView sponsorship allowance", () => {
       copy.renewsAfter("24 hours", "it opened"),
     )
     expect(opening.notes).toContain(copy.firstAllowanceNote(100))
-    expect(opening.notes).toContain(copy.RENEWAL_NOTE)
 
     const single = sponsorship({ state: "not-subscribed", maxTx: 1, renews: false })
     expect(single.notes).toContain(copy.firstAllowanceNote(1))
@@ -354,7 +352,6 @@ describe("aboutLimitsView sponsorship allowance", () => {
     for (const facts of nonRenewing) {
       const { notes } = sponsorship(facts)
       expect(notes).toContain(copy.NO_RENEWAL_NOTE)
-      expect(notes).not.toContain(copy.RENEWAL_NOTE)
     }
   })
 

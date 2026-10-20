@@ -208,6 +208,7 @@ export function AboutLimitsContent({
         data-testid="about-limits-more"
       >
         {copy.MORE_INFO}
+        <Icon name="link" size={14} />
       </a>
     </div>
   )

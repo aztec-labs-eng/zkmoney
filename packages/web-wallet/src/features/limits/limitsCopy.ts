@@ -90,7 +90,6 @@ export const firstAllowanceNote = (maxTx: number) =>
     ? "Your first sponsored transaction opens a one-use allowance and uses it."
     : `Your first sponsored transaction opens an allowance of ${maxTx} and uses one of them.`
 
-export const RENEWAL_NOTE = "It does not reset at midnight."
 export const NO_RENEWAL_NOTE = "This allowance does not renew."
 export const RENEWAL_UNKNOWN_NOTE =
   "We can't confirm renewal yet. Your next eligible transaction may start a new allowance."
