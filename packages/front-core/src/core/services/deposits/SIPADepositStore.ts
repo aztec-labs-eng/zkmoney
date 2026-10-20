@@ -131,6 +131,11 @@ export interface SIPADepositRecord {
   intent?: "registration" | "metadata"
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
+  /**
+   * The row token unswept funds settle in, when `tokenAddress` is a token the SIPA swaps into it
+   * (the mainnet USDC and USDT, into DAI).
+   */
+  rowToken?: Address
   /** Decimals of `tokenAddress` (6 for the mainnet USDC/USDT swap route, else 18). */
   tokenDecimals?: number
   /** Sweep log values — the claim inputs. Strings for JSON-safe bigints. */

@@ -16,7 +16,7 @@ const key = (address: string | undefined) => address?.toLowerCase() ?? ""
  * each other token its sweeps credited reads as a claimed deposit of its own latest sweep.
  */
 export function sipaCredits(record: SIPADepositRecord): SipaCredit[] {
-  const own = key(record.tokenAddress)
+  const own = key(record.rowToken ?? record.tokenAddress)
   const latest = new Map<string, SIPASweep>()
   for (const sweep of record.sweeps ?? []) {
     const token = key(sweep.tokenAddress ?? record.tokenAddress)
@@ -42,6 +42,7 @@ function creditOf(record: SIPADepositRecord, sweep: SIPASweep): SIPADepositRecor
     netAmount: sweep.netAmount,
     fee: sweep.fee,
     tokenAddress: sweep.tokenAddress,
+    rowToken: undefined,
     tokenSymbol: sweep.tokenSymbol ?? record.tokenSymbol,
     tokenDecimals: decimals,
     fundingTokenSymbol: sweep.fundingTokenSymbol ?? sweep.tokenSymbol,

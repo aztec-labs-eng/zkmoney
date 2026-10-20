@@ -685,6 +685,25 @@ describe("syncSipaDeposits", () => {
       expect(record.fee).toBeUndefined()
     })
 
+    it("names the row a swapped balance settles in", async () => {
+      const usdc = {
+        address: "0x00000000000000000000000000000000000000c6" as Address,
+        symbol: "USDC",
+        decimals: 6,
+      }
+      const { deps, store } = makeDeps()
+      mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+      mocks.readSweepEvents.mockResolvedValue([])
+      holds(usdc.address, 5_000_000n)
+
+      await syncSipaDeposits({ ...deps, rows: [row(DAI, { swapped: [usdc] })] })
+
+      expect(store.records.get(SIPA_A)).toMatchObject({
+        tokenAddress: usdc.address,
+        rowToken: DAI.address,
+      })
+    })
+
     it("prices an unswept SIPA on the row of the token it holds", async () => {
       const { deps, store } = twoRows()
       mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])

@@ -1394,6 +1394,10 @@ async function scanOne(due: DueScan): Promise<void> {
         ? { fee: undefined }
         : {}),
       tokenAddress: fundedWith.address,
+      rowToken:
+        fundedRow && fundedRow.token.address !== fundedWith.address
+          ? fundedRow.token.address
+          : undefined,
       tokenSymbol: fundedWith.symbol,
       tokenDecimals: fundedWith.decimals,
       fundingTokenSymbol: fundedWith.symbol,
@@ -1471,6 +1475,7 @@ async function scanOne(due: DueScan): Promise<void> {
             fee: undefined,
             netAmount: undefined,
             tokenAddress: NATIVE_ETH.address,
+            rowToken: undefined,
             tokenSymbol: NATIVE_ETH.symbol,
             tokenDecimals: NATIVE_ETH.decimals,
             ...scanned,
@@ -1636,6 +1641,7 @@ async function scanOne(due: DueScan): Promise<void> {
       netAmount: sweep.amount.toString(),
       amount: formatUnits(sweep.amount, row.token.decimals),
       tokenAddress: row.token.address,
+      rowToken: undefined,
       tokenSymbol: row.token.symbol,
       tokenDecimals: row.token.decimals,
       sweepTxHash: sweep.txHash,
