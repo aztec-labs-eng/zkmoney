@@ -49,7 +49,7 @@ import {
   isAlreadyClaimedDepositError,
   readBlockTimeMs,
   readFpcFundingCut,
-  readSipaDepositsClaimed,
+  readSipaDepositsConsumed,
   type SipaEvent,
   type TokenService,
   type TokenTransfer,
@@ -810,21 +810,14 @@ async function readConsumed(
   })
   if (pending.length === 0) return
   try {
-    const found = await readSipaDepositsClaimed(
+    // The message hash is the portal's own `key`, the one readiness is asked about too.
+    const found = await readSipaDepositsConsumed(
       node as Pick<AztecNode, "findLeavesIndexes">,
       {
-        l1Portal: deps.tuple.portal as Address,
-        l1ChainId: BigInt(deps.l1ChainId),
         l2Token: AztecAddress.fromStringUnsafe(deps.tuple.l2Token),
-        rollupVersion: BigInt(deps.tuple.rollupVersion),
-        recipient: deps.recipient,
         masterNullifierHidingKey: deps.masterNullifierHidingKey,
       },
-      pending.map(({ scan, sweep }) => ({
-        messageSecret: scan.sharedSecretSalt,
-        amount: sweep.amount,
-        inboxIndex: sweep.index,
-      })),
+      pending.map(({ sweep }) => sweep.messageKey),
     )
     found.forEach((consumed, i) => {
       if (consumed)

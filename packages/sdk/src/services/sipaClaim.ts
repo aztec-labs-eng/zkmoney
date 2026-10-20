@@ -123,15 +123,25 @@ export async function isSipaDepositClaimed(
 }
 
 /**
- * Which of `claims` the chain has consumed, in order. The nullifiers go to the node in batched
- * `findLeavesIndexes` lookups, as many as one request takes, every request at once.
+ * Which deposits the chain has consumed, in order, by their L1→L2 message hashes: the `key` each
+ * portal `Deposit` log carries. Each nullifier is derived from that hash and the recipient's NHK,
+ * and they go to the node in batched `findLeavesIndexes` lookups, as many as one request takes,
+ * every request at once.
  */
-export async function readSipaDepositsClaimed(
+export async function readSipaDepositsConsumed(
   node: Pick<AztecNode, "findLeavesIndexes">,
-  scope: SipaDepositClaimScope,
-  claims: readonly SipaDepositClaim[],
+  scope: Pick<SipaDepositClaimScope, "l2Token" | "masterNullifierHidingKey">,
+  messageHashes: readonly Hex[],
 ): Promise<boolean[]> {
-  const nullifiers = await Promise.all(claims.map((claim) => depositNullifier(scope, claim)))
+  const nullifiers = await Promise.all(
+    messageHashes.map((hash) =>
+      computeSiloedDepositMessageNullifier(
+        scope.l2Token as never,
+        Fr.fromHexString(hash) as never,
+        scope.masterNullifierHidingKey as never,
+      ),
+    ),
+  )
   const batches: (typeof nullifiers)[] = []
   for (let i = 0; i < nullifiers.length; i += MAX_RPC_LEN) {
     batches.push(nullifiers.slice(i, i + MAX_RPC_LEN))

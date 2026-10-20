@@ -20,7 +20,8 @@ import {
   type PublicClient,
 } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { computeDepositMessageHash } from "@oxide/oxide-lib/deposit_message_hashing.js"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import {
   OxidePortalEventsAbi,
@@ -38,7 +39,7 @@ import {
   encodeRecoverCall,
   fetchSipaEvents,
   isSipaDepositClaimed,
-  readSipaDepositsClaimed,
+  readSipaDepositsConsumed,
   MULTICALL3_ADDRESS,
   readDepositFee,
   readDepositMessageKey,
@@ -85,7 +86,7 @@ describe("isSipaDepositClaimed", () => {
   })
 })
 
-describe("readSipaDepositsClaimed", () => {
+describe("readSipaDepositsConsumed", () => {
   const scope = {
     l1Portal: PORTAL,
     l1ChainId: 31337n,
@@ -96,11 +97,7 @@ describe("readSipaDepositsClaimed", () => {
   }
 
   it("looks every nullifier up in batches of the node's limit, all at once, in order", async () => {
-    const claims = Array.from({ length: 250 }, (_, i) => ({
-      messageSecret: new Fr(BigInt(i + 1)),
-      amount: 100n,
-      inboxIndex: BigInt(i),
-    }))
+    const hashes = Array.from({ length: 250 }, (_, i) => new Fr(BigInt(i + 1)).toString() as Hex)
     let inFlight = 0
     let peak = 0
     const findLeavesIndexes = vi.fn(async (_block: string, _tree: unknown, leaves: unknown[]) => {
@@ -108,25 +105,41 @@ describe("readSipaDepositsClaimed", () => {
       peak = Math.max(peak, inFlight)
       await new Promise((resolve) => setTimeout(resolve, 5))
       inFlight--
-      // Every third deposit has been claimed.
+      // Every third deposit has been consumed.
       return leaves.map((_, i) => (i % 3 === 0 ? { data: 1n } : undefined))
     })
 
-    const claimed = await readSipaDepositsClaimed({ findLeavesIndexes } as never, scope, claims)
+    const consumed = await readSipaDepositsConsumed({ findLeavesIndexes } as never, scope, hashes)
 
     expect(findLeavesIndexes.mock.calls.map((c) => c[2].length)).toEqual([100, 100, 50])
     expect(peak).toBe(3)
-    expect(claimed.filter(Boolean)).toHaveLength(34 + 34 + 17)
-    expect(claimed.slice(0, 4)).toEqual([true, false, false, true])
+    expect(consumed.filter(Boolean)).toHaveLength(34 + 34 + 17)
+    expect(consumed.slice(0, 4)).toEqual([true, false, false, true])
   })
 
-  it("looks up the nullifier the single check looks up", async () => {
+  it("looks up the nullifier the single check derives from the same deposit", async () => {
     const claim = { messageSecret: new Fr(11n), amount: 100n, inboxIndex: 9n }
+    const messageHash = await computeDepositMessageHash(
+      {
+        l1Portal: EthAddress.fromString(scope.l1Portal),
+        l1ChainId: scope.l1ChainId,
+        l2Portal: scope.l2Token,
+        rollupVersion: scope.rollupVersion,
+      } as never,
+      {
+        sharedSecretSalt: claim.messageSecret,
+        recipient: scope.recipient,
+        amount: claim.amount,
+        messageLeafIndex: new Fr(claim.inboxIndex),
+      } as never,
+    )
     const getNullifierMembershipWitness = vi.fn(async () => undefined)
     const findLeavesIndexes = vi.fn(async () => [undefined])
 
     await isSipaDepositClaimed({ getNullifierMembershipWitness } as never, { ...scope, ...claim })
-    await readSipaDepositsClaimed({ findLeavesIndexes } as never, scope, [claim])
+    await readSipaDepositsConsumed({ findLeavesIndexes } as never, scope, [
+      messageHash.toString() as Hex,
+    ])
 
     expect(String(findLeavesIndexes.mock.calls[0]![2]![0])).toBe(
       String(getNullifierMembershipWitness.mock.calls[0]![1]),

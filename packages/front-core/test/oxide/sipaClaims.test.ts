@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   computeSIPAAddress: vi.fn(),
   isL1ToL2MessageReady: vi.fn(),
   canonicalGenerationStack: vi.fn(() => "v5"),
-  readSipaDepositsClaimed: vi.fn(),
+  readSipaDepositsConsumed: vi.fn(),
 }))
 
 // The composition's collaborators are all unit-tested in their own modules
@@ -32,7 +32,7 @@ vi.mock("@obsidion/sdk", async () => ({
   isAlreadyClaimedDepositError: (await import("../../../sdk/src/services/depositReceipt.js"))
     .isAlreadyClaimedDepositError,
   fetchSipaEvents: mocks.fetchSipaEvents,
-  readSipaDepositsClaimed: mocks.readSipaDepositsClaimed,
+  readSipaDepositsConsumed: mocks.readSipaDepositsConsumed,
   // Token balances are left to the mocked funding read; ETH comes off the client's getBalance.
   readSipaBalancesMany: vi.fn(
     async (client: { getBalance: (p: { address: string }) => Promise<bigint> }, sipas: string[]) =>
@@ -2442,7 +2442,7 @@ describe("syncSipaDeposits consumed sweeps", () => {
     const { deps, store, tokenService } = makeDeps()
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
     twoSweeps()
-    mocks.readSipaDepositsClaimed.mockResolvedValue([true, false])
+    mocks.readSipaDepositsConsumed.mockResolvedValue([true, false])
 
     const result = await syncSipaDeposits({
       ...deps,
@@ -2451,10 +2451,10 @@ describe("syncSipaDeposits consumed sweeps", () => {
     })
 
     expect(result).toMatchObject({ claimed: 1, reconciled: 1, failed: 0 })
-    expect(mocks.readSipaDepositsClaimed).toHaveBeenCalledOnce()
-    const [, scope, claims] = mocks.readSipaDepositsClaimed.mock.calls[0]!
-    expect(scope).toMatchObject({ masterNullifierHidingKey: NHK, recipient: deps.recipient })
-    expect(claims.map((c: { inboxIndex: bigint }) => c.inboxIndex)).toEqual([7n, 9n])
+    expect(mocks.readSipaDepositsConsumed).toHaveBeenCalledOnce()
+    const [, scope, hashes] = mocks.readSipaDepositsConsumed.mock.calls[0]!
+    expect(scope).toMatchObject({ masterNullifierHidingKey: NHK })
+    expect(hashes).toEqual([`0x${"0a".repeat(32)}`, `0x${"0a".repeat(32)}`])
     expect(tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
     expect(tokenService.claimSweptDeposit).toHaveBeenCalledWith(
       expect.objectContaining({ inboxIndex: 9n }),
@@ -2471,7 +2471,7 @@ describe("syncSipaDeposits consumed sweeps", () => {
     const order: string[] = []
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
     twoSweeps()
-    mocks.readSipaDepositsClaimed.mockResolvedValue([true, false])
+    mocks.readSipaDepositsConsumed.mockResolvedValue([true, false])
     mocks.readBlockTimeMs.mockImplementation(async (_client: unknown, block: bigint) => {
       order.push(`block ${block}`)
       return undefined
@@ -2494,7 +2494,7 @@ describe("syncSipaDeposits consumed sweeps", () => {
     const { deps, tokenService } = makeDeps()
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
     twoSweeps()
-    mocks.readSipaDepositsClaimed.mockRejectedValue(new Error("node down"))
+    mocks.readSipaDepositsConsumed.mockRejectedValue(new Error("node down"))
 
     const result = await syncSipaDeposits({
       ...deps,
@@ -2513,7 +2513,7 @@ describe("syncSipaDeposits consumed sweeps", () => {
 
     await syncSipaDeposits({ ...deps, node: nodeWithLookup() })
 
-    expect(mocks.readSipaDepositsClaimed).not.toHaveBeenCalled()
+    expect(mocks.readSipaDepositsConsumed).not.toHaveBeenCalled()
   })
 })
 
