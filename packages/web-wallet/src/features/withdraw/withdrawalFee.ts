@@ -7,12 +7,14 @@ import {
   type WithdrawalExecutor,
   type WithdrawalExecutorKind,
 } from "@obsidion/sdk"
+import { readSkyFactoryPortals, type SkyFactoryPortals } from "@obsidion/front-core"
 import { getAddress, type Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 
 const executors = new Map<string, Promise<WithdrawalExecutor>>()
 const subsidies = new Map<string, Promise<Address>>()
+const factoryPortals = new Map<string, Promise<SkyFactoryPortals>>()
 
 /** One read per key for the session; a failed read is dropped. */
 function readOnce<T>(
@@ -43,6 +45,13 @@ export function withdrawalExecutorAt(
 export function executorSubsidyAt(address: Address): Promise<Address> {
   return readOnce(subsidies, getAddress(address), () =>
     readExecutorSubsidy(l1PublicClient(getConfig()), address),
+  )
+}
+
+/** The portals a Sky escrow factory's escrows deposit into; immutables, read once per session. */
+export function skyFactoryPortalsAt(factory: Address): Promise<SkyFactoryPortals> {
+  return readOnce(factoryPortals, getAddress(factory), () =>
+    readSkyFactoryPortals(l1PublicClient(getConfig()), factory),
   )
 }
 

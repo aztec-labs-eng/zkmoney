@@ -16,6 +16,7 @@ import {
   type RegisteredTeeSigner,
 } from "@obsidion/sdk"
 import {
+  assertSkyFactoryPortals,
   balanceScope,
   buildSavingsMove,
   quoteSavingsMove,
@@ -74,7 +75,11 @@ import {
   withdrawalOptions,
   type RescanToken,
 } from "../withdraw/withdrawGateway"
-import { executorSubsidyAt, withdrawalExecutorAt } from "../withdraw/withdrawalFee"
+import {
+  executorSubsidyAt,
+  skyFactoryPortalsAt,
+  withdrawalExecutorAt,
+} from "../withdraw/withdrawalFee"
 import { getSavingsMoveStore } from "./savingsMoveStore"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 import { teeSignerOfToken, txAmountCap } from "../token/oxideToken"
@@ -369,6 +374,9 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     onStage("building")
     const deployed = await deployments()
     const { main, savings } = deployed
+    // Before anything is signed: the escrow must deposit into the bridges the manifest pairs.
+    const { address: factoryAddress } = await factory()
+    assertSkyFactoryPortals(await skyFactoryPortalsAt(factoryAddress), deployed, factoryAddress)
     const source = direction === "in" ? main : savings
     const sourceToken = direction === "in" ? deps.tokenService : await savingsToken()
     if (direction === "out") sourceToken.setTeeSigner(await savingsSigner())
