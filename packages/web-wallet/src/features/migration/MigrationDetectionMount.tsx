@@ -94,7 +94,7 @@ import {
   releaseOldHoldingsWait,
   useOldVersionHoldings,
 } from "./oldVersionBalance"
-import { acquireUpgradeLock, checkUpgradeLock, homeMain, releaseUpgradeLock } from "./upgradeLock"
+import { acquireUpgradeLock, checkUpgradeLock, releaseUpgradeLock } from "./upgradeLock"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 /** How long a failed read or release of the upgrade lock waits before it is tried again. */
@@ -195,13 +195,8 @@ export function MigrationDetectionMount() {
       clearTimeout(timer)
     }
   }, [obsidionAccount])
-  // What Home would show now, for a start Home is not on screen for.
   const { walletBalance, balanceKnown } = useBalance()
   const oldHoldings = useOldVersionHoldings()
-  const mainNow =
-    balanceKnown && !oldHoldings.pending
-      ? parseUnits(walletBalance, DEFAULT_DECIMALS) + oldHoldings.total
-      : undefined
 
   const checkSpent = useMemo(
     () =>
@@ -589,6 +584,17 @@ export function MigrationDetectionMount() {
     sourceQuote && sourceQuote.fees !== undefined && sourceQuote.approvals !== undefined
       ? { movable: sourceQuote.movable, fees: sourceQuote.fees, approvals: sourceQuote.approvals }
       : undefined
+  // Main from an upgrade's start until it is done: what will land, less the quoted fees, the dust
+  // and the deposits still waiting on the old network.
+  const lost = residuals.reduce((sum, r) => {
+    const q = quoteOf(r)
+    return q ? sum + (q.fees ?? 0n) + q.stranded + q.waiting : sum
+  }, 0n)
+  const landing =
+    balanceKnown && !oldHoldings.pending
+      ? parseUnits(walletBalance, DEFAULT_DECIMALS) + oldHoldings.total - lost
+      : undefined
+  const heldMain = landing !== undefined && landing < 0n ? 0n : landing
   const amount = moving > 0n ? usd(dollars(moving)) : ""
   // Read per deployment pair; a failed read shows no fee and blocks nothing.
   const fee = useQuery({
@@ -781,7 +787,7 @@ export function MigrationDetectionMount() {
     try {
       if (metadataFlow) {
         const address = obsidionAccount.getAddress().toString()
-        await acquireUpgradeLock(address, homeMain(address) ?? mainNow)
+        await acquireUpgradeLock(address, heldMain)
         const session = await createWebMetadataMigration({
           wallet: obsidionWallet,
           account: obsidionAccount,

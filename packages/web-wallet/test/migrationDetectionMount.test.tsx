@@ -140,13 +140,11 @@ const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
 const { openMigrationDialog, useRegistrationMigrationNeeded, useUpgradeStatus } = await import(
   "../src/features/migration/migrationDialog"
 )
-const { oldVersionScope, useOldVersionHoldings } = await import(
+const { markOldHoldingsRead, oldVersionScope, useOldVersionHoldings } = await import(
   "../src/features/migration/oldVersionBalance"
 )
 const { BalanceStorage } = await import("@obsidion/front-core")
-const { acquireUpgradeLock, showHomeMain, upgradeLock } = await import(
-  "../src/features/migration/upgradeLock"
-)
+const { acquireUpgradeLock, upgradeLock } = await import("../src/features/migration/upgradeLock")
 
 const incomplete: HistoricResidualSummary = {
   tuple: { portal: "0x" + "01".repeat(20), l2Token: "0x" + "01".repeat(32) } as never,
@@ -2170,20 +2168,42 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     h.railPending = false
   })
   afterEach(async () => {
+    h.balance = { walletBalance: "0.00", balanceKnown: true }
     await webStorage.removeItem("metadata-migration/runs")
     await webStorage.removeItem(run)
   })
 
-  it("holds Home's figure from before the run sends anything", async () => {
+  it("holds Main at what will land, before the run sends anything", async () => {
+    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    markOldHoldingsRead("0xabc")
+    h.balance = { walletBalance: "2.00", balanceKnown: true }
+    await BalanceStorage.get(webStorage).updateBalance(
+      oldVersionScope(source.tuple.portal, "0xabc"),
+      source.tuple.l2Token,
+      205n * 10n ** 17n,
+    )
     withTokenService()
-    session()
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: {
+        quote: async () => ({
+          movable: 20n * 10n ** 18n,
+          stranded: 3n * 10n ** 17n,
+          waiting: 2n * 10n ** 17n,
+          batches: 2,
+          approvals: 2,
+          fees: 15n * 10n ** 17n,
+        }),
+        needsMigration: () => needed,
+      },
+      holdings: async () => true,
+    })
     h.probe.mockResolvedValue({
       current,
       historic: [source.tuple],
       residuals: [source],
       pendingWithdrawals: 0,
     })
-    showHomeMain("0xabc", 7n)
     let atStart: unknown
     h.runMetadata.mockImplementation(async () => {
       atStart = lock()
@@ -2192,7 +2212,9 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     await render()
     await act(async () => button("Upgrade now")!.click())
 
-    expect(atStart).toEqual({ state: "held", main: 7n })
+    // $2 live and $20.50 on the old version, less $1.50 in fees, $0.30 too small to move and $0.20
+    // still waiting on the old network.
+    expect(atStart).toEqual({ state: "held", main: 205n * 10n ** 17n })
   })
 
   it("opens and marks the account current once nothing is left to upgrade", async () => {

@@ -1,7 +1,7 @@
 /**
  * The account's upgrade lock. From an upgrade's start until the account is fully upgraded here,
- * Home shows Main as it stood at the start and nothing from the new version, so a balance is never
- * counted on both. Released, the account is current on this version. Both are keyed to the
+ * Home shows Main at what the upgrade will land and nothing from the new version, so a balance is
+ * never counted on both. Released, the account is current on this version. Both are keyed to the
  * deployment the profile pins.
  */
 import { useSyncExternalStore } from "react"
@@ -24,7 +24,6 @@ const changes = createExternalState(0)
 const changed = () => changes.set(changes.get() + 1)
 // Accounts whose saved runs were read this page, so the lock can be trusted.
 const checked = createExternalState<ReadonlySet<string>>(new Set())
-const shownMain = createExternalState<{ account: string; main: bigint } | undefined>(undefined)
 // Storage shows a write before it is saved: a release reads as held until it is, and a failed one stays held.
 const releasing = new Map<string, { lock: UpgradeLock; saved: Promise<void> }>()
 // A take not saved yet, which a second take waits on rather than reading it as held.
@@ -102,16 +101,6 @@ async function unfinishedRun(account: string): Promise<boolean> {
 export async function checkUpgradeLock(account: string): Promise<void> {
   if (await unfinishedRun(account)) await acquireUpgradeLock(account)
   checked.set(new Set([...checked.get(), account.toLowerCase()]))
-}
-
-/** Home's Main figure while it is shown, so an upgrade's start can hold it. */
-export function showHomeMain(account: string, main: bigint | undefined): void {
-  shownMain.set(main === undefined ? undefined : { account: account.toLowerCase(), main })
-}
-
-export function homeMain(account: string): bigint | undefined {
-  const shown = shownMain.get()
-  return shown?.account === account.toLowerCase() ? shown.main : undefined
 }
 
 /** The account's lock, and whether this page has read its saved runs yet. The demo is never locked. */

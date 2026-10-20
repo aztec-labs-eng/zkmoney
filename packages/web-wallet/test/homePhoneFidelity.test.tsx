@@ -22,7 +22,6 @@ const state = vi.hoisted(() => ({
   walletBalance: "0",
   oldHoldings: { total: 0n, pending: false },
   lock: { state: "pending", checked: true } as { state: string; main?: bigint; checked: boolean },
-  shownMain: [] as unknown[][],
   savingsLedger: undefined as
     | {
         basis: bigint
@@ -228,7 +227,6 @@ vi.mock("../src/features/migration/oldVersionBalance", () => ({
 }))
 vi.mock("../src/features/migration/upgradeLock", () => ({
   useUpgradeLock: () => state.lock,
-  showHomeMain: (...args: unknown[]) => state.shownMain.push(args),
 }))
 vi.mock("../src/ui/screens/useActivityEntries", () => ({
   useActivityEntries: () => {
@@ -267,7 +265,6 @@ beforeEach(() => {
   state.walletBalance = "0"
   state.oldHoldings = { total: 0n, pending: false }
   state.lock = { state: "pending", checked: true }
-  state.shownMain = []
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
   resetRunningClaimsForTests()
 })
@@ -846,16 +843,6 @@ describe("Home over an upgrade", () => {
     await renderHome(false)
 
     expect(balance()).toBeUndefined()
-  })
-
-  it("offers the figure it shows to an upgrade's start, and none while held", async () => {
-    state.walletBalance = "40"
-    await renderHome(false)
-    expect(state.shownMain.at(-1)).toEqual(["0xabc", 40n * WAD])
-
-    state.lock = { state: "held", main: 7n, checked: true }
-    await renderHome(false)
-    expect(state.shownMain.at(-1)).toEqual(["0xabc", undefined])
   })
 
   it("invites a deposit once nothing is left to move", async () => {

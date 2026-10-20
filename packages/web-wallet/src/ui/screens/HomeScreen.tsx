@@ -54,7 +54,7 @@ import earnCoin from "../../assets/home/earn-coin.webp"
 import gift from "../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../features/migration/UpgradeIntro"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
-import { showHomeMain, useUpgradeLock } from "../../features/migration/upgradeLock"
+import { useUpgradeLock } from "../../features/migration/upgradeLock"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import iosApp from "../../assets/home/ios-app.webp"
 import quickFresh from "../../assets/home/quick-fresh.webp"
@@ -253,7 +253,7 @@ export function HomeScreen() {
   const oldHoldings = useOldVersionHoldings()
   const address = loadWalletIdentity()?.address
   const lock = useUpgradeLock(address)
-  // Held, Main stays as it stood when the upgrade started, with nothing from the new version.
+  // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
   const [hideBal, setHideBal] = useHideBalances()
   const savings = useSavings()
@@ -285,11 +285,6 @@ export function HomeScreen() {
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
   const mainShown = frozen ? lock.main : parseUnits(walletBalance, DEFAULT_DECIMALS) + arriving.main
   const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)
-  useEffect(() => {
-    if (!address) return
-    showHomeMain(address, mainKnown && !frozen ? mainShown : undefined)
-    return () => showHomeMain(address, undefined)
-  }, [address, mainKnown, frozen, mainShown])
   // The last read value; the ticking figures carry it to now in their own components.
   const estimate = useSavingsEstimate(savings.position, false)
   const savingsShown = estimate.value === undefined ? undefined : estimate.value + arriving.savings
