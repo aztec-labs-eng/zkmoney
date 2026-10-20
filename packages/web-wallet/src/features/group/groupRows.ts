@@ -12,7 +12,7 @@ import { rosterTags, type GroupRecord } from "./groupStore"
 export interface GroupRow {
   groupId: string
   title: string
-  /** `"4 members · 3 costs"`, or `"· 1 pot"` when there are no costs but a pot. */
+  /** `"4 members · 3 costs"`, or `"4 members · 1 pot"` for a pot the row has no strip for. */
   sub: string
   /** The viewer's position, absent while the ledger has not been read. */
   balance?: { text: string; tone: BalanceTone | "pink" }
@@ -25,12 +25,12 @@ export function groupRow(
   ledger: GroupLedgerView | undefined,
   decimals: number,
   myTag: string,
-  hasPot = false,
+  potUnshown = false,
 ): GroupRow {
   const costs = ledger?.expenses.length ?? 0
   const sub = [
     plural(group.members.length, "member"),
-    ...(costs > 0 ? [plural(costs, "cost")] : hasPot ? ["1 pot"] : []),
+    ...(potUnshown ? ["1 pot"] : costs > 0 ? [plural(costs, "cost")] : []),
   ].join(" · ")
   const base = {
     groupId: group.groupId,

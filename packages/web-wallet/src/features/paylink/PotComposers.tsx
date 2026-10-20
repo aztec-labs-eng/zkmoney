@@ -46,8 +46,6 @@ import {
   defaultPotDebits,
   defaultPotShares,
   describePotProposal,
-  POT_MOVE_ETA,
-  POT_MOVE_MINUTES,
   potShortfall,
   type PotFunds,
   type PotProposalGroup,
@@ -90,6 +88,8 @@ export interface PotView {
   toDai: (shares: bigint) => bigint
   /** Formats a DAI amount, such as a fee. */
   fmtDai: (dai: bigint) => string
+  /** A pot that saves: the interest its shares have earned, in DAI. */
+  earned?: bigint
   /** A pot that saves: the burn that lands `dai` with whoever `to` names, and its fees. */
   buildPayment?: (to: PotPayee, dai: bigint) => Promise<{ out: PotOutLeg; fee: bigint }>
   /** A pot that saves: the fees on a payment of `dai`. Stable across renders. */
@@ -226,6 +226,9 @@ export function CopyField({
           overflow: "hidden",
           textOverflow: "ellipsis",
           whiteSpace: "nowrap",
+          ...(mono
+            ? { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 13 }
+            : {}),
         }}
       >
         {text}
@@ -315,6 +318,7 @@ const daiCount = plainAmount
 // ── Add to the pot ──────────────────────────────────────────────────────────
 
 const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+const CARD_EDGE = { boxShadow: "inset 0 0 0 1px var(--border-hairline)" }
 
 /** Ready once the address is announced; until then, where the announcement stands. */
 function DepositStatus({ address, ready }: { address: string; ready: boolean }) {
@@ -371,7 +375,7 @@ export function PotAddView({
   ]
   return (
     <div className="ww-pay__form" style={{ marginTop: 16, gap: 12 }}>
-      <Card radius={20} padding={14}>
+      <Card radius={20} padding={14} style={CARD_EDGE}>
         <b className="ww-pot-card-title">From your balance</b>
         <div className="ww-pot-hero ww-pot-hero--lg" style={{ padding: "8px 0 0" }}>
           <HeroAmountInput
@@ -382,6 +386,7 @@ export function PotAddView({
           />
           <span className="ww-pot-hint">
             Available: {dollars(Number(walletBalance) || 0, { cents: true })}
+            {fee.value !== undefined && ` · Fee about ${view.fmtDai(fee.value)}`}
           </span>
           <div className="zkm-amount-chips ww-pot-chips" style={{ marginTop: 6 }}>
             {chips.map((c) => (
@@ -398,15 +403,6 @@ export function PotAddView({
             ))}
           </div>
         </div>
-        {feeFor && (
-          <div className="ww-pay__summary ww-pot-summary--tight" style={{ marginTop: 12 }}>
-            <Row
-              label="Fee"
-              value={fee.value !== undefined ? `About ${view.fmtDai(fee.value)}` : "…"}
-            />
-            <Row label="Arrives" value={POT_MOVE_ETA} plain />
-          </div>
-        )}
         {overCap && (
           <span className="ww-pot-hint" data-tone="pink">{`Add at most ${daiCount(
             TX_AMOUNT_CAP,
@@ -431,27 +427,20 @@ export function PotAddView({
           />
         </div>
       </Card>
-      <Card radius={20} padding={14}>
+      <Card radius={20} padding={14} style={CARD_EDGE}>
         <b className="ww-pot-card-title">From an Ethereum wallet</b>
         <span
           className="ww-pot-hint"
           style={{ display: "block", margin: "6px 0 12px", fontSize: 13 }}
         >
-          {view.saves
-            ? `Send DAI on Ethereum. It lands in the pot in about ${POT_MOVE_MINUTES} min.`
-            : "Your own address for this pot. Money sent here counts as yours."}
-        </span>
-        {view.saves && depositAddress?.minimum !== undefined && (
-          <span
-            className="ww-pot-hint"
-            style={{ display: "block", margin: "0 0 12px", fontSize: 13 }}
-          >
-            {`Add at least ${daiCount(
-              depositAddress.minimum,
+          Your own address for this pot. Money sent here counts as yours.
+          {view.saves &&
+            depositAddress?.minimum !== undefined &&
+            ` Send ${daiCount(depositAddress.minimum, view.decimals)} to ${daiCount(
+              TX_AMOUNT_CAP,
               view.decimals,
-            )} DAI. Add at most ${daiCount(TX_AMOUNT_CAP, view.decimals)} DAI at a time.`}
-          </span>
-        )}
+            )} DAI at a time.`}
+        </span>
         {depositAddress ? (
           <>
             <CopyField
@@ -514,13 +503,15 @@ export function PotProposeView({
       {option(
         "arrow-right-line",
         view.groupTab ? "Pay someone in the group" : "Pay someone",
-        "Cover a booking or a bill.",
+        view.saves
+          ? "Cover a booking or a bill. It comes out of savings."
+          : "Cover a booking or a bill.",
         "pay",
       )}
       {option("download", "Pay out and close", "Split what is left between members.", "close")}
       {option("undo-line", "Refund everyone", "Each person gets back what they added.", "refund")}
       {view.groupTab && (
-        <div className="ww-pay__summary" style={{ marginTop: "auto" }}>
+        <div className="ww-pay__summary" style={{ marginTop: "auto", borderRadius: 18 }}>
           <span className="ww-pot-hint" style={{ fontSize: 13 }}>
             Shared costs like dinner go on the group's tab. The pot settles the tab when it closes.
           </span>
@@ -697,19 +688,12 @@ export function PotPayView({
         </span>
       </div>
       <div className="ww-pay__summary ww-pot-summary--tight">
-        <Row label="Comes out of" value="The pot" />
+        <Row label="Comes out of" value={view.saves ? "Savings" : "The pot"} />
         <Row label="Pot after" value={view.figure(after > 0n ? after : 0n)} />
         <Row
           label="Fee"
-          value={
-            !view.saves
-              ? "Covered"
-              : fee.value !== undefined
-              ? `About ${view.fmtDai(fee.value)}`
-              : "…"
-          }
+          value={!view.saves ? "Covered" : fee.value !== undefined ? view.fmtDai(fee.value) : "…"}
         />
-        {view.saves && <Row label="Arrives" value={POT_MOVE_ETA} plain />}
       </div>
       <TextField
         label="What for"
@@ -796,10 +780,20 @@ export function PotCloseView({
       : "Enter a valid amount for everyone")
 
   return (
-    <div className="ww-pay__form" style={{ marginTop: 8, gap: 12, flex: 1 }}>
-      <div className="ww-pot-hero ww-group-hero" style={{ padding: "0 0 4px" }}>
+    <div className="ww-pay__form" style={{ marginTop: 6, gap: 12, flex: 1 }}>
+      <div
+        className="ww-pot-hero ww-group-hero"
+        style={{ padding: 0, gap: 4, lineHeight: "normal" }}
+      >
         <span className="ww-pot-hero__label">{potLabel(view)}</span>
-        <span className="ww-pot-hero__amount">{view.figure(payable > 0n ? payable : 0n)}</span>
+        <span className="ww-pot-hero__amount" style={{ fontSize: 40 }}>
+          {view.figure(payable > 0n ? payable : 0n)}
+        </span>
+        {!!view.earned && (
+          <span className="ww-pot-hero__sub">
+            Includes +{view.fmtDai(view.earned)} interest, split the same way
+          </span>
+        )}
       </div>
       <Segmented<CloseSplit>
         pill

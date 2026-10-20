@@ -8,7 +8,7 @@ import {
 } from "@obsidion/front-core"
 import { GradientInitialAvatar, Icon, type IconName } from "@obsidion/web-ds"
 import { relativeTimeLabel } from "../../ui/format"
-import { expenseShareLine, money } from "./balanceRows"
+import { expenseShareLine, inSentence, money } from "./balanceRows"
 import type { GroupChatRow } from "./groupChatRows"
 import type { GroupPotProposalRow } from "./groupPot"
 import { ProgressBar } from "./groupPot"
@@ -82,9 +82,10 @@ export function feedLine(item: GroupFeedItem, { myTag, decimals, label }: FeedCo
     case "message":
       return `${who(item.message.sentBy)}: ${item.message.text}`
     case "expense":
-      return `${who(item.expense.payerTag)} paid ${money(item.expense.amount, decimals)} for ${
-        item.expense.description
-      }`
+      return `${who(item.expense.payerTag)} paid ${money(
+        item.expense.amount,
+        decimals,
+      )} for ${inSentence(item.expense.description)}`
     case "void":
       return `${who(item.entry.recordedBy)} removed ${item.expense.description}`
     case "round":
@@ -392,7 +393,8 @@ function Reactions({
   onReact: ReactFn
 }) {
   const [picking, setPicking] = useState(false)
-  const held = new Set(reactions.filter((r) => r.mine).map((r) => r.symbol))
+  // One reaction each: the viewer's own chip takes it back.
+  const reacted = reactions.some((r) => r.mine)
   return (
     <div
       style={{
@@ -416,8 +418,8 @@ function Reactions({
           <ReactionFace symbol={r.symbol} /> {r.count}
         </button>
       ))}
-      {picking ? (
-        GROUP_REACTION_SYMBOL_ORDER.filter((symbol) => !held.has(symbol)).map((symbol) => (
+      {reacted ? null : picking ? (
+        GROUP_REACTION_SYMBOL_ORDER.map((symbol) => (
           <button
             key={symbol}
             type="button"
@@ -447,18 +449,13 @@ function Reactions({
   )
 }
 
-const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
-
-/** A note as the end of a sentence: "Booking flights" reads "for booking flights". */
-const purpose = (memo: string) => ` for ${/^[A-Z][a-z]/.test(memo) ? lowerFirst(memo) : memo}`
-
 /** What the asker wants, as the group home says it. */
 function askLine(p: GroupPotProposalRow, potName?: string): string {
   const pot = potName ? `the ${potName} pot` : "the pot"
   const wants = `${p.by} ${p.by === "You" ? "want" : "wants"}`
-  const why = p.memo ? purpose(p.memo) : ""
+  const why = p.memo ? ` for ${inSentence(p.memo)}` : ""
   if (p.ask) return `${wants} ${p.ask} from ${pot}${why}`
-  return `${wants} to ${lowerFirst(p.label)}${why}`
+  return `${wants} to ${inSentence(p.label)}${why}`
 }
 
 /** A pot proposal waiting on approvals. Approving happens on the pot, where the funds are checked. */

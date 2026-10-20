@@ -42,8 +42,8 @@
     },
     {
       "action": "waitFor",
-      "text": "About $0.20",
-      "exact": true
+      "text": "Fee about $0.20",
+      "exact": false
     },
     {
       "action": "screenshot",

@@ -7350,6 +7350,34 @@ details[open] .ww-withdraw__warning-chevron {
     padding: 24px 0 0;
     margin-bottom: -16px;
   }
+  .ww-content:has(.ww-pot-page) {
+    padding-right: calc(20px + var(--ww-safe-area-right));
+    padding-left: calc(20px + var(--ww-safe-area-left));
+  }
+}
+/* Group and pot screens: two corner glows on near-black in place of the shell's field. The doubled
+   class outranks the phone rule that dims the field for group screens. */
+.ww-shell.ww-shell:has(.ww-pot-page, .ww-group-desk) .ww-shell__glow {
+  left: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  transform: none;
+  opacity: 1;
+  background: radial-gradient(60% 55% at 62% -8%, rgba(120, 16, 200, 0.75), transparent 70%),
+    radial-gradient(38% 48% at 0% 34%, rgba(14, 90, 170, 0.55), transparent 70%);
+}
+.ww-shell:has(.ww-pot-page, .ww-group-desk) .ww-shell__glow::before {
+  content: none;
+}
+@media (max-width: 640px) {
+  .ww-shell.ww-shell:has(.ww-pot-page) .ww-shell__glow {
+    background: radial-gradient(80% 38% at 78% -6%, rgba(120, 16, 200, 0.72), transparent 70%),
+      radial-gradient(60% 34% at -12% 26%, rgba(14, 90, 170, 0.5), transparent 70%);
+  }
+}
+.ww-group-desk .ww-group-form > .ww-pot-foot {
+  padding-top: 6px;
 }
 .ww-pot-card--fill .zkm-primary-btn {
   height: 50px;
@@ -7378,7 +7406,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 /* A borderless tile: a pot action or a member's payout. */
 .ww-pot-tile {
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.05);
 }
@@ -7401,8 +7429,11 @@ details[open] .ww-withdraw__warning-chevron {
   padding: 10px 12px;
 }
 .ww-pot-summary--tight {
-  gap: 6px;
-  padding: 12px 14px;
+  gap: 10px;
+  padding: 14px;
+}
+.ww-pot-summary--tight .ww-pot-row {
+  min-height: 0;
 }
 .ww-pot-ready {
   display: flex;
@@ -7739,6 +7770,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-pot-bar > i {
   display: block;
+  min-width: 6px;
   height: 100%;
   border-radius: inherit;
   background: var(--gradient-brand);
@@ -8167,6 +8199,12 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-group-form .ww-group-row .zkm-field__box {
   height: 36px;
 }
+.ww-pay__form.ww-group-form {
+  gap: 12px;
+}
+.ww-group-form .zkm-field {
+  gap: 6px;
+}
 .ww-group-shares {
   flex: none;
   width: 64px;
@@ -8191,8 +8229,12 @@ details[open] .ww-withdraw__warning-chevron {
   font-weight: 700;
   color: var(--text-primary);
 }
-.ww-group-desk .ww-group-pot {
+.ww-group-desk .ww-group-pot,
+.ww-group-desk .ww-group-head {
   margin-top: 0;
+}
+.ww-group-desk .ww-group-row__time {
+  align-self: center;
 }
 .ww-group-composer .zkm-field__box {
   height: 42px;
@@ -8224,7 +8266,13 @@ details[open] .ww-withdraw__warning-chevron {
     max-height: 100dvh;
     padding-top: calc(16px + var(--ww-safe-area-top));
     border-radius: 0;
-    background: var(--surface-dark);
+    background: radial-gradient(55% 30% at 85% 0%, rgba(120, 40, 200, 0.45), transparent 70%),
+      radial-gradient(40% 25% at 0% 25%, rgba(6, 147, 255, 0.18), transparent 70%),
+      var(--surface-dark);
+  }
+  /* Group screens sit on a quieter field than the wallet's own. */
+  .ww-shell:has(.ww-group-shell) .ww-shell__glow {
+    opacity: 0.2;
   }
   .ww-group-page .ww-group-form {
     flex: 1;

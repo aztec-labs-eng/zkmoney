@@ -335,7 +335,7 @@ describe("group home", () => {
   it("shows the latest costs with the viewer's own share", async () => {
     ledgerState.view = ledger({ expenses: [expense()] })
     await home()
-    expect(container.textContent).toContain("@alice paid $60 for Dinner")
+    expect(container.textContent).toContain("@alice paid $60 for dinner")
     expect(container.textContent).toContain("your share $20")
   })
 
@@ -428,7 +428,7 @@ describe("group home", () => {
     await home()
     expect(container.querySelector("h1")?.textContent).toBe("Ski trip")
     expect(container.textContent).toContain("3 members · 1 cost")
-    expect(container.textContent).toContain("to @alice for Dinner")
+    expect(container.textContent).toContain("to @alice for dinner")
     expect(container.textContent).toContain("Paid $60")
     expect(container.textContent).toContain("is owed $40")
     expect(button("Members")).toBeUndefined()
@@ -520,7 +520,7 @@ describe("group setup", () => {
     requests.rows = [inviteRow("alice", "pending"), inviteRow("bob", "pending")]
     await setup()
     await act(async () => button("Copy").click())
-    expect(writeText.mock.calls[0]![0]).toContain("/groups#g1.")
+    expect(writeText.mock.calls[0]![0]).toMatch(/\/groups#g1\./)
   })
 })
 
@@ -531,7 +531,7 @@ describe("settle up", () => {
     ledgerState.view = ledger({ expenses: [expense()] })
     await settle()
     expect(container.textContent).toContain("You owe")
-    expect(container.textContent).toContain("to @alice for Dinner")
+    expect(container.textContent).toContain("to @alice for dinner")
     await act(async () => button("Pay @alice $20").click())
     expect(proposeSettlement).toHaveBeenCalledOnce()
     expect(sendToContact.mock.calls[0]![1]).toMatchObject({ tag: "alice", amountDisplay: "20" })
@@ -654,7 +654,7 @@ describe("group chat", () => {
     expect(sendMessage.mock.calls[0]![2]).toBe("hi all")
   })
 
-  it("toggles the viewer's own reaction and adds a new one", async () => {
+  it("takes back the viewer's own reaction, and offers one only to a viewer without", async () => {
     ledgerState.chat = chat({
       messages: [message()],
       reactions: [
@@ -670,20 +670,21 @@ describe("group chat", () => {
       ],
     })
     await open()
+    expect(container.querySelector('[aria-label="Add a reaction"]')).toBeNull()
     await act(async () => button("heart 1").click())
     expect(setReaction.mock.calls[0]!.slice(2)).toEqual(["m1", "heart", "remove"])
-    await act(async () =>
-      [...container.querySelectorAll('[aria-label="Add a reaction"]')][0]!.dispatchEvent(
-        new MouseEvent("click", { bubbles: true }),
-      ),
-    )
-    await act(async () => button("React fire").click())
-    expect(setReaction.mock.calls[1]!.slice(2)).toEqual(["m1", "fire", "add"])
   })
 
-  it("weaves the group's pot and its open proposals into the feed, ready to approve", async () => {
+  it("weaves ended pots and the open pot's proposals into the feed, ready to approve", async () => {
     ledgerState.chat = chat({ messages: [message({ sentAt: NOW - 3000 })] })
     ledgerState.pots = [
+      {
+        groupId: GROUP_ID,
+        potFragment: "old",
+        name: "Ski fund",
+        by: "alice",
+        startedAt: NOW - 2500,
+      },
       {
         groupId: GROUP_ID,
         potFragment: "frag",
@@ -696,6 +697,7 @@ describe("group chat", () => {
       [
         GROUP_ID,
         {
+          fragment: "frag",
           ended: false,
           need: 2,
           path: "/pots/pot#frag",
@@ -714,13 +716,14 @@ describe("group chat", () => {
     ])
     await open()
     const text = container.textContent ?? ""
-    expect(text.indexOf("Dinner was great")).toBeLessThan(text.indexOf("@alice started Flights"))
-    expect(text.indexOf("@alice started Flights")).toBeLessThan(text.indexOf("Pay @bob $5.00"))
+    expect(text).not.toContain("started Flights")
+    expect(text.indexOf("Dinner was great")).toBeLessThan(text.indexOf("@alice started Ski fund"))
+    expect(text.indexOf("@alice started Ski fund")).toBeLessThan(text.indexOf("Pay @bob $5.00"))
     expect(text).toContain("1 of 2")
     await act(async () => button("Approve").click())
     expect(navigate).toHaveBeenCalledWith("/pots/pot#frag", { state: { proposal: "0xpay" } })
-    await act(async () => button("@alice started Flights").click())
-    expect(navigate).toHaveBeenCalledWith("/pots/pot#frag")
+    await act(async () => button("@alice started Ski fund").click())
+    expect(navigate).toHaveBeenCalledWith("/pots/pot#old")
   })
 
   it("reacts to a proposal like any other item", async () => {

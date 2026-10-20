@@ -6,7 +6,14 @@ import { showReportableError } from "../../errors/errorModal"
 import { useBack } from "../../ui/hooks"
 import { sendToContact } from "../contacts/contactPay"
 import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
-import { money, oweLine, owedFor, settlementRows, type SettlementRow } from "./balanceRows"
+import {
+  inSentence,
+  money,
+  oweLine,
+  owedFor,
+  settlementRows,
+  type SettlementRow,
+} from "./balanceRows"
 import { announceSettledEdge, liveRound, proposeSettlement, sendNudge } from "./groupActions"
 import { Avatar } from "./GroupFeedItem"
 import { groupRoute } from "./groupManifest"
@@ -255,7 +262,7 @@ export function GroupSettleScreen() {
             {owedToOthers.map((n) => {
               const paid = ledger.expenses
                 .filter((e) => e.payerTag === n.tag)
-                .map((e) => e.description)
+                .map((e) => inSentence(e.description))
               return (
                 <div key={n.tag} className="ww-group-row">
                   <Avatar tag={n.tag} />

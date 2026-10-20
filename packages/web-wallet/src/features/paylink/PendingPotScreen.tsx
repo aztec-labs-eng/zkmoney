@@ -11,6 +11,7 @@ import { plural } from "../group/balanceRows"
 import { GroupAvatar, GroupPage } from "../group/GroupListRows"
 import { manifestFromUrl } from "../group/groupManifest"
 import { potTitle, ProgressBar, useGroupPots } from "../group/groupPot"
+import { groupNoun } from "../group/groupSetup"
 import { normalizeTag } from "../group/groupStore"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useBack } from "../../ui/hooks"
@@ -134,8 +135,8 @@ export function PendingPotScreen() {
       ? pendingPotSubtitle(pending)
       : pending.kind === "group"
       ? costs > 0
-        ? `A shared tab for the group · ${plural(costs, "cost")} so far`
-        : "A shared tab for the group. No money moves until you settle up."
+        ? `A shared tab for the ${groupNoun(title)} · ${plural(costs, "cost")} so far`
+        : `A shared tab for the ${groupNoun(title)}. No money moves until you settle up.`
       : splitModeInviteLine(pending.mode, creator)
   const date = openPot ? potDate(openPot.fragment) : undefined
 
@@ -159,7 +160,12 @@ export function PendingPotScreen() {
         <Card
           radius={20}
           padding={14}
-          style={{ display: "flex", flexDirection: "column", gap: 10 }}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+            boxShadow: "inset 0 0 0 1px var(--border-hairline)",
+          }}
         >
           <div className="ww-pot-row" style={{ minHeight: 0 }}>
             <b style={{ fontSize: 15 }}>{potTitle(openPot.name)}</b>

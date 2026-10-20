@@ -96,7 +96,7 @@ describe("PendingPotScreen", () => {
   it("says who invited you, to what, and who else is in", async () => {
     expect(container.textContent).toContain("@alice invited you to")
     expect(container.textContent).toContain("Ski trip")
-    expect(container.textContent).toContain("A shared tab for the group · 1 cost so far")
+    expect(container.textContent).toContain("A shared tab for the trip · 1 cost so far")
     const avatars = [...container.querySelectorAll("[data-avatar]")].map((el) =>
       el.getAttribute("data-avatar"),
     )

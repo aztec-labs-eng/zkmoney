@@ -96,6 +96,19 @@ describe("group manifest", () => {
     expect(manifestFromUrl(url)!.members).toHaveLength(10)
   })
 
+  it("keeps the group's name and roster in the fragment, which never reaches a server", () => {
+    const url = new URL(
+      groupManifestUrl("https://w", {
+        groupId: GROUP_ID,
+        name: "Lisbon trip",
+        members: [{ tag: "alice" }],
+      }),
+    )
+    expect(url.pathname).toBe("/groups")
+    expect(url.search).toBe("")
+    expect(url.hash.startsWith("#g1.")).toBe(true)
+  })
+
   it("reads no manifest out of a link that carries none", () => {
     expect(manifestFromUrl("https://w/link#somepaylinkfragment")).toBeNull()
     expect(manifestFromUrl("https://w/groups")).toBeNull()
@@ -176,6 +189,7 @@ describe("applyGroupJoins", () => {
       tag: "alice",
       signerPubkey: PUBKEY_2,
       address: ADDRESS,
+      joinedAt: expect.any(Number),
     })
   })
 

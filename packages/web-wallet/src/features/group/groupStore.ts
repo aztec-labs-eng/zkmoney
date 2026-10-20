@@ -27,6 +27,8 @@ export interface GroupMember {
   address?: string
   /** Pot-signing pubkey (`0x` + 128 hex) — what their entries are verified against. */
   signerPubkey?: string
+  /** When this device first learned their key from their join. Local, never announced. */
+  joinedAt?: number
 }
 
 export interface GroupRecord {
@@ -64,6 +66,9 @@ function decodeMember(value: unknown): GroupMember | null {
     ...(typeof r.name === "string" && r.name !== "" ? { name: r.name } : {}),
     ...(address && ADDRESS.test(address) ? { address } : {}),
     ...(pubkey && PUBKEY.test(pubkey) ? { signerPubkey: pubkey } : {}),
+    ...(typeof r.joinedAt === "number" && Number.isFinite(r.joinedAt)
+      ? { joinedAt: r.joinedAt }
+      : {}),
   }
 }
 
@@ -144,6 +149,9 @@ export function rememberGroup(
       ...(member.signerPubkey ?? prior?.signerPubkey
         ? { signerPubkey: member.signerPubkey ?? prior?.signerPubkey }
         : {}),
+      ...(prior?.joinedAt ?? member.joinedAt
+        ? { joinedAt: prior?.joinedAt ?? member.joinedAt }
+        : {}),
     })
   }
   const merged: GroupRecord = {
@@ -165,13 +173,20 @@ export function noteGroupMember(
   storage: DraftStorage,
   groupId: string,
   member: GroupMember,
+  now: number = Date.now(),
 ): GroupRecord | null {
   const existing = loadGroup(storage, groupId)
   if (!existing) return null
   const tag = normalizeTag(member.tag)
+  const joined = (prior?: GroupMember): GroupMember => ({
+    ...prior,
+    ...member,
+    tag,
+    ...(member.signerPubkey ? { joinedAt: prior?.joinedAt ?? now } : {}),
+  })
   const members = existing.members.some((m) => m.tag === tag)
-    ? existing.members.map((m) => (m.tag === tag ? { ...m, ...member, tag } : m))
-    : [...existing.members, { ...member, tag }]
+    ? existing.members.map((m) => (m.tag === tag ? joined(m) : m))
+    : [...existing.members, joined()]
   return rememberGroup(storage, { ...existing, members })
 }
 

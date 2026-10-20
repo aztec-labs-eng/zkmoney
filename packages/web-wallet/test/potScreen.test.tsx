@@ -220,7 +220,7 @@ vi.mock("@obsidion/web-ds", () => {
     ),
     AmountChipRow: () => null,
     GradientInitialAvatar: () => null,
-    TopNavIconButton: () => null,
+    GlassCircleButton: () => null,
   }
 })
 
@@ -574,12 +574,12 @@ describe("pot that saves", () => {
     await render()
     await click(button("Add to the pot"))
     expect(container.textContent).toContain(
-      "Send DAI on Ethereum. It lands in the pot in about 40 min.",
+      "Your own address for this pot. Money sent here counts as yours.",
     )
     expect(container.textContent!.toLowerCase()).toContain("0xcdcd…cdcd")
     await type("Amount", "50")
     await act(async () => new Promise((r) => setTimeout(r, 350)))
-    expect(container.textContent).toContain("About $3")
+    expect(container.textContent).toContain("Fee about $3")
     await click(button("Add $50"))
     expect(calls.add).toHaveBeenCalledWith(expect.anything(), "frag", usd(50))
     expect(calls.fund).not.toHaveBeenCalled()
@@ -629,7 +629,7 @@ describe("pot that saves", () => {
       pendingPayouts: [{ memberIndex: 1, amount: shares(40) }],
     })
     await render()
-    expect(container.textContent).toContain("Paid out $50.00")
+    expect(container.textContent).toContain("You$50.00")
     expect(container.textContent).toContain("On its way · about 40 min")
   })
 })

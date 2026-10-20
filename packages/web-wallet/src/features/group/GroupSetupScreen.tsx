@@ -20,7 +20,7 @@ import { openGroup } from "./groupStore"
 import { useGroup } from "./useGroup"
 
 /** `5m ago`, `just now`, `yesterday`, or a date. */
-function sentLabel(at: number): string {
+function agoLabel(at: number): string {
   const when = relativeTimeLabel(at)
   return when === "Just now" || when === "Yesterday" ? when.toLowerCase() : when
 }
@@ -109,7 +109,11 @@ export function GroupSetupScreen() {
       </div>
       <ProgressBar percent={(joined * 100) / group.members.length} />
 
-      <Card radius={20} padding={14}>
+      <Card
+        radius={20}
+        padding={14}
+        style={{ boxShadow: "inset 0 0 0 1px var(--border-hairline)" }}
+      >
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           {(states ?? []).map((s) => {
             const mine = s.tag === myTag
@@ -129,11 +133,13 @@ export function GroupSetupScreen() {
                       {mine
                         ? "Created the group"
                         : s.joined
-                        ? "Joined"
+                        ? s.joinedAt !== undefined
+                          ? `Joined ${agoLabel(s.joinedAt)}`
+                          : "Joined"
                         : row.tone
                         ? row.label
                         : s.sentAt !== undefined
-                        ? `Invite sent ${sentLabel(s.sentAt)}`
+                        ? `Invite sent ${agoLabel(s.sentAt)}`
                         : "Not invited yet"}
                     </small>
                   </span>
@@ -163,6 +169,7 @@ export function GroupSetupScreen() {
           className="zkm-field__input"
           style={{
             lineHeight: "48px",
+            fontWeight: 600,
             overflow: "hidden",
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",

@@ -643,7 +643,7 @@ export function NewSplitLinkScreen() {
           />
         </div>
         <span className="ww-pot-hint" style={{ textAlign: "center" }}>
-          This link is the pot's key. Share it only with members.{" "}
+          The link shows the pot and who added what. Share it only with members.{" "}
           {pending
             ? "Sending it to members…"
             : missed.length > 0

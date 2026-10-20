@@ -32,7 +32,11 @@ import { getConfig } from "../../../src/config/env"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { DEMO_HANDLE, DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
 import { groupManifestUrl } from "../../../src/features/group/groupManifest"
-import { rememberGroup, type GroupMember } from "../../../src/features/group/groupStore"
+import {
+  noteGroupMember,
+  rememberGroup,
+  type GroupMember,
+} from "../../../src/features/group/groupStore"
 import { rememberLink } from "../../../src/features/paylink/linkRecords"
 import { accountLocalStorage } from "../../../src/platform/storage/accountLocalStorage"
 import { getActiveStorageId } from "../../../src/platform/storage/activeStorage"
@@ -134,8 +138,8 @@ function pot(input: {
   name: string
   mode: "multisig" | "creator-only"
   threshold: number
-  goal: string
-  date: string
+  goal?: string
+  date?: string
   groupId?: string
   added: string[]
   held: string
@@ -159,8 +163,8 @@ function pot(input: {
     potExpiresAt: 0n,
     potToken: SAVINGS_TOKEN,
     potArrivalPortal: SAVINGS_PORTAL,
-    potGoal: usd(input.goal),
-    potDate: day(input.date),
+    ...(input.goal ? { potGoal: usd(input.goal) } : {}),
+    ...(input.date ? { potDate: day(input.date) } : {}),
     ...(input.groupId ? { potGroupId: input.groupId } : {}),
   }
   const slots = input.added.map(usd)
@@ -219,7 +223,7 @@ function flightsPot(now: number, ended: boolean): PotFixture {
     groupId: LISBON,
     added: ["340", "300", "300", "300"],
     held: ended ? "0" : "1240",
-    earned: ended ? "0" : "8.20",
+    earned: ended ? "14.60" : "8.20",
     ...(ended ? { ended: "closed" as const } : {}),
     proposals: [
       ...(ended
@@ -239,6 +243,7 @@ function standalonePot(): PotFixture {
     date: "2026-11-12",
     added: ["100", "100", "100"],
     held: "600",
+    earned: "2.10",
   })
 }
 
@@ -295,6 +300,24 @@ async function seedOtherGroups(now: number): Promise<void> {
       ],
     },
   ]
+  // The game's pot has no goal, so its row names it rather than drawing a strip.
+  const game = pot({
+    roster: groups[0]!.members,
+    name: "Game 9",
+    mode: "multisig",
+    threshold: 2,
+    groupId: "1787400000000-poker",
+    added: ["100", "50", "50", "100", "50", "50"],
+    held: "400",
+  })
+  await GroupLedgerStore.get(webStorage).addPot("1787400000000-poker", {
+    groupId: "1787400000000-poker",
+    potFragment: game.fragment,
+    name: "Game 9",
+    by: DEMO_HANDLE,
+    startedAt: now - 3 * DAY,
+    signature: "capture",
+  })
   groups.forEach((g, i) =>
     rememberGroup(
       accountLocalStorage,
@@ -354,7 +377,7 @@ async function seedLisbonLedger(now: number, flights: PotFixture): Promise<void>
   const dinner = expense({
     id: "lisbon-dinner",
     payerTag: "sam",
-    description: "Dinner at Taberna",
+    description: "Dinner",
     amount: usd("186"),
     between: [DEMO_HANDLE, "maya", "sam", "ada"],
     recordedAt: dinnerAt,
@@ -481,6 +504,7 @@ export async function seedPots(variant: Variant): Promise<void> {
 
   if (variant === "setup") {
     await seedLisbon(now)
+    noteGroupMember(accountLocalStorage, LISBON, MAYA, now - 5 * MINUTE)
     await seedRequests([
       requestRow({
         id: potInviteRequestId(LISBON, "maya"),

@@ -81,13 +81,18 @@ describe("group store", () => {
   it("takes what a join delivered without touching the rest of the roster", () => {
     const storage = fakeStorage()
     rememberGroup(storage, group())
-    const updated = noteGroupMember(storage, "1700000000-ab12cd", {
-      tag: "bob",
-      signerPubkey: OTHER_PUBKEY,
-      address: ADDRESS,
-    })!
-    expect(updated.members[1]).toEqual({ tag: "bob", signerPubkey: OTHER_PUBKEY, address: ADDRESS })
+    const join = { tag: "bob", signerPubkey: OTHER_PUBKEY, address: ADDRESS }
+    const updated = noteGroupMember(storage, "1700000000-ab12cd", join, 5)!
+    expect(updated.members[1]).toEqual({ ...join, joinedAt: 5 })
     expect(updated.members[0]).toEqual({ tag: "alice" })
+  })
+
+  it("keeps the first time a join landed", () => {
+    const storage = fakeStorage()
+    rememberGroup(storage, group())
+    const join = { tag: "bob", signerPubkey: OTHER_PUBKEY }
+    noteGroupMember(storage, "1700000000-ab12cd", join, 5)
+    expect(noteGroupMember(storage, "1700000000-ab12cd", join, 9)!.members[1]!.joinedAt).toBe(5)
   })
 
   it("answers null for a join on a group this device does not hold", () => {

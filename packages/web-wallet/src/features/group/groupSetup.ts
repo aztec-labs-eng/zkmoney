@@ -9,6 +9,8 @@ import type { GroupRecord } from "./groupStore"
 export interface MemberJoinState {
   tag: string
   joined: boolean
+  /** When this device saw them join. */
+  joinedAt?: number
   /** When the invite went out, for a member who has not joined. */
   sentAt?: number
 }
@@ -19,10 +21,10 @@ export function memberJoinStates(
   requests: PaymentRequest[],
 ): MemberJoinState[] {
   const byId = new Map(requests.map((row) => [row.id, row]))
-  return group.members.map(({ tag }) => {
+  return group.members.map(({ tag, joinedAt }) => {
     if (tag === myTag) return { tag, joined: true }
     const row = byId.get(potInviteRequestId(group.groupId, tag))
-    if (row?.status === "accepted") return { tag, joined: true }
+    if (row?.status === "accepted") return { tag, joined: true, ...(joinedAt ? { joinedAt } : {}) }
     return { tag, joined: false, ...(row ? { sentAt: row.createdAt } : {}) }
   })
 }
@@ -33,7 +35,7 @@ export function needsSetup(group: GroupRecord, states: MemberJoinState[]): boole
   return states.some((s) => !s.joined)
 }
 
-const WORDS = [
+export const COUNT_WORDS = [
   "zero",
   "one",
   "two",
@@ -49,5 +51,13 @@ const WORDS = [
 
 /** `four` for 4; a roster never passes ten, and past that the figure stands. */
 export function countWord(n: number): string {
-  return WORDS[n] ?? String(n)
+  return COUNT_WORDS[n] ?? String(n)
+}
+
+const KINDS = new Set(["trip", "holiday", "flat", "house", "team", "party", "wedding", "game"])
+
+/** `trip` for "Lisbon trip": what the group is for, when its name says so. */
+export function groupNoun(name: string | undefined): string {
+  const last = name?.trim().split(/\s+/).pop()?.toLowerCase() ?? ""
+  return KINDS.has(last) ? last : "group"
 }

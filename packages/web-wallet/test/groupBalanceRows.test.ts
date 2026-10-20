@@ -9,6 +9,7 @@ import {
   expenseShareLine,
   heroPosition,
   heroSub,
+  inSentence,
   money,
   myBalance,
   owedFor,
@@ -107,6 +108,14 @@ describe("owedFor", () => {
     const many = ["A", "B", "C", "D"].map((d, i) => expense({ id: `m${i}`, description: d }))
     expect(owedFor(many, "alice", "me")).toBe("A, B and 2 more")
   })
+
+  it("reads mid-sentence in lower case, leaving acronyms alone", () => {
+    const costs = [
+      expense({ id: "e1", description: "Dinner" }),
+      expense({ id: "e2", description: "BBQ" }),
+    ]
+    expect(owedFor(costs, "alice", "me", inSentence)).toBe("dinner and BBQ")
+  })
 })
 
 describe("heroPosition", () => {
@@ -200,7 +209,9 @@ describe("groupRow", () => {
     })
   })
 
-  it("counts a pot when there are no costs to count", () => {
+  it("names a pot its row shows no strip for, ahead of the costs", () => {
+    const ledger = { ...emptyLedger, expenses: [expense()] }
+    expect(groupRow(group, ledger, DECIMALS, "me", true).sub).toBe("3 members · 1 pot")
     expect(groupRow(group, emptyLedger, DECIMALS, "me", true).sub).toBe("3 members · 1 pot")
     expect(groupRow(group, emptyLedger, DECIMALS, "me").balance?.text).toBe("Settled")
   })

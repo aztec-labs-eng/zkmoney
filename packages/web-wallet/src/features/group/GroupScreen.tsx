@@ -1,13 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { buildGroupFeed, buildSettlementPlan, type Settlement } from "@obsidion/front-core"
-import {
-  GradientInitialAvatar,
-  Icon,
-  PrimaryGradientButton,
-  ScreenNavBar,
-  TopNavIconButton,
-} from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, ScreenNavBar, TopNavIconButton } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
 import { Modal } from "../../ui/Modal"
@@ -30,6 +24,7 @@ import type { UnsignedExpense } from "./expenseForm"
 import { addExpense, voidExpense } from "./groupActions"
 import { groupChatRows } from "./groupChatRows"
 import { Avatar, HomeActivityRow } from "./GroupFeedItem"
+import { GroupAvatar } from "./GroupListRows"
 import { groupRoute } from "./groupManifest"
 import { GroupPotCard, GroupPotProposals } from "./groupPot"
 import { memberJoinStates, needsSetup } from "./groupSetup"
@@ -226,12 +221,7 @@ export function GroupScreen() {
         <div className="ww-group-desk">
           <section className="ww-group-stack" style={{ gap: 16, minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-              <GradientInitialAvatar
-                name={group.name ?? "Group"}
-                initials={groupInitials(group.name ?? "Group")}
-                size={52}
-                style={{ flex: "none", borderRadius: 14, fontSize: 18 }}
-              />
+              <GroupAvatar name={group.name ?? "Group"} size={52} />
               <span className="ww-links__text">
                 <h1>{group.name ?? "Group"}</h1>
                 <span className="ww-links__sub">
@@ -395,15 +385,6 @@ export function GroupScreen() {
     </GroupShell>
   )
 }
-
-/** `LT` for "Lisbon trip": a group's tile. */
-const groupInitials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0])
-    .join("")
 
 /** A balance as a column says it, in the third person even for the viewer. */
 const standing = (row: BalanceRow, decimals: number) =>

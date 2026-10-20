@@ -22,7 +22,7 @@ import { useGroup } from "./useGroup"
 
 /**
  * Everything the group has said and done in one time-ordered feed: messages, costs, settle-ups,
- * nudges, pots and their open proposals, each with its reactions. Every item is signed by its author
+ * nudges, ended pots and the open pot's proposals, each with its reactions. Every item is signed by its author
  * and checked against the roster before it lands here.
  */
 export function GroupChatScreen() {
@@ -78,7 +78,8 @@ export function GroupChatScreen() {
   const open = pot && !pot.ended ? pot : undefined
   const feed = groupChatRows(
     buildGroupFeed(ledger, chat, myTag),
-    pots,
+    // The open pot has its card on the group home.
+    pots.filter((p) => p.potFragment !== open?.fragment),
     open?.proposals ?? [],
     aggregateReactions(chat.reactions, myTag),
   )

@@ -6,19 +6,35 @@ import { Card, GradientInitialAvatar, ScreenNavBar } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { GroupPotStrip, useGroupPots } from "./groupPot"
+import { GroupPotStrip, useGroupPots, type GroupPotSummary } from "./groupPot"
 import { groupRow, type GroupRow } from "./groupRows"
 import { groupRoute } from "./groupManifest"
+import { COUNT_WORDS } from "./groupSetup"
 import { normalizeTag, type GroupRecord } from "./groupStore"
 
 const ledgerStore = () => GroupLedgerStore.get(webStorage)
 
-/** `LT` for "Lisbon trip": the first letters of the first two words, else the first two letters. */
+const JOINERS = new Set(["a", "an", "and", "of", "the"])
+
+/** A word's initial, a spelled number as its digit. */
+function initial(word: string): string {
+  const n = COUNT_WORDS.indexOf(word.toLowerCase())
+  return n > 0 && n < 10 ? String(n) : [...word][0]!
+}
+
+/** `LT` for "Lisbon trip", `5S` for "Five-a-side": the first two words' initials, else the first
+ *  two letters. */
 export function groupInitials(name: string): string {
-  const words = name.split(/\s+/).filter((w) => /^\p{L}/u.test(w))
-  if (words.length >= 2) return `${[...words[0]!][0]}${[...words[1]!][0]}`.toUpperCase()
+  const words = name
+    .split(/[\s-]+/)
+    .filter((w) => /^\p{L}/u.test(w) && !JOINERS.has(w.toLowerCase()))
+  if (words.length >= 2) return `${initial(words[0]!)}${initial(words[1]!)}`.toUpperCase()
   return [...(words[0] ?? name.trim())].slice(0, 2).join("").toUpperCase() || "?"
 }
+
+/** A pot gets its own strip when there is progress to show or approvals waiting on the viewer. */
+const hasStrip = (pot: GroupPotSummary | undefined): pot is GroupPotSummary =>
+  !!pot && !pot.ended && (!!pot.goal || pot.pendingApprovals > 0)
 
 /** A group or pot's square avatar, keyed by its name so every screen paints it alike. */
 export function GroupAvatar({ name, size }: { name: string; size: number }) {
@@ -44,7 +60,7 @@ export function GroupPage({
 }) {
   return (
     <div className="ww-pot-page">
-      <section className="ww-pot-card" style={{ alignSelf: "stretch", gap: 14 }}>
+      <section className="ww-pot-card ww-pot-card--fill" style={{ alignSelf: "stretch", gap: 14 }}>
         <ScreenNavBar title={title} leadingIcon="back" onLeading={onBack} />
         {children}
       </section>
@@ -59,8 +75,12 @@ export function GroupListRows({ groups }: { groups: GroupRecord[] }) {
   const myTag = normalizeTag(loadWalletIdentity()?.handle ?? "")
   const ids = groups.map((g) => g.groupId)
   const pots = useGroupPots(ids)
+  const unshown = (groupId: string) => {
+    const pot = pots.get(groupId)
+    return !!pot && !pot.ended && !hasStrip(pot)
+  }
   const [rows, setRows] = useState<GroupRow[]>(() =>
-    groups.map((g) => groupRow(g, undefined, decimals, myTag, pots.has(g.groupId))),
+    groups.map((g) => groupRow(g, undefined, decimals, myTag, unshown(g.groupId))),
   )
 
   useEffect(() => {
@@ -71,7 +91,7 @@ export function GroupListRows({ groups }: { groups: GroupRecord[] }) {
           const ledger = await ledgerStore()
             .list(group.groupId)
             .catch(() => undefined)
-          return groupRow(group, ledger, decimals, myTag, pots.has(group.groupId))
+          return groupRow(group, ledger, decimals, myTag, unshown(group.groupId))
         }),
       )
       if (!cancelled) setRows(next)
@@ -83,19 +103,25 @@ export function GroupListRows({ groups }: { groups: GroupRecord[] }) {
       unsubscribe()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ids.join("|"), decimals, myTag, pots.size])
+  }, [ids.join("|"), decimals, myTag, ids.filter(unshown).join("|")])
 
   return (
     <>
       {rows.map((g) => {
-        const pot = pots.get(g.groupId)
+        const found = pots.get(g.groupId)
+        const pot = hasStrip(found) ? found : undefined
         return (
           <Card
             key={g.groupId}
             radius={pot ? 20 : 16}
             padding={pot ? 14 : 12}
             className="ww-links__row"
-            style={{ flexDirection: "column", alignItems: "stretch", gap: 12 }}
+            style={{
+              flexDirection: "column",
+              alignItems: "stretch",
+              gap: 12,
+              ...(pot ? { boxShadow: "inset 0 0 0 1px var(--border-hairline)" } : {}),
+            }}
           >
             <button
               type="button"

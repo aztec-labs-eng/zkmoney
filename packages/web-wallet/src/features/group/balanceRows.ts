@@ -13,6 +13,10 @@ export { money }
 
 export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`
 
+/** A typed note as the end of a sentence: "Dinner" reads "for dinner". Acronyms keep their case. */
+export const inSentence = (text: string) =>
+  /^[A-Z][a-z]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text
+
 /** Owing is a warning, not an error: pink stays for things that went wrong. */
 export type BalanceTone = "green" | "warn"
 
@@ -188,7 +192,12 @@ export function expenseShareLine(
 }
 
 /** What the viewer owes `payerTag` for: the costs that payer covered and the viewer shares in. */
-export function owedFor(expenses: GroupExpense[], payerTag: string, myTag: string): string {
+export function owedFor(
+  expenses: GroupExpense[],
+  payerTag: string,
+  myTag: string,
+  shape: (name: string) => string = (name) => name,
+): string {
   const names = expenses
     .filter((e) => normalizeGroupTag(e.payerTag) === payerTag)
     .filter((e) => {
@@ -198,12 +207,12 @@ export function owedFor(expenses: GroupExpense[], payerTag: string, myTag: strin
         return false
       }
     })
-    .map((e) => e.description)
+    .map((e) => shape(e.description))
   if (names.length <= 2) return names.join(" and ")
   return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`
 }
 
-/** `"to @sam for Dinner"`, one clause per member the viewer owes. */
+/** `"to @sam for dinner"`, one clause per member the viewer owes. */
 export function oweLine(
   toPay: SettlementRow[],
   expenses: GroupExpense[],
@@ -212,7 +221,7 @@ export function oweLine(
 ): string {
   return toPay
     .map((r) => {
-      const what = owedFor(expenses, r.toTag, myTag)
+      const what = owedFor(expenses, r.toTag, myTag, inSentence)
       return `to ${r.toTag === myTag ? "you" : label(r.toTag)}${what ? ` for ${what}` : ""}`
     })
     .join(" · ")

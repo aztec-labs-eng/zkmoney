@@ -201,7 +201,7 @@ export function NewGroupScreen() {
       <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "4px 2px" }}>
         {POINTS.map((p) => (
           <div key={p.text} style={{ display: "flex", gap: 10 }}>
-            <Icon name={p.icon} size={18} strokeWidth={1.8} color="var(--purple-400)" />
+            <Icon name={p.icon} size={18} strokeWidth={1.8} color="#c4a3ff" />
             <span style={{ fontSize: 14, lineHeight: 1.45, color: "var(--text-secondary)" }}>
               {p.text}
             </span>

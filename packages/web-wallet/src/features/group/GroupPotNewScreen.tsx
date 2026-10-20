@@ -88,6 +88,11 @@ export function GroupPotNewScreen() {
         groupName={group.name ?? "the group"}
         memberCount={group.members.length}
         who={`All ${group.members.length} members`}
+        roster={
+          <span className="ww-pot-hint">
+            {group.members.map((m) => label(m.tag)).join(", ")}. Fixed once the pot starts.
+          </span>
+        }
         decimals={decimals}
         busy={busy}
         disabled={!deps || waiting.length > 0}

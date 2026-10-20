@@ -57,6 +57,16 @@
       "value": "Booking flights on Friday"
     },
     {
+      "action": "waitFor",
+      "text": "$0.20",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "text": "$1,240 in the pot",
+      "exact": true
+    },
+    {
       "action": "screenshot",
       "file": "SaveProposalPhone.png",
       "state": "Pay @maya $600 from the pot"
