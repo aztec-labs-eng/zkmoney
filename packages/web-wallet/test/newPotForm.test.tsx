@@ -49,7 +49,13 @@ const onSubmit = vi.fn()
 async function render(groupName?: string) {
   await act(async () => {
     root.render(
-      <NewPotForm groupName={groupName} memberCount={4} decimals={6} onSubmit={onSubmit} />,
+      <NewPotForm
+        groupName={groupName}
+        memberCount={4}
+        decimals={6}
+        who="All 4 members"
+        onSubmit={onSubmit}
+      />,
     )
   })
   await act(async () => {})
@@ -57,6 +63,9 @@ async function render(groupName?: string) {
 
 const control = (label: string) =>
   container.querySelector<HTMLButtonElement | HTMLInputElement>(`[aria-label="${label}"]`)
+/** A settings line, found by the label it starts with. */
+const line = (label: string) =>
+  [...container.querySelectorAll("button")].find((b) => b.textContent?.startsWith(label))
 const option = (text: string) =>
   [...container.querySelectorAll("button")].find((b) => b.textContent === text)
 
@@ -102,7 +111,7 @@ describe("NewPotForm", () => {
     await render()
     expect(container.textContent).toContain("2 of 4")
     expect(container.textContent).toContain("On · 4.5% a year")
-    expect(control("If the goal is missed")).toBeNull()
+    expect(line("If the goal is missed")).toBeUndefined()
     await type("Goal", "2000")
     expect(container.textContent).toContain("Decide then")
   })
@@ -126,7 +135,7 @@ describe("NewPotForm", () => {
     await render()
     await type("What it's for", "Flights")
     await type("Goal", "2000")
-    await click(control("If the goal is missed"))
+    await click(line("If the goal is missed"))
     expect(option("Refund everyone")!.disabled).toBe(true)
 
     await type("Date", "2099-12-01")
@@ -156,7 +165,7 @@ describe("NewPotForm", () => {
 
   it("lets the creator alone decide", async () => {
     await render()
-    await click(control("Moving money needs"))
+    await click(line("Moving money needs"))
     await click(option("Just me"))
     await click(control("Create pot"))
     expect(onSubmit.mock.calls[0]![1]).toMatchObject({ mode: "creator-only", threshold: 1 })

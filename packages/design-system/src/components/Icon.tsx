@@ -102,6 +102,13 @@ export type IconName =
   | "information-line"
   | "arrow-right-s-line"
   | "shield-exclamation"
+  | "plus-line"
+  | "arrow-right-line"
+  | "users-line"
+  | "heart-line"
+  | "thumb-up-line"
+  | "upload-line"
+  | "undo-line"
 
 /** SF Symbol → canonical name aliases. */
 const SF_ALIASES: Record<string, IconName> = {
@@ -832,6 +839,31 @@ const ICONS: Record<IconName, IconDef> = {
       <path d="M7.5 1.70808C7.78458 1.45386 8.21542 1.45386 8.5 1.70808C9.82162 2.89096 11.4935 3.68842 13.3398 3.92585C13.7043 3.97271 13.9815 4.27741 13.9941 4.6446C13.9981 4.76234 14 4.88143 14 5.00007C14 9.05192 11.7044 12.5663 8.34668 14.3165C8.12945 14.4297 7.87055 14.4297 7.65332 14.3165C4.29558 12.5663 2.00001 9.05192 2 5.00007C2 4.88143 2.00194 4.76234 2.00586 4.6446C2.01849 4.27741 2.29566 3.97271 2.66016 3.92585C4.50649 3.68842 6.17838 2.89096 7.5 1.70808ZM8 10.0001C7.44786 10.0001 7.00023 10.448 7 11.0001C7.00014 11.5522 7.4478 12.0001 8 12.0001C8.5522 12.0001 8.99986 11.5522 9 11.0001C8.99977 10.448 8.55214 10.0001 8 10.0001ZM8 5.00007C7.58593 5.00007 7.25023 5.33605 7.25 5.75007V7.75007C7.25014 8.16416 7.58587 8.50007 8 8.50007C8.41413 8.50007 8.74986 8.16416 8.75 7.75007V5.75007C8.74977 5.33605 8.41407 5.00007 8 5.00007Z" />
     ),
   },
+  "plus-line": { stroke: true, content: <path d="M12 5v14M5 12h14" /> },
+  "arrow-right-line": { stroke: true, content: <path d="M5 12h14M13 6l6 6-6 6" /> },
+  "users-line": {
+    stroke: true,
+    content: (
+      <>
+        <circle cx="9" cy="8" r="3.5" />
+        <path d="M3 20c1-3.5 3.3-5 6-5s5 1.5 6 5" />
+        <circle cx="17" cy="9" r="2.5" />
+        <path d="M15.5 14.5c2.6-.6 4.8.8 5.5 4" />
+      </>
+    ),
+  },
+  "heart-line": {
+    stroke: true,
+    content: <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />,
+  },
+  "thumb-up-line": {
+    stroke: true,
+    content: (
+      <path d="M7 11v9H4v-9zM7 11l4-7c1.5 0 2.5 1 2 3l-1 3h6a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 16.8 20H7" />
+    ),
+  },
+  "upload-line": { stroke: true, content: <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 13v6h14v-6" /> },
+  "undo-line": { stroke: true, content: <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /> },
 }
 
 export interface IconProps {

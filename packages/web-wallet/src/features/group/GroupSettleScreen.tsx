@@ -128,7 +128,7 @@ export function GroupSettleScreen() {
           <span className="ww-pot-row__status">
             <b
               data-tone={r.paid ? "green" : undefined}
-              style={r.paid ? undefined : { color: "var(--text-secondary)" }}
+              style={r.paid ? undefined : { color: "var(--text-secondary)", opacity: 0.7 }}
             >
               {r.paid ? "Paid" : "Waiting"}
             </b>
@@ -143,7 +143,7 @@ export function GroupSettleScreen() {
     return (
       <GroupShell title="Settle up" onBack={back} className="ww-group-fill">
         <span className="ww-group-done">
-          <Icon name="check" size={32} color="var(--accent-green)" />
+          <Icon name="check" size={36} strokeWidth={1.8} color="var(--accent-green)" />
         </span>
         <h2>
           {paidByMe.length === 1

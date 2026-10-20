@@ -7342,6 +7342,92 @@ details[open] .ww-withdraw__warning-chevron {
     background: none;
     border: 0;
   }
+  /* A pot screen fills the phone, its actions pinned to the bottom. */
+  .ww-pot-card.ww-pot-card--fill {
+    align-self: stretch;
+    padding: 24px 0 0;
+    margin-bottom: -16px;
+  }
+}
+.ww-pot-card--fill .zkm-primary-btn {
+  height: 50px;
+}
+.ww-pot-card--fill .zkm-primary-btn__label {
+  font-size: 16px;
+}
+.ww-pot-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 24px;
+}
+/* Settings rows in one card, split by hairlines, labels muted. */
+.ww-pot-settings {
+  gap: 0;
+  padding: 0 14px;
+}
+.ww-pay__summary.ww-pot-settings > * + * {
+  box-shadow: inset 0 1px 0 var(--border-hairline);
+}
+.ww-pay__summary.ww-pot-settings > .ww-seg {
+  margin: 0 0 12px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+/* A borderless tile: a pot action or a member's payout. */
+.ww-pot-tile {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-pot-tile .zkm-settings-row__label {
+  font-weight: 700;
+}
+.ww-pot-tile__icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.ww-seg.ww-seg--pill,
+.ww-seg--pill .zkm-btn-reset.ww-seg__option {
+  border-radius: 9999px;
+}
+.ww-seg--pill .zkm-btn-reset.ww-seg__option {
+  padding: 10px 12px;
+}
+.ww-pot-summary--tight {
+  gap: 6px;
+  padding: 12px 14px;
+}
+.ww-pot-ready {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ww-pot-ready::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: var(--accent-green);
+}
+.ww-pot-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.ww-pot-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ww-pot-hero--lg .ww-pot-hero__amount {
+  font-size: 48px;
+  font-weight: 700;
+  color: var(--text-primary);
 }
 
 .ww-pot-hero {
@@ -7812,7 +7898,8 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-group-actions .zkm-quick-action__caption {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
+  color: var(--text-primary);
 }
 /* A feed item as a card: avatar, a sentence, a second line, a time. */
 .ww-group-row,
@@ -7857,12 +7944,20 @@ details[open] .ww-withdraw__warning-chevron {
   display: flex;
   align-items: center;
   gap: 10px;
+  white-space: nowrap;
   font-size: 12px;
   font-weight: 600;
 }
 .ww-group-row__progress > .ww-pot-bar {
   flex: 1;
   height: 8px;
+}
+.ww-group-row__progress[data-quiet] {
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.ww-group-row__progress[data-quiet] > .ww-pot-bar {
+  flex: 0 1 160px;
 }
 .zkm-btn-reset.ww-pot-pill[data-primary] {
   background: var(--gradient-brand);
@@ -7914,7 +8009,12 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-group-hero .ww-pot-hero__amount {
   font-size: 44px;
+  font-weight: 700;
   letter-spacing: -1px;
+}
+.ww-group-shell .zkm-top-nav__title {
+  font-size: 20px;
+  font-weight: 700;
 }
 .ww-group-hero .ww-pot-hero__sub {
   font-size: 13px;
@@ -7948,11 +8048,12 @@ details[open] .ww-withdraw__warning-chevron {
   height: 72px;
   margin: 24px auto 16px;
   border-radius: 9999px;
-  background: rgba(86, 231, 157, 0.12);
+  background: linear-gradient(rgba(86, 231, 157, 0.16), rgba(86, 231, 157, 0.16)),
+    var(--surface-dark);
 }
-.ww-group-done + h2 {
+.ww-pot-card .ww-group-done + h2 {
   margin: 0;
-  font-size: 22px;
+  font-size: 26px;
   font-weight: 700;
   text-align: center;
   color: var(--text-primary);
@@ -7972,16 +8073,42 @@ details[open] .ww-withdraw__warning-chevron {
   text-transform: uppercase;
 }
 .ww-group-feed .ww-bubble {
-  max-width: 280px;
+  max-width: 268px;
   font-size: 14px;
-  border-radius: 16px;
+  border-radius: 16px 16px 16px 4px;
+  background: rgba(255, 255, 255, 0.08);
 }
 .ww-group-feed .ww-bubble__memo {
   font-size: 14px;
 }
 .ww-group-indent {
   margin-left: 36px;
-  max-width: 280px;
+  max-width: 252px;
+}
+/* A reaction: an outlined chip with a line icon. */
+.zkm-btn-reset.ww-group-react {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.zkm-btn-reset.ww-group-react[data-symbol="heart"] {
+  color: #ff8fb1;
+}
+.zkm-btn-reset.ww-group-react[data-mine] {
+  background: rgba(255, 255, 255, 0.14);
+}
+.zkm-btn-reset.ww-group-react[data-round] {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
 }
 .ww-group-cluster {
   display: flex;
@@ -8003,6 +8130,7 @@ details[open] .ww-withdraw__warning-chevron {
   align-self: stretch;
 }
 .ww-group-feed .ww-bubble[data-side="right"] {
+  border-radius: 16px 16px 4px 16px;
   background: var(--gradient-brand);
 }
 .ww-group-composer {
@@ -8064,12 +8192,43 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-group-desk .ww-group-pot {
   margin-top: 0;
 }
+.ww-group-composer .zkm-field__box {
+  height: 42px;
+  border-radius: 9999px;
+}
 @media (max-width: 640px) {
+  /* The composer is the phone's bottom bar; the card leaves room for it. */
+  .ww-pot-card.ww-group-fill {
+    padding-bottom: 0;
+    margin-bottom: -24px;
+  }
+  .ww-group-fill .ww-group-feed {
+    padding-bottom: 96px;
+  }
   .ww-group-composer {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 10;
+    padding: 10px 16px calc(28px + var(--ww-safe-area-bottom));
+    border-top: 1px solid var(--border-hairline);
+    background: rgba(18, 18, 20, 0.94);
+  }
+  /* Add a cost takes the whole screen; doubled and negated to outrank the sheet caps. */
+  .ww-modal.ww-modal.ww-pay.ww-group-page:not(.ww-modal--page):not(.ww-share-tag-modal) {
+    --flow-pad-x: 20px;
+    height: 100dvh;
+    max-height: 100dvh;
+    padding-top: calc(16px + var(--ww-safe-area-top));
+    border-radius: 0;
     background: var(--surface-dark);
   }
-  .ww-shell--tabbar .ww-group-composer {
-    bottom: calc(67px + var(--ww-safe-area-bottom));
+  .ww-group-page .ww-group-form {
+    flex: 1;
+  }
+  .ww-group-page .ww-group-form > .zkm-primary-btn {
+    margin-top: auto;
   }
 }
 

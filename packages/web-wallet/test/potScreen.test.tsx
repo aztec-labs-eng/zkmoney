@@ -136,11 +136,14 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => ({ account: { getAddress: () => MEMBERS[s.meIdx] } }),
 }))
 vi.mock("../src/features/broadcasts/BroadcastStatusRow", () => ({ BroadcastStatusRow: () => null }))
+vi.mock("../src/features/broadcasts/useBroadcastStatus", () => ({
+  useBroadcastStatus: () => undefined,
+}))
 vi.mock("@obsidion/web-ds", () => {
   type P = Record<string, unknown> & { children?: React.ReactNode }
   return {
     Card: ({ children }: P) => <div>{children}</div>,
-    DoubleCheckIcon: () => null,
+    Icon: () => null,
     RowChevron: () => null,
     ComingSoonPill: () => <span>Coming soon</span>,
     ScreenNavBar: ({ title }: P) => <h1>{title as string}</h1>,
@@ -427,6 +430,21 @@ describe("pot in a group", () => {
     const [, , proposals] = calls.sign.mock.calls[0] as [unknown, unknown, PotProposal[]]
     expect(proposals[0]!.shares).toEqual([usd(30), usd(30), usd(30)])
     expect(proposals[0]!.settles).toBeUndefined()
+  })
+
+  it("posts a comment to the group's chat with the approval", async () => {
+    const pay = newPotProposal("pay", 3, {
+      legs: [{ to: MEMBERS[1]!, amount: usd(20) }],
+      debits: [usd(20), 0n, 0n],
+    })
+    s.rows = [signed(pay, 1, "0xpay")]
+    const onComment = vi.fn(async () => {})
+    await render(tab([], { onComment }))
+    await click(button("Pay @maya $20"))
+    await type("Comment", "Get the window seats")
+    await click(button("Approve"))
+    expect(onComment).toHaveBeenCalledWith("Get the window seats")
+    expect(calls.sign).toHaveBeenCalledTimes(1)
   })
 
   it("holds back approval of a payout that does not match this device's tab", async () => {

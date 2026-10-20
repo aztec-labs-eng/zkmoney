@@ -3,10 +3,10 @@ import { useNavigate } from "react-router-dom"
 import { buildGroupFeed, buildSettlementPlan, type Settlement } from "@obsidion/front-core"
 import {
   GradientInitialAvatar,
-  HomeQuickActionsRow,
   Icon,
   PrimaryGradientButton,
   ScreenNavBar,
+  TopNavIconButton,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
@@ -19,6 +19,7 @@ import {
   balanceRows,
   heroPosition,
   heroSub,
+  money,
   oweLine,
   paidLine,
   plural,
@@ -103,8 +104,9 @@ export function GroupScreen() {
   const hero = heroPosition(nets, decimals, myTag)
   const waiting = unverifiableMembers(group).filter((tag) => tag !== myTag)
   const ctx = { myTag, decimals, label }
+  // Messages stay in the chat; the pot card already stands for the pot.
   const latest = groupChatRows(buildGroupFeed(ledger, chat, myTag), pots, [])
-    .filter((row) => !(row.kind === "feed" && row.item.kind === "message"))
+    .filter((row) => row.kind === "feed" && row.item.kind !== "message")
     .slice(-HOME_FEED_ITEMS)
     .reverse()
   const balances = nets
@@ -124,6 +126,7 @@ export function GroupScreen() {
       setAdding(false)
     })
 
+  const openChat = () => navigate(groupRoute(groupId, "chat"))
   const notices = (
     <>
       {netsError && (
@@ -144,14 +147,27 @@ export function GroupScreen() {
   const activity = (
     <>
       <div className="ww-group-head">
-        <span className="ww-pot-eyebrow">Activity</span>
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-group-link"
-          onClick={() => navigate(groupRoute(groupId, "chat"))}
-        >
-          Open chat
-        </button>
+        {phone ? (
+          <>
+            <span className="ww-pot-eyebrow">Activity</span>
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-group-link"
+              onClick={openChat}
+            >
+              Open chat
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-pot-eyebrow"
+            aria-label="Open chat"
+            onClick={openChat}
+          >
+            Activity
+          </button>
+        )}
       </div>
       <div className="ww-group-stack">
         <GroupPotProposals group={group} desk={!phone} />
@@ -163,6 +179,7 @@ export function GroupScreen() {
               key={row.key}
               row={row}
               ctx={ctx}
+              desk={!phone}
               onOpenPot={(fragment) => navigate(`/pots/pot#${fragment}`)}
               {...(!busy
                 ? {
@@ -209,7 +226,12 @@ export function GroupScreen() {
         <div className="ww-group-desk">
           <section className="ww-group-stack" style={{ gap: 16, minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-              <GradientInitialAvatar name={group.name ?? "Group"} size={52} />
+              <GradientInitialAvatar
+                name={group.name ?? "Group"}
+                initials={groupInitials(group.name ?? "Group")}
+                size={52}
+                style={{ flex: "none", borderRadius: 14, fontSize: 18 }}
+              />
               <span className="ww-links__text">
                 <h1>{group.name ?? "Group"}</h1>
                 <span className="ww-links__sub">
@@ -272,7 +294,7 @@ export function GroupScreen() {
                     </span>
                   </span>
                   <span className="ww-pot-row__status">
-                    <b data-tone={row.tone}>{row.detail}</b>
+                    <b data-tone={row.tone}>{standing(row, decimals)}</b>
                   </span>
                 </div>
               ))}
@@ -285,7 +307,17 @@ export function GroupScreen() {
   }
 
   return (
-    <GroupShell title={group.name ?? "Group"} onBack={back}>
+    <GroupShell
+      title={group.name ?? "Group"}
+      onBack={back}
+      trailing={
+        <TopNavIconButton
+          icon="ellipsis"
+          ariaLabel="Group details"
+          onClick={() => setShowMembers(true)}
+        />
+      }
+    >
       <div className="ww-pot-hero ww-group-hero">
         <span className="ww-pot-hero__label">{hero.label}</span>
         <span
@@ -300,18 +332,27 @@ export function GroupScreen() {
         </span>
       </div>
 
-      <div className="ww-group-actions">
-        <HomeQuickActionsRow
-          actions={[
-            { title: "Add a cost", icon: "plus", disabled: !!busy, onClick: () => setAdding(true) },
-            {
-              title: "Settle up",
-              icon: "check",
-              onClick: () => navigate(groupRoute(groupId, "settle")),
-            },
-            { title: "Members", icon: "person", onClick: () => setShowMembers(true) },
-          ]}
-        />
+      <div className="zkm-quick-actions ww-group-actions">
+        {(
+          [
+            ["Add a cost", "plus-line", () => setAdding(true)],
+            ["Settle up", "check", () => navigate(groupRoute(groupId, "settle"))],
+            ["Members", "users-line", () => setShowMembers(true)],
+          ] as const
+        ).map(([title, icon, onClick]) => (
+          <button
+            key={title}
+            type="button"
+            className="zkm-btn-reset zkm-pressable zkm-quick-action"
+            disabled={title === "Add a cost" && !!busy}
+            onClick={onClick}
+          >
+            <span className="zkm-quick-action__tile">
+              <Icon name={icon} size={20} strokeWidth={1.8} color="var(--text-primary)" />
+            </span>
+            <span className="zkm-quick-action__caption">{title}</span>
+          </button>
+        ))}
       </div>
 
       {notices}
@@ -355,23 +396,44 @@ export function GroupScreen() {
   )
 }
 
+/** `LT` for "Lisbon trip": a group's tile. */
+const groupInitials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join("")
+
+/** A balance as a column says it, in the third person even for the viewer. */
+const standing = (row: BalanceRow, decimals: number) =>
+  row.net === 0n ? "settled up" : `${row.net > 0n ? "is owed" : "owes"} ${money(row.net, decimals)}`
+
 export function GroupShell({
   title,
   subtitle,
   onBack,
+  trailing,
   className,
   children,
 }: {
   title: string
   subtitle?: string
   onBack: () => void
+  trailing?: ReactNode
   className?: string
   children: ReactNode
 }) {
   return (
     <div className="ww-pot-page">
-      <section className={["ww-pot-card", className].filter(Boolean).join(" ")}>
-        <ScreenNavBar title={title} subtitle={subtitle} leadingIcon="back" onLeading={onBack} />
+      <section className={["ww-pot-card ww-group-shell", className].filter(Boolean).join(" ")}>
+        <ScreenNavBar
+          title={title}
+          {...(subtitle ? { subtitle } : {})}
+          leadingIcon="back"
+          onLeading={onBack}
+          trailing={trailing}
+        />
         {children}
       </section>
     </div>

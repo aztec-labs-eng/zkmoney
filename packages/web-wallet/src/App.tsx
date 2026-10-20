@@ -582,7 +582,10 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                             "/connect",
                                             "/pots",
                                             "/pots/new-group",
+                                            "/pots/new-pot",
+                                            "/pots/pot",
                                             "/pots/invite",
+                                            "/groups/pot",
                                             "/groups/setup",
                                           ]}
                                           enablePhoneScan

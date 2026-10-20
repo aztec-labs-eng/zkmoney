@@ -142,7 +142,10 @@ describe("group pot", () => {
 
   it("lists a proposal waiting on the viewer with Approve, opening it on the pot", async () => {
     s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
-    const pay = newPotProposal("pay", 3, { legs: [{ to: MEMBERS[2]!, amount: 5_000_000n }] })
+    const pay = newPotProposal("pay", 3, {
+      legs: [{ to: MEMBERS[2]!, amount: 5_000_000n }],
+      memo: "Booking dinner",
+    })
     const row: PotSignatureRow = {
       proposalHash: "0xpay",
       proposal: potProposalToWire(pay),
@@ -154,7 +157,7 @@ describe("group pot", () => {
     s.rows = [row]
     await render()
     const entry = button("Pay @ada $5")!
-    expect(entry.textContent).toContain("@maya wants to pay @ada $5")
+    expect(entry.textContent).toContain("@maya wants to pay @ada $5 for booking dinner")
     expect(container.textContent).toContain("1 of 2")
     const approve = [...container.querySelectorAll("button")].find(
       (b) => b.textContent === "Approve",

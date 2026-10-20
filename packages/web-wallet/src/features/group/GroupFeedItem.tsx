@@ -6,7 +6,7 @@ import {
   type GroupReactionSymbol,
   type ReactionSummary,
 } from "@obsidion/front-core"
-import { GradientInitialAvatar } from "@obsidion/web-ds"
+import { GradientInitialAvatar, Icon, type IconName } from "@obsidion/web-ds"
 import { relativeTimeLabel } from "../../ui/format"
 import { expenseShareLine, money } from "./balanceRows"
 import type { GroupChatRow } from "./groupChatRows"
@@ -19,6 +19,17 @@ export const REACTION_FACE: Record<GroupReactionSymbol, string> = {
   thumbs: "👍",
   laugh: "😂",
   fire: "🔥",
+}
+
+/** Reactions drawn as line icons where the icon set has one. */
+const REACTION_ICON: Partial<Record<GroupReactionSymbol, IconName>> = {
+  heart: "heart-line",
+  thumbs: "thumb-up-line",
+}
+
+function ReactionFace({ symbol }: { symbol: GroupReactionSymbol }) {
+  const icon = REACTION_ICON[symbol]
+  return icon ? <Icon name={icon} size={14} strokeWidth={1.8} /> : <>{REACTION_FACE[symbol]}</>
 }
 
 export interface FeedContext {
@@ -117,11 +128,14 @@ function RemoveButton({ item, onVoid }: { item: ExpenseItem; onVoid: () => void 
 export function HomeActivityRow({
   row,
   ctx,
+  desk,
   onOpenPot,
   onVoid,
 }: {
   row: GroupChatRow
   ctx: FeedContext
+  /** One line per item, as the wide layout has room for. */
+  desk?: boolean
   onOpenPot: (fragment: string) => void
   onVoid?: (item: ExpenseItem) => void
 }) {
@@ -159,8 +173,11 @@ export function HomeActivityRow({
           }
         >
           <Emph text={feedLine(item, ctx)} />
+          {desk && item.kind === "expense" && !item.voided && (
+            <span className="ww-pot-muted"> · split {item.expense.between.length} ways</span>
+          )}
         </span>
-        {item.kind === "expense" && (
+        {item.kind === "expense" && (!desk || item.voided) && (
           <span className="ww-links__sub">
             {item.voided
               ? "Removed"
@@ -389,13 +406,14 @@ function Reactions({
         <button
           key={r.symbol}
           type="button"
-          className="zkm-btn-reset zkm-pressable ww-bubble__pill"
-          data-gold={r.mine || undefined}
+          className="zkm-btn-reset zkm-pressable ww-group-react"
+          data-symbol={r.symbol}
+          data-mine={r.mine || undefined}
           aria-pressed={r.mine}
           aria-label={`${r.symbol} ${r.count}`}
           onClick={() => onReact(r.symbol, r.mine ? "remove" : "add")}
         >
-          {REACTION_FACE[r.symbol]} {r.count}
+          <ReactionFace symbol={r.symbol} /> {r.count}
         </button>
       ))}
       {picking ? (
@@ -403,20 +421,22 @@ function Reactions({
           <button
             key={symbol}
             type="button"
-            className="zkm-btn-reset zkm-pressable ww-bubble__pill"
+            className="zkm-btn-reset zkm-pressable ww-group-react"
+            data-symbol={symbol}
             aria-label={`React ${symbol}`}
             onClick={() => {
               setPicking(false)
               onReact(symbol, "add")
             }}
           >
-            {REACTION_FACE[symbol]}
+            <ReactionFace symbol={symbol} />
           </button>
         ))
       ) : (
         <button
           type="button"
-          className="zkm-btn-reset zkm-pressable ww-bubble__pill"
+          className="zkm-btn-reset zkm-pressable ww-group-react"
+          data-round=""
           aria-label="Add a reaction"
           onClick={() => setPicking(true)}
         >
@@ -429,11 +449,16 @@ function Reactions({
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
 
+/** A note as the end of a sentence: "Booking flights" reads "for booking flights". */
+const purpose = (memo: string) => ` for ${/^[A-Z][a-z]/.test(memo) ? lowerFirst(memo) : memo}`
+
 /** What the asker wants, as the group home says it. */
 function askLine(p: GroupPotProposalRow, potName?: string): string {
   const pot = potName ? `the ${potName} pot` : "the pot"
-  if (p.ask) return `${p.by} ${p.by === "You" ? "want" : "wants"} ${p.ask} from ${pot}`
-  return `${p.by} ${p.by === "You" ? "want" : "wants"} to ${lowerFirst(p.label)}`
+  const wants = `${p.by} ${p.by === "You" ? "want" : "wants"}`
+  const why = p.memo ? purpose(p.memo) : ""
+  if (p.ask) return `${wants} ${p.ask} from ${pot}${why}`
+  return `${wants} to ${lowerFirst(p.label)}${why}`
 }
 
 /** A pot proposal waiting on approvals. Approving happens on the pot, where the funds are checked. */
@@ -444,6 +469,7 @@ export function ProposalCard({
   chat,
   desk,
   onOpen,
+  onLater,
 }: {
   proposal: GroupPotProposalRow
   need: number
@@ -453,6 +479,8 @@ export function ProposalCard({
   chat?: boolean
   desk?: boolean
   onOpen: () => void
+  /** Puts the card away until the next visit. */
+  onLater?: () => void
 }) {
   const text = chat
     ? `${proposal.label}${proposal.action === "pay" ? " from the pot" : ""}`
@@ -460,17 +488,24 @@ export function ProposalCard({
   const action = proposal.mine ? (
     <span className="ww-pot-row__status">Approved</span>
   ) : (
-    <button
-      type="button"
-      className="zkm-btn-reset zkm-pressable ww-pot-pill"
-      data-primary=""
-      onClick={onOpen}
-    >
-      Approve
-    </button>
+    <>
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-pressable ww-pot-pill"
+        data-primary=""
+        onClick={onOpen}
+      >
+        Approve
+      </button>
+      {onLater && (
+        <button type="button" className="zkm-btn-reset zkm-pressable ww-pot-pill" onClick={onLater}>
+          Not now
+        </button>
+      )}
+    </>
   )
   const progress = (
-    <span className="ww-group-row__progress">
+    <span className="ww-group-row__progress" data-quiet={desk || undefined}>
       <ProgressBar percent={need ? (proposal.approvals * 100) / need : 0} />
       {proposal.approvals} of {need}
     </span>

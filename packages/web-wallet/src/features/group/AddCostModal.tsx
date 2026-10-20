@@ -1,6 +1,6 @@
 import { useId, useState } from "react"
 import { expenseShares, type GroupSplitKind } from "@obsidion/front-core"
-import { Icon, PrimaryGradientButton, ScreenNavBar, TextField } from "@obsidion/web-ds"
+import { PrimaryGradientButton, ScreenNavBar, TextField } from "@obsidion/web-ds"
 import { decimalInput } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { money } from "./balanceRows"
@@ -103,7 +103,7 @@ export function AddCostModal({
     })
 
   return (
-    <Modal variant="bare" className="ww-pay" label="Add a cost" onClose={onClose}>
+    <Modal variant="bare" className="ww-pay ww-group-page" label="Add a cost" onClose={onClose}>
       <ScreenNavBar title="Add a cost" leadingIcon="back" onLeading={onClose} />
       <div className="ww-pay__form ww-group-form">
         <input
@@ -143,7 +143,6 @@ export function AddCostModal({
                 </option>
               ))}
             </select>
-            <Icon name="chevron-down" size={14} color="var(--text-secondary)" />
           </div>
         </div>
         <div className="ww-seg" role="group" aria-label="Split">
@@ -198,7 +197,9 @@ export function AddCostModal({
                   </div>
                 )}
                 {included && splitKind !== "exact" && (
-                  <b className="ww-pot-row__amount">{money(part ?? 0n, decimals)}</b>
+                  <b className="ww-pot-row__amount">
+                    {money(part ?? 0n, decimals, { cents: true })}
+                  </b>
                 )}
               </div>
             )

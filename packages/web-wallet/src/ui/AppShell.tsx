@@ -100,6 +100,7 @@ function activePath(pathname: string): string {
   ) {
     return REQUESTS_PATH
   }
+  if (pathname.startsWith("/groups")) return "/pots"
   for (const p of [
     "/savings",
     "/activity",

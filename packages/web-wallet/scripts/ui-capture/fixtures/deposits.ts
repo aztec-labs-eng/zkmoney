@@ -6,6 +6,7 @@ import { DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT } from "../../../src/dev/fakeL1R
 import { fixtureState, operation, pause } from "./control"
 import { SIPA, TX_HASH } from "./data"
 import { desktopState, nextPooledAddress, sendUnresolved } from "./desktop"
+import { potsState } from "./pots"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 export * from "../../../src/features/deposit/sipaGateway"
 
@@ -68,10 +69,10 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
     broadcastTxHashes: async () => new Set<string>(),
     // Captures publish nothing: every address reads as landed.
     slotExecutor: () => ({ landed: async () => true, send: async () => "0x" }),
-    // A pot capture shows an address whose announcement never lands.
+    // A pots capture shows the address announced; any other capture, one that never lands.
     potDepositAddress: async () => ({
-      address: "0x7b3Ec0ffee00000000000000000000000000c0DE" as Address,
-      published: new Promise<void>(() => {}),
+      address: "0x7a3c0ffee000000000000000000000000000e91f" as Address,
+      published: potsState() ? Promise.resolve() : new Promise<void>(() => {}),
     }),
     potExecutor: () => ({ landed: async () => true, send: async () => "0x" }),
   }

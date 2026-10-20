@@ -17,6 +17,7 @@ import type { SplitLinkStatus } from "@obsidion/core/types"
 import {
   dollars,
   normalizeGroupTag,
+  resolveAssetConstants,
   settleTabInPayout,
   type MemberNet,
   type TabPayout,
@@ -25,13 +26,15 @@ import {
   Card,
   GradientInitialAvatar,
   GradientToggle,
+  Icon,
   PrimaryGradientButton,
   RowChevron,
   SettingsRow,
   TextField,
 } from "@obsidion/web-ds"
-import { L1AddressText } from "../../ui/L1AddressText"
+import { getConfig } from "../../config/env"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
+import { useBroadcastStatus } from "../broadcasts/useBroadcastStatus"
 import { verifyTag } from "../contacts/registryResolution"
 import { potTitle, ProgressBar } from "../group/groupPot"
 import { HeroAmountInput, parseAtomic } from "./NewPotForm"
@@ -86,6 +89,8 @@ export interface PotGroupTab {
   /** Why a payout that settles the tab does not match this device's ledger, or null. */
   payoutProblem?: (p: PotProposal) => string | null
   onOpenChat?: () => void
+  /** Posts a line to the group's chat. */
+  onComment?: (text: string) => Promise<void>
   /** Called once a payout has run. */
   onPayout?: (p: PotProposal, txHash: string) => void
 }
@@ -124,13 +129,66 @@ export function approvalFooter(
   }.`
 }
 
-export function Row({ label, value, tone }: { label: string; value: string; tone?: "green" }) {
+export function Row({
+  label,
+  value,
+  tone,
+  plain,
+}: {
+  label: string
+  value: string
+  tone?: "green"
+  /** Regular weight, for a value that is not a figure. */
+  plain?: boolean
+}) {
   return (
     <div className="ww-pot-row">
       <span className="ww-pot-row__who ww-pot-muted">{label}</span>
-      <b className="ww-pot-row__amount" data-tone={tone}>
+      <b
+        className="ww-pot-row__amount"
+        data-tone={tone}
+        style={plain ? { fontWeight: 500 } : undefined}
+      >
         {value}
       </b>
+    </div>
+  )
+}
+
+/** Text in a field with a Copy pill. */
+export function CopyField({
+  text,
+  copied,
+  mono,
+  onCopy,
+}: {
+  text: string
+  copied: boolean
+  mono?: boolean
+  onCopy: () => void
+}) {
+  return (
+    <div className="zkm-field__box" style={{ paddingRight: 8, borderRadius: 14 }}>
+      <span
+        className={["zkm-field__input", mono ? "ww-pot-mono" : ""].filter(Boolean).join(" ")}
+        style={{
+          lineHeight: "48px",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {text}
+      </span>
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-pressable ww-pot-pill"
+        data-primary
+        style={{ height: 32 }}
+        onClick={onCopy}
+      >
+        {copied ? "Copied" : "Copy"}
+      </button>
     </div>
   )
 }
@@ -140,17 +198,19 @@ export function MemberRow({
   seed,
   label,
   sub,
+  colors,
   trailing,
 }: {
   seed: string
   label: string
   sub?: string
+  colors?: readonly [string, string]
   trailing: ReactNode
 }) {
   return (
     <div className="ww-pot-row">
       <span className="ww-pot-row__lead">
-        <GradientInitialAvatar name={seed} size={28} />
+        <GradientInitialAvatar name={seed} size={28} {...(colors ? { colors } : {})} />
         <span>
           <span className="ww-pot-row__who">{label}</span>
           {sub && <small>{sub}</small>}
@@ -164,14 +224,17 @@ export function MemberRow({
 function Segmented<T extends string>({
   options,
   value,
+  pill,
   onChange,
 }: {
   options: { value: T; label: string }[]
   value: T
+  /** One rounded row, for a short set of modes. */
+  pill?: boolean
   onChange: (v: T) => void
 }) {
   return (
-    <div className="ww-seg ww-seg--wrap" role="group">
+    <div className={pill ? "ww-seg ww-seg--pill" : "ww-seg ww-seg--wrap"} role="group">
       {options.map((o) => (
         <button
           key={o.value}
@@ -197,6 +260,18 @@ function plainAmount(atomic: bigint, decimals: number): string {
 }
 
 // ── Add to the pot ──────────────────────────────────────────────────────────
+
+const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+
+/** Ready once the address is announced; until then, where the announcement stands. */
+function DepositStatus({ address, ready }: { address: string; ready: boolean }) {
+  const status = useBroadcastStatus(address)
+  if (ready || status?.kind === "published") {
+    const { symbol } = resolveAssetConstants(getConfig().network).DAI
+    return <span className="ww-pot-ready">Ready · {symbol} on Ethereum</span>
+  }
+  return <BroadcastStatusRow address={address} />
+}
 
 export function PotAddView({
   view,
@@ -233,10 +308,10 @@ export function PotAddView({
       : []),
   ]
   return (
-    <div className="ww-pay__form" style={{ marginTop: 16 }}>
-      <Card radius={16} padding={16}>
-        <span className="zkm-field__label">From your balance</span>
-        <div className="ww-pot-hero" style={{ padding: "12px 0 0" }}>
+    <div className="ww-pay__form" style={{ marginTop: 16, gap: 12 }}>
+      <Card radius={20} padding={14}>
+        <b className="ww-pot-card-title">From your balance</b>
+        <div className="ww-pot-hero ww-pot-hero--lg" style={{ padding: "8px 0 0" }}>
           <HeroAmountInput
             label="Amount"
             value={amount}
@@ -246,7 +321,7 @@ export function PotAddView({
           <span className="ww-pot-hint">
             Available: {dollars(Number(walletBalance) || 0, { cents: true })}
           </span>
-          <div className="zkm-amount-chips ww-pot-chips">
+          <div className="zkm-amount-chips ww-pot-chips" style={{ marginTop: 6 }}>
             {chips.map((c) => (
               <button
                 key={c.label}
@@ -269,30 +344,31 @@ export function PotAddView({
           />
         </div>
       </Card>
-      <Card radius={16} padding={16}>
-        <span className="zkm-field__label">From an Ethereum wallet</span>
-        <span className="ww-pot-hint" style={{ display: "block", marginTop: 6 }}>
+      <Card radius={20} padding={14}>
+        <b className="ww-pot-card-title">From an Ethereum wallet</b>
+        <span
+          className="ww-pot-hint"
+          style={{ display: "block", margin: "6px 0 12px", fontSize: 13 }}
+        >
           Your own address for this pot. Money sent here counts as yours.
         </span>
         {depositAddress ? (
-          <button
-            type="button"
-            className="zkm-btn-reset ww-pot-address"
-            title={depositAddress.address}
-            aria-label={copied ? "Address copied" : "Copy address"}
-            onClick={() => onCopy(depositAddress.address)}
-          >
-            <L1AddressText address={depositAddress.address} />
-          </button>
+          <>
+            <CopyField
+              text={shortAddress(depositAddress.address)}
+              mono
+              copied={copied}
+              onCopy={() => onCopy(depositAddress.address)}
+            />
+            <div style={{ marginTop: 10 }}>
+              <DepositStatus address={depositAddress.address} ready={depositAddress.ready} />
+            </div>
+          </>
         ) : (
-          <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
+          <span className="ww-pot-hint" style={{ display: "block" }}>
             Getting your address…
           </span>
         )}
-        {depositAddress && !depositAddress.ready && (
-          <BroadcastStatusRow address={depositAddress.address} />
-        )}
-        {copied && <span className="ww-pot-hint">Copied.</span>}
       </Card>
     </div>
   )
@@ -315,9 +391,13 @@ export function PotProposeView({
       : `Anything that moves the pot needs ${view.who(0)} to approve.`
     : `Anything that moves the pot needs ${view.need} of ${view.memberCount} to approve, and you count as the first.`
   const option = (icon: string, label: string, description: string, pick: PotComposer) => (
-    <div className="ww-pay__summary" style={{ padding: 12 }}>
+    <div className="ww-pot-tile">
       <SettingsRow
-        icon={icon}
+        leading={
+          <span className="ww-pot-tile__icon">
+            <Icon name={icon} size={20} color="#fff" />
+          </span>
+        }
         label={label}
         labelSize={15}
         description={description}
@@ -327,18 +407,18 @@ export function PotProposeView({
     </div>
   )
   return (
-    <div className="ww-pay__form" style={{ marginTop: 16, flex: 1 }}>
-      <span className="ww-pot-hint" style={{ fontSize: 13 }}>
+    <div className="ww-pay__form" style={{ marginTop: 8, gap: 12, flex: 1 }}>
+      <span className="ww-pot-hint" style={{ fontSize: 14, marginBottom: 4 }}>
         {rule}
       </span>
       {option(
-        "arrow-right",
+        "arrow-right-line",
         view.groupTab ? "Pay someone in the group" : "Pay someone",
         "Cover a booking or a bill.",
         "pay",
       )}
       {option("download", "Pay out and close", "Split what is left between members.", "close")}
-      {option("reply", "Refund everyone", "Each person gets back what they added.", "refund")}
+      {option("undo-line", "Refund everyone", "Each person gets back what they added.", "refund")}
       {view.groupTab && (
         <div className="ww-pay__summary" style={{ marginTop: "auto" }}>
           <span className="ww-pot-hint" style={{ fontSize: 13 }}>
@@ -405,7 +485,7 @@ export function PotPayView({
   }
 
   return (
-    <div className="ww-pay__form" style={{ marginTop: 16 }}>
+    <div className="ww-pay__form ww-group-form" style={{ marginTop: 8, gap: 16, flex: 1 }}>
       <div>
         <div className="ww-pot-label">
           <span className="zkm-field__label">To</span>
@@ -451,7 +531,7 @@ export function PotPayView({
           </div>
         )}
       </div>
-      <div className="ww-pot-hero" style={{ padding: 0 }}>
+      <div className="ww-pot-hero ww-pot-hero--lg" style={{ padding: 0 }}>
         <HeroAmountInput
           label="Amount"
           value={amount}
@@ -462,7 +542,7 @@ export function PotPayView({
           {amountError ?? `${view.fmt(view.funds.cash + view.funds.savings)} in the pot`}
         </span>
       </div>
-      <div className="ww-pay__summary">
+      <div className="ww-pay__summary ww-pot-summary--tight">
         <Row label="Comes out of" value="The pot's cash" />
         <Row label="Pot after" value={view.figure(after > 0n ? after : 0n)} />
         <Row label="Fee" value="Covered" />
@@ -478,20 +558,22 @@ export function PotPayView({
           {problem}
         </span>
       )}
-      <span className="ww-pot-hint" style={{ textAlign: "center" }}>
-        {approvalFooter(view)}
-      </span>
-      <PrimaryGradientButton
-        title={view.busy === "sign" ? "Proposing…" : "Propose and approve"}
-        isDisabled={
-          !!view.busy ||
-          !preview ||
-          !!problem ||
-          to === undefined ||
-          (to === ANYONE && other.trim() === "")
-        }
-        onClick={() => void submit()}
-      />
+      <div className="ww-pot-foot">
+        <span className="ww-pot-hint" style={{ textAlign: "center" }}>
+          {approvalFooter(view)}
+        </span>
+        <PrimaryGradientButton
+          title={view.busy === "sign" ? "Proposing…" : "Propose and approve"}
+          isDisabled={
+            !!view.busy ||
+            !preview ||
+            !!problem ||
+            to === undefined ||
+            (to === ANYONE && other.trim() === "")
+          }
+          onClick={() => void submit()}
+        />
+      </div>
     </div>
   )
 }
@@ -539,12 +621,13 @@ export function PotCloseView({
       : "Enter a valid amount for everyone")
 
   return (
-    <div className="ww-pay__form" style={{ marginTop: 16 }}>
-      <div className="ww-pot-hero" style={{ padding: 0 }}>
+    <div className="ww-pay__form" style={{ marginTop: 8, gap: 12, flex: 1 }}>
+      <div className="ww-pot-hero ww-group-hero" style={{ padding: "0 0 4px" }}>
         <span className="ww-pot-hero__label">{potLabel(view)}</span>
         <span className="ww-pot-hero__amount">{view.figure(payable > 0n ? payable : 0n)}</span>
       </div>
       <Segmented<CloseSplit>
+        pill
         options={[
           { value: "added", label: "As added" },
           { value: "equal", label: "Equal" },
@@ -563,7 +646,7 @@ export function PotCloseView({
         {view.params.members!.map((_, i) => {
           const net = settle ? netOf(i) : 0n
           return (
-            <div key={i} className="ww-pay__summary" style={{ padding: 12 }}>
+            <div key={i} className="ww-pot-tile">
               <MemberRow
                 seed={view.seed(i)}
                 label={view.who(i)}
@@ -609,14 +692,16 @@ export function PotCloseView({
           {problem}
         </span>
       )}
-      <span className="ww-pot-hint" style={{ textAlign: "center" }}>
-        The pot closes after this.{settle && tab ? " The tab shows everyone settled." : ""}
-      </span>
-      <PrimaryGradientButton
-        title={view.busy === "sign" ? "Proposing…" : "Propose payout"}
-        isDisabled={!!view.busy || !proposal || !!problem}
-        onClick={() => proposal && onPropose(proposal)}
-      />
+      <div className="ww-pot-foot">
+        <span className="ww-pot-hint" style={{ textAlign: "center" }}>
+          The pot closes after this.{settle && tab ? " The tab shows everyone settled." : ""}
+        </span>
+        <PrimaryGradientButton
+          title={view.busy === "sign" ? "Proposing…" : "Propose payout"}
+          isDisabled={!!view.busy || !proposal || !!problem}
+          onClick={() => proposal && onPropose(proposal)}
+        />
+      </div>
     </div>
   )
 }
@@ -662,7 +747,7 @@ export function PotRefundView({
   const problem =
     potShortfall(proposal, view.funds, view.fmt) ?? batchProblem(proposal, view.memberCount)
   return (
-    <div className="ww-pay__form" style={{ marginTop: 16 }}>
+    <div className="ww-pay__form" style={{ marginTop: 16, flex: 1 }}>
       <div className="ww-pay__summary">
         {amounts.map((amount, i) => (
           <MemberRow
@@ -678,14 +763,16 @@ export function PotRefundView({
           {problem}
         </span>
       )}
-      <span className="ww-pot-hint" style={{ textAlign: "center" }}>
-        Each person gets back what they added. The pot closes after this. {approvalFooter(view)}
-      </span>
-      <PrimaryGradientButton
-        title={view.busy === "sign" ? "Proposing…" : "Propose refund"}
-        isDisabled={!!view.busy || !!problem}
-        onClick={() => onPropose(proposal)}
-      />
+      <div className="ww-pot-foot">
+        <span className="ww-pot-hint" style={{ textAlign: "center" }}>
+          Each person gets back what they added. The pot closes after this. {approvalFooter(view)}
+        </span>
+        <PrimaryGradientButton
+          title={view.busy === "sign" ? "Proposing…" : "Propose refund"}
+          isDisabled={!!view.busy || !!problem}
+          onClick={() => onPropose(proposal)}
+        />
+      </div>
     </div>
   )
 }
@@ -711,6 +798,7 @@ export function PotProposalView({
   onDecline: () => void
   onNudge: () => void
 }) {
+  const [comment, setComment] = useState("")
   const p = group.proposal
   const signed = group.signers.includes(view.meIdx)
   const counted = view.creatorOnly ? (group.signers.includes(0) ? 1 : 0) : group.signers.length
@@ -733,8 +821,18 @@ export function PotProposalView({
       : after >= view.need
       ? " It runs right away."
       : ""
+  const onComment = view.groupTab?.onComment
+  // The comment rides the answer: it goes to the group's chat with the approval or decline.
+  const answer = (fn: () => void) => () => {
+    const text = comment.trim()
+    if (text && onComment) {
+      void onComment(text).catch((e) => console.warn("[pots] comment not sent", e))
+      setComment("")
+    }
+    fn()
+  }
   return (
-    <div className="ww-pay__form" style={{ marginTop: 8 }}>
+    <div className="ww-pay__form ww-group-form" style={{ marginTop: 8, gap: 16, flex: 1 }}>
       <div className="ww-pot-hero" style={{ padding: 0, alignItems: "center" }}>
         <GradientInitialAvatar name={view.seed(group.proposer)} size={48} />
         <span className="ww-pot-hero__sub" style={{ fontSize: 13 }}>
@@ -772,51 +870,61 @@ export function PotProposalView({
           </div>
         ))}
       </Card>
+      {onComment && !approved && !signed && (
+        <TextField
+          label="Comment"
+          placeholder="Say something to the group"
+          value={comment}
+          onChange={setComment}
+        />
+      )}
       {problem && (
         <span className="ww-pot-hint" data-tone="pink">
           {problem}
         </span>
       )}
-      {!approved && !signed && !problem && (
-        <span className="ww-pot-hint" style={{ textAlign: "center" }}>
-          Your approval makes it {after} of {view.need}.{effect}
-        </span>
-      )}
-      {approved ? (
-        <PrimaryGradientButton
-          title={view.busy === "execute" ? "Running…" : "Run it now"}
-          isDisabled={!!view.busy}
-          onClick={onRun}
-        />
-      ) : signed ? (
-        <>
+      <div className="ww-pot-foot">
+        {!approved && !signed && !problem && (
+          <span className="ww-pot-hint" style={{ textAlign: "center" }}>
+            Your approval makes it {after} of {view.need}.{effect}
+          </span>
+        )}
+        {approved ? (
           <PrimaryGradientButton
-            title="Approved. Waiting for others"
-            buttonStyle="dark"
-            isDisabled
-          />
-          <PrimaryGradientButton
-            title="Nudge"
-            buttonStyle="dark"
-            isDisabled={!!view.busy || !canNudge}
-            onClick={onNudge}
-          />
-        </>
-      ) : (
-        <>
-          <PrimaryGradientButton
-            title={view.busy === "sign" || view.busy === "execute" ? "Approving…" : "Approve"}
-            isDisabled={!!view.busy || !!problem}
-            onClick={onApprove}
-          />
-          <PrimaryGradientButton
-            title="Decline"
-            buttonStyle="dark"
+            title={view.busy === "execute" ? "Running…" : "Run it now"}
             isDisabled={!!view.busy}
-            onClick={onDecline}
+            onClick={onRun}
           />
-        </>
-      )}
+        ) : signed ? (
+          <>
+            <PrimaryGradientButton
+              title="Approved. Waiting for others"
+              buttonStyle="dark"
+              isDisabled
+            />
+            <PrimaryGradientButton
+              title="Nudge"
+              buttonStyle="dark"
+              isDisabled={!!view.busy || !canNudge}
+              onClick={onNudge}
+            />
+          </>
+        ) : (
+          <>
+            <PrimaryGradientButton
+              title={view.busy === "sign" || view.busy === "execute" ? "Approving…" : "Approve"}
+              isDisabled={!!view.busy || !!problem}
+              onClick={answer(onApprove)}
+            />
+            <PrimaryGradientButton
+              title="Decline"
+              buttonStyle="dark"
+              isDisabled={!!view.busy}
+              onClick={answer(onDecline)}
+            />
+          </>
+        )}
+      </div>
     </div>
   )
 }

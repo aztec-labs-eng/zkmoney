@@ -37,7 +37,7 @@
     },
     {
       "action": "click",
-      "text": "On its own, not in a group",
+      "text": "Who can add",
       "exact": true
     },
     {
@@ -62,6 +62,11 @@
     },
     {
       "action": "click",
+      "text": "Who can add",
+      "exact": true
+    },
+    {
+      "action": "click",
       "text": "Moving money needs",
       "exact": true
     },
@@ -70,11 +75,6 @@
       "role": "button",
       "name": "Just me",
       "exact": true
-    },
-    {
-      "action": "scroll",
-      "selector": ".ww-modal",
-      "top": 0
     },
     {
       "action": "screenshot",

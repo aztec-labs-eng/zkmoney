@@ -14,7 +14,7 @@ import {
   potStatusSnapshot,
 } from "@obsidion/front-core"
 import {
-  DoubleCheckIcon,
+  Icon,
   PrimaryGradientButton,
   RowChevron,
   ScreenNavBar,
@@ -114,6 +114,9 @@ const LIVE_REFRESH_MS = 20_000
 /** How long after the refund date a wallet waits before pushing slots, so the chain has passed it. */
 const REFUND_DATE_MARGIN_S = 300n
 const NUDGE_EVERY_MS = 60 * 60 * 1000
+
+/** Money at the pot's addresses that no member's address accounts for. */
+const ANONYMOUS = ["#8e8e99", "#5f5f6b"] as const
 
 const declinedKey = (pot: string) => `webwallet.pot.declined.${pot.toLowerCase()}`
 const nudgedKey = (hash: string) => `webwallet.pot.nudged.${hash.toLowerCase()}`
@@ -664,8 +667,10 @@ export function SplitLinkScreen({
       : []
     return (
       <Shell host={host} title={potLabel(view)} onBack={leave}>
-        <div className="ww-pot-hero" style={{ alignItems: "center" }}>
-          <DoubleCheckIcon size={40} />
+        <div className="ww-pot-hero ww-group-hero" style={{ alignItems: "center", paddingTop: 8 }}>
+          <span className="ww-group-done" style={{ margin: "0 0 12px" }}>
+            <Icon name="check" size={32} color="var(--accent-green)" />
+          </span>
           <span className="ww-pot-hero__sub" style={{ fontSize: 13 }}>
             The {params.name ? potLabel(view) : "pot"}{" "}
             {status.ended === "closed" ? "paid out" : "refunded everyone"}
@@ -695,7 +700,7 @@ export function SplitLinkScreen({
           ))}
           {ending && (
             <div style={{ borderTop: "1px solid var(--border-hairline)", paddingTop: 12 }}>
-              <Row label="Approved by" value={approvers.join(", ")} />
+              <Row label="Approved by" value={approvers.join(", ")} plain />
               {ending.proposal.settles && (
                 <Row label="Group tab" value="Settled in the payout" tone="green" />
               )}
@@ -707,7 +712,7 @@ export function SplitLinkScreen({
             {fmt(late)} arrived after the pot closed.
           </span>
         )}
-        <div style={{ marginTop: "auto", padding: "24px 0 0" }}>
+        <div className="ww-pot-foot">
           <PrimaryGradientButton
             title={groupId ? "Back to the group" : "Done"}
             onClick={() => (groupId ? navigate(groupRoute(groupId)) : leave())}
@@ -746,9 +751,9 @@ export function SplitLinkScreen({
       host={host}
       title={title}
       onBack={leave}
-      trailing={<TopNavIconButton icon="share" ariaLabel="Share pot link" onClick={share} />}
+      trailing={<TopNavIconButton icon="upload-line" ariaLabel="Share pot link" onClick={share} />}
     >
-      <div className="ww-pot-hero" style={{ paddingTop: 8 }}>
+      <div className="ww-pot-hero ww-group-hero" style={{ paddingTop: 8 }}>
         <span className="ww-pot-hero__label">In the pot</span>
         <span className="ww-pot-hero__amount">{figure(held)}</span>
         {goalLine && (
@@ -787,7 +792,7 @@ export function SplitLinkScreen({
           {locked}
         </span>
       )}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 16 }}>
+      <div className="ww-group-pot__buttons" style={{ marginTop: 16 }}>
         <PrimaryGradientButton
           title="Add to the pot"
           isDisabled={!!locked || !!busy}
@@ -868,7 +873,8 @@ export function SplitLinkScreen({
           {unmatched > 0n && (
             <MemberRow
               seed="?"
-              label="Not matched to a member"
+              label="Anonymous"
+              colors={ANONYMOUS}
               trailing={<span className="ww-pot-row__amount">{figure(unmatched)}</span>}
             />
           )}
@@ -885,9 +891,11 @@ export function SplitLinkScreen({
           />
         </div>
       )}
-      <span className="ww-pot-hint" style={{ textAlign: "center", marginTop: 24 }}>
-        {decides} Pay out, pay someone or refund from Propose.
-      </span>
+      <div className="ww-pot-foot">
+        <span className="ww-pot-hint" style={{ textAlign: "center" }}>
+          {decides} Pay out, pay someone or refund from Propose.
+        </span>
+      </div>
     </Shell>
   )
 }
@@ -922,7 +930,7 @@ function Shell({
   if (host === "app") {
     return (
       <div className="ww-pot-page">
-        <section className="ww-pot-card">{inner}</section>
+        <section className="ww-pot-card ww-pot-card--fill">{inner}</section>
       </div>
     )
   }

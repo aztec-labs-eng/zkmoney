@@ -72,7 +72,13 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   CopyableLinkRow: () => null,
-  DoubleCheckIcon: () => null,
+  ScreenNavBar: ({ title, subtitle }: { title: string; subtitle?: string }) => (
+    <header>
+      <h1>{title}</h1>
+      <p>{subtitle}</p>
+    </header>
+  ),
+  TopNavIconButton: () => null,
   GradientToggle: ({ isOn, onChange }: { isOn: boolean; onChange?: (on: boolean) => void }) => (
     <button role="switch" aria-checked={isOn} onClick={() => onChange?.(!isOn)}>
       toggle
@@ -152,15 +158,11 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
     tokenService: { tokenAddress: { toString: () => "0xtoken" } },
   }),
 }))
-vi.mock("../src/ui/screens/PotsScreen", () => ({ PotsScreen: () => null }))
-vi.mock("../src/ui/PayModalChrome", () => ({
-  PayModalChrome: ({ title, subtitle }: { title: string; subtitle: React.ReactNode }) => (
-    <header>
-      <h1>{title}</h1>
-      <p>{subtitle}</p>
-    </header>
-  ),
+vi.mock("../src/features/paylink/PotComposers", () => ({
+  CopyField: ({ text }: { text: string }) => <span>{text}</span>,
 }))
+vi.mock("../src/features/group/groupPot", () => ({ ProgressBar: () => null }))
+vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => true }))
 vi.mock("../src/ui/StageProgress", () => ({ StageProgress: () => null }))
 vi.mock("../src/ui/hooks", () => ({
   useBack: () => () => {},

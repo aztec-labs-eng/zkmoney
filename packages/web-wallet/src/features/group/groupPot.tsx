@@ -37,7 +37,7 @@ import { paylinkEscrowAddress } from "../paylink/potRoster"
 import { decodeSplitFragment } from "../paylink/splitLink"
 import { money } from "./balanceRows"
 import { ProposalCard } from "./GroupFeedItem"
-import { announcePayoutSettlement, ledgerStore, pendingRoundId } from "./groupActions"
+import { announcePayoutSettlement, ledgerStore, pendingRoundId, sendMessage } from "./groupActions"
 import { groupRoute } from "./groupManifest"
 import { listGroups, loadGroup, normalizeTag, rosterTags, type GroupRecord } from "./groupStore"
 
@@ -300,6 +300,7 @@ export function GroupPotCard({ group, desk }: { group: GroupRecord; desk?: boole
         <PrimaryGradientButton
           title="Propose"
           buttonStyle="dark"
+          style={{ background: "rgba(255, 255, 255, 0.08)" }}
           onClick={() => open({ potScreen: "propose" })}
         />
       </div>
@@ -319,19 +320,23 @@ function SavingsRate({ lower }: { lower?: boolean }) {
 export function GroupPotProposals({ group, desk }: { group: GroupRecord; desk?: boolean }) {
   const navigate = useNavigate()
   const pot = useGroupPots([group.groupId]).get(group.groupId)
+  const [later, setLater] = useState<ReadonlySet<string>>(() => new Set())
   if (!pot || pot.ended || pot.proposals.length === 0) return null
   return (
     <>
-      {pot.proposals.map((p) => (
-        <ProposalCard
-          key={p.hash}
-          proposal={p}
-          need={pot.need}
-          potName={pot.name}
-          desk={!!desk}
-          onOpen={() => navigate(pot.path, { state: { proposal: p.hash } })}
-        />
-      ))}
+      {pot.proposals
+        .filter((p) => !later.has(p.hash))
+        .map((p) => (
+          <ProposalCard
+            key={p.hash}
+            proposal={p}
+            need={pot.need}
+            potName={pot.name}
+            desk={!!desk}
+            onOpen={() => navigate(pot.path, { state: { proposal: p.hash } })}
+            {...(desk ? { onLater: () => setLater(new Set(later).add(p.hash)) } : {})}
+          />
+        ))}
     </>
   )
 }
@@ -388,6 +393,7 @@ export function usePotGroupTab(params: PaylinkParams | null): PotGroupTab | unde
   const tab: PotGroupTab = {
     name: group.name ?? "the group",
     onOpenChat: () => navigate(groupRoute(group.groupId, "chat")),
+    onComment: (text) => sendMessage(group, myPotTag(), text).then(() => undefined),
   }
   if (!ledger) return tab
   let nets

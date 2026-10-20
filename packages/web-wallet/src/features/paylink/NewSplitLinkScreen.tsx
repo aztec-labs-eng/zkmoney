@@ -23,7 +23,9 @@ import {
   GradientToggle,
   Icon,
   PrimaryGradientButton,
+  ScreenNavBar,
   TextField,
+  TopNavIconButton,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
@@ -37,7 +39,9 @@ import type { CreateStage, PaymentLink } from "./types"
 import { rememberLink } from "./linkRecords"
 import { inviteRowState, useInviteResend, type InviteDelivery } from "./inviteResend"
 import { createSplitLink, type PotSettings } from "./splitLink"
-import { NewPotForm, potDateLabel } from "./NewPotForm"
+import { NewPotForm, potDateLabel, type PotFormDraft } from "./NewPotForm"
+import { CopyField } from "./PotComposers"
+import { ProgressBar } from "../group/groupPot"
 import {
   clampPotName,
   clearPotDraft,
@@ -53,9 +57,9 @@ import {
 } from "./potDraft"
 import { sendPotInvites, sharePotWithMembers, type PotShareOutcome } from "./splitShare"
 import { usePaylinkDeps } from "./usePaylinkDeps"
-import { PotsScreen } from "../../ui/screens/PotsScreen"
-import { PayModalChrome } from "../../ui/PayModalChrome"
 import { StageProgress } from "../../ui/StageProgress"
+import { StyledQr } from "../../ui/StyledQr"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack, useCopy } from "../../ui/hooks"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
@@ -90,8 +94,8 @@ const stages: { key: CreateStage; label: string }[] = [
   { key: "submitting", label: "Submitting to the network" },
 ]
 
-const phaseSubtitle = (phase: Exclude<Phase, "success">): string | undefined => {
-  if (phase === "details") return undefined
+const phaseSubtitle = (phase: Phase): string | undefined => {
+  if (phase === "details" || phase === "success") return undefined
   if (phase === "waiting") return "The pot starts as soon as everyone is in"
   if (phase === "confirm") return "Review and create"
   return "Creating the pot"
@@ -131,8 +135,7 @@ function potXmtpDeps(tokenAddress: string | undefined) {
 type JoinState = { status: PaymentRequest["status"]; signingPubkey?: string }
 
 /**
- * Create a pot as a modal over the Groups & Links page: name it, pick the payout policy and the
- * members. The roster commits to each member's pot-signing key, so a member is seatable once that
+ * Create a pot on a page of its own: name it, pick the payout policy and the members. The roster commits to each member's pot-signing key, so a member is seatable once that
  * key is known: contacts connected by handshake already carry it and are seated on pick, and a
  * roster of those starts the pot at once, with nothing on chain until the first contribution.
  * Anyone without a key is invited (XMTP invitation or invite link) and seated when their join
@@ -159,6 +162,10 @@ export function NewSplitLinkScreen() {
   const [inviteOutcomes, setInviteOutcomes] = useState<Record<string, InviteDelivery>>({})
   const resend = useInviteResend()
   const [busy, setBusy] = useState(false)
+  const [preview, setPreview] = useState<PotFormDraft>({})
+  const phone = usePhoneLayout()
+  // Sends the new pot to members' chats; `only` narrows it to the ones it missed.
+  const shareAgain = useRef<((only?: PotDraftMember[]) => Promise<PotShareOutcome[]>) | null>(null)
   const { copied, copy } = useCopy()
   const { copied: inviteCopied, copy: copyInvite } = useCopy()
   const { contacts, refresh: refreshContacts } = useContactsDirectory()
@@ -453,14 +460,10 @@ export function NewSplitLinkScreen() {
       // fallback for any member the announce couldn't reach.
       const xmtp = potXmtpDeps(deps?.tokenService?.tokenAddress?.toString())
       if (xmtp) {
-        void sharePotWithMembers(
-          draft.draftId,
-          targets,
-          created.url,
-          members.length,
-          xmtp,
-          potName,
-        ).then(setShareOutcomes)
+        const share = (only: PotDraftMember[] = targets) =>
+          sharePotWithMembers(draft.draftId, only, created.url, members.length, xmtp, potName)
+        shareAgain.current = share
+        void share().then(setShareOutcomes)
       } else {
         setShareOutcomes(targets.map((m) => ({ ...m, delivered: false })))
       }
@@ -479,12 +482,6 @@ export function NewSplitLinkScreen() {
     if (status === "declined") return "Declined"
     return "Invited…"
   }
-
-  const potAvatar = (
-    <span className="ww-send-option__icon">
-      <Icon name="person" size={24} color="#fff" />
-    </span>
-  )
 
   /** Optional, and capped in BYTES: the wire measures a name in UTF-8, so a name of emoji runs out
    *  long before 48 characters. The counter only appears once that matters. */
@@ -570,334 +567,401 @@ export function NewSplitLinkScreen() {
     </div>
   )
 
-  return (
-    <>
-      <PotsScreen />
-      <div className="ww-modal-overlay">
-        <div className="ww-modal ww-pay" onClick={(e) => e.stopPropagation()}>
-          {!getConfig().splitLinksEnabled ? (
-            <>
-              <PayModalChrome title="Pot" subtitle="" onClose={back} avatar={potAvatar} />
-              <span className="ww-pot-hint">Pots aren't enabled in this build.</span>
-            </>
-          ) : phase === "success" && link ? (
-            <>
-              <PayModalChrome title="Pot created" subtitle={draftName} onClose={back} />
-              <div className="ww-pay__form">
-                <CopyableLinkRow url={link.url} copied={copied} onCopy={() => copy(link.url)} />
-                <PrimaryGradientButton
-                  title="Share link"
-                  buttonStyle="dark"
-                  onClick={() =>
-                    navigator.share
-                      ? void navigator.share({ title: draftName, url: link.url }).catch(() => {})
-                      : copy(link.url)
-                  }
-                />
-                <span className="ww-pot-hint" style={{ textAlign: "center" }}>
-                  This link is the pot's key. Share it only with members.
-                </span>
-                <div className="ww-pay__summary">
-                  {(shareOutcomes ?? selected.map((o) => ({ ...o, delivered: undefined }))).map(
-                    (o) =>
-                      memberRow(
-                        o.name,
-                        o.tag,
-                        <span className="ww-pot-row__status">
-                          {o.delivered === undefined
-                            ? "Sending…"
-                            : o.delivered
-                            ? "Sent ✓"
-                            : "Not delivered"}
-                        </span>,
-                      ),
-                  )}
-                </div>
-                {shareOutcomes?.some((o) => !o.delivered) && (
-                  <span className="ww-pot-hint">
-                    Some members couldn't be reached. Send them the link above.
-                  </span>
-                )}
-                <PrimaryGradientButton
-                  title="Go to the pot"
-                  onClick={() => navigate(`/pots/pot#${link.fragment}`, { replace: true })}
-                />
-              </div>
-            </>
-          ) : (
-            <>
-              <PayModalChrome
-                title="New pot"
-                subtitle={phaseSubtitle(phase as Exclude<Phase, "success">)}
-                onClose={back}
-                avatar={phase === "details" ? undefined : potAvatar}
-              />
+  const page = (
+    title: string,
+    body: React.ReactNode,
+    opts: { subtitle?: string; onBack?: () => void } = {},
+  ) => (
+    <div className="ww-pot-page">
+      <section className="ww-pot-card ww-pot-card--fill ww-group-shell">
+        <ScreenNavBar
+          title={title}
+          {...(opts.subtitle ? { subtitle: opts.subtitle } : {})}
+          leadingIcon="back"
+          onLeading={opts.onBack ?? back}
+        />
+        {body}
+      </section>
+    </div>
+  )
 
-              {phase === "details" && (
-                <NewPotForm
-                  memberCount={memberCount}
-                  decimals={decimals}
-                  busy={busy}
-                  disabled={!ready}
-                  submitLabel={
-                    busy
-                      ? allKeyed
-                        ? "Starting the pot…"
-                        : "Sending invites…"
-                      : allKeyed
-                      ? "Create pot"
-                      : selected.length > 0
-                      ? "Send invites"
-                      : "Continue with an invite link"
-                  }
-                  onSubmit={(formName, settings) => void startDraft(formName, settings)}
-                >
-                  <div>
-                    <div className="ww-pot-label">
-                      <span className="zkm-field__label">Members</span>
-                      <span className="ww-pot-label__count">
-                        {memberCount} of {MAX_MEMBERS}
-                      </span>
-                    </div>
-                    <div className="ww-pay__summary">
-                      <div className="ww-pot-row">
-                        <span className="ww-pot-row__who">You</span>
-                        <span className="ww-pot-row__status">Creator</span>
-                      </div>
-                      {selected.map((o) =>
-                        memberRow(
-                          o.name,
-                          o.tag,
-                          removeButton(o.name, () =>
-                            setSelected((prev) => prev.filter((p) => p.address !== o.address)),
-                          ),
-                          o.address,
-                        ),
-                      )}
-                      {memberCount < MAX_MEMBERS && (
-                        <ContactPicker
-                          contacts={contacts}
-                          refreshContacts={refreshContacts}
-                          exclude={excluded}
-                          placeholder="Search @tag to invite"
-                          onPick={(row) =>
-                            setSelected((prev) => [
-                              ...prev,
-                              {
-                                tag: row.tag,
-                                name: row.name,
-                                address: row.address,
-                                ...(row.potSigningPubkey
-                                  ? { signingPubkey: row.potSigningPubkey }
-                                  : {}),
-                              },
-                            ])
-                          }
-                        />
-                      )}
-                      <span className="ww-pot-hint">
-                        Set when you create the pot. Up to {MAX_MEMBERS} people.
-                      </span>
-                    </div>
-                  </div>
-                </NewPotForm>
-              )}
+  if (!getConfig().splitLinksEnabled) {
+    return page("Pot", <span className="ww-pot-hint">Pots aren't enabled in this build.</span>)
+  }
 
-              {phase === "waiting" && draft && (
-                <div className="ww-pay__form">
-                  {nameField(name, (next) => {
-                    setName(next)
-                    persistDraft({ ...draft, name: sanitizePotName(next) })
-                  })}
-                  <div className="ww-pay__summary">
-                    <div className="ww-pot-row">
-                      <span className="ww-pot-row__who">You</span>
-                      <span className="ww-pot-row__status">Creator</span>
-                    </div>
-                    {draft.members.map((m) => {
-                      const row = inviteRowState({
-                        joined: joined(m),
-                        joinLabel: joinLabel(m),
-                        delivery: inviteOutcomes[m.tag],
-                        resend: resend.stateFor(m.tag),
-                      })
-                      return memberRow(
-                        m.name,
-                        m.tag,
-                        <span className="ww-pot-row__status">
-                          <span data-tone={row.tone ?? (joined(m) ? "green" : undefined)}>
-                            {row.label}
-                          </span>
-                          {row.canResend && (
-                            <button
-                              type="button"
-                              className="zkm-btn-reset zkm-pressable ww-pot-row__action"
-                              disabled={row.resendDisabled}
-                              onClick={() => void resend.run(m.tag, () => inviteOne(draft, m))}
-                            >
-                              {row.resendLabel}
-                            </button>
-                          )}
-                          {removeButton(m.name, () => void removeMember(m))}
-                        </span>,
-                      )
-                    })}
-                    {linkJoiners.map((r) =>
-                      memberRow(
-                        r.contactTag,
-                        r.contactTag,
-                        <span className="ww-pot-row__status">
-                          <span data-tone={r.signingPubkey ? "green" : undefined}>
-                            {r.signingPubkey ? "Joined via link ✓" : "Joined, update needed"}
-                          </span>
-                          {removeButton(r.contactTag, () => void removeLinkJoiner(r))}
-                        </span>,
-                        r.id,
-                      ),
-                    )}
-                    {rosterSize < MAX_MEMBERS && (
-                      <ContactPicker
-                        contacts={contacts}
-                        refreshContacts={refreshContacts}
-                        exclude={excluded}
-                        placeholder="Invite another @tag"
-                        onPick={(row) => void inviteMore(row)}
-                      />
-                    )}
-                  </div>
-                  {inviteUrl && (
-                    <div>
-                      <div className="ww-pot-label">
-                        <span className="zkm-field__label">Invite link</span>
-                      </div>
-                      <CopyableLinkRow
-                        url={inviteUrl}
-                        copied={inviteCopied}
-                        onCopy={() => copyInvite(inviteUrl)}
-                      />
-                      <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
-                        Anyone with this link can join. Remove anyone you don't want before
-                        creating.
-                      </span>
-                    </div>
-                  )}
-                  {payoutRules(
-                    draft.mode === "creator-only",
-                    Math.min(draft.threshold, rosterSize),
-                    rosterSize,
-                    (on) => {
-                      const next: SplitPayoutMode = on ? "creator-only" : "multisig"
-                      persistDraft({ ...draft, mode: next })
-                    },
-                    () => {
-                      const t = Math.max(1, draft.threshold - 1)
-                      persistDraft({ ...draft, threshold: t })
-                    },
-                    () => {
-                      const t = Math.min(rosterSize, draft.threshold + 1)
-                      persistDraft({ ...draft, threshold: t })
-                    },
-                  )}
-                  <span className="ww-pot-hint">
-                    {leftOut.length > 0 && canCreate
-                      ? `The pot starts when ${leftOut.join(", ")} ${
-                          leftOut.length === 1 ? "joins" : "join"
-                        }. You can also start now with the ${seatCount} who are in.`
-                      : "You can still edit members while invites are out."}
-                  </span>
-                  {leftOut.length > 0 && canCreate && (
-                    <PrimaryGradientButton
-                      title={`Start without ${leftOut.length === 1 ? "them" : "the rest"}`}
-                      isDisabled={!ready}
-                      onClick={() => setPhase("confirm")}
-                    />
-                  )}
-                  <PrimaryGradientButton
-                    title="Discard draft"
-                    buttonStyle="dark"
-                    onClick={() => void discardDraft()}
-                  />
-                </div>
-              )}
-
-              {phase === "confirm" && draft && (
-                <div className="ww-pay__form">
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-pay__back"
-                    aria-label="Back"
-                    onClick={() => setPhase("waiting")}
-                  >
-                    <Icon name="chevron-left" size={14} color="var(--text-primary)" />
-                  </button>
-                  <div className="ww-pay__summary">
-                    {draftName && <ConfirmationSheetDetailRow label="Name" value={draftName} />}
-                    <ConfirmationSheetDetailRow
-                      label="Members"
-                      value={`You + ${[
-                        ...seatedMembers.map((o) => o.name),
-                        ...seatedJoiners.map((r) => `@${r.contactTag}`),
-                      ].join(", ")}`}
-                    />
-                    <ConfirmationSheetDetailRow
-                      label="Goal"
-                      value={
-                        draft.settings?.goal
-                          ? money(BigInt(draft.settings.goal), decimals) +
-                            (draft.settings.date ? ` by ${potDateLabel(draft.settings.date)}` : "")
-                          : "No goal"
-                      }
-                    />
-                    <ConfirmationSheetDetailRow
-                      label="Moving money needs"
-                      value={
-                        draft.mode === "creator-only"
-                          ? "Just me"
-                          : `${Math.min(draft.threshold, seatCount)} of ${seatCount}`
-                      }
-                    />
-                    <ConfirmationSheetDetailRow
-                      label="Savings"
-                      value={draft.settings?.savings === false ? "Off" : "On"}
-                    />
-                    {draft.settings?.goal && (
-                      <ConfirmationSheetDetailRow
-                        label="If the goal is missed"
-                        value={draft.settings.refundIfMissed ? "Refund everyone" : "Decide then"}
-                      />
-                    )}
-                  </div>
-                  {leftOut.length > 0 && (
-                    <span className="ww-pot-hint" data-tone="pink">
-                      {leftOut.join(", ")} {leftOut.length === 1 ? "has" : "have"} not joined.
-                      Starting now leaves them out for good: the roster cannot be changed
-                      afterwards.
-                    </span>
-                  )}
-                  <span className="ww-pot-hint">
-                    Creating sends the pot to each member's chat. It opens on its own when everyone
-                    has joined.
-                  </span>
-                  <PrimaryGradientButton
-                    title={ready ? "Create pot" : "Connecting…"}
-                    isDisabled={!ready}
-                    onClick={() => void create()}
-                  />
-                </div>
-              )}
-
-              {phase === "proving" && (
-                <div className="ww-pay__form">
-                  <StageProgress stages={stages} activeKey={stage} />
-                  <span className="ww-pay__warn" style={{ textAlign: "center" }}>
-                    Don't close this page until the pot is created
-                  </span>
-                </div>
-              )}
-            </>
+  if (phase === "success" && link) {
+    const goal = draft?.settings?.goal ? BigInt(draft.settings.goal) : undefined
+    const date = draft?.settings?.date
+    const pending = shareOutcomes === undefined
+    const missed = shareOutcomes?.filter((o) => !o.delivered) ?? []
+    const tags = (rows: { tag: string }[]) => rows.map((o) => `@${o.tag}`).join(", ")
+    return page(
+      "Pot created",
+      <div className="ww-pay__form" style={{ gap: 16, flex: 1 }}>
+        <div className="ww-receive__card" style={{ width: 280, gap: 6 }}>
+          <span className="ww-receive__eyebrow">Chip in</span>
+          <b className="ww-receive__tag">{draftName ?? "Pot"}</b>
+          <StyledQr value={link.url} size={180} label="Pot link" />
+          {goal && (
+            <span className="ww-receive__muted" style={{ marginTop: 0, fontSize: 13 }}>
+              Goal {money(goal, decimals)}
+              {date ? ` by ${potDateLabel(date)}` : ""}
+            </span>
           )}
         </div>
+        <CopyField
+          text={link.url.replace(/^https?:\/\//, "")}
+          copied={copied}
+          onCopy={() => void copy(link.url)}
+        />
+        <div className="ww-group-pot__buttons">
+          <PrimaryGradientButton
+            title="Share link"
+            buttonStyle="dark"
+            onClick={() =>
+              navigator.share
+                ? void navigator.share({ title: draftName, url: link.url }).catch(() => {})
+                : copy(link.url)
+            }
+          />
+          <PrimaryGradientButton
+            title="Send to contacts"
+            buttonStyle="dark"
+            isDisabled={pending || !shareAgain.current || missed.length === 0}
+            onClick={() => {
+              const share = shareAgain.current
+              if (!share) return
+              setShareOutcomes(undefined)
+              void share(selected.filter((m) => missed.some((o) => o.tag === m.tag))).then(
+                (retried) =>
+                  setShareOutcomes([
+                    ...(shareOutcomes ?? []).filter((o) => o.delivered),
+                    ...retried,
+                  ]),
+              )
+            }}
+          />
+        </div>
+        <span className="ww-pot-hint" style={{ textAlign: "center" }}>
+          This link is the pot's key. Share it only with members.{" "}
+          {pending
+            ? "Sending it to members…"
+            : missed.length > 0
+            ? `Couldn't reach ${tags(missed)}. Send again or share the link.`
+            : shareOutcomes.length > 0
+            ? `Sent to ${tags(shareOutcomes)}.`
+            : ""}
+        </span>
+        <div className="ww-pot-foot">
+          <PrimaryGradientButton
+            title="Go to the pot"
+            onClick={() => navigate(`/pots/pot#${link.fragment}`, { replace: true })}
+          />
+        </div>
+      </div>,
+    )
+  }
+
+  if (phase === "details") {
+    const form = (
+      <NewPotForm
+        memberCount={memberCount}
+        decimals={decimals}
+        busy={busy}
+        disabled={!ready}
+        hideContext={!phone}
+        who={memberCount === 1 ? "Pick members" : `${memberCount} members`}
+        onDraft={setPreview}
+        submitLabel={
+          busy
+            ? allKeyed
+              ? "Starting the pot…"
+              : "Sending invites…"
+            : allKeyed
+            ? "Create pot"
+            : selected.length > 0
+            ? "Send invites"
+            : "Continue with an invite link"
+        }
+        onSubmit={(formName, settings) => void startDraft(formName, settings)}
+        roster={
+          <div className="ww-pay__summary" style={{ gap: 10, padding: 12 }}>
+            <div className="ww-pot-row">
+              <span className="ww-pot-row__who">You</span>
+              <span className="ww-pot-row__status">Creator</span>
+            </div>
+            {selected.map((o) =>
+              memberRow(
+                o.name,
+                o.tag,
+                removeButton(o.name, () =>
+                  setSelected((prev) => prev.filter((p) => p.address !== o.address)),
+                ),
+                o.address,
+              ),
+            )}
+            {memberCount < MAX_MEMBERS && (
+              <ContactPicker
+                contacts={contacts}
+                refreshContacts={refreshContacts}
+                exclude={excluded}
+                placeholder="Search @tag to invite"
+                onPick={(row) =>
+                  setSelected((prev) => [
+                    ...prev,
+                    {
+                      tag: row.tag,
+                      name: row.name,
+                      address: row.address,
+                      ...(row.potSigningPubkey ? { signingPubkey: row.potSigningPubkey } : {}),
+                    },
+                  ])
+                }
+              />
+            )}
+            <span className="ww-pot-hint">
+              Set when you create the pot. Up to {MAX_MEMBERS} people.
+            </span>
+          </div>
+        }
+      />
+    )
+    if (phone) return page("New pot", form)
+    return (
+      <div className="ww-group-desk">
+        <section
+          className="ww-pot-card--fill"
+          style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 420 }}
+        >
+          <div className="ww-group-cluster" style={{ gap: 12 }}>
+            <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={back} />
+            <h1>New pot</h1>
+          </div>
+          {form}
+        </section>
+        <aside style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 64 }}>
+          <span className="ww-pot-hero__label">What people will see</span>
+          <div className="ww-group-card" style={{ padding: 20 }} inert>
+            <span className="ww-pot-hint" style={{ fontSize: 13 }}>
+              @{creatorTag} is collecting for
+            </span>
+            <b style={{ fontSize: 22 }}>{preview.name ?? "Your pot"}</b>
+            <div className="ww-pot-row">
+              <b className="ww-pot-row__amount" style={{ fontSize: 18 }}>
+                {money(0n, decimals, { cents: true })}
+              </b>
+              {preview.goal && (
+                <span className="ww-pot-hint" style={{ fontSize: 13 }}>
+                  of {money(preview.goal, decimals)}
+                  {preview.date ? ` by ${potDateLabel(preview.date)}` : ""}
+                </span>
+              )}
+            </div>
+            {preview.goal && <ProgressBar percent={0} />}
+            {preview.savingsRate && (
+              <span className="ww-pot-hint">Earns {preview.savingsRate} until it pays out.</span>
+            )}
+            <PrimaryGradientButton title="Add to the pot" />
+          </div>
+          <div className="ww-pay__summary" style={{ padding: 14, borderRadius: 16 }}>
+            <span className="ww-pot-hint" style={{ fontSize: 13 }}>
+              Pots are for collecting money for one thing. To share costs over time, start a group
+              instead.
+            </span>
+          </div>
+        </aside>
       </div>
-    </>
+    )
+  }
+
+  return page(
+    "New pot",
+    <>
+      {phase === "waiting" && draft && (
+        <div className="ww-pay__form">
+          {nameField(name, (next) => {
+            setName(next)
+            persistDraft({ ...draft, name: sanitizePotName(next) })
+          })}
+          <div className="ww-pay__summary">
+            <div className="ww-pot-row">
+              <span className="ww-pot-row__who">You</span>
+              <span className="ww-pot-row__status">Creator</span>
+            </div>
+            {draft.members.map((m) => {
+              const row = inviteRowState({
+                joined: joined(m),
+                joinLabel: joinLabel(m),
+                delivery: inviteOutcomes[m.tag],
+                resend: resend.stateFor(m.tag),
+              })
+              return memberRow(
+                m.name,
+                m.tag,
+                <span className="ww-pot-row__status">
+                  <span data-tone={row.tone ?? (joined(m) ? "green" : undefined)}>{row.label}</span>
+                  {row.canResend && (
+                    <button
+                      type="button"
+                      className="zkm-btn-reset zkm-pressable ww-pot-row__action"
+                      disabled={row.resendDisabled}
+                      onClick={() => void resend.run(m.tag, () => inviteOne(draft, m))}
+                    >
+                      {row.resendLabel}
+                    </button>
+                  )}
+                  {removeButton(m.name, () => void removeMember(m))}
+                </span>,
+              )
+            })}
+            {linkJoiners.map((r) =>
+              memberRow(
+                r.contactTag,
+                r.contactTag,
+                <span className="ww-pot-row__status">
+                  <span data-tone={r.signingPubkey ? "green" : undefined}>
+                    {r.signingPubkey ? "Joined via link ✓" : "Joined, update needed"}
+                  </span>
+                  {removeButton(r.contactTag, () => void removeLinkJoiner(r))}
+                </span>,
+                r.id,
+              ),
+            )}
+            {rosterSize < MAX_MEMBERS && (
+              <ContactPicker
+                contacts={contacts}
+                refreshContacts={refreshContacts}
+                exclude={excluded}
+                placeholder="Invite another @tag"
+                onPick={(row) => void inviteMore(row)}
+              />
+            )}
+          </div>
+          {inviteUrl && (
+            <div>
+              <div className="ww-pot-label">
+                <span className="zkm-field__label">Invite link</span>
+              </div>
+              <CopyableLinkRow
+                url={inviteUrl}
+                copied={inviteCopied}
+                onCopy={() => copyInvite(inviteUrl)}
+              />
+              <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
+                Anyone with this link can join. Remove anyone you don't want before creating.
+              </span>
+            </div>
+          )}
+          {payoutRules(
+            draft.mode === "creator-only",
+            Math.min(draft.threshold, rosterSize),
+            rosterSize,
+            (on) => {
+              const next: SplitPayoutMode = on ? "creator-only" : "multisig"
+              persistDraft({ ...draft, mode: next })
+            },
+            () => {
+              const t = Math.max(1, draft.threshold - 1)
+              persistDraft({ ...draft, threshold: t })
+            },
+            () => {
+              const t = Math.min(rosterSize, draft.threshold + 1)
+              persistDraft({ ...draft, threshold: t })
+            },
+          )}
+          <span className="ww-pot-hint">
+            {leftOut.length > 0 && canCreate
+              ? `The pot starts when ${leftOut.join(", ")} ${
+                  leftOut.length === 1 ? "joins" : "join"
+                }. You can also start now with the ${seatCount} who are in.`
+              : "You can still edit members while invites are out."}
+          </span>
+          {leftOut.length > 0 && canCreate && (
+            <PrimaryGradientButton
+              title={`Start without ${leftOut.length === 1 ? "them" : "the rest"}`}
+              isDisabled={!ready}
+              onClick={() => setPhase("confirm")}
+            />
+          )}
+          <PrimaryGradientButton
+            title="Discard draft"
+            buttonStyle="dark"
+            onClick={() => void discardDraft()}
+          />
+        </div>
+      )}
+
+      {phase === "confirm" && draft && (
+        <div className="ww-pay__form" style={{ flex: 1 }}>
+          <div className="ww-pay__summary">
+            {draftName && <ConfirmationSheetDetailRow label="Name" value={draftName} />}
+            <ConfirmationSheetDetailRow
+              label="Members"
+              value={`You + ${[
+                ...seatedMembers.map((o) => o.name),
+                ...seatedJoiners.map((r) => `@${r.contactTag}`),
+              ].join(", ")}`}
+            />
+            <ConfirmationSheetDetailRow
+              label="Goal"
+              value={
+                draft.settings?.goal
+                  ? money(BigInt(draft.settings.goal), decimals) +
+                    (draft.settings.date ? ` by ${potDateLabel(draft.settings.date)}` : "")
+                  : "No goal"
+              }
+            />
+            <ConfirmationSheetDetailRow
+              label="Moving money needs"
+              value={
+                draft.mode === "creator-only"
+                  ? "Just me"
+                  : `${Math.min(draft.threshold, seatCount)} of ${seatCount}`
+              }
+            />
+            <ConfirmationSheetDetailRow
+              label="Savings"
+              value={draft.settings?.savings === false ? "Off" : "On"}
+            />
+            {draft.settings?.goal && (
+              <ConfirmationSheetDetailRow
+                label="If the goal is missed"
+                value={draft.settings.refundIfMissed ? "Refund everyone" : "Decide then"}
+              />
+            )}
+          </div>
+          {leftOut.length > 0 && (
+            <span className="ww-pot-hint" data-tone="pink">
+              {leftOut.join(", ")} {leftOut.length === 1 ? "has" : "have"} not joined. Starting now
+              leaves them out for good: the roster cannot be changed afterwards.
+            </span>
+          )}
+          <div className="ww-pot-foot">
+            <span className="ww-pot-hint">
+              Creating sends the pot to each member's chat. It opens on its own when everyone has
+              joined.
+            </span>
+            <PrimaryGradientButton
+              title={ready ? "Create pot" : "Connecting…"}
+              isDisabled={!ready}
+              onClick={() => void create()}
+            />
+          </div>
+        </div>
+      )}
+
+      {phase === "proving" && (
+        <div className="ww-pay__form">
+          <StageProgress stages={stages} activeKey={stage} />
+          <span className="ww-pay__warn" style={{ textAlign: "center" }}>
+            Don't close this page until the pot is created
+          </span>
+        </div>
+      )}
+    </>,
+    {
+      ...(phaseSubtitle(phase) ? { subtitle: phaseSubtitle(phase) } : {}),
+      ...(phase === "confirm" ? { onBack: () => setPhase("waiting") } : {}),
+    },
   )
 }

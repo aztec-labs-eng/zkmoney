@@ -44,7 +44,7 @@
     },
     {
       "action": "waitFor",
-      "text": "Open chat",
+      "text": "Not now",
       "exact": true
     },
     {

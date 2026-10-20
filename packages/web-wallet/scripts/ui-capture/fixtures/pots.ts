@@ -69,7 +69,11 @@ const KEY_POINT = Point.fromString(
 )
 const PUBKEY = encodePotPubkey(KEY_POINT)
 
-const person = (tag: string, byte: string): GroupMember => ({ tag, address: field(byte), signerPubkey: PUBKEY })
+const person = (tag: string, byte: string): GroupMember => ({
+  tag,
+  address: field(byte),
+  signerPubkey: PUBKEY,
+})
 const MAYA = person("maya", "21")
 const SAM = person("sam", "22")
 const ADA = person("ada", "23")
@@ -104,7 +108,11 @@ export function fixtureEscrow(fragment: string): AztecAddress {
 /** Proposals the fixture counts as run: every one with enough signatures. */
 export function executedHashes(pot: PotFixture): Set<string> {
   const need = pot.status.mode === "creator-only" ? 1 : pot.status.threshold
-  return new Set(pot.proposals.filter((p) => p.signers.length >= need).map((p) => computePotProposalHash(p.proposal).toLowerCase()))
+  return new Set(
+    pot.proposals
+      .filter((p) => p.signers.length >= need)
+      .map((p) => computePotProposalHash(p.proposal).toLowerCase()),
+  )
 }
 
 function pot(input: {
@@ -160,7 +168,9 @@ function pot(input: {
       potTotal: input.ended ? 0n : slots.reduce((a, b) => a + b, 0n),
       held: usd(input.held),
       savingsShares: usd(input.savingsShares ?? "0"),
-      contributions: slots.map((amount, memberIndex) => ({ memberIndex, amount })).filter((c) => c.amount > 0n),
+      contributions: slots
+        .map((amount, memberIndex) => ({ memberIndex, amount }))
+        .filter((c) => c.amount > 0n),
       pendingPayouts: [],
       approvedActions: 0,
     },
@@ -186,6 +196,7 @@ function flightsPot(now: number, ended: boolean): PotFixture {
   const close = newPotProposal("close", 4, {
     salt: new Fr(0x6003n),
     shares: ["293.50", "253.50", "439.50", "253.50"].map(usd),
+    settles: { groupId: LISBON, round: "1" },
   })
   return pot({
     roster,
@@ -199,7 +210,9 @@ function flightsPot(now: number, ended: boolean): PotFixture {
     held: ended ? "0" : "1240",
     ...(ended ? { ended: "closed" as const } : {}),
     proposals: [
-      ...(ended ? [{ proposal: close, signers: [0, 1], at: now - HOUR }] : [{ proposal: payMaya, signers: [1], at: now - HOUR }]),
+      ...(ended
+        ? [{ proposal: close, signers: [0, 1], at: now - HOUR }]
+        : [{ proposal: payMaya, signers: [1], at: now - HOUR }]),
     ],
   })
 }
@@ -238,38 +251,87 @@ export function potsEntryPath(entry: string): string {
   return `/link#${fragment}`
 }
 
-function expense(e: Omit<GroupExpense, "groupId" | "signature" | "splitKind" | "recordedBy"> & { splitKind?: GroupExpense["splitKind"] }): GroupExpense {
+function expense(
+  e: Omit<GroupExpense, "groupId" | "signature" | "splitKind" | "recordedBy"> & {
+    splitKind?: GroupExpense["splitKind"]
+  },
+): GroupExpense {
   return { groupId: "", splitKind: "equal", recordedBy: e.payerTag, signature: "capture", ...e }
 }
 
 async function seedLedger(groupId: string, expenses: GroupExpense[]): Promise<void> {
-  for (const e of expenses) await GroupLedgerStore.get(webStorage).addExpense(groupId, { ...e, groupId })
+  for (const e of expenses)
+    await GroupLedgerStore.get(webStorage).addExpense(groupId, { ...e, groupId })
 }
 
 /** Thursday poker, Flat 4B and Five-a-side: rows for the Groups list. */
 async function seedOtherGroups(now: number): Promise<void> {
   const tags = (names: string[]) => names.map((tag, i) => person(tag, (0x10 + i).toString(16)))
   const groups = [
-    { groupId: "1787400000000-poker", name: "Thursday poker", members: [me(), ...tags(["theo", "nina", "omar", "lena", "kofi"])] },
+    {
+      groupId: "1787400000000-poker",
+      name: "Thursday poker",
+      members: [me(), ...tags(["theo", "nina", "omar", "lena", "kofi"])],
+    },
     { groupId: "1786800000000-flat", name: "Flat 4B", members: [me(), ...tags(["tom", "lena"])] },
-    { groupId: "1786200000000-fives", name: "Five-a-side", members: [me(), ...tags(["theo", "nina", "omar", "lena", "kofi", "tom", "ivy", "noor", "jun"])] },
+    {
+      groupId: "1786200000000-fives",
+      name: "Five-a-side",
+      members: [
+        me(),
+        ...tags(["theo", "nina", "omar", "lena", "kofi", "tom", "ivy", "noor", "jun"]),
+      ],
+    },
   ]
-  groups.forEach((g, i) => rememberGroup(accountLocalStorage, { ...g, role: "created", openedAt: now - (10 + i) * DAY }, now - (10 + i) * DAY))
+  groups.forEach((g, i) =>
+    rememberGroup(
+      accountLocalStorage,
+      { ...g, role: "created", openedAt: now - (10 + i) * DAY },
+      now - (10 + i) * DAY,
+    ),
+  )
   await seedLedger("1787400000000-poker", [
-    expense({ id: "poker-1", payerTag: DEMO_HANDLE, description: "Chips and snacks", amount: usd("72"), between: groups[0]!.members.map((m) => m.tag), recordedAt: now - 2 * DAY }),
+    expense({
+      id: "poker-1",
+      payerTag: DEMO_HANDLE,
+      description: "Chips and snacks",
+      amount: usd("72"),
+      between: groups[0]!.members.map((m) => m.tag),
+      recordedAt: now - 2 * DAY,
+    }),
   ])
   await seedLedger("1786800000000-flat", [
     ...Array.from({ length: 11 }, (_, i) =>
-      expense({ id: `flat-${i}`, payerTag: "tom", description: "Groceries", amount: usd("20"), between: ["tom", "lena"], recordedAt: now - (30 - i) * DAY }),
+      expense({
+        id: `flat-${i}`,
+        payerTag: "tom",
+        description: "Groceries",
+        amount: usd("20"),
+        between: ["tom", "lena"],
+        recordedAt: now - (30 - i) * DAY,
+      }),
     ),
-    expense({ id: "flat-11", payerTag: "lena", description: "Internet", amount: usd("127.50"), between: [DEMO_HANDLE, "tom", "lena"], recordedAt: now - 3 * DAY }),
+    expense({
+      id: "flat-11",
+      payerTag: "lena",
+      description: "Internet",
+      amount: usd("127.50"),
+      between: [DEMO_HANDLE, "tom", "lena"],
+      recordedAt: now - 3 * DAY,
+    }),
   ])
 }
 
 async function seedLisbon(now: number, openedAt?: number): Promise<void> {
   rememberGroup(
     accountLocalStorage,
-    { groupId: LISBON, name: "Lisbon trip", members: [me(), MAYA, SAM, ADA], role: "created", ...(openedAt ? { openedAt } : {}) },
+    {
+      groupId: LISBON,
+      name: "Lisbon trip",
+      members: [me(), MAYA, SAM, ADA],
+      role: "created",
+      ...(openedAt ? { openedAt } : {}),
+    },
     now - 2 * DAY,
   )
 }
@@ -277,20 +339,57 @@ async function seedLisbon(now: number, openedAt?: number): Promise<void> {
 async function seedLisbonLedger(now: number, flights: PotFixture): Promise<void> {
   const store = GroupLedgerStore.get(webStorage)
   const dinnerAt = now - 3 * HOUR
-  const dinner = expense({ id: "lisbon-dinner", payerTag: "sam", description: "Dinner at Taberna", amount: usd("186"), between: [DEMO_HANDLE, "maya", "sam", "ada"], recordedAt: dinnerAt })
+  const dinner = expense({
+    id: "lisbon-dinner",
+    payerTag: "sam",
+    description: "Dinner at Taberna",
+    amount: usd("186"),
+    between: [DEMO_HANDLE, "maya", "sam", "ada"],
+    recordedAt: dinnerAt,
+  })
   await seedLedger(LISBON, [dinner])
-  await store.addMessage(LISBON, { groupId: LISBON, id: "lisbon-msg-1", text: "Dinner was amazing. Put it on the tab", sentBy: "sam", sentAt: dinnerAt - MINUTE, signature: "capture" })
-  await store.addMessage(LISBON, { groupId: LISBON, id: "lisbon-msg-2", text: "Approving now. Get the window seats", sentBy: DEMO_HANDLE, sentAt: now - 30 * MINUTE, signature: "capture" })
+  await store.addMessage(LISBON, {
+    groupId: LISBON,
+    id: "lisbon-msg-1",
+    text: "Dinner was amazing. Put it on the tab",
+    sentBy: "sam",
+    sentAt: dinnerAt - MINUTE,
+    signature: "capture",
+  })
+  await store.addMessage(LISBON, {
+    groupId: LISBON,
+    id: "lisbon-msg-2",
+    text: "Approving now. Get the window seats",
+    sentBy: DEMO_HANDLE,
+    sentAt: now - 30 * MINUTE,
+    signature: "capture",
+  })
   const react = (targetId: string, symbol: "heart" | "thumbs", reactedBy: string, at: number) =>
-    store.addReaction(LISBON, { groupId: LISBON, targetId, symbol, action: "add", reactedBy, reactedAt: at, signature: "capture" })
-  for (const tag of ["maya", "ada", DEMO_HANDLE]) await react(dinner.id, "heart", tag, dinnerAt + MINUTE)
+    store.addReaction(LISBON, {
+      groupId: LISBON,
+      targetId,
+      symbol,
+      action: "add",
+      reactedBy,
+      reactedAt: at,
+      signature: "capture",
+    })
+  for (const tag of ["maya", "ada", DEMO_HANDLE])
+    await react(dinner.id, "heart", tag, dinnerAt + MINUTE)
   await react(dinner.id, "thumbs", "maya", dinnerAt + 2 * MINUTE)
   const ask = flights.proposals.find((p) => p.proposal.action === "pay")
   if (ask) {
     const hash = computePotProposalHash(ask.proposal).toLowerCase()
     for (const tag of ["sam", "ada"]) await react(hash, "thumbs", tag, now - 50 * MINUTE)
   }
-  await store.addPot(LISBON, { groupId: LISBON, potFragment: flights.fragment, name: "Flights", by: DEMO_HANDLE, startedAt: now - 26 * HOUR, signature: "capture" })
+  await store.addPot(LISBON, {
+    groupId: LISBON,
+    potFragment: flights.fragment,
+    name: "Flights",
+    by: DEMO_HANDLE,
+    startedAt: now - 26 * HOUR,
+    signature: "capture",
+  })
 }
 
 /** Signatures and the status snapshot the group screens read without opening the pot. */
@@ -305,16 +404,39 @@ async function seedPotStores(fixture: PotFixture, now: number): Promise<void> {
         memberIndex,
         pubkey: PUBKEY,
         signature: `0x${"ab".repeat(64)}`,
-        ...(memberIndex === 0 ? { mine: true } : { senderTag: fixture.params.memberTags![memberIndex] }),
+        ...(memberIndex === 0
+          ? { mine: true }
+          : { senderTag: fixture.params.memberTags![memberIndex] }),
         receivedAt: at + i * MINUTE,
       })
     }
   }
-  await PotStatusStore.get(webStorage).put(escrow, potStatusSnapshot({ fragment: fixture.fragment, name: fixture.params.name }, fixture.status, now))
+  await PotStatusStore.get(webStorage).put(
+    escrow,
+    potStatusSnapshot(
+      { fragment: fixture.fragment, name: fixture.params.name },
+      fixture.status,
+      now,
+    ),
+  )
 }
 
-function requestRow(row: Partial<PaymentRequest> & Pick<PaymentRequest, "id" | "contactTag" | "direction" | "status" | "createdAt">): PaymentRequest {
-  return { amount: 0, asset: "DAI", kind: "contact", amountAtomic: "0", tokenDecimals: 18, invite: "split-pot", potKind: "group", potName: "Lisbon trip", networkId: getConfig().network, ...row }
+function requestRow(
+  row: Partial<PaymentRequest> &
+    Pick<PaymentRequest, "id" | "contactTag" | "direction" | "status" | "createdAt">,
+): PaymentRequest {
+  return {
+    amount: 0,
+    asset: "DAI",
+    kind: "contact",
+    amountAtomic: "0",
+    tokenDecimals: 18,
+    invite: "split-pot",
+    potKind: "group",
+    potName: "Lisbon trip",
+    networkId: getConfig().network,
+    ...row,
+  }
 }
 
 async function seedRequests(rows: PaymentRequest[]): Promise<void> {
@@ -327,7 +449,14 @@ async function seedContacts(): Promise<void> {
   const contacts = ContactStorage.get(webStorage, contactsWriteLock)
   await contacts.initialize()
   await contacts.addEntries(
-    [MAYA, SAM, ADA].map((m) => ({ name: m.tag, tag: m.tag, address: m.address!, addressKind: "aztec-l2" as const, verified: true, potSigningPubkey: PUBKEY })),
+    [MAYA, SAM, ADA].map((m) => ({
+      name: m.tag,
+      tag: m.tag,
+      address: m.address!,
+      addressKind: "aztec-l2" as const,
+      verified: true,
+      potSigningPubkey: PUBKEY,
+    })),
   )
 }
 
@@ -341,16 +470,47 @@ export async function seedPots(variant: Variant): Promise<void> {
   if (variant === "setup") {
     await seedLisbon(now)
     await seedRequests([
-      requestRow({ id: potInviteRequestId(LISBON, "maya"), contactTag: "maya", direction: "outgoing", status: "accepted", createdAt: now - 5 * MINUTE, signingPubkey: PUBKEY }),
-      requestRow({ id: potInviteRequestId(LISBON, "sam"), contactTag: "sam", direction: "outgoing", status: "pending", createdAt: now - 5 * MINUTE }),
-      requestRow({ id: potInviteRequestId(LISBON, "ada"), contactTag: "ada", direction: "outgoing", status: "pending", createdAt: now - 5 * MINUTE }),
+      requestRow({
+        id: potInviteRequestId(LISBON, "maya"),
+        contactTag: "maya",
+        direction: "outgoing",
+        status: "accepted",
+        createdAt: now - 5 * MINUTE,
+        signingPubkey: PUBKEY,
+      }),
+      requestRow({
+        id: potInviteRequestId(LISBON, "sam"),
+        contactTag: "sam",
+        direction: "outgoing",
+        status: "pending",
+        createdAt: now - 5 * MINUTE,
+      }),
+      requestRow({
+        id: potInviteRequestId(LISBON, "ada"),
+        contactTag: "ada",
+        direction: "outgoing",
+        status: "pending",
+        createdAt: now - 5 * MINUTE,
+      }),
     ])
     return
   }
   if (variant === "invited") {
-    const link = groupManifestUrl(location.origin, { groupId: LISBON, name: "Lisbon trip", members: [MAYA, me(), SAM, ADA] })
+    const link = groupManifestUrl(location.origin, {
+      groupId: LISBON,
+      name: "Lisbon trip",
+      members: [MAYA, me(), SAM, ADA],
+    })
     await seedRequests([
-      requestRow({ id: potInviteRequestId(LISBON, DEMO_HANDLE), contactTag: "maya", direction: "incoming", status: "pending", createdAt: now - 5 * MINUTE, link, note: "Group invite: Lisbon trip (4 members)" }),
+      requestRow({
+        id: potInviteRequestId(LISBON, DEMO_HANDLE),
+        contactTag: "maya",
+        direction: "incoming",
+        status: "pending",
+        createdAt: now - 5 * MINUTE,
+        link,
+        note: "Group invite: Lisbon trip (4 members)",
+      }),
     ])
     // What the group has already shared with the roster before this member answers.
     const flights = flightsPot(now, false)
@@ -366,7 +526,27 @@ export async function seedPots(variant: Variant): Promise<void> {
   chipInPot()
   await seedLisbonLedger(now, flights)
   for (const fixture of [flights, gift]) await seedPotStores(fixture, now)
-  rememberLink(accountLocalStorage, { fragment: flights.fragment, flavor: "split", role: "created", detail: "4 members", name: "Flights" }, now - 26 * HOUR)
-  rememberLink(accountLocalStorage, { fragment: gift.fragment, flavor: "split", role: "created", detail: "3 members", name: "Sam's 30th gift" }, now - 5 * DAY)
+  rememberLink(
+    accountLocalStorage,
+    {
+      fragment: flights.fragment,
+      flavor: "split",
+      role: "created",
+      detail: "4 members",
+      name: "Flights",
+    },
+    now - 26 * HOUR,
+  )
+  rememberLink(
+    accountLocalStorage,
+    {
+      fragment: gift.fragment,
+      flavor: "split",
+      role: "created",
+      detail: "3 members",
+      name: "Sam's 30th gift",
+    },
+    now - 5 * DAY,
+  )
   if (variant === "contacts") await seedContacts()
 }

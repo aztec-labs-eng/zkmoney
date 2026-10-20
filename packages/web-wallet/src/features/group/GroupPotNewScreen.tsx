@@ -83,10 +83,11 @@ export function GroupPotNewScreen() {
   }
 
   return (
-    <GroupShell title="New pot" onBack={back}>
+    <GroupShell title="New pot" onBack={back} className="ww-pot-card--fill">
       <NewPotForm
         groupName={group.name ?? "the group"}
         memberCount={group.members.length}
+        who={`All ${group.members.length} members`}
         decimals={decimals}
         busy={busy}
         disabled={!deps || waiting.length > 0}

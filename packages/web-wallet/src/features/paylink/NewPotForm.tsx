@@ -1,22 +1,16 @@
 /**
  * The one new-pot form, for a pot on its own or one started in a group: what it is for, an optional
- * goal and date, and the settings rows. The roster is the caller's; it renders as `children`.
+ * goal and date, and the settings rows. The roster is the caller's, opened from "Who can add".
  */
 import { useEffect, useState, type ReactNode } from "react"
 import { money, parseEscrowAmount, POT_NAME_MAX_BYTES, sanitizePotName } from "@obsidion/front-core"
-import {
-  ComingSoonPill,
-  PrimaryGradientButton,
-  RowChevron,
-  SettingsRow,
-  TextField,
-} from "@obsidion/web-ds"
+import { ComingSoonPill, PrimaryGradientButton, RowChevron, TextField } from "@obsidion/web-ds"
 import { decimalInput } from "../../ui/format"
 import { clampPotName, potNameBytes } from "./potDraft"
 import { potSavingsToken, type PotSettings } from "./splitLink"
 import { useLiveSavingsApy } from "../savings/savingsGateway"
 
-type Row = "needs" | "savings" | "missed"
+type Row = "who" | "needs" | "savings" | "missed"
 
 /** End of the picked day, local time, in unix seconds. */
 export function potDateSeconds(day: string): number | undefined {
@@ -73,6 +67,15 @@ export function HeroAmountInput({
   )
 }
 
+/** What the form holds so far, for a preview of the pot. */
+export interface PotFormDraft {
+  name?: string
+  goal?: bigint
+  date?: number
+  /** "4.5% a year" while savings are on and the rate is known. */
+  savingsRate?: string
+}
+
 export interface NewPotFormProps {
   /** Set for a pot started in a group. */
   groupName?: string
@@ -83,9 +86,47 @@ export interface NewPotFormProps {
   /** Holds the button back, e.g. while the wallet connects. */
   disabled?: boolean
   submitLabel?: string
-  /** The roster, between the name and the goal. */
+  /** Hides the line saying where the pot lives. */
+  hideContext?: boolean
+  /** The "Who can add" value. */
+  who: string
+  /** The roster picker, opened from the "Who can add" row. */
+  roster?: ReactNode
+  /** Notes under the settings. */
   children?: ReactNode
+  onDraft?: (draft: PotFormDraft) => void
   onSubmit: (name: string | undefined, settings: PotSettings) => void
+}
+
+/** One settings line: a muted label, the value, and a chevron when it opens. */
+function SettingLine({
+  label,
+  value,
+  onClick,
+}: {
+  label: string
+  value: ReactNode
+  onClick?: () => void
+}) {
+  const content = (
+    <>
+      <span className="zkm-settings-row__label ww-pot-muted" style={{ fontSize: 14 }}>
+        {label}
+      </span>
+      <span className="zkm-row-spacer" />
+      <span className="ww-pot-row__status">
+        {value}
+        {onClick && <RowChevron />}
+      </span>
+    </>
+  )
+  return onClick ? (
+    <button type="button" className="zkm-btn-reset zkm-settings-row" onClick={onClick}>
+      {content}
+    </button>
+  ) : (
+    <div className="zkm-settings-row">{content}</div>
+  )
 }
 
 export function NewPotForm({
@@ -95,7 +136,11 @@ export function NewPotForm({
   busy,
   disabled,
   submitLabel,
+  hideContext,
+  who,
+  roster,
   children,
+  onDraft,
   onSubmit,
 }: NewPotFormProps) {
   const [name, setName] = useState("")
@@ -130,18 +175,24 @@ export function NewPotForm({
   const date = day ? potDateSeconds(day) : undefined
   const pastDate = date !== undefined && date <= Date.now() / 1000
   const refundOn = refund && hasGoal && date !== undefined
+  const rate = savingsRate(apy.settled ? apy.apy : undefined)
   const toggle = (row: Row) => setOpen((o) => (o === row ? undefined : row))
 
-  const value = (text: string) => (
-    <span className="ww-pot-row__status">
-      <b>{text}</b>
-      <RowChevron />
-    </span>
-  )
+  const savingsShown = savingsReady !== false && savings
+  useEffect(() => {
+    onDraft?.({
+      ...(sanitizePotName(name) ? { name: sanitizePotName(name) } : {}),
+      ...(hasGoal ? { goal: goalAtomic } : {}),
+      ...(date !== undefined ? { date } : {}),
+      ...(savingsShown && rate ? { savingsRate: rate } : {}),
+    })
+  }, [name, hasGoal, goalAtomic, date, savingsShown, rate]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const value = (text: string) => <b>{text}</b>
   const seg = (
     options: { label: string; selected: boolean; disabled?: boolean; pick: () => void }[],
   ) => (
-    <div className="ww-seg ww-seg--wrap" role="group" style={{ marginBottom: 12 }}>
+    <div className="ww-seg ww-seg--wrap" role="group">
       {options.map((o) => (
         <button
           key={o.label}
@@ -172,10 +223,12 @@ export function NewPotForm({
     })
 
   return (
-    <div className="ww-pay__form">
-      <span className="ww-pot-hint" style={{ textAlign: "center" }}>
-        {groupName ? `In ${groupName}` : "On its own, not in a group"}
-      </span>
+    <div className="ww-pay__form ww-group-form" style={{ gap: 16, flex: 1 }}>
+      {!hideContext && (
+        <span className="ww-pot-hint" style={{ textAlign: "center", fontSize: 13, marginTop: -8 }}>
+          {groupName ? `In ${groupName}` : "On its own, not in a group"}
+        </span>
+      )}
       <TextField
         label="What it's for"
         placeholder="Flights"
@@ -189,8 +242,7 @@ export function NewPotForm({
           ) : undefined
         }
       />
-      {children}
-      <div className="ww-pot-hero" style={{ padding: "8px 0" }}>
+      <div className="ww-pot-hero" style={{ padding: "4px 0" }}>
         <span className="ww-pot-hero__label">Goal</span>
         <HeroAmountInput
           label="Goal"
@@ -229,21 +281,17 @@ export function NewPotForm({
         )}
       </div>
 
-      <div className="ww-pay__summary" style={{ gap: 0, padding: "0 14px" }}>
-        <SettingsRow
+      <div className="ww-pay__summary ww-pot-settings">
+        <SettingLine
           label="Who can add"
-          labelSize={14}
-          trailing={
-            <span className="ww-pot-row__status">
-              <b>Members</b>
-            </span>
-          }
+          value={value(who)}
+          {...(roster ? { onClick: () => toggle("who") } : {})}
         />
-        <SettingsRow
+        {open === "who" && roster && <div style={{ padding: "12px 0" }}>{roster}</div>}
+        <SettingLine
           label="Moving money needs"
-          labelSize={14}
+          value={value(creatorOnly ? "Just me" : `${k} of ${memberCount}`)}
           onClick={() => toggle("needs")}
-          trailing={value(creatorOnly ? "Just me" : `${k} of ${memberCount}`)}
         />
         {open === "needs" &&
           seg([
@@ -258,20 +306,13 @@ export function NewPotForm({
             })),
           ])}
         {savingsReady === false ? (
-          <SettingsRow label="Savings" labelSize={14} disabled trailing={<ComingSoonPill />} />
+          <SettingLine label="Savings" value={<ComingSoonPill />} />
         ) : (
           <>
-            <SettingsRow
+            <SettingLine
               label="Savings"
-              labelSize={14}
+              value={value(savings ? ["On", rate].filter(Boolean).join(" · ") : "Off")}
               onClick={() => toggle("savings")}
-              trailing={value(
-                savings
-                  ? ["On", savingsRate(apy.settled ? apy.apy : undefined)]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : "Off",
-              )}
             />
             {open === "savings" &&
               seg([
@@ -282,11 +323,10 @@ export function NewPotForm({
         )}
         {hasGoal && (
           <>
-            <SettingsRow
+            <SettingLine
               label="If the goal is missed"
-              labelSize={14}
+              value={value(refundOn ? "Refund everyone" : "Decide then")}
               onClick={() => toggle("missed")}
-              trailing={value(refundOn ? "Refund everyone" : "Decide then")}
             />
             {open === "missed" &&
               seg([
@@ -299,22 +339,27 @@ export function NewPotForm({
                 },
               ])}
             {open === "missed" && date === undefined && (
-              <span className="ww-pot-hint">Pick a date to refund everyone when it passes.</span>
+              <span className="ww-pot-hint" style={{ paddingBottom: 12 }}>
+                Pick a date to refund everyone when it passes.
+              </span>
             )}
             {refundOn && (
-              <span className="ww-pot-hint">
+              <span className="ww-pot-hint" style={{ padding: "12px 0" }}>
                 Money sent to a deposit address comes back through an approved refund.
               </span>
             )}
           </>
         )}
       </div>
+      {children}
 
-      <PrimaryGradientButton
-        title={submitLabel ?? (groupName ? "Start the pot" : "Create pot")}
-        isDisabled={!!busy || !!disabled || !!goalError || pastDate}
-        onClick={submit}
-      />
+      <div className="ww-pot-foot">
+        <PrimaryGradientButton
+          title={submitLabel ?? (groupName ? "Start the pot" : "Create pot")}
+          isDisabled={!!busy || !!disabled || !!goalError || pastDate}
+          onClick={submit}
+        />
+      </div>
     </div>
   )
 }

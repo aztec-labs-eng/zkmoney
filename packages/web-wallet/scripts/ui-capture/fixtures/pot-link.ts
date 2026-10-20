@@ -16,7 +16,11 @@ export const splitLinkStatus: typeof actual.splitLinkStatus = async (deps, fragm
   const pot = seeded(fragment)
   return { params: pot.params, status: pot.status }
 }
-export const executedPotProposals: typeof actual.executedPotProposals = async (deps, fragment, hashes) => {
+export const executedPotProposals: typeof actual.executedPotProposals = async (
+  deps,
+  fragment,
+  hashes,
+) => {
   if (!potsState()) return actual.executedPotProposals(deps, fragment, hashes)
   const run = executedHashes(seeded(fragment))
   return new Set(hashes.map((h) => h.toLowerCase()).filter((h) => run.has(h)))
@@ -42,7 +46,12 @@ export const potSavingsValue: typeof actual.potSavingsValue = async (shares) => 
   return { value: shares, apy: 0.045 }
 }
 /** Hands back the seeded pot with the same roster, as if it had just been minted. */
-export const createSplitLink: typeof actual.createSplitLink = async (deps, roster, settings, onStage) => {
+export const createSplitLink: typeof actual.createSplitLink = async (
+  deps,
+  roster,
+  settings,
+  onStage,
+) => {
   if (!potsState()) return actual.createSplitLink(deps, roster, settings, onStage)
   onStage?.("building")
   await pause()
@@ -50,5 +59,11 @@ export const createSplitLink: typeof actual.createSplitLink = async (deps, roste
   if (!pot) throw new Error(`No seeded pot for ${roster.memberTags.join(", ")}`)
   onStage?.("submitting")
   const fragment = encodePaylinkInline(pot.params)
-  return { url: `${location.origin}/link#${fragment}`, fragment, amount: "0", status: "unclaimed", flavor: "split" }
+  return {
+    url: `${location.origin}/link#${fragment}`,
+    fragment,
+    amount: "0",
+    status: "unclaimed",
+    flavor: "split",
+  }
 }

@@ -157,10 +157,19 @@ vi.mock("@obsidion/web-ds", () => {
   )
   return {
     Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-    ScreenNavBar: ({ title, subtitle }: { title: string; subtitle?: string }) => (
+    ScreenNavBar: ({
+      title,
+      subtitle,
+      trailing,
+    }: {
+      title: string
+      subtitle?: string
+      trailing?: React.ReactNode
+    }) => (
       <header>
         <h1>{title}</h1>
         <p>{subtitle}</p>
+        {trailing}
       </header>
     ),
     PrimaryGradientButton: Button,
@@ -330,13 +339,12 @@ describe("group home", () => {
     expect(container.textContent).toContain("your share $20")
   })
 
-  it("shows a pot started in the group among the latest activity", async () => {
+  it("leaves a pot's start to the chat; the pot card stands for it", async () => {
     ledgerState.pots = [
       { groupId: GROUP_ID, potFragment: "frag", name: "Flights", by: "me", startedAt: NOW },
     ]
     await home()
-    await act(async () => button("You started Flights").click())
-    expect(navigate).toHaveBeenCalledWith("/pots/pot#frag")
+    expect(button("You started Flights")).toBeUndefined()
   })
 
   it("offers no Remove on somebody else's cost", async () => {
@@ -385,7 +393,7 @@ describe("group home", () => {
     await home()
     await act(async () => button("Add a cost").click())
     await type(container.querySelector<HTMLInputElement>('input[aria-label="Amount"]')!, "60")
-    expect(container.textContent).toContain("You$20@alice$20@bob$20")
+    expect(container.textContent).toContain("You$20.00@alice$20.00@bob$20.00")
     await act(async () => button("Amounts").click())
     const amounts = () =>
       [...container.querySelectorAll<HTMLInputElement>('input[aria-label="0.00"]')].map(
@@ -397,13 +405,20 @@ describe("group home", () => {
     await act(async () => button("Shares").click())
     const shares = [...container.querySelectorAll<HTMLInputElement>('input[aria-label="1"]')]
     expect(shares.map((i) => i.value)).toEqual(["2", "1", "1"])
-    expect(container.textContent).toContain("You$30@alice$15@bob$15")
+    expect(container.textContent).toContain("You$30.00@alice$15.00@bob$15.00")
   })
 
   it("lists every member's balance under Members", async () => {
     ledgerState.view = ledger({ expenses: [expense()] })
     await home()
     await act(async () => button("Members").click())
+    expect(container.textContent).toContain("is owed $40")
+  })
+
+  it("opens the same member list from the title bar", async () => {
+    ledgerState.view = ledger({ expenses: [expense()] })
+    await home()
+    await act(async () => button("Group details").click())
     expect(container.textContent).toContain("is owed $40")
   })
 
@@ -417,6 +432,8 @@ describe("group home", () => {
     expect(container.textContent).toContain("Paid $60")
     expect(container.textContent).toContain("is owed $40")
     expect(button("Members")).toBeUndefined()
+    await act(async () => button("Open chat").click())
+    expect(navigate).toHaveBeenCalledWith(`/groups/chat#${GROUP_ID}`)
     await act(async () => button("Settle up").click())
     expect(navigate).toHaveBeenCalledWith(`/groups/settle#${GROUP_ID}`)
     await act(async () => button("Add a cost").click())

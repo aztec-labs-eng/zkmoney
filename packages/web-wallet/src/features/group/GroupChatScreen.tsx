@@ -147,7 +147,7 @@ export function GroupChatScreen() {
       )}
       <div className="ww-group-composer">
         <GlassCircleButton ariaLabel="Add a cost or proposal" onClick={() => setMenu((m) => !m)}>
-          <Icon name="plus" size={18} color="#fff" />
+          <Icon name="plus-line" size={20} strokeWidth={1.8} color="#fff" />
         </GlassCircleButton>
         <TextField
           value={draft}
@@ -162,7 +162,7 @@ export function GroupChatScreen() {
           onClick={() => void send()}
           style={{ background: "var(--gradient-brand)" }}
         >
-          <Icon name="send" size={18} color="#fff" />
+          <Icon name="arrow-right-line" size={20} strokeWidth={1.8} color="#fff" />
         </GlassCircleButton>
       </div>
 

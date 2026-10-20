@@ -37,7 +37,7 @@
     },
     {
       "action": "click",
-      "text": "On its own, not in a group",
+      "text": "Who can add",
       "exact": true
     },
     {
@@ -62,6 +62,11 @@
     },
     {
       "action": "click",
+      "text": "Who can add",
+      "exact": true
+    },
+    {
+      "action": "click",
       "text": "Moving money needs",
       "exact": true
     },
@@ -79,8 +84,8 @@
     },
     {
       "action": "waitFor",
-      "text": "This link is the pot's key",
-      "first": true
+      "text": "Go to the pot",
+      "exact": true
     },
     {
       "action": "screenshot",
