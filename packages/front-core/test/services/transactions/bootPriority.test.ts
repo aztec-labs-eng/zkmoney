@@ -77,7 +77,8 @@ describe("BootPriority", () => {
 
     boot.depositsReplayed()
     await vi.advanceTimersByTimeAsync(0)
-    const settled = [...atStage("notes"), ...atStage("settled")].sort()
+    // No boot sync: restore readers wait for the balance like the rest.
+    const settled = [...atStage("notes"), ...atStage("restore"), ...atStage("settled")].sort()
     expect([...released].sort()).toEqual(settled)
     expect(readers.filter((r) => boot.isReady(r)).sort()).toEqual(settled)
 
@@ -142,12 +143,38 @@ describe("BootPriority", () => {
     expect(catchUp.isSyncCatchingUp()).toBe(true) // bridges the gap before the next catch-up
     boot.notesSynced()
     boot.depositsReplayed()
+    boot.movesReplayed()
     await vi.advanceTimersByTimeAsync(0)
     expect(boot.isBalanceSyncing()).toBe(false)
     expect(catchUp.ownHolds()).toBe(0)
     catchUp.set(true)
     expect(boot.isBalanceSyncing()).toBe(false)
     expect(catchUp.ownHolds()).toBe(0)
+  })
+
+  it("on a catching-up device, runs restore readers at notes and settles once the moves are replayed too", async () => {
+    const catchUp = catchUpSource()
+    const boot = new BootPriority({ catchUp })
+    catchUp.set(true)
+    let restored = false
+    let balance = false
+    void boot.whenReady("savingsMoves").then(() => (restored = true))
+    void boot.whenReady("migrationProbe").then(() => (balance = true))
+
+    boot.notesSynced()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(restored).toBe(true)
+    expect(boot.isReady("withdrawalRescan")).toBe(true)
+
+    boot.depositsReplayed()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(balance).toBe(false)
+    expect(boot.isBalanceSyncing()).toBe(true)
+
+    boot.movesReplayed()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(balance).toBe(true)
+    expect(boot.isBalanceSyncing()).toBe(false)
   })
 
   it("closes a boot sync whose balance never settles after the bound, for good", async () => {
@@ -173,6 +200,7 @@ describe("BootPriority", () => {
     expect(boot.balanceSyncProgress()).toBe(0.25)
     boot.notesSynced()
     boot.depositsReplayed()
+    boot.movesReplayed()
     await vi.advanceTimersByTimeAsync(0)
     expect(boot.balanceSyncProgress()).toBeNull()
     boot.depositProgress(3, 4)
