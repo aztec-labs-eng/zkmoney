@@ -227,10 +227,11 @@ function TickingUsd({
 export function HomeScreen() {
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void healRegistrationDeposits(getConfig()).catch(() => {})
-      void discoverRegistrationDeposits(getConfig()).catch(() => {})
-    }, 4_000)
+    const timer = setTimeout(
+      () => void healRegistrationDeposits(getConfig()).catch(() => {}),
+      4_000,
+    )
+    void discoverRegistrationDeposits(getConfig()).catch(() => {})
     return () => clearTimeout(timer)
   }, [])
 

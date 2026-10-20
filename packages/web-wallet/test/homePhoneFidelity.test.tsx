@@ -134,7 +134,7 @@ vi.mock("../src/features/onboarding/registrationDepositSeed", () => ({
   healRegistrationDeposits: vi.fn(),
 }))
 vi.mock("../src/features/onboarding/registrationRederive", () => ({
-  discoverRegistrationDeposits: vi.fn(),
+  discoverRegistrationDeposits: vi.fn(async () => 0),
 }))
 vi.mock("../src/features/paylink/claimStash", () => ({
   peekClaimStash: () => state.claimFragment,

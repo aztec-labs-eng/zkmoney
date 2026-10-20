@@ -7,17 +7,17 @@
 import type { Address, Hex } from "viem"
 import { REGISTRATION_SIGNED_FEES } from "@obsidion/core/constants"
 import {
+  bootPriority,
   composeWireNameHash,
   deriveBootstrapKey,
   deriveRegistrationAddress,
-  fetchSignupResolverRecord,
   legacyRegistrationSalt,
-  readSipaBalance,
   SIPADepositStore,
 } from "@obsidion/front-core"
+import { readSipaBalancesMany } from "@obsidion/sdk"
 import type { Fr } from "@aztec/aztec.js/fields"
 import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient, oxideEnvFor } from "../../config/oxideTuple"
+import { oxideEnvFor } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -62,8 +62,7 @@ export async function seedRederivedRegistrations(
   const fees = [...new Set([await deps.scheduleFee(), ...REGISTRATION_SIGNED_FEES])]
   const viaKey = await round(fees)
   if (viaKey > 0) return viaKey
-  const { tuple, publicClient } = await oxideEnvFor(config)
-  const resolver = await fetchSignupResolverRecord(publicClient, tuple, config.network)
+  const { resolver } = await oxideEnvFor(config)
   const legacySalt = legacyRegistrationSalt(secret, resolver.resolverPublicKey, nameHash)
   const viaLegacy = await round(fees, legacySalt)
   if (viaLegacy > 0 || !opts.quotedFee) return viaLegacy
@@ -74,19 +73,38 @@ export async function seedRederivedRegistrations(
 
 const DISCOVERED_KEY = "webwallet.registration.rederived"
 
+/** This page load's run per wallet and name: Home remounts share it, and a failed one waits for a reload. */
+const runs = new Map<string, Promise<number>>()
+
 /**
  * On a device that never saw this wallet's registration, seeds the registration addresses that hold
  * funds, so the deposit sync and recovery track them. A broadcast note covers an address that was
  * published; this covers one that never was. No claim is asked for: that would reserve the name.
- * Runs once per wallet and name, and again only after a failed run.
+ * Runs once per wallet and name, after the boot's deposit replay.
  */
 export async function discoverRegistrationDeposits(config: WebWalletConfig): Promise<number> {
   const identity = loadWalletIdentity()
   const secret = await getAuthService()?.getSecretKey?.()
   if (!identity?.handle || !secret) return 0
-  const l2 = identity.address.toLowerCase()
-  const key = `${DISCOVERED_KEY}.${l2}.${identity.handle}`
+  const key = `${DISCOVERED_KEY}.${identity.address.toLowerCase()}.${identity.handle}`
   if (walletStorage.getItem(key)) return 0
+  let run = runs.get(key)
+  if (!run) {
+    run = discover(config, secret, identity.handle, identity.address as Hex, key)
+    runs.set(key, run)
+  }
+  return run
+}
+
+async function discover(
+  config: WebWalletConfig,
+  secret: Fr,
+  handle: string,
+  l2Address: Hex,
+  key: string,
+): Promise<number> {
+  await bootPriority.whenReady("registrationDiscovery")
+  const l2 = l2Address.toLowerCase()
   const store = SIPADepositStore.get(webStorage)
   await store.load()
   const known =
@@ -98,23 +116,22 @@ export async function discoverRegistrationDeposits(config: WebWalletConfig): Pro
       .some((r) => r.intent === "registration" && r.recipientL2Address.toLowerCase() === l2)
   let seeded = 0
   if (!known) {
-    const publicClient = l1PublicClient(config)
-    const { env } = await oxideEnvFor(config)
-    const tokens = sipaFundingTokens(config.network, env.feeToken as Address)
-    seeded = await seedRederivedRegistrations(
-      config,
-      secret,
-      identity.handle,
-      identity.address as Hex,
-      {
-        keep: async (found) => {
-          const balances = await Promise.all(
-            found.map((f) => readSipaBalance(publicClient, f.derivation.sipaAddress, tokens)),
-          )
-          return found.filter((_, i) => balances[i] > 0n)
-        },
+    const { env, publicClient } = await oxideEnvFor(config)
+    const tokens = sipaFundingTokens(config.network, env.feeToken as Address).map((t) => t.address)
+    seeded = await seedRederivedRegistrations(config, secret, handle, l2Address, {
+      keep: async (found) => {
+        const sipas = found.map((f) => f.derivation.sipaAddress)
+        const balances = await readSipaBalancesMany(publicClient, sipas, tokens)
+        return found.filter((f) => {
+          const held = balances.get(f.derivation.sipaAddress.toLowerCase())
+          // A failed read is missing from the map; it must not pass for an empty address.
+          if (tokens.some((t) => held?.get(t.toLowerCase()) === undefined)) {
+            throw new Error(`couldn't read the balance of ${f.derivation.sipaAddress}`)
+          }
+          return tokens.some((t) => held!.get(t.toLowerCase())! > 0n)
+        })
       },
-    )
+    })
     if (seeded > 0) console.info(`[registrationRederive] found ${seeded} registration deposit(s)`)
   }
   walletStorage.setItem(key, "1")

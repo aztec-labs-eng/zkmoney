@@ -45,6 +45,8 @@ export const BOOT_ORDER = {
   withdrawalRescan: "settled",
   paylinkRescan: "settled",
   migrationProbe: "settled",
+  /** A fresh device's search for registration addresses it has no record of. */
+  registrationDiscovery: "settled",
   /** A pool fill is a proof. */
   depositPool: "settled",
 } as const satisfies Record<string, BootStage>

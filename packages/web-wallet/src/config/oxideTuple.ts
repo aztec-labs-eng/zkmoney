@@ -3,7 +3,7 @@ import { withTimeout } from "../lib/withTimeout"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
-  fetchSignupResolverOperator,
+  fetchSignupResolverRecord,
   loadOxideManifestTuple,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
@@ -56,9 +56,7 @@ export const ASSET_TUPLE_TIMEOUT_MS = 20_000
  * has no account, so a slow manifest must not fail it sooner than a portal tuple fetch. The bound
  * also keeps a fetch that never settles out of the cache.
  */
-export async function getRetiredRollupSources(
-  config: WebWalletConfig,
-): Promise<OxideEnvTuple[]> {
+export async function getRetiredRollupSources(config: WebWalletConfig): Promise<OxideEnvTuple[]> {
   const key = cacheKey(config)
   if (retiredCached?.key !== key) {
     const deployments = withTimeout(
@@ -193,24 +191,28 @@ function namePortalRecipient(config: WebWalletConfig): Hex {
  *  operator log history, and the tag step starts it ahead of the claim. */
 export const RESOLVER_OPERATOR_REUSE_MS = 5 * 60_000
 
-let operatorCached: { tuple: OxideEnvTuple; at: number; operator: Promise<Address> } | undefined
+type ResolverRecord = Awaited<ReturnType<typeof fetchSignupResolverRecord>>
 
-function signupResolverOperator(
+let operatorCached:
+  | { tuple: OxideEnvTuple; at: number; record: Promise<ResolverRecord> }
+  | undefined
+
+function signupResolverRecord(
   config: WebWalletConfig,
   tuple: OxideEnvTuple,
   publicClient: PublicClient,
-): Promise<Address> {
+): Promise<ResolverRecord> {
   if (
     operatorCached?.tuple !== tuple ||
     Date.now() - operatorCached.at > RESOLVER_OPERATOR_REUSE_MS
   ) {
-    const operator = fetchSignupResolverOperator(publicClient, tuple, config.network)
-    operatorCached = { tuple, at: Date.now(), operator }
-    operator.catch(() => {
-      if (operatorCached?.operator === operator) operatorCached = undefined
+    const record = fetchSignupResolverRecord(publicClient, tuple, config.network)
+    operatorCached = { tuple, at: Date.now(), record }
+    record.catch(() => {
+      if (operatorCached?.record === record) operatorCached = undefined
     })
   }
-  return operatorCached.operator
+  return operatorCached.record
 }
 
 /**
@@ -221,10 +223,12 @@ export async function oxideEnvFor(config: WebWalletConfig): Promise<{
   tuple: OxideEnvTuple
   env: ReturnType<typeof oxideEnvFromTuple>
   publicClient: PublicClient
+  resolver: ResolverRecord
 }> {
   const tuple = await getOxideTuple(config)
   const publicClient = l1PublicClient(config)
-  const resolverOperator = await signupResolverOperator(config, tuple, publicClient)
+  const resolver = await signupResolverRecord(config, tuple, publicClient)
+  const resolverOperator = resolver.owner as Address
   const accountFactory = resolveOxideAccountFactory({ tuple })
   const env = oxideEnvFromTuple(tuple, {
     resolverOperator,
@@ -232,5 +236,5 @@ export async function oxideEnvFor(config: WebWalletConfig): Promise<{
     accountFactory,
     namePortalRecipient: namePortalRecipient(config),
   })
-  return { tuple, env, publicClient }
+  return { tuple, env, publicClient, resolver }
 }
