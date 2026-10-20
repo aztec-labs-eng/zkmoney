@@ -6,6 +6,7 @@ import { parseArgs } from "util"
 import { extractSharedAddresses, L1_ADDRESS, type SharedAddresses } from "./sharedAddresses.js"
 import {
   type OxideSandboxOutputs,
+  deploymentBridges,
   sandboxDeployment,
   sandboxManifest,
   sandboxManifestDocument,
@@ -1488,12 +1489,6 @@ export async function loadManifestJson(urlOrPath: string): Promise<unknown> {
   return JSON.parse(readFileSync(path, "utf8"))
 }
 
-/** Every bridge of a deployment as a forwarding-table row: its token and the deposit subsidy of the row. */
-const rowsOf = (outputs: OxideSandboxOutputs): { token: string; depositSubsidy: string }[] => [
-  ...(outputs.bridges ?? []),
-  outputs,
-]
-
 /** The resolver-service settings a deployment owns; a portal roll rewrites only these. */
 export function resolverDeploymentEnv(
   outputs: OxideSandboxOutputs,
@@ -1503,10 +1498,10 @@ export function resolverDeploymentEnv(
     OXIDE_RESOLVER_AZTEC_NODE_URL: aztecNodeUrl,
     OXIDE_RESOLVER_OPERATION_EXECUTOR: outputs.operationExecutor,
     OXIDE_RESOLVER_BROADCASTER_ADDRESS: outputs.l2Broadcaster,
-    OXIDE_RESOLVER_DEPOSIT_SUBSIDIES: rowsOf(outputs)
+    OXIDE_RESOLVER_DEPOSIT_SUBSIDIES: deploymentBridges(outputs)
       .map((row) => `${row.token}=${row.depositSubsidy}`)
       .join(","),
-    OXIDE_RESOLVER_DEPOSIT_TOKENS: rowsOf(outputs)
+    OXIDE_RESOLVER_DEPOSIT_TOKENS: deploymentBridges(outputs)
       .map((row) => row.token)
       .join(","),
     // The watcher persists an L1 scan cursor here, and a fresh chain's tip sits behind the old
