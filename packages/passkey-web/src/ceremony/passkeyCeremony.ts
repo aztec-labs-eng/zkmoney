@@ -52,6 +52,8 @@ export type PasskeyCreateRequest = {
   timeoutMs?: number
   /** Ends the ceremony: the browser's sheet closes, and no queued or retried request follows. */
   signal?: AbortSignal
+  /** Hears the id once the authenticator has saved the passkey, before its response is read. */
+  onWritten?: (credentialId: string) => void
 }
 
 export type PasskeyCreateResult = {
@@ -774,6 +776,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     if (!credential) throw new Error(NO_CREATED_CREDENTIAL_MESSAGE)
     // The authenticator has saved the passkey: anything thrown from here leaves it behind.
     try {
+      request.onWritten?.(credential.id)
       notify(this.onRequest, () => ({
         phase: "answered",
         kind: "create",

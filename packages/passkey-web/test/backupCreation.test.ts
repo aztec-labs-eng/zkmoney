@@ -1,0 +1,358 @@
+/** The backup passkey creation sequence, over the fake ceremony. */
+import {
+  APPLE_ICLOUD_AAGUID,
+  GPM_AAGUID,
+  ONEPASSWORD_AAGUID,
+  YUBIKEY_5_USB_A_AAGUID,
+} from "@obsidion/core/constants"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { bytesToHex } from "../src/ceremony/bytes.js"
+import { decodeUserHandleProvenance } from "../src/ceremony/userHandle.js"
+import {
+  BACKUP_CANDIDATES,
+  BACKUP_CREATION_HINTS,
+  type BackupCandidates,
+} from "../src/policy/backupAdmission.js"
+import type { DevicePosture } from "../src/policy/devicePosture.js"
+import {
+  type BackupPasskeyCreationOptions,
+  type ObservedCeremony,
+  runBackupPasskeyCreation,
+} from "../src/policy/drivers.js"
+import {
+  BackupPasskeyRefusedError,
+  markPasskeyWritten,
+  passkeyWritten,
+} from "../src/policy/passkeyErrors.js"
+import { parseUserAgent } from "../src/policy/userAgentInfo.js"
+import { FakePasskeyCeremony, type FakeCeremonyOptions } from "./support/fakePasskeyCeremony.js"
+
+const WINDOWS_HELLO = "08987058-cadc-4b81-b6e1-30de50dcbe96"
+const BRAVE = "b5397666-4885-aa6b-cebf-e52262a439a2"
+const CHALLENGE = new Uint8Array(32).fill(9)
+
+const MAC = parseUserAgent({
+  userAgent:
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
+    "Chrome/130.0.0.0 Safari/537.36",
+})
+const WINDOWS = parseUserAgent({
+  userAgent:
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+    "Chrome/130.0.0.0 Safari/537.36",
+})
+
+const IPHONE = parseUserAgent({
+  userAgent:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like " +
+    "Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+})
+
+const key = (over: FakeCeremonyOptions = {}): FakeCeremonyOptions => ({
+  route: "cross-device",
+  manager: "security-key",
+  transports: ["usb"],
+  backupEligible: false,
+  aaguid: YUBIKEY_5_USB_A_AAGUID,
+  ...over,
+})
+
+function backup(
+  fake: FakeCeremonyOptions | FakePasskeyCeremony,
+  extra: Partial<BackupPasskeyCreationOptions> & { posture?: DevicePosture } = {},
+) {
+  const ceremony = fake instanceof FakePasskeyCeremony ? fake : new FakePasskeyCeremony(fake)
+  const run = runBackupPasskeyCreation(ceremony, {
+    posture: "laptop",
+    rpId: "localhost",
+    rpName: "zk.money",
+    userName: "@alice",
+    userAgent: MAC,
+    challengeForChained: () => CHALLENGE,
+    ...extra,
+  })
+  return { ceremony, run }
+}
+
+const refused = (kind: string) =>
+  expect.objectContaining({ name: "BackupPasskeyRefusedError", kind })
+
+let signalled: { rpId: string; credentialId: string }[]
+let original: unknown
+
+beforeEach(() => {
+  signalled = []
+  original = (globalThis as Record<string, unknown>).PublicKeyCredential
+  ;(globalThis as Record<string, unknown>).PublicKeyCredential = {
+    signalUnknownCredential: (options: { rpId: string; credentialId: string }) => {
+      signalled.push(options)
+      return Promise.resolve()
+    },
+  }
+})
+
+afterEach(() => {
+  ;(globalThis as Record<string, unknown>).PublicKeyCredential = original
+})
+
+describe("runBackupPasskeyCreation", () => {
+  it("binds a laptop's own iCloud passkey in one prompt, on the second slot", async () => {
+    const { ceremony, run } = backup({ route: "local", aaguid: APPLE_ICLOUD_AAGUID })
+    const result = await run
+    expect(ceremony.assertRequests).toHaveLength(0)
+    expect(result.slot).toBe("second")
+    expect(result.securityKey).toBe(false)
+    expect(bytesToHex(result.prfOutput)).toBe(
+      bytesToHex(ceremony.prfFor(result.created.credentialId, "second")),
+    )
+    expect(result.facts).toEqual({
+      provider: "icloud_keychain",
+      deviceBound: false,
+      prfAtCreate: true,
+    })
+    expect(signalled).toEqual([])
+  })
+
+  it("asks a key without PRF at creation again as a key, and binds first", async () => {
+    const { ceremony, run } = backup(key({ prfAtCreate: false }))
+    const result = await run
+    expect(ceremony.assertRequests).toHaveLength(1)
+    expect(ceremony.assertRequests[0]).toMatchObject({
+      credentialIds: [result.created.credentialId],
+      hints: ["security-key"],
+      transports: ["usb"],
+    })
+    expect(result.securityKey).toBe(true)
+    expect(result.slot).toBe("first")
+    expect(result.chained).toBeDefined()
+    expect(bytesToHex(result.prfOutput)).toBe(
+      bytesToHex(ceremony.prfFor(result.created.credentialId, "first")),
+    )
+    expect(result.facts).toMatchObject({
+      provider: "yubikey",
+      deviceBound: true,
+      prfAtCreate: false,
+    })
+  })
+
+  it("admits a device-bound local passkey, and a one-salt provider on the slot it filled", async () => {
+    const bound = await backup({ route: "local", aaguid: GPM_AAGUID, backupEligible: false }).run
+    expect(bound.slot).toBe("second")
+    expect(bound.facts.deviceBound).toBe(true)
+
+    const oneSalt = await backup({ route: "local", aaguid: ONEPASSWORD_AAGUID, secondSlot: false })
+      .run
+    expect(oneSalt.slot).toBe("first")
+  })
+
+  it("admits a manager's answer that came over QR despite the hints", async () => {
+    const result = await backup({ route: "cross-device", manager: "gpm", aaguid: GPM_AAGUID }).run
+    expect(result.slot).toBe("first")
+  })
+
+  it("chains for a passkey that returned no PRF at creation, steering a laptop to this device", async () => {
+    const { ceremony, run } = backup({
+      route: "local",
+      aaguid: APPLE_ICLOUD_AAGUID,
+      prfAtCreate: false,
+    })
+    const result = await run
+    expect(ceremony.assertRequests[0]!.hints).toEqual(BACKUP_CREATION_HINTS)
+    expect(result.facts.prfAtCreate).toBe(false)
+
+    const phone = backup(
+      { route: "local", aaguid: APPLE_ICLOUD_AAGUID, prfAtCreate: false },
+      { posture: "phone" },
+    )
+    await phone.run
+    expect(phone.ceremony.assertRequests[0]!.hints).toBeUndefined()
+  })
+
+  it("asks for no attachment, steers to this device and a key, and sends both salts", async () => {
+    const { ceremony, run } = backup({ route: "local", aaguid: APPLE_ICLOUD_AAGUID })
+    await run
+    const request = ceremony.creates[0]!
+    expect(request.authenticatorAttachment).toBeUndefined()
+    expect(request.hints).toEqual(["client-device", "security-key"])
+    expect(request.prfFirstSalt).toHaveLength(32)
+    expect(request.prfSecondSalt).toHaveLength(32)
+    expect(request.timeoutMs).toBeUndefined()
+  })
+
+  it("writes this device's route into the handle", async () => {
+    const laptop = backup({ route: "local", aaguid: APPLE_ICLOUD_AAGUID })
+    const made = await laptop.run
+    expect(decodeUserHandleProvenance(made.created.userHandle)?.context).toBe("mac_local")
+
+    const phone = backup(
+      { route: "local", aaguid: APPLE_ICLOUD_AAGUID },
+      { posture: "phone", userAgent: IPHONE },
+    )
+    await phone.run
+    expect(phone.ceremony.creates[0]!.provenance?.context).toBe("ios_browser")
+  })
+
+  describe("refuses", () => {
+    it("an unmeasured candidate, naming it, with the credential forgotten", async () => {
+      const { ceremony, run } = backup(
+        { route: "local", aaguid: WINDOWS_HELLO },
+        { userAgent: WINDOWS },
+      )
+      const error = await run.catch((e: unknown) => e)
+      expect(error).toEqual(refused("provider"))
+      expect((error as BackupPasskeyRefusedError).providerName).toBe("Windows Hello")
+      expect(passkeyWritten(error)).toBe(true)
+      const made = [...ceremony.creds.keys()][0]!
+      expect(signalled).toEqual([{ rpId: "localhost", credentialId: made }])
+    })
+
+    it("nothing once a candidate's measurement is set, on the OS it covers", async () => {
+      const candidates: BackupCandidates = {
+        ...BACKUP_CANDIDATES,
+        windows_hello: { ...BACKUP_CANDIDATES.windows_hello, measured: true },
+      }
+      const onWindows = backup(
+        { route: "local", aaguid: WINDOWS_HELLO },
+        { userAgent: WINDOWS, candidates },
+      )
+      expect((await onWindows.run).slot).toBe("second")
+      const onMac = backup(
+        { route: "local", aaguid: WINDOWS_HELLO },
+        { userAgent: MAC, candidates },
+      )
+      await expect(onMac.run).rejects.toThrow(refused("provider"))
+    })
+
+    it("a PRF at creation without user verification, with no second prompt", async () => {
+      for (const fake of [
+        { userVerified: false },
+        { backupEligible: "unknown" as const },
+      ] satisfies FakeCeremonyOptions[]) {
+        const { ceremony, run } = backup({ route: "local", aaguid: APPLE_ICLOUD_AAGUID, ...fake })
+        await expect(run).rejects.toThrow(refused("unverified"))
+        expect(ceremony.assertRequests).toHaveLength(0)
+      }
+    })
+
+    it("a chained PRF without user verification", async () => {
+      const { ceremony, run } = backup(key({ prfAtCreate: false, userVerified: false }))
+      await expect(run).rejects.toThrow(refused("unverified"))
+      expect(ceremony.assertRequests).toHaveLength(1)
+    })
+
+    it("a chained PRF without user verification after a verified creation", async () => {
+      const ceremony = new FakePasskeyCeremony(key({ prfAtCreate: false }))
+      const { run } = backup(ceremony, {
+        observe: (event) => {
+          if (event.phase === "created") ceremony.opts.userVerified = false
+        },
+      })
+      await expect(run).rejects.toThrow(refused("unverified"))
+      expect(signalled).toHaveLength(1)
+    })
+
+    it("a security key whose id names a manager, even one counted as other", async () => {
+      const error = await backup(key({ aaguid: BRAVE })).run.catch((e: unknown) => e)
+      expect(error).toEqual(refused("provider"))
+      expect((error as BackupPasskeyRefusedError).providerName).toBe("Brave")
+      expect(signalled).toHaveLength(1)
+    })
+
+    it("a passkey with no PRF at all, and a key with none in its own words", async () => {
+      await expect(
+        backup({
+          route: "local",
+          aaguid: APPLE_ICLOUD_AAGUID,
+          prfAtCreate: false,
+          prfAtAssert: false,
+        }).run,
+      ).rejects.toThrow(refused("no-prf"))
+      await expect(backup(key({ prfAtCreate: false, prfAtAssert: false })).run).rejects.toThrow(
+        refused("key-no-prf"),
+      )
+    })
+
+    it("a chained assertion another passkey answered", async () => {
+      const ceremony = new FakePasskeyCeremony({ route: "local", prfAtCreate: false })
+      const stray = (
+        await ceremony.create({
+          rpId: "localhost",
+          rpName: "zk.money",
+          userName: "@bob",
+          prfFirstSalt: new Uint8Array(32),
+        })
+      ).credentialId
+      ceremony.opts.assertOverride = () => stray
+      const { run } = backup(ceremony)
+      await expect(run).rejects.toThrow(refused("other-credential"))
+      const made = [...ceremony.creds.keys()].find((id) => id !== stray)!
+      expect(signalled).toEqual([{ rpId: "localhost", credentialId: made }])
+    })
+  })
+
+  it("rethrows a dismissed follow-up prompt as it came, with the credential forgotten", async () => {
+    const dismissed = new DOMException("Dismissed", "NotAllowedError")
+    const ceremony = new FakePasskeyCeremony(key({ prfAtCreate: false }))
+    ceremony.opts.assertOverride = () => {
+      throw dismissed
+    }
+    const error = await backup(ceremony).run.catch((e: unknown) => e)
+    expect(error).toBe(dismissed)
+    expect(error).not.toBeInstanceOf(BackupPasskeyRefusedError)
+    expect(passkeyWritten(error)).toBe(true)
+    expect(signalled).toHaveLength(1)
+  })
+
+  it("reads user verification from the response that carried the PRF", async () => {
+    const ceremony = new FakePasskeyCeremony(key({ prfAtCreate: false, userVerified: false }))
+    const result = await backup(ceremony, {
+      observe: (event) => {
+        if (event.phase === "created") ceremony.opts.userVerified = true
+      },
+    }).run
+    expect(result.created.userVerified).toBe(false)
+    expect(result.chained?.userVerified).toBe(true)
+  })
+
+  it("forgets only the passkey each creation saved but the wallet could not read", async () => {
+    // One error object for every failure, as an extension that caches its error would throw.
+    const unreadable = markPasskeyWritten(new Error("not ES256"))
+    const ceremony = new FakePasskeyCeremony({ route: "local", aaguid: APPLE_ICLOUD_AAGUID })
+    for (const id of ["cred-a", "cred-b"]) {
+      ceremony.create = (request) => {
+        request.onWritten?.(id)
+        return Promise.reject(unreadable)
+      }
+      await expect(backup(ceremony).run).rejects.toBe(unreadable)
+    }
+    ceremony.create = () => Promise.reject(unreadable)
+    await expect(backup(ceremony).run).rejects.toBe(unreadable)
+    expect(signalled).toEqual([
+      { rpId: "localhost", credentialId: "cred-a" },
+      { rpId: "localhost", credentialId: "cred-b" },
+    ])
+  })
+
+  it("lets the observer hear the creation and the follow-up before any refusal", async () => {
+    const heard: ObservedCeremony["phase"][] = []
+    const { run } = backup(
+      { route: "local", aaguid: APPLE_ICLOUD_AAGUID, prfAtCreate: false, prfAtAssert: false },
+      { observe: (event) => void heard.push(event.phase) },
+    )
+    await expect(run).rejects.toThrow(refused("no-prf"))
+    expect(heard).toEqual(["created", "chained"])
+  })
+
+  it("returns nothing for a creation its caller ended while the answer came in", async () => {
+    const controller = new AbortController()
+    const { run } = backup(
+      { route: "local", aaguid: APPLE_ICLOUD_AAGUID },
+      {
+        signal: controller.signal,
+        observe: () => controller.abort(new DOMException("left", "AbortError")),
+      },
+    )
+    await expect(run).rejects.toThrow(/left/)
+    expect(signalled).toHaveLength(1)
+  })
+})

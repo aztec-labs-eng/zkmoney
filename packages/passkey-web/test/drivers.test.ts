@@ -1766,7 +1766,7 @@ describe("security keys at creation", () => {
       await expect(run).rejects.toThrow(named("SecurityKeyNoPrfError"))
     })
 
-    it("is made from one place in the package, with one caller", () => {
+    it("is made from one place in the package, called only by the creation drivers", () => {
       const src = join(dirname(fileURLToPath(import.meta.url)), "../src")
       const read = (file: string) => readFileSync(join(src, file), "utf8")
       const files = (readdirSync(src, { recursive: true }) as string[]).filter((file) =>
@@ -1777,8 +1777,9 @@ describe("security keys at creation", () => {
       ])
       const drivers = read(join("policy", "drivers.ts"))
       expect(drivers.match(/signalUnknownCredential\(/g)).toHaveLength(1)
-      // The definition and its one call, in the creation's catch.
-      expect(drivers.match(/forgetCredential\(/g)).toHaveLength(2)
+      // The definition, one call in each creation driver's catch, and the backup driver's call for
+      // a creation the browser saved but the wallet could not read.
+      expect(drivers.match(/forgetCredential\(/g)).toHaveLength(4)
     })
   })
 

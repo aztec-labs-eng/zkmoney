@@ -230,6 +230,7 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
       secret: crypto.getRandomValues(new Uint8Array(32)),
       handle,
     })
+    request.onWritten?.(credentialId)
     const authData = this.opts.createAuthData ?? true
     const result: PasskeyCreateResult = {
       credentialId,

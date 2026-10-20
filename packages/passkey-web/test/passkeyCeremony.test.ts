@@ -1043,17 +1043,22 @@ describe("BrowserPasskeyCeremony create", () => {
       authData.set(bad, 56)
       return authData
     })()
-    const error = await stubCreate({
-      attestationObject: attestationOf(notP256).buffer,
-      getPublicKeyAlgorithm: () => -257,
-      getPublicKey: () => null,
-      getAuthenticatorData: () => notP256.buffer,
-    }).catch((e: unknown) => e)
+    const written: string[] = []
+    const error = await stubCreate(
+      {
+        attestationObject: attestationOf(notP256).buffer,
+        getPublicKeyAlgorithm: () => -257,
+        getPublicKey: () => null,
+        getAuthenticatorData: () => notP256.buffer,
+      },
+      { onWritten: (id: string) => void written.push(id) },
+    ).catch((e: unknown) => e)
     expect((error as Error).message).toMatch(
       /algorithm -257 by fbfc3007-154e-4ecc-8c0b-6e020557d7bd, not ES256/,
     )
     // The authenticator saved the key before the wallet could refuse it.
     expect(passkeyWritten(error)).toBe(true)
+    expect(written).toEqual(["cred-1"])
   })
 
   it("names an unreported algorithm and an unknown provider when nothing can be read", async () => {
@@ -1270,17 +1275,20 @@ describe("BrowserPasskeyCeremony create", () => {
     it("never answers a creation the browser resolved empty", async () => {
       create.mockResolvedValue(null)
       const { hook, phases } = listener()
+      const written: string[] = []
       const error = await new BrowserPasskeyCeremony(timing, hook)
         .create({
           rpId: "localhost",
           rpName: "zk.money",
           userName: "@a",
           prfFirstSalt: new Uint8Array(32),
+          onWritten: (id) => void written.push(id),
         })
         .catch((e: unknown) => e)
       expect(phases()).toEqual(["issued"])
       expect(isNoCredentialError(error)).toBe(true)
       expect(passkeyWritten(error)).toBe(false)
+      expect(written).toEqual([])
     })
   })
 })
