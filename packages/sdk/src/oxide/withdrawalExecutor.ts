@@ -47,6 +47,19 @@ export async function readExecutorPortal(
   return getAddress(portal)
 }
 
+/** The withdrawal subsidy the executor created, which a release through it claims. Every executor kind exposes `SUBSIDY`. */
+export async function readExecutorSubsidy(
+  client: Pick<PublicClient, "readContract">,
+  address: Address,
+): Promise<Address> {
+  const subsidy = await client.readContract({
+    address,
+    abi: PlainWithdrawalExecutorAbi,
+    functionName: "SUBSIDY",
+  })
+  return getAddress(subsidy)
+}
+
 export async function readWithdrawalExecutor(
   client: Pick<PublicClient, "readContract">,
   address: Address,
