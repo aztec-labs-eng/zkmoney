@@ -69,7 +69,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
 }))
 vi.mock("../src/features/token/oxideToken", () => ({
   currentTxAmountCap: async () => TX_AMOUNT_CAP,
-  portalDomain: async () => ({}),
+  portalDomainOfToken: async () => ({}),
 }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),

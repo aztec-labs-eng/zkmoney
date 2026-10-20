@@ -62,7 +62,7 @@ import {
   requireTupleField,
 } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { currentTxAmountCap, portalDomain } from "../token/oxideToken"
+import { currentTxAmountCap, portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -215,7 +215,7 @@ async function rescanToken(
   const rebuilt = await rebuildWithdrawals({
     source: createWithdrawEventSource({
       wallet,
-      portal: await portalDomain(deployment.portal as Address),
+      portal: await portalDomainOfToken(deployment.l2Token),
       accountAddress: identity.address,
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) => withdrawalExecutorAt(address, executorKind),

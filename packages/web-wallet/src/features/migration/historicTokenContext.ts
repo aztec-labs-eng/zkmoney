@@ -1,22 +1,20 @@
 /**
- * Operating on a retired deployment's l2Token. The live TEE signer is bound to the current portal,
- * so nothing on a historic token — a migration burn, a paylink refund — can be co-signed by it:
- * connect to that tuple's own enclave + portal, and pin the token service to its address.
+ * Operating on a retired deployment's l2Token: a migration burn, a paylink refund. Its co-signer seals to that token's
+ * own portal domain, and its token service is pinned to its address.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
 import {
   IntraRollupMigrationService,
-  loadTeeSigner,
   TokenService,
   type ObsidionAccount,
   type ObsidionWallet,
   type RegisteredTeeSigner,
 } from "@obsidion/sdk"
-import { createPublicClient, fallback, http, type Address, type Hex } from "viem"
+import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { portalContract } from "../token/oxideToken"
+import { portalContract, teeSignerOfToken } from "../token/oxideToken"
 import { openSourceRollupWallet, type SourceRollupWallet } from "../../platform/sourceRollupWallet"
 import { isOtherGeneration, openSourceGenerationSession } from "../../platform/sourceGeneration"
 
@@ -71,8 +69,7 @@ export async function isReadableSource(
   return portalContract(l1PublicClient(getConfig()), historic.portal as Address).isFrozen()
 }
 
-/** Token service + TEE signer for a retired tuple, `config.enclaveUrl` override included. A dead
- *  historic enclave fails loudly here. */
+/** Token service + TEE signer for a retired tuple. A dead historic enclave fails loudly here. */
 export async function historicTokenContext(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
@@ -88,14 +85,6 @@ export async function historicTokenContext(
   return { tokenService, teeSigner }
 }
 
-export async function historicTeeSigner(historic: OxideEnvTuple): Promise<RegisteredTeeSigner> {
-  const config = getConfig()
-  return loadTeeSigner(
-    config.enclaveUrl ? `${config.enclaveUrl}/rpc` : historic.enclaveUrl,
-    historic.portal as Hex,
-    createPublicClient({
-      chain: config.l1Chain,
-      transport: fallback([http(config.l1RpcUrl, { timeout: 10_000 })]),
-    }) as unknown as Parameters<typeof loadTeeSigner>[2],
-  )
+export function historicTeeSigner(historic: OxideEnvTuple): Promise<RegisteredTeeSigner> {
+  return teeSignerOfToken(historic.l2Token)
 }

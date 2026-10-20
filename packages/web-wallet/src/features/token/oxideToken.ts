@@ -1,7 +1,8 @@
 /**
- * The oxide token's immutables, read off its L1 portal and cached per portal. A counterfactual token needs its
- * immutables in every PXE that calls it, and the deployment manifest does not carry them. Their `maxNoteAmount` is the
- * portal's `TX_AMOUNT_CAP()`, which the limits check every amount against.
+ * An oxide token's immutables, and what the wallet derives from them: its portal, TeeRegistry, portal domain, name,
+ * symbol and decimals. The manifest only says which tokens exist: the bridge listing a token names the portal its
+ * immutables are read from, and every token call checks the token's address commits to them. Their `maxNoteAmount` is
+ * the portal's `TX_AMOUNT_CAP()`, which the limits check every amount against.
  *
  * An immutable read that fails is retried before any screen reports it; only after the last attempt does the promise
  * reject and the cache slot drop, so the next caller reads again.
@@ -11,18 +12,20 @@ import {
   readOxideTokenImmutables,
   type OxideTokenImmutables,
   type PortalDomain,
+  type RegisteredTeeSigner,
 } from "@obsidion/sdk"
+import { fleetSignerConnector, sharedFleetSigners } from "@obsidion/front-core"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Address, PublicClient } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import { getConfig } from "../../config/env"
 import {
-  getAssetTuple,
+  fleetUrl,
+  getManifestBridges,
   getOxideTuple,
   l1PublicClient,
   requireTupleField,
 } from "../../config/oxideTuple"
-import { findHistoricTuple } from "../migration/historicTokenContext"
 
 /** Waits between the three attempts. */
 const RETRY_DELAYS_MS = [500, 1_000]
@@ -93,24 +96,66 @@ export function portalDomain(portal: Address): Promise<PortalDomain> {
   return value
 }
 
-/** The deployment whose token is `token`: the active one, a profile asset's, or a retired one. */
-async function deploymentOfToken(token: string): Promise<OxideEnvTuple> {
-  const config = getConfig()
-  const names = (tuple?: OxideEnvTuple | null): tuple is OxideEnvTuple =>
-    tuple?.l2Token.toLowerCase() === token.toLowerCase()
-  const active = await getOxideTuple(config)
-  if (names(active)) return active
-  for (const asset of config.assets) {
-    const tuple = await getAssetTuple(config, asset.symbol)?.catch(() => undefined)
-    if (names(tuple)) return tuple
-  }
-  const historic = await findHistoricTuple(token)
-  if (historic) return historic
-  throw new Error(`No oxide deployment has the token ${token}`)
+/** The manifest bridge that lists `token`. */
+export async function bridgeOfToken(token: string): Promise<OxideEnvTuple> {
+  const key = token.toLowerCase()
+  const bridge = (await getManifestBridges(getConfig())).find(
+    (t) => t.l2Token.toLowerCase() === key,
+  )
+  if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
+  return bridge
 }
 
-/** The immutables of the token at `token`, read off its deployment's portal. */
-export async function oxideTokenImmutablesOf(token: AztecAddress): Promise<OxideTokenImmutables> {
-  const deployment = await deploymentOfToken(token.toString())
-  return tokenImmutables(l1PublicClient(getConfig()), deployment.portal as Address)
+const immutablesByToken = new Map<string, Promise<OxideTokenImmutables>>()
+
+/** The immutables of the token at `token`, read off the portal of the bridge that lists it. */
+export function oxideTokenImmutablesOf(
+  token: AztecAddress | string,
+): Promise<OxideTokenImmutables> {
+  const key = token.toString().toLowerCase()
+  let value = immutablesByToken.get(key)
+  if (!value) {
+    const pending = bridgeOfToken(key).then((bridge) =>
+      tokenImmutables(l1PublicClient(getConfig()), bridge.portal as Address),
+    )
+    immutablesByToken.set(key, pending)
+    pending.catch(() => {
+      if (immutablesByToken.get(key) === pending) immutablesByToken.delete(key)
+    })
+    value = pending
+  }
+  return value
+}
+
+/** The portal `token`'s immutables commit to. */
+export async function portalOfToken(token: AztecAddress | string): Promise<Address> {
+  return (await oxideTokenImmutablesOf(token)).portal.toString() as Address
+}
+
+/** The domain `token`'s withdrawal messages hash under. */
+export async function portalDomainOfToken(token: AztecAddress | string): Promise<PortalDomain> {
+  return portalDomain(await portalOfToken(token))
+}
+
+let fleetSigners: { l1RpcUrl: string; connect: ReturnType<typeof sharedFleetSigners> } | undefined
+
+/** How every flow connects its co-signer: one signer per fleet and portal domain. */
+export function connectFleetSigner(fleet: string, portal: Hex): Promise<RegisteredTeeSigner> {
+  const { l1RpcUrl, l1Chain } = getConfig()
+  if (fleetSigners?.l1RpcUrl !== l1RpcUrl) {
+    fleetSigners = {
+      l1RpcUrl,
+      connect: sharedFleetSigners(fleetSignerConnector(l1RpcUrl, l1Chain)),
+    }
+  }
+  return fleetSigners.connect(fleet, portal)
+}
+
+/** The co-signer for `token`: its deployment's fleet, sealing to the domain of the portal its immutables name. */
+export async function teeSignerOfToken(token: AztecAddress | string): Promise<RegisteredTeeSigner> {
+  const [bridge, portal] = await Promise.all([
+    bridgeOfToken(token.toString()),
+    portalOfToken(token),
+  ])
+  return connectFleetSigner(fleetUrl(getConfig(), bridge), portal)
 }
