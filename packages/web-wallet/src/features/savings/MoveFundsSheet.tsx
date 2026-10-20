@@ -424,7 +424,10 @@ export function MoveFundsSheet({
               <span>L1 fee</span>
               <b style={{ fontSize: 14 }}>{figure(quoted?.fee)}</b>
             </div>
-            <ProtocolFeeNote fee={quoted?.withdrawalFee} beneficiary={quoted?.feeBeneficiary} />
+            <ProtocolFeeNote
+              fee={quoting ? undefined : quoted?.withdrawalFee}
+              beneficiary={quoted?.feeBeneficiary}
+            />
             <div className="ww-deposit__input ww-sheet__fact">
               {feeOnTop ? (
                 <>
@@ -486,7 +489,10 @@ export function MoveFundsSheet({
               <DepositFact label="L1 fee">
                 <b>{exact(quoted?.fee)}</b>
               </DepositFact>
-              <ProtocolFeeNote fee={quoted?.withdrawalFee} beneficiary={quoted?.feeBeneficiary} />
+              <ProtocolFeeNote
+                fee={quoting ? undefined : quoted?.withdrawalFee}
+                beneficiary={quoted?.feeBeneficiary}
+              />
               <hr className="ww-divider" />
               {feeOnTop ? (
                 <DepositFact label={`${from} pays`}>
