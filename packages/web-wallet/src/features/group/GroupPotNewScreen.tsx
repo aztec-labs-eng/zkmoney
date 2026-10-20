@@ -83,34 +83,21 @@ export function GroupPotNewScreen() {
   }
 
   return (
-    <GroupShell title="New pot" onBack={back}>
+    <GroupShell title="New pot" onBack={back} className="ww-pot-card--fill">
       <NewPotForm
         groupName={group.name ?? "the group"}
         memberCount={group.members.length}
+        who={`All ${group.members.length} members`}
         decimals={decimals}
         busy={busy}
         disabled={!deps || waiting.length > 0}
         onSubmit={(name, settings) => void start(name, settings)}
       >
-        <div>
-          <div className="ww-pot-label">
-            <span className="zkm-field__label">Members</span>
-            <span className="ww-pot-label__count">{group.members.length}</span>
-          </div>
-          <div className="ww-pay__summary">
-            {group.members.map((m) => (
-              <div key={m.tag} className="ww-pot-row">
-                <span className="ww-pot-row__who">{m.tag === myTag ? "You" : label(m.tag)}</span>
-                {waiting.includes(m) && <span className="ww-pot-row__status">Not joined</span>}
-              </div>
-            ))}
-          </div>
-          {waiting.length > 0 && (
-            <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
-              Waiting on {plural(waiting.length, "member")} to join the group.
-            </span>
-          )}
-        </div>
+        {waiting.length > 0 && (
+          <span className="ww-pot-hint" data-tone="pink">
+            Waiting on {waiting.map((m) => label(m.tag)).join(", ")} to join the group.
+          </span>
+        )}
       </NewPotForm>
     </GroupShell>
   )

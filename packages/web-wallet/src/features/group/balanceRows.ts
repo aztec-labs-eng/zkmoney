@@ -95,8 +95,18 @@ export function heroPosition(
   if (mine.net === 0n)
     return { label: "Where you stand", amount: "Settled up", tone: "green", figure: false }
   return mine.net > 0n
-    ? { label: "You're owed", amount: money(mine.net, decimals), tone: "green", figure: true }
-    : { label: "You owe", amount: money(mine.net, decimals), tone: "warn", figure: true }
+    ? {
+        label: "You're owed",
+        amount: money(mine.net, decimals, { cents: true }),
+        tone: "green",
+        figure: true,
+      }
+    : {
+        label: "You owe",
+        amount: money(mine.net, decimals, { cents: true }),
+        tone: "warn",
+        figure: true,
+      }
 }
 
 /**
@@ -191,4 +201,27 @@ export function owedFor(expenses: GroupExpense[], payerTag: string, myTag: strin
     .map((e) => e.description)
   if (names.length <= 2) return names.join(" and ")
   return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`
+}
+
+/** `"to @sam for Dinner"`, one clause per member the viewer owes. */
+export function oweLine(
+  toPay: SettlementRow[],
+  expenses: GroupExpense[],
+  myTag: string,
+  label: (tag: string) => string,
+): string {
+  return toPay
+    .map((r) => {
+      const what = owedFor(expenses, r.toTag, myTag)
+      return `to ${r.toTag === myTag ? "you" : label(r.toTag)}${what ? ` for ${what}` : ""}`
+    })
+    .join(" · ")
+}
+
+/** What a member has paid for the group, `"Paid $186"`, or `"Paid nothing"`. */
+export function paidLine(expenses: GroupExpense[], tag: string, decimals: number): string {
+  const total = expenses
+    .filter((e) => normalizeGroupTag(e.payerTag) === tag)
+    .reduce((sum, e) => sum + e.amount, 0n)
+  return total > 0n ? `Paid ${money(total, decimals)}` : "Paid nothing"
 }

@@ -22,7 +22,7 @@ import {
 } from "./AppNotificationStore"
 import type { NotificationProducer } from "./NotificationProducer"
 import { logger } from "src/utils/logger"
-import { dollars } from "./TransferReceiveNotificationProducer"
+import { dollars } from "src/utils/money"
 
 const PRODUCER_ID = "paylinkClaimed"
 const RECONCILIATION_WINDOW_MS = 24 * 60 * 60 * 1000

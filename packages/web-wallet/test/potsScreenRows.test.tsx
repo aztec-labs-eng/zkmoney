@@ -1,4 +1,4 @@
-/** The Groups & Links page: where each row reopens, the live pot totals that make two escrows
+/** The Groups page: where each row reopens, the live pot totals that make two escrows
  *  tellable apart, and the balance line a group shows instead — a group holds no money, so its row
  *  says where the viewer stands in it. A row that cannot be read keeps what the record stored. */
 import React, { act } from "react"
@@ -16,6 +16,7 @@ const requests: { rows: unknown[] } = { rows: [] }
 const splitStatus = vi.fn()
 const ledgers: { byGroup: Record<string, unknown> } = { byGroup: {} }
 const groupPots: { byGroup: Record<string, string[]> } = { byGroup: {} }
+const goals: Record<string, bigint> = {}
 
 const record = (fragment: string, flavor: string, detail: string) => ({
   fragment,
@@ -100,7 +101,9 @@ const paylinkDeps = {}
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => paylinkDeps }))
 vi.mock("../src/features/paylink/splitLink", () => ({
   splitLinkStatus: (...args: unknown[]) => splitStatus(...(args as [])),
+  decodeSplitFragment: (fragment: string) => ({ potGoal: goals[fragment] }),
 }))
+vi.mock("../src/ui/hooks", () => ({ useBack: () => () => {} }))
 // Group pots have their own suite.
 vi.mock("../src/features/group/groupPot", () => ({
   useGroupPots: () => new Map(),
@@ -117,8 +120,12 @@ vi.mock("../src/features/paylink/liveRefresh", () => ({
   }),
 }))
 vi.mock("@obsidion/web-ds", () => ({
+  Card: ({ children, className }: { children?: React.ReactNode; className?: string }) => (
+    <div className={className}>{children}</div>
+  ),
+  GradientInitialAvatar: () => null,
+  ScreenNavBar: ({ title }: { title: string }) => <h1>{title}</h1>,
   GlassCircleButton: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  GradientText: ({ children }: { children?: React.ReactNode }) => <h1>{children}</h1>,
   Icon: () => null,
   IconCircle: () => null,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
@@ -186,7 +193,7 @@ describe("PotsScreen", () => {
     await render()
     await openRow("Ski trip")
     expect(navigate).toHaveBeenCalledWith(`/groups#${GROUP_ID}`)
-    await openRow("Pot ·")
+    await openRow("$120.00")
     expect(navigate).toHaveBeenCalledWith("/pots/pot#p1")
     await openRow("Payment link ·")
     expect(navigate).toHaveBeenCalledWith("/link#d1")
@@ -195,14 +202,22 @@ describe("PotsScreen", () => {
   it("shows a pot's live total next to its member count", async () => {
     records.rows = [record("p1", "split", "4 members")]
     await render()
-    expect(container.textContent).toContain("Pot · $120 · 4 members")
+    expect(container.textContent).toContain("Pot4 members$120.00")
+  })
+
+  it("says when a pot has reached its goal", async () => {
+    goals.p1 = usd(120)
+    records.rows = [{ ...record("p1", "split", "4 members"), name: "Gift" }]
+    await render()
+    expect(container.textContent).toContain("GiftGoal reached · ready to pay out$120.00")
+    delete goals.p1
   })
 
   it("keeps the stored detail when a pot cannot be read", async () => {
     splitStatus.mockRejectedValue(new Error("node down"))
     records.rows = [record("p1", "split", "4 members")]
     await render()
-    expect(container.textContent).toContain("Pot · 4 members")
+    expect(container.textContent).toContain("Pot4 members")
     expect(container.textContent).not.toContain("$")
   })
 
@@ -212,7 +227,7 @@ describe("PotsScreen", () => {
     })
     records.rows = [record("p1", "split", "4 members")]
     await render()
-    expect(container.textContent).toContain("Pot · 4 members")
+    expect(container.textContent).toContain("Pot4 members")
     expect(container.textContent).not.toContain("$0")
   })
 
@@ -224,7 +239,7 @@ describe("PotsScreen", () => {
       (el) => el.textContent ?? "",
     )
     expect(sections[0]).toMatch(/^Groups.*Ski trip/)
-    expect(sections[1]).toMatch(/^Pots.*Pot ·/)
+    expect(sections[1]).toMatch(/^Pots.*Pot4 members/)
   })
 
   it("leaves a pot started in a group to the group's row", async () => {
@@ -349,7 +364,7 @@ describe("PotsScreen", () => {
     await render()
     expect(container.textContent).not.toContain("Invited")
     expect(container.textContent).not.toContain("Starts when")
-    expect(container.textContent).toContain("Poker night · $120 · 4 members")
+    expect(container.textContent).toContain("Poker night4 members$120.00")
     expect(container.querySelectorAll(".ww-links__row")).toHaveLength(1)
   })
 
@@ -370,9 +385,21 @@ describe("PotsScreen", () => {
     expect(container.querySelectorAll(".ww-links__row")).toHaveLength(1)
   })
 
-  it("offers a create path for each shared flavor", async () => {
+  it("offers a group and a pot to start", async () => {
     await render()
     const titles = [...container.querySelectorAll("button")].map((b) => b.textContent)
-    expect(titles).toEqual(expect.arrayContaining(["New link", "New pot", "New group"]))
+    expect(titles).toEqual(expect.arrayContaining(["New pot", "New group"]))
+  })
+})
+
+describe("groupInitials", () => {
+  it("takes the first two words that start with a letter, else two letters", async () => {
+    const { groupInitials } = await import("../src/features/group/GroupListRows")
+    expect(["Lisbon trip", "Sam's 30th gift", "Flat 4B", "x"].map(groupInitials)).toEqual([
+      "LT",
+      "SG",
+      "FL",
+      "X",
+    ])
   })
 })

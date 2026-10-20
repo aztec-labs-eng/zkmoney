@@ -1,0 +1,43 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=lisbon",
+  "splitLinks": true,
+  "path": "/groups/pot#1788177600000-lisbon",
+  "ready": {
+    "text": "Start the pot",
+    "exact": true
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "fill",
+      "label": "What it's for",
+      "value": "Flights"
+    },
+    {
+      "action": "fill",
+      "label": "Goal",
+      "value": "2000"
+    },
+    {
+      "action": "fill",
+      "label": "Date",
+      "value": "2026-12-01"
+    },
+    {
+      "action": "click",
+      "text": "In Lisbon trip",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "NewPotPhone.png",
+      "state": "New pot in the group, filled"
+    }
+  ]
+}

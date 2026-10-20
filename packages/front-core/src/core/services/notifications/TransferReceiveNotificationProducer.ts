@@ -29,6 +29,7 @@
 
 import { globalEventEmitter } from "../GlobalEventEmitter"
 import { isZeroAddress } from "src/utils/validate"
+import { dollars } from "src/utils/money"
 import { truncateMiddle } from "src/utils/shortenAddr"
 import type { TokenTransaction, Transaction } from "src/types/transactions"
 import type { TransferScanJoined } from "../transactions/TransferEventScanner"
@@ -82,11 +83,6 @@ export function displayReceiveFrom(tx: TokenTransaction): string {
 }
 
 const HEX = /^0x[0-9a-fA-F]+$/
-
-/** "$5" or "$2.50": the wallet quotes every figure in dollars. */
-export function dollars(amount: number): string {
-  return `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`
-}
 
 export function isReceiveTransaction(tx: Transaction): tx is TokenTransaction {
   return "action" in tx && (tx as TokenTransaction).action === "receive"

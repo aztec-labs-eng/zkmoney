@@ -1,15 +1,17 @@
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import {
   expenseShares,
-  formatTimeLabel,
   GROUP_REACTION_SYMBOL_ORDER,
   type GroupFeedItem,
   type GroupReactionSymbol,
   type ReactionSummary,
 } from "@obsidion/front-core"
+import { GradientInitialAvatar, Icon, type IconName } from "@obsidion/web-ds"
+import { relativeTimeLabel } from "../../ui/format"
 import { expenseShareLine, money } from "./balanceRows"
 import type { GroupChatRow } from "./groupChatRows"
 import type { GroupPotProposalRow } from "./groupPot"
+import { ProgressBar } from "./groupPot"
 import { normalizeTag } from "./groupStore"
 
 export const REACTION_FACE: Record<GroupReactionSymbol, string> = {
@@ -19,10 +21,57 @@ export const REACTION_FACE: Record<GroupReactionSymbol, string> = {
   fire: "🔥",
 }
 
+/** Reactions drawn as line icons where the icon set has one. */
+const REACTION_ICON: Partial<Record<GroupReactionSymbol, IconName>> = {
+  heart: "heart-line",
+  thumbs: "thumb-up-line",
+}
+
+function ReactionFace({ symbol }: { symbol: GroupReactionSymbol }) {
+  const icon = REACTION_ICON[symbol]
+  return icon ? <Icon name={icon} size={14} strokeWidth={1.8} /> : <>{REACTION_FACE[symbol]}</>
+}
+
 export interface FeedContext {
   myTag: string
   decimals: number
   label: (tag: string) => string
+}
+
+type ExpenseItem = Extract<GroupFeedItem, { kind: "expense" }>
+type ReactFn = (symbol: GroupReactionSymbol, action: "add" | "remove") => void
+
+/** Tags and dollar figures in a sentence, set bold. */
+export function Emph({ text }: { text: string }) {
+  return (
+    <>
+      {text
+        .split(/(@[\w.-]+|<?\$[\d,]+(?:\.\d+)?)/)
+        .map((part, i) => (i % 2 ? <b key={i}>{part}</b> : <Fragment key={i}>{part}</Fragment>))}
+    </>
+  )
+}
+
+export function Avatar({ tag, size = 28 }: { tag: string; size?: number }) {
+  return <GradientInitialAvatar name={tag} size={size} style={{ flex: "none" }} />
+}
+
+/** Who an item is about: its author, or who paid. */
+export function feedActor(item: GroupFeedItem): string {
+  switch (item.kind) {
+    case "message":
+      return normalizeTag(item.message.sentBy)
+    case "expense":
+      return normalizeTag(item.expense.payerTag)
+    case "void":
+      return normalizeTag(item.entry.recordedBy)
+    case "round":
+      return normalizeTag(item.round.proposedBy)
+    case "settled":
+      return normalizeTag(item.edge.fromTag)
+    case "nudge":
+      return normalizeTag(item.nudge.fromTag)
+  }
 }
 
 /** One feed item said in words, for the rows that are not chat bubbles. */
@@ -52,95 +101,284 @@ export function feedLine(item: GroupFeedItem, { myTag, decimals, label }: FeedCo
   }
 }
 
-/** A cost as a compact card: who paid what for what, and the viewer's own share. */
-function ExpenseCard({
-  item,
+const shortTime = (ms: number) => relativeTimeLabel(ms).replace(/ ago$/, "")
+
+function viewerShare(item: ExpenseItem, myTag: string): bigint | undefined {
+  try {
+    return expenseShares(item.expense).get(myTag)
+  } catch {
+    return undefined
+  }
+}
+
+function RemoveButton({ item, onVoid }: { item: ExpenseItem; onVoid: () => void }) {
+  return (
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable ww-pot-row__action"
+      aria-label={`Remove ${item.expense.description}`}
+      onClick={onVoid}
+    >
+      Remove
+    </button>
+  )
+}
+
+/** One row of the group home's activity, as a card. Messages stay in the chat. */
+export function HomeActivityRow({
+  row,
   ctx,
+  desk,
+  onOpenPot,
   onVoid,
 }: {
-  item: Extract<GroupFeedItem, { kind: "expense" }>
+  row: GroupChatRow
   ctx: FeedContext
-  onVoid?: () => void
+  /** One line per item, as the wide layout has room for. */
+  desk?: boolean
+  onOpenPot: (fragment: string) => void
+  onVoid?: (item: ExpenseItem) => void
 }) {
-  const { expense, voided } = item
-  let share: bigint | undefined
-  try {
-    share = expenseShares(expense).get(ctx.myTag)
-  } catch {
-    share = undefined
+  if (row.kind === "proposal") return null
+  if (row.kind === "pot") {
+    const by = normalizeTag(row.pot.by)
+    const text = `${by === ctx.myTag ? "You" : ctx.label(by)} started ${row.pot.name ?? "a pot"}`
+    return (
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-pressable ww-group-row"
+        aria-label={text}
+        onClick={() => onOpenPot(row.pot.potFragment)}
+      >
+        <Avatar tag={by} />
+        <span className="ww-links__text" style={{ textAlign: "left" }}>
+          <span>
+            <Emph text={text} />
+          </span>
+        </span>
+        <span className="ww-group-row__time">{shortTime(row.at)}</span>
+      </button>
+    )
   }
-  const payer = normalizeTag(expense.payerTag)
-  const mine = normalizeTag(expense.recordedBy) === ctx.myTag
+  const { item } = row
+  if (item.kind === "message") return null
+  const mine = item.kind === "expense" && normalizeTag(item.expense.recordedBy) === ctx.myTag
   return (
-    <div className="ww-links__row">
+    <div className="ww-group-row">
+      <Avatar tag={feedActor(item)} />
       <span className="ww-links__text">
         <span
-          className="ww-links__title"
-          style={voided ? { textDecoration: "line-through" } : undefined}
+          style={
+            item.kind === "expense" && item.voided ? { textDecoration: "line-through" } : undefined
+          }
         >
-          {feedLine(item, ctx)}
+          <Emph text={feedLine(item, ctx)} />
+          {desk && item.kind === "expense" && !item.voided && (
+            <span className="ww-pot-muted"> · split {item.expense.between.length} ways</span>
+          )}
         </span>
-        <span className="ww-links__sub">
-          {voided
-            ? "Removed"
-            : `Split ${expense.between.length} ways · ${expenseShareLine(
-                share,
-                ctx.decimals,
-                payer === ctx.myTag,
-              )}`}
-        </span>
+        {item.kind === "expense" && (!desk || item.voided) && (
+          <span className="ww-links__sub">
+            {item.voided
+              ? "Removed"
+              : `Split ${item.expense.between.length} ways · ${expenseShareLine(
+                  viewerShare(item, ctx.myTag),
+                  ctx.decimals,
+                  normalizeTag(item.expense.payerTag) === ctx.myTag,
+                )}`}
+          </span>
+        )}
       </span>
-      {mine && !voided && onVoid && (
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-pot-row__action"
-          aria-label={`Remove ${expense.description}`}
-          onClick={onVoid}
-        >
-          Remove
-        </button>
+      {mine && !item.voided && onVoid ? (
+        <RemoveButton item={item} onVoid={() => onVoid(item)} />
+      ) : (
+        <span className="ww-group-row__time">{shortTime(item.at)}</span>
       )}
     </div>
   )
 }
 
-/** One feed item: a chat bubble for a message, a card for a cost, a plain line for the rest. */
-export function GroupFeedRow({
+/** A cost in the chat: the total and what it is, with the viewer's side of it. */
+function ChatExpense({
   item,
   ctx,
   onVoid,
-  onReact,
 }: {
-  item: GroupFeedItem
+  item: ExpenseItem
   ctx: FeedContext
   onVoid?: () => void
-  /** Present on the chat screen, where reactions show and toggle. */
-  onReact?: (symbol: GroupReactionSymbol, action: "add" | "remove") => void
 }) {
-  const mine =
-    item.kind === "message" && normalizeTag(item.message.sentBy) === ctx.myTag ? "right" : "left"
-  const body =
-    item.kind === "message" ? (
-      <div className="ww-chat__row" data-side={mine}>
-        <div className="ww-bubble" data-side={mine}>
-          {mine === "left" && (
-            <span className="ww-bubble__time">{ctx.label(normalizeTag(item.message.sentBy))}</span>
-          )}
+  const { expense, voided } = item
+  const share = viewerShare(item, ctx.myTag)
+  const paidByMe = normalizeTag(expense.payerTag) === ctx.myTag
+  const side = voided
+    ? "Removed"
+    : paidByMe
+    ? "you paid"
+    : share
+    ? `you owe ${money(share, ctx.decimals)}`
+    : "not your share"
+  return (
+    <div className="ww-group-row ww-group-indent" style={{ alignItems: "flex-start" }}>
+      <span
+        className="ww-links__text"
+        style={voided ? { textDecoration: "line-through" } : undefined}
+      >
+        <span>
+          <b>{money(expense.amount, ctx.decimals)}</b> · {expense.description}
+        </span>
+      </span>
+      <span className="ww-links__sub" style={{ flex: "none", maxWidth: 110 }}>
+        {side}
+      </span>
+      {normalizeTag(expense.recordedBy) === ctx.myTag && !voided && onVoid && (
+        <RemoveButton item={item} onVoid={onVoid} />
+      )}
+    </div>
+  )
+}
+
+/** Where a chat row sits in its author's run of rows. */
+export interface ChatPlace {
+  /** The run's author; undefined for a centred line. */
+  author?: string
+  /** The viewer's own message, set on the right. */
+  right: boolean
+  /** Last of the run: carries the author's avatar and its reactions row. */
+  last: boolean
+}
+
+/** Which rows run together under one avatar: consecutive items by one author on one day. */
+export function chatPlaces(
+  rows: GroupChatRow[],
+  myTag: string,
+  day: (at: number) => string,
+): ChatPlace[] {
+  const author = (row: GroupChatRow): string | undefined =>
+    row.kind === "proposal"
+      ? row.proposal.byTag ?? row.proposal.by
+      : row.kind === "feed" && (row.item.kind === "message" || row.item.kind === "expense")
+      ? feedActor(row.item)
+      : undefined
+  return rows.map((row, i) => {
+    const a = author(row)
+    const next = rows[i + 1]
+    const right = row.kind === "feed" && row.item.kind === "message" && a === myTag
+    return {
+      ...(a ? { author: a } : {}),
+      right,
+      last: !next || author(next) !== a || day(next.at) !== day(row.at),
+    }
+  })
+}
+
+/** One row of the group chat: a bubble, a card, or a centred line, with its reactions. */
+export function ChatRow({
+  row,
+  place,
+  ctx,
+  need,
+  onOpenPot,
+  onOpenProposal,
+  onVoid,
+  onReact,
+}: {
+  row: GroupChatRow
+  place: ChatPlace
+  ctx: FeedContext
+  need: number
+  onOpenPot: (fragment: string) => void
+  onOpenProposal: (hash: string) => void
+  onVoid: (item: ExpenseItem) => void
+  onReact: (targetId: string) => ReactFn
+}) {
+  if (row.kind === "pot") {
+    const by = normalizeTag(row.pot.by)
+    const text = `${by === ctx.myTag ? "You" : ctx.label(by)} started ${row.pot.name ?? "a pot"}`
+    return (
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-pressable ww-group-sys"
+        aria-label={text}
+        onClick={() => onOpenPot(row.pot.potFragment)}
+      >
+        <Avatar tag={by} size={18} />
+        <span>
+          <Emph text={text} />
+        </span>
+      </button>
+    )
+  }
+  if (row.kind === "feed" && row.item.kind !== "message" && row.item.kind !== "expense") {
+    return (
+      <span className="ww-group-sys">
+        <Avatar tag={feedActor(row.item)} size={18} />
+        <span>
+          <Emph text={feedLine(row.item, ctx)} />
+        </span>
+      </span>
+    )
+  }
+
+  let body
+  let reactions: ReactionSummary[]
+  let target: string
+  if (row.kind === "proposal") {
+    body = (
+      <div className="ww-group-indent">
+        <ProposalCard
+          proposal={row.proposal}
+          need={need}
+          chat
+          onOpen={() => onOpenProposal(row.proposal.hash)}
+        />
+      </div>
+    )
+    reactions = row.reactions
+    target = row.proposal.hash
+  } else if (row.item.kind === "expense") {
+    const item = row.item
+    body = <ChatExpense item={item} ctx={ctx} onVoid={() => onVoid(item)} />
+    reactions = item.reactions
+    target = item.id
+  } else {
+    const item = row.item as Extract<GroupFeedItem, { kind: "message" }>
+    const side = place.right ? "right" : "left"
+    body = (
+      <div className={`ww-chat__row${place.right ? "" : " ww-group-indent"}`} data-side={side}>
+        <div className="ww-bubble" data-side={side}>
           <span className="ww-bubble__memo">{item.message.text}</span>
-          <span className="ww-bubble__time">{formatTimeLabel(item.at)}</span>
         </div>
       </div>
-    ) : item.kind === "expense" ? (
-      <ExpenseCard item={item} ctx={ctx} onVoid={onVoid} />
-    ) : (
-      <span className="ww-chat__date">{feedLine(item, ctx)}</span>
     )
-  if (!onReact) return body
+    reactions = item.reactions
+    target = item.id
+  }
+
+  const chips = (
+    <Reactions
+      reactions={reactions}
+      side={place.right ? "right" : "left"}
+      onReact={onReact(target)}
+    />
+  )
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <>
       {body}
-      <Reactions reactions={item.reactions} side={mine} onReact={onReact} />
-    </div>
+      {place.right ? (
+        reactions.length > 0 && chips
+      ) : place.last ? (
+        <div
+          className="ww-group-cluster"
+          title={place.author ? ctx.label(place.author) : undefined}
+        >
+          <Avatar tag={place.author ?? "?"} />
+          {chips}
+        </div>
+      ) : (
+        reactions.length > 0 && <div className="ww-group-indent">{chips}</div>
+      )}
+    </>
   )
 }
 
@@ -151,7 +389,7 @@ function Reactions({
 }: {
   reactions: ReactionSummary[]
   side: "left" | "right"
-  onReact: (symbol: GroupReactionSymbol, action: "add" | "remove") => void
+  onReact: ReactFn
 }) {
   const [picking, setPicking] = useState(false)
   const held = new Set(reactions.filter((r) => r.mine).map((r) => r.symbol))
@@ -168,13 +406,14 @@ function Reactions({
         <button
           key={r.symbol}
           type="button"
-          className="zkm-btn-reset zkm-pressable ww-bubble__pill"
-          data-gold={r.mine || undefined}
+          className="zkm-btn-reset zkm-pressable ww-group-react"
+          data-symbol={r.symbol}
+          data-mine={r.mine || undefined}
           aria-pressed={r.mine}
           aria-label={`${r.symbol} ${r.count}`}
           onClick={() => onReact(r.symbol, r.mine ? "remove" : "add")}
         >
-          {REACTION_FACE[r.symbol]} {r.count}
+          <ReactionFace symbol={r.symbol} /> {r.count}
         </button>
       ))}
       {picking ? (
@@ -182,20 +421,22 @@ function Reactions({
           <button
             key={symbol}
             type="button"
-            className="zkm-btn-reset zkm-pressable ww-bubble__pill"
+            className="zkm-btn-reset zkm-pressable ww-group-react"
+            data-symbol={symbol}
             aria-label={`React ${symbol}`}
             onClick={() => {
               setPicking(false)
               onReact(symbol, "add")
             }}
           >
-            {REACTION_FACE[symbol]}
+            <ReactionFace symbol={symbol} />
           </button>
         ))
       ) : (
         <button
           type="button"
-          className="zkm-btn-reset zkm-pressable ww-bubble__pill"
+          className="zkm-btn-reset zkm-pressable ww-group-react"
+          data-round=""
           aria-label="Add a reaction"
           onClick={() => setPicking(true)}
         >
@@ -206,105 +447,95 @@ function Reactions({
   )
 }
 
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
+
+/** A note as the end of a sentence: "Booking flights" reads "for booking flights". */
+const purpose = (memo: string) => ` for ${/^[A-Z][a-z]/.test(memo) ? lowerFirst(memo) : memo}`
+
+/** What the asker wants, as the group home says it. */
+function askLine(p: GroupPotProposalRow, potName?: string): string {
+  const pot = potName ? `the ${potName} pot` : "the pot"
+  const wants = `${p.by} ${p.by === "You" ? "want" : "wants"}`
+  const why = p.memo ? purpose(p.memo) : ""
+  if (p.ask) return `${wants} ${p.ask} from ${pot}${why}`
+  return `${wants} to ${lowerFirst(p.label)}${why}`
+}
+
 /** A pot proposal waiting on approvals. Approving happens on the pot, where the funds are checked. */
 export function ProposalCard({
   proposal,
   need,
+  potName,
+  chat,
+  desk,
   onOpen,
+  onLater,
 }: {
   proposal: GroupPotProposalRow
   need: number
+  /** Named on desktop, where the pot card is not beside it. */
+  potName?: string
+  /** The chat says the proposal itself, the home says who asked. */
+  chat?: boolean
+  desk?: boolean
   onOpen: () => void
+  /** Puts the card away until the next visit. */
+  onLater?: () => void
 }) {
-  return (
-    <div className="ww-links__row">
+  const text = chat
+    ? `${proposal.label}${proposal.action === "pay" ? " from the pot" : ""}`
+    : askLine(proposal, desk ? potName : undefined)
+  const action = proposal.mine ? (
+    <span className="ww-pot-row__status">Approved</span>
+  ) : (
+    <>
       <button
         type="button"
-        className="zkm-btn-reset zkm-pressable ww-links__main"
-        aria-label={proposal.label}
+        className="zkm-btn-reset zkm-pressable ww-pot-pill"
+        data-primary=""
         onClick={onOpen}
       >
-        <span className="ww-links__text">
-          <span className="ww-links__title">{proposal.label}</span>
-          <span className="ww-links__sub">
-            {proposal.by} · {proposal.approvals} of {need}
-          </span>
-        </span>
+        Approve
       </button>
-      {proposal.mine ? (
-        <span className="ww-pot-row__status">Approved</span>
-      ) : (
+      {onLater && (
+        <button type="button" className="zkm-btn-reset zkm-pressable ww-pot-pill" onClick={onLater}>
+          Not now
+        </button>
+      )}
+    </>
+  )
+  const progress = (
+    <span className="ww-group-row__progress" data-quiet={desk || undefined}>
+      <ProgressBar percent={need ? (proposal.approvals * 100) / need : 0} />
+      {proposal.approvals} of {need}
+    </span>
+  )
+  return (
+    <div className="ww-group-row" data-accent="">
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <button
           type="button"
-          className="zkm-btn-reset zkm-pressable ww-pot-row__action"
+          className="zkm-btn-reset zkm-pressable ww-links__main"
+          aria-label={proposal.label}
           onClick={onOpen}
         >
-          Approve
+          {!chat && <Avatar tag={proposal.byTag ?? proposal.by} />}
+          <span className="ww-links__text">
+            <span>
+              <Emph text={text} />
+            </span>
+            {chat && proposal.memo && <span className="ww-links__sub">{proposal.memo}</span>}
+            {desk && progress}
+          </span>
         </button>
+        {desk && action}
+      </div>
+      {!desk && (
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ flex: 1 }}>{progress}</span>
+          {action}
+        </div>
       )}
     </div>
   )
-}
-
-/** One row of a group's activity: a feed item, a pot being started, or a proposal. */
-export function GroupActivityRow({
-  row,
-  ctx,
-  need,
-  onOpenPot,
-  onOpenProposal,
-  onVoid,
-  onReact,
-}: {
-  row: GroupChatRow
-  ctx: FeedContext
-  /** Approvals the open pot needs, for its proposal rows. */
-  need?: number
-  onOpenPot: (fragment: string) => void
-  onOpenProposal?: (hash: string) => void
-  onVoid?: (item: Extract<GroupFeedItem, { kind: "expense" }>) => void
-  /** Present on the chat screen, where reactions show and toggle. */
-  onReact?: (targetId: string) => (symbol: GroupReactionSymbol, action: "add" | "remove") => void
-}) {
-  switch (row.kind) {
-    case "feed": {
-      const { item } = row
-      return (
-        <GroupFeedRow
-          item={item}
-          ctx={ctx}
-          {...(onReact ? { onReact: onReact(item.id) } : {})}
-          {...(item.kind === "expense" && onVoid ? { onVoid: () => onVoid(item) } : {})}
-        />
-      )
-    }
-    case "pot": {
-      const by = normalizeTag(row.pot.by)
-      return (
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-chat__date"
-          onClick={() => onOpenPot(row.pot.potFragment)}
-        >
-          {by === ctx.myTag ? "You" : ctx.label(by)} started {row.pot.name ?? "a pot"}
-        </button>
-      )
-    }
-    case "proposal": {
-      const card = (
-        <ProposalCard
-          proposal={row.proposal}
-          need={need ?? 0}
-          onOpen={() => onOpenProposal?.(row.proposal.hash)}
-        />
-      )
-      if (!onReact) return card
-      return (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          {card}
-          <Reactions reactions={row.reactions} side="left" onReact={onReact(row.proposal.hash)} />
-        </div>
-      )
-    }
-  }
 }

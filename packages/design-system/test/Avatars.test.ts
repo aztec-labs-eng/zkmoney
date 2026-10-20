@@ -69,4 +69,8 @@ describe("GradientInitialAvatar updates", () => {
     expect(getComputedStyle(avatar).backgroundClip).toBe("content-box")
     expect(errors).not.toHaveBeenCalled()
   })
+
+  it("shows given initials in place of the name's first letter", () => {
+    expect(render({ name: "Lisbon trip", initials: "lt" }).textContent).toBe("LT")
+  })
 })

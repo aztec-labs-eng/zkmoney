@@ -149,6 +149,19 @@ describe("PotActivityNotificationProducer", () => {
     )
   })
 
+  it("rounds an uneven share to the cent", async () => {
+    const { notifications, statuses, producer } = build()
+    await statuses.put(POT, snapshot())
+    await statuses.put(
+      POT,
+      snapshot({ settled: true, pendingPayouts: [{ memberIndex: 0, amount: "1333333" }] }),
+    )
+    await producer.flush()
+    expect(notifications.list().map((r) => r.description)).toEqual([
+      "Your $1.33 from Ski trip is on its way",
+    ])
+  })
+
   it("names a refund, and never calls a pot with no refund date past it", async () => {
     const { notifications, statuses, producer } = build()
     await statuses.put(POT, snapshot({ expiresAt: "0" }))

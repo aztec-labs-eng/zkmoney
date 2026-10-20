@@ -52,6 +52,7 @@ vi.mock("@obsidion/front-core", () => ({
       removeEntry: h.removeEntry,
     }),
   },
+  dollars: (amount: number) => `$${amount}`,
   getActiveNetworkId: () => "0xrollup",
   resolveAssetConstants: () => ({ DAI: { logo: "", price: 1 } }),
   trackSubmission: () => ({

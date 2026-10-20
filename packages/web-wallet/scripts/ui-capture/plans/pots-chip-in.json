@@ -1,0 +1,23 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=lisbon",
+  "splitLinks": true,
+  "path": "/link?potsEntry=chip-in",
+  "ready": {
+    "text": "Sam's 30th gift",
+    "first": true
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "screenshot",
+      "file": "PotChipInPhone.png",
+      "state": "A contributor outside the roster opens the link"
+    }
+  ]
+}

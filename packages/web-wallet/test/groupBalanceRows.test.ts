@@ -113,13 +113,13 @@ describe("heroPosition", () => {
   it("gives the viewer their own side of it, with the sign carried as colour", () => {
     expect(heroPosition(groupNets([expense()], ROSTER), DECIMALS, "me")).toEqual({
       label: "You owe",
-      amount: "$20",
+      amount: "$20.00",
       tone: "warn",
       figure: true,
     })
     expect(heroPosition(groupNets([expense()], ROSTER), DECIMALS, "alice")).toEqual({
       label: "You're owed",
-      amount: "$40",
+      amount: "$40.00",
       tone: "green",
       figure: true,
     })
@@ -221,6 +221,6 @@ describe("money", () => {
   it("renders an absolute figure, sign carried by the words around it", () => {
     expect(money(usd(40), DECIMALS)).toBe("$40")
     expect(money(-usd(40), DECIMALS)).toBe("$40")
-    expect(money(usd(0.5), DECIMALS)).toBe("$0.5")
+    expect(money(usd(0.5), DECIMALS)).toBe("$0.50")
   })
 })

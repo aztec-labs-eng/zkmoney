@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { GroupLedgerStore } from "@obsidion/front-core"
-import { IconCircle } from "@obsidion/web-ds"
+import { Card, GradientInitialAvatar, ScreenNavBar } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -12,6 +12,45 @@ import { groupRoute } from "./groupManifest"
 import { normalizeTag, type GroupRecord } from "./groupStore"
 
 const ledgerStore = () => GroupLedgerStore.get(webStorage)
+
+/** `LT` for "Lisbon trip": the first letters of the first two words, else the first two letters. */
+export function groupInitials(name: string): string {
+  const words = name.split(/\s+/).filter((w) => /^\p{L}/u.test(w))
+  if (words.length >= 2) return `${[...words[0]!][0]}${[...words[1]!][0]}`.toUpperCase()
+  return [...(words[0] ?? name.trim())].slice(0, 2).join("").toUpperCase() || "?"
+}
+
+/** A group or pot's square avatar, keyed by its name so every screen paints it alike. */
+export function GroupAvatar({ name, size }: { name: string; size: number }) {
+  return (
+    <GradientInitialAvatar
+      name={name}
+      initials={groupInitials(name)}
+      size={size}
+      style={{ borderRadius: Math.round(size * 0.28), fontWeight: 700, fontSize: size * 0.36 }}
+    />
+  )
+}
+
+/** A full-height group page: the bottom action sits under a spacer, as on a phone screen. */
+export function GroupPage({
+  title,
+  onBack,
+  children,
+}: {
+  title: string
+  onBack: () => void
+  children: ReactNode
+}) {
+  return (
+    <div className="ww-pot-page">
+      <section className="ww-pot-card" style={{ alignSelf: "stretch", gap: 14 }}>
+        <ScreenNavBar title={title} leadingIcon="back" onLeading={onBack} />
+        {children}
+      </section>
+    </div>
+  )
+}
 
 /** The Groups list rows: each group's own position, and the strip of a pot started inside it. */
 export function GroupListRows({ groups }: { groups: GroupRecord[] }) {
@@ -51,15 +90,23 @@ export function GroupListRows({ groups }: { groups: GroupRecord[] }) {
       {rows.map((g) => {
         const pot = pots.get(g.groupId)
         return (
-          <div key={g.groupId} className="ww-links__row" style={{ flexWrap: "wrap" }}>
+          <Card
+            key={g.groupId}
+            radius={pot ? 20 : 16}
+            padding={pot ? 14 : 12}
+            className="ww-links__row"
+            style={{ flexDirection: "column", alignItems: "stretch", gap: 12 }}
+          >
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-links__main"
               onClick={() => navigate(groupRoute(g.groupId))}
             >
-              <IconCircle name="person" />
+              <GroupAvatar name={g.title} size={pot ? 44 : 40} />
               <span className="ww-links__text">
-                <span className="ww-links__title">{g.title}</span>
+                <span className="ww-links__title" style={{ fontSize: pot ? 16 : 15 }}>
+                  {g.title}
+                </span>
                 <span className="ww-links__sub">{g.sub}</span>
               </span>
               {g.balance && (
@@ -71,14 +118,13 @@ export function GroupListRows({ groups }: { groups: GroupRecord[] }) {
             {pot && (
               <button
                 type="button"
-                className="zkm-btn-reset zkm-pressable ww-links__main"
-                style={{ flexBasis: "100%" }}
+                className="zkm-btn-reset zkm-pressable"
                 onClick={() => navigate(pot.path)}
               >
                 <GroupPotStrip pot={pot} decimals={decimals} />
               </button>
             )}
-          </div>
+          </Card>
         )
       })}
     </>

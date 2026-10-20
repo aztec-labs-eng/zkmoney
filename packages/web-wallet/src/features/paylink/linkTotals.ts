@@ -8,8 +8,8 @@
  * stored detail rather than claiming $0.00.
  */
 import { useEffect, useRef, useState } from "react"
-import { formatUnits } from "viem"
 import type { SplitLinkStatus } from "@obsidion/core/types"
+import { money } from "@obsidion/front-core"
 import { createLiveRefresher } from "./liveRefresh"
 import { splitLinkStatus } from "./splitLink"
 import type { LinkRecord } from "./linkRecords"
@@ -65,7 +65,7 @@ export function linkRowDetail(
   const members = `${total.memberCount} members`
   if (total.state === "settled") return `${total.settledLabel} · ${members}`
   if (total.state === "unsynced") return record.detail
-  return `$${formatUnits(total.balance, decimals)} · ${members}`
+  return `${money(total.balance, decimals)} · ${members}`
 }
 
 /** Survives navigation so returning to the list paints the last-known totals immediately. */

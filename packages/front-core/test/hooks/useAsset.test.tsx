@@ -673,11 +673,12 @@ describe("useAsset background-connect", () => {
     expect(result.current.assets).toBeNull()
     expect(result.current.liveAssetsLoaded).toBe(false)
 
-    // The coordinator's synced tick writes the store; the hook only projects it.
+    // The coordinator's synced tick writes the store; the hook only projects it. The stub stamps
+    // `updatedAt` on every list(), so the write's stamp is bounded from below, not listed again.
+    const written = Date.now()
     await act(async () => {
       await BalanceStorage.get().updateBalance("sandbox:0xcomplete", "0xtok", 777n, 12)
     })
-    const written = BalanceStorage.get().list()[0]!.updatedAt!
 
     await waitFor(() => expect(result.current.assets?.[0]?.balance).toBeGreaterThan(0))
     expect(result.current.liveAssetsLoaded).toBe(true)

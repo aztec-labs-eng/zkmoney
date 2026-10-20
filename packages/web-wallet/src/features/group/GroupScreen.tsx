@@ -1,22 +1,40 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
-import { buildGroupFeed } from "@obsidion/front-core"
-import { Card, HomeQuickActionsRow, Icon, ScreenNavBar } from "@obsidion/web-ds"
+import { buildGroupFeed, buildSettlementPlan, type Settlement } from "@obsidion/front-core"
+import {
+  GradientInitialAvatar,
+  Icon,
+  PrimaryGradientButton,
+  ScreenNavBar,
+  TopNavIconButton,
+} from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
 import { Modal } from "../../ui/Modal"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack } from "../../ui/hooks"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { AddCostModal } from "./AddCostModal"
-import { balanceRows, heroPosition, heroSub, plural } from "./balanceRows"
+import {
+  balanceRows,
+  heroPosition,
+  heroSub,
+  money,
+  oweLine,
+  paidLine,
+  plural,
+  settlementRows,
+  type BalanceRow,
+} from "./balanceRows"
 import type { UnsignedExpense } from "./expenseForm"
 import { addExpense, voidExpense } from "./groupActions"
 import { groupChatRows } from "./groupChatRows"
-import { GroupActivityRow } from "./GroupFeedItem"
+import { Avatar, HomeActivityRow } from "./GroupFeedItem"
 import { groupRoute } from "./groupManifest"
 import { GroupPotCard, GroupPotProposals } from "./groupPot"
 import { memberJoinStates, needsSetup } from "./groupSetup"
 import { unverifiableMembers } from "./groupInvites"
+import { rosterTags } from "./groupStore"
 import { useGroup } from "./useGroup"
 
 type Busy = "add" | "void" | undefined
@@ -38,6 +56,7 @@ const HOME_FEED_ITEMS = 4
 export function GroupScreen() {
   const navigate = useNavigate()
   const back = useBack("/pots")
+  const phone = usePhoneLayout()
   const g = useGroup()
   const { group, groupId, ledger, chat, pots, requests, myTag, decimals, label, nets, netsError } =
     g
@@ -85,9 +104,21 @@ export function GroupScreen() {
   const hero = heroPosition(nets, decimals, myTag)
   const waiting = unverifiableMembers(group).filter((tag) => tag !== myTag)
   const ctx = { myTag, decimals, label }
+  // Messages stay in the chat; the pot card already stands for the pot.
   const latest = groupChatRows(buildGroupFeed(ledger, chat, myTag), pots, [])
+    .filter((row) => row.kind === "feed" && row.item.kind !== "message")
     .slice(-HOME_FEED_ITEMS)
     .reverse()
+  const balances = nets
+    ? balanceRows(nets, decimals, myTag, label)
+    : roster.map(
+        (tag): BalanceRow => ({
+          tag,
+          label: tag === myTag ? "You" : label(tag),
+          detail: "",
+          net: 0n,
+        }),
+      )
 
   const add = (expense: UnsignedExpense) =>
     void run("add", async () => {
@@ -95,13 +126,199 @@ export function GroupScreen() {
       setAdding(false)
     })
 
+  const openChat = () => navigate(groupRoute(groupId, "chat"))
+  const notices = (
+    <>
+      {netsError && (
+        <span className="ww-pot-hint" data-tone="pink" style={{ display: "block", marginTop: 16 }}>
+          These balances don't add up: {netsError}. Ask whoever added the last cost to check the
+          group.
+        </span>
+      )}
+      {waiting.length > 0 && (
+        <span className="ww-pot-hint" style={{ display: "block", marginTop: 16 }}>
+          Waiting on {plural(waiting.length, "member")} to join. Nothing they add counts until they
+          do.
+        </span>
+      )}
+    </>
+  )
+
+  const activity = (
+    <>
+      <div className="ww-group-head">
+        {phone ? (
+          <>
+            <span className="ww-pot-eyebrow">Activity</span>
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-group-link"
+              onClick={openChat}
+            >
+              Open chat
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-pot-eyebrow"
+            aria-label="Open chat"
+            onClick={openChat}
+          >
+            Activity
+          </button>
+        )}
+      </div>
+      <div className="ww-group-stack">
+        <GroupPotProposals group={group} desk={!phone} />
+        {latest.length === 0 ? (
+          <span className="ww-pot-hint">Nothing yet. Add the first thing someone paid for.</span>
+        ) : (
+          latest.map((row) => (
+            <HomeActivityRow
+              key={row.key}
+              row={row}
+              ctx={ctx}
+              desk={!phone}
+              onOpenPot={(fragment) => navigate(`/pots/pot#${fragment}`)}
+              {...(!busy
+                ? {
+                    onVoid: (item) =>
+                      void run("void", () => voidExpense(group, myTag, item.expense)),
+                  }
+                : {})}
+            />
+          ))
+        )}
+      </div>
+    </>
+  )
+
+  const addModal = adding && (
+    <AddCostModal
+      groupId={groupId}
+      roster={roster}
+      myTag={myTag}
+      decimals={decimals}
+      label={label}
+      busy={busy === "add"}
+      onAdd={add}
+      onClose={() => setAdding(false)}
+    />
+  )
+
+  if (!phone) {
+    let edges: Settlement[] = []
+    try {
+      edges = buildSettlementPlan({
+        groupId,
+        roster: rosterTags(group),
+        expenses: ledger.expenses,
+        settled: ledger.settled,
+      }).edges
+    } catch {
+      edges = []
+    }
+    const toPay = settlementRows(edges, decimals, myTag, label).filter((r) => r.direction === "owe")
+    const byNet = [...balances].sort((a, b) => (a.net === b.net ? 0 : a.net > b.net ? -1 : 1))
+    return (
+      <div className="ww-pot-page">
+        <div className="ww-group-desk">
+          <section className="ww-group-stack" style={{ gap: 16, minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+              <GradientInitialAvatar
+                name={group.name ?? "Group"}
+                initials={groupInitials(group.name ?? "Group")}
+                size={52}
+                style={{ flex: "none", borderRadius: 14, fontSize: 18 }}
+              />
+              <span className="ww-links__text">
+                <h1>{group.name ?? "Group"}</h1>
+                <span className="ww-links__sub">
+                  {plural(group.members.length, "member")} ·{" "}
+                  {plural(ledger.expenses.length, "cost")}
+                </span>
+              </span>
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-pot-pill"
+                data-primary=""
+                disabled={!!busy}
+                onClick={() => setAdding(true)}
+              >
+                Add a cost
+              </button>
+            </div>
+            <div
+              className="ww-group-card"
+              style={{ flexDirection: "row", alignItems: "center", padding: 20 }}
+            >
+              <div
+                className="ww-pot-hero ww-group-hero"
+                style={{ flex: 1, padding: 0, alignItems: "flex-start", textAlign: "left" }}
+              >
+                <span className="ww-pot-hero__label">{hero.label}</span>
+                <span
+                  className="ww-pot-hero__amount"
+                  data-tone={hero.tone}
+                  style={hero.figure ? { fontSize: 36 } : { fontSize: 24 }}
+                >
+                  {hero.amount}
+                </span>
+                <span className="ww-pot-hero__sub">
+                  {toPay.length > 0
+                    ? oweLine(toPay, ledger.expenses, myTag, label)
+                    : heroSub(nets, decimals, myTag, label, ledger.expenses.length)}
+                </span>
+              </div>
+              <PrimaryGradientButton
+                title="Settle up"
+                style={{ width: 180, height: 50 }}
+                onClick={() => navigate(groupRoute(groupId, "settle"))}
+              />
+            </div>
+            {notices}
+            <div>{activity}</div>
+          </section>
+          <aside className="ww-group-stack" style={{ gap: 16 }}>
+            <GroupPotCard group={group} desk />
+            <div className="ww-group-card" style={{ gap: 14 }}>
+              <b style={{ fontSize: 16 }}>Balances</b>
+              {byNet.map((row) => (
+                <div key={row.tag} className="ww-pot-row">
+                  <span className="ww-pot-row__lead">
+                    <Avatar tag={row.tag} size={36} />
+                    <span>
+                      <b style={{ fontSize: 14 }}>{row.label}</b>
+                      <small>{paidLine(ledger.expenses, row.tag, decimals)}</small>
+                    </span>
+                  </span>
+                  <span className="ww-pot-row__status">
+                    <b data-tone={row.tone}>{standing(row, decimals)}</b>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </aside>
+        </div>
+        {addModal}
+      </div>
+    )
+  }
+
   return (
     <GroupShell
       title={group.name ?? "Group"}
-      subtitle={plural(group.members.length, "member")}
       onBack={back}
+      trailing={
+        <TopNavIconButton
+          icon="ellipsis"
+          ariaLabel="Group details"
+          onClick={() => setShowMembers(true)}
+        />
+      }
     >
-      <div className="ww-pot-hero">
+      <div className="ww-pot-hero ww-group-hero">
         <span className="ww-pot-hero__label">{hero.label}</span>
         <span
           className="ww-pot-hero__amount"
@@ -115,82 +332,33 @@ export function GroupScreen() {
         </span>
       </div>
 
-      <div style={{ marginTop: 16 }}>
-        <HomeQuickActionsRow
-          actions={[
-            { title: "Add a cost", icon: "plus", disabled: !!busy, onClick: () => setAdding(true) },
-            {
-              title: "Settle up",
-              icon: "check",
-              onClick: () => navigate(groupRoute(groupId, "settle")),
-            },
-            { title: "Members", icon: "person", onClick: () => setShowMembers(true) },
-          ]}
-        />
+      <div className="zkm-quick-actions ww-group-actions">
+        {(
+          [
+            ["Add a cost", "plus-line", () => setAdding(true)],
+            ["Settle up", "check", () => navigate(groupRoute(groupId, "settle"))],
+            ["Members", "users-line", () => setShowMembers(true)],
+          ] as const
+        ).map(([title, icon, onClick]) => (
+          <button
+            key={title}
+            type="button"
+            className="zkm-btn-reset zkm-pressable zkm-quick-action"
+            disabled={title === "Add a cost" && !!busy}
+            onClick={onClick}
+          >
+            <span className="zkm-quick-action__tile">
+              <Icon name={icon} size={20} strokeWidth={1.8} color="var(--text-primary)" />
+            </span>
+            <span className="zkm-quick-action__caption">{title}</span>
+          </button>
+        ))}
       </div>
 
-      {netsError && (
-        <Card radius={16} padding={16} style={{ marginTop: 16 }}>
-          <span className="ww-pot-hint" data-tone="pink">
-            These balances don't add up: {netsError}. Ask whoever added the last cost to check the
-            group.
-          </span>
-        </Card>
-      )}
-
-      {waiting.length > 0 && (
-        <span className="ww-pot-hint" style={{ display: "block", marginTop: 16 }}>
-          Waiting on {plural(waiting.length, "member")} to join. Nothing they add counts until they
-          do.
-        </span>
-      )}
-
+      {notices}
       <GroupPotCard group={group} />
-
-      <div className="ww-pot-label" style={{ marginTop: 24 }}>
-        <span className="zkm-field__label">Activity</span>
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-pot-row__action"
-          onClick={() => navigate(groupRoute(groupId, "chat"))}
-        >
-          Open chat
-        </button>
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <GroupPotProposals group={group} />
-        {latest.length === 0 ? (
-          <span className="ww-pot-hint">Nothing yet. Add the first thing someone paid for.</span>
-        ) : (
-          latest.map((row) => (
-            <GroupActivityRow
-              key={row.key}
-              row={row}
-              ctx={ctx}
-              onOpenPot={(fragment) => navigate(`/pots/pot#${fragment}`)}
-              {...(!busy
-                ? {
-                    onVoid: (item) =>
-                      void run("void", () => voidExpense(group, myTag, item.expense)),
-                  }
-                : {})}
-            />
-          ))
-        )}
-      </div>
-
-      {adding && (
-        <AddCostModal
-          groupId={groupId}
-          roster={roster}
-          myTag={myTag}
-          decimals={decimals}
-          label={label}
-          busy={busy === "add"}
-          onAdd={add}
-          onClose={() => setAdding(false)}
-        />
-      )}
+      {activity}
+      {addModal}
 
       {showMembers && (
         <Modal
@@ -210,17 +378,12 @@ export function GroupScreen() {
             }
           />
           <div className="ww-pay__summary">
-            {(nets
-              ? balanceRows(nets, decimals, myTag, label)
-              : roster.map((tag) => ({
-                  tag,
-                  label: tag === myTag ? "You" : label(tag),
-                  detail: "",
-                  tone: undefined,
-                }))
-            ).map((row) => (
+            {balances.map((row) => (
               <div key={row.tag} className="ww-pot-row">
-                <span className="ww-pot-row__who">{row.label}</span>
+                <span className="ww-pot-row__lead">
+                  <Avatar tag={row.tag} />
+                  <span className="ww-pot-row__who">{row.label}</span>
+                </span>
                 <span className="ww-pot-row__status">
                   <span data-tone={row.tone}>{row.detail}</span>
                 </span>
@@ -233,21 +396,44 @@ export function GroupScreen() {
   )
 }
 
+/** `LT` for "Lisbon trip": a group's tile. */
+const groupInitials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join("")
+
+/** A balance as a column says it, in the third person even for the viewer. */
+const standing = (row: BalanceRow, decimals: number) =>
+  row.net === 0n ? "settled up" : `${row.net > 0n ? "is owed" : "owes"} ${money(row.net, decimals)}`
+
 export function GroupShell({
   title,
   subtitle,
   onBack,
+  trailing,
+  className,
   children,
 }: {
   title: string
   subtitle?: string
   onBack: () => void
+  trailing?: ReactNode
+  className?: string
   children: ReactNode
 }) {
   return (
     <div className="ww-pot-page">
-      <section className="ww-pot-card">
-        <ScreenNavBar title={title} subtitle={subtitle} leadingIcon="back" onLeading={onBack} />
+      <section className={["ww-pot-card ww-group-shell", className].filter(Boolean).join(" ")}>
+        <ScreenNavBar
+          title={title}
+          {...(subtitle ? { subtitle } : {})}
+          leadingIcon="back"
+          onLeading={onBack}
+          trailing={trailing}
+        />
         {children}
       </section>
     </div>

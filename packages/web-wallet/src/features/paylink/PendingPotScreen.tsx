@@ -1,31 +1,71 @@
 import { useEffect, useMemo, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { RequestStorage, type PaymentRequest } from "@obsidion/front-core"
-import { DoubleCheckIcon, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { GroupLedgerStore, money, RequestStorage, type PaymentRequest } from "@obsidion/front-core"
+import { Card, GradientInitialAvatar, PrimaryGradientButton } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
-import { acceptRequestById, declineRequestById } from "../contacts/requestActions"
-import { PotsScreen } from "../../ui/screens/PotsScreen"
-import { PayModalChrome } from "../../ui/PayModalChrome"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { acceptRequestById } from "../contacts/requestActions"
+import { plural } from "../group/balanceRows"
+import { GroupAvatar, GroupPage } from "../group/GroupListRows"
+import { manifestFromUrl } from "../group/groupManifest"
+import { potTitle, ProgressBar, useGroupPots } from "../group/groupPot"
+import { normalizeTag } from "../group/groupStore"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useBack } from "../../ui/hooks"
+import { potDateLabel } from "./NewPotForm"
 import { splitModeInviteLine } from "./potDraft"
-import { pendingPotRows, pendingPotTitle, type PendingPotRow } from "./pendingPots"
+import {
+  pendingPotRows,
+  pendingPotSubtitle,
+  pendingPotTitle,
+  type PendingPotRow,
+} from "./pendingPots"
+import { decodeSplitFragment } from "./splitLink"
 
 /**
  * `/pots/invite#<requestId>`: an invitation this wallet has not answered. Everything shown comes
- * off the invite that arrived in chat, so Join is the same tx-free accept signal the chat bubble
- * sends. A pot's row disappears from Groups & Links the moment the creator's link arrives; a
- * group's the moment it is joined, because a group needs nothing created.
+ * off the invite that arrived in chat and what the group has already shared, so Join is the same
+ * tx-free accept signal the chat bubble sends; Decline lives only in the chat. A pot's row disappears from Groups the moment the
+ * creator's link arrives; a group's the moment it is joined, because a group needs nothing created.
  */
 // Report contexts stay literal here: zkmoney-api exports only a static vocabulary.
-const REPORT_CONTEXT = { join: "paylink:pot-join", decline: "paylink:pot-decline" } as const
+const REPORT_CONTEXT = { join: "paylink:pot-join" } as const
+
+function potDate(fragment: string): number | undefined {
+  try {
+    return decodeSplitFragment(fragment).potDate
+  } catch {
+    return undefined
+  }
+}
+
+/** Overlapping member avatars, the viewer first. */
+function AvatarStack({ tags }: { tags: string[] }) {
+  return (
+    <div style={{ display: "flex" }}>
+      {tags.map((tag, i) => (
+        <GradientInitialAvatar
+          key={tag}
+          name={tag}
+          size={28}
+          style={{ marginLeft: i ? -8 : 0, boxShadow: "0 0 0 2px var(--surface-dark)" }}
+        />
+      ))}
+    </div>
+  )
+}
 
 export function PendingPotScreen() {
   const navigate = useNavigate()
   const back = useBack("/pots")
   const requestId = useLocation().hash.replace(/^#/, "")
   const [rows, setRows] = useState<PaymentRequest[]>([])
-  const [busy, setBusy] = useState<"join" | "decline">()
+  const [busy, setBusy] = useState(false)
+  const [costs, setCosts] = useState(0)
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const myTag = normalizeTag(loadWalletIdentity()?.handle ?? "")
 
   useEffect(() => {
     const read = () =>
@@ -41,114 +81,131 @@ export function PendingPotScreen() {
     () => pendingPotRows(rows).find((r) => r.requestId === requestId),
     [rows, requestId],
   )
+  const groupId = pending?.kind === "group" ? pending.draftId : undefined
+  const pot = useGroupPots(groupId ? [groupId] : []).get(groupId ?? "")
+  const openPot = pot && !pot.ended ? pot : undefined
+
+  useEffect(() => {
+    if (!groupId) return
+    void GroupLedgerStore.get(webStorage)
+      .list(groupId)
+      .then((ledger) => setCosts(ledger.expenses.length))
+      .catch(() => setCosts(0))
+  }, [groupId])
+
+  // The invite carries the roster as it stood when it was sent.
+  const link = rows.find((r) => r.id === requestId)?.link
+  const roster = (link ? manifestFromUrl(link)?.members ?? [] : []).map((m) => m.tag)
+  const tags = roster.includes(myTag) ? [myTag, ...roster.filter((t) => t !== myTag)] : roster
 
   const run = async (kind: keyof typeof REPORT_CONTEXT, fn: () => Promise<unknown>) => {
-    setBusy(kind)
+    setBusy(true)
     try {
       await fn()
     } catch (e) {
       showReportableError(e, REPORT_CONTEXT[kind])
     } finally {
-      setBusy(undefined)
+      setBusy(false)
     }
   }
 
-  const avatar = (
-    <span className="ww-send-option__icon">
-      <Icon name="person" size={24} color="#fff" />
-    </span>
-  )
+  if (!getConfig().splitLinksEnabled || !pending) {
+    return (
+      <GroupPage title="Invite" onBack={back}>
+        <span className="ww-pot-hint">
+          {getConfig().splitLinksEnabled
+            ? "This invite is no longer open."
+            : "Pots and groups aren't enabled in this build."}
+        </span>
+        <div style={{ flex: 1 }} />
+        <PrimaryGradientButton
+          title="Done"
+          buttonStyle="dark"
+          onClick={() => navigate("/pots", { replace: true })}
+        />
+      </GroupPage>
+    )
+  }
+
+  const title = pendingPotTitle(pending)
+  const creator = `@${pending.creatorTag}`
+  const sub =
+    pending.state === "joined"
+      ? pendingPotSubtitle(pending)
+      : pending.kind === "group"
+      ? costs > 0
+        ? `A shared tab for the group · ${plural(costs, "cost")} so far`
+        : "A shared tab for the group. No money moves until you settle up."
+      : splitModeInviteLine(pending.mode, creator)
+  const date = openPot ? potDate(openPot.fragment) : undefined
 
   return (
-    <>
-      <PotsScreen />
-      <div className="ww-modal-overlay">
-        <div className="ww-modal ww-pay" onClick={(e) => e.stopPropagation()}>
-          {!getConfig().splitLinksEnabled || !pending ? (
-            <>
-              <PayModalChrome title="Invite" subtitle="" onClose={back} avatar={avatar} />
-              <span className="ww-pot-hint">
-                {getConfig().splitLinksEnabled
-                  ? "This invite is no longer open."
-                  : "Pots and groups aren't enabled in this build."}
-              </span>
-              <div className="ww-pay__form">
-                <PrimaryGradientButton
-                  title="Done"
-                  buttonStyle="dark"
-                  onClick={() => navigate("/pots", { replace: true })}
-                />
-              </div>
-            </>
-          ) : (
-            <>
-              <PayModalChrome
-                title={pendingPotTitle(pending)}
-                subtitle={`@${pending.creatorTag} invited you`}
-                onClose={back}
-                avatar={pending.state === "joined" ? <DoubleCheckIcon size={40} /> : avatar}
-              />
-              <div className="ww-pay__form">
-                <div className="ww-pay__summary">
-                  <div className="ww-pot-row">
-                    <span className="ww-pot-row__who">Type</span>
-                    <span className="ww-pot-row__status">
-                      {pending.kind === "group" ? "Group" : "Pot"}
-                    </span>
-                  </div>
-                  {pending.kind === "pot" && (
-                    <div className="ww-pot-row">
-                      <span className="ww-pot-row__who">Payout</span>
-                      <span className="ww-pot-row__status">
-                        {splitModeInviteLine(pending.mode, `@${pending.creatorTag}`)}
-                      </span>
-                    </div>
-                  )}
-                  <div className="ww-pot-row">
-                    <span className="ww-pot-row__who">You</span>
-                    <span className="ww-pot-row__status">
-                      <span data-tone={pending.state === "joined" ? "green" : undefined}>
-                        {pending.state === "joined" ? "Joined" : "Invited"}
-                      </span>
-                    </span>
-                  </div>
-                </div>
-                <span className="ww-pot-hint">
-                  {pending.kind === "group"
-                    ? "Everyone records what they paid for. No money moves until you settle up."
-                    : `It starts once @${pending.creatorTag} creates it. Nothing moves until then.`}
-                </span>
-                {pending.state === "invited" ? (
-                  <>
-                    <PrimaryGradientButton
-                      title={busy === "join" ? "Joining…" : "Join"}
-                      isDisabled={!!busy}
-                      onClick={() => void run("join", () => acceptRequestById(pending.requestId))}
-                    />
-                    <PrimaryGradientButton
-                      title={busy === "decline" ? "Declining…" : "Decline"}
-                      buttonStyle="dark"
-                      isDisabled={!!busy}
-                      onClick={() =>
-                        void run("decline", async () => {
-                          await declineRequestById(pending.requestId)
-                          navigate("/pots", { replace: true })
-                        })
-                      }
-                    />
-                  </>
-                ) : (
-                  <PrimaryGradientButton
-                    title="Done"
-                    buttonStyle="dark"
-                    onClick={() => navigate("/pots", { replace: true })}
-                  />
-                )}
-              </div>
-            </>
-          )}
-        </div>
+    <GroupPage title="" onBack={back}>
+      <div className="ww-pot-hero" style={{ alignItems: "center", gap: 10, padding: 0 }}>
+        <GroupAvatar name={title} size={72} />
+        <span className="ww-pot-hint" style={{ fontSize: 14 }}>
+          {creator} invited you to
+        </span>
+        <span className="ww-pot-hero__amount" style={{ fontSize: 28 }}>
+          {title}
+        </span>
+        {tags.length > 0 && <AvatarStack tags={tags} />}
+        <span className="ww-pot-hint" style={{ fontSize: 13 }}>
+          {sub}
+        </span>
       </div>
-    </>
+
+      {openPot && (
+        <Card
+          radius={20}
+          padding={14}
+          style={{ display: "flex", flexDirection: "column", gap: 10 }}
+        >
+          <div className="ww-pot-row" style={{ minHeight: 0 }}>
+            <b style={{ fontSize: 15 }}>{potTitle(openPot.name)}</b>
+            <span className="ww-pot-hint" style={{ fontSize: 13 }}>
+              {money(openPot.raised, decimals)}
+              {openPot.goal ? ` of ${money(openPot.goal, decimals)}` : ""}
+              {date ? ` by ${potDateLabel(date)}` : ""}
+            </span>
+          </div>
+          {openPot.goal && <ProgressBar percent={Number((openPot.raised * 100n) / openPot.goal)} />}
+          {date && (
+            <span className="ww-pot-hint">Miss it and the group decides what happens next.</span>
+          )}
+        </Card>
+      )}
+
+      <div style={{ flex: 1 }} />
+      {pending.state === "invited" ? (
+        <>
+          <PrimaryGradientButton
+            title={busy ? "Joining…" : "Join with zk.money"}
+            isDisabled={busy}
+            onClick={() => void run("join", () => acceptRequestById(pending.requestId))}
+          />
+          {openPot && (
+            <PrimaryGradientButton
+              title="Add to the pot from any wallet"
+              buttonStyle="dark"
+              onClick={() => navigate(openPot.path, { state: { potScreen: "add" } })}
+            />
+          )}
+          {(openPot || pending.kind === "pot") && (
+            <span className="ww-pot-hint" style={{ textAlign: "center" }}>
+              {openPot
+                ? "Adding money gives you a one-time address. You can join later."
+                : `It starts once ${creator} creates it. Nothing moves until then.`}
+            </span>
+          )}
+        </>
+      ) : (
+        <PrimaryGradientButton
+          title="Done"
+          buttonStyle="dark"
+          onClick={() => navigate("/pots", { replace: true })}
+        />
+      )}
+    </GroupPage>
   )
 }

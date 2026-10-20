@@ -17,13 +17,13 @@ import {
   type PotPayoutEvidence,
 } from "@obsidion/front-core"
 import type { PaylinkParams, PotProposal } from "@obsidion/sdk"
-import { Card, PrimaryGradientButton, RowChevron, SettingsRow } from "@obsidion/web-ds"
+import { PrimaryGradientButton, RowChevron, SettingsRow } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { usdAtomic } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { rememberLink, type DraftStorage } from "../paylink/linkRecords"
+import { potDateLabel, savingsRate } from "../paylink/NewPotForm"
 import type { PotGroupTab } from "../paylink/PotComposers"
 import {
   approvalsNeeded,
@@ -31,22 +31,27 @@ import {
   groupPotProposals,
   isApproved,
 } from "../paylink/potProposals"
-import { savingsRate } from "../paylink/NewPotForm"
 import { paylinkEscrowAddress } from "../paylink/potRoster"
 import { decodeSplitFragment } from "../paylink/splitLink"
 import { money } from "./balanceRows"
 import { ProposalCard } from "./GroupFeedItem"
-import { announcePayoutSettlement, ledgerStore, pendingRoundId } from "./groupActions"
+import { announcePayoutSettlement, ledgerStore, pendingRoundId, sendMessage } from "./groupActions"
 import { groupRoute } from "./groupManifest"
 import { listGroups, loadGroup, normalizeTag, rosterTags, type GroupRecord } from "./groupStore"
 
 /** One proposal waiting on approvals, as a group screen lists it. */
 export interface GroupPotProposalRow {
   hash: string
+  action: PotProposal["action"]
   /** "Pay @maya $600". */
   label: string
   /** Who asked, as the pot names them. */
   by: string
+  /** Who asked, as a roster tag. */
+  byTag?: string
+  /** The amount, when the asker is paying themselves from the pot. */
+  ask?: string
+  memo?: string
   approvals: number
   /** Whether this wallet has approved it. */
   mine: boolean
@@ -59,6 +64,8 @@ export interface GroupPotSummary {
   /** In DAI, at the vault's price for a pot that saves. */
   raised: bigint
   goal?: bigint
+  /** The goal date, unix seconds. */
+  date?: number
   /** The pot holds sUSDS. */
   saves: boolean
   /** A pot that saves: "4.5% a year", once the rate is read. */
@@ -109,6 +116,16 @@ export async function attachGroupPots(storage: DraftStorage = accountLocalStorag
   }
 }
 
+/** A one-leg payment to the member who proposed it. */
+function selfPay(p: PotProposal, proposer: string | undefined): boolean {
+  return (
+    p.action === "pay" &&
+    p.legs.length === 1 &&
+    !!proposer &&
+    p.legs[0]!.to.toString().toLowerCase() === proposer.toLowerCase()
+  )
+}
+
 async function summarise(fragment: string, name?: string): Promise<GroupPotSummary | undefined> {
   let params: PaylinkParams
   try {
@@ -143,13 +160,19 @@ async function summarise(fragment: string, name?: string): Promise<GroupPotSumma
     .filter((g) => Number(g.proposal.validUntil) > now && !isApproved(g.signers, mode, threshold))
     .map((g) => ({
       hash: g.hash,
+      action: g.proposal.action,
       label: describePotProposal(
         g.proposal,
         who,
-        (v) => usdAtomic(dai(v), decimals),
+        (v) => money(dai(v), decimals),
         (params.members ?? []).map((m) => m.toString()),
       ),
       by: g.proposer === meIdx ? "You" : tags[g.proposer] ? `@${tags[g.proposer]}` : "someone",
+      ...(tags[g.proposer] ? { byTag: tags[g.proposer] } : {}),
+      ...(selfPay(g.proposal, params.members?.[g.proposer]?.toString())
+        ? { ask: money(dai(g.proposal.legs[0]!.amount), decimals) }
+        : {}),
+      ...(g.proposal.memo ? { memo: g.proposal.memo } : {}),
       approvals: mode === "creator-only" ? (g.signers.includes(0) ? 1 : 0) : g.signers.length,
       mine: g.signers.includes(meIdx),
       proposedAt: g.proposedAt,
@@ -164,6 +187,7 @@ async function summarise(fragment: string, name?: string): Promise<GroupPotSumma
     name: sanitizePotName(params.name) ?? name ?? "Pot",
     raised: dai(held > parked ? held - parked : 0n),
     ...(params.potGoal ? { goal: params.potGoal } : {}),
+    ...(params.potDate ? { date: params.potDate } : {}),
     saves,
     ...(rate ? { rate } : {}),
     earned: sync && price && address ? sync.potEarned(address, held, price.sharePrice) : 0n,
@@ -223,14 +247,14 @@ export interface PotRouteState {
 }
 
 /** The pot card on the group home, or the way to start one. */
-export function GroupPotCard({ group }: { group: GroupRecord }) {
+export function GroupPotCard({ group, desk }: { group: GroupRecord; desk?: boolean }) {
   const navigate = useNavigate()
   const pot = useGroupPots([group.groupId]).get(group.groupId)
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const savingsOff = useSavingsOffered(pot !== undefined && !pot.saves)
   if (!pot || pot.ended) {
     return (
-      <div style={{ marginTop: 16 }}>
+      <div style={desk ? undefined : { marginTop: 16 }}>
         <SettingsRow
           label="Start a pot"
           labelSize={15}
@@ -243,43 +267,57 @@ export function GroupPotCard({ group }: { group: GroupRecord }) {
   }
   const open = (state: PotRouteState) => navigate(pot.path, { state })
   const percent = pot.goal && pot.goal > 0n ? Number((pot.raised * 100n) / pot.goal) : 0
+  const raised = money(pot.raised, decimals, { cents: true })
+  const target = pot.goal
+    ? `of ${money(pot.goal, decimals)}${pot.date ? ` by ${potDateLabel(pot.date)}` : ""}`
+    : ""
+  const savings = potSavingsLine({ ...pot, savingsOff }, (v) => money(v, decimals))
   return (
-    <Card radius={16} padding={16} style={{ marginTop: 16 }}>
+    <div className="ww-group-pot">
       <button
         type="button"
-        className="zkm-btn-reset zkm-pressable ww-pot-label"
-        style={{ width: "100%" }}
+        className="zkm-btn-reset zkm-pressable ww-group-pot__line"
         onClick={() => open({})}
       >
-        <span className="zkm-field__label">{pot.name}</span>
-        <span className="ww-pot-label__count">
+        <b>{potTitle(pot.name)}</b>
+        <span style={{ fontSize: 12 }}>
           {pot.creatorOnly ? "Creator approves" : `${pot.need} of ${pot.memberCount} approve`}
         </span>
       </button>
-      <span className="ww-pot-hero__amount" style={{ fontSize: 28 }}>
-        {money(pot.raised, decimals)}
-      </span>
-      <span className="ww-pot-hint" style={{ display: "block" }}>
-        {pot.goal ? `${money(pot.raised, decimals)} of ${money(pot.goal, decimals)}` : "No goal"}
-      </span>
-      {pot.goal && <ProgressBar percent={percent} />}
-      <span className="ww-pot-hint" style={{ display: "block", marginTop: 4 }}>
-        {potSavingsLine({ ...pot, savingsOff }, (v) => money(v, decimals))}
-      </span>
-      {pot.onTheWay > 0n && (
-        <span className="ww-pot-hint" style={{ display: "block" }}>
-          {money(pot.onTheWay, decimals)} on its way
+      {desk ? (
+        <b style={{ fontSize: 26, letterSpacing: -0.5 }}>{raised}</b>
+      ) : (
+        <span className="ww-group-pot__line">
+          <b data-size="lg">{raised}</b>
+          {target}
         </span>
       )}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 12 }}>
-        <PrimaryGradientButton title="Add to the pot" onClick={() => open({ potScreen: "add" })} />
+      {pot.goal && <ProgressBar percent={percent} />}
+      {desk ? (
+        <span className="ww-pot-hint">
+          {[target, savings && savings.charAt(0).toLowerCase() + savings.slice(1)]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      ) : (
+        savings && <span className="ww-pot-hint">{savings}</span>
+      )}
+      {pot.onTheWay > 0n && (
+        <span className="ww-pot-hint">{money(pot.onTheWay, decimals)} on its way</span>
+      )}
+      <div className="ww-group-pot__buttons">
+        <PrimaryGradientButton
+          title={desk ? "Add" : "Add to the pot"}
+          onClick={() => open({ potScreen: "add" })}
+        />
         <PrimaryGradientButton
           title="Propose"
           buttonStyle="dark"
+          style={{ background: "rgba(255, 255, 255, 0.08)" }}
           onClick={() => open({ potScreen: "propose" })}
         />
       </div>
-    </Card>
+    </div>
   )
 }
 
@@ -301,32 +339,38 @@ function useSavingsOffered(ask: boolean): boolean {
 
 /**
  * "Earning 4.5% a year · +$3.20 so far" for a pot that saves; "Savings off" for one made without
- * it where savings can be had; "Savings · coming soon" where it cannot.
+ * it where savings can be had; nothing where it cannot.
  */
 export function potSavingsLine(
   pot: Pick<GroupPotSummary, "saves" | "rate" | "earned"> & { savingsOff?: boolean },
   fmt: (v: bigint) => string,
-): string {
-  if (!pot.saves) return pot.savingsOff ? "Savings off" : "Savings · coming soon"
+): string | undefined {
+  if (!pot.saves) return pot.savingsOff ? "Savings off" : undefined
   const head = pot.rate ? `Earning ${pot.rate}` : "Savings"
   return pot.earned > 0n ? `${head} · +${fmt(pot.earned)} so far` : head
 }
 
 /** The group pot's proposals still waiting on approvals, for the group's activity. */
-export function GroupPotProposals({ group }: { group: GroupRecord }) {
+export function GroupPotProposals({ group, desk }: { group: GroupRecord; desk?: boolean }) {
   const navigate = useNavigate()
   const pot = useGroupPots([group.groupId]).get(group.groupId)
+  const [later, setLater] = useState<ReadonlySet<string>>(() => new Set())
   if (!pot || pot.ended || pot.proposals.length === 0) return null
   return (
     <>
-      {pot.proposals.map((p) => (
-        <ProposalCard
-          key={p.hash}
-          proposal={p}
-          need={pot.need}
-          onOpen={() => navigate(pot.path, { state: { proposal: p.hash } })}
-        />
-      ))}
+      {pot.proposals
+        .filter((p) => !later.has(p.hash))
+        .map((p) => (
+          <ProposalCard
+            key={p.hash}
+            proposal={p}
+            need={pot.need}
+            potName={pot.name}
+            desk={!!desk}
+            onOpen={() => navigate(pot.path, { state: { proposal: p.hash } })}
+            {...(desk ? { onLater: () => setLater(new Set(later).add(p.hash)) } : {})}
+          />
+        ))}
     </>
   )
 }
@@ -383,6 +427,7 @@ export function usePotGroupTab(params: PaylinkParams | null): PotGroupTab | unde
   const tab: PotGroupTab = {
     name: group.name ?? "the group",
     onOpenChat: () => navigate(groupRoute(group.groupId, "chat")),
+    onComment: (text) => sendMessage(group, myPotTag(), text).then(() => undefined),
   }
   if (!ledger) return tab
   let nets
@@ -453,28 +498,33 @@ export function createGroupPotPayoutResolver(): GroupPotPayoutResolver {
   }
 }
 
+/** `Flights pot`: a pot's name as a group screen says it. */
+export const potTitle = (name: string): string => (/\bpot$/i.test(name) ? name : `${name} pot`)
+
 /** `"Flights pot · earning"` over `"$1,240 of $2,000"` and a progress bar, as a group row shows it. */
 export function GroupPotStrip({ pot, decimals }: { pot: GroupPotSummary; decimals: number }) {
   const percent =
     pot.goal && pot.goal > 0n ? Number((pot.raised * 100n) / pot.goal) : pot.raised > 0n ? 100 : 0
   return (
-    <span className="ww-links__text">
-      <span className="ww-pot-row">
-        <span className="ww-pot-row__who">
-          {pot.name}
-          {pot.saves ? " · earning" : ""}
+    <span className="ww-pot-strip">
+      <span className="ww-links__text" style={{ gap: 6 }}>
+        <span className="ww-pot-row" style={{ minHeight: 0 }}>
+          <b className="ww-pot-row__who">
+            {potTitle(pot.name)}
+            {pot.saves ? " · earning" : ""}
+          </b>
+          <span>
+            {money(pot.raised, decimals)}
+            {pot.goal ? ` of ${money(pot.goal, decimals)}` : ""}
+          </span>
         </span>
-        <span className="ww-pot-row__status">
-          {money(pot.raised, decimals)}
-          {pot.goal ? ` of ${money(pot.goal, decimals)}` : ""}
-          {pot.pendingApprovals > 0 && (
-            <span className="ww-pot-badge" aria-label={`${pot.pendingApprovals} waiting`}>
-              {pot.pendingApprovals}
-            </span>
-          )}
-        </span>
+        <ProgressBar percent={percent} />
       </span>
-      <ProgressBar percent={percent} />
+      {pot.pendingApprovals > 0 && (
+        <span className="ww-pot-badge" aria-label={`${pot.pendingApprovals} waiting`}>
+          {pot.pendingApprovals}
+        </span>
+      )}
     </span>
   )
 }

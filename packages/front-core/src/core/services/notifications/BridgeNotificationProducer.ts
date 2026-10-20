@@ -12,7 +12,6 @@ import {
   type WithdrawalRecord,
 } from "../bridge"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { formatUnits } from "viem"
 import { depositAmounts } from "../deposits/depositAmounts"
 import { WITHDRAWAL_PHASE_COPY } from "../bridge/withdrawalCopy"
 import { savingsMoveLabel } from "../savings/savingsMoveCopy"
@@ -34,7 +33,7 @@ import {
   type UpgradeBatchItem,
 } from "../../migration/upgradeActivity"
 import { isSettledSipaPhase } from "../deposits/SIPADepositStore"
-import { dollars } from "./TransferReceiveNotificationProducer"
+import { dollars, money } from "src/utils/money"
 import { isNativeEth } from "../../../oxide/sipaFunding"
 import { logger } from "src/utils/logger"
 import { tokenAmount } from "src/utils/tokenAmount"
@@ -249,7 +248,7 @@ const runSettled = (run: UpgradeRunRows) =>
   run.legs.every((leg) => !!leg.arrival && isSettledSipaPhase(leg.arrival.phase))
 
 function upgradeRunFigure(run: UpgradeRunRows): string {
-  return dollars(Number(formatUnits(upgradeRunTotal(run.legs), DEFAULT_DECIMALS)))
+  return money(upgradeRunTotal(run.legs), DEFAULT_DECIMALS)
 }
 
 function upgradeRunInput(run: UpgradeRunRows, done: boolean): CreateAppNotificationInput {
@@ -305,7 +304,7 @@ function amountLabel(item: BridgeActivityItem): string {
   if (savings?.direction === "out")
     return savings.value === undefined
       ? "From Savings"
-      : dollars(Number(formatUnits(BigInt(savings.value), DEFAULT_DECIMALS)))
+      : money(BigInt(savings.value), DEFAULT_DECIMALS)
   if (item.kind === "bridge.withdrawal") return dollars(Number(item.record.amount))
   const figure = depositFigure(item.record)
   return isNativeEth(item.record.tokenAddress)

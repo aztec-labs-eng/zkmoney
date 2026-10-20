@@ -8,6 +8,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { newPotProposal, potProposalToWire, type PotOutLeg, type PotProposal } from "@obsidion/sdk"
 import type { PotSignatureRow } from "@obsidion/front-core"
 import {
+  centShares,
   defaultPotDebits,
   defaultPotShares,
   describePotProposal,
@@ -173,5 +174,17 @@ describe("proposals from signatures", () => {
       ended: "refunded" as const,
     }
     expect(payoutAmounts(status, groups, new Set(["0xpay", "0xrefund"]))).toEqual([30n, 25n])
+  })
+})
+
+describe("centShares", () => {
+  it("puts every share on whole cents with the total kept", () => {
+    const shares = defaultPotShares("equal", [1n, 1n, 1n], 1_000_000_000n)
+    expect(shares).toEqual([333_333_334n, 333_333_333n, 333_333_333n])
+    expect(centShares(shares, 6)).toEqual([333_340_000n, 333_330_000n, 333_330_000n])
+  })
+
+  it("leaves dust under a cent on the largest share", () => {
+    expect(centShares([500_005n, 1_000_000n], 6)).toEqual([500_000n, 1_000_005n])
   })
 })

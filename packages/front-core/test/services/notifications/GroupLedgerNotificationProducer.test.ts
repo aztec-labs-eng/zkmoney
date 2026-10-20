@@ -102,6 +102,12 @@ describe("GroupLedgerNotificationProducer", () => {
     expect(list[0].severity).toBe("info")
   })
 
+  it("names a cost in cents, grouped", async () => {
+    const amount = 1_234_567_891n // $1,234.567891
+    const list = await run(build({ expenses: [expense({ id: "e1", amount })] }))
+    expect(list[0].description).toBe("@bob added $1,234.57 to Ski trip")
+  })
+
   it("stays silent for the viewer's own cost", async () => {
     const list = await run(build({ expenses: [expense({ id: "e1", recordedBy: "@ME" })] }))
     expect(list).toHaveLength(0)

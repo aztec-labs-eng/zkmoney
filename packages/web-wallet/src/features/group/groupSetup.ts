@@ -32,3 +32,22 @@ export function needsSetup(group: GroupRecord, states: MemberJoinState[]): boole
   if (group.role !== "created" || group.openedAt !== undefined) return false
   return states.some((s) => !s.joined)
 }
+
+const WORDS = [
+  "zero",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+]
+
+/** `four` for 4; a roster never passes ten, and past that the figure stands. */
+export function countWord(n: number): string {
+  return WORDS[n] ?? String(n)
+}

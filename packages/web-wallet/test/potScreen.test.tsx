@@ -177,11 +177,14 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => ({ account: { getAddress: () => MEMBERS[s.meIdx] } }),
 }))
 vi.mock("../src/features/broadcasts/BroadcastStatusRow", () => ({ BroadcastStatusRow: () => null }))
+vi.mock("../src/features/broadcasts/useBroadcastStatus", () => ({
+  useBroadcastStatus: () => undefined,
+}))
 vi.mock("@obsidion/web-ds", () => {
   type P = Record<string, unknown> & { children?: React.ReactNode }
   return {
     Card: ({ children }: P) => <div>{children}</div>,
-    DoubleCheckIcon: () => null,
+    Icon: () => null,
     RowChevron: () => null,
     ComingSoonPill: () => <span>Coming soon</span>,
     ScreenNavBar: ({ title }: P) => <h1>{title as string}</h1>,
@@ -216,6 +219,8 @@ vi.mock("@obsidion/web-ds", () => {
       />
     ),
     AmountChipRow: () => null,
+    GradientInitialAvatar: () => null,
+    TopNavIconButton: () => null,
   }
 })
 
@@ -307,7 +312,7 @@ describe("pot screen", () => {
   it("shows what is in the pot, the goal and who added it", async () => {
     await render()
     expect(container.textContent).toContain("In the pot")
-    expect(container.textContent).toContain("$90.00 of $2,000.00")
+    expect(container.textContent).toContain("$90 of $2,000")
     expect(container.textContent).toContain("@maya")
     expect(button("Add to the pot")!.disabled).toBe(false)
   })
@@ -344,7 +349,7 @@ describe("pot screen", () => {
     await click(button("Pay out and close"))
     await click(buttonByText("Custom"))
     const inputs = container.querySelectorAll<HTMLInputElement>('input[aria-label="0.00"]')
-    expect(inputs).toHaveLength(3)
+    expect([...inputs].map((i) => i.value)).toEqual(["30", "30", "30"])
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
         inputs[0],
@@ -381,7 +386,7 @@ describe("pot screen", () => {
     s.rows = [signed(pay, 1, "0xpay")]
     await render()
     expect(container.textContent).toContain("Waiting for approval")
-    await click(button("Pay @maya $20.00"))
+    await click(button("Pay @maya $20"))
     expect(container.textContent).toContain("@maya asks the pot to")
     expect(container.textContent).toContain('"Booking flights"')
     await click(button("Approve"))
@@ -407,7 +412,7 @@ describe("pot screen", () => {
       pendingPayouts: [{ memberIndex: 1, amount: usd(50) }],
     })
     await render()
-    expect(container.textContent).toContain("Paid out")
+    expect(container.textContent).toContain("The Flights pot paid out")
     expect(container.textContent).toContain("$40.00")
     expect(container.textContent).toContain("$50.00 · sending")
     expect(container.textContent).not.toMatch(/claim/i)
@@ -463,7 +468,7 @@ describe("pot in a group", () => {
     await click(button("Pay out and close"))
     await click(buttonByText("Equal"))
     expect(container.textContent).toContain(
-      "@maya owes $40.00 on the tab, more than their $30.00. Settle up first, or turn off settling.",
+      "@maya owes $40 on the tab, more than their $30. Settle up first, or turn off settling.",
     )
     expect(button("Propose payout")!.disabled).toBe(true)
 
@@ -476,6 +481,21 @@ describe("pot in a group", () => {
     expect(proposals[0]!.settles).toBeUndefined()
   })
 
+  it("posts a comment to the group's chat with the approval", async () => {
+    const pay = newPotProposal("pay", 3, {
+      legs: [{ to: MEMBERS[1]!, amount: usd(20) }],
+      debits: [usd(20), 0n, 0n],
+    })
+    s.rows = [signed(pay, 1, "0xpay")]
+    const onComment = vi.fn(async () => {})
+    await render(tab([], { onComment }))
+    await click(button("Pay @maya $20"))
+    await type("Comment", "Get the window seats")
+    await click(button("Approve"))
+    expect(onComment).toHaveBeenCalledWith("Get the window seats")
+    expect(calls.sign).toHaveBeenCalledTimes(1)
+  })
+
   it("holds back approval of a payout that does not match this device's tab", async () => {
     const close = newPotProposal("close", 3, {
       shares: [usd(30), usd(30), usd(30)],
@@ -484,7 +504,7 @@ describe("pot in a group", () => {
     })
     s.rows = [signed(close, 1, "0xclose")]
     await render(tab([], { payoutProblem: () => "This payout doesn't match the group's tab." }))
-    await click(button("Pay out $90.00 and close"))
+    await click(button("Pay out $90 and close"))
     expect(container.textContent).toContain("This payout doesn't match the group's tab.")
     expect(button("Approve")!.disabled).toBe(true)
   })
@@ -539,9 +559,9 @@ describe("pot that saves", () => {
       ],
     })
     await render()
-    expect(container.textContent).toContain("$100.00 of $2,000.00")
+    expect(container.textContent).toContain("$100 of $2,000")
     expect(container.textContent).toContain("Earning 4.5% a year · +$2.50 so far")
-    expect(container.textContent).toContain("$10.00 on its way")
+    expect(container.textContent).toContain("$10 on its way")
   })
 
   it("offers no savings switch: savings are set when the pot is made", async () => {
@@ -556,10 +576,10 @@ describe("pot that saves", () => {
     expect(container.textContent).toContain(
       "Send DAI on Ethereum. It lands in the pot in about 40 min.",
     )
-    expect(container.textContent!.toLowerCase()).toContain("0x" + "cd".repeat(20))
-    await type("0.00", "50")
+    expect(container.textContent!.toLowerCase()).toContain("0xcdcd…cdcd")
+    await type("Amount", "50")
     await act(async () => new Promise((r) => setTimeout(r, 350)))
-    expect(container.textContent).toContain("About $3.00")
+    expect(container.textContent).toContain("About $3")
     await click(button("Add $50"))
     expect(calls.add).toHaveBeenCalledWith(expect.anything(), "frag", usd(50))
     expect(calls.fund).not.toHaveBeenCalled()

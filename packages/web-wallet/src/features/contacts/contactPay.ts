@@ -17,6 +17,7 @@ import {
 import {
   ContactStorage,
   RequestStorage,
+  dollars,
   getActiveNetworkId,
   RequestBroadcaster,
   TransactionStorage,
@@ -104,7 +105,11 @@ export function sendToContact(
   // this send advances (there is no txHash to key it by until the wallet reaches Mining).
   const operationId = nextOperationId("send")
   return runOperation(
-    { operationId, flow: "send", summary: `$${args.amountDisplay} to @${args.tag}` },
+    {
+      operationId,
+      flow: "send",
+      summary: `${dollars(Number(args.amountDisplay))} to @${args.tag}`,
+    },
     () => sendToContactFlow(operationId, deps, args, onStage),
     (r) => r.txHash,
   )

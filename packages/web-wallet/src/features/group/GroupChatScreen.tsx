@@ -14,7 +14,7 @@ import { AddCostModal } from "./AddCostModal"
 import type { UnsignedExpense } from "./expenseForm"
 import { addExpense, sendMessage, setReaction, voidExpense } from "./groupActions"
 import { groupChatRows } from "./groupChatRows"
-import { GroupActivityRow } from "./GroupFeedItem"
+import { chatPlaces, ChatRow } from "./GroupFeedItem"
 import { groupRoute } from "./groupManifest"
 import { useGroupPots } from "./groupPot"
 import { GroupShell } from "./GroupScreen"
@@ -83,9 +83,11 @@ export function GroupChatScreen() {
     aggregateReactions(chat.reactions, myTag),
   )
 
+  const places = chatPlaces(feed, myTag, formatDateLabel)
+
   return (
-    <GroupShell title={group.name ?? "Group"} onBack={back}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 16 }}>
+    <GroupShell title={group.name ?? "Group"} onBack={back} className="ww-group-fill">
+      <div className="ww-group-feed">
         {feed.length === 0 && <span className="ww-chat__date">Nothing here yet.</span>}
         {feed.map((row, i) => {
           const day = formatDateLabel(row.at)
@@ -93,8 +95,9 @@ export function GroupChatScreen() {
           return (
             <Fragment key={row.key}>
               {newDay && <span className="ww-chat__date">{day}</span>}
-              <GroupActivityRow
+              <ChatRow
                 row={row}
+                place={places[i]!}
                 ctx={ctx}
                 need={open?.need ?? 0}
                 onOpenPot={(fragment) => navigate(`/pots/pot#${fragment}`)}
@@ -142,19 +145,9 @@ export function GroupChatScreen() {
           )}
         </div>
       )}
-      <div
-        style={{
-          position: "sticky",
-          bottom: 0,
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          marginTop: 16,
-          paddingTop: 8,
-        }}
-      >
+      <div className="ww-group-composer">
         <GlassCircleButton ariaLabel="Add a cost or proposal" onClick={() => setMenu((m) => !m)}>
-          <Icon name="plus" size={18} color="#fff" />
+          <Icon name="plus-line" size={20} strokeWidth={1.8} color="#fff" />
         </GlassCircleButton>
         <TextField
           value={draft}
@@ -167,8 +160,9 @@ export function GroupChatScreen() {
           ariaLabel="Send"
           disabled={sending || !sanitizeGroupMessage(draft)}
           onClick={() => void send()}
+          style={{ background: "var(--gradient-brand)" }}
         >
-          <Icon name="send" size={18} color="#fff" />
+          <Icon name="arrow-right-line" size={20} strokeWidth={1.8} color="#fff" />
         </GlassCircleButton>
       </div>
 
