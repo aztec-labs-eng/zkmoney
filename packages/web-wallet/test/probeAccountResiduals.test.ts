@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
+  resolverSender: `0x${"ab".repeat(32)}`,
   reconcile: vi.fn(),
   recordPending: vi.fn(),
   latestChainSeconds: vi.fn(),
@@ -31,12 +32,15 @@ vi.mock("@obsidion/front-core", () => ({
   WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },
   deriveStealthKey: () => ({ publicKey: { x: 1n, y: 2n } }),
   deriveRefundableSipaSources: h.derive,
+  deploymentScanRange: async () => ({ fromBlock: 1n, toBlock: 1n }),
   setupSipaDiscovery: h.setupSipaDiscovery,
 }))
 vi.mock("@obsidion/sdk", () => ({
   IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
   getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: h.fetchSipaEvents,
+  fetchHistoricalSipaResolverOperators: async () => [{ l2Address: h.resolverSender }],
+  resolverSelectionPolicy: () => ({ failOnAmbiguousMatch: true }),
   frozenSourceSummary: h.frozenSourceSummary,
   isSipaDepositClaimed: h.isSipaDepositClaimed,
 }))
@@ -72,7 +76,12 @@ const account = {
   getAddress: () => ({ toString: () => "0xacct" }),
   makeDepositSpendMetadataResolver: async () => async () => ({ masterNullifierHidingKey: 1 }),
 } as never
-const tuple = { portal: "0xhistoric", l2Token: `0x${"0c".repeat(32)}` }
+const tuple = {
+  portal: "0xhistoric",
+  l2Token: `0x${"0c".repeat(32)}`,
+  accountMetadataRegistry: "registry",
+  forwardingTable: "table",
+}
 const current = { portal: "0xcurrent", l2Token: "0xtok2", timestamp: "2026-08-14T10:00:00.000Z" }
 const lockedRow = { txHash: "0xRow", untilClaimable: 1_800_000_000 }
 const lockedSummary = {
@@ -222,7 +231,11 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       { ...source, origin: "sipa-event" },
     ])
     expect(session.sipaSources).toHaveBeenCalledWith(
-      expect.objectContaining({ tuple, stealthPublicKey: { x: "1", y: "2" } }),
+      expect.objectContaining({
+        tuple,
+        resolverL2Addresses: [h.resolverSender],
+        stealthPublicKey: { x: "1", y: "2" },
+      }),
     )
     expect(h.setupSipaDiscovery).not.toHaveBeenCalled()
     expect(h.derive).not.toHaveBeenCalled()
