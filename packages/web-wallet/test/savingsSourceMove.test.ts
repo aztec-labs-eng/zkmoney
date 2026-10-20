@@ -3,7 +3,11 @@
  * again after a failed connect; a move whose fees rose since its review stops before burning.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { SavingsMoveStorage, type SavingsQuote } from "@obsidion/front-core"
+import {
+  SavingsMoveStorage,
+  SkyFactoryMismatchError,
+  type SavingsQuote,
+} from "@obsidion/front-core"
 import { InMemoryStorageAdapter } from "./support/memoryStorage"
 
 const h = vi.hoisted(() => ({
@@ -16,6 +20,7 @@ const h = vi.hoisted(() => ({
   quote: vi.fn(),
   setTeeSigner: vi.fn(),
   runBurn: vi.fn(),
+  factoryPortals: vi.fn(),
 }))
 const moves = new SavingsMoveStorage(new InMemoryStorageAdapter())
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
@@ -67,6 +72,10 @@ vi.mock("../src/config/env", async (importOriginal) => ({
     enclaveUrl: "/svc/enclave",
     oxideProfile: { manifestUrl: "http://manifest.test/sandbox.json" },
   }),
+}))
+vi.mock("../src/features/withdraw/withdrawalFee", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/withdraw/withdrawalFee")>()),
+  skyFactoryPortalsAt: h.factoryPortals,
 }))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => TUPLE,
@@ -142,6 +151,7 @@ const source = () =>
 beforeEach(async () => {
   await moves.load()
   for (const fn of Object.values(h)) fn.mockReset()
+  h.factoryPortals.mockResolvedValue({ daiPortal: TUPLE.portal, sUsdsPortal: TUPLE.portal })
   h.runBurn.mockResolvedValue({
     record: { localId: "w1", startTime: 1 },
     result: undefined,
@@ -207,6 +217,35 @@ describe("createSavingsSource move", () => {
     expect(h.runBurn.mock.calls[0][0].record.deployment.executor).toBe(
       TUPLE.plainWithdrawalExecutor,
     )
+  })
+
+  it("checks the factory's portals before each burn, and burns when they are Main's and Savings'", async () => {
+    h.signerLoad.mockResolvedValue({})
+    h.quote.mockResolvedValue(quoteOf(90n))
+    const savings = source()
+    await savings.move("in", 100n, () => {})
+    await savings.move("out", 100n, () => {})
+    expect(h.factoryPortals).toHaveBeenCalledTimes(2)
+    expect(h.factoryPortals).toHaveBeenCalledWith(FACTORY)
+    expect(h.runBurn).toHaveBeenCalledTimes(2)
+  })
+
+  it("refuses a move either way when the factory deposits elsewhere, before any co-signer or burn", async () => {
+    h.signerLoad.mockResolvedValue({})
+    h.quote.mockResolvedValue(quoteOf(90n))
+    h.factoryPortals.mockResolvedValue({
+      daiPortal: TUPLE.portal,
+      sUsdsPortal: `0x${"9e".repeat(20)}`,
+    })
+    const savings = source()
+    for (const direction of ["in", "out"] as const) {
+      await expect(savings.move(direction, 100n, () => {})).rejects.toBeInstanceOf(
+        SkyFactoryMismatchError,
+      )
+    }
+    expect(h.signerLoad).not.toHaveBeenCalled()
+    expect(h.quote).not.toHaveBeenCalled()
+    expect(h.runBurn).not.toHaveBeenCalled()
   })
 
   it("connects the Savings co-signer for the Savings token", async () => {
