@@ -10,6 +10,7 @@ import {
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
+import type { TokenService } from "@obsidion/sdk"
 import {
   ActivityListRow,
   GradientInitialAvatar,
@@ -53,6 +54,7 @@ import {
   worstWithdrawalPhase,
   WITHDRAWAL_TERMINAL_PHASES,
   type ActivityCsvSources,
+  type ActivityCsvToken,
   type SavingsCsvSources,
   type ActivityItem,
   type BridgeActivityItem,
@@ -494,10 +496,10 @@ export interface ActivityEntriesState {
   /** The contacts could not be read, so incoming requests are hidden. The directory retries. */
   requestsUnavailable: boolean
   detailModals: ReactNode
-  /** The stored records behind the feed, for the accounting export. */
-  csvSources: ActivityCsvSources
-  /** The Savings feed's moves and their burns, for its export. */
-  savingsCsvSources: SavingsCsvSources
+  /** The stored records behind the feed, for the accounting export; undefined until the Main token's metadata is read. */
+  csvSources?: ActivityCsvSources
+  /** The Savings feed's moves and their burns, for its export; undefined like `csvSources`. */
+  savingsCsvSources?: SavingsCsvSources
 }
 
 /**
@@ -585,11 +587,31 @@ function tagPriceOf(record: { registrationFee?: string }): bigint {
   return fee > sweepFee ? fee - sweepFee : 0n
 }
 
+/** The Main token's symbol and decimals, which the exports report in. */
+function useWalletToken(
+  tokenService: Pick<TokenService, "fetchTokenInformation"> | null | undefined,
+): ActivityCsvToken | undefined {
+  const [token, setToken] = useState<ActivityCsvToken>()
+  useEffect(() => {
+    if (!tokenService) return
+    let live = true
+    tokenService.fetchTokenInformation().then(
+      ({ symbol, decimals }) => live && setToken({ symbol, decimals }),
+      (err: unknown) => console.warn("[activity] token metadata unavailable:", err),
+    )
+    return () => {
+      live = false
+    }
+  }, [tokenService])
+  return token
+}
+
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
   const { tokenService, activeTokenAddress, balanceReadAt } = useAssetContext()
   const { obsidionWallet } = useAztecContext()
+  const walletToken = useWalletToken(tokenService)
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const { records: savingsMoves, hydrated: savingsHydrated } = useCachedRecords(
     useMemo(getSavingsMoveStore, []),
@@ -1364,8 +1386,8 @@ export function useActivityEntries(): ActivityEntriesState {
       (directory.hydrated || directory.failed) &&
       !catchingUp,
     requestsUnavailable: directory.failed,
-    csvSources: { transactions, items, requests },
-    savingsCsvSources: { moves: savingsMoves, burns },
+    csvSources: walletToken && { walletToken, transactions, items, requests },
+    savingsCsvSources: walletToken && { walletToken, moves: savingsMoves, burns },
     detailModals: (
       <>
         {registrationDeposit?.modal}
