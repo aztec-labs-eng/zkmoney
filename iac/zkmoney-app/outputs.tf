@@ -123,7 +123,7 @@ output "edge_alert_topic_arn" {
 }
 
 output "web_wallet_prod_preview_auth_kvs_arn" {
-  description = "KeyValueStore of the prod-backed preview host: optional preview-basic-auth key and required campaign origin-secret. Null on prod."
+  description = "KeyValueStore of the prod-backed wallet preview host: optional preview-basic-auth key. Null on prod."
   value       = module.app_tier.web_wallet_prod_preview_auth_kvs_arn
 }
 

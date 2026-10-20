@@ -23,26 +23,43 @@ export function keyboardInset(
   }
 }
 
-/** Keeps the keyboard inset and the visible height on `root` while `active`, following the viewport. */
+/** Fields that raise the on-screen keyboard. */
+const TYPED =
+  "input:not([type=checkbox], [type=radio], [type=button], [type=submit]), textarea, [contenteditable]"
+
+/**
+ * Keeps the keyboard inset and the visible height on `root` while `active` and a field inside it has
+ * focus, following the viewport. Without a focused field there is no keyboard, and Safari's own toolbar
+ * resizes, which it makes as a sheet opens, would otherwise lift the sheet and drop it again.
+ */
 export function useKeyboardInset(root: RefObject<HTMLElement | null>, active = true): void {
   useEffect(() => {
     const viewport = window.visualViewport
     const element = root.current
     if (!active || !viewport || !element) return
+    const clear = () => {
+      element.style.removeProperty(KEYBOARD_INSET_PROPERTY)
+      element.style.removeProperty(VISIBLE_HEIGHT_PROPERTY)
+    }
     const apply = () => {
-      const measured = keyboardInset()
-      if (!measured) return
+      const focused = document.activeElement
+      const measured =
+        focused && element.contains(focused) && focused.matches(TYPED) && keyboardInset()
+      if (!measured) return clear()
       element.style.setProperty(KEYBOARD_INSET_PROPERTY, `${measured.inset}px`)
       element.style.setProperty(VISIBLE_HEIGHT_PROPERTY, `${measured.visible}px`)
     }
     apply()
     viewport.addEventListener("resize", apply)
     viewport.addEventListener("scroll", apply)
+    element.addEventListener("focusin", apply)
+    element.addEventListener("focusout", apply)
     return () => {
       viewport.removeEventListener("resize", apply)
       viewport.removeEventListener("scroll", apply)
-      element.style.removeProperty(KEYBOARD_INSET_PROPERTY)
-      element.style.removeProperty(VISIBLE_HEIGHT_PROPERTY)
+      element.removeEventListener("focusin", apply)
+      element.removeEventListener("focusout", apply)
+      clear()
     }
   }, [root, active])
 }

@@ -19,7 +19,7 @@ Every name is a Route 53 alias to a CloudFront distribution. The app tier create
 | `addresses.zk.money` | `addresses.dev.zk.money` | `addresses.staging.zk.money` | Frozen address files | S3 | none |
 | `*.zk.money` | none | none | Tag redirect to `wallet.zk.money/pay/<tag>`; `launch.` and `invite.` redirect to the wallet, carrying an invite as `?invite=` | CloudFront Function only | none |
 | none | none | `wallet-pr-<n>.staging.zk.money` | Wallet PR previews on staging's backend | S3 `previews/` | none |
-| none | none | `wallet-pr-<n>.preview.zk.money`, `launch-pr-<n>.preview.zk.money` | PR previews on **prod's** backend, hosted in the staging account | S3, plus the prod campaign API | `obsidion-staging-web-wallet-prod-previews` |
+| none | none | `wallet-pr-<n>.preview.zk.money` | Wallet PR previews on **prod's** backend, hosted in the staging account | S3, plus `/svc/*` to staging's proxy Lambda | `obsidion-staging-web-wallet-prod-previews` |
 
 More specific records win over a wildcard, so `wallet.`, `api.` and the others never land on a wildcard distribution.
 

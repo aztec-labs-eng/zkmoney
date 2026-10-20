@@ -179,7 +179,9 @@ export function RegistrationDepositDetailModal({
   // The detail shows the address, so it owes the address's broadcast; one whose deposit must be
   // recovered instead is not published.
   useOweRegistrationBroadcast(record, !needsRefund)
+  // Only once funds wait on it.
   const publishing =
+    fundsIn(stage) &&
     !needsRefund &&
     !registrationAddressPublished(record) &&
     !isTerminalRegistrationPhase(record.phase) &&
