@@ -435,40 +435,85 @@ describe("sandbox endpoints", () => {
 
 describe("assets", () => {
   const SKY_PORTAL = "0x7777777777777777777777777777777777777777"
-  const SKY_FACTORY = "0x8888888888888888888888888888888888888888"
-  const withSky = () => {
-    const manifest = manifestDoc()
-    manifest.deployments.push({
-      ...manifest.deployments[0],
-      label: "sky",
-      portal: SKY_PORTAL,
-      l2Token: L2("b"),
-      gitSha: "d".repeat(40),
-    })
-    return manifest
+  const SUSDS = "0x8888888888888888888888888888888888888888"
+  const SKY_FACTORY = "0x9999999999999999999999999999999999999999"
+  /** One schema 5 deployment: the sUSDS bridge, then the envelope's DAI bridge. */
+  const twoBridges = () => {
+    const { portal, token, l2Token, ...shared } = manifestDoc().deployments[0]
+    return {
+      schemaVersion: "5",
+      deployments: [
+        {
+          ...shared,
+          features: {
+            "fea-sky-v4": {
+              project: "sky",
+              bridges: { sUsds: "brg-susds-v4" },
+              contracts: { skyEscrowFactory: SKY_FACTORY },
+            },
+          },
+          bridges: [
+            { portal: SKY_PORTAL, token: SUSDS, l2Token: L2("b"), gitSha: "d".repeat(40) },
+            { portal, token, l2Token },
+          ],
+        },
+      ],
+    }
   }
+  const readSymbol = vi.fn(async (token: string) => (token === SUSDS ? "sUSDS" : "?"))
 
   it("lists the pinned DAI deployment", async () => {
     expect(liveVersion(await build()).assets).toEqual([{ symbol: "DAI", portal: PORTAL }])
   })
 
-  it("adds the Sky deployment and its escrow factory, which is not a newer DAI deployment", async () => {
-    const version = liveVersion(
-      await build({
-        manifest: withSky(),
-        savings: { portal: SKY_PORTAL, skyEscrowFactory: SKY_FACTORY },
-      }),
-    )
+  it("lists every bridge of the pinned deployment by its token's symbol, and its features' contracts", async () => {
+    const version = liveVersion(await build({ manifest: twoBridges(), readSymbol }))
+    expect(version.oxide.portal).toBe(PORTAL)
     expect(version.assets).toEqual([
       { symbol: "DAI", portal: PORTAL },
       { symbol: "sUSDS", portal: SKY_PORTAL, expectedGitSha: "d".repeat(40) },
     ])
+    expect(readSymbol).toHaveBeenCalledWith(SUSDS)
     expect(version.contracts.skyEscrowFactory).toEqual({ address: SKY_FACTORY })
   })
 
-  it("refuses a Sky portal the manifest does not list", async () => {
-    await expect(
-      build({ savings: { portal: SKY_PORTAL, skyEscrowFactory: SKY_FACTORY } }),
-    ).rejects.toThrow()
+  it("leaves out the bridges of another deployment", async () => {
+    const manifest = twoBridges()
+    const [deployment] = manifest.deployments
+    const [sky, dai] = deployment!.bridges
+    manifest.deployments = [
+      { ...deployment!, label: "sky", features: {}, bridges: [sky!] },
+      { ...deployment!, features: {}, bridges: [dai!] },
+    ]
+    expect(liveVersion(await build({ manifest })).assets).toEqual([
+      { symbol: "DAI", portal: PORTAL },
+    ])
+  })
+
+  it("refuses other bridges it cannot name", async () => {
+    await expect(build({ manifest: twoBridges() })).rejects.toThrow(/symbols/)
+  })
+
+  /** {@link twoBridges} with a fee token, and the Sky bridge paid in it over its sUSDS underlying. */
+  const legacySky = () => {
+    const manifest = twoBridges()
+    const [deployment] = manifest.deployments
+    const [sky, dai] = deployment!.bridges
+    deployment!.feeToken = dai!.token
+    deployment!.bridges = [{ ...sky!, underlying: SUSDS, token: dai!.token }, dai!]
+    return manifest
+  }
+
+  it("names a bridge by its underlying's symbol", async () => {
+    const version = liveVersion(await build({ manifest: legacySky(), readSymbol }))
+    expect(version.assets?.map((asset) => asset.symbol)).toEqual(["DAI", "sUSDS"])
+  })
+
+  it("refuses an envelope that pins another bridge than the fee token's", async () => {
+    const envelope = envelopeDoc()
+    envelope.oxide.portal = SKY_PORTAL
+    await expect(build({ envelope, manifest: legacySky(), readSymbol })).rejects.toThrow(
+      /not the fee-token bridge/,
+    )
   })
 })
