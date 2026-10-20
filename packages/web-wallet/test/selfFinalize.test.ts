@@ -62,6 +62,7 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   recipientProvenance: "saved-recipient",
   amount: "210",
   tokenSymbol: "DAI",
+  tokenDecimals: 18,
   phase: "finalizing_l1",
   startTime: 1_700_000_000_000,
   l2TxHash: BURN_TX,

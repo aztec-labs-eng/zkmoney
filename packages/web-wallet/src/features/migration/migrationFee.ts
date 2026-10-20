@@ -4,7 +4,7 @@
  * deposit fee as the relayer sweeps it in. A deposit subsidy may credit part of it back, so the net is an estimate.
  */
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deploymentSipaRoute, withdrawalAmounts, type WithdrawalRecord } from "@obsidion/front-core"
 import { readDepositFee } from "@obsidion/sdk"
@@ -45,7 +45,7 @@ export interface MigrationAmounts {
 
 /** Undefined while any fee is unknown: no figure beats a wrong one. */
 export function migrationAmounts(
-  record: Pick<WithdrawalRecord, "amount" | "rawAmount" | "proverTip"> &
+  record: Pick<WithdrawalRecord, "amount" | "rawAmount" | "proverTip" | "tokenDecimals"> &
     Partial<MigrationFeeFields>,
 ): MigrationAmounts | undefined {
   if (record.arrivalFee == null) return undefined
@@ -55,8 +55,8 @@ export function migrationAmounts(
   const netAtomic = exit.netAtomic > arrivalFee ? exit.netAtomic - arrivalFee : 0n
   return {
     exitFeeDisplay: exit.feeDisplay,
-    arrivalFeeDisplay: formatUnits(arrivalFee, DEFAULT_DECIMALS),
+    arrivalFeeDisplay: formatUnits(arrivalFee, record.tokenDecimals),
     netAtomic,
-    netDisplay: formatUnits(netAtomic, DEFAULT_DECIMALS),
+    netDisplay: formatUnits(netAtomic, record.tokenDecimals),
   }
 }

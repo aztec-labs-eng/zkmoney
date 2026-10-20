@@ -154,7 +154,7 @@ export function WithdrawFreshModal({
   const speed = useSpeedChoice({ active: phase !== "amount", node: obsidionWallet?.node })
   const quote = useSwapSimulation({
     receiveAsset: fundsAsset,
-    amountAtomic: charged !== undefined ? freshBurnAmount(charged, String(gas), floor) : undefined,
+    amountAtomic: charged !== undefined ? freshBurnAmount(charged, String(gas), floor, DEFAULT_DECIMALS) : undefined,
     recipient,
     network,
     proverTip: speed.pricedTip,
@@ -288,7 +288,7 @@ export function WithdrawFreshModal({
       if (mined) void recordBurnDuration(durationMs)
       fireEvent("withdraw_submitted", {
         duration_ms: mined ? durationMs : undefined,
-        amount_bucket: amountBucket(BigInt(Math.floor(parsed + gas)), 0),
+        amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
       })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
       if (!left.current) onDone()

@@ -103,7 +103,7 @@ const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) =>
     contractService: {},
     screener: { screen: vi.fn(screen) },
     tokenService: {
-      fetchTokenInformation: vi.fn(async () => ({ symbol: "DAI" })),
+      fetchTokenInformation: vi.fn(async () => ({ symbol: "DAI", decimals: 18 })),
       exitToL1PrivateSponsored: exitMock(),
     },
   } as unknown as Parameters<typeof submitFreshAddressWithdrawal>[0])

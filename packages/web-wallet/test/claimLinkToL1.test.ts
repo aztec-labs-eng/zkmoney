@@ -121,7 +121,7 @@ const deps = () =>
     wallet: { node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
-    tokenService: { fetchTokenInformation: async () => ({ symbol: "DAI" }) },
+    tokenService: { fetchTokenInformation: async () => ({ symbol: "DAI", decimals: 18 }) },
     teeSigner: {},
     rollupAddress: {},
   } as unknown as Parameters<typeof claimLinkToL1>[0])
@@ -313,6 +313,7 @@ describe("claimLinkToL1", () => {
       recipientProvenance: "saved-recipient",
       amount: "1",
       tokenSymbol: "DAI",
+      tokenDecimals: 18,
       phase: "failed",
       error: "The withdrawal transaction was dropped or reverted. You can try again.",
       startTime: 1,

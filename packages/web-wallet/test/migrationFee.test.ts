@@ -53,11 +53,16 @@ describe("loadMigrationFee", () => {
     })
     // 85 less the 0.1 tip, the 0.05 executor fee and the 0.25 arrival fee.
     expect(
-      migrationAmounts({ amount: "85", rawAmount: (85n * E18).toString(), ...fee })?.netDisplay,
+      migrationAmounts({
+        amount: "85",
+        rawAmount: (85n * E18).toString(),
+        tokenDecimals: 18,
+        ...fee,
+      })?.netDisplay,
     ).toBe("84.6")
   })
 
   it("prices nothing while a fee is missing", () => {
-    expect(migrationAmounts({ amount: "85", relayerTip: "1" })).toBeUndefined()
+    expect(migrationAmounts({ amount: "85", relayerTip: "1", tokenDecimals: 18 })).toBeUndefined()
   })
 })
