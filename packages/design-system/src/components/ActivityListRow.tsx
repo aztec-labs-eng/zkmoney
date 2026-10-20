@@ -24,7 +24,7 @@ export interface ActivityListRowProps {
   timestamp: string
   /** Signed amount string; a "+" prefix renders green. */
   amount: string
-  /** Status label under the amount (Pending / Unclaimed / Unpaid / Claimed / Migrated / You owe / Failed / Needs recovery / Funds not sent / Recovered / Cancelled / Cancelling / Reclaiming / Reclaimed / Expired / Paid, and a deposit's Awaiting funds / Receiving / Crediting / Deposit failed). */
+  /** Status label under the amount; `STATUS_STYLE` gives its badge. */
   statusLabel?: StatusLabel
   /** Avatar node; defaults to a deterministic gradient-initial avatar from `counterparty`. */
   avatar?: ReactNode
@@ -61,6 +61,9 @@ export const STATUS_STYLE = {
   "Moving to Main Account": "pending",
   "Moving to pot": "pending",
   "Swapping": "pending",
+  // An upgrade batch before its refund is sent.
+  "Waiting for approval": "pending",
+  "Approved": "pending",
   // A deposit on its way in.
   "Awaiting funds": "pending",
   "Receiving": "pending",

@@ -197,20 +197,24 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     })
     await page.goto("/")
     const modal = page.getByTestId("migration-detected-modal")
+    const banner = page.getByTestId("upgrade-banner")
     const logIn = page.getByRole("button", { name: "Log in" })
-    await expect(signInPrompt(page).or(logIn).or(modal).first()).toBeVisible({ timeout: 600_000 })
+    await expect(signInPrompt(page).or(logIn).or(banner).first()).toBeVisible({ timeout: 600_000 })
     stamp(`landed signed out at ${new URL(page.url()).pathname}`)
     await page.screenshot({ path: logPath("signed-out.png") })
     if (await logIn.isVisible()) await logIn.click()
     const before = await assertionCount(authenticator)
     // OX-1999: rollup 2's database is empty, and the screen lists the account rollup 1's kept.
     await signInAsListed(page, handle)
-    await approveAgainIfAsked(page, modal, stamp)
-    await expect(modal).toBeVisible({ timeout: 600_000 })
+    await approveAgainIfAsked(page, banner, stamp)
+    // OX-2160: Home offers the upgrade on its banner; nothing opens by itself.
+    await expect(banner).toContainText("Faster zk.money available", { timeout: 600_000 })
+    await expect(modal).toHaveCount(0)
+    await openUpgrade(page)
     stamp(
       `signed in with ${
         (await assertionCount(authenticator)) - before
-      } passkey prompt(s); migration prompt shown`,
+      } passkey prompt(s); the banner opened the upgrade`,
     )
     const shown = (await modal.textContent())?.replace(/\s+/g, " ") ?? ""
     console.log(`[qa] modal: ${shown.slice(0, 600)}`)
@@ -325,7 +329,8 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
             now === "preparing" &&
             ((await record())?.approvals?.approved ?? 0) >= 2
           ) {
-            const leave = await reload(modal)
+            const leave = await reload(banner)
+            await openUpgrade(page)
             await page.evaluate(() => ((window as unknown as QaWindow).__approvalGate.armed = true))
             const resume = modal.getByRole("button", { name: /^Continue approving/ })
             const label = await resume.textContent()
@@ -343,7 +348,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
             await expect(modal).toBeHidden({ timeout: 60_000 })
             await page.waitForTimeout(15_000)
             const stopped = await record()
-            await page.getByTestId("upgrade-banner").click()
+            await openUpgrade(page)
             await modal.getByRole("button", { name: "Continue upgrade" }).click()
             checks.closed = { phase: stopped?.phase, bootstrapTx: stopped?.bootstrapTx }
             stamp(`closed during the last proof: ${stopped?.phase}`)
@@ -483,13 +488,15 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     stops.push(declineAnalytics(emptyPage))
     await emptyPage.goto("/")
     const emptyModal = emptyPage.getByTestId("migration-detected-modal")
+    const emptyBanner = emptyPage.getByTestId("upgrade-banner")
     const emptyLogIn = emptyPage.getByRole("button", { name: "Log in" })
-    await expect(signInPrompt(emptyPage).or(emptyLogIn).or(emptyModal).first()).toBeVisible({
+    await expect(signInPrompt(emptyPage).or(emptyLogIn).or(emptyBanner).first()).toBeVisible({
       timeout: 600_000,
     })
     if (await emptyLogIn.isVisible()) await emptyLogIn.click()
     await signInAsListed(emptyPage, emptyHandle)
-    await approveAgainIfAsked(emptyPage, emptyModal, stamp)
+    await approveAgainIfAsked(emptyPage, emptyBanner, stamp)
+    await openUpgrade(emptyPage)
     await expect(emptyModal).toContainText("you fund the upgrade yourself", { timeout: 600_000 })
     await emptyPage.screenshot({ path: logPath("empty-registration.png") })
     await emptyModal.getByRole("button", { name: "Maybe later" }).click()
@@ -669,6 +676,12 @@ async function waitForSweep(
     await new Promise((done) => setTimeout(done, 5_000))
   }
   throw new Error(`${sipa} was not swept after L1 block ${after}`)
+}
+
+/** Home's banner opens the upgrade dialog: it never opens by itself (OX-2160). */
+async function openUpgrade(page: Page) {
+  await page.getByTestId("upgrade-banner").click({ timeout: 600_000 })
+  await expect(page.getByTestId("migration-detected-modal")).toBeVisible({ timeout: 60_000 })
 }
 
 /** A sign-in that could not read the passkey's key from L1 asks for it again; a user taps on. */

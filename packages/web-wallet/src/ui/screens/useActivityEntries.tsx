@@ -77,6 +77,9 @@ import {
   potTitle,
   type PotMoneyRecord,
   type SavingsMoveRecord,
+  upgradeRecipients,
+  upgradeRunsOf,
+  type UpgradeRun,
 } from "@obsidion/front-core"
 import { ensClient } from "../../lib/ens"
 import { declineRequestById } from "../../features/contacts/requestActions"
@@ -112,7 +115,6 @@ import { CancelRequestLinkModal } from "../../features/requests/CancelRequestLin
 import { SavingsMoveDetailModal } from "../../features/savings/SavingsMoveDetailModal"
 import { UpgradeBatchDetailModal } from "./UpgradeBatchDetailModal"
 import { UpgradeRunDetailModal } from "./UpgradeRunDetailModal"
-import { upgradeRecipients, upgradeRunsOf, type UpgradeRun } from "./upgradeRuns"
 import { savingsFinalizeDeployment } from "../../features/savings/savingsGateway"
 import {
   SavingsMoveRow,
@@ -136,6 +138,7 @@ import {
   buildActivityRows,
   depositRowAmount,
   depositRowStatusLabel,
+  upgradeRowStatusLabel,
   depositRowSubline,
   STUCK_SUBLINE,
   isOwnPotDeposit,
@@ -258,10 +261,11 @@ function WithdrawalRow({
           : record.recipientAlias ?? ensName ?? shortL1Addr(record.recipient)
       }
       counterpartyBadge={
+        // In flight, the status pill says where the exit is.
         migration
           ? record.phase === "done"
             ? "Left old version"
-            : "Leaving old version"
+            : undefined
           : registrationTag
           ? "Registration"
           : record.source === "paylink"
@@ -293,7 +297,7 @@ function UpgradeRunRow({ run, onOpen }: { run: UpgradeRun; onOpen: () => void })
       counterpartyBadge={run.complete ? transfers : `${run.arrived} of ${run.legs.length} arrived`}
       timestamp={rowTimestamp(run.time)}
       amount={`+${usdFigure(formatUnits(run.total, DEFAULT_DECIMALS))}`}
-      statusLabel={run.settled ? undefined : "Pending"}
+      statusLabel={upgradeRowStatusLabel(run)}
       avatarIcon="wallet"
       onClick={onOpen}
       ariaLabel="Open upgrade details"
@@ -344,10 +348,8 @@ function DepositRow({
       counterpartyBadge={
         registration
           ? "Registration"
-          : migration
-          ? isSettledSipaPhase(record.phase)
-            ? "Arrived"
-            : "Arriving on new version"
+          : migration && isSettledSipaPhase(record.phase)
+          ? "Arrived"
           : undefined
       }
       timestamp={

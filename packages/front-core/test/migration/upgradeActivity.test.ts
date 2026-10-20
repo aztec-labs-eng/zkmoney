@@ -58,6 +58,26 @@ describe("upgrade activity", () => {
     ])
   })
 
+  it("marks the first batch approved with its plan, and each later one by its own approval", async () => {
+    const s = storage()
+    s.items.set(
+      RUN,
+      JSON.stringify({ phase: "needsApproval", plan: JSON.stringify({ sourceBatch: "p" }) }),
+    )
+    s.items.set(`${RUN}/source/p`, JSON.stringify(batch()))
+    s.items.set(`${RUN}/source/remaining-0`, JSON.stringify(batch({ approved: true })))
+    s.items.set(`${RUN}/source/remaining-1`, JSON.stringify(batch()))
+    const activity = UpgradeActivity.get(s)
+
+    await activity.addRun(RUN)
+
+    expect(activity.items().map((i) => [i.id, i.approved])).toEqual([
+      ["p", true],
+      ["remaining-0", true],
+      ["remaining-1", false],
+    ])
+  })
+
   it("registers a run once and tells listeners of every change", async () => {
     const s = storage()
     const activity = UpgradeActivity.get(s)
