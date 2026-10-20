@@ -7,11 +7,12 @@
  * the sandbox wrote — and there is no baked per-network pointer to fall back to.
  *
  * The source is returned alongside the tuple: the deployment manifest pins the entry this read
- * resolved.
+ * resolved. The pin must be its deployment's fee-token bridge, where names register and ClaimFPC's
+ * rails point.
  */
 import { readFileSync } from "node:fs"
 import type { Network } from "@obsidion/core/constants"
-import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple, oxideManifestEntries } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 export interface OxideTupleForDeploy {
@@ -28,8 +29,25 @@ export async function loadOxideTupleForDeploy(network: Network): Promise<OxideTu
       `no oxide manifest pointer for network "${network}" — set OXIDE_MANIFEST_URL and OXIDE_PORTAL`,
     )
   }
-  const { tuple } = extractPinnedOxideEnvTuple(await readManifest(manifestUrl), { portal })
+  const manifest = await readManifest(manifestUrl)
+  const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal })
+  const feeBridge = feeTokenBridge(manifest, tuple)
+  if (feeBridge) {
+    throw new Error(
+      `OXIDE_PORTAL ${tuple.portal} is not the fee-token bridge of deployment ${tuple.version}; pin ${feeBridge}`,
+    )
+  }
   return { tuple, manifestUrl }
+}
+
+/** Another bridge of the pinned deployment that holds its fee token, when the pinned one does not. */
+function feeTokenBridge(manifest: unknown, pinned: OxideEnvTuple): string | undefined {
+  const feeToken = pinned.feeToken?.toLowerCase()
+  if (!feeToken || pinned.token.toLowerCase() === feeToken) return undefined
+  const bridge = oxideManifestEntries(manifest).find(
+    (entry) => entry.label === pinned.version && String(entry.token).toLowerCase() === feeToken,
+  )
+  return typeof bridge?.portal === "string" ? bridge.portal : undefined
 }
 
 async function readManifest(pointer: string): Promise<unknown> {
