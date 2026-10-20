@@ -48,7 +48,7 @@ Each step names the terminal it runs in:
 | 5060 | account-service | onboarding, gasless tag claim |
 | 5070 | resolver-service | SIPA address resolution and the broadcast that makes a deposit sweepable |
 | 6379 | resolver redis | the resolver's rate limiter; no redis, no resolves |
-| 5071 | mock TEE enclave | TEE-signed sends, withdrawal finalization |
+| 5071 | mock TEE enclave | TEE-signed sends and withdrawal finalization, for every bridge |
 | 5090 | zkmoney-api | analytics ingest |
 | 5097 | sanctions fixture | a one-address SDN list for the relayer and resolver (`OXIDE_RELAYER_SDN_URL` / `OXIDE_RESOLVER_SDN_URL` override it) |
 | — | oxide-relayer | executes L1 operations broadcast on L2: SIPA sweeps, withdrawal releases, swap-escrow deploys |
@@ -86,6 +86,19 @@ pgrep -f oxide-relayer.js >/dev/null && echo "relayer      up" || echo "relayer 
 ```
 
 A dead resolver or relayer never shows in the UI: the deposit is accepted and never arrives.
+
+The manifest has one deployment, label `sandbox`, with two bridges in one forwarding table: Sky savings' sUSDS (`brg-susds-sandbox`), then DAI (`brg-dai-sandbox`), the fee token. Its `features` entry `fea-sky-sandbox` names the Sky withdrawal executor and escrow factory. `OXIDE_SANDBOX_SKY=0 pnpm sandbox:up` deploys DAI alone. [A] Read both rows of the table:
+
+```shell
+M=packages/backend/config-service/generated/oxide/sandbox.json
+jq '.deployments[-1] | {label, forwardingTable, feeToken, bridges: [.bridges[] | {bridgeId, token, portal}], features}' $M
+TABLE=$(jq -r '.deployments[-1].forwardingTable' $M)
+for token in $(jq -r '.deployments[-1].bridges[].token' $M); do
+  cast call $TABLE 'rowFor(address,uint8)(address,address,uint128,uint128)' $token 1 --rpc-url http://127.0.0.1:8545
+done
+```
+
+Each row prints its bridge's portal, the beneficiary (the stand-in FPC funder, anvil #1 `0x70997970…79C8`), the beneficiary fee and the sweep tip: no beneficiary fee on DAI, 0.01 sUSDS (`10000000000000000`) on sUSDS. `pnpm --dir packages/sdk test:paylink-relayer test/sandbox/forwardingTable.relayer.test.ts` checks the same against the live sandbox.
 
 ## 4. Onboard
 
@@ -166,8 +179,9 @@ Expect the upgrade to settle about two and a half minutes after **Upgrade now**,
 RPC=http://127.0.0.1:8545
 M=packages/backend/config-service/generated/oxide
 A=$(jq -r '.deployments[0].bridges[0].portal' $M/sandbox.historic.json)
-B=$(jq -r '.deployments[-1].bridges[0].portal' $M/sandbox.json)
-DAI=$(jq -r '.deployments[-1].bridges[0].token' $M/sandbox.json)
+FEE_BRIDGE='.deployments[-1] | .feeToken as $fee | .bridges[] | select(.token == $fee)'
+B=$(jq -r "$FEE_BRIDGE | .portal" $M/sandbox.json)
+DAI=$(jq -r "$FEE_BRIDGE | .token" $M/sandbox.json)
 
 cast logs --from-block 0 --address $A 'Frozen(uint256 indexed,uint256 indexed,bytes32,uint256)' --rpc-url $RPC
 cast logs --from-block 0 --address $A 'Deposit(bytes32 indexed,uint256,bytes32,uint256)' --rpc-url $RPC

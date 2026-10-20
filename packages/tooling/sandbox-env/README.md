@@ -7,11 +7,8 @@
 ```bash
 cd packages/tooling/sandbox-env
 
-# Deploy/configure the local oxide stack, the sandbox manifest and the generated env files
+# Deploy/configure the local oxide stack (DAI and Sky savings), the sandbox manifest and the generated env files
 pnpm oxide:sandbox:deploy
-
-# Deploy Sky savings beside it: the profile's sUSDS asset
-pnpm oxide:sandbox:deploy-sky
 
 # Deploy the whole Obsidion contract graph on top of it (funding included)
 pnpm deploy:contracts
@@ -25,17 +22,21 @@ pnpm oxide:sandbox:roll-portal
 
 ## The Oxide stack
 
-`pnpm oxide:sandbox:deploy` deploys and configures the Oxide-owned contracts. It writes the sandbox manifest to `packages/backend/config-service/generated/oxide/sandbox.json` (which config-service serves), a `.env.sandbox` beside each service that reads one, and the local Oxide `Registry` resolver record mobile uses before account-service registration. If every `OXIDE_SANDBOX_*` output env var is already supplied, it skips deployment and only writes config from those addresses.
+`pnpm oxide:sandbox:deploy` deploys and configures the Oxide-owned contracts. It writes the sandbox manifest to `packages/backend/config-service/generated/oxide/sandbox.json` (which config-service serves), a `.env.sandbox` beside each service that reads one, and the local Oxide `Registry` resolver record mobile uses before account-service registration. If every `OXIDE_SANDBOX_*` output env var is already supplied, it skips deployment and only writes config for the DAI bridge from those addresses.
 
-Each deployment gets its own `TeeRegistry`, which admits the sandbox PCR0 through the shared `MockNitroValidator`, and its own `PortalFactory`. The L2 `OxideToken` is counterfactual: the deploy publishes it for the portal address the factory predicts, then deploys that portal. `scripts/registerSandboxEnclave.ts` registers a running mock enclave on the pinned portal's `TeeRegistry`.
+The manifest has one schema 5 deployment, label `sandbox`, with two bridges: DAI, the fee token that names register in, and Sky savings' sUSDS. Both Portals come from the deployment's one `PortalFactory` and share its `TeeRegistry`, which admits the sandbox PCR0 through the shared `MockNitroValidator`, its L2 Broadcaster, its operation executor and its one mock enclave. Each L2 `OxideToken` is counterfactual: the deploy publishes it for the portal address the factory predicts, then deploys that portal. The fee token's bridge is listed last. `scripts/registerSandboxEnclave.ts` registers a running mock enclave on the `TeeRegistry`, which covers every bridge.
+
+One `ForwardingTable` has a row for each bridge, and every SIPA commits to it. DAI's row lists the deposit, registration and metadata-update intents with no beneficiary fee. sUSDS's row lists the deposit intent with a beneficiary fee of 0.01 sUSDS (`OXIDE_SANDBOX_SKY_BENEFICIARY_FEE`). The table's beneficiary is the stand-in FPC funder, anvil account 1 (`OXIDE_SANDBOX_FEE_BENEFICIARY`), which is also registration fee beneficiary 1. Each row has its own `DepositSubsidy`, and resolver-service watches both tokens.
+
+`OXIDE_SANDBOX_SKY=0` deploys the DAI bridge alone.
 
 ## Sky savings
 
-`pnpm oxide:sandbox:deploy-sky` deploys Sky savings beside the DAI deployment, laid out as staging's: mock USDS, DaiUsds and sUSDS, an sUSDS portal with zk-sUSDS and its Broadcaster, the `SkyWithdrawalExecutor` and the `SkyEscrowFactory`. Its portal comes from its own `PortalFactory` and shares the DAI deployment's `TeeRegistry`. It adds a `sky` entry ahead of the DAI entry, names the factory on the DAI entry, and writes `mock-oxide-tee/.env.sky.sandbox` for Sky's own enclave, which the launcher starts and registers on 5072. `sandbox-up` runs it after the oxide deploy and lists the deployment as the profile's sUSDS asset; the relayer serves both entries.
+The sUSDS bridge is laid out as staging's: mock USDS, DaiUsds and sUSDS, the sUSDS Portal with zk-sUSDS, the `SkyWithdrawalExecutor` that redeems a withdrawal's shares to DAI, and the `SkyEscrowFactory` that moves funds between the DAI and sUSDS Portals. The deployment's `features` entry `fea-sky-<label>` lists both contracts in oxide's shape, with the bridges they bind by role. The deployment also names `skyEscrowFactory` itself, and the sUSDS bridge names the Sky executor as its `plainWithdrawalExecutor` and the executor's subsidy as its `withdrawalSubsidy`, because that is where the wallet reads them. The profile lists the bridge as its sUSDS asset, and the relayer serves both bridges.
 
 ## The Obsidion contracts
 
-`pnpm deploy:contracts [--version <slot>]` runs [`@obsidion/l2-contracts-deployer`](../l2-contracts-deployer/README.md) against the sandbox. The deployer reads its oxide manifest, portal and domain-owner key from env on every network; this command fills them from the files the oxide deploy wrote, reads `ADMIN_SECRET_KEY` from this package's `.env` (`sandbox-up` generates it), and has the run write its contracts envelope to the deployer's `.deploy-state/sandbox/manifest-slice.json`, from which `pnpm generate:sandbox` in config-service builds the sandbox profile. Other deployer flags pass through.
+`pnpm deploy:contracts [--version <slot>]` runs [`@obsidion/l2-contracts-deployer`](../l2-contracts-deployer/README.md) against the sandbox. The deployer reads its oxide manifest, portal and domain-owner key from env on every network; this command fills them from the files the oxide deploy wrote, with the newest deployment's fee-token bridge as the portal, reads `ADMIN_SECRET_KEY` from this package's `.env` (`sandbox-up` generates it), and has the run write its contracts envelope to the deployer's `.deploy-state/sandbox/manifest-slice.json`, from which `pnpm generate:sandbox` in config-service builds the sandbox profile: an asset for every bridge of that deployment, named by its token's L1 symbol, and the contracts of its features. Other deployer flags pass through.
 
 ## Funding
 
@@ -43,7 +44,7 @@ For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount
 
 ## Portal roll (`pnpm oxide:sandbox:roll-portal`)
 
-Deploys a second oxide portal stack on the **running** sandbox (same ERC20 / registry), appends it to `deployments[]` under its own label (`sandbox-<n>`), writes `sandbox.historic.json` holding portal A alone for a second relayer that still finalizes withdrawals there, and moves the sandbox pin (`OXIDE_PORTAL` in `oxide-relayer/.env.sandbox`) to B. Fund private notes on A **before** rolling — `fund-sipa` / `fund-asserted` read the pinned tuple and would hit B afterwards. Do not re-run `oxide:sandbox:deploy` or restart `mock-oxide-tee`.
+Deploys a second oxide portal stack on the **running** sandbox (same ERC20 / registry), a DAI bridge alone, and appends it to `deployments[]` under its own label (`sandbox-<n>`). Sky savings stays on A's deployment, whose escrow factory is bound to A's DAI Portal. The roll writes `sandbox.historic.json` holding portal A alone for a second relayer that still finalizes withdrawals there, and moves the sandbox pin (`OXIDE_PORTAL` in `oxide-relayer/.env.sandbox`) to B. Fund private notes on A **before** rolling — `fund-sipa` / `fund-asserted` read the pinned tuple and would hit B afterwards. Do not re-run `oxide:sandbox:deploy` or restart `mock-oxide-tee`.
 
 B goes on `AZTEC_NODE_URL`'s rollup. On a second rollup (`scripts/destinationRollup.sh`, :8081), the roll also deploys the Obsidion contracts and a NamePortal there, keeps A's profile version beside B's, and runs each relayer against its own portal's node (`--source-node`, default :8080, for A). The [runbook](../../../docs/sandbox-e2e-runbook.md) §6c walks it.
 
