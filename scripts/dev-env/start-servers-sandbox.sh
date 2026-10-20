@@ -109,7 +109,7 @@ ENCLAVE_TCP_PORT=$((5001 + ${PORT_OFFSET:-0}))
 clear_enclave_ports() {
   # Preserve a running enclave until its replacement is about to start.
   for port in $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
-    lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
+    lsof -tiTCP:$port -sTCP:LISTEN 2>/dev/null | xargs kill -9 2>/dev/null || true
   done
 }
 if [ "$WITH_ENCLAVE" = "1" ]; then
@@ -273,7 +273,7 @@ echo ""
 
 # Enclave ports are cleared only when starting an enclave, never by this service sweep.
 for port in $ACCOUNT_PORT $CONFIG_PORT $RESOLVER_PORT; do
-  lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
+  lsof -tiTCP:$port -sTCP:LISTEN 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
 sleep 1

@@ -29,6 +29,16 @@ pnpm oxide:sandbox:roll-portal
 
 Each deployment gets its own `TeeRegistry`, which admits the sandbox PCR0 through the shared `MockNitroValidator`, and its own `PortalFactory`. The L2 `OxideToken` is counterfactual: the deploy publishes it for the portal address the factory predicts, then deploys that portal. `scripts/registerSandboxEnclave.ts` registers a running mock enclave on the pinned portal's `TeeRegistry`.
 
+## Local migration setup
+
+Set `AZTEC_NODE_URL` to deploy on an existing destination node. Start that node before `pnpm sandbox:up`. Set `PORT_OFFSET=100` to use account service port 5160, resolver port 5170, and enclave port 5171. The config service stays on port 8083.
+
+Set `OXIDE_SANDBOX_ADOPT_SHARED_FROM` to the source manifest path. Set `OXIDE_SANDBOX_NEW_NAME_CORE=1` to keep the source accounts and token but deploy a new name core. This option deploys a new SIPA factory, resolver, NamePortal, and registration controller. The shared registry then uses the new resolver.
+
+For a fresh DAI-only stack, set `SANDBOX_DAI_ONLY=1`. This skips Sky deployment and avoids creating its enclave configuration. It does not remove Sky from an existing stack.
+
+Start the v5 source with `WS_NUM_HISTORIC_CHECKPOINTS=0` to retain its full history. Drive destination blocks before the upgrade. The two nodes share one Anvil instance, and each generation needs its own enclave. Use the same browser origin for both wallet versions. Keep the source manifest available at a separate endpoint when the main config service switches to v6.
+
 ## Sky savings
 
 `pnpm oxide:sandbox:deploy-sky` deploys Sky savings beside the DAI deployment, laid out as staging's: mock USDS, DaiUsds and sUSDS, an sUSDS portal with zk-sUSDS and its Broadcaster, the `SkyWithdrawalExecutor` and the `SkyEscrowFactory`. Its portal comes from its own `PortalFactory` and shares the DAI deployment's `TeeRegistry`. It adds a `sky` entry ahead of the DAI entry, names the factory on the DAI entry, and writes `mock-oxide-tee/.env.sky.sandbox` for Sky's own enclave, which the launcher starts and registers on 5072. `sandbox-up` runs it after the oxide deploy and lists the deployment as the profile's sUSDS asset; the relayer serves both entries.
