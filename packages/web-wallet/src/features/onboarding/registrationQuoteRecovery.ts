@@ -23,7 +23,7 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { admissionFloor, forgetDepositAdmission, refundedEntry } from "../identity/admission"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { sipaFundingTokens } from "../deposit/loadDepositFacts"
+import { loadDepositTokens, sipaFundingTokens, tokenMetadata } from "../deposit/loadDepositFacts"
 import { healRegistrationDeposits } from "./registrationDepositSeed"
 import type { RegistrationTerms } from "./registrationTerms"
 import { getPendingStore, registrationRecordForSipa } from "./webRegistration"
@@ -126,15 +126,7 @@ function fundingTokens(
   record: PendingRegistrationRecord,
   config: WebWalletConfig = getConfig(),
 ): Promise<[SipaFundingToken, ...SipaFundingToken[]]> {
-  return sipaFundingTokens(
-    config,
-    {
-      address: record.depositToken as Address,
-      symbol: WALLET_TOKEN_SYMBOL,
-      decimals: DEFAULT_DECIMALS,
-    },
-    "registration",
-  )
+  return sipaFundingTokens(config, registrationToken(record), "registration")
 }
 
 /** Whether the registration accepts `token`: its sweep settles on the registration token's row. */
@@ -146,13 +138,20 @@ function acceptedToken(record: PendingRegistrationRecord, token: string | undefi
 async function refundedAmount(
   receipt: TransactionReceipt,
   record: PendingRegistrationRecord,
+  config: WebWalletConfig = getConfig(),
 ): Promise<bigint> {
   let refunded = 0n
   if (receipt.status !== "success") return refunded
-  const tokens = await fundingTokens(record)
+  const fee = registrationToken(record)
+  // The listed decimals when the table reads, the token's own otherwise: a failed table read must not leave a
+  // confirmed refund unsized.
+  const listed = await loadDepositTokens(config, "registration").catch(() => undefined)
+  const decimalsOf = async (token: Address) =>
+    listed?.options.find((t) => sameToken(t, token))?.decimals ??
+    (await tokenMetadata(config, token)).decimals
   for (const log of receipt.logs) {
-    const sent = tokens.find((t) => t.address.toLowerCase() === log.address.toLowerCase())
-    if (!sent) continue
+    if (!acceptedToken(record, log.address)) continue
+    let value: bigint
     try {
       const event = decodeEventLog({
         abi: erc20Abi,
@@ -160,14 +159,30 @@ async function refundedAmount(
         data: log.data,
         topics: log.topics,
       })
-      if (event.args.from.toLowerCase() === record.sipaAddress.toLowerCase())
-        refunded += inRowUnits(event.args.value, sent, tokens[0])
+      if (event.args.from.toLowerCase() !== record.sipaAddress.toLowerCase()) continue
+      value = event.args.value
     } catch {
-      /* Not a Transfer. */
+      continue /* Not a Transfer. */
     }
+    const sent = sameToken(fee, log.address)
+      ? fee
+      : { ...fee, address: log.address, decimals: await decimalsOf(log.address) }
+    refunded += inRowUnits(value, sent, fee)
   }
   return refunded
 }
+
+/** The registration token, at the decimals the registration is priced in. */
+function registrationToken(record: PendingRegistrationRecord): SipaFundingToken {
+  return {
+    address: record.depositToken as Address,
+    symbol: WALLET_TOKEN_SYMBOL,
+    decimals: DEFAULT_DECIMALS,
+  }
+}
+
+const sameToken = (token: SipaFundingToken, address: string) =>
+  token.address.toLowerCase() === address.toLowerCase()
 
 interface RefundEvidence {
   token: string

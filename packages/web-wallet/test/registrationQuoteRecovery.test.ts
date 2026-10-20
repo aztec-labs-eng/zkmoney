@@ -30,6 +30,9 @@ const h = vi.hoisted(() => ({
   config: { l1ChainId: 11155111 } as { l1ChainId: number; network?: string },
   // The DAI row and the stables that swap into it, in place of the registration token's one row.
   mainnetTable: false,
+  // The accepted tokens cannot be read.
+  tableDown: false,
+  token: `0x${"33".repeat(20)}` as const,
 }))
 vi.mock("../src/config/env", async (original) => ({
   ...(await original<object>()),
@@ -46,14 +49,13 @@ vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
   const { mainnetTokens, mockLoadDepositFacts, singleToken } = await import(
     "./support/depositTokens"
   )
-  const token = `0x${"33".repeat(20)}` as const
   return mockLoadDepositFacts(importOriginal, () =>
-    h.mainnetTable ? mainnetTokens() : singleToken(token),
+    h.tableDown ? undefined : h.mainnetTable ? mainnetTokens() : singleToken(h.token),
   )
 })
 const account = `0x${"11".repeat(20)}` as Address
 const sipa = `0x${"22".repeat(20)}` as Address
-const token = `0x${"33".repeat(20)}` as Address
+const token = h.token as Address
 const target = `0x${"44".repeat(20)}` as Address
 const l2 = `0x${"55".repeat(32)}` as Hex
 const hash = `0x${"66".repeat(32)}` as Hex
@@ -281,6 +283,19 @@ describe("earned registration refund", () => {
       amount: String(5n * dai),
     })
     expect(registrationRefunded(record)).toBe(true)
+  })
+  it("sizes and settles a confirmed refund while the accepted tokens cannot be read", async () => {
+    await getPendingStore().upsert(account, { phase: "funded", fundedAt: 5, fundingTxHash: hash })
+    h.tableDown = true
+    try {
+      await registrationRefundConfirmed(sipa, token, 11155111, hash, readReceipt)
+    } finally {
+      h.tableDown = false
+    }
+    expect(getPendingStore().get(account)).toMatchObject({
+      phase: "awaiting_deposit",
+      refundedEntry: { sipaAddress: sipa, recoveryTxHash: hash, amount: String(5n * dai) },
+    })
   })
   it("takes the deposit receipt with the refund it settles, entry staying on the record", async () => {
     const earned = {
