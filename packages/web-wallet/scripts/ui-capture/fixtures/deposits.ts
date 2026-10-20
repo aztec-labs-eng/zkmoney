@@ -27,7 +27,6 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
       return address
     },
     readyAddress: async () => ({ address: SIPA, day: Math.floor(Date.now() / 86_400_000) }),
-    wakeDeposit: async () => {},
     deposit: async (params) => {
       if (desktopState()) {
         // The helper approved the send, then no hash arrived: the browser wallet may still send it.

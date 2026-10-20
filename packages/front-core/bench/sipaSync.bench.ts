@@ -449,7 +449,12 @@ type Row = {
 }
 const rows: Row[] = []
 
-async function pass(store: SIPADepositStore, layout: string, n: number) {
+async function pass(
+  store: SIPADepositStore,
+  layout: string,
+  n: number,
+  opts: { observeOnly?: boolean } = {},
+) {
   stats.http = 0
   stats.calls.clear()
   l2.calls = 0
@@ -475,6 +480,7 @@ async function pass(store: SIPADepositStore, layout: string, n: number) {
     token: { address: DAI, symbol: "DAI", decimals: 18 },
     l1ChainId: 1,
     historyStartBlock: async () => DEPLOYED,
+    ...opts,
   } as never)
   const ms = Math.round(performance.now() - started)
   const rpc = [...stats.calls.values()].reduce((a, b) => a + b, 0)
@@ -507,6 +513,7 @@ describe(`SIPA deposit sync, ${
     await pass(fresh.store, "fresh device (empty storage)", 2)
     await slowLaneTurn(fresh.store)
     await pass(fresh.store, "fresh device (empty storage), slow-lane turn", 3)
+    await pass(fresh.store, "watched tick, no new block", 4, { observeOnly: true })
     if (process.env.SIPA_BENCH_STATE_OUT) {
       writeFileSync(
         process.env.SIPA_BENCH_STATE_OUT,

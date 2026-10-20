@@ -29,7 +29,8 @@ const aztec = { obsidionWallet: {} }
 const contracts = { contractService: {} }
 
 const navigate = vi.hoisted(() => vi.fn())
-const readL1TokenBalance = vi.hoisted(() => vi.fn(async () => 0n))
+// What the rail observes at the address.
+const held = vi.hoisted(() => vi.fn(async (): Promise<bigint> => 0n))
 const fireEvent = vi.hoisted(() => vi.fn())
 /** Coins offered past the network's own. */
 const extraCoins = vi.hoisted(() => [] as { symbol: string; decimals: number; icon: string }[])
@@ -47,18 +48,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
 }))
-vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/deposit/l1DepositTokenBalance")>()),
-  readL1TokenBalance,
-  // The funding sheet reads the wallet's balance on mount; jsdom has no L1 to answer.
-  readL1DepositTokenBalance: async () => ({
-    raw: 10n ** 21n,
-    value: 1000,
-    display: "1000 TEST",
-    symbol: "TEST",
-    decimals: 18,
-  }),
-}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => aztec,
@@ -66,7 +55,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useContractServiceContext: () => contracts,
 }))
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
-const gateway = { depositAddress, wakeDeposit: vi.fn(async () => {}) }
+const gateway = { depositAddress, observe: vi.fn() }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()
@@ -145,6 +134,8 @@ const { getBroadcastLedger, resetBroadcastsForTests } = await import(
 )
 const { getConfig } = await import("../src/config/env")
 const { saveRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
+const { provideFakeDepositRail } = await import("./fakeDepositRail")
+const { SIPADepositStore } = await import("@obsidion/front-core")
 import { seedBootConfig } from "./seedBootConfig"
 import { usdFigure } from "../src/ui/format"
 import { PAID_ASK, RANDOM, RANDOM_ASK, usd } from "./support/registrationPrices"
@@ -212,8 +203,16 @@ describe("DepositScreen — claiming gate", () => {
       gotIt?.click()
     })
 
+  let observe: ReturnType<typeof provideFakeDepositRail>
   beforeEach(() => {
     vi.clearAllMocks()
+    held.mockResolvedValue(0n)
+    ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
+    observe = provideFakeDepositRail({
+      addresses: () => ["0xdeadbeef", `0x${"5a".repeat(20)}`],
+      held,
+      token: () => MANIFEST_TOKEN as Hex,
+    })
     resetBroadcastsForTests()
     l1.account = null
     l1.pickerOpen = false
@@ -613,17 +612,16 @@ describe("DepositScreen — claiming gate", () => {
       await render()
       await dismissDisclaimer()
       await act(async () => coinRow()!.click())
-      readL1TokenBalance.mockResolvedValue(floor - 1n)
+      held.mockResolvedValue(floor - 1n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
-      expect(readL1TokenBalance).toHaveBeenCalled()
+      expect(observe).toHaveBeenCalled()
       expect(container.textContent).not.toContain("spotted")
       expect(fireEvent).not.toHaveBeenCalledWith("deposit_funded", expect.anything())
       // At the floor the sweep accepts it, so the screen spots it.
-      readL1TokenBalance.mockResolvedValue(floor)
+      held.mockResolvedValue(floor)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(fireEvent).toHaveBeenCalledWith("deposit_funded", expect.anything())
     } finally {
-      readL1TokenBalance.mockResolvedValue(0n)
       vi.useRealTimers()
     }
   })
@@ -640,10 +638,11 @@ describe("DepositScreen — claiming gate", () => {
 
       // An unfunded address is the steady state — the screen stays put.
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
-      expect(readL1TokenBalance).toHaveBeenCalledWith(MANIFEST_TOKEN, "0xdeadbeef")
+      expect(observe).toHaveBeenCalled()
+      expect(container.textContent).not.toContain("spotted")
       expect(navigate).not.toHaveBeenCalled()
 
-      readL1TokenBalance.mockResolvedValue(5n)
+      held.mockResolvedValue(5n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(container.textContent).toContain("spotted")
       expect(navigate).not.toHaveBeenCalled()
@@ -661,7 +660,7 @@ describe("DepositScreen — claiming gate", () => {
     }
   })
 
-  it("emits deposit_funded once even when two slow polls settle together", async () => {
+  it("emits deposit_funded once, however many passes see the funds", async () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
@@ -671,14 +670,11 @@ describe("DepositScreen — claiming gate", () => {
       const generate = coinRow()
       await act(async () => generate!.click())
 
-      // Two ticks elapse while both reads hang, then both settle funded at once.
-      const settlers: Array<(b: bigint) => void> = []
-      const hang = () => new Promise<bigint>((resolve) => settlers.push(resolve))
-      readL1TokenBalance.mockImplementationOnce(hang).mockImplementationOnce(hang)
+      held.mockResolvedValue(5n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      held.mockResolvedValue(6n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
-      expect(settlers).toHaveLength(2)
-      await act(async () => settlers.forEach((s) => s(5n)))
+      expect(observe.mock.calls.length).toBeGreaterThan(1)
 
       expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_funded")).toHaveLength(1)
       expect(container.textContent).toContain("spotted")

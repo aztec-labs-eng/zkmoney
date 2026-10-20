@@ -13,9 +13,11 @@ import type {
   SIPADepositRecord,
   SipaDepositSyncResult,
 } from "@obsidion/front-core"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { fireEvent } from "../../lib/analytics"
+import { notePassLanded, observeDeposits } from "./depositPasses"
 import { getSipaDepositGateway } from "./sipaGateway"
 
 /** Poll cadence while a deposit is in flight. */
@@ -194,6 +196,7 @@ export function useSipaDeposits(): void {
         // Locked sessions return null; a healthy tick logs its counts so
         // silence always means "not running", never "ran and found nothing".
         if (result) console.debug("[sipaDeposits] sync:", result)
+        if (result) notePassLanded()
         // Per-note failures are swallowed by the pass so one bad note can't stop the others, which
         // leaves a deposit stuck with nothing said. Report the run, not each note.
         if (result) {
@@ -236,6 +239,13 @@ export function useSipaDeposits(): void {
     }
   }, [gateway, obsidionWallet, tokenService])
 
+  // Watching screens observe the wallet's own account; L1 reads alone, so never behind the PXE.
+  const account = loadWalletIdentity()?.address
+  useEffect(
+    () => (obsidionWallet && account ? observeDeposits(obsidionWallet, account) : undefined),
+    [obsidionWallet, account],
+  )
+
   useEffect(() => {
     if (!obsidionWallet) return
     let cancelled = false
@@ -258,32 +268,18 @@ export function SipaDepositsMount() {
 }
 
 /**
- * Signup's deposit loop: observe-only passes that keep the registration address's record current
- * with L1 reads alone. No PXE work, so the sponsored account setup it runs beside is never starved;
- * the full loop claims once the wallet routes mount. Outside the asset layer, which signup stays out
- * of for the same reason.
+ * Signup's deposit loop while `recipient`'s registration holds custody: observe-only passes that
+ * keep the registration address's record current with L1 reads alone. No PXE work, so the sponsored
+ * account setup it runs beside is never starved; the full loop claims once the wallet routes mount.
+ * Outside the asset layer, which signup stays out of for the same reason.
  */
-export function SignupDepositsMount({ recipient }: { recipient: string }) {
+export function useSignupDeposits(recipient: string | null): void {
   const { obsidionWallet } = useAztecContext()
-  const gateway = getSipaDepositGateway()
-  useEffect(() => {
-    if (!obsidionWallet) return
-    let cancelled = false
-    let timer: ReturnType<typeof setTimeout>
-    const runOnce = async () => {
-      try {
-        await gateway.observe(obsidionWallet, recipient)
-      } catch (e) {
-        console.warn("[sipaDeposits] signup observation failed (will retry):", e)
-      } finally {
-        if (!cancelled) timer = setTimeout(runOnce, SYNC_INTERVAL_MS)
-      }
-    }
-    void runOnce()
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [gateway, obsidionWallet, recipient])
-  return null
+  useEffect(
+    () =>
+      obsidionWallet && recipient
+        ? observeDeposits(obsidionWallet, recipient, SYNC_INTERVAL_MS)
+        : undefined,
+    [obsidionWallet, recipient],
+  )
 }

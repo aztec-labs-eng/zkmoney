@@ -444,8 +444,6 @@ export interface SipaDepositGateway {
     tag: string,
     maxAgeMs: number,
   ): Promise<{ address: Address; day: number } | null>
-  /** Puts an unfunded record back on the fresh scan lane, so funds just sent to it are seen soon. */
-  wakeDeposit(address: string): Promise<void>
   /**
    * Full self-initiated deposit: transfer `amountDisplay` of the token from the connected L1 wallet
    * to `target` (optionally minting first on the sandbox faucet token), once that address's
@@ -825,13 +823,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * Stamp the feed time as now: on hand-out, and again when a screen sees funds at the address. The
-   * record was created when the background broadcast was discovered, so `startTime` is the fill
-   * moment, and the activity row would sort as if it were old and the sync would poll at its idle
-   * cadence. Only the hidden unfunded shape is touched, whatever its phase; a record with any
-   * evidence of funds is the scanner's.
+   * Stamp the feed time as now on hand-out. The record was created when the background broadcast
+   * was discovered, so `startTime` is the fill moment, and the activity row would sort as if it
+   * were old and the sync would poll at its idle cadence. Only the hidden unfunded shape is touched,
+   * whatever its phase; a record with any evidence of funds is the rail's.
    */
-  async wakeDeposit(address: Address): Promise<void> {
+  private async wakeDeposit(address: Address): Promise<void> {
     try {
       await this.store.load()
       const record = this.store.get(address)
@@ -1518,8 +1515,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * The observe-only pass signup runs while its registration holds custody: L1 reads and record
-   * writes, no PXE work. `recipient` is the registration's account, so none is built.
+   * An observe-only pass over `recipient`'s SIPAs: L1 reads and record writes, no PXE work and no
+   * account built. Null while locked.
    */
   async observe(wallet: ObsidionWallet, recipient: string): Promise<SipaDepositSyncResult | null> {
     const msk = await getAuthService().getSecretKey()
@@ -1531,10 +1528,20 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       symbol: meta.symbol,
       decimals: meta.decimals,
     }
-    return syncSipaDeposits({
-      ...this.syncDeps(wallet, tuple, token, msk, AztecAddress.fromStringUnsafe(recipient)),
-      observeOnly: true,
-    })
+    return this.serial(() =>
+      syncSipaDeposits({
+        ...this.syncDeps(wallet, tuple, token, msk, AztecAddress.fromStringUnsafe(recipient)),
+        observeOnly: true,
+      }),
+    )
+  }
+
+  // Passes write the same records and cursor, so one runs at a time.
+  private passes: Promise<unknown> = Promise.resolve()
+  private serial<T>(pass: () => Promise<T>): Promise<T> {
+    const next = this.passes.then(pass, pass)
+    this.passes = next.catch(() => {})
+    return next
   }
 
   /** What every pass shares, full or observe-only. */
@@ -1602,12 +1609,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       decimals: meta.decimals,
     }
 
-    const result = await syncSipaDeposits({
-      ...this.syncDeps(wallet, tuple, token, keys.msk, keys.account.getAddress()),
-      tokenService,
-      refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
-      onProgress: opts.onProgress,
-    })
+    const result = await this.serial(() =>
+      syncSipaDeposits({
+        ...this.syncDeps(wallet, tuple, token, keys.msk, keys.account.getAddress()),
+        tokenService,
+        refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
+        onProgress: opts.onProgress,
+      }),
+    )
     // This pass is what creates the records the funding hashes were waiting on.
     await drainFundingTxStash(this.store, this.pendingFundingTx)
     await this.markOwedFunded()
