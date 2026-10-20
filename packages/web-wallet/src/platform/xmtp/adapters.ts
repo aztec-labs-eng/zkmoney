@@ -136,6 +136,8 @@ export function createRequestStoreWrites(store: RequestStorage): RequestStoreWri
       txHash?: string,
       patch?: { signingPubkey?: string; joinerL2Address?: string },
     ) => store.applyStatus(requestId, status, txHash, patch),
+    replaceGroupLink: (requestId, requesterTag, link) =>
+      store.replaceGroupLink(requestId, requesterTag, link),
     // An invite-link joiner: the creator's draft lists this row like a contact invite that has
     // already been accepted.
     addLinkJoin: (input: LinkJoinInput) =>

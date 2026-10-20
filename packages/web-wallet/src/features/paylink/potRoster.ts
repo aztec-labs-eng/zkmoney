@@ -83,6 +83,8 @@ export function paylinkEscrowAddress(
       return computeContractAddressFromInstance(preInstance)
     })()
     addressByFragment.set(fragment, pending)
+    // A failed read (no token address yet) is retried on the next call.
+    pending.catch(() => addressByFragment.delete(fragment))
   }
   return pending
 }

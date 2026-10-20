@@ -125,7 +125,16 @@ export class RequestReceiver {
           potName: sanitizePotName((content as { potName?: unknown }).potName),
           expiresAt: content.expiresAt,
         })
-        return inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }
+        if (inserted) return { status: "accepted", kind: "request" }
+        if (potKindOf(content) === "group" && content.link && this.store.replaceGroupLink) {
+          const { applied } = await this.store.replaceGroupLink(
+            content.requestId,
+            content.requesterTag,
+            content.link,
+          )
+          if (applied) return { status: "accepted", kind: "request" }
+        }
+        return { status: "duplicate" }
       }
       case "request-declined": {
         const gate = await this.flipGate(content.requestId, senderXmtpAddresses)

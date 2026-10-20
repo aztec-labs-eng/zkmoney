@@ -6,29 +6,34 @@
  *    how a member's device comes to hold the same roster the creator does.
  *  - Outbound: a join that lands on a group this browser created fills in that member's signing key
  *    and address, then re-states the roster to everyone. Until a member's key has reached a device,
- *    that device drops their entries — so the re-announcement is what makes the ledger verifiable
+ *    that device parks their entries — so the re-announcement is what makes the ledger verifiable
  *    in every direction.
  *
- * Re-announcing is idempotent and deduped per session by the roster it announced, so a storage
- * event storm cannot turn into a message storm.
+ * Re-announcing is idempotent and deduped per session by the roster every member received, so a
+ * storage event storm cannot turn into a message storm, and a send that failed is retried.
  *
- * Pots started in a group arrive on the ledger rail; each one this wallet is in joins its links.
+ * Pots started in a group arrive on the ledger rail, and pots delivered in chat on the invite rail;
+ * each one this wallet is in joins its links. Messages parked for a pot or member this device did
+ * not know yet are re-run whenever either rail changes.
  */
 import { useEffect } from "react"
 import { getActiveNetworkId, RequestStorage, resolveAssetConstants } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
+import {
+  getRequestBroadcaster,
+  replayParkedRequests,
+  subscribeXmtpUiState,
+} from "../../platform/xmtp/xmtpLifecycle"
 import { resolveXmtpAddress } from "../contacts/requestActions"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
-import { announceGroupRoster, groupXmtpDeps, type GroupXmtpDeps } from "./groupInvites"
-import { encodeGroupManifest } from "./groupManifest"
-import { attachGroupPots } from "./groupPot"
+import { announceOwedRosters, groupXmtpDeps, type GroupXmtpDeps } from "./groupInvites"
+import { attachDeliveredPots, attachGroupPots } from "./groupPot"
 import { ledgerStore } from "./groupActions"
 import { applyGroupJoins, syncGroupsFromRequests } from "./groupSync"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
-/** Rosters already announced this session, so a re-read does not re-send. */
+/** Members each roster reached this session; see `announceOwedRosters`. */
 const announced = new Set<string>()
 
 export function GroupSyncMount(): null {
@@ -53,27 +58,25 @@ export function GroupSyncMount(): null {
       const rows = await RequestStorage.get()
         .list()
         .catch(() => [])
+      attachDeliveredPots(rows)
       syncGroupsFromRequests(accountLocalStorage, rows)
       const updated = applyGroupJoins(accountLocalStorage, rows)
+      void replayParkedRequests()
       const xmtp = xmtpDeps()
-      if (!xmtp) return
-      for (const group of updated) {
-        const fingerprint = encodeGroupManifest({
-          groupId: group.groupId,
-          ...(group.name ? { name: group.name } : {}),
-          members: group.members,
-        })
-        if (announced.has(fingerprint)) continue
-        announced.add(fingerprint)
-        await announceGroupRoster(group, xmtp).catch(() => {})
-      }
+      if (xmtp) await announceOwedRosters(updated, xmtp, announced).catch(() => {})
+    }
+    const attach = async () => {
+      await attachGroupPots()
+      void replayParkedRequests()
     }
 
     void sync()
-    void attachGroupPots()
+    void attach()
     const stops = [
       RequestStorage.get().subscribe(() => void sync()),
-      ledgerStore().subscribe(() => void attachGroupPots()),
+      ledgerStore().subscribe(() => void attach()),
+      // A roster that could not go out before messaging started goes out once it has.
+      subscribeXmtpUiState(() => void sync()),
     ]
     return () => stops.forEach((stop) => stop())
   }, [tokenAddress])

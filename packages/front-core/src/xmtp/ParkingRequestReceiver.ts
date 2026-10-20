@@ -1,0 +1,137 @@
+/**
+ * Holds pot and group messages this device cannot check yet: a pot or group it has not attached,
+ * or a member whose signing key has not reached it. The inbox cursor moves past them and nothing
+ * re-sends them, so they wait here and `replay` re-runs them once the local pots or rosters change.
+ */
+import type { AztecPaymentRequestContent } from "@obsidion/sdk"
+import type { IStorageAdapter } from "../core/storages/adapter.js"
+import type { RequestReceiverLike } from "./inboxDriver.js"
+import type { RequestIgnoreReason, RequestReceiveStatus } from "./requestReceiverTypes.js"
+
+export const PARKED_REQUESTS_STORAGE_KEY = "@obsidion/xmtp-parked-requests"
+
+const PARKABLE: ReadonlySet<RequestIgnoreReason> = new Set<RequestIgnoreReason>([
+  "unknown-pot",
+  "unknown-group",
+  "not-a-group-member",
+])
+
+export const MAX_PARKED = 200
+export const PARKED_TTL_MS = 14 * 24 * 60 * 60 * 1000
+
+interface ParkedRequest {
+  content: AztecPaymentRequestContent
+  senderXmtpAddresses: string[]
+  parkedAt: number
+}
+
+type ReceiveInput = Parameters<RequestReceiverLike["process"]>[0]
+
+const keyOf = (content: AztecPaymentRequestContent) => JSON.stringify(content)
+
+function isParkable(result: RequestReceiveStatus): boolean {
+  return result.status === "ignored" && PARKABLE.has(result.reason)
+}
+
+export class ParkingRequestReceiver implements RequestReceiverLike {
+  private chain: Promise<unknown> = Promise.resolve()
+  private replaying: Promise<number> | null = null
+  private again = false
+
+  constructor(
+    private readonly inner: RequestReceiverLike,
+    private readonly storage: IStorageAdapter,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  async process(input: ReceiveInput): Promise<RequestReceiveStatus> {
+    const result = await this.inner.process(input)
+    if (isParkable(result)) await this.park(input).catch(() => undefined)
+    return result
+  }
+
+  /** Re-runs every parked message; those still uncheckable stay. Resolves to how many landed. */
+  replay(): Promise<number> {
+    if (this.replaying) {
+      this.again = true
+      return this.replaying
+    }
+    this.replaying = (async () => {
+      let landed = 0
+      do {
+        this.again = false
+        landed += await this.replayOnce()
+      } while (this.again)
+      return landed
+    })().finally(() => {
+      this.replaying = null
+    })
+    return this.replaying
+  }
+
+  private async replayOnce(): Promise<number> {
+    const parked = await this.read()
+    if (parked.length === 0) return 0
+    const settled = new Set<string>()
+    let landed = 0
+    for (const row of parked) {
+      const result = await this.inner
+        .process({ content: row.content, senderXmtpAddresses: row.senderXmtpAddresses })
+        .catch((): RequestReceiveStatus => ({ status: "deferred", reason: "store-write-failure" }))
+      if (isParkable(result) || result.status === "deferred") continue
+      settled.add(keyOf(row.content))
+      if (result.status === "accepted") landed++
+    }
+    if (settled.size > 0) {
+      await this.locked(async () => {
+        await this.write((await this.read()).filter((r) => !settled.has(keyOf(r.content))))
+      })
+    }
+    return landed
+  }
+
+  private park(input: ReceiveInput): Promise<void> {
+    return this.locked(async () => {
+      const key = keyOf(input.content)
+      const rows = (await this.read()).filter((r) => keyOf(r.content) !== key)
+      rows.push({
+        content: input.content,
+        senderXmtpAddresses: [...input.senderXmtpAddresses],
+        parkedAt: this.now(),
+      })
+      await this.write(rows.slice(-MAX_PARKED))
+    })
+  }
+
+  private locked<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.chain.catch(() => undefined).then(fn)
+    this.chain = next
+    return next
+  }
+
+  private async read(): Promise<ParkedRequest[]> {
+    const raw = await this.storage.getItem(PARKED_REQUESTS_STORAGE_KEY).catch(() => null)
+    if (!raw) return []
+    try {
+      const parsed: unknown = JSON.parse(raw)
+      if (!Array.isArray(parsed)) return []
+      const cutoff = this.now() - PARKED_TTL_MS
+      return parsed.filter(
+        (r): r is ParkedRequest =>
+          !!r &&
+          typeof r === "object" &&
+          typeof r.content === "object" &&
+          r.content !== null &&
+          Array.isArray(r.senderXmtpAddresses) &&
+          typeof r.parkedAt === "number" &&
+          r.parkedAt >= cutoff,
+      )
+    } catch {
+      return []
+    }
+  }
+
+  private write(rows: ParkedRequest[]): Promise<void> {
+    return this.storage.setItem(PARKED_REQUESTS_STORAGE_KEY, JSON.stringify(rows))
+  }
+}

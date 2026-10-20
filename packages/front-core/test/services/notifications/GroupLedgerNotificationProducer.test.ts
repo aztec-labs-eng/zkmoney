@@ -6,6 +6,7 @@ import {
   type GroupChatView,
   type GroupExpense,
   type GroupLedgerView,
+  type GroupPot,
   type GroupSettledEdge,
   type GroupSettlementRound,
   type IStorageAdapter,
@@ -56,12 +57,14 @@ function build(
   myTag = "me",
   name: string | null = "Ski trip",
   chat: Partial<GroupChatView> = {},
+  pots: GroupPot[] = [],
 ) {
   let listeners: ((groupId: string) => void)[] = []
   const store = new AppNotificationStore(new InMemoryStorage())
   const ledger = {
     list: async () => ({ ...emptyView(), ...view }),
     listChat: async () => ({ messages: [], reactions: [], nudges: [], malformed: 0, ...chat }),
+    listPots: async () => pots,
     subscribe: (listener: (groupId: string) => void) => {
       listeners.push(listener)
       return () => {
@@ -92,6 +95,23 @@ afterEach(() => {
 })
 
 describe("GroupLedgerNotificationProducer", () => {
+  it("mints when another member starts a pot in the group", async () => {
+    const pot = (by: string): GroupPot => ({
+      groupId: GROUP,
+      potFragment: `frag-${by}`,
+      name: "Flights",
+      by,
+      startedAt: NOW - 1_000,
+      signature: "0xsig",
+    })
+    const list = await run(build({}, "me", "Ski trip", {}, [pot("bob"), pot("me")]))
+
+    expect(list).toHaveLength(1)
+    expect(list[0].title).toBe("Pot started")
+    expect(list[0].description).toBe("@bob started Flights in Ski trip")
+    expect(list[0].target).toEqual({ type: "pot.activity", fragment: "frag-bob" })
+  })
+
   it("mints for a cost another member recorded", async () => {
     const list = await run(build({ expenses: [expense({ id: "e1" })] }))
 

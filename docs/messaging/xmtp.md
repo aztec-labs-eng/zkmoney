@@ -21,7 +21,7 @@ The xmtp-bot derives its own key with `deriveXmtpSigner` in `packages/sdk/src/xm
 
 ## Client ownership and lifecycle
 
-The web client is `WebXmtpClient` in `packages/web-wallet/src/platform/xmtp/WebXmtpClient.ts`, over the XMTP browser SDK. A cold start uses `Client.create`; a warm start uses `Client.build` with the per-account cached `xmtp.v2.inboxId.<xmtpAddress>`. The browser SDK's OPFS database allows a single connection, so `packages/web-wallet/src/platform/xmtp/xmtpLifecycle.ts` lets one visible tab own the client.
+The web client is `WebXmtpClient` in `packages/web-wallet/src/platform/xmtp/WebXmtpClient.ts`, over the XMTP browser SDK. A cold start uses `Client.create`; a warm start uses `Client.build` with the per-account cached `xmtp.v2.inboxId.<xmtpAddress>`. The browser SDK's OPFS database allows a single connection, so `packages/web-wallet/src/platform/xmtp/xmtpLifecycle.ts` lets one visible tab own the client. The wallet keeps that client when its tab is hidden, since only the active tab runs the wallet, so pot and group messages still reach the bell and raise a system notification in the background.
 
 Front-core does not implement the client. It owns the platform-neutral `XmtpClientManagerLike` interface in `packages/front-core/src/xmtp/types.ts` and `XmtpInboxReceiverDriver` in `packages/front-core/src/xmtp/inboxDriver.ts`. `WebXmtpClient` implements this interface.
 

@@ -6,7 +6,7 @@
  *    device; the invitation carries the roster as it stands so the invitee's device materialises
  *    the same group on receipt.
  *  - `announceGroupRoster` — re-states the roster once a join has delivered somebody's signing key.
- *    Until a member's key has reached a device, that device drops their entries, so this is what
+ *    Until a member's key has reached a device, that device parks their entries, so this is what
  *    makes the ledger verifiable in every direction.
  *
  * Both are best-effort and per member: one unreachable member never blocks the others. Deps are
@@ -16,7 +16,7 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { PaymentRequest, RequestBroadcaster, RequestStorage } from "@obsidion/front-core"
 import type { InviteFailure } from "../paylink/inviteResend"
 import { potInviteRequestId, potLinkRequestId } from "../paylink/potDraft"
-import { groupManifestUrl, manifestUrlFits } from "./groupManifest"
+import { encodeGroupManifest, groupManifestUrl, manifestUrlFits } from "./groupManifest"
 import { rosterTags, type GroupMember, type GroupRecord } from "./groupStore"
 
 export interface GroupInviteOutcome {
@@ -133,16 +133,19 @@ export async function sendGroupInvites(
 }
 
 /**
- * Re-state the roster to everyone but the creator. The row id names the group, so a member's
- * pending invite row is replaced rather than doubled, and a re-announcement overwrites rather than
- * piling up.
+ * Re-state the roster to everyone but the creator, or to the members `only` names. The row id names
+ * the group, so a re-announcement replaces the member's stored roster rather than piling up.
  */
 export async function announceGroupRoster(
   group: GroupRecord,
   deps: GroupXmtpDeps,
+  only?: string[],
 ): Promise<GroupInviteOutcome[]> {
   const url = manifestUrl(group, deps)
-  const targets = group.members.filter((m) => m.tag !== deps.requesterTag)
+  const wanted = only && new Set(only.map((tag) => tag.toLowerCase()))
+  const targets = group.members.filter(
+    (m) => m.tag !== deps.requesterTag && (!wanted || wanted.has(m.tag.toLowerCase())),
+  )
   if (!url || !deps.broadcaster) {
     return targets.map((member) => ({ tag: member.tag, name: label(member), delivered: false }))
   }
@@ -167,6 +170,34 @@ export async function announceGroupRoster(
       }
     }),
   )
+}
+
+/**
+ * Re-state each roster to the members it has not reached yet. `reached` holds `<roster>\n<tag>` per
+ * member and outlives the call, so a re-read never re-sends and a failed send is retried. A send in
+ * flight counts as reached until it fails.
+ */
+export async function announceOwedRosters(
+  groups: GroupRecord[],
+  deps: GroupXmtpDeps,
+  reached: Set<string>,
+): Promise<void> {
+  if (!deps.broadcaster) return
+  for (const group of groups) {
+    const roster = encodeGroupManifest({
+      groupId: group.groupId,
+      ...(group.name ? { name: group.name } : {}),
+      members: group.members,
+    })
+    const key = (tag: string) => `${roster}\n${tag}`
+    const owed = group.members
+      .map((m) => m.tag)
+      .filter((tag) => tag !== deps.requesterTag && !reached.has(key(tag)))
+    if (owed.length === 0) continue
+    owed.forEach((tag) => reached.add(key(tag)))
+    const outcomes = await announceGroupRoster(group, deps, owed)
+    for (const o of outcomes) if (!o.delivered) reached.delete(key(o.tag))
+  }
 }
 
 /**

@@ -17,6 +17,7 @@ import {
   ContactStorage,
   GroupLedgerStore,
   IssuedConnectStorage,
+  ParkingRequestReceiver,
   PendingConnectBackStorage,
   PotJoinStore,
   PotTicketStore,
@@ -54,6 +55,7 @@ import { WebXmtpClient } from "./WebXmtpClient"
 import {
   XmtpLifecycle,
   messagingCapability,
+  setParkedReplay,
   setXmtpInboxState,
   setXmtpSender,
   setXmtpUiState,
@@ -171,10 +173,13 @@ async function mountReceivePipeline(
     ),
   )
 
+  // Pot and group messages that name a pot or member this device does not know yet wait here.
+  const parking = new ParkingRequestReceiver(requestReceiver, storage)
+
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp: client,
     connectBackReceiver,
-    requestReceiver,
+    requestReceiver: parking,
     ownXmtpAddress: client.xmtpAddress,
     currentAccount: async () => {
       const identity = loadWalletIdentity()
@@ -201,6 +206,8 @@ async function mountReceivePipeline(
     client.close()
     throw new Error("xmtp client construction abandoned")
   }
+  setParkedReplay(() => parking.replay())
+  void parking.replay()
   const stopImporter = awaitingSyncReply
     ? startHistoryImporter(client, console, () => driver.requestHistoryReplay())
     : null
@@ -213,6 +220,7 @@ async function mountReceivePipeline(
     .then(() => {
       if (disposed) return
       setXmtpInboxState("ready")
+      void parking.replay()
       // Publish history for other installations that can access the sync group.
       if (deviceSyncAvailable) stopPublisher = startArchivePublisher(client, console)
     })
@@ -229,6 +237,7 @@ async function mountReceivePipeline(
       disposed = true
       stopPublisher?.()
       stopImporter?.()
+      setParkedReplay(null)
       setXmtpSender(null)
       setXmtpInboxState("idle")
       XmtpInboxReceiverDriver.resetInstance()
@@ -272,6 +281,9 @@ export function XmtpMount(): null {
         ),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
+      // Only the active tab runs the wallet, so no other tab waits on this lock. Holding it while
+      // hidden is what lets a pot or group message reach the bell, and a system notification.
+      holdWhileHidden: true,
     })
     lifecycle.start()
     return () => lifecycle.stop()

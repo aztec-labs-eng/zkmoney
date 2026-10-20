@@ -30,6 +30,12 @@ export interface RequestStoreWrites {
   /** Invite-link join: insert an already-accepted invite row for a member the creator never
    * announced to. `inserted: false` = the join key already exists. */
   addLinkJoin?(input: LinkJoinInput): Promise<{ inserted: boolean }>
+  /** A group roster re-announcement: the newer link replaces the requester's own stored row. */
+  replaceGroupLink?(
+    requestId: string,
+    requesterTag: string,
+    link: string,
+  ): Promise<{ applied: boolean }>
 }
 
 /** An invite-link joiner: their tag (binding-verified), pot-signing pubkey, and account address. */

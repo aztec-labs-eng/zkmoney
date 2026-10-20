@@ -1,11 +1,12 @@
 /**
  * One visible tab owns the XMTP client. The browser-sdk's OPFS VFS supports a single
  * connection, so the client is constructed only while holding the `xmtp-client` Web Lock AND
- * visible. The leader closes the client and releases on hide; a visible non-leader keeps a pending
- * lock request and auto-promotes when the leader releases. A hidden non-leader withdraws its
- * request so a background tab can never be promoted. A failed or timed-out client construction
- * surfaces as "error" and retries on the next visibility transition; "unsupported" is reserved for
- * the capability probe (browser genuinely can't run the client).
+ * visible. The leader closes the client and releases on hide, unless `holdWhileHidden` keeps it
+ * receiving in the background; a visible non-leader keeps a pending lock request and auto-promotes
+ * when the leader releases. A hidden non-leader withdraws its request so a background tab can never
+ * be promoted. A failed or timed-out client construction surfaces as "error" and retries on the
+ * next visibility transition; "unsupported" is reserved for the capability probe (browser genuinely
+ * can't run the client).
  */
 
 import { RequestBroadcaster, type IXmtpSender } from "@obsidion/front-core"
@@ -82,6 +83,20 @@ export function getRequestBroadcaster(): RequestBroadcaster | null {
   return sender ? new RequestBroadcaster(sender) : null
 }
 
+// ── Parked messages ──────────────────────────────────────────────────────────
+
+let parkedReplay: (() => Promise<number>) | null = null
+
+/** The leader's re-run of messages parked for a pot or member this device did not know yet. */
+export function setParkedReplay(next: (() => Promise<number>) | null): void {
+  parkedReplay = next
+}
+
+/** Re-run parked messages; a no-op while this tab has no receiver. */
+export function replayParkedRequests(): Promise<number> {
+  return parkedReplay ? parkedReplay().catch(() => 0) : Promise.resolve(0)
+}
+
 // ── Capability probe ─────────────────────────────────────────────────────────
 
 /** Can this browser run the client at all (Worker + WASM + OPFS + Web Locks)? Fails closed. */
@@ -121,6 +136,9 @@ export interface XmtpLifecycleDeps {
   createClient(dbEncryptionKey: Uint8Array, signal: AbortSignal): Promise<XmtpClientHandle>
   onState?(state: XmtpUiState): void
   log?(message: string, ...args: unknown[]): void
+  /** Keep a constructed client across hides, so messages land while the tab is in the background.
+   * Only safe where nothing else on the origin can want the lock. */
+  holdWhileHidden?: boolean
 }
 
 export async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -170,6 +188,8 @@ export class XmtpLifecycle {
     this.errored = false
     if (this.deps.isVisible()) {
       void this.acquire()
+    } else if (this.deps.holdWhileHidden && this.client) {
+      // Leader keeps receiving.
     } else {
       // Leader: close + release. Waiter: withdraw the pending request.
       this.releaseHold?.()
@@ -226,7 +246,7 @@ export class XmtpLifecycle {
     } finally {
       if (this.construction === construction) this.construction = null
     }
-    if (this.stopped || !this.deps.isVisible()) {
+    if (this.stopped || (!this.deps.isVisible() && !this.deps.holdWhileHidden)) {
       await this.closeClient()
       return
     }

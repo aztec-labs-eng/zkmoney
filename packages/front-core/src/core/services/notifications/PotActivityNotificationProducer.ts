@@ -22,7 +22,6 @@ export interface PotActivityNotificationProducerOptions {
   /** How a roster slot is named to the viewer. */
   who: (snapshot: PotStatusSnapshot, memberIndex: number) => string
   decimals: () => number
-  now?: () => number
 }
 
 const sumBy = (rows: { memberIndex: number; amount: string }[], memberIndex: number) =>
@@ -49,11 +48,8 @@ export class PotActivityNotificationProducer implements NotificationProducer {
   private unsubscribe: (() => void) | null = null
   private chain: Promise<void> = Promise.resolve()
   private readonly absorbed = new Set<string>()
-  private readonly now: () => number
 
-  constructor(private readonly opts: PotActivityNotificationProducerOptions) {
-    this.now = opts.now ?? Date.now
-  }
+  constructor(private readonly opts: PotActivityNotificationProducerOptions) {}
 
   start(): void {
     if (this.unsubscribe) return
@@ -133,10 +129,12 @@ export class PotActivityNotificationProducer implements NotificationProducer {
         })
       }
 
-      // Only a pot that refunds a missed goal has a refund date; 0 means none.
-      const nowSec = BigInt(Math.floor(this.now() / 1000))
+      // Only a pot that refunds a missed goal has a refund date; 0 means none. Each read is judged
+      // at its own time, since the date itself never changes.
       const expired = (s: PotStatusSnapshot) =>
-        !s.settled && BigInt(s.expiresAt) > 0n && nowSec > BigInt(s.expiresAt)
+        !s.settled &&
+        BigInt(s.expiresAt) > 0n &&
+        BigInt(Math.floor(s.seenAt / 1000)) > BigInt(s.expiresAt)
       if (!expired(previous) && expired(next)) {
         // The slot is what comes back: what was added, less approved payments.
         const slot = me >= 0 ? next.slots?.[me] : undefined

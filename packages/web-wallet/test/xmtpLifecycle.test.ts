@@ -14,6 +14,7 @@ const DB_KEY = new Uint8Array(32).fill(7)
 interface TabOptions {
   createClient?: XmtpLifecycleDeps["createClient"]
   deriveDbKey?: () => Promise<Uint8Array>
+  holdWhileHidden?: boolean
 }
 
 /** A createClient fake that records the signal it was handed and settles on demand. */
@@ -53,6 +54,7 @@ function makeTab(locks: FakeLocks, opts: TabOptions = {}) {
     deriveDbKey: opts.deriveDbKey ?? (async () => DB_KEY),
     createClient,
     onState: (s) => states.push(s),
+    holdWhileHidden: opts.holdWhileHidden,
   })
   return {
     lifecycle,
@@ -105,6 +107,24 @@ describe("XmtpLifecycle", () => {
     expect(a.close).toHaveBeenCalledTimes(1)
     expect(b.states.at(-1)).toBe("leader")
     expect(b.createClient).toHaveBeenCalledTimes(1)
+  })
+
+  it("with holdWhileHidden, a hidden leader keeps its client and lock", async () => {
+    const locks = new FakeLocks()
+    const tab = makeTab(locks, { holdWhileHidden: true })
+    tab.lifecycle.start()
+    await flush()
+    tab.setVisible(false)
+    await flush()
+    expect(tab.close).not.toHaveBeenCalled()
+    expect(tab.states.at(-1)).toBe("leader")
+
+    tab.setVisible(true)
+    await flush()
+    expect(tab.createClient).toHaveBeenCalledTimes(1)
+    tab.lifecycle.stop()
+    await flush()
+    expect(tab.close).toHaveBeenCalledTimes(1)
   })
 
   it("a hidden waiter withdraws its pending request; becoming visible re-requests", async () => {

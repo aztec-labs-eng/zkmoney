@@ -13,6 +13,7 @@ import {
   PotStatusStore,
   sanitizePotName,
   type GroupLedgerView,
+  type PaymentRequest,
   type GroupPotPayoutResolver,
   type PotPayoutEvidence,
 } from "@obsidion/front-core"
@@ -22,7 +23,7 @@ import { getConfig } from "../../config/env"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { rememberLink, type DraftStorage } from "../paylink/linkRecords"
+import { listLinkRecords, rememberLink, type DraftStorage } from "../paylink/linkRecords"
 import { potDateLabel, savingsRate } from "../paylink/NewPotForm"
 import type { PotGroupTab } from "../paylink/PotComposers"
 import {
@@ -31,6 +32,7 @@ import {
   groupPotProposals,
   isApproved,
 } from "../paylink/potProposals"
+import { sharedPotLinks } from "../paylink/pendingPots"
 import { paylinkEscrowAddress } from "../paylink/potRoster"
 import { decodeSplitFragment } from "../paylink/splitLink"
 import { money } from "./balanceRows"
@@ -114,6 +116,39 @@ export async function attachGroupPots(storage: DraftStorage = accountLocalStorag
       }
     }
   }
+}
+
+/**
+ * Remember every pot delivered in chat that lists this wallet, before the member opens it, so its
+ * signatures, joins and status are tracked. Returns whether any was new.
+ */
+export function attachDeliveredPots(
+  rows: PaymentRequest[],
+  storage: DraftStorage = accountLocalStorage,
+): boolean {
+  const me = loadWalletIdentity()?.address?.toLowerCase()
+  if (!me) return false
+  const known = new Set(listLinkRecords(storage).map((r) => r.fragment))
+  let attached = false
+  for (const link of sharedPotLinks(rows)) {
+    if (link.kind === "group" || known.has(link.fragment)) continue
+    try {
+      const params = decodeSplitFragment(link.fragment)
+      const members = params.members ?? []
+      if (!members.some((m) => m.toString().toLowerCase() === me)) continue
+      rememberLink(storage, {
+        fragment: link.fragment,
+        flavor: "split",
+        role: "opened",
+        detail: `${members.length} members`,
+        name: sanitizePotName(params.name),
+      })
+      attached = true
+    } catch {
+      // A pot link this build cannot read is skipped.
+    }
+  }
+  return attached
 }
 
 /** A one-leg payment to the member who proposed it. */

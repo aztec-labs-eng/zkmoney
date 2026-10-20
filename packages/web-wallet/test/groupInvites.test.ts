@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest"
 import type { BroadcastStatus, PaymentRequest } from "@obsidion/front-core"
 import {
   announceGroupRoster,
+  announceOwedRosters,
   sendGroupInvites,
   unverifiableMembers,
 } from "../src/features/group/groupInvites"
@@ -158,5 +159,37 @@ describe("unverifiableMembers", () => {
     expect(unverifiableMembers(group({ members: [{ tag: "me", signerPubkey: PUBKEY }] }))).toEqual(
       [],
     )
+  })
+})
+
+describe("announceOwedRosters", () => {
+  it("sends nothing and remembers nothing before messaging is up", async () => {
+    const reached = new Set<string>()
+    const { deps, announce } = makeDeps()
+    await announceOwedRosters([group()], { ...deps, broadcaster: null }, reached)
+    expect(reached.size).toBe(0)
+
+    await announceOwedRosters([group()], deps, reached)
+    expect(announce).toHaveBeenCalledTimes(2)
+  })
+
+  it("retries only the member a send missed, and never re-sends a roster that landed", async () => {
+    const reached = new Set<string>()
+    let bobFails = true
+    const { deps, announce } = makeDeps(async (args) =>
+      bobFails && (args as { recipientXmtpAddress?: string }).recipientXmtpAddress === "0xbob"
+        ? { status: "failed", reason: "down" }
+        : { status: "sent", messageId: "m" },
+    )
+    await announceOwedRosters([group()], deps, reached)
+    expect(announce).toHaveBeenCalledTimes(2)
+
+    bobFails = false
+    await announceOwedRosters([group()], deps, reached)
+    expect(announce).toHaveBeenCalledTimes(3)
+    expect(announce.mock.calls[2]![0]).toMatchObject({ recipientXmtpAddress: "0xbob" })
+
+    await announceOwedRosters([group()], deps, reached)
+    expect(announce).toHaveBeenCalledTimes(3)
   })
 })

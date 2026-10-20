@@ -185,6 +185,34 @@ export class RequestStorage {
     })
   }
 
+  /**
+   * A group's creator re-states its roster under the same row id. The newer link replaces the
+   * stored one, but only on an incoming group row from that same requester.
+   */
+  async replaceGroupLink(
+    id: string,
+    requesterTag: string,
+    link: string,
+  ): Promise<{ applied: boolean }> {
+    return this.mutate(async () => {
+      const all = await this.read()
+      const idx = all.findIndex((r) => r.id === id)
+      const row = all[idx]
+      if (
+        !row ||
+        row.direction !== "incoming" ||
+        row.potKind !== "group" ||
+        row.contactTag.toLowerCase() !== requesterTag.toLowerCase() ||
+        row.link === link
+      ) {
+        return { applied: false }
+      }
+      all[idx] = { ...row, link }
+      await this.write(all)
+      return { applied: true }
+    })
+  }
+
   async findById(id: string): Promise<PaymentRequest | null> {
     const all = await this.read()
     return all.find((r) => r.id === id) ?? null

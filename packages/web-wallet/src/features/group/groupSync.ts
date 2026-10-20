@@ -81,7 +81,7 @@ export function applyGroupJoins(storage: DraftStorage, rows: PaymentRequest[]): 
 
 /**
  * The roster the ledger ingest verifies against. A member whose signing key this device has not
- * been told yet keeps an empty slot: their entries are dropped until the creator's next
+ * been told yet keeps an empty slot: their entries are parked until the creator's next
  * announcement carries it, which is the fail-closed answer.
  */
 export function createGroupRosterResolver(storage: DraftStorage): GroupRosterResolver {

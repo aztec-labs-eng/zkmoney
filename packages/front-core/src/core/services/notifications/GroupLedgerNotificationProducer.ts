@@ -1,7 +1,7 @@
 /**
  * GroupLedgerNotificationProducer — what other members do in a group: a cost recorded, a cost
  * retracted, a settle-up round proposed, a settlement transfer that landed on the viewer, a chat
- * message, and a nudge aimed at the viewer.
+ * message, a nudge aimed at the viewer, and a pot started.
  *
  * The ledger re-ingests on every XMTP sync and local writes go through the same store as remote
  * ones, so two guards carry the weight. Every entry is keyed on the record's own identity, so a
@@ -14,7 +14,12 @@
  * The roster and the viewer's tag live above this layer, so both arrive as injected readers.
  */
 
-import { normalizeGroupTag, sanitizeGroupMessage, type GroupExpense } from "../groups/ledgerTypes"
+import {
+  normalizeGroupTag,
+  sanitizeGroupMessage,
+  type GroupExpense,
+  type GroupPot,
+} from "../groups/ledgerTypes"
 import { memberSettlementEdges, settledEdgeKey } from "../groups/settlementPlan"
 import { sanitizePotName } from "../../potName"
 import type {
@@ -44,7 +49,7 @@ export interface GroupNotificationContext {
 
 export interface GroupLedgerNotificationProducerOptions {
   notificationStore: AppNotificationStore
-  ledger: Pick<GroupLedgerStore, "list" | "listChat" | "subscribe">
+  ledger: Pick<GroupLedgerStore, "list" | "listChat" | "listPots" | "subscribe">
   /** Groups this device belongs to. Drives the startup pass and names each one. */
   groups: () => Promise<GroupNotificationContext[]>
   /** The viewer's own tag. Nothing they recorded is ever notified back to them. */
@@ -128,9 +133,11 @@ export class GroupLedgerNotificationProducer implements NotificationProducer {
 
     let view: GroupLedgerView
     let chat: GroupChatView
+    let pots: GroupPot[]
     try {
       view = await this.opts.ledger.list(group.groupId)
       chat = await this.opts.ledger.listChat(group.groupId)
+      pots = await this.opts.ledger.listPots(group.groupId)
     } catch (err) {
       logger.warn("[GroupLedgerNotificationProducer] ledger read failed:", err)
       return
@@ -250,6 +257,21 @@ export class GroupLedgerNotificationProducer implements NotificationProducer {
         }
       })
 
+    const started = pots
+      .filter((p) => normalizeGroupTag(p.by) !== me && p.startedAt >= cutoff)
+      .map((p): CreateAppNotificationInput => {
+        const by = normalizeGroupTag(p.by)
+        const potName = sanitizePotName(p.name) ?? "a pot"
+        return {
+          ...base(`group:pot:${group.groupId}:${by}:${p.startedAt}`, p.startedAt),
+          title: "Pot started",
+          description: `@${by} started ${potName} in ${name}`,
+          systemIcon: "plus.circle",
+          severity: "info",
+          target: { type: "pot.activity", fragment: p.potFragment },
+        }
+      })
+
     const byTime = (a: CreateAppNotificationInput, b: CreateAppNotificationInput) =>
       a.timestampMs - b.timestampMs
 
@@ -283,6 +305,14 @@ export class GroupLedgerNotificationProducer implements NotificationProducer {
         `group:payments:${group.groupId}`,
         "Payments received",
         `${items.length} settlement payments landed in ${name}`,
+      ),
+    )
+    await this.mint(started.sort(byTime), (items) =>
+      summary(
+        items,
+        `group:pots:${group.groupId}`,
+        "Pots started",
+        `${items.length} pots started in ${name}`,
       ),
     )
     await this.mint(messages.sort(byTime), (items) =>

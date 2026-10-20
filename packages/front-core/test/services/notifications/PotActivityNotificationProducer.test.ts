@@ -51,7 +51,6 @@ function build() {
     myIndex: () => 0,
     who: (_s, i) => `@m${i}`,
     decimals: () => 6,
-    now: () => NOW,
   })
   producer.start()
   return { notifications, statuses, producer }
@@ -115,14 +114,16 @@ describe("PotActivityNotificationProducer", () => {
     ])
 
     const other = "0xOtherPot"
-    await statuses.put(other, snapshot({ fragment: "frag-2", name: "Dinner" }))
+    const expiresAt = String(Math.floor(NOW / 1000) + 60)
+    await statuses.put(other, snapshot({ fragment: "frag-2", name: "Dinner", expiresAt }))
     await statuses.put(
       other,
       snapshot({
         fragment: "frag-2",
         name: "Dinner",
-        expiresAt: String(Math.floor(NOW / 1000) - 1),
+        expiresAt,
         contributions: [{ memberIndex: 0, amount: "2000000" }],
+        seenAt: NOW + 120_000,
       }),
     )
     await producer.flush()
@@ -133,14 +134,16 @@ describe("PotActivityNotificationProducer", () => {
 
   it("names what the slot gives back past the refund date, net of approved payments", async () => {
     const { notifications, statuses, producer } = build()
-    await statuses.put(POT, snapshot({ name: "Dinner" }))
+    const expiresAt = String(Math.floor(NOW / 1000) + 60)
+    await statuses.put(POT, snapshot({ name: "Dinner", expiresAt }))
     await statuses.put(
       POT,
       snapshot({
         name: "Dinner",
-        expiresAt: String(Math.floor(NOW / 1000) - 1),
+        expiresAt,
         contributions: [{ memberIndex: 0, amount: "2000000" }],
         slots: ["1500000", "0", "0"],
+        seenAt: NOW + 120_000,
       }),
     )
     await producer.flush()

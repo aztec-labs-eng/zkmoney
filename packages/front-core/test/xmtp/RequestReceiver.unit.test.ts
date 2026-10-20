@@ -3,6 +3,9 @@ import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
 import { RequestReceiver, fulfillmentSatisfiesRequest } from "../../src/xmtp/RequestReceiver"
 import type { TokenTransaction } from "../../src/types/transactions"
+import { RequestStorage } from "../../src/core/storages/RequestStorage"
+import { incomingRequestToRow } from "../../src/xmtp/incomingRequestRow"
+import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import type {
   IncomingRequestInput,
   RequestSenderPolicy,
@@ -573,5 +576,53 @@ describe("RequestReceiver — the joiner's stated account address", () => {
       content: accepted({ signingPubkey: undefined, joinerL2Address: JOINER_ADDRESS }),
     })
     expect(store.applies[0].patch).toEqual({ joinerL2Address: JOINER_ADDRESS })
+  })
+})
+
+describe("RequestReceiver — a group roster re-announcement", () => {
+  const announce = (requesterTag: string, link: string): AztecPaymentRequestContent => ({
+    ...requestContent,
+    requestId: "pot-link-1700000000-ab12cd",
+    requesterTag,
+    amountAtomic: "0",
+    potKind: "group",
+    link,
+  })
+
+  async function receiverOver(store: RequestStorage) {
+    const writes: RequestStoreWrites = {
+      findById: (id) => store.findById(id),
+      addIncomingRequest: (input) => store.addIfAbsent(incomingRequestToRow(input)),
+      applyStatus: (id, status, txHash, patch) => store.applyStatus(id, status, txHash, patch),
+      replaceGroupLink: (id, tag, link) => store.replaceGroupLink(id, tag, link),
+    }
+    return new RequestReceiver(writes)
+  }
+
+  it("replaces the stored roster link with the newer one", async () => {
+    const store = new RequestStorage(new InMemoryStorageAdapter())
+    const receiver = await receiverOver(store)
+    expect(await receiver.process({ content: announce("alice", "https://w/g#v1") })).toEqual({
+      status: "accepted",
+      kind: "request",
+    })
+    expect(await receiver.process({ content: announce("alice", "https://w/g#v2") })).toEqual({
+      status: "accepted",
+      kind: "request",
+    })
+    expect((await store.findById("pot-link-1700000000-ab12cd"))?.link).toBe("https://w/g#v2")
+    expect(await receiver.process({ content: announce("alice", "https://w/g#v2") })).toEqual({
+      status: "duplicate",
+    })
+  })
+
+  it("never lets another requester rewrite the roster", async () => {
+    const store = new RequestStorage(new InMemoryStorageAdapter())
+    const receiver = await receiverOver(store)
+    await receiver.process({ content: announce("alice", "https://w/g#v1") })
+    expect(await receiver.process({ content: announce("mallory", "https://w/g#evil") })).toEqual({
+      status: "duplicate",
+    })
+    expect((await store.findById("pot-link-1700000000-ab12cd"))?.link).toBe("https://w/g#v1")
   })
 })
