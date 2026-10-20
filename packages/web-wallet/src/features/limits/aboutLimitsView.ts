@@ -13,14 +13,11 @@ import {
   CAPACITY_NOT_RESERVED_NOTE,
   CAPACITY_UNAVAILABLE,
 } from "../deposit/fundingCapacity"
-import { nominalValuationNote } from "./publicLimit"
 
 /** Product maximum for one kind of transaction, as the product-limit policy defines it. */
 export interface OperationLimitFact {
-  /** Decimal USD string. */
+  /** Decimal USD string. Deposits count the value sent, withdrawals the balance debit; both include fees. */
   maximumUsd: string
-  /** Deposits count the value sent; withdrawals count the balance debit. Both include fees. */
-  basis: "sent-including-fees" | "debited-including-fees"
 }
 
 /** The tokens the policy values at a fixed $1 each. It is not a market price. */
@@ -161,36 +158,19 @@ function orList(items: string[]): string {
 function operationView(product: ProductLimitFacts): AboutLimitsView["operation"] {
   const deposit = product.deposit && usdLabel(product.deposit.maximumUsd)
   const withdrawal = product.withdrawal && usdLabel(product.withdrawal.maximumUsd)
-  const value = (label: string | undefined, fact: OperationLimitFact | undefined) =>
-    label
-      ? `${label} ${fact!.basis === "sent-including-fees" ? "sent" : "from balance"}, incl. fees`
-      : UNAVAILABLE
-  const notes: string[] = []
   const tokens = product.valuation?.tokens ?? []
-  if ((deposit || withdrawal) && tokens.length > 0) {
-    notes.push(
-      nominalValuationNote(orList(tokens)),
-      "It does not set what a converted deposit credits or how much capacity it uses.",
-    )
-  }
-  if (deposit || withdrawal) {
-    notes.push(
-      "It applies to each transaction and does not change over time. There is no daily limit and no limit on your balance.",
-    )
-  }
-  // A deposit address is single-use, so a larger deposit is several deposits, not several transfers.
-  if (deposit) {
-    notes.push(
-      "To deposit more, make separate deposits. Each one uses a new address and pays its own fee.",
-    )
-  }
-  if (withdrawal)
-    notes.push("To withdraw more, make separate withdrawals. Each one pays its own fee.")
+  const notes =
+    deposit || withdrawal
+      ? [
+          `Fees count toward it.${tokens.length > 0 ? ` 1 ${orList(tokens)} counts as $1.` : ""}`,
+          "No daily or balance limit. To move more, split it up. Each one pays its own fee.",
+        ]
+      : []
   return {
     state: deposit && withdrawal ? "known" : deposit || withdrawal ? "partial" : "unknown",
     rows: [
-      { label: "Per deposit", value: value(deposit, product.deposit) },
-      { label: "Per withdrawal", value: value(withdrawal, product.withdrawal) },
+      { label: "Per deposit", value: deposit ?? UNAVAILABLE },
+      { label: "Per withdrawal", value: withdrawal ?? UNAVAILABLE },
     ],
     notes,
   }

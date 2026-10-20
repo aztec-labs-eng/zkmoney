@@ -94,8 +94,8 @@ afterEach(async () => {
 
 const facts: AboutLimitsFacts = {
   product: {
-    deposit: { maximumUsd: "2500", basis: "sent-including-fees" },
-    withdrawal: { maximumUsd: "2500", basis: "debited-including-fees" },
+    deposit: { maximumUsd: "2500" },
+    withdrawal: { maximumUsd: "2500" },
   },
   sponsorship: { state: "loading" },
 }
@@ -162,7 +162,7 @@ describe("WalletAboutLimitsSheet", () => {
     await act(async () => root.render(<WalletAboutLimitsSheet onClose={vi.fn()} />))
     expect(allowance.refresh).toHaveBeenCalledTimes(1)
     expect(byTestId("about-limits-operation")?.textContent).toContain(
-      "The limit counts 1 DAI or USDC as $1. This is a fixed rate, not a market price.",
+      "Fees count toward it. 1 DAI or USDC counts as $1.",
     )
     expect(byTestId("about-limits-sponsorship")?.dataset.state).toBe("not-subscribed")
     // Settings and new funding show the active bucket from the shared registry.

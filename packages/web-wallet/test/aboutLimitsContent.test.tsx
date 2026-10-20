@@ -21,8 +21,8 @@ const observation = {
 }
 const facts = (overrides: Partial<AboutLimitsFacts> = {}): AboutLimitsFacts => ({
   product: {
-    deposit: { maximumUsd: "2500", basis: "sent-including-fees" },
-    withdrawal: { maximumUsd: "2500", basis: "debited-including-fees" },
+    deposit: { maximumUsd: "2500" },
+    withdrawal: { maximumUsd: "2500" },
     valuation: { tokens: ["DAI", "USDC", "USDT"] },
   },
   capacity: { state: "fresh", observation },
@@ -159,8 +159,8 @@ describe("AboutLimitsContent", () => {
       (row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent],
     )
     expect(rows).toEqual([
-      ["Per deposit", "$2,500 sent, incl. fees"],
-      ["Per withdrawal", "$2,500 from balance, incl. fees"],
+      ["Per deposit", "$2,500"],
+      ["Per withdrawal", "$2,500"],
     ])
   })
 

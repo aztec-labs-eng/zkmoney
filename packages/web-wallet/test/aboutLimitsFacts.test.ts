@@ -32,8 +32,8 @@ const valuedOn = (chainId: number, portalToken: string) => (token: DepositTokenO
 describe("productLimitFacts", () => {
   it("states the published maximum for each operation with its amount basis", () => {
     expect(productLimitFacts({ tokens: [] })).toEqual({
-      deposit: { maximumUsd: "2500", basis: "sent-including-fees" },
-      withdrawal: { maximumUsd: "2500", basis: "debited-including-fees" },
+      deposit: { maximumUsd: "2500" },
+      withdrawal: { maximumUsd: "2500" },
     })
   })
 

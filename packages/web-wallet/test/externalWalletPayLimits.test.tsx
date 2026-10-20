@@ -187,7 +187,7 @@ describe("ExternalWalletPayModal limits", () => {
     expect(maxSend(details)).toBe("2,500 TEST")
     // The credit at the maximum send, net of the current deposit fee.
     expect(maxCredit(details)).toBe("2,499.65 TEST")
-    expect(details.textContent).toContain("counts 1 TEST as $1")
+    expect(details.textContent).toContain("1 TEST counts as $1")
     await act(async () => {
       details.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
     })

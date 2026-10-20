@@ -196,7 +196,7 @@ describe("DepositScreen limits in the address sheet", () => {
     await openDrawer()
     expect(limitNow()).toBe("$2,500 incl. fees")
     const details = await openLimit()
-    expect(details.textContent).toContain("counts 1 TEST as $1")
+    expect(details.textContent).toContain("1 TEST counts as $1")
     expect(maxSend(details)).toBe("2,500 TEST")
     // Net of the current fee: 0.25 sweep fee + 0.1 funding cut.
     expect(maxCredit(details)).toBe("2,499.65 TEST")

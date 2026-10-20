@@ -16,8 +16,8 @@ const E18 = 10n ** 18n
 const format = { time: (ms: number) => `time:${ms}` }
 
 const product: ProductLimitFacts = {
-  deposit: { maximumUsd: "2500", basis: "sent-including-fees" },
-  withdrawal: { maximumUsd: "2500", basis: "debited-including-fees" },
+  deposit: { maximumUsd: "2500" },
+  withdrawal: { maximumUsd: "2500" },
   valuation: { tokens: ["DAI", "USDC", "USDT"] },
 }
 
@@ -84,17 +84,12 @@ const SPONSORSHIP_STATES: SponsorshipFacts[] = [
 ]
 
 describe("aboutLimitsView per-transaction maximum", () => {
-  it("states each supplied maximum with its amount basis and the nominal valuation", () => {
+  it("states each supplied maximum, the fees inside it and the nominal valuation", () => {
     const { operation } = view({})
     expect(operation.state).toBe("known")
-    expect(row(operation, "Per deposit")).toBe("$2,500 sent, incl. fees")
-    expect(row(operation, "Per withdrawal")).toBe("$2,500 from balance, incl. fees")
-    expect(operation.notes).toContain(
-      "The limit counts 1 DAI, USDC or USDT as $1. This is a fixed rate, not a market price.",
-    )
-    expect(operation.notes).toContain(
-      "It does not set what a converted deposit credits or how much capacity it uses.",
-    )
+    expect(row(operation, "Per deposit")).toBe("$2,500")
+    expect(row(operation, "Per withdrawal")).toBe("$2,500")
+    expect(operation.notes).toContain("Fees count toward it. 1 DAI, USDC or USDT counts as $1.")
   })
 
   it("keeps a missing or malformed maximum unknown instead of inventing one", () => {
@@ -104,7 +99,7 @@ describe("aboutLimitsView per-transaction maximum", () => {
     expect(partial.notes.some((n) => n.includes("as $1"))).toBe(false)
 
     const malformed = view({
-      product: { deposit: { maximumUsd: "2,500", basis: "sent-including-fees" } },
+      product: { deposit: { maximumUsd: "2,500" } },
     })
     expect(malformed.operation.state).toBe("unknown")
     expect(row(malformed.operation, "Per deposit")).toBe("Unavailable")
@@ -117,20 +112,9 @@ describe("aboutLimitsView per-transaction maximum", () => {
   })
 
   it("scopes the maximum to each transaction, not a day or a balance", () => {
-    const text = sectionText(view({}).operation)
-    expect(text).toContain("applies to each transaction and does not change over time")
-    expect(text).toContain("There is no daily limit and no limit on your balance.")
-    // A deposit address is single-use: more funds mean more deposits, each to a new address.
-    expect(text).toContain(
-      "To deposit more, make separate deposits. Each one uses a new address and pays its own fee.",
+    expect(sectionText(view({}).operation)).toContain(
+      "No daily or balance limit. To move more, split it up. Each one pays its own fee.",
     )
-    expect(text).toContain(
-      "To withdraw more, make separate withdrawals. Each one pays its own fee.",
-    )
-    expect(text).not.toMatch(/separate transactions|same address/i)
-    const depositOnly = sectionText(view({ product: { deposit: product.deposit } }).operation)
-    expect(depositOnly).toContain("Each one uses a new address")
-    expect(depositOnly).not.toContain("To withdraw more")
   })
 })
 

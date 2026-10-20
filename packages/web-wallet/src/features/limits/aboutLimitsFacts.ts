@@ -27,8 +27,8 @@ export function productLimitFacts({
 }): ProductLimitFacts {
   const maximumUsd = String(PUBLIC_TX_LIMIT_USD)
   const facts: ProductLimitFacts = {
-    deposit: { maximumUsd, basis: "sent-including-fees" },
-    withdrawal: { maximumUsd, basis: "debited-including-fees" },
+    deposit: { maximumUsd },
+    withdrawal: { maximumUsd },
   }
   if (!valuationOf) return facts
   const valued = tokens.flatMap((token) => {

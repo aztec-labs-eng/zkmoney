@@ -329,7 +329,7 @@ describe("DepositFromWalletModal", () => {
     const sheet = container.querySelector<HTMLDialogElement>('dialog[aria-label="About limits"]')!
     expect(sheet.open).toBe(true)
     expect(byTestId("about-limits-operation-toggle")!.getAttribute("aria-expanded")).toBe("true")
-    expect(byTestId("about-limits-operation")!.textContent).toContain("$2,500 sent, incl. fees")
+    expect(byTestId("about-limits-operation")!.textContent).toContain("Fees count toward it.")
     const section = byTestId("about-limits-capacity")!
     expect(section.dataset.state).toBe("fresh")
     await act(async () => byTestId("about-limits-capacity-toggle")!.click())
