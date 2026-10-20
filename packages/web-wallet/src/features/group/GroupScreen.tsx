@@ -4,6 +4,7 @@ import { buildGroupFeed, buildSettlementPlan, type Settlement } from "@obsidion/
 import { Icon, PrimaryGradientButton, ScreenNavBar, TopNavIconButton } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
+import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 import { Modal } from "../../ui/Modal"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack } from "../../ui/hooks"
@@ -23,6 +24,7 @@ import {
 import type { UnsignedExpense } from "./expenseForm"
 import { addExpense, voidExpense } from "./groupActions"
 import { groupChatRows } from "./groupChatRows"
+import { chatSeenAt, unreadChatCount } from "./groupChatSeen"
 import { Avatar, HomeActivityRow } from "./GroupFeedItem"
 import { GroupAvatar } from "./GroupListRows"
 import { groupRoute } from "./groupManifest"
@@ -44,7 +46,7 @@ const REPORT_CONTEXT: Record<Exclude<Busy, undefined>, string> = {
 const HOME_FEED_ITEMS = 4
 
 /**
- * One group's home: where the viewer stands, the three things to do, the group's pot when it has
+ * One group's home: where the viewer stands, what to do next, the chat with its unread count, the group's pot when it has
  * one, and the latest activity. Nothing here is on chain: the ledger is replicated per device and
  * every entry carries its recorder's signature.
  */
@@ -122,6 +124,13 @@ export function GroupScreen() {
     })
 
   const openChat = () => navigate(groupRoute(groupId, "chat"))
+  const unread = unreadChatCount(chat.messages, myTag, chatSeenAt(accountLocalStorage, groupId))
+  const unreadBadge = unread > 0 && (
+    <span className="ww-pot-badge" aria-hidden>
+      {unread > 99 ? "99+" : unread}
+    </span>
+  )
+  const chatLabel = unread > 0 ? `Chat, ${unread} new` : "Chat"
   const notices = (
     <>
       {netsError && (
@@ -232,6 +241,17 @@ export function GroupScreen() {
               <button
                 type="button"
                 className="zkm-btn-reset zkm-pressable ww-pot-pill"
+                style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+                aria-label={chatLabel}
+                onClick={openChat}
+              >
+                <Icon name="message" size={16} color="var(--text-primary)" />
+                Chat
+                {unreadBadge}
+              </button>
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-pot-pill"
                 data-primary=""
                 disabled={!!busy}
                 onClick={() => setAdding(true)}
@@ -327,6 +347,7 @@ export function GroupScreen() {
           [
             ["Add a cost", "plus-line", () => setAdding(true)],
             ["Settle up", "check", () => navigate(groupRoute(groupId, "settle"))],
+            ["Chat", "message", openChat],
             ["Members", "users-line", () => setShowMembers(true)],
           ] as const
         ).map(([title, icon, onClick]) => (
@@ -335,10 +356,12 @@ export function GroupScreen() {
             type="button"
             className="zkm-btn-reset zkm-pressable zkm-quick-action"
             disabled={title === "Add a cost" && !!busy}
+            aria-label={title === "Chat" ? chatLabel : undefined}
             onClick={onClick}
           >
             <span className="zkm-quick-action__tile">
               <Icon name={icon} size={20} strokeWidth={1.8} color="var(--text-primary)" />
+              {title === "Chat" && unreadBadge}
             </span>
             <span className="zkm-quick-action__caption">{title}</span>
           </button>

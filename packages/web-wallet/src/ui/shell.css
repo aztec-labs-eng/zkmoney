@@ -7937,9 +7937,19 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--blue-400);
 }
 .ww-group-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
   margin-top: 16px;
 }
+.ww-group-actions .ww-pot-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  box-shadow: 0 0 0 2px var(--surface-canvas);
+}
 .ww-group-actions .zkm-quick-action__tile {
+  position: relative;
   width: 52px;
   height: 52px;
   border-radius: 9999px;

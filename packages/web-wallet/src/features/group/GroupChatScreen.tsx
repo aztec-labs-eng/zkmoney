@@ -14,6 +14,7 @@ import { AddCostModal } from "./AddCostModal"
 import type { UnsignedExpense } from "./expenseForm"
 import { addExpense, sendMessage, setReaction, voidExpense } from "./groupActions"
 import { groupChatRows } from "./groupChatRows"
+import { useMarkChatSeen } from "./groupChatSeen"
 import { chatPlaces, ChatRow } from "./GroupFeedItem"
 import { groupRoute } from "./groupManifest"
 import { useGroupPots } from "./groupPot"
@@ -35,6 +36,7 @@ export function GroupChatScreen() {
   const [sending, setSending] = useState(false)
   const [menu, setMenu] = useState(false)
   const [adding, setAdding] = useState(false)
+  useMarkChatSeen(groupId, chat.messages)
 
   useEffect(() => {
     if (!menu) return

@@ -240,6 +240,7 @@ const { GroupSetupScreen } = await import("../src/features/group/GroupSetupScree
 const { GroupSettleScreen } = await import("../src/features/group/GroupSettleScreen")
 const { GroupChatScreen } = await import("../src/features/group/GroupChatScreen")
 const { loadGroup, rememberGroup } = await import("../src/features/group/groupStore")
+const { markChatSeen } = await import("../src/features/group/groupChatSeen")
 
 let container: HTMLDivElement
 let root: Root
@@ -385,6 +386,70 @@ describe("group home", () => {
     expect(navigate).toHaveBeenCalledWith(`/groups/settle#${GROUP_ID}`)
     await act(async () => button("Open chat").click())
     expect(navigate).toHaveBeenCalledWith(`/groups/chat#${GROUP_ID}`)
+  })
+
+  describe("chat action", () => {
+    const said = (id: string, sentBy: string, sentAt: number) => ({
+      groupId: GROUP_ID,
+      id,
+      text: "hi",
+      sentBy,
+      sentAt,
+      signature: "0x",
+    })
+    const chatAction = () =>
+      [...container.querySelectorAll(".ww-group-actions button")].find(
+        (b) => b.querySelector(".zkm-quick-action__caption")?.textContent === "Chat",
+      ) as HTMLButtonElement
+    const badge = () => chatAction().querySelector(".ww-pot-badge")?.textContent ?? null
+
+    it("counts other members' messages since the chat was last open here, not the viewer's", async () => {
+      markChatSeen(accountLocalStorage, GROUP_ID, [], NOW - 1000)
+      ledgerState.chat = chat({
+        messages: [
+          said("old", "alice", NOW - 2000),
+          said("a", "alice", NOW - 500),
+          said("mine", "me", NOW - 400),
+          said("b", "bob", NOW - 300),
+        ],
+      })
+      await home()
+      expect(badge()).toBe("2")
+      expect(chatAction().getAttribute("aria-label")).toBe("Chat, 2 new")
+    })
+
+    it("shows no badge when nothing new came in", async () => {
+      ledgerState.chat = chat({ messages: [said("mine", "me", NOW)] })
+      await home()
+      expect(badge()).toBeNull()
+    })
+
+    it("clears once the chat has been opened", async () => {
+      ledgerState.chat = chat({ messages: [said("a", "alice", NOW + 60_000)] })
+      await home()
+      expect(badge()).toBe("1")
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      await render(<GroupChatScreen />, "/groups/chat")
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      await home()
+      expect(badge()).toBeNull()
+    })
+
+    it("opens the chat", async () => {
+      await home()
+      await act(async () => chatAction().click())
+      expect(navigate).toHaveBeenCalledWith(`/groups/chat#${GROUP_ID}`)
+    })
+
+    it("sits beside Add a cost on a wide screen, with the same count", async () => {
+      layout.phone = false
+      ledgerState.chat = chat({ messages: [said("a", "alice", NOW)] })
+      await home()
+      await act(async () => button("Chat, 1 new").click())
+      expect(navigate).toHaveBeenCalledWith(`/groups/chat#${GROUP_ID}`)
+    })
   })
 
   it("adds a cost only once every device would accept it", async () => {
