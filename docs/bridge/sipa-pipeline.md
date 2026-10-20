@@ -4,13 +4,13 @@ title: SIPA chain pipeline
 
 # SIPA chain pipeline
 
-Status: `proposal`. Phase 1 is implemented: `observeSipas` (front-core `oxide/sipaObservation.ts`) over the sdk readers in `services/sipaChain.ts`, read by `syncSipaDeposits`. Phases 2 to 4 are planned and not implemented.
+Status: `proposal`. Phases 1 to 3 are implemented: `observeSipas` (front-core `oxide/sipaObservation.ts`) over the sdk readers in `services/sipaChain.ts`, read by `syncSipaDeposits`, the registration tick and the screens. Phase 4 is designed below and not implemented.
 
 This document specifies how the wallet reads the L1 state of every SIPA it tracks: one observation per tick over every SIPA and flavor, made of a fixed number of requests, whatever the number of SIPAs. [`sipa-deposits.md`](sipa-deposits.md) remains the reference for the deposit flow, its phases and its trust boundaries. This document replaces only how the rail learns what happened on L1.
 
 ## Why
 
-The wallet grew one reader per flavor and per symptom. The deposit rail, the registration tick, the metadata migration observer, the historic probe and four UI pollers each scan their own SIPAs with their own windows. Inside the rail, each SIPA keeps its own cursor, lane, retry blocks and fallbacks. Three properties of that design cost the most:
+The wallet grew one reader per flavor and per symptom. The deposit rail, the registration tick, the metadata migration observer, the historic probe and four UI pollers each scanned their own SIPAs with their own windows; after phase 3 only the migration observer and the historic probe still do. Inside the rail, each SIPA keeps its own cursor, lane, retry blocks and fallbacks. Three properties of that design cost the most:
 
 - **Address-keyed reads.** `Sweep` names no recipient, so the rail read each SIPA's sweeps by address, then each sweep's receipt for its message key, and fell back to a full-range scan per SIPA, one after another, whenever a batched read failed.
 - **Union windows.** A batched read spans the earliest start of every due SIPA, so one SIPA that scans from the deployment start drags every other SIPA's read back with it.
@@ -150,8 +150,63 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 | A funded, sweepable address the relayer dropped after 14 days | Funds sit, no broadcast | Phase 1b: a record `sweeping` for `SWEEP_OVERDUE_MS` (1 hour) asks the caller to publish it again, at most once per `REPUBLISH_INTERVAL_MS` (a day) whatever the answer. The web gateway repeats this wallet's own broadcasts; a resolver-published address has none to repeat |
 | A `recoverable` record waits for the user, and notifications stay quiet | Waits | Open, needs a product call |
 | ETH at a legacy-eoa SIPA | "Contact support" | Open: the legacy contract source is not in the pin |
-| Retired generations: the rail follows the live portal only, and the historic probe counts residuals without acting | Counted, not acted on | Phase 4 |
+| Retired generations: the rail follows the live portal only, and the historic probe counts residuals without acting | Counted, not acted on; a failed read can count as nothing | Phase 4 makes the count one observation per portal and marks a failed or stray read `incomplete`. Acting on residuals stays the upgrade dialog's |
 | An address typed into the stranded-recovery screen with no record | No path | Open |
+
+## Phase 4: migration and retired deployments
+
+### What still reads SIPAs on its own
+
+| Reader | SIPAs | Reads | When |
+| --- | --- | --- | --- |
+| Metadata migration (`MetadataMigrationService.observe`, `receiveMigrationSweeps`) | The live deployment's metadata SIPA, the subscription's DepositSIPA and one DepositSIPA per batch | Per SIPA: `Sweep` logs from the plan's or batch's `fromBlock` to the head, a receipt per sweep for its message key, readiness, and a claim | Every 5 s while a migration runs, and from boot while one is `arriving` |
+| Historic probe (`probeAccountResiduals` → `historicResiduals` → `scanRefundableDeposits`) | Every SIPA derived on each retired deployment | Per SIPA, one after another: `balanceOf`, `Sweep` logs over the deployment's life, a receipt per sweep, and an L2 nullifier read per sweep | Once per boot, and on "Try again"; nothing is kept, so every boot repeats it |
+| Frozen source (`sourceSweptDeposits` → `scanSweptDeposits`) | The same retired SIPAs | The same `Sweep` logs and receipts | While a frozen-source migration plans and reconciles its batches |
+
+The migration's destination SIPAs are already rail subjects: the rail discovers them from their `SIPA` events on the live token, observes them and claims them. The migration reads and claims the same sweeps again. Its two checks also disagree: `observe` decides on the last sweep alone, while `receiveMigrationSweeps` waits for every sweep.
+
+### Live destinations: the migration reads the rail
+
+As registration did in phase 2:
+
+- **Seeding.** When the migration plans a destination SIPA, it seeds the SIPA's record: address, salt, commitment, intent, and `observedFrom` = the plan's or batch's `fromBlock`. The rail's first pass then reads that window rather than the deployment's history.
+- **Observation and claims.** The rail observes and claims those SIPAs like any other.
+- **What the migration reads.** It reads the records. A destination is swept when its record lists a sweep (`sweeps[]` or `pendingSweeps[]`). It is complete when every inbox index the rail saw is claimed (`sweeps[]`).
+- **One rule for phase transitions.** They follow "every sweep claimed", which replaces today's two diverging checks.
+- **What it stops doing.** `observe()` and the batch arrival stop reading SIPAs from L1 and stop claiming. `receiveMigrationSweeps` goes.
+- **What stays.** The reads that are not about SIPAs: metadata state, the Inbox registration message, the FPC subscription, and the receipts of the migration's own transactions.
+
+### Retired deployments: one observation per portal
+
+A retired deployment has its own portal, token and L2, so it does not become a rail subject; the live rail never plans it. What carries over is the observation itself, since `observeSipas` already takes `{ portal, tokens, subjects, head }`:
+
+- **Subjects.** The probe builds one subject per derived SIPA: its address, its commitment (which `deriveRefundableSipaSources` computes today and drops), and the deployment's start as `fromBlock`. It then runs one observation per retired portal, with `tokens = [tuple.token]`.
+- **Cost per deployment.** That is 3 `getLogs` and 1 multicall, instead of N `getLogs`, N `balanceOf` and S receipts.
+- **Batched claimed check.** On a live tuple, the claimed check becomes one batched `readSipaDepositsConsumed` instead of S sequential nullifier reads.
+- **Never a silent zero.** A failed window or a stray deposit marks the deployment `incomplete`, never "nothing here". The frozen path keeps its hard failure on an unmatched sweep.
+- **Frozen source.** It reuses the same observation, so a migration does not scan its source twice.
+- **Verified event.** Every current-protocol staging portal (`0x20F1…`, `0x12E9…`, `0xe980…`) emits the same `Deposit(bytes32 indexed recipientCommitment, …)` topic, checked against their bytecode. The production manifest is access-controlled; the implementation must check its retired portals too before relying on the topic filter.
+
+The probe keeps no state: every boot runs one observation per retired deployment again, 3 whole-range `getLogs` and 1 multicall. A cursor would save those few requests at the cost of a store scoped by portal. The live `SIPADepositStore` cannot hold these records, because its pass plans every record with a salt and this recipient against the live portal.
+
+### Action-time reads go through the rail
+
+A refund, a recovery or a new address must not act on a record that is up to one tick stale. `assertRegistrationUnfunded`, `assertRegistrationRefunded` and `reconcileRegistrationRefund` (`registrationQuoteRecovery.ts`) run an observe pass for the address and read its record, instead of their own balance reads. `prepareRegistrationRefund` needs one token's raw balance, which the record does not hold, so it keeps its read, as do the recovery and manual-sweep paths (raw per-token balances, ETH, deployed code).
+
+### Phase 4 deletions
+
+- `readSweepEvents`, `readDepositMessageKey`, `isSipaDepositClaimed` (sdk `sipaClaim.ts`);
+- `receiveMigrationSweeps` (sdk `migrationDeposit.ts`);
+- `createRefundDepositL1Reads` and `enumerateRefundableDeposits` (no callers today), with `scanRefundableDeposits` and `scanSweptDeposits` reduced to reading an observation;
+- the migration's SIPA reads and claim in `observe()`.
+
+The registration funding detail (`useFundingTransfer`, the total funded shown after the sweep) keeps its one-off `readFundingTransfers` read. Moving it would make the rail read incoming transfers for good and add a record field. It would also bring its own edge cases:
+
+- a sweep that moved several tokens;
+- funds that left by recovery;
+- more than one token unswept at once.
+
+Phase 4 lands as three PRs: the migration on the rail, one observation per retired portal, and the action-time reads.
 
 ## Phases
 
@@ -159,4 +214,4 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 1b. **The rail's gaps.** Stray deposits adopted, reorg demotion re-reads history, overdue sweeps published again. Implemented.
 2. **Registration on the rail.** Implemented. The registration tick reads its address's record (`heldBalance`, the sweep ledger, `fundingTxHash`) instead of reading L1; only the schedule floor's immutables stay L1 reads. Signup (`/claim`) runs the rail as an observe-only pass while its registration holds custody: L1 reads and record writes, no events, readiness reads or claims, and no asset layer, so the sponsored account setup beside it keeps the PXE. The full rail claims once the wallet routes mount.
 3. **One balance source for the UI.** Implemented. `useDepositWatch`, the deposit sheet, the receive code and the registration detail read the address's record (`heldBalance`, a funded record, `sweepTxHash`) instead of reading L1. `depositPasses` is the one scheduler of observe-only passes: the wallet routes observe the wallet's account only while a screen watches (every 4 s), and signup observes its registration's account every 12 s while it holds custody, 4 s while watched. A pass whose head has not passed the cursor, with every SIPA already read through it, reads only the head, so watching costs one `eth_blockNumber` per tick and a full observation once per block. The gateway runs one pass at a time, so observe-only and full passes never write the same records together. Signup keys off the pending registration record, so a signup reloaded before it saved the wallet identity still observes. Still reading L1 on their own: the registration funding detail (`useFundingTransfer`, the total funded across tokens, which the record does not keep), the refund and recovery actions' just-in-time balance reads, the resolver payment watcher, and the migration readers of phase 4.
-4. **Migration and retired generations.** The metadata observer and the historic probe add their SIPAs as subjects of their deployment's observation.
+4. **Migration and retired deployments.** Designed in [Phase 4](#phase-4-migration-and-retired-deployments): the migration reads the rail's records for its live destinations, and the historic probe and the frozen source read one observation per retired portal.
