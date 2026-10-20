@@ -9,7 +9,8 @@ import {
 } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { fireEvent } from "../../lib/analytics"
+import { fireEvent, fireOnboardingEvent } from "../../lib/analytics"
+import { landingSource } from "../../lib/trafficSource"
 import { shortL1Addr, usdFigure } from "../../ui/format"
 import { BalanceSkeleton } from "../../ui/Skeletons"
 import type { EntryOpener, NotificationScope } from "../../ui/NotificationsPanel"
@@ -201,6 +202,15 @@ export function PaylinkVisitorScreen({
   const accountChecking =
     !accountRetry && (offer === undefined || voucherUnread || eligibility === "unknown")
 
+  // The signup funnel's first ticket step, once per mount: the page offered to pay for the account,
+  // or opened the signup a link sent here pays for at the name's price.
+  const ticketShown = useRef(false)
+  const reportTicketStart = () => {
+    if (ticketShown.current) return
+    ticketShown.current = true
+    fireOnboardingEvent("onboarding_started", { entry: "ticket", source: landingSource() })
+  }
+
   /**
    * `paid`: no ticket applies, and the link pays the name's own price when its note covers it.
    * False when the signup cannot start yet.
@@ -228,6 +238,7 @@ export function PaylinkVisitorScreen({
         ...(link.txHash ? { txHash: link.txHash } : {}),
       })
     } else clearTicketSignup()
+    if (ticket && paid) reportTicketStart()
     setTicketSignup(ticket)
     setCashOut(false)
     setSignup(true)
@@ -254,6 +265,10 @@ export function PaylinkVisitorScreen({
     } else if (sentHere && eligibility !== "unknown") {
       resumed.current = startSignup(true)
     }
+  })
+
+  useEffect(() => {
+    if (!tracking && ticketOffered === true) reportTicketStart()
   })
 
   const closed = link.status === "unclaimed" ? undefined : CLOSED_LINK_COPY[link.status]

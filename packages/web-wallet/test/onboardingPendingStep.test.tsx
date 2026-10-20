@@ -5650,6 +5650,11 @@ describe("deposit terms step — before any passkey prompt", () => {
           expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(1)
           expect(h.createAccount).not.toHaveBeenCalled()
           expect(byId("phone-steps-extension-warning")).toBeNull()
+          // A sign-in with the bound passkey is no passkey creation request.
+          expect(h.fireEvent).not.toHaveBeenCalledWith(
+            "onboarding_create_attempted",
+            expect.anything(),
+          )
         })
 
         it("a sheet re-opened at the tap hands its own warning to the run", async () => {
@@ -5732,6 +5737,29 @@ describe("deposit terms step — before any passkey prompt", () => {
           expect(loadTicketSignupAccount(...ATTEMPT)).toEqual(BOUND)
         },
       )
+
+      it("a refusal's Try again counts a second passkey request once its pick goes through", async () => {
+        const attempts = () =>
+          h.fireEvent.mock.calls.filter(([event]) => event === "onboarding_create_attempted")
+        ticketStash({ amount: 20n * ONE })
+        h.createAccount.mockRejectedValueOnce(apple())
+        await toLocalSheet()
+        await clickId("phone-steps-continue")
+        await settleReads()
+        expect(attempts()).toEqual([
+          ["onboarding_create_attempted", { attempt: "1", entry: "ticket" }],
+        ])
+        // The sheet re-opens and holds: nothing is counted until a pick lets the request through.
+        await clickId("create-retry")
+        await settleReads()
+        expect(attempts()).toHaveLength(1)
+        await clickId("phone-steps-continue")
+        await settleReads()
+        expect(attempts()).toEqual([
+          ["onboarding_create_attempted", { attempt: "1", entry: "ticket" }],
+          ["onboarding_create_attempted", { attempt: "2+", entry: "ticket" }],
+        ])
+      })
 
       it("an Apple refusal quiets the sheet's own button, so the phone is the one bright action", async () => {
         ticketStash({ amount: 20n * ONE })
@@ -5858,6 +5886,10 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(h.createAccount).toHaveBeenCalledTimes(1)
         expect(container.textContent).toContain("restarted in another tab")
         expect(loadTicketSignupAttempt(...ATTEMPT)).toEqual(other)
+        // A pick the restart refused asked the browser for nothing.
+        expect(
+          h.fireEvent.mock.calls.filter(([event]) => event === "onboarding_create_attempted"),
+        ).toHaveLength(1)
       })
 
       it("a refusal's Try again refuses to restart an attempt another tab replaced", async () => {
@@ -5876,6 +5908,9 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(byId("create-refused")).toBeNull()
         expect(container.textContent).toContain("restarted in another tab")
         expect(loadTicketSignupAttempt(...ATTEMPT)).toEqual(other)
+        expect(
+          h.fireEvent.mock.calls.filter(([event]) => event === "onboarding_create_attempted"),
+        ).toHaveLength(1)
       })
     })
 
@@ -6014,6 +6049,49 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect.any(Function),
       )
       expect(h.claimTag).toHaveBeenCalledTimes(2)
+    })
+
+    it("reports each passkey request and the account on the signup stream, by how the account came", async () => {
+      const stream = () =>
+        h.fireEvent.mock.calls.filter(([event]) =>
+          ["onboarding_create_attempted", "onboarding_account_created"].includes(event),
+        )
+      ticketStash({ amount: 20n * ONE })
+      h.claimTag.mockRejectedValueOnce(new Error("account service unavailable"))
+      await walkToPasskey()
+      expect(stream()).toEqual([
+        ["onboarding_create_attempted", { attempt: "1", entry: "ticket" }],
+        ["onboarding_account_created", { duration_ms: 0, mode: "create", route: "ticket" }],
+      ])
+      // The remount recovers the ticket's own passkey: no new request, an account entered.
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      sessionStorage.clear()
+      h.fireEvent.mockClear()
+      ticketStash({ amount: 20n * ONE })
+      pendingClaim(TICKET_CLAIM)
+      await walkToPasskey()
+      expect(stream()).toEqual([
+        ["onboarding_account_created", { duration_ms: 0, mode: "enter", route: "ticket" }],
+      ])
+    })
+
+    it("reports a new passkey's account before the reload a session switch forces", async () => {
+      const created = () =>
+        h.fireEvent.mock.calls.filter(([event]) => event === "onboarding_account_created")
+      ticketStash({ amount: 20n * ONE })
+      h.reloadIfSessionSwitched.mockReturnValueOnce(true)
+      await walkToPasskey()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.claimTag).not.toHaveBeenCalled()
+      expect(created()).toEqual([
+        ["onboarding_account_created", { duration_ms: 0, mode: "create", route: "ticket" }],
+      ])
+      const sentAt =
+        h.fireEvent.mock.invocationCallOrder[
+          h.fireEvent.mock.calls.findIndex(([event]) => event === "onboarding_account_created")
+        ]
+      expect(sentAt).toBeLessThan(h.reloadIfSessionSwitched.mock.invocationCallOrder[0])
     })
 
     it("another ticket's saved account does not replace creation", async () => {
@@ -6896,5 +6974,27 @@ describe("onboarding_started", () => {
     expect(h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")).toEqual([
       ["onboarding_started", { entry: "link", source: "direct" }],
     ])
+  })
+
+  it("a ticket signup reports none, and an ordinary signup after it still reports its own", async () => {
+    vi.resetModules()
+    const { OnboardingScreen: Screen } = await import("../src/features/onboarding/OnboardingScreen")
+    await (await import("../src/features/onboarding/webRegistration")).getPendingStore().load()
+    const starts = () => h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")
+    const ONE = 10n ** 18n
+    screenProps = { ticketSignup: true }
+    stashTicketSignup({
+      fragment: "paylink-frag",
+      threshold: (2n * ONE).toString(),
+      schedule: { fee: (ONE / 2n).toString(), minDeposit: "0" },
+      amount: (20n * ONE).toString(),
+    })
+    await render("/claim", Screen)
+    expect(starts()).toEqual([])
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    screenProps = {}
+    await render("/claim/taga", Screen)
+    expect(starts()).toEqual([["onboarding_started", { entry: "link", source: "direct" }]])
   })
 })

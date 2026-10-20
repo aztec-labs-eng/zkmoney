@@ -54,7 +54,11 @@ vi.mock("../src/features/paylink/chainTime", async (importOriginal) => ({
   usePolledChainSeconds: () => 1_000,
 }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn(), useLocation: () => ({}) }))
-vi.mock("../src/lib/analytics", () => ({ fireEvent: m.fireEvent, failureCode: () => "unknown" }))
+vi.mock("../src/lib/analytics", () => ({
+  fireEvent: m.fireEvent,
+  fireOnboardingEvent: vi.fn(),
+  failureCode: () => "unknown",
+}))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.error }))
 vi.mock("../src/ui/screens/WithdrawalDetailModal", () => ({
   withdrawalStatus: () => ({ label: "Releasing on Ethereum" }),
