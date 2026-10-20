@@ -26,8 +26,9 @@ export function sipaIntentOf(intent: SipaIntentName): SipaIntent {
 }
 
 /**
- * Every bridge's row: each intent's terms and the portal's cap. A bridge the table lists for no intent has no row. A
- * row that routes its token to another portal than the bridge's throws: the manifest and the table disagree.
+ * Every bridge's row: each intent's terms and the portal's cap. A bridge the table lists for no intent has no row, and
+ * neither has one whose token the table routes to another portal: the manifest and the table disagree, and offering it
+ * would sweep into a portal the bridge does not name. A failed read still throws.
  */
 export async function readDeploymentTable(
   client: PublicClient,
@@ -62,18 +63,19 @@ async function readBridgeRow(
   )
   const intents: Partial<Record<SipaIntentName, OxideRowTerms>> = {}
   let beneficiary: Address | undefined
-  SIPA_INTENT_NAMES.forEach((intent, i) => {
+  for (const [i, intent] of SIPA_INTENT_NAMES.entries()) {
     const row = reads[i]
-    if (!row) return
+    if (!row) continue
     if (row.portal.toLowerCase() !== bridge.portal.toLowerCase()) {
-      throw new Error(
+      console.warn(
         `Forwarding table ${forwardingTable} routes ${bridge.underlying} to ${row.portal}, not to bridge ` +
-          `${bridge.key ?? bridge.portal}`,
+          `${bridge.key ?? bridge.portal}; the bridge is left out`,
       )
+      return undefined
     }
     intents[intent] = { sweepTip: row.sweepTip, beneficiaryFee: row.beneficiaryFee }
     beneficiary = row.beneficiary
-  })
+  }
   if (!beneficiary) return undefined
   const txAmountCap = await client.readContract({
     address: bridge.portal as Address,

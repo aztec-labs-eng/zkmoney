@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { ContractFunctionRevertedError, type PublicClient } from "viem"
 import { SipaIntent } from "@oxide/l1-contracts"
 import { pinnedOxideDeployment, sipaIntentRow } from "@obsidion/core/oxide"
@@ -112,13 +112,19 @@ describe("readDeploymentTable", () => {
     expect(table.rows.map((row) => row.bridge.key)).toEqual(["dai"])
   })
 
-  it("refuses a row that routes its token to another portal than the bridge's", async () => {
-    await expect(
-      readDeploymentTable(
-        client({ [DAI]: { [SipaIntent.Deposit]: [USDC_PORTAL, 0n, 2n] } }),
-        twoBridges,
-      ),
-    ).rejects.toThrow("not to bridge dai")
+  it("leaves out a bridge whose token the table routes to another portal, keeping the others", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const table = await readDeploymentTable(
+      client({
+        [DAI]: { [SipaIntent.Deposit]: [USDC_PORTAL, 0n, 2n] },
+        [USDC]: { [SipaIntent.Deposit]: [USDC_PORTAL, 0n, 7n] },
+      }),
+      twoBridges,
+    )
+
+    expect(table.rows.map((row) => row.bridge.key)).toEqual(["usdc"])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("not to bridge dai"))
+    warn.mockRestore()
   })
 
   it("refuses a deployment without a table", async () => {
