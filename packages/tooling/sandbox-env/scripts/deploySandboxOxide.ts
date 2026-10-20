@@ -1539,7 +1539,8 @@ async function main(): Promise<void> {
 
 This command deploys/configures the local oxide sandbox stack and writes the schema 5
 sandbox manifest: one deployment, label "sandbox", with a DAI bridge and a Sky savings
-(sUSDS) bridge in one forwarding table. OXIDE_SANDBOX_SKY=0 deploys DAI alone. If every
+(sUSDS) bridge in one forwarding table. OXIDE_SANDBOX_SKY=0, or adopting shared contracts
+without OXIDE_SANDBOX_SKY=1, deploys DAI alone. If every
 OXIDE_SANDBOX_* output env var is already set, it skips deployment and only writes config
 for the DAI bridge from those supplied addresses.`)
     return
@@ -1573,7 +1574,8 @@ for the DAI bridge from those supplied addresses.`)
         aztecNodeUrl,
         pcr0: pcr0Bytes(pcr0Hex),
         adoptShared,
-        sky: env("OXIDE_SANDBOX_SKY", "1") !== "0",
+        // Sky makes the DAI mint for its converter, which an adopted DAI's owner may not allow.
+        sky: env("OXIDE_SANDBOX_SKY", adoptShared ? "0" : "1") !== "0",
       })
   const resolverGatewayUrl = requireHttpUrl(
     "OXIDE_SANDBOX_RESOLVER_GATEWAY_URL",
