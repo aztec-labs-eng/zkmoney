@@ -27,6 +27,7 @@ import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { PASSKEYS_DOCS_URL } from "../../lib/links"
 import type { MismatchVerdict } from "../../platform/auth/WebAlphaAuthService"
+import { inAppCardScreen } from "./inAppCardTelemetry"
 import { OpenInBrowser } from "./OpenInBrowser"
 
 export type { RefusalState }
@@ -324,6 +325,7 @@ export function PasskeyRefusal({
     </button>
   )
   if (row.openInBrowser) {
+    const cardScreen = inAppCardScreen(reportContext)
     return (
       <div className="ww-invite-spinner" data-testid={testId} data-reason={error.name}>
         <h2 className="ww-passkey-refusal__title">{row.title}</h2>
@@ -334,6 +336,7 @@ export function PasskeyRefusal({
         <OpenInBrowser
           path={escapePath}
           retry={canRetry ? { onClick: onRetry!, busy, testId: retryTestId } : undefined}
+          telemetry={cardScreen ? { when: "after_miss", screen: cardScreen } : undefined}
         />
         {exits}
         <button

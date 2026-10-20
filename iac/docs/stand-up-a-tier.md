@@ -20,8 +20,6 @@ flowchart LR
   s8 --> s9["9. Smoke test"]
 ```
 
-The launch campaign has its own root and runbook: [Launch campaign](launch-campaign.md). Bring the campaign up before the staging or prod app tier: the app tier's WAF looks up the campaign VPC's NAT gateway at plan time and fails without it.
-
 ## Per-tier values
 
 | | dev | staging | prod |

@@ -55,6 +55,7 @@ import {
   ContractService,
   fetchSipaEvents,
   readSipaBroadcastTxHashes,
+  readSipaHoldingsAtHead,
   type ObsidionAccount,
   type ObsidionWallet,
   readDepositFee,
@@ -88,6 +89,10 @@ import {
   type SIPADepositRecord,
   type SipaDepositSyncResult,
   isUnfundedSipaDeposit,
+  readResolverDeployments,
+  ResolverPaymentWatcher,
+  type ResolverDeployment,
+  type ResolverDeploymentSource,
 } from "@obsidion/front-core"
 import { getConfig, l1ChainFor } from "../../config/env"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
@@ -115,6 +120,9 @@ import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1Depos
 import { sipaFundingTokens } from "./loadDepositFacts"
 import { readSipaDeployed } from "./sipaSweep"
 import { predictSipaCandidate } from "./sipaPredict"
+
+/** How long one read of the resolver deployments serves the watcher. */
+const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
 
 /** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
 const TEST_ERC20_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -473,12 +481,19 @@ export interface SipaDepositGateway {
      */
     beforeApprove?: (submission: string) => Promise<void>
   }): Promise<{ txHash: Hex; address: Address; name: string }>
+  /** Starts the L1 reads a sync pass opens with, which need no PXE. */
+  warm(): Promise<void>
   /** Run discovery (once) + a claim sync pass. Returns null while locked. */
   sync(
     wallet: ObsidionWallet,
     tokenService: TokenService,
     opts?: { onProgress?: (done: number, total: number) => void },
   ): Promise<SipaDepositSyncResult | null>
+  /**
+   * Polls the addresses the resolver can hand out for this wallet's account and records a funded one
+   * at once. `onFunded` runs after a tick recorded one.
+   */
+  resolverPayments(onFunded: () => void): Pick<ResolverPaymentWatcher, "tick">
   /** Token display metadata (read once off L1). */
   tokenMeta(): Promise<{ address: Address; symbol: string; decimals: number }>
   /** The quoted deposit fee in display units of the manifest token (e.g. "0.5"). */
@@ -1485,6 +1500,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       .catch(() => {})
   }
 
+  /** They run while the first balance is read, and the pass finds them cached. */
+  async warm(): Promise<void> {
+    const tuple = await getOxideTuple(this.config)
+    await Promise.all([
+      this.tokenMeta(),
+      deploymentScanRange(this.publicClient, tuple),
+      this.depositImplementation(tuple),
+    ])
+  }
+
   async sync(
     wallet: ObsidionWallet,
     tokenService: TokenService,
@@ -1550,7 +1575,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const tag = loadWalletIdentity()?.handle
     if (tag) {
       void bootPriority
-        .whenBalanceSettled()
+        .whenReady("depositPool")
         .then(() =>
           this.refillPool(
             wallet,
@@ -1561,6 +1586,65 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         )
     }
     return result
+  }
+
+  resolverPayments(onFunded: () => void): ResolverPaymentWatcher {
+    let cached: { at: number; deployments: Promise<ResolverDeployment[]> } | undefined
+    const deployments = () => {
+      if (!cached || Date.now() - cached.at > RESOLVER_DEPLOYMENTS_TTL_MS) {
+        const pending = this.resolverDeployments()
+        cached = { at: Date.now(), deployments: pending }
+        pending.catch(() => {
+          if (cached?.deployments === pending) cached = undefined
+        })
+      }
+      return cached.deployments
+    }
+    return new ResolverPaymentWatcher({
+      deployments,
+      keys: async () => {
+        const keys = await resolverPaymentKeys()
+        return (
+          keys && { stealthScalar: deriveStealthKey(keys.msk).scalar, recipient: keys.recipient }
+        )
+      },
+      readHoldings: (holdings) => readSipaHoldingsAtHead(this.publicClient, holdings),
+      store: this.store,
+      l1ChainId: this.config.l1ChainId,
+      onFunded,
+    })
+  }
+
+  /**
+   * The primary deployment with the tokens its SIPAs take. Only its portal: the sync pass claims
+   * there alone, so a payment watched on another portal could never be claimed.
+   */
+  private async resolverDeployments(): Promise<ResolverDeployment[]> {
+    const keys = await resolverPaymentKeys()
+    if (!keys) throw new Error("locked")
+    const tuple = await getOxideTuple(this.config)
+    const meta = await this.tokenMeta()
+    const sources: ResolverDeploymentSource[] = [
+      {
+        tuple,
+        tokens: sipaFundingTokens(this.config.network, {
+          address: requireTupleField(tuple, "token") as Address,
+          symbol: meta.symbol,
+          decimals: meta.decimals,
+        }),
+      },
+    ]
+    return readResolverDeployments({
+      publicClient: this.publicClient,
+      sources,
+      recoveryAccount: await predictAccountAddress(
+        this.publicClient,
+        requireTupleField(tuple, "accountFactory") as Address,
+        deriveBootstrapKey(keys.msk).address,
+      ),
+      recipient: keys.recipient,
+      stealthPublicKey: deriveStealthKey(keys.msk).publicKey,
+    })
   }
 
   hydrate(): Promise<void> {
@@ -1574,6 +1658,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void {
     return this.store.onListChanged(listener)
   }
+}
+
+/**
+ * The master secret and the entered account's L2 address, or null while locked. Read without the
+ * PXE account, so polling never waits on or adds to PXE work.
+ */
+async function resolverPaymentKeys(): Promise<{ msk: Fr; recipient: AztecAddress } | null> {
+  const msk = await getAuthService().getSecretKey()
+  const address = loadWalletIdentity()?.address
+  return msk && address ? { msk, recipient: AztecAddress.fromStringUnsafe(address) } : null
 }
 
 /** A mined-but-reverted transfer funded nothing; it must never be stamped as a deposit. */

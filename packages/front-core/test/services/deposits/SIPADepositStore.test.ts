@@ -241,6 +241,15 @@ describe("SIPADepositStore concurrent writers", () => {
     expect(listener).not.toHaveBeenCalled()
   })
 
+  it("create writes a new record and leaves one already there", async () => {
+    expect(await store.create(SIPA_ADDR, { ...makeFallback(), phase: "sweeping" })).toBeNull()
+    expect(store.get(SIPA_ADDR)?.phase).toBe("broadcast")
+    const other = ("0x" + "bb".repeat(20)) as Address
+    const created = await store.create(other, { ...makeFallback(), phase: "sweeping" })
+    expect(created).toMatchObject({ sipaAddress: other, phase: "sweeping", amount: "12.5" })
+    expect(store.get(other)).toEqual(created)
+  })
+
   it("update keeps the reorg-epoch guard", async () => {
     await store.upsert(SIPA_ADDR, { phase: "claimed" })
     await store.demote(SIPA_ADDR, "pendingClaim")

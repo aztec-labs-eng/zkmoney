@@ -118,6 +118,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn()
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
+  fireOnboardingEvent: vi.fn(),
   failureCode: (e: unknown) => (e instanceof Error ? e.name : "err"),
 }))
 vi.mock("../src/features/onboarding/InvitationChrome", () => ({

@@ -535,14 +535,6 @@ export class DomainService {
   }
 
   /**
-   * Records that `subject` earned the reduced schedule. Idempotent, so the campaign may re-send
-   * without minting a second grant.
-   */
-  async grantEntitlement(subject: Address, camp: string): Promise<boolean> {
-    return this.policy.grantEntitlement(subject, camp)
-  }
-
-  /**
    * Whether this request's subject holds an entitlement. Read against the address the credential
    * gate recovered, so a caller cannot price someone else's name by naming their key. A store
    * outage reads as "not earned": quoting the standard schedule is the safe side of that failure,

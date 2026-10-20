@@ -12,15 +12,18 @@ const NOTE_RETRIES = 12
 export const LINK_READ_BUDGET_MS = NOTE_RETRIES * NOTE_RETRY_MS
 const READ_CACHE_PREFIX = "obsidion.link-read:"
 
-/** What a read of the escrow note says that never changes: the amount, the window, the memo, the funding tx. */
-type NoteRead = Pick<PaymentLink, "amount" | "claimableFrom" | "claimableUntil" | "memo" | "txHash">
+/** What a read of the escrow note says that never changes: the amount, the window, the memo and sender, the funding tx. */
+type NoteRead = Pick<
+  PaymentLink,
+  "amount" | "claimableFrom" | "claimableUntil" | "memo" | "senderTag" | "txHash"
+>
 /** A note read with the link's token, which only the signup's marker carries. */
 type KnownRead = NoteRead & Pick<PaymentLink, "tokenAddress">
 
 function noteRead(link: Partial<PaymentLink>): NoteRead | null {
   if (link.claimableFrom == null) return null
-  const { amount, claimableFrom, claimableUntil, memo, txHash } = link
-  return { amount, claimableFrom, claimableUntil, memo, txHash }
+  const { amount, claimableFrom, claimableUntil, memo, senderTag, txHash } = link
+  return { amount, claimableFrom, claimableUntil, memo, senderTag, txHash }
 }
 
 function cacheKey(fragment: string): string | null {
@@ -66,6 +69,7 @@ function markerRead(fragment: string): KnownRead | null {
     claimableFrom: marker.claimableFrom,
     claimableUntil: marker.claimableUntil,
     memo: marker.memo,
+    senderTag: marker.senderTag,
     txHash: marker.txHash,
   })
   return read && marker.tokenAddress ? { ...read, tokenAddress: marker.tokenAddress } : read

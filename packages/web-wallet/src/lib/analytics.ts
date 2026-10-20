@@ -137,6 +137,10 @@ export type OnboardingEvent =
   | "tag_change_funded"
   | "tag_change_registered"
   | "tag_change_abandoned"
+  // The in-app browser card (features/identity/inAppCardTelemetry.ts): its first display per page
+  // load per moment, and each control tapped.
+  | "onboarding_in_app_shown"
+  | "onboarding_in_app_exit"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 

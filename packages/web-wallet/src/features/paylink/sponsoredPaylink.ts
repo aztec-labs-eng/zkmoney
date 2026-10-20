@@ -107,6 +107,7 @@ import {
   noteSubscribed,
 } from "../onboarding/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
+import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
@@ -144,6 +145,7 @@ const GRACE_PERIOD_OVERRIDE = import.meta.env.VITE_E2E_PAYLINK_GRACE_SECONDS as 
 const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
 /** Cap on `viewLink`'s escrow-note read; see the call site. */
 const NOTE_READ_TIMEOUT_MS = 20_000
+const SENDER_TAG_CHECK_TIMEOUT_MS = 5_000
 /** Cap on the voucher and allowance reads a sheet waits on; a stalled read must not pin it. */
 const VOUCHER_CHECK_TIMEOUT_MS = 8_000
 /** Cap on a registration claim's voucher read: nothing waits on it but the claim, queued behind Home's reads. */
@@ -481,6 +483,8 @@ export interface CreateLinkOptions {
   email?: string
   expiryDays?: number
   memo?: string
+  /** The creator's tag, which the link holder sees as who sent it. */
+  senderTag?: string
   voucher?: boolean
   /**
    * The share link, as soon as it exists — before the passkey prompt, while the deposit has yet to
@@ -614,7 +618,7 @@ async function createSponsoredLinkFlow(
   onStage?: (stage: CreateStage) => void,
   opts: CreateLinkOptions = {},
 ): Promise<CreatedLink> {
-  const { email, expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo, voucher = false } = opts
+  const { email, expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo, senderTag, voucher = false } = opts
   onStage?.("building")
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
@@ -694,6 +698,7 @@ async function createSponsoredLinkFlow(
         window: windows,
         email: emailInit,
         memo,
+        senderTag,
         // Binds the paylink's secrets to the creator, so a refund needs only the link and the
         // passkey.
         masterSecret,
@@ -1693,6 +1698,24 @@ function statusService(deps: ViewLinkDeps): PaylinkService {
 }
 
 /**
+ * The funding transfer's sender tag, kept only when the name registry resolves it to that
+ * transfer's sender: the creator writes the tag, so any creator could write any tag. A read that
+ * fails drops it.
+ */
+async function verifiedSenderTag(tag?: string, from?: string): Promise<string | undefined> {
+  if (!tag || !from) return undefined
+  try {
+    const resolution = await withTimeout(resolveTagViaRegistry(tag), SENDER_TAG_CHECK_TIMEOUT_MS)
+    return resolution.status === "resolved" &&
+      resolution.l2Address.toLowerCase() === from.toLowerCase()
+      ? tag
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * Decode a link + read its on-chain status via the paylink nullifier tree
  * (`PaylinkService.isPaylinkClaimed`). Needs only wallet + contractService — no
  * passkey. `resolveLink` also unpacks `from_claimable` so `/link` can withhold Claim
@@ -1711,6 +1734,7 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
     // the contract still gates the claim.
     const resolved = await withTimeout(svc.resolveLink(params, deps.account), NOTE_READ_TIMEOUT_MS)
     const decimals = tokenDecimalsForNetwork(getConfig().network)
+    const senderTag = await verifiedSenderTag(resolved.senderTag, resolved.from)
     return {
       ...link,
       status: "unclaimed",
@@ -1719,6 +1743,7 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
       claimableFrom: resolved.note.claimableFrom,
       claimableUntil: resolved.note.claimableUntil,
       memo: resolved.memo,
+      senderTag,
       email: resolved.email,
       commitment: resolved.commitment.toString(),
       txHash: resolved.txHash,

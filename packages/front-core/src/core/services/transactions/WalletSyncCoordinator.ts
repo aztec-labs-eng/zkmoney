@@ -1,8 +1,9 @@
 /**
  * WalletSyncCoordinator — the one owner of the wallet's chain view. It drives the
  * `TransferEventScanner` (the only loop that syncs PXE) and, on every synced tick, reads the
- * private balance at the same anchor and writes it to `BalanceStorage`. The UI renders from that
- * store; nothing else in the app syncs PXE to read a balance.
+ * private balances at the same anchor and writes them to `BalanceStorage`: Main's token, and any
+ * other the source reads (Savings' shares). The UI renders from that store; nothing else in the
+ * app syncs PXE to read a balance.
  *
  * Every "refresh now" in the app funnels into `tickNow`: pull-to-refresh and `loadAssets` through
  * the static `refresh()`, a send or withdrawal terminalising through the store watches below. The
@@ -14,7 +15,7 @@
  * Its first published balance settles `bootPriority`'s notes stage.
  */
 
-import { type WalletSyncSource, TokenActionEnum } from "@obsidion/sdk"
+import { type WalletBalances, type WalletSyncSource, TokenActionEnum } from "@obsidion/sdk"
 import type { Transaction } from "../../../types/transactions"
 import type { WithdrawalRecord } from "../bridge/types"
 import { globalEventEmitter } from "../GlobalEventEmitter"
@@ -42,6 +43,7 @@ export interface WalletSyncCoordinatorOptions
       updateBalance(scope: string, token: string, balance: bigint, anchor?: number): Promise<void>
     }
     scope: string
+    /** Main's token: the balance every snapshot must carry, and the one boot waits for. */
     tokenAddress: string
   }
   /** Terminal send rows trigger a refresh. */
@@ -111,9 +113,8 @@ export class WalletSyncCoordinator {
     this.boot = boot ?? bootPriority
     this.scanner = new TransferEventScanner({
       ...scannerOptions,
-      onSynced: async (anchor, value) => {
-        if (value === undefined) throw new Error("Wallet snapshot omitted its balance")
-        await balance.store.updateBalance(balance.scope, balance.tokenAddress, value, anchor)
+      onSynced: async (anchor, balances) => {
+        await this.writeBalances(balances, anchor)
         this.boot.notesSynced()
       },
     })
@@ -180,12 +181,19 @@ export class WalletSyncCoordinator {
     })
   }
 
-  private async readBalanceNow(): Promise<void> {
+  private async writeBalances(balances: WalletBalances | undefined, anchor: number): Promise<void> {
     const { store, scope, tokenAddress } = this.opts.balance
+    if (balances?.[tokenAddress] === undefined)
+      throw new Error("Wallet snapshot omitted its balance")
+    for (const [token, value] of Object.entries(balances))
+      await store.updateBalance(scope, token, value, anchor)
+  }
+
+  private async readBalanceNow(): Promise<void> {
     for (let attempt = 1; ; attempt++) {
       try {
-        const { balance, anchorBlock } = await this.opts.source.readBalanceSnapshot()
-        await store.updateBalance(scope, tokenAddress, balance, anchorBlock)
+        const { balances, anchorBlock } = await this.opts.source.readBalanceSnapshot()
+        await this.writeBalances(balances, anchorBlock)
         return
       } catch (err) {
         if (attempt >= BALANCE_READ_ATTEMPTS) throw err

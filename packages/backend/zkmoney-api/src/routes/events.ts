@@ -143,6 +143,10 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "tag_change_abandoned",
   "handoff_received",
   "handoff_adopted",
+  // The wallet's "open this in your browser" card: its first display per page load per moment, and
+  // each control tapped.
+  "onboarding_in_app_shown",
+  "onboarding_in_app_exit",
 ])
 
 type ForwardedPropSpec =
@@ -669,6 +673,8 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
     ],
     platform_authenticator: ["yes", "no", "unknown"],
     extension: ["none", "1password", "bitwarden", "other"],
+    native_lock_create: ["applied", "restored", "skipped_accessor", "lost_race", "unsupported"],
+    native_lock_get: ["applied", "restored", "skipped_accessor", "lost_race", "unsupported"],
     made_on: [
       "unknown",
       "ios_app",
@@ -882,6 +888,19 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
     handoff_adopted: {
       key_source: enumOf("handoff", "cache", "ceremony"),
       material: enumOf("accepted", "none"),
+    },
+    // The in-app browser card, before any passkey request (up_front) or after one failed
+    // (after_miss), on the enter page or the sign-up. Displays and taps, never people.
+    onboarding_in_app_shown: {
+      when: enumOf("up_front", "after_miss"),
+      in_app: FORWARDED_PROPS.in_app,
+      screen: enumOf("enter", "onboarding"),
+    },
+    onboarding_in_app_exit: {
+      when: enumOf("up_front", "after_miss"),
+      in_app: FORWARDED_PROPS.in_app,
+      screen: enumOf("enter", "onboarding"),
+      control: enumOf("open_link", "copy_link", "update_link"),
     },
   }),
 )

@@ -409,20 +409,6 @@ export class PgNamePolicyStore {
     return result.rowCount ?? 0
   }
 
-  /**
-   * Records what `subject` earned. Add-only and idempotent: the first camp stands, so a repeated
-   * grant (the campaign re-pinging after a restart, say) is a no-op rather than a rewrite.
-   * Returns true when this call created the row.
-   */
-  async grantEntitlement(subject: string, camp: string): Promise<boolean> {
-    const result = await this.pool.query(
-      `INSERT INTO entitlements (subject, camp) VALUES ($1, $2)
-       ON CONFLICT (subject) DO NOTHING`,
-      [subject.toLowerCase(), camp],
-    )
-    return (result.rowCount ?? 0) > 0
-  }
-
   /** The camp `subject` earned, or undefined. Read on every sign to price the name. */
   async entitlementFor(subject: string): Promise<string | undefined> {
     const result = await this.pool.query(`SELECT camp FROM entitlements WHERE subject = $1`, [

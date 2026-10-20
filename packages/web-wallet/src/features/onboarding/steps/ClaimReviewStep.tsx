@@ -6,6 +6,7 @@ import { OnboardingCard } from "../OnboardingCard"
 import { formatTokenAmount } from "./DepositTermsRows"
 import { PaylinkSignupRows } from "./PaylinkSignupRows"
 import { SignupStepper } from "./SignupStepper"
+import { senderLine } from "../../paylink/senderLine"
 
 /**
  * Step three of a paylink-funded signup (Figma 11118:54014): the payment, its memo and the exact
@@ -19,6 +20,7 @@ export function ClaimReviewStep({
   tokenSymbol,
   tokenDecimals,
   memo,
+  senderTag,
   busy,
   status = "Unclaimed",
   onHandOff,
@@ -37,6 +39,8 @@ export function ClaimReviewStep({
   tokenSymbol: string
   tokenDecimals: number
   memo?: string
+  /** The link creator's verified tag. */
+  senderTag?: string
   /** The claim runs: its working beat, until it is sent. */
   busy: boolean
   status?: string
@@ -61,7 +65,7 @@ export function ClaimReviewStep({
       <SignupStepper current={2} />
       <div className="ww-claim-review">
         <div className="ww-claim-review__payment">
-          <span className="ww-paylink-summary__label">Someone sent you</span>
+          <span className="ww-paylink-summary__label">{senderLine(senderTag)}</span>
           <span className="ww-paylink-summary__amount" data-testid="claim-review-amount">
             {quote?.paylink === undefined ? "a payment" : amount(quote.paylink)}
           </span>

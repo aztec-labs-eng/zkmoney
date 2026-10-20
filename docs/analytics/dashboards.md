@@ -100,6 +100,8 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 | Signup completion by day | HogQL line: Get started clicks and completed signups as a percent of that day's landings | `onboarding_started`, `onboarding_create_attempted`, `onboarding_completed` |
 | Time to sign up | Trends: median and p90 `total_duration_ms` (Create wallet screen to completed), and median `duration_ms` of the passkey and key step | `onboarding_completed`, `onboarding_account_created` |
 | Signup passkey outcomes | HogQL stacked bar per day: signup passkey creations by `outcome` (`succeeded` \| `cancelled` \| `refused` \| `failed` \| `abandoned`) | `passkey_ceremony` (`web-signup`, `create`) |
+| Wallet in-app browser cards shown | Trends, breakdown by `in_app` (`ios_x` \| `ios_other` \| `android_x` \| `android_other`): the "open this in your browser" card's first display per page load per `when` (`up_front` before any passkey request, `after_miss` after a failed one), on the `screen` (`enter` \| `onboarding`). Displays, not people | `onboarding_in_app_shown` |
+| Wallet in-app browser card taps | Trends, breakdown by `control` (`open_link` \| `copy_link` \| `update_link`): every tap on the card's controls. Leaving through the app's own menu sends nothing, so taps are neither a floor nor a ceiling on people who left | `onboarding_in_app_exit` |
 | Registration deposit conversion | HogQL table: addresses shown, funded, swept and lapsed, with funded as a percent of shown and swept as a percent of funded | `registration_deposit_shown`, `_funded`, `_swept`, `registration_lapsed` |
 | Tag-change conversion | HogQL table: opened → route chosen → confirmed → funded → registered, each with its percent of the step before, plus every exit | `tag_change_opened`, `_route_chosen`, `_confirmed`, `_funded`, `_registered`, `_abandoned` |
 | Time to change tag | Trends: median `duration_ms` from confirmed to funded, and from funded to registered | `tag_change_funded`, `tag_change_registered` |
@@ -188,7 +190,8 @@ creations the phone-route check (`phone_reach`), on failed rows that ended on a 
 thrown value's name from a closed list (`error_name`, never its text), on phone rows what the
 browser answered about a built-in authenticator (`platform_authenticator`, read once per page load),
 which password-manager script wraps the page's passkey creation (`extension`, read as the row is
-sent), on assertions where the passkey was made as its user handle claims (`made_on`), device
+sent), what the page-start lock did to the browser's own `create` and `get` (`native_lock_create`,
+`native_lock_get`, read the same way), on assertions where the passkey was made as its user handle claims (`made_on`), device
 class, and OS and browser families with majors. The values are the closed list in
 `packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
 
@@ -268,7 +271,28 @@ Caveats:
   front built before the prop, a row the API projected before it listed the prop, or a reader that
   threw outside the classifier or answered off the list, never `none`. It is not the provider that answered and not a count
   of people. A fall in `1password` with a matching rise in `other` across a release is the signal
-  to re-capture 1Password's wrapper.
+  to re-capture 1Password's wrapper. An own `create` on `navigator.credentials` that is not the
+  browser's own method is read as a script whatever it prints (Firefox prints an extension's
+  exported function as a named native), unless the page's lock recorded `applied` for it.
+- **`native_lock_create` and `native_lock_get` are what the page-start lock did to the browser's
+  own `create` and `get`, read as the row is sent.** `applied` is the browser's method frozen in
+  place before any extension could replace it; `restored` is the browser's method, still on the
+  prototype, put back over a wrapper a page script had assigned on the instance before the page's
+  own scripts ran (Bitwarden's and Proton Pass's on Chromium, where their page scripts run at
+  document start and always win the race); `skipped_accessor` is an accessor already on the property when the page started,
+  whatever its configurability and whoever put it there (1Password installs one before any page
+  script; the prop does not name the vendor); `lost_race` is every case the slot was not the lock's
+  to take: an override the prototype's method cannot replace (a prototype patch like Dashlane's,
+  or a non-configurable own value), a definition the container refused, a print the page could not
+  read; `unsupported` is a page with
+  no WebAuthn. Read them with `extension`, which classes the `create` wrapper only: `applied` with
+  `none` on `native_lock_create` is an extension kept out or none installed, `skipped_accessor` with
+  `1password` is 1Password in place as expected, and `lost_race` with a vendor on
+  `native_lock_create` is that vendor's script beating the lock, the count that decides whether a
+  clean-realm fallback is worth building. `native_lock_get` has no vendor beside it; a `lost_race`
+  there says only that something held `get` first. An absent prop is a row from a front built
+  before the props, a row the API projected before it listed them, or a page with no record for
+  that call.
 - **`phone_reach` sizes laptops that cannot reach a phone; it does not explain closed QR sheets.**
   It is what the browser answered (`ok`, `no_hybrid`, `unknown`) on a laptop creation the check
   let start. A `no_hybrid` laptop is offered only a security key, so every closed QR sheet reads
@@ -360,9 +384,15 @@ filter, then open the seeded dashboard and compare the rendered values with the 
 including series count, percentage formatting, axis assignment, and the values after a date-filter
 change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
 
-Apply migrations `010_posthog_passkey_cursor.sql` and `017_tag_change_forward_index.sql` before
+Apply migrations `010_posthog_passkey_cursor.sql` and `018_in_app_card_forward_index.sql` before
 deploying the API. They add the cursor and the index the hourly send reads; without them the send
 logs `[posthog-passkey] forward failed` every run and sends nothing, while ingest is unaffected.
+
+A new sign-up event ships in this order: the migration, then the API on every replica, then the
+wallet, then the dashboard seed ([Dashboards](./environments.md#dashboards)). An API that does not
+know an event's name stores it on the generic path, with the request's user agent and exact time,
+and the hourly send never picks it up once its hour has passed. The release workflow publishes the
+wallet only after the backend roll when both are in one run.
 
 Recovery (campaign send): the job keeps its state in the single `posthog_passkey_cursor` row —
 `next_hour`, the oldest hour not yet sent, plus `attempts` and `last_error`. Its structured logs

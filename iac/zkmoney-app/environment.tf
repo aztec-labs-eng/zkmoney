@@ -30,25 +30,6 @@ data "aws_sns_topic" "prod_us_east_1_alerts" {
   name     = "obsidion-prod-alerts-us-east-1"
 }
 
-# The campaign API reaches account-service through its one public NAT. Discover the live gateway
-# from the campaign VPC rather than pinning an EIP or reading the other root's whole state. Both
-# lookups require exactly one match, so a missing campaign stack or a later move to HA NAT fails the
-# plan instead of silently putting the wrong address into the WAF trust boundary.
-data "aws_vpc" "launch_campaign" {
-  count    = var.environment == "dev" ? 0 : 1
-  provider = aws.us_east_1
-
-  tags = { Name = "launch-campaign-${var.environment}" }
-}
-
-data "aws_nat_gateway" "launch_campaign" {
-  count    = var.environment == "dev" ? 0 : 1
-  provider = aws.us_east_1
-
-  vpc_id = data.aws_vpc.launch_campaign[0].id
-  state  = "available"
-}
-
 # The cloud-console ECS task role that both tiers' reader roles trust (README.md, "cloud-console reader").
 # While null, the checked-in reader settings on the module call create no reader.
 locals {
@@ -97,9 +78,6 @@ module "app_tier" {
   backend_waf_count_mode          = var.backend_waf_count_mode
   backend_waf_log_retention_days  = var.environment == "prod" ? 30 : 7
   backend_waf_rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
-  backend_forwarded_viewer_proxy_ips = [
-    for gateway in data.aws_nat_gateway.launch_campaign : gateway.public_ip
-  ]
   # The fixed tier egress is allowed by identity before geo evaluation, so prod can enforce the
   # viewer policy without blocking the wallet's /svc proxy (#1632).
   backend_geo_enforce = var.environment == "prod"

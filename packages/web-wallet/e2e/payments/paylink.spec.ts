@@ -139,15 +139,6 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await recipientModal.getByRole("button", { name: "Accept" }).click({ timeout: 60_000 })
   await raceErrorModal(recipient, "Received via paylink")
   await recipientContext.close()
-
-  // ── The link options offer no email lock.
-  await goHome(page)
-  await page.getByRole("button", { name: "Create payment link" }).click()
-  await page.getByLabel("Amount", { exact: true }).fill("3")
-  await page.getByRole("button", { name: "Next" }).click()
-  await expect(page.getByText("Link expiry")).toBeVisible()
-  await expect(page.getByText("Protect payment")).toHaveCount(0)
-  await expect(page.getByRole("switch")).toHaveCount(0)
 })
 
 /** Home's claim prompt; the feed behind it carries the same badges, so assertions scope here. */

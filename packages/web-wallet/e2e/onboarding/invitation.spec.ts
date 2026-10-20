@@ -43,7 +43,8 @@ test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", 
   // Pin the native prompt open: headless Chromium has no authenticator, so an unstubbed
   // credentials.get() rejects at once and /enter would bounce back before it could be observed.
   await page.addInitScript(() => {
-    navigator.credentials.get = () => new Promise(() => {})
+    // Non-configurable, so the page's lock leaves the stand-in where it is.
+    Object.defineProperty(navigator.credentials, "get", { value: () => new Promise(() => {}) })
   })
   await page.goto("/claim")
   await expect(page.getByRole("heading", { name: "Money that moves privately" })).toBeVisible({

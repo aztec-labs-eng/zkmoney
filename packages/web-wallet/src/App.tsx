@@ -53,7 +53,6 @@ import {
   useRegistrationDepositOwed,
 } from "./features/onboarding/openRegistration"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
-import { prefetchLiveSavingsApy } from "./features/savings/savingsGateway"
 import { drawnOfferTag, subscribeDrawnOffer } from "./features/onboarding/nameGrant"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
@@ -443,7 +442,6 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
       bindAnalyticsConsent(() => services.configService.get("analyticsConsent"))
       wireTxTimingAnalytics()
       setPerfLogFlag(proveTxPerfLogsEnabled)
-      prefetchLiveSavingsApy()
       setConfigReady(true)
     })
   }, [services])

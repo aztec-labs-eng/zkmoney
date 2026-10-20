@@ -706,6 +706,7 @@ export function useClaimLinkFlow(
         tokenDecimals={tokenDecimalsForNetwork(config.network)}
         speed={<SpeedRow choice={reviewSpeed.choice} outcome={reviewSpeed.outcome} />}
         memo={continuation.stash.memo ?? link.memo}
+        senderTag={continuation.stash.senderTag ?? link.senderTag}
         busy={claiming}
         onHandOff={handOff}
         status={

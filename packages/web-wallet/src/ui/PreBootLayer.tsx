@@ -7,6 +7,7 @@ import { hasConnectStash } from "../features/contacts/connectReceive"
 import { InvitationChrome } from "../features/onboarding/InvitationChrome"
 import { drawnOfferTag } from "../features/onboarding/nameGrant"
 import { CreateWalletStep } from "../features/onboarding/steps/CreateWalletStep"
+import { useLandingRate } from "../features/onboarding/steps/LandingFeatureCards"
 import { stashClaimLink } from "../features/paylink/claimStash"
 import { withExpiry } from "../features/paylink/claimWindow"
 import {
@@ -16,7 +17,6 @@ import {
 import { seededLink } from "../features/paylink/linkStatus"
 import { PaylinkVisitorPending } from "../features/paylink/PaylinkVisitorScreen"
 import type { PaymentLink } from "../features/paylink/types"
-import { useLiveSavingsApy } from "../features/savings/savingsGateway"
 import { useOriginWasFresh } from "../platform/storage/freshOrigin"
 import { ShellRoot } from "./AppShell"
 import { IdleBell } from "./NotificationsBell"
@@ -74,8 +74,8 @@ export function PreBootLayer() {
 function PreBootLanding() {
   const busy = usePreBootCreate()
   const navigate = useNavigate()
-  // The landing waits for its live rate; until then the boot screen shows.
-  if (!useLiveSavingsApy().settled) return null
+  // A landing that waits for its live rate leaves the boot screen up until then.
+  if (!useLandingRate().ready) return null
   return (
     <ShellRoot>
       <InvitationChrome bare landing>

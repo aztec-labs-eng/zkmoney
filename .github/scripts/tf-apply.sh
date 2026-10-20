@@ -3,11 +3,7 @@
 # plan atomically — any PR comment was only ever an advisory preview against the pre-merge tree.
 # PLAN_ONLY=true stops before the apply.
 #
-# The campaign root hashes its Lambda ZIPs, so the caller must have built them for real: those
-# functions ignore_changes on the zip attrs, but a create or a forced replacement still ships
-# whatever is on disk. Never call this after campaign-lambda-placeholders.sh.
-#
-# Usage: [PLAN_ONLY=true] tf-apply.sh <zkmoney-app|launch-campaign> <dev|staging|prod>
+# Usage: [PLAN_ONLY=true] tf-apply.sh <zkmoney-app> <dev|staging|prod>
 
 set -euo pipefail
 
@@ -22,8 +18,7 @@ SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 # tf-plan.sh and iac/scripts/tf.sh).
 case "${ROOT}" in
   zkmoney-app) KEY="iac/envs/${ENV}/app/terraform.tfstate" ;;
-  launch-campaign) KEY="iac/envs/${ENV}/launch-campaign/terraform.tfstate" ;;
-  *) echo "unknown root: ${ROOT} (zkmoney-app|launch-campaign)" >&2; exit 1 ;;
+  *) echo "unknown root: ${ROOT} (zkmoney-app)" >&2; exit 1 ;;
 esac
 case "${ENV}" in
   dev) BUCKET="zkmoney-tfstate-dev" ;;

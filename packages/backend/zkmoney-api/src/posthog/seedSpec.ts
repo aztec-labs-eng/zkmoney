@@ -154,6 +154,9 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   // The wallet's identifier-free hand-off diagnostics, sent by the hourly job.
   "handoff_received",
   "handoff_adopted",
+  // The wallet's in-app browser card: first display per page load per moment, and each control tapped.
+  "onboarding_in_app_shown",
+  "onboarding_in_app_exit",
 ])
 
 /** Event properties referenced by seeded analytics panels. */
@@ -2682,6 +2685,22 @@ group by day order by day`,
             y: ["succeeded", "cancelled", "refused", "failed", "abandoned"],
           },
         ),
+      },
+      {
+        name: "Wallet in-app browser cards shown",
+        description:
+          "The open-this-in-your-browser card in an app's built-in browser, by the app it came from: the first display per page load per moment. Filter when for up_front (before any passkey request) or after_miss (after a failed one), and screen for the enter page or the signup. Displays, not people: a reload counts again; a page that shows the card on both screens counts once.",
+        query: trends([ev("onboarding_in_app_shown", { label: "Cards shown" })], {
+          breakdown: ["in_app"],
+        }),
+      },
+      {
+        name: "Wallet in-app browser card taps",
+        description:
+          "Taps on the card's controls: Open in browser, Copy link, or the Play Store link (update_link). Taps, not departures: a tap may not leave the app and may repeat, and leaving through the app's own menu sends nothing, so taps over cards shown is neither a floor nor a ceiling on people who left.",
+        query: trends([ev("onboarding_in_app_exit", { label: "Card taps" })], {
+          breakdown: ["control"],
+        }),
       },
       {
         name: "Registration deposit conversion",

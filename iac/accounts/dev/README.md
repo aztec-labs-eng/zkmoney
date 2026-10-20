@@ -18,7 +18,7 @@ Account-level setup for the dev AWS account: the `dev.zk.money` zone and the CI 
 
 ## Apply
 
-The account's GitHub OIDC provider is created by `iac/launch-campaign` (dev). Apply that root once before this one; on a brand-new account, apply this root's zone first with `-target=aws_route53_zone.service`.
+This root reads the account's GitHub OIDC provider but does not create it; no Terraform manages it. On a brand-new account, create it by hand, then apply this root's zone alone with `-target=aws_route53_zone.service`.
 
 ```sh
 cd iac/accounts/dev

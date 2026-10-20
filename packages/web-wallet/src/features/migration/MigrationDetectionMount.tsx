@@ -184,7 +184,7 @@ export function MigrationDetectionMount() {
     if (!obsidionWallet || !obsidionAccount) return
     let cancelled = false
     void (async () => {
-      await bootPriority.whenBalanceSettled()
+      await bootPriority.whenReady("migrationProbe")
       if (cancelled) return
       const found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
       if (cancelled) return

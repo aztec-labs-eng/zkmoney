@@ -3,6 +3,7 @@ import { runInNewContext } from "node:vm"
 import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { hexToBytes } from "../src/ceremony/bytes.js"
+import { NATIVE_LOCK_KEY } from "../src/ceremony/nativeLock.js"
 import {
   BrowserPasskeyCeremony,
   type CeremonyTiming,
@@ -278,6 +279,98 @@ describe("passkeyExtensionFor and extensionAnswersPasskeys", () => {
     install({ create: script() })
     expect(extensionAnswersPasskeys("create")).toBe(true)
     expect(passkeyExtensionFor()).toBe("other")
+  })
+
+  describe("an own create or get that is not the prototype's method", () => {
+    /** Another realm's `Object.create`: prints as the browser's own, is a different function. */
+    const foreignCreate: unknown = runInNewContext("Object.create")
+    const withPrototype = (own: Record<string, unknown>): Record<string, unknown> =>
+      Object.assign(Object.create({ create: NATIVE_CREATE, get: NATIVE_GET }), own)
+    const scope = globalThis as Record<string, unknown>
+    afterEach(() => {
+      delete scope[NATIVE_LOCK_KEY]
+    })
+
+    it("is a script's, whatever it prints", () => {
+      install(withPrototype({ create: foreignCreate }))
+      expect(extensionAnswersPasskeys("create")).toBe(true)
+      expect(extensionAnswersPasskeys()).toBe(false)
+      expect(passkeyExtensionFor()).toBe("other")
+      install(withPrototype({ get: runInNewContext("Reflect.get") }))
+      expect(extensionAnswersPasskeys()).toBe(true)
+      expect(extensionAnswersPasskeys("create")).toBe(false)
+      expect(passkeyExtensionFor()).toBe("none")
+    })
+
+    it("is the browser's own when it is the prototype's, or frozen as the lock leaves it with the record saying applied", () => {
+      const frozen = withPrototype({})
+      Object.defineProperty(frozen, "create", { value: foreignCreate, writable: false })
+      install(frozen)
+      scope[NATIVE_LOCK_KEY] = { create: "applied" }
+      expect(extensionAnswersPasskeys("create")).toBe(false)
+      expect(passkeyExtensionFor()).toBe("none")
+      scope[NATIVE_LOCK_KEY] = { create: "lost_race" }
+      expect(passkeyExtensionFor()).toBe("other")
+      install(withPrototype({ create: NATIVE_CREATE }))
+      delete scope[NATIVE_LOCK_KEY]
+      expect(extensionAnswersPasskeys("create")).toBe(false)
+      expect(passkeyExtensionFor()).toBe("none")
+    })
+
+    it("does not take a forged record's word for a writable override", () => {
+      install(withPrototype({ create: foreignCreate }))
+      scope[NATIVE_LOCK_KEY] = { create: "applied", get: "applied" }
+      expect(extensionAnswersPasskeys("create")).toBe(true)
+      expect(passkeyExtensionFor()).toBe("other")
+      const scripted = withPrototype({})
+      Object.defineProperty(scripted, "create", { value: () => null, writable: false })
+      install(scripted)
+      expect(extensionAnswersPasskeys("create")).toBe(true)
+    })
+
+    it("needs a prototype method to shadow: a plain stand-in keeps reading none", () => {
+      install({ get: NATIVE_GET, create: foreignCreate })
+      expect(passkeyExtensionFor()).toBe("none")
+      expect(extensionAnswersPasskeys("create")).toBe(false)
+    })
+
+    it("stays the lock's own after a script patches the prototype behind it", () => {
+      const credentials = withPrototype({})
+      install(credentials)
+      scope[NATIVE_LOCK_KEY] = { create: "applied", get: "applied" }
+      Object.defineProperty(credentials, "create", { value: NATIVE_CREATE, writable: false })
+      Object.getPrototypeOf(credentials).create = new Proxy(NATIVE_CREATE as object, {})
+      expect(extensionAnswersPasskeys("create")).toBe(false)
+      expect(passkeyExtensionFor()).toBe("none")
+    })
+
+    it("reads an own accessor through its getter, so 1Password's wrapper is still named", () => {
+      let reads = 0
+      const credentials = withPrototype({})
+      Object.defineProperty(credentials, "create", {
+        get: () => {
+          reads += 1
+          return wrapperFrom(ONEPASSWORD_CREATE)
+        },
+        configurable: false,
+      })
+      install(credentials)
+      scope[NATIVE_LOCK_KEY] = { create: "skipped_accessor", get: "applied" }
+      expect(passkeyExtensionFor()).toBe("1password")
+      expect(reads).toBe(1)
+      expect(extensionAnswersPasskeys("create")).toBe(true)
+      expect(extensionAnswersPasskeys()).toBe(false)
+    })
+
+    it("is an override when the prototype holds an accessor and the instance a value", () => {
+      const credentials = Object.create(
+        Object.defineProperty({ get: NATIVE_GET }, "create", { get: () => NATIVE_CREATE }),
+      )
+      Object.defineProperty(credentials, "create", { value: foreignCreate, writable: true })
+      install(credentials)
+      expect(extensionAnswersPasskeys("create")).toBe(true)
+      expect(passkeyExtensionFor()).toBe("other")
+    })
   })
 })
 
@@ -774,7 +867,23 @@ describe("BrowserPasskeyCeremony create", () => {
   /** A COSE EC2 key for a P-256 point, and a `none` attestation object wrapping an authData. */
   function coseP256(x: Uint8Array, y: Uint8Array): Uint8Array {
     // {1: 2, 3: -7, -1: 1, -2: x, -3: y}
-    return new Uint8Array([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20, ...x, 0x22, 0x58, 0x20, ...y])
+    return new Uint8Array([
+      0xa5,
+      0x01,
+      0x02,
+      0x03,
+      0x26,
+      0x20,
+      0x01,
+      0x21,
+      0x58,
+      0x20,
+      ...x,
+      0x22,
+      0x58,
+      0x20,
+      ...y,
+    ])
   }
   function attestationOf(authData: Uint8Array): Uint8Array {
     // {"fmt": "none", "attStmt": {}, "authData": <bytes>} — authData placed last on purpose,
@@ -1235,36 +1344,42 @@ describe("requestHeldMs", () => {
 })
 
 describe("related-origin failures", () => {
-  it.each(["create", "assert"] as const)("explains %s rejection without changing RP", async (operation) => {
-    const browserError = new DOMException("RP not authorized", "SecurityError")
-    const browserRequest = vi.fn().mockRejectedValue(browserError)
-    Object.defineProperty(navigator, "credentials", {
-      configurable: true,
-      value: { create: browserRequest, get: browserRequest },
-    })
-    vi.spyOn(document, "hasFocus").mockReturnValue(true)
-    const ceremony = new BrowserPasskeyCeremony(timing)
-    const result =
-      operation === "create"
-        ? ceremony.create({
-            rpId: "auth.zk.money",
-            rpName: "zk.money",
-            userName: "alice",
-            prfFirstSalt: new Uint8Array(32),
-          })
-        : ceremony.assert({ rpId: "auth.zk.money", challenge: new Uint8Array(32) })
-    const error = (await result.then(() => undefined, (e: unknown) => e)) as Error
-    expect(error.name).toBe("RelatedOriginPasskeyError")
-    expect(error.message).toBe(
-      "A browser extension, such as a password manager, may have blocked the passkey request on this site. " +
-        "Turn off the extension's passkey option for this site, or use another browser, then try again. " +
-        "If it still fails, contact support.",
-    )
-    expect(error.cause).toBe(browserError)
-    expect(browserRequest).toHaveBeenCalledTimes(1)
-    const options = browserRequest.mock.calls[0]![0].publicKey
-    expect(operation === "create" ? options.rp.id : options.rpId).toBe("auth.zk.money")
-  })
+  it.each(["create", "assert"] as const)(
+    "explains %s rejection without changing RP",
+    async (operation) => {
+      const browserError = new DOMException("RP not authorized", "SecurityError")
+      const browserRequest = vi.fn().mockRejectedValue(browserError)
+      Object.defineProperty(navigator, "credentials", {
+        configurable: true,
+        value: { create: browserRequest, get: browserRequest },
+      })
+      vi.spyOn(document, "hasFocus").mockReturnValue(true)
+      const ceremony = new BrowserPasskeyCeremony(timing)
+      const result =
+        operation === "create"
+          ? ceremony.create({
+              rpId: "auth.zk.money",
+              rpName: "zk.money",
+              userName: "alice",
+              prfFirstSalt: new Uint8Array(32),
+            })
+          : ceremony.assert({ rpId: "auth.zk.money", challenge: new Uint8Array(32) })
+      const error = (await result.then(
+        () => undefined,
+        (e: unknown) => e,
+      )) as Error
+      expect(error.name).toBe("RelatedOriginPasskeyError")
+      expect(error.message).toBe(
+        "A browser extension, such as a password manager, may have blocked the passkey request on this site. " +
+          "Turn off the extension's passkey option for this site, or use another browser, then try again. " +
+          "If it still fails, contact support.",
+      )
+      expect(error.cause).toBe(browserError)
+      expect(browserRequest).toHaveBeenCalledTimes(1)
+      const options = browserRequest.mock.calls[0]![0].publicKey
+      expect(operation === "create" ? options.rp.id : options.rpId).toBe("auth.zk.money")
+    },
+  )
 })
 
 describe("extension refusals", () => {

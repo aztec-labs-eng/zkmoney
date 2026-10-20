@@ -91,6 +91,14 @@ it from chain events. The refund forwards the creator's memo the same way. Nothi
 so the accountless landing page cannot show it. See
 [Paylink Contracts §2](paylink-contracts.md#2-the-escrow-note).
 
+**Sender tag.** The creation flow's "Show my @tag" switch, on by default for a wallet with a tag,
+puts the creator's tag in the funding transfer's sender-tag lane. The tag rides the transfer's
+encrypted metadata, so nothing new is public on chain, but anyone holding the link (a bearer secret)
+can decrypt that metadata and learns the creator's tag. The creator turns it off per link. The tag
+is the creator's own claim, so the wallet shows "@tag sent you" only once the name registry resolves
+the tag to the transfer's `from`; an invalid or unverified tag, or a failed check, reads "Someone
+sent you".
+
 ## 4. Creation
 
 `PaylinkService.createPaylinkContract(args, flavor)` computes the identity commitment, instantiates
@@ -166,8 +174,8 @@ The URL fragment names the escrow; everything else is read from chain. There is 
 - **Read from chain** (`PaylinkService.resolveLink`) — the funding tx is located from the escrow's
   initialization nullifier (`findEscrowDepositTx`); the escrow note gives the amount, the claim
   window and, for an email link, the commitment; the funding transfer's created lane gives the lock
-  email, its memo lane the creator's memo. The link's own figures are never shown because it
-  carries none.
+  email, its memo and sender-tag lanes the creator's memo and tag. The link's own figures are never
+  shown because it carries none.
 - **Fragment-only** — the payload sits in the URL **fragment** (`#…`), which is never sent to a
   host, keeping it out of request logs and `Referer` headers.
 - **Fail-closed decode** — a hard ≤256-byte cap is enforced before CBOR decode; malformed,
