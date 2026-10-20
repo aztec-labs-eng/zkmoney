@@ -9,7 +9,9 @@ import {
   extractPinnedOxideEnvTuple,
   feeTokenBridge,
   feeTokenRow,
+  featureBridge,
   loadOxideDeployment,
+  oxideManifestDeployments,
   pinnedEntryPolicy,
   pinnedOxideDeployment,
   rowSweepFee,
@@ -43,6 +45,7 @@ const shared = {
 
 const bridge = (key, token, portal, byte) => ({
   key,
+  bridgeId: `brg-${key}-v6`,
   token,
   underlying: token,
   portal,
@@ -232,5 +235,100 @@ test("the mainnet tuple read gates the pinned bridge's siblings too", async () =
       fetchImpl: async () => ({ ok: true, status: 200, json: async () => manifest }),
     }),
     /plainWithdrawalExecutor/,
+  )
+})
+
+const FACTORY = "0x00000000000000000000000000000000000000fa"
+const EXECUTOR = "0x00000000000000000000000000000000000000fe"
+
+const withFeature = (bridges = { usdc: "brg-usdc-v6", dai: "brg-dai-v6" }) => {
+  const manifest = twoBridges()
+  manifest.deployments[0].features = {
+    "fea-swap-v6": {
+      project: "swap",
+      bridges,
+      contracts: { escrowFactory: FACTORY, withdrawalExecutor: EXECUTOR },
+    },
+  }
+  return manifest
+}
+
+test("a deployment lists its features and each feature's bridges by role", () => {
+  const { deployment } = pinnedOxideDeployment(withFeature(), { portal: DAI_PORTAL })
+  const [feature] = deployment.features
+
+  assert.equal(feature.id, "fea-swap-v6")
+  assert.equal(feature.project, "swap")
+  assert.deepEqual(feature.contracts, { escrowFactory: FACTORY, withdrawalExecutor: EXECUTOR })
+  assert.equal(featureBridge(deployment, feature, "usdc")?.portal, USDC_PORTAL)
+  assert.equal(featureBridge(deployment, feature, "dai")?.id, "brg-dai-v6")
+  assert.equal(featureBridge(deployment, feature, "eur"), undefined)
+})
+
+test("a deployment without features lists none", () => {
+  const { deployment } = pinnedOxideDeployment(twoBridges(), { portal: DAI_PORTAL })
+
+  assert.equal(deployment.features, undefined)
+})
+
+test("a malformed feature fails the deployment", () => {
+  const manifest = withFeature()
+  manifest.deployments[0].features["fea-swap-v6"].bridges = ["brg-usdc-v6"]
+
+  assert.throws(
+    () => pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }),
+    (err) =>
+      err instanceof OxideManifestValidationError &&
+      /features\.fea-swap-v6\.bridges/.test(err.message),
+  )
+})
+
+test("the mainnet gate rejects a feature that binds a bridge of no deployment", () => {
+  const policy = pinnedEntryPolicy({ network: Network.MAINNET, expectedGitSha: GIT_SHA })
+
+  assert.throws(
+    () =>
+      pinnedOxideDeployment(withFeature({ usdc: "brg-usdc-v5" }), { portal: DAI_PORTAL }, policy),
+    /binds brg-usdc-v5 as usdc/,
+  )
+  const zero = withFeature()
+  zero.deployments[0].features["fea-swap-v6"].contracts.escrowFactory = `0x${"0".repeat(40)}`
+  assert.throws(
+    () => pinnedOxideDeployment(zero, { portal: DAI_PORTAL }, policy),
+    /contracts\.escrowFactory is the zero address/,
+  )
+})
+
+test("loadOxideDeployment keeps the features through the mainnet overlay", async () => {
+  const { deployment } = await loadOxideDeployment({
+    manifestUrl: "https://oxide.example/manifest.json",
+    portal: USDC_PORTAL,
+    network: Network.MAINNET,
+    expectedGitSha: GIT_SHA,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => withFeature() }),
+  })
+
+  assert.equal(featureBridge(deployment, deployment.features[0], "usdc")?.portal, USDC_PORTAL)
+})
+
+test("the manifest's deployments skip one with a malformed entry", () => {
+  const manifest = withFeature()
+  manifest.deployments.push({
+    ...shared,
+    label: "v6.0.1",
+    bridges: [{ ...bridge("eur", USDC, `0x${"3e".repeat(20)}`, "c3"), l2Token: "0x1" }],
+  })
+  manifest.deployments.push({
+    ...shared,
+    label: "v6.0.2",
+    bridges: [bridge("eur", USDC, `0x${"4e".repeat(20)}`, "d4")],
+  })
+
+  assert.deepEqual(
+    oxideManifestDeployments(manifest).map((d) => [d.label, d.features?.length ?? 0]),
+    [
+      ["v6.0.0", 1],
+      ["v6.0.2", 0],
+    ],
   )
 })

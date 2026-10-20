@@ -13,10 +13,11 @@
 // supplies the enclave the migration burn is co-signed against.
 
 import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../constants/index.js"
-import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
+import type { OxideEnvProfile, OxideEnvTuple, OxideFeature } from "../types/index.js"
 import {
   bridgeByToken,
   deploymentOfTuples,
+  featureBridge,
   type OxideBridge,
   type OxideDeployment,
 } from "./deployment.js"
@@ -309,6 +310,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     token: requirePattern(entry.token, L1_ADDRESS, "token"),
     underlying: requirePattern(entry.underlying ?? entry.token, L1_ADDRESS, "underlying"),
     bridgeKey: optionalString(entry.key),
+    bridgeId: optionalString(entry.bridgeId),
     l2Token: requirePattern(entry.l2Token, L2_ADDRESS, "l2Token"),
     enclaveUrl: requireHttpUrl(entry.enclaveUrl, "enclaveUrl"),
     pcr0: optionalString(entry.pcr0) ?? "",
@@ -346,12 +348,43 @@ export function parseDeployment(entry: Record<string, unknown>): {
     frozenDepositRefundVkSha256: optionalString(entry.frozenDepositRefundVkSha256),
     swapEscrowFactoryV2: optionalString(entry.swapEscrowFactoryV2),
     skyEscrowFactory: optionalString(entry.skyEscrowFactory),
+    features: parseFeatures(entry.features),
     operationExecutor: optionalString(entry.operationExecutor),
     fpcFunder: optionalString(entry.fpcFunder),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
   }
   return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+function stringRecord(value: unknown, field: string): Readonly<Record<string, string>> {
+  if (!isRecord(value) || Object.values(value).some((v) => typeof v !== "string")) {
+    throw new OxideManifestValidationError(`oxide env registry: ${field} is not a map of strings`)
+  }
+  return Object.freeze({ ...(value as Record<string, string>) })
+}
+
+/** The deployment's `features`, by ID. Contract addresses are checked by the mainnet gate and where they are used. */
+function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) {
+    throw new OxideManifestValidationError("oxide env registry: features is not an object")
+  }
+  return Object.freeze(
+    Object.entries(value).map(([id, feature]) => {
+      if (!isRecord(feature)) {
+        throw new OxideManifestValidationError(
+          `oxide env registry: features.${id} is not an object`,
+        )
+      }
+      return Object.freeze({
+        id,
+        project: requirePattern(feature.project, /\S/, `features.${id}.project`),
+        bridges: stringRecord(feature.bridges, `features.${id}.bridges`),
+        contracts: stringRecord(feature.contracts, `features.${id}.contracts`),
+      })
+    }),
+  )
 }
 
 function sipaRecoveryProtocol(value: unknown): "legacy-eoa" | "account" {
@@ -493,6 +526,31 @@ export function assertProdOxideDeployment(
       )
     }
   }
+  for (const feature of deployment.features ?? []) {
+    for (const role of Object.keys(feature.bridges)) {
+      if (!featureBridge(deployment, feature, role)) {
+        throw new OxideManifestValidationError(
+          `oxide env registry: feature ${feature.id} binds ${feature.bridges[role]} as ${role}, ` +
+            `which is no bridge of deployment ${deployment.label}`,
+        )
+      }
+    }
+    for (const [name, address] of Object.entries(feature.contracts)) {
+      requireNonZeroL1Address(address, `features.${feature.id}.contracts.${name}`)
+    }
+  }
+}
+
+/** Every deployment of the manifest, each bridge parsed, in document order. A deployment with a malformed entry is skipped. */
+export function oxideManifestDeployments(manifest: unknown): OxideDeployment[] {
+  return oxideManifestGroups(manifest).flatMap((group) => {
+    try {
+      const tuples = group.map((entry) => parseDeployment(entry).tuple)
+      return [deploymentOfTuples(tuples as [OxideEnvTuple, ...OxideEnvTuple[]])]
+    } catch {
+      return []
+    }
+  })
 }
 
 export interface LoadOxideManifestOpts {
