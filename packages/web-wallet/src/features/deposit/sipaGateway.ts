@@ -1613,7 +1613,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       syncSipaDeposits({
         ...this.syncDeps(wallet, tuple, token, keys.msk, keys.account.getAddress()),
         tokenService,
-        refreshBalance: async () => void (await WalletSyncCoordinator.refreshBalance()),
+        refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
         onProgress: opts.onProgress,
       }),
     )
