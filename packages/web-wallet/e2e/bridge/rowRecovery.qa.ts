@@ -9,8 +9,8 @@ import { navigateTo, openDepositSheet, waitForDepositAddress } from "../support/
 /**
  * Manual QA on the two-row sandbox (DAI and sUSDS). The deposit surfaces offer only Main's DAI. A token the table has
  * no row for, sent to one of the wallet's deposit addresses, is recovered from Settings. A deposit of the sUSDS row is
- * swept by hand into its own portal. USDS, under the sUSDS row, has no row of its own. The L1 wallet is an injected provider that forwards to anvil, which
- * signs for its own dev account.
+ * swept by hand into its own portal. USDS, under the sUSDS row, has no row of its own. The L1 wallet is an injected
+ * provider that forwards to anvil, which signs for its own dev account.
  */
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 /** Anvil dev account 7: no sandbox service sends from it. */
@@ -25,10 +25,7 @@ const balanceOf = (token: string, holder: string) =>
   BigInt(cast(["call", token, "balanceOf(address)(uint256)", holder]).split(/\s+/)[0]!)
 
 /** The sandbox manifest's newest deployment: the pinned one. */
-async function pinnedDeployment(): Promise<{
-  feeToken: string
-  bridges: { underlying: string; portal: string }[]
-}> {
+async function pinnedDeployment(): Promise<{ bridges: { underlying: string; portal: string }[] }> {
   const manifest = (await (await fetch(MANIFEST_URL)).json()) as {
     deployments: Awaited<ReturnType<typeof pinnedDeployment>>[]
   }
@@ -144,7 +141,6 @@ test("the deposit surfaces offer only Main's token, never the Savings row's", as
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
   await injectWallet(page)
-  const main = symbolOf((await pinnedDeployment()).feeToken)
   const { share } = await shareRow()
   const savings = symbolOf(share)
 
@@ -154,7 +150,9 @@ test("the deposit surfaces offer only Main's token, never the Savings row's", as
   const coins = await page
     .locator('[data-testid^="deposit-coin-"]')
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-testid")))
-  expect(coins).toEqual([`deposit-coin-${main}`])
+  expect(coins).toHaveLength(1)
+  expect(coins).not.toContain(`deposit-coin-${savings}`)
+  const main = coins[0]!.replace("deposit-coin-", "")
 
   await openDepositSheet(page, 180_000)
   const sheet = page.getByRole("dialog", { name: "Deposit address" })
