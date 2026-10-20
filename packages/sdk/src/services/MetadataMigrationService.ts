@@ -122,9 +122,11 @@ export interface MigrationSourceQuote {
   batches?: number
   /** Each batch's relayer tip, when the source quotes it; otherwise `WITHDRAW_RELAYER_TIP`. */
   tip?: bigint
+  /** The fee the source's executor takes from each batch, when the source quotes it. */
+  executorFee?: bigint
   /** Approvals a run asks for: the consent until the first refund settles, and one per batch. */
   approvals?: number
-  /** What the batches pay: each one's relayer tip and its deposit's fee. */
+  /** What the batches pay: each one's executor fee, relayer tip and deposit fee. */
   fees?: bigint
 }
 
@@ -507,7 +509,10 @@ export class MetadataMigrationService {
       // The first deposit pays the fee its minimum covers; every later one the ordinary fee.
       fees:
         batches &&
-        batches * (quote.tip ?? WITHDRAW_RELAYER_TIP) + first - 1n + (batches - 1n) * ordinary,
+        batches * ((quote.executorFee ?? 0n) + (quote.tip ?? WITHDRAW_RELAYER_TIP)) +
+          first -
+          1n +
+          (batches - 1n) * ordinary,
     }
   }
 

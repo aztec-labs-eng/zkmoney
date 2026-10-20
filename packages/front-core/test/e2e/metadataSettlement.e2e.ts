@@ -355,6 +355,7 @@ describe("funded metadata migration through the real relayer", () => {
             batches,
             runtime: await v5Runtime(),
             destinationAsset: d.testToken,
+            sourceExecutor: v5Source.tuple.plainWithdrawalExecutor as Hex,
           })
         : frozenSource
           ? await createLocalMetadataMigrationSource({

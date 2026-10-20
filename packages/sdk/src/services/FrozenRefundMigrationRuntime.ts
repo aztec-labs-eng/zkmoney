@@ -506,6 +506,7 @@ export async function createLocalMetadataMigrationSource(
   return new FrozenMetadataMigrationSource({
     ...options,
     destinationAsset: (await destination.getUnderlying()).toString() as Address,
+    sourceExecutor: tuple.plainWithdrawalExecutor as Address,
     runtime: new FrozenRefundMigrationRuntime({
       node: chain.wallet.node,
       pxe: chain.wallet.pxe,

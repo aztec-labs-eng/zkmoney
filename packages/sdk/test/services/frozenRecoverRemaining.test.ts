@@ -28,6 +28,7 @@ vi.mock("../../src/oxide/frozenRefundTip.js", async () => {
     quoteFrozenRefundTip: async () => ({
       relayerTip: WITHDRAW_RELAYER_TIP,
       minPayout: WITHDRAW_RELAYER_TIP,
+      fee: 0n,
     }),
   }
 })
