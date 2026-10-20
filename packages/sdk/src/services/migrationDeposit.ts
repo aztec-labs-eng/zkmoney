@@ -69,11 +69,16 @@ export async function migrationDepositCalls(
   if ("recoveryAddress" in sipaArgs) {
     throw new Error("A migration deposit commits to the account's recovery commitment")
   }
+  // The source withdraws the destination's own asset, so the SIPA is only ever funded with that token.
+  const route = {
+    token: c.destination.token,
+    portal: c.destination.portal,
+    depositSubsidy: c.destination.depositSubsidy,
+  }
   const deployed = await isContractDeployed(c.client, sipa)
   if (!deployed) {
     await assertSubsidySweepsSipa(c.client, {
-      depositSubsidy: c.destination.depositSubsidy,
-      portal: c.destination.portal,
+      routes: [route],
       sipaFactory: c.destination.factory,
       intent: OxideSipaIntent.Deposit,
       deployArgs: sipaArgs,
@@ -81,7 +86,7 @@ export async function migrationDepositCalls(
       sipa,
     })
   }
-  const interactions = buildSipaSweepBroadcasts(c.token, c.broadcaster, {
+  const interactions = buildSipaSweepBroadcasts([c.token], c.broadcaster, {
     recipient: c.recipient,
     sharedSecretSalt: resolution.messageSecret,
     resweepable: sipaArgs.resweepable,
@@ -94,9 +99,8 @@ export async function migrationDepositCalls(
     intentData: intent.intentData,
     proofs: intent.proofs,
     operationExecutor: c.destination.operationExecutor,
-    depositSubsidy: c.destination.depositSubsidy,
     chainId: c.destination.chainId,
-    tokens: [c.destination.token],
+    routes: [route],
   })
   return (await Promise.all(interactions.map((call) => call.request()))).flatMap(
     (payload) => payload.calls,
