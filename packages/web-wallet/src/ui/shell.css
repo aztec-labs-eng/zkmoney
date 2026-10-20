@@ -459,7 +459,10 @@
 .ww-home__balance-value small,
 .ww-home__balance .ww-home__earned small,
 .ww-account-switcher__menu strong small,
-.ww-account-switcher__total b small {
+.ww-account-switcher__total b small,
+.ww-pot-hero__amount small,
+.ww-pot-hero__sub small,
+.ww-group-pot b small {
   margin-left: 2px;
   font-size: 0.42em;
   font-weight: 600;
@@ -482,7 +485,8 @@
 .ww-home__balance .ww-home__earned b[data-positive] {
   color: var(--accent-green);
 }
-.ww-home__balance .ww-home__earned small {
+.ww-home__balance .ww-home__earned small,
+.ww-pot-hero__sub small {
   font-size: 0.85em;
 }
 /* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
@@ -2233,10 +2237,12 @@
     flex: none;
     overscroll-behavior-y: none;
   }
+  /* --ww-gutter: the side padding the header's bleed cancels, so the two never disagree. */
   .ww-content {
+    --ww-gutter: 24px;
     min-height: 100svh;
-    padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
-      calc(40px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
+    padding: calc(15px + var(--ww-safe-area-top)) calc(var(--ww-gutter) + var(--ww-safe-area-right))
+      calc(40px + var(--ww-safe-area-bottom)) calc(var(--ww-gutter) + var(--ww-safe-area-left));
     gap: 24px;
   }
   .ww-shell--tabbar .ww-content {
@@ -2290,10 +2296,11 @@
     position: sticky;
     top: 0;
     z-index: 10;
-    margin: calc(-15px - var(--ww-safe-area-top)) calc(-24px - var(--ww-safe-area-right)) -6px
-      calc(-24px - var(--ww-safe-area-left));
-    padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right)) 6px
-      calc(24px + var(--ww-safe-area-left));
+    margin: calc(-15px - var(--ww-safe-area-top))
+      calc(0px - var(--ww-gutter) - var(--ww-safe-area-right)) -6px calc(0px - var(--ww-gutter) -
+          var(--ww-safe-area-left));
+    padding: calc(15px + var(--ww-safe-area-top)) calc(var(--ww-gutter) + var(--ww-safe-area-right))
+      6px calc(var(--ww-gutter) + var(--ww-safe-area-left));
   }
   .ww-shell-header::before {
     content: "";
@@ -7361,8 +7368,7 @@ details[open] .ww-withdraw__warning-chevron {
     margin-bottom: -16px;
   }
   .ww-content:has(.ww-pot-page) {
-    padding-right: calc(20px + var(--ww-safe-area-right));
-    padding-left: calc(20px + var(--ww-safe-area-left));
+    --ww-gutter: 20px;
   }
 }
 /* Group and pot screens: two corner glows on near-black in place of the shell's field. The doubled
@@ -7967,6 +7973,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-group-row > .ww-links__text {
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 .ww-group-row b {
   font-weight: 700;
@@ -8182,9 +8189,14 @@ details[open] .ww-withdraw__warning-chevron {
   bottom: 0;
   margin-top: auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 12px 0;
+}
+/* The + menu: a row above the input. */
+.ww-group-composer > .ww-links__actions {
+  flex-basis: 100%;
 }
 /* Add a cost: labels as eyebrows, the payer as a select. */
 .ww-group-form .zkm-field__label {

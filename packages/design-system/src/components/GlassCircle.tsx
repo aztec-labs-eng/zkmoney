@@ -7,6 +7,8 @@ export interface GlassCircleButtonProps {
   size?: number
   children: ReactNode
   ariaLabel?: string
+  /** Set when the button toggles a menu. */
+  ariaExpanded?: boolean
   className?: string
   style?: CSSProperties
   disabled?: boolean
@@ -22,6 +24,7 @@ export function GlassCircleButton({
   size = 40,
   children,
   ariaLabel,
+  ariaExpanded,
   className,
   style,
   disabled,
@@ -43,6 +46,7 @@ export function GlassCircleButton({
       style={dim}
       onClick={onClick}
       aria-label={ariaLabel}
+      aria-expanded={ariaExpanded}
       disabled={disabled}
       data-testid={testId}
     >

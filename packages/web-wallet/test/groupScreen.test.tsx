@@ -1,6 +1,7 @@
 /** The group screens: the home, the creator's setup step, settle up and the chat. The refusal path
  *  is the load-bearing one on settle up: a round that does not match this device's own ledger is
  *  shown as a refusal, never as a demand for money. */
+import { readFileSync } from "node:fs"
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -191,13 +192,22 @@ vi.mock("@obsidion/web-ds", () => {
     ),
     GlassCircleButton: ({
       ariaLabel,
+      ariaExpanded,
       onClick,
       disabled,
     }: {
       ariaLabel?: string
+      ariaExpanded?: boolean
       onClick?: () => void
       disabled?: boolean
-    }) => <button aria-label={ariaLabel} disabled={disabled} onClick={onClick} />,
+    }) => (
+      <button
+        aria-label={ariaLabel}
+        aria-expanded={ariaExpanded}
+        disabled={disabled}
+        onClick={onClick}
+      />
+    ),
     TextField: ({
       label,
       placeholder,
@@ -759,5 +769,53 @@ describe("group chat", () => {
     await act(async () => button("Add a cost or proposal").click())
     await act(async () => button("Add a cost").click())
     expect(button("Add to the tab")).toBeTruthy()
+    expect(container.querySelector(".ww-group-composer .ww-links__actions")).toBeNull()
+  })
+
+  it("opens the + menu in the composer and closes it on a second tap, a choice or Escape", async () => {
+    await open()
+    const plus = button("Add a cost or proposal")
+    const menu = () => container.querySelector(".ww-group-composer .ww-links__actions")
+    expect(plus.getAttribute("aria-expanded")).toBe("false")
+    await act(async () => plus.click())
+    expect(plus.getAttribute("aria-expanded")).toBe("true")
+    expect([...menu()!.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "Add a cost",
+      "Start a pot",
+    ])
+    await act(async () => plus.click())
+    expect(menu()).toBeNull()
+    await act(async () => plus.click())
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
+    })
+    expect(menu()).toBeNull()
+    await act(async () => plus.click())
+    await act(async () => button("Start a pot").click())
+    expect(navigate).toHaveBeenCalledWith(`/groups/pot#${GROUP_ID}`)
+    expect(menu()).toBeNull()
+  })
+
+  it("offers Propose in the + menu while a pot is open", async () => {
+    groupPots.byGroup = new Map([
+      [
+        GROUP_ID,
+        { fragment: "frag", ended: false, need: 2, path: "/pots/pot#frag", proposals: [] },
+      ],
+    ])
+    await open()
+    await act(async () => button("Add a cost or proposal").click())
+    await act(async () => button("Propose").click())
+    expect(navigate).toHaveBeenCalledWith("/pots/pot#frag", { state: { potScreen: "propose" } })
+  })
+
+  it("wraps a long unbroken message inside its bubble", async () => {
+    ledgerState.chat = chat({ messages: [message({ text: "x".repeat(400) })] })
+    await open()
+    const memo = container.querySelector(".ww-bubble .ww-bubble__memo")!
+    expect(memo.textContent).toBe("x".repeat(400))
+    const css = readFileSync("src/ui/shell.css", "utf8")
+    expect(css).toMatch(/\.ww-bubble__memo \{[^}]*overflow-wrap: anywhere/)
+    expect(css).toMatch(/\.ww-group-row > \.ww-links__text \{[^}]*overflow-wrap: anywhere/)
   })
 })

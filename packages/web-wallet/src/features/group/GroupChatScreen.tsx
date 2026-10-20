@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react"
+import { Fragment, useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   aggregateReactions,
@@ -35,6 +35,13 @@ export function GroupChatScreen() {
   const [sending, setSending] = useState(false)
   const [menu, setMenu] = useState(false)
   const [adding, setAdding] = useState(false)
+
+  useEffect(() => {
+    if (!menu) return
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false)
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  }, [menu])
 
   if (!group) {
     return (
@@ -115,39 +122,37 @@ export function GroupChatScreen() {
         })}
       </div>
 
-      {menu && (
-        <div className="ww-links__actions" style={{ marginTop: 16 }}>
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-bubble__btn"
-            onClick={() => {
-              setMenu(false)
-              setAdding(true)
-            }}
-          >
-            Add a cost
-          </button>
-          {open ? (
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-bubble__btn"
-              onClick={() => navigate(open.path, { state: { potScreen: "propose" } })}
-            >
-              Propose
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-bubble__btn"
-              onClick={() => navigate(groupRoute(groupId, "pot"))}
-            >
-              Start a pot
-            </button>
-          )}
-        </div>
-      )}
       <div className="ww-group-composer">
-        <GlassCircleButton ariaLabel="Add a cost or proposal" onClick={() => setMenu((m) => !m)}>
+        {menu && (
+          <div className="ww-links__actions">
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-bubble__btn"
+              onClick={() => {
+                setMenu(false)
+                setAdding(true)
+              }}
+            >
+              Add a cost
+            </button>
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-bubble__btn"
+              onClick={() => {
+                setMenu(false)
+                if (open) navigate(open.path, { state: { potScreen: "propose" } })
+                else navigate(groupRoute(groupId, "pot"))
+              }}
+            >
+              {open ? "Propose" : "Start a pot"}
+            </button>
+          </div>
+        )}
+        <GlassCircleButton
+          ariaLabel="Add a cost or proposal"
+          ariaExpanded={menu}
+          onClick={() => setMenu((m) => !m)}
+        >
           <Icon name="plus-line" size={20} strokeWidth={1.8} color="#fff" />
         </GlassCircleButton>
         <TextField
