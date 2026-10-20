@@ -17,7 +17,7 @@ function client(values: Record<string, unknown>) {
   return {
     reads,
     readContract: async ({ address, functionName }: { address: Address; functionName: string }) => {
-      expect(address).toBe(EXECUTOR)
+      expect(getAddress(address)).toBe(EXECUTOR)
       reads.push(functionName)
       if (!(functionName in values)) throw new Error(`execution reverted: ${functionName}`)
       return values[functionName]
