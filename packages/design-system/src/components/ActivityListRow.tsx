@@ -55,6 +55,7 @@ export const STATUS_STYLE = {
   // A Savings move's burn, the same leg in the move's words.
   "Moving to Savings": "pending",
   "Moving to Main Account": "pending",
+  "Moving to pot": "pending",
   "Swapping": "pending",
   // A deposit on its way in.
   "Awaiting funds": "pending",

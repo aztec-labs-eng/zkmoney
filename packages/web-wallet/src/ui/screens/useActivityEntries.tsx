@@ -71,6 +71,9 @@ import {
   useSavingsPosition,
   useSavingsSource,
   useEnsName,
+  POT_ETH_ADD_LINE,
+  potMoneyRowView,
+  type PotMoneyRecord,
   type SavingsMoveRecord,
 } from "@obsidion/front-core"
 import { ensClient } from "../../lib/ens"
@@ -99,6 +102,7 @@ import {
 import type { CreatorLinkAction } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
+import { usePotLinks, type PotSlot } from "./usePotLinks"
 import { IncomingRequestDetailModal } from "../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
 import { CancelRequestLinkModal } from "../../features/requests/CancelRequestLinkModal"
@@ -131,7 +135,10 @@ import {
   depositRowStatusLabel,
   depositRowSubline,
   STUCK_SUBLINE,
+  isOwnPotDeposit,
   isPendingActivityRow,
+  potDepositRowAmount,
+  rowPotLink,
   linkFragmentOf,
   sipaDepositIntentRow,
   txNoteFor,
@@ -323,7 +330,13 @@ function DepositRow({
   return (
     <ActivityListRow
       counterparty={
-        registration ? `@${registration.name}` : migration ? "Upgrade" : pot ? "Pot" : "Deposit"
+        registration
+          ? `@${registration.name}`
+          : migration
+          ? "Upgrade"
+          : row.intent === "pot"
+          ? row.name
+          : "Deposit"
       }
       counterpartyBadge={
         registration
@@ -332,16 +345,21 @@ function DepositRow({
           ? isSettledSipaPhase(record.phase)
             ? "Arrived"
             : "Arriving on new version"
-          : pot
-          ? "Deposit by address"
           : undefined
       }
-      timestamp={subline ?? rowTimestamp(time ?? record.startTime)}
+      timestamp={
+        subline ??
+        (pot
+          ? `${POT_ETH_ADD_LINE} · ${rowTimestamp(time ?? record.startTime)}`
+          : rowTimestamp(time ?? record.startTime))
+      }
       amount={
         arriving
           ? arriving.net
             ? `+${usdFigure(arriving.net)}`
             : ""
+          : pot
+          ? potDepositRowAmount(record)
           : depositRowAmount(record, !!offer)
       }
       statusLabel={arriving ? "Pending" : depositRowStatusLabel(record)}
@@ -757,11 +775,13 @@ export function useActivityEntries(): ActivityEntriesState {
   )
 
   const refunds = useSyncExternalStore(onRefundInFlightChanged, refundInFlightVersion)
+  const potLinks = usePotLinks(paylinkDeps?.account.getAddress().toString(), transactions)
   const rows = useMemo(() => {
     const visible = withoutPaidLinkReceives(transactions, requests)
-    return buildActivityRows(visible, directory, chainNow)
+    return buildActivityRows(visible, directory, chainNow, potLinks.links)
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
-  }, [transactions, requests, directory.contacts, chainNow, refunds])
+  }, [transactions, requests, directory.contacts, chainNow, refunds, potLinks.links])
+  const openPot = useCallback((fragment: string) => navigate(`/pots/pot#${fragment}`), [navigate])
   useEffect(() => {
     if (!openTxHash && !openPaylink) return
     const row = rows.find((r) =>
@@ -1035,7 +1055,7 @@ export function useActivityEntries(): ActivityEntriesState {
         <ActivityListRow
           key={row.id}
           counterparty={row.counterparty}
-          timestamp={row.timestamp}
+          timestamp={row.line ? `${row.line} · ${row.timestamp}` : row.timestamp}
           amount={row.amount}
           statusLabel={row.statusLabel}
           avatarIcon={row.avatarIcon}
@@ -1050,9 +1070,11 @@ export function useActivityEntries(): ActivityEntriesState {
           }
           onClick={() => {
             setNotice(undefined)
-            setDetail(row)
+            const fragment = rowPotLink(row)
+            if (fragment) openPot(fragment)
+            else setDetail(row)
           }}
-          ariaLabel="Open transaction details"
+          ariaLabel={rowPotLink(row) ? "Open pot" : "Open transaction details"}
           actions={[
             ...(row.creatorAction
               ? [
@@ -1203,6 +1225,11 @@ export function useActivityEntries(): ActivityEntriesState {
       }
       if (item.kind === "bridge.sipaDeposit") {
         if (upgradeArrivals.has(item.record.sipaAddress.toLowerCase())) return []
+        let potSlot: PotSlot | undefined
+        if (item.record.intent === "pot") {
+          potSlot = potLinks.slotOf(item.record.potFragment)
+          if (!isOwnPotDeposit(item.record, potSlot?.memberIndex)) return []
+        }
         const burn = migrationBurns.get(item.record.sipaAddress.toLowerCase())
         const exitTime = burn ? burn.endTime ?? burn.startTime : undefined
         // A migration's arrival shows from its exit on, funded or not; unfunded behind a failed
@@ -1257,12 +1284,12 @@ export function useActivityEntries(): ActivityEntriesState {
           {
             id: item.record.sipaAddress,
             ts,
-            direction: "in",
+            direction: potSlot ? "out" : "in",
             pending: !isSettledSipaPhase(item.record.phase),
             node: (
               <DepositRow
                 key={item.record.sipaAddress}
-                row={sipaDepositIntentRow(item.record, tag, !!burn)}
+                row={sipaDepositIntentRow(item.record, tag, !!burn, potSlot?.name)}
                 processing={item.processing}
                 arriving={
                   pending
@@ -1278,6 +1305,27 @@ export function useActivityEntries(): ActivityEntriesState {
         ]
       }
       return []
+    }),
+    ...potLinks.records.map((record: PotMoneyRecord): ActivityEntry => {
+      const view = potMoneyRowView(record)
+      const fragment = record.fragment
+      return {
+        id: record.id,
+        ts: record.at,
+        direction: view.direction,
+        pending: false,
+        node: (
+          <ActivityListRow
+            key={record.id}
+            counterparty={view.title}
+            timestamp={`${view.line} · ${rowTimestamp(record.at)}`}
+            amount={view.amount}
+            avatarIcon={record.kind === "ethAdd" ? "arrow-down-circle" : "person"}
+            onClick={fragment ? () => openPot(fragment) : undefined}
+            ariaLabel={fragment ? "Open pot" : undefined}
+          />
+        ),
+      }
     }),
     // The pending registration's own row, unless a burn from this wallet funds it: that burn's
     // row is the registration's until the deposit rail credits the return.
@@ -1366,6 +1414,7 @@ export function useActivityEntries(): ActivityEntriesState {
       withdrawalsHydrated &&
       transactionsHydrated &&
       requestsHydrated &&
+      potLinks.hydrated &&
       (directory.hydrated || directory.failed) &&
       !catchingUp,
     requestsUnavailable: directory.failed,
@@ -1446,6 +1495,14 @@ export function useActivityEntries(): ActivityEntriesState {
                 : undefined
             }
             notice={notice?.text}
+            onViewPot={
+              depositDetail.intent === "pot" && depositDetail.potFragment
+                ? () => {
+                    setDepositDetailId(null)
+                    openPot(depositDetail.potFragment!)
+                  }
+                : undefined
+            }
             onClose={() => setDepositDetailId(null)}
           />
         )}
@@ -1521,6 +1578,15 @@ export function useActivityEntries(): ActivityEntriesState {
             eta={savingsEtaFor(savingsDetail, burns.get(savingsDetail.withdrawalLocalId))}
             onCheckAgain={savingsSource ? settleSavings : undefined}
             exit={savingsMoveExit(savingsDetail, burns.get(savingsDetail.withdrawalLocalId))}
+            onViewPot={(() => {
+              const fragment = savingsDetail.pot && potLinks.fragmentOf(savingsDetail.pot.address)
+              return fragment
+                ? () => {
+                    setSavingsDetailId(null)
+                    openPot(fragment)
+                  }
+                : undefined
+            })()}
             onClose={() => setSavingsDetailId(null)}
           />
         )}

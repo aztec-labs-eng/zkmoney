@@ -20,7 +20,12 @@ import { DepositFact } from "../../ui/screens/DepositFact"
 import { DepositHashFact } from "../../ui/screens/DepositHashFact"
 import { DepositStatusValue } from "../../ui/screens/DepositStatusValue"
 import { TabLine } from "../operations/TabLine"
-import { recoveredTo, savingsMoveFigure, savingsMoveStatus } from "./SavingsMoveRow"
+import {
+  recoveredTo,
+  savingsMoveDestination,
+  savingsMoveFigure,
+  savingsMoveStatus,
+} from "./SavingsMoveRow"
 import { savingsEtaCopy } from "./savingsMoveTiming"
 
 /** The sheet's status: the row's one state, or the done state once the deposit is claimed. */
@@ -32,7 +37,7 @@ function moveStatus(
   if (status === "Failed") return { label: "Failed", badge: "failed" }
   if (status === "Recovered") return { label: "Recovered", badge: "cancelled" }
   if (status === undefined) return { label: "Credited", badge: "awaitingClaim" }
-  return { label: savingsMoveLabel(move.direction), badge: "pending" }
+  return { label: savingsMoveLabel(move.direction, !!move.pot), badge: "pending" }
 }
 
 /** The burn's error names the active-tab takeover: another tab became the wallet before the send. */
@@ -76,6 +81,7 @@ export function SavingsMoveDetailModal({
   eta,
   onCheckAgain,
   exit,
+  onViewPot,
   onClose,
 }: {
   move: SavingsMoveRecord
@@ -88,12 +94,14 @@ export function SavingsMoveDetailModal({
   onCheckAgain?: () => void
   /** The withdrawal sheet's exit for a burn the relayer has not released: finalize it by hand. */
   exit?: { title: string; onStart: () => void }
+  /** Set on an add to a pot this browser holds. */
+  onViewPot?: () => void
   onClose: () => void
 }) {
   const config = getConfig()
   const into = move.direction === "in"
   const from = into ? "Main Account" : "Savings"
-  const to = into ? "Savings" : "Main Account"
+  const to = savingsMoveDestination(move, burn)
   const status = moveStatus(move, burn)
   const value = move.value ? usdAtomicFloor(BigInt(move.value)) : undefined
   const net = move.net ? usdAtomicFloor(BigInt(move.net)) : undefined
@@ -210,6 +218,9 @@ export function SavingsMoveDetailModal({
         <PrimaryGradientButton title="Check again" onClick={onCheckAgain} />
       )}
       {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
+      {onViewPot && (
+        <PrimaryGradientButton title="View pot" buttonStyle="dark" onClick={onViewPot} />
+      )}
     </Modal>
   )
 }

@@ -157,6 +157,8 @@ export interface WithdrawalRecord {
     depositScanFrom?: string
     /** The quote's DAI value of what the move burns; a move out's shares are named by it. Absent on a rebuilt burn. */
     value?: string
+    /** A move into a pot that saves, as its move record has it. Absent on a rebuilt burn. */
+    pot?: { address: string; memberIndex: number; arrivalSalt: string }
   }
 
   /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */

@@ -143,6 +143,7 @@ export function savingsMoveOfWithdrawal(record: WithdrawalRecord): SavingsMove |
     ...(sky.depositScanFrom !== undefined
       ? { depositScanFrom: sky.depositScanFrom, depositScanFloor: sky.depositScanFrom }
       : {}),
+    ...(sky.pot ? { pot: sky.pot } : {}),
   }
 }
 

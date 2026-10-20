@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
   params: {} as Record<string, unknown>,
   landPotPaid: vi.fn(),
   refreshBalance: vi.fn(),
+  activity: new Map<string, Record<string, unknown>>(),
+  receiptLogs: [] as { address: string; topics: string[] }[],
 }))
 
 vi.mock("../src/platform/storage/walletStorage", () => ({
@@ -42,7 +44,12 @@ vi.mock("../src/platform/storage/walletStorage", () => ({
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 1, network: "sandbox" }) }))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ portal: "0x" + "71".repeat(20) }),
-  l1PublicClient: () => ({ readContract: async () => h.frozen, getBlockNumber: async () => 1000n }),
+  l1PublicClient: () => ({
+    readContract: async () => h.frozen,
+    getBlockNumber: async () => 1000n,
+    getBlock: async () => ({ timestamp: 1_700_000_000n }),
+    getTransactionReceipt: async () => ({ logs: h.receiptLogs }),
+  }),
 }))
 vi.mock("../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: async () => h.savings,
@@ -57,6 +64,11 @@ vi.mock("../src/features/paylink/splitLink", () => ({
   splitMemberIndex: () => 1,
   ownPotKeyMatches: async () => true,
   WRONG_POT_KEY: "This pot has the wrong key for you.",
+  potActivityStore: () => ({
+    add: async (record: { id: string }) => {
+      if (!h.activity.has(record.id)) h.activity.set(record.id, record)
+    },
+  }),
 }))
 vi.mock("../src/features/paylink/potRoster", () => ({
   paylinkEscrowAddress: async () => POT,
@@ -89,6 +101,8 @@ beforeEach(() => {
   h.frozen = false
   h.savings = SAVINGS
   h.store.clear()
+  h.activity.clear()
+  h.receiptLogs = []
   h.moveToPot.mockClear()
   h.source = true
   h.params = {
@@ -199,19 +213,82 @@ describe("payments from pots this wallet is not in", () => {
     expect(await sync.recordPotPaid(content)).toBe(true)
     expect(await sync.recordPotPaid(content)).toBe(false)
 
-    h.landPotPaid.mockResolvedValueOnce({ claimed: [], scanFrom: 1010n })
+    h.landPotPaid.mockResolvedValueOnce({ claimed: [], landed: [], scanFrom: 1010n })
     await sync.claimPotPaid(deps)
     expect(h.landPotPaid).toHaveBeenLastCalledWith(
       expect.objectContaining({ fromBlock: 900n, recipient: deps.account.getAddress() }),
     )
     expect(h.refreshBalance).not.toHaveBeenCalled()
 
-    h.landPotPaid.mockResolvedValueOnce({ claimed: ["7"], scanFrom: 1020n })
+    h.landPotPaid.mockResolvedValueOnce({
+      claimed: ["7"],
+      landed: [{ inboxIndex: 7n, amount: 5n * SHARE, txHash: "0xab", blockNumber: 1015n }],
+      scanFrom: 1020n,
+    })
     await sync.claimPotPaid(deps)
     expect(h.landPotPaid).toHaveBeenLastCalledWith(expect.objectContaining({ fromBlock: 1010n }))
     expect(h.refreshBalance).toHaveBeenCalledOnce()
+    // The balance rose, so the feed gets a row for it.
+    expect([...h.activity.values()]).toEqual([
+      {
+        kind: "payout",
+        id: `payout:${content.portal}:7`,
+        at: 1_700_000_000_000,
+        amount: (5n * SHARE).toString(),
+        txHash: "0xab",
+        reason: "pay",
+      },
+    ])
 
     await sync.claimPotPaid(deps)
     expect(h.landPotPaid).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("adds from Ethereum to a pot that saves", () => {
+  const ESCROW = "0x" + "e5".repeat(20)
+  const arrival = (leafIndex: bigint) => ({
+    memberIndex: 1,
+    leafIndex,
+    amount: 10n * SHARE,
+    txHash: `0x${leafIndex.toString(16).padStart(64, "0")}` as `0x${string}`,
+    blockNumber: 50n,
+  })
+
+  it("records an arrival that ran this member's own deposit address, at the share price", async () => {
+    h.receiptLogs = [
+      {
+        address: "0x" + "da".repeat(20),
+        topics: ["0xddf2", `0x${ESCROW.slice(2).padStart(64, "0")}`],
+      },
+    ]
+    await sync.notePotEthAdds([arrival(3n)], {
+      potAddress: POT.toString(),
+      fragment: "frag",
+      potName: "Flights",
+      escrows: [ESCROW as `0x${string}`],
+      sharePrice: (11n * SHARE) / 10n,
+    })
+    expect([...h.activity.values()]).toEqual([
+      expect.objectContaining({
+        kind: "ethAdd",
+        potName: "Flights",
+        fragment: "frag",
+        escrow: ESCROW,
+        amount: (11n * SHARE).toString(),
+        at: 1_700_000_000_000,
+      }),
+    ])
+  })
+
+  it("leaves an add from Main to its move's row", async () => {
+    h.receiptLogs = [{ address: "0x" + "da".repeat(20), topics: ["0xddf2"] }]
+    await sync.notePotEthAdds([arrival(4n)], {
+      potAddress: POT.toString(),
+      fragment: "frag",
+      escrows: [ESCROW as `0x${string}`],
+      sharePrice: SHARE,
+    })
+    expect(h.activity.size).toBe(0)
   })
 })

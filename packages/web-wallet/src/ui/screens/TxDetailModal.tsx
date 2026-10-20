@@ -49,6 +49,7 @@ import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { recheckPaylinkClaim } from "../../features/notifications/PaylinkClaimMount"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { useTabLine } from "../../features/operations/operations"
+import { groupRoute } from "../../features/group/groupManifest"
 import { HashRow } from "../detailRows"
 import { useCopy } from "../hooks"
 import { linkFragmentOf, type ActivityRowView } from "./activityView"
@@ -180,7 +181,9 @@ export function TxDetailModal({
   const pending = row.status === "pending"
   const type = outgoing ? "Send" : "Receive"
   // Only a settled transfer reads as done ("Sent" / "Received"); a pending or failed one keeps the action's name.
-  const title = row.paylink
+  const title = row.pot
+    ? row.pot.name
+    : row.paylink
     ? row.counterparty
     : row.status === "success"
     ? outgoing
@@ -200,9 +203,17 @@ export function TxDetailModal({
           navigate(contactPath)
         }
       : undefined
-  const subtitle = row.contact?.tag
+  const subtitle = row.pot
+    ? row.line
+    : row.contact?.tag
     ? `${row.contact.tag.replace(/^@/, "")}.zk.money`
     : row.counterparty
+  const potFragment = row.pot?.fragment
+  const linked = potFragment
+    ? { title: "View pot", path: `/pots/pot#${potFragment}` }
+    : row.group
+    ? { title: "View group", path: groupRoute(row.group.groupId) }
+    : undefined
 
   const isLink = !!(row.paylink && fragment && linkStatus)
   // An unsettled create is not a send yet.
@@ -308,6 +319,7 @@ export function TxDetailModal({
       ) : (
         <div className="ww-txd__card">
           <ConfirmationSheetDetailRow label="Amount" value={row.amount.replace(/^[+-]/, "")} />
+          {row.group && <ConfirmationSheetDetailRow label="Settled" value={row.group.name} />}
           {note && <ConfirmationSheetDetailRow label="Note" value={note} />}
           <ConfirmationSheetDetailRow label="Date" value={pending ? "--" : row.timestamp} />
           <ConfirmationSheetDetailRow label="Tx hash" value={hashLink} />
@@ -364,13 +376,26 @@ export function TxDetailModal({
           )}
         </>
       ) : (
-        // ponytail: cancellation is out of scope; a pending row shows no footer action.
-        !pending &&
-        openContact && (
-          <button type="button" className="zkm-btn-reset ww-txd__all" onClick={openContact}>
-            See all transactions
-          </button>
-        )
+        <>
+          {linked && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-txd__all"
+              onClick={() => {
+                onClose()
+                navigate(linked.path)
+              }}
+            >
+              {linked.title}
+            </button>
+          )}
+          {/* ponytail: cancellation is out of scope; a pending row shows no footer action. */}
+          {!pending && openContact && (
+            <button type="button" className="zkm-btn-reset ww-txd__all" onClick={openContact}>
+              See all transactions
+            </button>
+          )}
+        </>
       )}
     </Modal>
   )

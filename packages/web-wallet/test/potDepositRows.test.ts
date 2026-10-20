@@ -16,9 +16,15 @@ const base: SIPADepositRecord = {
 }
 
 describe("sipaDepositIntentRow — a pot's deposit address", () => {
-  it("files a deposit handed out for a pot under the pot, carrying its link", () => {
-    const row = sipaDepositIntentRow({ ...base, intent: "pot", potFragment: "frag" }, undefined)
-    expect(row).toEqual({ intent: "pot", fragment: "frag", record: expect.anything() })
+  it("files a deposit handed out for a pot under the pot, carrying its link and name", () => {
+    const pot = { ...base, intent: "pot" as const, potFragment: "frag" }
+    expect(sipaDepositIntentRow(pot, undefined, false, "Ski trip")).toEqual({
+      intent: "pot",
+      fragment: "frag",
+      name: "Ski trip",
+      record: expect.anything(),
+    })
+    expect(sipaDepositIntentRow(pot, undefined)).toMatchObject({ name: "Pot" })
   })
 
   it("keeps a registration ahead of the pot intent, and a plain deposit plain", () => {

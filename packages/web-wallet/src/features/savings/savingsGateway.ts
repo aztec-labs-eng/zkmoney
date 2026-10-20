@@ -389,6 +389,11 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     // The escrow's deposit lands after the burn, so its search starts here; the burn's meta carries
     // it too, so a move rebuilt from the burn keeps it.
     const depositScanFrom = (await client.getBlockNumber()).toString()
+    const pot = target && {
+      address: target.potAddress,
+      memberIndex: target.memberIndex,
+      arrivalSalt: target.arrivalSalt.toString(),
+    }
     const moveOf = (record: WithdrawalRecord): SavingsMoveRecord => ({
       direction,
       withdrawalLocalId: record.localId,
@@ -402,13 +407,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       startTime: record.startTime,
       value: priced.value.toString(),
       net: priced.net.toString(),
-      ...(target && {
-        pot: {
-          address: target.potAddress,
-          memberIndex: target.memberIndex,
-          arrivalSalt: target.arrivalSalt.toString(),
-        },
-      }),
+      ...(pot && { pot }),
     })
     let seeded: WithdrawalRecord | undefined
     const { record, result } = await runBurn({
@@ -426,7 +425,12 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         phase: "submitting",
         startTime: Date.now(),
         deployment: { portal: source.portal as Hex, l2Token: source.l2Token },
-        skyMove: { ...build.skyMove, depositScanFrom, value: priced.value.toString() },
+        skyMove: {
+          ...build.skyMove,
+          depositScanFrom,
+          value: priced.value.toString(),
+          ...(pot && { pot }),
+        },
       },
       // The move is on both feeds from the seed, while the burn is still proving.
       onSeeded: async (record) => {

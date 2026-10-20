@@ -239,6 +239,10 @@ describe("landPotPayouts", () => {
       masterSecret: args.masterSecret,
     })
     expect(result.claimed).toEqual(["4", "5"])
+    expect(result.landed.map((d) => [d.inboxIndex, d.amount])).toEqual([
+      [4n, 10n],
+      [5n, 11n],
+    ])
     expect(result.error).toBeUndefined()
     expect(claimSweptDeposit).toHaveBeenCalledWith(
       expect.objectContaining({

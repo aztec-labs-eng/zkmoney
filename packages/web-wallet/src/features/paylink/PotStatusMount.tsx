@@ -8,7 +8,7 @@
  * them are claimed here too.
  */
 import { useEffect } from "react"
-import { PotStatusStore, potStatusSnapshot } from "@obsidion/front-core"
+import { PotStatusStore, potPushReason, potStatusSnapshot } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
@@ -54,9 +54,10 @@ export function PotStatusMount() {
           }
           const now = BigInt(Math.floor(Date.now() / 1000)) - REFUND_DATE_MARGIN_S
           if (potHasCreditsToPush(status, now, potGoalCheck(params, status, { saves: false }))) {
-            void pushPotCredits(deps, pot.fragment, { afterRefundDate: !status.ended }).catch(
-              (err) => console.warn(`[pots] payout push failed for ${pot.potAddress}`, err),
-            )
+            void pushPotCredits(deps, pot.fragment, {
+              afterRefundDate: !status.ended,
+              reason: potPushReason(status.ended),
+            }).catch((err) => console.warn(`[pots] payout push failed for ${pot.potAddress}`, err))
           }
         } catch (err) {
           console.warn(`[pots] status read failed for ${pot.potAddress}`, err)

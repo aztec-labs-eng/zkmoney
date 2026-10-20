@@ -17,6 +17,7 @@ import {
   POT_OUT_STALE,
   PotOutRefusedError,
   PotSignatureStore,
+  potPushReason,
   sanitizePotName,
   useCachedRecords,
   useContactsDirectory,
@@ -429,7 +430,10 @@ export function SplitLinkScreen({
     if (!potHasCreditsToPush(status, now - REFUND_DATE_MARGIN_S, goal)) return
     if (Date.now() - pushTried.current < LIVE_REFRESH_MS * 3) return
     pushTried.current = Date.now()
-    void pushPotCredits(deps, fragment, { afterRefundDate: !status.ended })
+    void pushPotCredits(deps, fragment, {
+      afterRefundDate: !status.ended,
+      reason: potPushReason(status.ended),
+    })
       .then(() => refresh())
       .catch((e) => console.warn("[pots] payout push failed", e))
   }, [deps, params, status, busy, fragment, refresh, saves, price, depositRecords, decimals])
