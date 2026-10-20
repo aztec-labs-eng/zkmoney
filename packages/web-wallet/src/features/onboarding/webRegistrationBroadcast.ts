@@ -131,18 +131,18 @@ export async function registrationBroadcastCalls(
   // A registration settles on the fee token's row, so it sweeps through that bridge.
   const tuple = await getFeeTokenBridgeTuple(config)
   const l1 = l1PublicClient(config)
-  const routes = await getSipaSweepRoutes(
+  const routes = getSipaSweepRoutes(
     config,
     tuple,
     payload.sipaArgs,
     "registration",
     bridgeUnderlying(tuple),
   )
-  const [deployed, broadcaster, token] = await Promise.all([
+  const [deployed, broadcaster, token, sweepRoutes] = await Promise.all([
     readSipaDeployed(l1, payload.sipaAddress).then(async (deployed) => {
       if (!deployed && !("recoveryAddress" in payload.sipaArgs)) {
         await assertSubsidySweepsSipa(l1, {
-          routes,
+          routes: await routes,
           sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
           intent: OxideSipaIntent.Registration,
           deployArgs: payload.sipaArgs,
@@ -154,6 +154,7 @@ export async function registrationBroadcastCalls(
     }),
     registeredBroadcaster(wallet, tuple),
     getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
+    routes,
   ])
   return buildSipaSweepBroadcasts(token, broadcaster, {
     recipient: AztecAddress.fromStringUnsafe(payload.recipient),
@@ -177,7 +178,7 @@ export async function registrationBroadcastCalls(
     }),
     operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
     chainId: BigInt(config.l1ChainId),
-    routes,
+    routes: sweepRoutes,
   })
 }
 
