@@ -13,8 +13,9 @@ pnpm oxide:sandbox:deploy
 # Deploy the whole Obsidion contract graph on top of it (funding included)
 pnpm deploy:contracts
 
-# Mint local L1 sandbox tokens and transfer them to a SIPA deposit address
+# Mint local L1 sandbox tokens and transfer them to a SIPA deposit address; --asset sUSDS funds the sUSDS row
 pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
+pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 10 --asset sUSDS
 
 # Roll: deploy portal B on the running sandbox, push A into history
 pnpm oxide:sandbox:roll-portal
@@ -50,7 +51,7 @@ The sUSDS bridge is laid out as staging's: mock USDS, DaiUsds and sUSDS, the sUS
 
 ## Funding
 
-For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the local sandbox DAI (`MintableToken`) to the sandbox token-owner EOA, transfers it to the provided SIPA address, and verifies the amount is above the deposit fee of the manifest forwarding table's deposit row. It uses the generated sandbox manifest to find the token and table addresses, so no MetaMask custom network setup is required. `pnpm oxide:sandbox:fund-resolver` tops up the resolver's L2 account, which pays for every `broadcast_sipa`.
+For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the local sandbox DAI (`MintableToken`) to the sandbox token-owner EOA, transfers it to the provided SIPA address, and verifies the amount is above the deposit fee of the manifest forwarding table's deposit row. `--asset sUSDS` funds the sUSDS row instead: it mints mock USDS, approves the vault and deposits it for the SIPA, so the SIPA receives the shares, and checks the amount against the sUSDS row's fee. It uses the generated sandbox manifest to find the token and table addresses, so no MetaMask custom network setup is required. `pnpm oxide:sandbox:fund-resolver` tops up the resolver's L2 account, which pays for every `broadcast_sipa`.
 
 ## Portal roll (`pnpm oxide:sandbox:roll-portal`)
 
