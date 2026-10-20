@@ -30,18 +30,25 @@ import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitmen
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { deriveSkyEscrowSalts } from "../../../oxide/oxideAccountKeys"
-import { claimDepositsUnder, scanPortalDeposits } from "../../../oxide/savingsMoves"
+import {
+  claimDepositsUnder,
+  scanPortalDeposits,
+  type PortalDeposit,
+} from "../../../oxide/savingsMoves"
 import { SHARE, savingsValue } from "../savings/savingsMath"
 
 type ScanClient = Pick<PublicClient, "getContractEvents" | "getBlockNumber" | "getBlock">
 
 // ── Arrivals ─────────────────────────────────────────────────────────────────
 
+/** An arrival and the L1 tx that deposited it. */
+export type ScannedPotArrival = PotArrival & { txHash?: Hex; blockNumber?: bigint }
+
 /** Every arrival under the pot's member commitments (roster order), from `fromBlock`. */
 export async function scanPotArrivals(
   client: ScanClient,
   args: { portal: Address; commitments: (Fr | Hex)[]; fromBlock: bigint },
-): Promise<{ arrivals: PotArrival[]; scanFrom: bigint }> {
+): Promise<{ arrivals: ScannedPotArrival[]; scanFrom: bigint }> {
   const commitments = args.commitments.map((c) => c.toString().toLowerCase() as Hex)
   const { deposits, scanFrom } = await scanPortalDeposits(client, {
     portal: args.portal,
@@ -52,7 +59,15 @@ export async function scanPotArrivals(
     const memberIndex = commitments.indexOf(deposit.recipientCommitment.toLowerCase() as Hex)
     return memberIndex < 0
       ? []
-      : [{ memberIndex, leafIndex: deposit.inboxIndex, amount: deposit.amount }]
+      : [
+          {
+            memberIndex,
+            leafIndex: deposit.inboxIndex,
+            amount: deposit.amount,
+            ...(deposit.txHash ? { txHash: deposit.txHash } : {}),
+            ...(deposit.blockNumber !== undefined ? { blockNumber: deposit.blockNumber } : {}),
+          },
+        ]
   })
   return { arrivals, scanFrom }
 }
@@ -395,7 +410,7 @@ export async function landPotPayouts(args: {
   claimer: Pick<TokenService, "claimSweptDeposit">
   member: AztecAddress
   masterSecret: Fr
-}): Promise<{ claimed: string[]; scanFrom: bigint; error?: unknown }> {
+}): Promise<{ claimed: string[]; landed: PortalDeposit[]; scanFrom: bigint; error?: unknown }> {
   const byCommitment = new Map(
     args.tickets.map((t) => [t.destination.escrowArgs.recipientCommitment.toLowerCase(), t]),
   )
@@ -422,7 +437,14 @@ export async function landPotPayouts(args: {
     claimed.push(...result.claimed)
     error ??= result.error
   }
-  return error === undefined ? { claimed, scanFrom } : { claimed, scanFrom, error }
+  const landed = landedOf(deposits, claimed)
+  return error === undefined ? { claimed, landed, scanFrom } : { claimed, landed, scanFrom, error }
+}
+
+/** The deposits behind `claimed`, once each. */
+function landedOf(deposits: PortalDeposit[], claimed: string[]): PortalDeposit[] {
+  const keys = new Set(claimed)
+  return deposits.filter((d) => keys.delete(d.inboxIndex.toString()))
 }
 
 // ── Out legs ─────────────────────────────────────────────────────────────────
@@ -551,7 +573,7 @@ export async function landPotPaid(args: {
   recipient: AztecAddress
   claimed: ReadonlySet<string>
   claimer: Pick<TokenService, "claimSweptDeposit">
-}): Promise<{ claimed: string[]; scanFrom: bigint; error?: unknown }> {
+}): Promise<{ claimed: string[]; landed: PortalDeposit[]; scanFrom: bigint; error?: unknown }> {
   const commitment = (await computeRecipientCommitment(args.salt, args.recipient)).toString() as Hex
   const { deposits, scanFrom } = await scanPortalDeposits(args.client, {
     portal: args.portal,
@@ -564,9 +586,10 @@ export async function landPotPaid(args: {
     recipient: args.recipient,
     sharedSecretSalt: args.salt,
   })
+  const landed = landedOf(deposits, result.claimed)
   return result.error === undefined
-    ? { claimed: result.claimed, scanFrom }
-    : { claimed: result.claimed, scanFrom, error: result.error }
+    ? { claimed: result.claimed, landed, scanFrom }
+    : { claimed: result.claimed, landed, scanFrom, error: result.error }
 }
 
 // ── Driver ───────────────────────────────────────────────────────────────────

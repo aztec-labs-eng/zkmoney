@@ -138,10 +138,16 @@ describe("paylink activity rows", () => {
     await settle()
     const [fund] = (await store.getTransactions()) as PaylinkTransaction[]
     expect(fund.flavor).toBe("split")
-    const [fundView] = buildActivityRows([fund], emptyDirectory)
-    expect(fundView.counterparty).toBe("Added to pot")
+    const pots = [{ potAddress: "0xpot", fragment: "pot", name: "Ski trip", secret: SECRET }]
+    const [fundView] = buildActivityRows([fund], emptyDirectory, undefined, { pots })
+    expect(fundView.counterparty).toBe("Ski trip")
+    expect(fundView.line).toBe("Added to pot")
+    expect(fundView.pot).toEqual({ name: "Ski trip", fragment: "pot" })
+    expect(fundView.amount).toBe("-$25")
     expect(fundView.avatarIcon).toBe("person")
     expect(fundView.paylinkStatus).toBeUndefined()
+    // A settled add has no claim lifecycle, so no "Unclaimed" pill.
+    expect(fundView.statusLabel).toBeUndefined()
 
     const { queueId: claimId } = await startPaylinkRow(
       deps,
@@ -159,8 +165,9 @@ describe("paylink activity rows", () => {
       (r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM,
     )!
     const [claimView] = buildActivityRows([claim], emptyDirectory)
-    expect(claimView.counterparty).toBe("Pot payout")
-    expect(claimView.amount).toBe("+$40.00")
+    expect(claimView.counterparty).toBe("Pot")
+    expect(claimView.line).toBe("Pot payout")
+    expect(claimView.amount).toBe("+$40")
   })
 
   it("create (email flavor): row carries flavor 'email' and the locked recipient", async () => {

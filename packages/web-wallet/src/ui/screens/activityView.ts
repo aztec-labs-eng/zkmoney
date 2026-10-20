@@ -3,11 +3,16 @@
  * (address-first, then bare-tag, then raw — front-core's shared resolver), and fallback labels.
  * Kept UI-free so vitest covers it.
  */
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import type { StatusLabel } from "@obsidion/web-ds"
 import {
   depositAmounts,
   depositPhaseCopy,
+  dollars,
+  money,
+  POT_ADD_LINE,
+  potPayoutLine,
+  potTitle,
   formatDateLabel,
   formatTimeLabel,
   isNativeEth,
@@ -27,6 +32,7 @@ import {
   type PaylinkStatusKind,
   type PaylinkTransaction,
   type PaymentRequest,
+  type PotPayoutReason,
   type SIPADepositPhase,
   type SIPADepositRecord,
   type SipaProcessingState,
@@ -51,6 +57,12 @@ export interface ActivityRowView {
   id: string
   /** Saved-contact name when the counterparty resolves; fallback label otherwise. */
   counterparty: string
+  /** What the row was, before its time: "Added to pot", "Pot payout", "Settled Ski trip". */
+  line?: string
+  /** The pot the money went to or came from; its screen opens from the row. */
+  pot?: { name: string; fragment?: string }
+  /** The group a transfer settled; its screen opens from the detail. */
+  group?: { groupId: string; name: string }
   /** Attached when the counterparty resolves — drives the gradient-initial avatar. */
   contact?: ContactRow
   /** The counterparty's @tag when the row knows it, saved or not: its conversation opens by it. */
@@ -165,6 +177,24 @@ export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): 
 }
 
 /**
+ * Whether a pot deposit is this member's own add. Every member's wallet finds every slot's deposits;
+ * only the one who sent it lists it.
+ */
+export function isOwnPotDeposit(
+  record: Pick<SIPADepositRecord, "intent" | "potMember">,
+  memberIndex: number | undefined,
+): boolean {
+  return record.intent === "pot" && memberIndex !== undefined && record.potMember === memberIndex
+}
+
+/** An add to a pot never reaches Main, so its figure is the gross sent, unsigned. */
+export function potDepositRowAmount(record: SIPADepositRecord): string {
+  const { grossAtomic } = depositAmounts(record)
+  if (isNativeEth(record.tokenAddress)) return depositGrossFigure(record, "row")
+  return grossAtomic > 0n ? money(grossAtomic, DEFAULT_DECIMALS) : DETECTING_AMOUNT
+}
+
+/**
  * The badge under a deposit row's amount, from front-core's `DEPOSIT_PHASE_COPY` so the row, the
  * detail sheet and the bell read the same word. A claimed deposit carries no badge.
  */
@@ -184,21 +214,22 @@ export type SipaDepositIntentRow =
   | { intent: "deposit"; record: SIPADepositRecord }
   | { intent: "registration"; name: string; record: SIPADepositRecord }
   | { intent: "migration"; record: SIPADepositRecord }
-  | { intent: "pot"; fragment: string; record: SIPADepositRecord }
+  | { intent: "pot"; fragment: string; name: string; record: SIPADepositRecord }
 
 /**
  * `migration`: a migration's burn funds this SIPA, so the row is that migration's arrival. An
  * upgrade's first refund pays its update-metadata SIPA, which is an arrival on its own. `pot`: the
- * address was handed out for a pot, so the row opens the pot rather than a deposit sheet.
+ * address was handed out for a pot, so the money went to the pot, not to Main.
  */
 export function sipaDepositIntentRow(
   record: SIPADepositRecord,
   registrationName: string | undefined,
   migration = false,
+  potName?: string,
 ): SipaDepositIntentRow {
   if (registrationName) return { intent: "registration", name: registrationName, record }
   if (record.intent === "pot" && record.potFragment)
-    return { intent: "pot", fragment: record.potFragment, record }
+    return { intent: "pot", fragment: record.potFragment, name: potTitle(potName), record }
   return migration || record.intent === "metadata"
     ? { intent: "migration", record }
     : { intent: "deposit", record }
@@ -253,12 +284,33 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
   return `${sign}$${Math.abs(amount * price).toFixed(2)}`
 }
 
-/** A pot row names its shared balance; every other paylink row reads as its link view titles it. */
-function potLabel(action: string): string {
-  return action === PaylinkActionEnum.PAY ? "Added to pot" : "Pot payout"
+/** The pot a settled row opens; a pending or failed one opens its detail instead. */
+export const rowPotLink = (row: Pick<ActivityRowView, "status" | "pot">): string | undefined =>
+  row.status === "success" ? row.pot?.fragment : undefined
+
+/** A pot this device holds, as the feed matches transfers to it. */
+export interface PotRef {
+  potAddress: string
+  fragment: string
+  name?: string
+  /** The link secret, which a pot add's own row keeps. */
+  secret: string
 }
 
-function sendLabel(to: string | undefined, contact: ContactRow | undefined, toTag?: string): string {
+/** What the feed knows beyond the transfers: the pots and groups they moved money for. */
+export interface ActivityLinks {
+  pots?: PotRef[]
+  /** What a run this device sent paid out as, by tx hash. */
+  potRunReason?: (txHash: string) => PotPayoutReason | undefined
+  /** Groups a transfer settled, by its lowercase tx hash. */
+  settled?: Map<string, { groupId: string; name: string }>
+}
+
+function sendLabel(
+  to: string | undefined,
+  contact: ContactRow | undefined,
+  toTag?: string,
+): string {
   if (contact) return contactDisplayName(contact)
   if (toTag) return `@${toTag}`
   if (!to) return "Unknown"
@@ -290,11 +342,14 @@ export function buildActivityRows(
   transactions: Transaction[],
   directory: TxContactDirectory,
   nowSec?: number,
+  links: ActivityLinks = {},
 ): ActivityRowView[] {
   // A refund files no activity row of its own, but its stored row settles like any other.
   const statusByHash = new Map(
     transactions.flatMap((tx) => (tx.txHash ? [[tx.txHash, tx.status] as const] : [])),
   )
+  const potByAddress = new Map((links.pots ?? []).map((p) => [p.potAddress.toLowerCase(), p]))
+  const potBySecret = new Map((links.pots ?? []).map((p) => [p.secret, p]))
   return transactions
     .filter(isVisibleActivityRow)
     .sort((a, b) => b.timestamp - a.timestamp)
@@ -327,24 +382,52 @@ export function buildActivityRows(
           ? tx.refundTxHash
           : undefined
       const refundStatus = refundTxHash ? statusByHash.get(refundTxHash) : undefined
-      const linkView = isPaylink
-        ? paylinkRowView(tx as PaylinkTransaction, {
-            linkStatus: paylinkStatus,
-            offer:
-              paylinkStatus && nowSec != null
-                ? creatorLinkAction(tx as PaylinkTransaction, { nowSec, liveStatus: paylinkStatus })
-                : null,
-            refundStatus,
-            refundStarting: isRefundInFlight((tx as PaylinkTransaction).payToEmailSecret ?? ""),
-            nowSec: clockSec,
-          })
+      const linkView =
+        isPaylink && !shared
+          ? paylinkRowView(tx as PaylinkTransaction, {
+              linkStatus: paylinkStatus,
+              offer:
+                paylinkStatus && nowSec != null
+                  ? creatorLinkAction(tx as PaylinkTransaction, {
+                      nowSec,
+                      liveStatus: paylinkStatus,
+                    })
+                  : null,
+              refundStatus,
+              refundStarting: isRefundInFlight((tx as PaylinkTransaction).payToEmailSecret ?? ""),
+              nowSec: clockSec,
+            })
+          : undefined
+
+      // A pot add carries the link's secret; a transfer to or from a pot names its address.
+      const secret =
+        "payToEmailSecret" in tx && typeof tx.payToEmailSecret === "string"
+          ? tx.payToEmailSecret
+          : undefined
+      const potAddress = isSend ? to : tx.action === "receive" ? senderL2 : undefined
+      const potRef = shared
+        ? secret
+          ? potBySecret.get(secret)
+          : undefined
+        : potAddress
+        ? potByAddress.get(potAddress.toLowerCase())
         : undefined
+      const potAdd = shared ? tx.action === PaylinkActionEnum.PAY : isSend
+      const pot =
+        shared || potRef ? { name: potTitle(potRef?.name), fragment: potRef?.fragment } : undefined
+      const settled = tx.txHash ? links.settled?.get(tx.txHash.toLowerCase()) : undefined
 
       let contact: ContactRow | undefined
       let counterparty: string
       let counterpartyTag: string | undefined
-      if (shared) {
-        counterparty = potLabel(tx.action)
+      let line: string | undefined
+      if (pot) {
+        counterparty = pot.name
+        line = potAdd
+          ? POT_ADD_LINE
+          : shared
+          ? potPayoutLine("payout")
+          : potPayoutLine(tx.txHash ? links.potRunReason?.(tx.txHash) : undefined)
       } else if (linkView) {
         counterparty = linkView.title
       } else if (isFaucet) {
@@ -362,22 +445,28 @@ export function buildActivityRows(
       }
 
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY
+      // Scanned rows carry no price; the wallet's assets are USD-pegged, so 1:1.
+      const fiat = (tx.token?.amount ?? 0) * (tx.token?.price || 1)
       return {
         id: tx.txHash || tx.queueId || String(tx.timestamp),
         counterparty,
+        ...(line || settled ? { line: line ?? `Settled ${settled!.name}` } : {}),
+        ...(pot ? { pot } : {}),
+        ...(settled && !pot ? { group: settled } : {}),
         contact,
         counterpartyTag: contact?.addressKind === "aztec-l2" ? contact.tag : counterpartyTag,
-        avatarIcon: isPaylink
-          ? shared
-            ? "person"
-            : "link"
+        avatarIcon: pot
+          ? "person"
+          : isPaylink
+          ? "link"
           : tx.status === "pending"
-            ? "clock-outline"
-            : undefined,
+          ? "clock-outline"
+          : undefined,
         timestamp: `${formatDateLabel(tx.timestamp)}, ${formatTimeLabel(tx.timestamp)}`,
         timestampMs: tx.timestamp,
-        // Scanned rows carry no price; the wallet's assets are USD-pegged, so 1:1.
-        amount: formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, outgoing ? "-" : "+"),
+        amount: pot
+          ? `${outgoing ? "-" : "+"}${dollars(Math.abs(fiat))}`
+          : formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, outgoing ? "-" : "+"),
         statusLabel: linkView
           ? linkView.statusLabel
           : activityStatusLabel(tx.status, undefined, tx.action === "receive"),

@@ -320,4 +320,34 @@ describe("SavingsMoveRow", () => {
     )
     expect(host.querySelector("small")?.textContent).toMatch(/^Main Account → Savings · /)
   })
+
+  it("names the pot an add went to, and the pot is where the sheet sends it", () => {
+    const toPot = move({ pot: { address: "0xpot", memberIndex: 1, arrivalSalt: "0x01" } })
+    const potBurn = { ...burn("awaiting_proven"), recipientAlias: "Ski trip" } as WithdrawalRecord
+    act(() =>
+      root.render(
+        <SavingsMoveRow move={toPot} burn={potBurn} perspective="main" onOpen={() => {}} />,
+      ),
+    )
+    expect(host.textContent).toContain("Ski trip")
+    expect(host.textContent).toContain("Moving to pot")
+    expect(host.querySelector("small")?.textContent).toMatch(/^Main Account → Pot · /)
+    expect(host.textContent).toContain("-$25.00")
+    const onViewPot = vi.fn()
+    act(() =>
+      root.render(
+        <SavingsMoveDetailModal
+          move={toPot}
+          burn={potBurn}
+          onViewPot={onViewPot}
+          onClose={() => {}}
+        />,
+      ),
+    )
+    expect(host.textContent).toContain("Main Account → Ski trip")
+    expect(host.textContent).not.toContain("Savings")
+    const view = [...host.querySelectorAll("button")].find((b) => b.textContent === "View pot")
+    act(() => view?.click())
+    expect(onViewPot).toHaveBeenCalled()
+  })
 })

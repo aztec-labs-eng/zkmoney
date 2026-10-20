@@ -45,8 +45,9 @@ export function arrivingFunds({
 }): ArrivingFunds {
   let main = 0n
   let savings = 0n
+  // A pot's deposit lands on the pot, not in Main.
   const swept = (record: SIPADepositRecord) =>
-    record.phase === "pendingClaim" && record.netAmount != null
+    record.phase === "pendingClaim" && record.netAmount != null && record.intent !== "pot"
   const depositBySipa = new Map(deposits.map((d) => [d.sipaAddress.toLowerCase(), d] as const))
   // A burn still proving has not left its source yet.
   const left = (burn?: WithdrawalRecord) =>

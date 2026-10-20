@@ -201,7 +201,7 @@ function inflightInput(
     title: migration
       ? "Upgrading"
       : savings
-      ? savingsMoveLabel(savings.direction)
+      ? savingsMoveLabel(savings.direction, !!savings.pot)
       : withdrawal
       ? item.record.source === "paylink"
         ? "Paylink withdrawal in progress"
@@ -349,7 +349,8 @@ function titleForItem(
   if (migration && item.record.phase !== "recovered")
     return phase === "done" ? "Upgrade complete" : "Upgrade failed"
   const savings = savingsMoveOf(item)
-  if (savings) return phase === "done" ? savingsMoveLabel(savings.direction) : "Move failed"
+  if (savings)
+    return phase === "done" ? savingsMoveLabel(savings.direction, !!savings.pot) : "Move failed"
   if (item.kind === "bridge.withdrawal") {
     const what = item.record.source === "paylink" ? "Paylink withdrawal" : "Withdrawal"
     if (item.record.phase === "recovered") return `${what} recovered`

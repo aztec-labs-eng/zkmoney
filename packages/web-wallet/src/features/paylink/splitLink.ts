@@ -30,11 +30,15 @@ import type { SplitLinkStatus, SplitPayoutMode } from "@obsidion/core/types"
 import {
   getActiveNetworkId,
   parseEscrowAmount,
+  PotActivityStore,
   PotJoinStore,
   PotSignatureStore,
   PotTicketStore,
+  potRunId,
+  potRunReason,
   sanitizePotName,
   savingsValue,
+  type PotPayoutReason,
   type PotSignatureRow,
 } from "@obsidion/front-core"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -351,9 +355,13 @@ export async function runPotProposal(
     maybeRefuelFpc(deps)
     return result
   }
-  const pushAfter = <T>(result: T): T => {
+  const reason = potRunReason(proposal.action)
+  const pushAfter = (result: PotExecution): PotExecution => {
+    void notePotRuns(fragment, params, [result.txHash, ...result.pushTxHashes], reason)
     if (proposal.action !== "pay" && proposal.action !== "cancel") {
-      void pushPotCredits(deps, fragment).catch((e) => console.warn("[pots] payout push failed", e))
+      void pushPotCredits(deps, fragment, { reason }).catch((e) =>
+        console.warn("[pots] payout push failed", e),
+      )
     }
     return result
   }
@@ -385,6 +393,39 @@ async function savingsOptions(deps: SplitLinkDeps, params: PaylinkParams, pot: s
   return { outflow, tickets }
 }
 
+/** The pot activity this device writes: runs it sent, and what pots that save paid it. */
+export function potActivityStore(): PotActivityStore {
+  return PotActivityStore.get(webStorage)
+}
+
+/** Remembers what this device's runs paid out as, so the members' receives can say so. */
+export async function notePotRuns(
+  fragment: string,
+  params: PaylinkParams,
+  txHashes: string[],
+  reason: PotPayoutReason | undefined,
+): Promise<void> {
+  if (!reason || txHashes.length === 0) return
+  try {
+    const potAddress = (await paylinkEscrowAddress(fragment, params)).toString()
+    const potName = sanitizePotName(params.name)
+    for (const txHash of txHashes) {
+      await potActivityStore().add({
+        kind: "run",
+        id: potRunId(txHash),
+        at: Date.now(),
+        txHash,
+        reason,
+        potAddress,
+        fragment,
+        ...(potName && { potName }),
+      })
+    }
+  } catch (e) {
+    console.warn("[pots] run not recorded", e)
+  }
+}
+
 const pushing = new Map<string, Promise<string[]>>()
 
 /**
@@ -394,7 +435,7 @@ const pushing = new Map<string, Promise<string[]>>()
 export function pushPotCredits(
   deps: SplitLinkDeps,
   fragment: string,
-  options: { afterRefundDate?: boolean } = {},
+  options: { afterRefundDate?: boolean; reason?: PotPayoutReason } = {},
 ): Promise<string[]> {
   const running = pushing.get(fragment)
   if (running) return running
@@ -416,6 +457,7 @@ export function pushPotCredits(
       ...saving,
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+    await notePotRuns(fragment, params, hashes, options.reason)
     return hashes
   })().finally(() => pushing.delete(fragment))
   pushing.set(fragment, run)

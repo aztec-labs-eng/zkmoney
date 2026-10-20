@@ -103,6 +103,17 @@ describe("arrivingFunds", () => {
     expect(arrivingFunds({ ...none, burns: mined, moves: [landed] }).savings).toBe(quoted)
   })
 
+  it("leaves out a swept deposit to a pot: it lands on the pot, not in Main", () => {
+    const swept = { phase: "pendingClaim" as const, netAmount: (40n * E18).toString() }
+    expect(arrivingFunds({ ...none, deposits: [deposit(swept)] }).main).toBe(40n * E18)
+    expect(
+      arrivingFunds({
+        ...none,
+        deposits: [deposit({ ...swept, intent: "pot", potFragment: "frag", potMember: 0 })],
+      }).main,
+    ).toBe(0n)
+  })
+
   it("leaves out an add to a pot: it lands on the pot, not in Savings", () => {
     const toPot = move({ pot: { address: "0xpot", memberIndex: 1, arrivalSalt: "0x01" } })
     expect(arrivingFunds({ ...none, burns: mined, moves: [toPot] })).toEqual({

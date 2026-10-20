@@ -1,0 +1,30 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=activity",
+  "splitLinks": true,
+  "path": "/activity",
+  "ready": { "text": "Paid from pot ·" },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    { "action": "wait", "ms": 1500 },
+    { "action": "click", "role": "button", "name": "Dismiss", "first": true },
+    { "action": "screenshot", "file": "Activity.png", "state": "Pot and group money in Activity" },
+    { "action": "reachable", "text": "Paid from pot ·" },
+    { "action": "screenshot", "file": "Activity-2.png", "state": "Pot payouts and a settle-up" },
+    { "action": "scroll", "selector": "html", "top": "end" },
+    { "action": "screenshot", "file": "Activity-3.png", "state": "Adds from Ethereum" },
+    { "action": "goto", "path": "/activity" },
+    { "action": "click", "text": "Added to pot · Today, 11:50" },
+    { "action": "screenshot", "file": "Detail-pending-add.png", "state": "A pending add to a pot" },
+    { "action": "goto", "path": "/activity" },
+    { "action": "click", "text": "Moving to pot", "exact": true },
+    { "action": "screenshot", "file": "Detail-saving-add.png", "state": "An add to a saving pot" },
+    { "action": "goto", "path": "/activity" },
+    { "action": "click", "text": "Settled Lisbon trip ·" },
+    { "action": "screenshot", "file": "Detail-settled.png", "state": "A settle-up" },
+    { "action": "goto", "path": "/activity" },
+    { "action": "click", "text": "Added from Ethereum · Today, 01:00" },
+    { "action": "screenshot", "file": "Detail-eth-add.png", "state": "An add from Ethereum" }
+  ]
+}

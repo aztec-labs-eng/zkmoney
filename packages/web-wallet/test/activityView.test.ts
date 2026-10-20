@@ -17,7 +17,11 @@ import {
   depositGrossFigure,
   depositHeadline,
   depositRowAmount,
+  isOwnPotDeposit,
   isPendingActivityRow,
+  potDepositRowAmount,
+  rowPotLink,
+  sipaDepositIntentRow,
   linkFragmentOf,
   txNoteFor,
   DETECTING_AMOUNT,
@@ -107,7 +111,13 @@ describe("buildActivityRows — counterparty enrichment", () => {
   })
 
   it("names an unrenamed contact by its @tag, as request rows do", () => {
-    const bob: ContactRow = { id: "bob", name: "bob", tag: "bob", address: OTHER_L2, addressKind: "aztec-l2" }
+    const bob: ContactRow = {
+      id: "bob",
+      name: "bob",
+      tag: "bob",
+      address: OTHER_L2,
+      addressKind: "aztec-l2",
+    }
     const [row] = buildActivityRows([send(OTHER_L2)], directory([bob]))
     expect(row.counterparty).toBe("@bob")
   })
@@ -123,7 +133,6 @@ describe("buildActivityRows — unsaved fallbacks", () => {
     const [row] = buildActivityRows([send(OTHER_L2, { toTag: "pleaswork" })], directory([]))
     expect(row.counterparty).toBe("@pleaswork")
   })
-
 
   it("truncates an unsaved send address and passes an unsaved tag through raw", () => {
     const dir = directory([])
@@ -203,11 +212,91 @@ describe("buildActivityRows — row projection", () => {
       ],
       directory([]),
     )
-    expect(rows.map((r) => r.counterparty)).toEqual(["Added to pot", "Pot payout"])
+    expect(rows.map((r) => [r.counterparty, r.line])).toEqual([
+      ["Pot", "Added to pot"],
+      ["Pot", "Pot payout"],
+    ])
     // A shared-balance row carries no claim lifecycle of its own; its own screen owns the payout.
     expect(rows.every((r) => r.avatarIcon === "person")).toBe(true)
     expect(rows.every((r) => r.paylinkStatus === undefined)).toBe(true)
     expect(rows.every((r) => r.paylink === undefined)).toBe(true)
+    expect(rows.every((r) => r.statusLabel === undefined)).toBe(true)
+  })
+
+  describe("pot money", () => {
+    const POT = "0x" + "9b".repeat(32)
+    const pots = [{ potAddress: POT, fragment: "frag", name: "Ski trip", secret: "0x77" }]
+
+    it("names the pot an add from the balance went to, with no link status once it lands", () => {
+      const [row] = buildActivityRows(
+        [
+          send(L2_ADDR, {
+            action: PaylinkActionEnum.PAY,
+            flavor: "split",
+            payToEmailSecret: "0x77",
+          } as never),
+        ],
+        directory([]),
+        undefined,
+        { pots },
+      )
+      expect(row).toMatchObject({
+        counterparty: "Ski trip",
+        line: "Added to pot",
+        amount: "-$25",
+        pot: { name: "Ski trip", fragment: "frag" },
+      })
+      expect(row.statusLabel).toBeUndefined()
+      expect(isPendingActivityRow(row)).toBe(false)
+    })
+
+    it("files a scanned send to the pot's address as an add", () => {
+      const [row] = buildActivityRows([send(POT)], directory([]), undefined, { pots })
+      expect(row).toMatchObject({
+        counterparty: "Ski trip",
+        line: "Added to pot",
+        amount: "-$25",
+        pot: { fragment: "frag" },
+      })
+    })
+
+    it("opens the pot from a settled row only; a pending one opens its detail", () => {
+      const [settled] = buildActivityRows([send(POT)], directory([]), undefined, { pots })
+      const pending = { ...settled, status: "pending" as const }
+      expect(rowPotLink(settled)).toBe("frag")
+      expect(rowPotLink(pending)).toBeUndefined()
+    })
+
+    it("names a receive from the pot by what this device's run paid", () => {
+      const tx = receive(POT, { senderL2Address: POT })
+      const [known] = buildActivityRows([tx], directory([]), undefined, {
+        pots,
+        potRunReason: (hash) => (hash === tx.txHash ? "refund" : undefined),
+      })
+      expect(known).toMatchObject({
+        counterparty: "Ski trip",
+        line: "Pot refund",
+        amount: "+$25",
+        avatarIcon: "person",
+        pot: { fragment: "frag" },
+      })
+      expect(known.contact).toBeUndefined()
+      const [unknown] = buildActivityRows([tx], directory([]), undefined, { pots })
+      expect(unknown.line).toBe("From pot")
+    })
+
+    it("says which group a transfer settled", () => {
+      const tx = send(L2_ADDR)
+      const [row] = buildActivityRows([tx], directory([alice]), undefined, {
+        settled: new Map([[tx.txHash!.toLowerCase(), { groupId: "g1", name: "Flat" }]]),
+      })
+      expect(row).toMatchObject({
+        counterparty: "Alice",
+        line: "Settled Flat",
+        group: { groupId: "g1", name: "Flat" },
+        amount: "-$25.00",
+      })
+    })
   })
 
   it("folds a refund into the create row instead of listing it twice", () => {
@@ -694,7 +783,7 @@ describe("buildActivityRows — what a creator link row offers across its lifecy
       timestamp: 3000,
       status,
       txHash: REFUND_HASH,
-    }) as Transaction
+    } as Transaction)
   const withRefund = (status: Transaction["status"]) =>
     buildActivityRows(
       [payRow({ ...cancellable, refundTxHash: REFUND_HASH }), refund(status)],
@@ -777,5 +866,31 @@ describe("buildActivityRows — what a creator link row offers across its lifecy
       NOW_SEC,
     )
     expect(claim).toMatchObject({ counterparty: "Paylink", statusLabel: "Pending" })
+  })
+})
+
+describe("pot deposits", () => {
+  const record = (over: Partial<SIPADepositRecord> = {}) =>
+    ({
+      sipaAddress: "0x" + "5".repeat(40),
+      amount: "40",
+      phase: "claimed",
+      startTime: 1,
+      intent: "pot",
+      potFragment: "frag",
+      potMember: 1,
+      ...over,
+    } as SIPADepositRecord)
+
+  it("lists only this member's own add, as an unsigned figure under the pot's name", () => {
+    expect(isOwnPotDeposit(record(), 1)).toBe(true)
+    expect(isOwnPotDeposit(record(), 0)).toBe(false)
+    expect(isOwnPotDeposit(record(), undefined)).toBe(false)
+    expect(potDepositRowAmount(record())).toBe("$40")
+    expect(sipaDepositIntentRow(record(), undefined, false, "Ski trip")).toMatchObject({
+      intent: "pot",
+      name: "Ski trip",
+      fragment: "frag",
+    })
   })
 })

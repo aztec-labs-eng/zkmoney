@@ -89,7 +89,7 @@ describe("PotStatusMount", () => {
     await act(async () => root.render(<PotStatusMount />))
     await act(async () => vi.advanceTimersByTimeAsync(0))
     expect(h.push).toHaveBeenCalledTimes(1)
-    expect(h.push).toHaveBeenCalledWith({}, "owed", { afterRefundDate: false })
+    expect(h.push).toHaveBeenCalledWith({}, "owed", { afterRefundDate: false, reason: "payout" })
 
     await act(async () => vi.advanceTimersByTimeAsync(POT_STATUS_POLL_MS))
     expect(h.push).toHaveBeenCalledTimes(2)

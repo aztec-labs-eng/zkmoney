@@ -42,6 +42,7 @@ import {
   PotTicketStore,
   SHARE,
   WalletSyncCoordinator,
+  arrivalRanEscrow,
   buildPotDepositEscrow,
   buildPotMemberOut,
   buildPotOutsiderOut,
@@ -52,7 +53,10 @@ import {
   landPotPayouts,
   pickPayoutTicket,
   potCreditsPaused,
+  potEthAddId,
+  potPayoutId,
   potPayoutKeys,
+  potPushReason,
   potPaidClaim,
   potVersionProblem,
   quoteSavingsMove,
@@ -65,16 +69,19 @@ import {
   scanPotArrivals,
   ticketNeedsRefresh,
   tupleField,
+  type PortalDeposit,
   type PotOutQuote,
+  type PotPayoutReason,
   type PotProposalState,
   type PotTicketVerifier,
   type SavingsDirection,
   type SavingsMoveStage,
   type SavingsPrice,
   type SavingsQuote,
+  type ScannedPotArrival,
   type SkyFactory,
 } from "@obsidion/front-core"
-import { formatUnits, type Address } from "viem"
+import { formatUnits, type Address, type Hex } from "viem"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
@@ -103,6 +110,7 @@ import {
   executedPotProposals,
   knownSplitSignatures,
   ownPotKeyMatches,
+  potActivityStore,
   potGoalCheck,
   potHasCreditsToPush,
   potJoinStore,
@@ -644,6 +652,35 @@ export function createPotTicketVerifier(
 
 // ── Payouts landing in this wallet ───────────────────────────────────────────
 
+/** When an L1 block was made, ms; now when it cannot be read. */
+async function blockTimeMs(blockNumber: bigint | undefined): Promise<number> {
+  if (blockNumber === undefined) return Date.now()
+  return l1PublicClient(getConfig())
+    .getBlock({ blockNumber })
+    .then(
+      (block) => Number(block.timestamp) * 1000,
+      () => Date.now(),
+    )
+}
+
+/** An activity row for each deposit a pot paid into this balance. */
+export async function notePotPayouts(
+  landed: PortalDeposit[],
+  portal: string,
+  pot: { potAddress?: string; fragment?: string; potName?: string; reason?: PotPayoutReason },
+): Promise<void> {
+  for (const deposit of landed) {
+    await potActivityStore().add({
+      kind: "payout",
+      id: potPayoutId(portal, deposit.inboxIndex),
+      at: await blockTimeMs(deposit.blockNumber),
+      amount: deposit.amount.toString(),
+      ...(deposit.txHash && { txHash: deposit.txHash }),
+      ...pot,
+    })
+  }
+}
+
 interface Landing {
   fromBlock: string
   claimed: string[]
@@ -675,6 +712,7 @@ async function landOwnPayouts(
   pot: AztecAddress,
   slot: number,
   sky: PotSky,
+  link: { fragment: string; potName?: string },
 ): Promise<void> {
   const key = pot.toString()
   const landing = readLanding(key) ?? {
@@ -724,6 +762,10 @@ async function landOwnPayouts(
     fromBlock: result.scanFrom.toString(),
     claimed: [...landing.claimed, ...result.claimed],
   })
+  await notePotPayouts(result.landed, tupleField(sky.main, "portal"), {
+    potAddress: key,
+    ...link,
+  }).catch((e) => console.warn("[pots] payout row not recorded", e))
   if (result.claimed.length > 0) void WalletSyncCoordinator.refreshBalance()
   if (result.error) throw result.error
 }
@@ -786,6 +828,9 @@ export async function claimPotPaid(deps: SplitLinkDeps): Promise<void> {
     walletStorage.setItem(
       POT_PAID_KEY,
       JSON.stringify(readPotPaid().map((r) => (r.escrow === row.escrow ? next : r))),
+    )
+    await notePotPayouts(result.landed, row.portal, { reason: "pay" }).catch((e) =>
+      console.warn("[pots] payment row not recorded", e),
     )
     if (result.claimed.length > 0) void WalletSyncCoordinator.refreshBalance()
     if (result.error) throw result.error
@@ -898,6 +943,40 @@ export function foldArrivals(
   }
 }
 
+/**
+ * An activity row for each of this member's arrivals that came through one of its own L1 deposit
+ * addresses; an add from Main arrives under the same commitment and has its move's row.
+ */
+export async function notePotEthAdds(
+  arrivals: ScannedPotArrival[],
+  args: {
+    potAddress: string
+    fragment: string
+    potName?: string
+    escrows: Address[]
+    sharePrice: bigint | undefined
+  },
+): Promise<void> {
+  if (args.sharePrice === undefined) return
+  const client = l1PublicClient(getConfig())
+  for (const arrival of arrivals) {
+    if (!arrival.txHash) continue
+    const escrow = await arrivalRanEscrow(client, arrival.txHash as Hex, args.escrows)
+    if (!escrow) continue
+    await potActivityStore().add({
+      kind: "ethAdd",
+      id: potEthAddId(args.potAddress, arrival.leafIndex),
+      at: await blockTimeMs(arrival.blockNumber),
+      potAddress: args.potAddress,
+      fragment: args.fragment,
+      ...(args.potName && { potName: args.potName }),
+      amount: savingsValue(arrival.amount, args.sharePrice).toString(),
+      escrow,
+      txHash: arrival.txHash,
+    })
+  }
+}
+
 // ── The background pass ──────────────────────────────────────────────────────
 
 const REFUND_DATE_MARGIN_S = 300n
@@ -934,6 +1013,7 @@ async function savingsPass(deps: SplitLinkDeps, fragment: string): Promise<void>
   const client = l1PublicClient(getConfig())
   const { pot, commitments } = await svc.splitArrivalCommitments(params)
   const key = pot.toString()
+  const potName = sanitizePotName(params.name)
   const memberCount = params.members!.length
   const status = await svc.getSplitLinkStatus(params)
   // A ticket is only needed while this member's slot can still be paid out.
@@ -960,8 +1040,19 @@ async function savingsPass(deps: SplitLinkDeps, fragment: string): Promise<void>
         commitments,
         fromBlock: BigInt(state.scanFrom),
       })
+      const seen = new Set(state.seen)
+      const fresh = scan.arrivals.filter(
+        (a) => a.memberIndex === meIdx && !seen.has(a.leafIndex.toString()),
+      )
       state = foldArrivals(state, scan.arrivals, scan.scanFrom, price)
       writeArrivals(key, state)
+      await notePotEthAdds(fresh, {
+        potAddress: key,
+        fragment,
+        potName,
+        escrows: readSkyAddresses(key, meIdx).map((r) => r.escrow),
+        sharePrice: price,
+      }).catch((e) => console.warn("[pots] Ethereum add not recorded", e))
       return state.pending.map(toArrival)
     },
     credited: (arrivals) => svc.creditedSplitArrivals(params, arrivals),
@@ -982,7 +1073,10 @@ async function savingsPass(deps: SplitLinkDeps, fragment: string): Promise<void>
       const now = nowSec() - REFUND_DATE_MARGIN_S
       const goal = potGoalCheck(params, status, { saves: true, sharePrice: price })
       if (!potHasCreditsToPush(status, now, goal)) return []
-      return pushPotCredits(deps, fragment, { afterRefundDate: !status.ended })
+      return pushPotCredits(deps, fragment, {
+        afterRefundDate: !status.ended,
+        reason: potPushReason(status.ended),
+      })
     },
   })
   const parked = new Set(result.parked.map((a) => a.leafIndex))
@@ -990,7 +1084,7 @@ async function savingsPass(deps: SplitLinkDeps, fragment: string): Promise<void>
     ...state,
     pending: result.pending.map((a) => ({ ...toWire(a), parked: parked.has(a.leafIndex) })),
   })
-  await landOwnPayouts(deps, pot, meIdx, sky)
+  await landOwnPayouts(deps, pot, meIdx, sky, { fragment, ...(potName && { potName }) })
 }
 
 const passTargets = new Map<string, { deps: SplitLinkDeps; fragment: string }>()

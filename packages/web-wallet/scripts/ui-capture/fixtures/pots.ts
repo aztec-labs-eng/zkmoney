@@ -1,6 +1,7 @@
 /**
- * `potsFixture=lisbon|contacts|setup|invited|paid`: groups and pots in the real stores, plus the
- * chain reads a pot screen makes, answered from the same data. Names and amounts are synthetic.
+ * `potsFixture=lisbon|contacts|setup|invited|paid|activity`: groups and pots in the real stores,
+ * plus the chain reads a pot screen makes, answered from the same data. Names and amounts are
+ * synthetic.
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
@@ -44,8 +45,9 @@ import { contactsWriteLock, requestsWriteLock } from "../../../src/platform/stor
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { field } from "./data"
+import { seedPotActivity } from "./pot-activity"
 
-const VARIANTS = ["lisbon", "contacts", "setup", "invited", "paid"] as const
+const VARIANTS = ["lisbon", "contacts", "setup", "invited", "paid", "activity"] as const
 type Variant = (typeof VARIANTS)[number]
 const KEY = "ui-capture.pots"
 
@@ -148,7 +150,10 @@ function pot(input: {
   proposals?: PotFixture["proposals"]
 }): PotFixture {
   const params: PaylinkParams = {
-    secret: new Fr(0x5001n),
+    // Distinct per pot: Activity matches a pot's own add to it by its secret.
+    secret: new Fr(
+      BigInt(keccak256(toHex(`${input.name}:${input.roster.map((m) => m.tag)}`))) >> 8n,
+    ),
     paylinkType: "paylinkSplit",
     classId: new Fr(0x5002n),
     chainId: 31337,
@@ -585,4 +590,19 @@ export async function seedPots(variant: Variant): Promise<void> {
     now - 5 * DAY,
   )
   if (variant === "contacts") await seedContacts()
+  if (variant === "activity") {
+    const seeded = (fixture: PotFixture) => ({
+      fragment: fixture.fragment,
+      escrow: fixtureEscrow(fixture.fragment).toString(),
+      name: fixture.params.name!,
+      secret: fixture.params.secret.toString(),
+    })
+    await seedPotActivity({
+      now,
+      flights: seeded(flights),
+      gift: seeded(gift),
+      groupId: LISBON,
+      maya: MAYA.address!,
+    })
+  }
 }
