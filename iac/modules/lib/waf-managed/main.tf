@@ -250,15 +250,31 @@ resource "aws_wafv2_web_acl" "this" {
               statement {
                 and_statement {
                   statement {
-                    byte_match_statement {
-                      positional_constraint = "EXACTLY"
-                      search_string         = rule.value.host
-                      field_to_match {
-                        single_header { name = "host" }
+                    dynamic "byte_match_statement" {
+                      for_each = rule.value.host == null ? [] : [rule.value.host]
+                      content {
+                        positional_constraint = "EXACTLY"
+                        search_string         = byte_match_statement.value
+                        field_to_match {
+                          single_header { name = "host" }
+                        }
+                        text_transformation {
+                          priority = 0
+                          type     = "LOWERCASE"
+                        }
                       }
-                      text_transformation {
-                        priority = 0
-                        type     = "LOWERCASE"
+                    }
+                    dynamic "regex_match_statement" {
+                      for_each = rule.value.host_regex == null ? [] : [rule.value.host_regex]
+                      content {
+                        regex_string = regex_match_statement.value
+                        field_to_match {
+                          single_header { name = "host" }
+                        }
+                        text_transformation {
+                          priority = 0
+                          type     = "LOWERCASE"
+                        }
                       }
                     }
                   }
