@@ -137,10 +137,10 @@ async function main() {
       assert.equal(committed.localPort, 5173)
       assert.ok(committed.proxies["/svc/enclave"])
       assert.ok(committed.proxies["/svc/account"])
-      // Savings' co-signer has its own enclave, matching vite's /svc/enclave-sky proxy.
+      // Savings' co-signer rides its own prefix to the sandbox's one enclave, matching vite's proxy.
       assert.deepEqual(matchProxy("/svc/enclave-sky/rpc", committed.proxies), {
         prefix: "/svc/enclave-sky",
-        target: "http://localhost:5072",
+        target: "http://localhost:5071",
       })
       assert.equal(matchProxy("/svc/enclave/rpc", committed.proxies).target, "http://localhost:5071")
       // The override retargets Main's enclave only.
@@ -149,7 +149,7 @@ async function main() {
       assert.equal(matchProxy("/svc/enclave/rpc", overridden.proxies).target, "http://127.0.0.1:9999")
       assert.equal(
         matchProxy("/svc/enclave-sky/rpc", overridden.proxies).target,
-        "http://localhost:5072",
+        "http://localhost:5071",
       )
     } finally {
       if (enclaveOverride === undefined) delete process.env.OBSIDION_ENCLAVE_TARGET
