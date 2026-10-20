@@ -436,12 +436,11 @@ export async function syncSipaDeposits(
     }
 
     const cursor = await deps.store.observedThrough?.(tuple.portal as Address)
-    const legacy = legacyStart(planned.map((p) => p.owner))
-    const backfillFrom = planned.some((p) => windowStart(p.owner, cursor, legacy, 0n) === undefined)
+    const backfillFrom = planned.some((p) => windowStart(p.owner, cursor, 0n) === undefined)
       ? (await historyStart()) ?? lookbackStart(head)
       : 0n
     const windowOf = (plan: PlannedEvent) => {
-      const start = windowStart(plan.owner, cursor, legacy, backfillFrom)
+      const start = windowStart(plan.owner, cursor, backfillFrom)
       return {
         fromBlock: start ?? backfillFrom,
         backfilled: start === undefined,
@@ -523,59 +522,19 @@ export async function syncSipaDeposits(
 
 /**
  * Where a SIPA's read starts: the deployment's cursor once its history was read, less the reorg
- * overlap, or an earlier block a failed pass left it. Undefined when its history is still unread.
+ * overlap, or an earlier block a failed pass left it. Undefined when its history is still unread,
+ * as for every record written before the cursor existed.
  */
 function windowStart(
   owner: SIPADepositRecord | null,
   cursor: bigint | undefined,
-  legacy: bigint | undefined,
   backfillFrom: bigint,
 ): bigint | undefined {
-  const from = !owner?.observedFrom
-    ? legacy !== undefined && legacyScanned(owner)
-      ? legacy
-      : undefined
-    : cursor === undefined
-    ? undefined
-    : owner.rescanFrom && BigInt(owner.rescanFrom) < cursor
-    ? BigInt(owner.rescanFrom)
-    : cursor
-  if (from === undefined) return undefined
+  if (cursor === undefined || !owner?.observedFrom) return undefined
+  const rescan = owner.rescanFrom ? BigInt(owner.rescanFrom) : undefined
+  const from = rescan !== undefined && rescan < cursor ? rescan : cursor
   const start = bigMax(from - SCAN_REORG_OVERLAP_BLOCKS, 0n)
   return start < backfillFrom ? backfillFrom : start
-}
-
-/**
- * Records written before the deployment cursor carry the block their scans reached and the blocks of
- * sweeps they left unresolved; their history before it was read. They share one window from the
- * earliest of those, read once, so the first pass after the cursor arrives skips their history. Two
- * shapes still read it: a record claimed before the sweep ledger existed, and a replayed one never
- * scanned from the history start.
- */
-type LegacyScan = {
-  lastScannedBlock?: string
-  unresolvedSweepBlocks?: string[]
-  historyScanned?: boolean
-}
-
-function legacyScanned(owner: SIPADepositRecord | null): boolean {
-  const legacy = owner as (SIPADepositRecord & LegacyScan) | null
-  if (!legacy?.lastScannedBlock) return false
-  if (unledgeredSweeps(legacy)) return false
-  return !(legacy.replayed && isUnfundedSipaDeposit(legacy) && !legacy.historyScanned)
-}
-
-function legacyStart(owners: (SIPADepositRecord | null)[]): bigint | undefined {
-  let start: bigint | undefined
-  for (const owner of owners) {
-    if (owner?.observedFrom || !legacyScanned(owner)) continue
-    const legacy = owner as LegacyScan
-    for (const block of [legacy.lastScannedBlock!, ...(legacy.unresolvedSweepBlocks ?? [])]) {
-      const b = BigInt(block)
-      if (start === undefined || b < start) start = b
-    }
-  }
-  return start
 }
 
 function lookbackStart(head: bigint): bigint {

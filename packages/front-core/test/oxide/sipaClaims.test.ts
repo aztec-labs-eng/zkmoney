@@ -1897,33 +1897,6 @@ describe("syncSipaDeposits observation windows", () => {
     expect(store.records.get(SIPA_A)?.observedFrom).toBeUndefined()
   })
 
-  it("resumes a record written before the cursor from where its scans reached, once", async () => {
-    const store = makeStore()
-    store.records.set(SIPA_A, {
-      phase: "broadcast",
-      messageSecret: SECRET_A.toString(),
-      recipientL2Address: RECIPIENT_HEX,
-      startTime: 1,
-      amount: "0",
-      lastScannedBlock: (HEAD - 20n).toString(),
-      unresolvedSweepBlocks: [(HEAD - 300n).toString()],
-    })
-    const { deps } = makeDeps(store)
-    const historyStartBlock = vi.fn(async () => START)
-    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
-    mocks.readSweepEvents.mockResolvedValue([])
-    mocks.readSipaFundingStatus.mockResolvedValue(empty)
-
-    await syncSipaDeposits({ ...deps, historyStartBlock })
-    await syncSipaDeposits({ ...deps, historyStartBlock })
-
-    expect(scanRanges()).toEqual([
-      [HEAD - 300n - 128n, HEAD],
-      [HEAD - 128n, HEAD],
-    ])
-    expect(historyStartBlock).not.toHaveBeenCalled()
-  })
-
   it("observes the other SIPAs when one window fails, and leaves the failed one its window", async () => {
     const store = makeStore()
     store.cursor = HEAD - 1n
