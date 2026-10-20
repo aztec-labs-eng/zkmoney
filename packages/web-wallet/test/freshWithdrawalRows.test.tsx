@@ -81,6 +81,7 @@ function leg(
     recipientAlias: "Ghost",
     amount: which === "gas" ? "5.35" : "100.5",
     tokenSymbol: "DAI",
+    tokenDecimals: 18,
     swapOutput: which === "gas" ? "ETH" : "USDC",
     phase,
     startTime: which === "gas" ? 1_000 : 2_000,

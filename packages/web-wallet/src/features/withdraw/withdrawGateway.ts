@@ -16,7 +16,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
 import { createPublicClient, formatUnits, parseUnits } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   ContractService,
   createWithdrawEventSource,
@@ -222,6 +222,7 @@ async function rescanToken(
     }),
     store: getWithdrawalStore(),
     tokenSymbol: token.symbol,
+    tokenDecimals: token.decimals,
     deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
     report: ({ tokenSymbol, events, unknown, created, savingsMoves }) =>
       console.info(
@@ -512,7 +513,8 @@ async function submitSponsoredWithdrawalFlow(
   proverTip = 0n,
 ): Promise<WithdrawalRecord> {
   onStage("building")
-  const amount = parseUnits(amountDisplay, DEFAULT_DECIMALS)
+  const { decimals } = await deps.tokenService.fetchTokenInformation()
+  const amount = parseUnits(amountDisplay, decimals)
   assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
   const ctx = await burnContext(deps, recipient)
   const swap = await planSwapLeg(
@@ -545,7 +547,13 @@ export async function burnContext(deps: WithdrawDeps, recipient: Address) {
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
   const tuple = await getOxideTuple(getConfig())
-  return { tokenSymbol: token.symbol, sponsor, tuple, deployment: await currentDeployment(tuple) }
+  return {
+    tokenSymbol: token.symbol,
+    tokenDecimals: token.decimals,
+    sponsor,
+    tuple,
+    deployment: await currentDeployment(tuple),
+  }
 }
 
 export type BurnContext = Awaited<ReturnType<typeof burnContext>>
@@ -584,7 +592,7 @@ async function sponsoredExit(tuple: OxideEnvTuple, input: SponsoredBurnInput) {
 export async function runSponsoredBurn(
   op: OperationHandle,
   deps: WithdrawDeps,
-  { tokenSymbol, sponsor, tuple, deployment }: BurnContext,
+  { tokenSymbol, tokenDecimals, sponsor, tuple, deployment }: BurnContext,
   input: SponsoredBurnInput,
   onStage: (stage: WithdrawStage) => void,
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
@@ -601,12 +609,13 @@ export async function runSponsoredBurn(
       recipient,
       recipientProvenance: "saved-recipient",
       recipientAlias: recipientAlias?.trim() || undefined,
-      amount: formatUnits(amount, DEFAULT_DECIMALS),
+      amount: formatUnits(amount, tokenDecimals),
       rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
       ...(exit.proverTip ? { proverTip: exit.proverTip.toString() } : {}),
       tokenSymbol,
+      tokenDecimals,
       phase: "submitting",
       startTime: Date.now(),
       deployment,

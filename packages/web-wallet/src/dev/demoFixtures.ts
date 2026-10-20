@@ -503,6 +503,7 @@ export function demoTransactions(now: number): Transaction[] {
 export function demoWithdrawals(now: number): WithdrawalRecord[] {
   const base = {
     tokenSymbol: WALLET_TOKEN_SYMBOL,
+    tokenDecimals: 18,
     recipientProvenance: "saved-recipient" as const,
     // The executor takes its fee and pays the tip out of the burn, so the fee row renders on every record.
     relayerTip: WITHDRAW_RELAYER_TIP.toString(),

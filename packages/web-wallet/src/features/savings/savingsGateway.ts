@@ -4,7 +4,6 @@
  * settle pass claims its deposit on the destination token. Nothing here calls a contract itself.
  */
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   TokenService,
@@ -362,11 +361,12 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         recipient: build.escrow,
         recipientProvenance: "saved-recipient",
         recipientAlias: direction === "in" ? "Savings" : "Main Account",
-        amount: formatUnits(amount, DEFAULT_DECIMALS),
+        amount: formatUnits(amount, token.decimals),
         rawAmount: amount.toString(),
         relayerTip: priced.releaseTip.toString(),
         ...(priced.withdrawalFee ? { withdrawalFee: priced.withdrawalFee.toString() } : {}),
         tokenSymbol: token.symbol,
+        tokenDecimals: token.decimals,
         phase: "submitting",
         startTime: Date.now(),
         deployment: {

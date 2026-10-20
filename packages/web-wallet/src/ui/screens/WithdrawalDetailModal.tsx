@@ -12,7 +12,6 @@ import {
   withdrawalAmounts,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { formatUnits } from "viem"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -124,7 +123,7 @@ export function WithdrawalDetailModal({
   const estimate = !unpaid ? swap?.estimate : undefined
   // The burn less the gas share, which the escrow swaps to ETH apart from the route.
   const routeGross = swap
-    ? formatUnits(swap.grossAtomic - (swap.gas?.daiAtomic ?? 0n), DEFAULT_DECIMALS)
+    ? formatUnits(swap.grossAtomic - (swap.gas?.daiAtomic ?? 0n), record.tokenDecimals)
     : "0"
   const recipientUrl = l1AddressUrl(record.recipient)
   // A registration's burn pays this wallet's own registration address, not a recipient.

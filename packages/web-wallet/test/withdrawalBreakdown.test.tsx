@@ -57,6 +57,7 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   rawAmount: parseUnits("120", 18).toString(),
   relayerTip: TIP,
   tokenSymbol: "DAI",
+  tokenDecimals: 18,
   phase: "done",
   startTime: 1_700_000_000_000,
   endTime: 1_700_000_600_000,
@@ -105,6 +106,25 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     )
     expect(labels().indexOf("Fee")).toBeLessThan(labels().indexOf("Recipient receives"))
     expect(labels().indexOf("Recipient receives")).toBe(labels().length - 1)
+  })
+
+  it("renders a 6-decimal token's amounts in its own decimals and symbol", async () => {
+    await show(
+      record({
+        amount: "120",
+        rawAmount: parseUnits("120", 6).toString(),
+        relayerTip: parseUnits("0.1", 6).toString(),
+        tokenSymbol: "USDC",
+        tokenDecimals: 6,
+      }),
+    )
+    expect(rows()).toEqual(
+      expect.arrayContaining([
+        ["Sent", "$120"],
+        ["Fee", "-$0.10"],
+        ["Recipient receives", "119.9 USDC"],
+      ]),
+    )
   })
 
   // A migration's recipient is the new balance, which also pays the arrival's fee on the way in.

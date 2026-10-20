@@ -128,6 +128,7 @@ const record: WithdrawalRecord = {
   source: "paylink",
   amount: "24.9",
   tokenSymbol: "DAI",
+  tokenDecimals: 18,
   startTime: 1_700_000_000_000,
   phase: "submitting",
 }

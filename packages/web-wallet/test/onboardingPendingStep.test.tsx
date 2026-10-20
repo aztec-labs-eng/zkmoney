@@ -6104,6 +6104,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         recipientProvenance: "saved-recipient",
         amount: "0.61",
         tokenSymbol: "DAI",
+        tokenDecimals: 18,
         phase: "submitting",
         startTime: Date.now(),
       })
@@ -6621,6 +6622,7 @@ describe("deposit terms step — before any passkey prompt", () => {
           paylinkId: "id:paylink-frag",
           amount: "19.65",
           tokenSymbol: "DAI",
+          tokenDecimals: 18,
           phase: "l2_mined",
           l2TxHash: BURN_HASH,
           startTime: Date.now(),

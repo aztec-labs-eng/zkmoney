@@ -251,6 +251,7 @@ async function cashOutLinkFlow(
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
       tokenSymbol: WALLET_TOKEN_SYMBOL,
+      tokenDecimals: decimals,
       phase: "submitting",
       startTime: Date.now(),
       deployment: await currentDeployment(tuple),

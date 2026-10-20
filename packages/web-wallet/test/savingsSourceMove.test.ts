@@ -32,7 +32,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     create: async () => ({
       getBalance: async () => 10n ** 30n,
       setTeeSigner: h.setTeeSigner,
-      fetchTokenInformation: async () => ({ symbol: "sUSDS" }),
+      fetchTokenInformation: async () => ({ symbol: "sUSDS", decimals: 18 }),
     }),
   },
   registerBroadcaster: async () => ({}),
