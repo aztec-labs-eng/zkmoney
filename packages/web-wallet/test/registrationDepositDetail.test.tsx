@@ -123,6 +123,11 @@ vi.mock("../src/features/deposit/sipaProcessing", async () => {
 vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
 }))
+// The testnet table: one row, its token named TEST.
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
+  return mockLoadDepositFacts(importOriginal, () => singleToken(TOKEN, "TEST"))
+})
 vi.mock("../src/features/onboarding/registrationSweep", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/registrationSweep")>()),
   manualRegistrationSweep: h.manualRegistrationSweep,

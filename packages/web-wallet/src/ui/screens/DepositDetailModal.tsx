@@ -14,7 +14,10 @@ import {
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import walletLineIcon from "../../assets/deposit/wallet-line.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import { depositTokensFor } from "../../features/deposit/loadDepositFacts"
+import {
+  settlementSymbol as settledSymbol,
+  useDepositTokens,
+} from "../../features/deposit/loadDepositFacts"
 import { getConfig } from "../../config/env"
 import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
@@ -75,6 +78,7 @@ export function DepositDetailModal({
 }) {
   const config = getConfig()
   const txAmountCap = useTxAmountCap()
+  const depositTokens = useDepositTokens()
   const amounts = depositAmounts(record)
   // A deposit that never credits L2 was charged no fee and receives nothing.
   const showBreakdown = !neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n
@@ -90,12 +94,11 @@ export function DepositDetailModal({
       : sentFigure
   const funderUrl = address ? l1AddressUrl(address) : undefined
   const sipaUrl = l1AddressUrl(record.sipaAddress)
-  const depositTokens = depositTokensFor(config.network)
   // What the funder sent; a swept record's `tokenSymbol` is the credited token.
   const fundingSymbol = record.fundingTokenSymbol ?? record.tokenSymbol
-  const tokenIcon = depositTokens.find((t) => t.symbol === fundingSymbol)?.icon
+  const tokenIcon = depositTokens?.options.find((t) => t.symbol === fundingSymbol)?.icon
   const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
-  const settlementSymbol = depositTokens[0]?.symbol ?? record.tokenSymbol
+  const settlementSymbol = settledSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
 
   return (
     <Modal

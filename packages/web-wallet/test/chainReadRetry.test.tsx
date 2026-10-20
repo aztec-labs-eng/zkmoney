@@ -31,6 +31,12 @@ vi.mock("../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({ readContract: (args: { functionName: string }) => h.read(args) }),
 }))
+// One row, of the record's token.
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
+  const tokens = singleToken(`0x${"d4".repeat(20)}`)
+  return mockLoadDepositFacts(importOriginal, () => tokens)
+})
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   readFundingTransfers: () => h.transfers(),

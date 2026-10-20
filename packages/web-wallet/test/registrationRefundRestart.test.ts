@@ -166,6 +166,15 @@ vi.mock("../src/features/deposit/sipaSweep", async (original) => ({
   readSipaDeployed: async () => false,
   sweepManifestFrom: () => ({ sipaFactory: OWNER, token: TOKEN }),
 }))
+// A mainnet profile accepts the stables that swap into the registration token.
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mainnetTokens, mockLoadDepositFacts, singleToken } = await import(
+    "./support/depositTokens"
+  )
+  return mockLoadDepositFacts(importOriginal, () =>
+    h.config.network === "mainnet" ? mainnetTokens(TOKEN) : singleToken(TOKEN),
+  )
+})
 const { manualRegistrationSweep, SWEEP_PRICE_COMMITTED, SWEEP_QUOTE_UNUSABLE } = await import(
   "../src/features/onboarding/registrationSweep"
 )

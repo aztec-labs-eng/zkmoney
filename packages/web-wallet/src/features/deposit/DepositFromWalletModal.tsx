@@ -23,7 +23,7 @@ import {
   type L1TokenBalance,
 } from "./l1DepositTokenBalance"
 import { isWalletRejection, type useL1Wallet } from "./l1Wallet"
-import { depositTokensFor, type DepositTokenOption } from "./loadDepositFacts"
+import { settlementSymbol, useDepositTokens, type DepositTokenOption } from "./loadDepositFacts"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import type { DepositTarget } from "./depositTarget"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -143,6 +143,7 @@ export function DepositFromWalletModal({
   fixedAmount?: string
 }) {
   const txAmountCap = useTxAmountCap()
+  const depositTokens = useDepositTokens()
   const config = getConfig()
   const isSandbox = config.network === Network.SANDBOX
   const [amount, setAmount] = useState(fixedAmount ?? "")
@@ -185,7 +186,7 @@ export function DepositFromWalletModal({
           feeAtomic: parseUnits(fee, token.decimals),
           decimals: token.decimals,
           valuation,
-          settlementCreditAtomic: token.address ? undefined : parseUnits(amount, token.decimals),
+          settlementCreditAtomic: token.swapped ? undefined : parseUnits(amount, token.decimals),
           txAmountCap,
         })
       : undefined
@@ -209,9 +210,11 @@ export function DepositFromWalletModal({
   const gatesPass = !!charged && !overspent && (bridgeMode || (cleared && !l1.wrongChain))
 
   // Shared capacity meters the portal credit, which equals the entered amount only on the settlement-token route.
-  const exactCredit = !token.address
+  const exactCredit = !token.swapped
   // Capacity is metered in the settlement token: the picked one on the exact route.
-  const capacitySymbol = exactCredit ? token.symbol : depositTokensFor(config.network)[0].symbol
+  const capacitySymbol = exactCredit
+    ? token.symbol
+    : settlementSymbol(depositTokens, token.address, token.symbol)
   const capacity = useFundingCapacity({
     amountAtomic:
       Number.isFinite(parsed) && !amountError(amount)
@@ -255,7 +258,7 @@ export function DepositFromWalletModal({
         from: l1.account ?? undefined,
         walletName: l1.walletName ?? undefined,
         tokenSymbol: token.symbol,
-        token: token.address ? { address: token.address, decimals: token.decimals } : undefined,
+        token: { address: token.address, decimals: token.decimals, settlesIn: token.settlesIn },
         mint: isSandbox && !bridgeMode,
         record: !payee,
         onStage: setStage,
@@ -365,9 +368,10 @@ export function DepositFromWalletModal({
         <span>{receiveLabel}</span>
         <b>{valid ? usdFigureGrouped(amount) : "$--"}</b>
       </div>
-      {token.address && (
+      {token.swapped && (
         <p className="ww-limits__note">
-          {token.symbol} is swapped to DAI at the market rate, so the DAI you receive can differ.
+          {token.symbol} is swapped to {capacitySymbol} at the market rate, so the {capacitySymbol}{" "}
+          you receive can differ.
         </p>
       )}
     </>

@@ -44,10 +44,12 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { isDemoMode } from "../../dev/demoFlag"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import {
-  depositTokensFor,
   loadDepositDisplayFacts,
+  settlementOf,
+  useDepositTokens,
   type DepositDisplayFacts,
   type DepositTokenOption,
+  type DepositTokens,
 } from "./loadDepositFacts"
 import { sentDepositRecord } from "./sentDepositRecord"
 import { AddressLimitsDetail } from "./AddressLimits"
@@ -99,9 +101,6 @@ const COPIED_MS = 2_000
 /** The smallest deposit the relayer sweeps, as the limits drawer states it. */
 const MINIMUM_DEPOSIT = "$1"
 
-/** The coin list's order; any other token the network offers follows. */
-const COIN_ORDER = ["USDC", "USDT", "DAI"]
-
 /** The coin row's subtitle. */
 const COIN_NAMES: Record<string, string> = { USDT: "Tether" }
 const coinName = (token: DepositTokenOption) => COIN_NAMES[token.symbol] ?? token.symbol
@@ -136,14 +135,6 @@ export const QUOTE_PENDING = "Checking…"
 /** What to do when the fee read failed and the funding controls are held. */
 export const FEE_UNAVAILABLE_NOTE = "Use Retry to load the fee and continue."
 
-function coinOrder(tokens: DepositTokenOption[]): DepositTokenOption[] {
-  const rank = (t: DepositTokenOption) => {
-    const i = COIN_ORDER.indexOf(t.symbol)
-    return i === -1 ? COIN_ORDER.length : i
-  }
-  return [...tokens].sort((a, b) => rank(a) - rank(b))
-}
-
 /**
  * Deposit: pick a coin, then a sheet hands out a single-use SIPA address for THIS wallet's
  * `<tag>.<ensDomain>` to copy or scan, or funds it from a connected wallet. Anything sent there is
@@ -152,11 +143,28 @@ function coinOrder(tokens: DepositTokenOption[]): DepositTokenOption[] {
  * modal over Home instead of a page: the coin pick, then the same address sheet. A `target` (an
  * owed registration's, or one the caller passes) takes the place of a fresh deposit address.
  */
-export function DepositScreen({
+export function DepositScreen(
+  props: { onClose?: () => void; target?: DepositTarget; title?: string } = {},
+) {
+  const owed = useOwedRegistration() !== null
+  // A registration or an upgrade settles on the fee token's row.
+  const intent =
+    props.target?.kind === "upgrade" ? "metadata" : owed || props.target ? "registration" : "deposit"
+  const tokens = useDepositTokens(intent)
+  return tokens ? <DepositScreenBody {...props} tokens={tokens} /> : null
+}
+
+function DepositScreenBody({
   onClose,
   target: explicitTarget,
   title,
-}: { onClose?: () => void; target?: DepositTarget; title?: string } = {}) {
+  tokens,
+}: {
+  onClose?: () => void
+  target?: DepositTarget
+  title?: string
+  tokens: DepositTokens
+}) {
   const navigate = useNavigate()
   const handle = loadWalletIdentity()?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
@@ -262,17 +270,14 @@ export function DepositScreen({
     setHold({ status: "none" })
     setDiscovered(record)
   }, [unresolved, records, network, unresolvedScope])
-  const tokens = depositTokensFor(network)
-  // The first entry is the token the portal settles in.
-  const settlement = tokens[0]
-  const coins = coinOrder(tokens)
-  const [token, setToken] = useState<DepositTokenOption>(settlement)
+  const coins = tokens.options
+  const [token, setToken] = useState<DepositTokenOption>(tokens.settlement)
+  const settlement = settlementOf(tokens, token)
   const [disclaimer, setDisclaimer] = useState(() => !isDepositPrivacyDisclaimerHidden())
   const [facts, setFacts] = useState<DepositDisplayFacts>()
   const [factsFailed, setFactsFailed] = useState(false)
   const [factsAttempt, setFactsAttempt] = useState(0)
   const fee = facts?.fee
-  const manifestToken = facts?.token
   // A target's sweep takes its own fee, so a deposit sent to it is shown at that fee.
   const sentFacts =
     facts && target?.fee !== undefined
@@ -296,12 +301,12 @@ export function DepositScreen({
     fireOnboardingEvent("registration_deposit_opened")
   }, [owed])
 
-  // Both halves of the quote are per-deployment immutables, so the read is redone only on Retry
-  // and when the deployment behind it changes.
+  // The quote is the picked token's row, read again on Retry and when the row or deployment changes.
   useEffect(() => {
     let stale = false
+    setFacts(undefined)
     setFactsFailed(false)
-    void loadDepositDisplayFacts()
+    void loadDepositDisplayFacts(token)
       .then((next) => {
         if (!stale) setFacts(next)
       })
@@ -314,7 +319,7 @@ export function DepositScreen({
     return () => {
       stale = true
     }
-  }, [factsAttempt, l1RpcUrl, l1ChainId, manifestUrl])
+  }, [factsAttempt, l1RpcUrl, l1ChainId, manifestUrl, token.settlesIn])
 
   // Dev demo: the fixture address stands in for a derived one. `import.meta.env.DEV` is a
   // build-time literal, so a production build drops this body and the dynamic import with it.
@@ -486,9 +491,9 @@ export function DepositScreen({
       : undefined
     : fee
   const ready = !!shown && !generating && fee != null
-  const qrToken = token.address ?? manifestToken
-  // Tokens other than the manifest token are swapped into it before the portal credits them.
-  const swap = !!token.address
+  const qrToken = token.address
+  // A swapped token is converted into its row's token before the portal credits it.
+  const swap = token.swapped
   const route: AddressRoute = {
     kind: "deposit",
     decimals: token.decimals,
@@ -496,7 +501,7 @@ export function DepositScreen({
     feeAtomic: target ? target.fee : facts?.sweepFeeAtomic,
     txAmountCap: facts?.txAmountCap,
   }
-  const valuation = manifestToken && depositValuation(token, manifestToken, l1ChainId)
+  const valuation = depositValuation(token, tokens)
   const maxSend = maximumSendAtomic(route, valuation)
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
   const capacity = useTargetCapacity({ kind: "active" })
@@ -981,7 +986,7 @@ export function DepositScreen({
           fee={depositFee}
           target={target?.kind}
           minimum={targetMinimum}
-          valuation={manifestToken && depositValuation(token, manifestToken, l1ChainId)}
+          valuation={valuation}
           onClose={() => setFundOpen(false)}
           onSent={(next) => {
             setFundOpen(false)

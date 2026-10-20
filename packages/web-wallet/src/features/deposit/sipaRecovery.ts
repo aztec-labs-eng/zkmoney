@@ -400,7 +400,7 @@ export async function recoverDeposit(
   return await recoverSipaDeposit(record, {
     channel,
     chainId: config.l1ChainId,
-    tokens: sipaFundingTokens(config.network, token),
+    tokens: await sipaFundingTokens(config, token),
     readBalance: (sipa, token) =>
       publicClient.readContract({
         address: token,

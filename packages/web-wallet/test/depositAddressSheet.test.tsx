@@ -12,7 +12,6 @@ import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
-const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
 const ADDRESS = "0x7b3E9c41aD02f8B5c6E1d7a9F04c3B8e2A61d9F0"
 // MetaMask's bold ends of the checksummed address.
 const ENDS = [l1AddressParts(ADDRESS).head, l1AddressParts(ADDRESS).tail]
@@ -60,25 +59,22 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 // The mainnet coin list: DAI settles, USDC and USDT are swapped into it.
-vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
-  depositTokensFor: () => [
-    { symbol: "DAI", decimals: 18, icon: "dai.svg" },
-    { address: USDC, symbol: "USDC", decimals: 6, icon: "usdc.svg" },
-    {
-      address: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-      symbol: "USDT",
-      decimals: 6,
-      icon: "usdt.svg",
-    },
-  ],
-  loadDepositDisplayFacts: async () => ({
-    fee: "0.25",
-    token: MANIFEST_TOKEN,
-    sweepFeeAtomic: 250_000_000_000_000_000n,
-    txAmountCap: 5166n * 10n ** 18n,
-  }),
-}))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { MAINNET_DAI, mainnetTokens, mockLoadDepositFacts } = await import(
+    "./support/depositTokens"
+  )
+  const tokens = mainnetTokens()
+  return mockLoadDepositFacts(
+    importOriginal,
+    () => tokens,
+    async () => ({
+      fee: "0.25",
+      token: MAINNET_DAI,
+      sweepFeeAtomic: 250_000_000_000_000_000n,
+      txAmountCap: 5166n * 10n ** 18n,
+    }),
+  )
+})
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // No WagmiProvider in the test tree: `connect` raises the picker, the tests land the account by hand.
 const l1 = vi.hoisted(() => ({
@@ -202,7 +198,7 @@ describe("DepositScreen with the address sheet", () => {
     expect(container.textContent).toContain("Deposit funds")
     expect(container.textContent).toContain("Which token are you sending?")
     const rows = [...container.querySelectorAll("[data-testid^='deposit-coin-']")]
-    expect(rows.map((r) => r.textContent)).toEqual(["USDCUSDC", "USDTTether", "DAIDAI"])
+    expect(rows.map((r) => r.textContent)).toEqual(["DAIDAI", "USDCUSDC", "USDTTether"])
     const network = container.querySelector(".ww-deposit__network")!
     expect(network.textContent).toBe(`Network${getConfig().l1Chain.name}`)
     for (const point of ["Risk of loss", "Each deposit gets a new address"]) {

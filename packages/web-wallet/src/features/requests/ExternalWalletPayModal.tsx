@@ -9,6 +9,7 @@ import { Modal } from "../../ui/Modal"
  * its own fee read and URI.
  */
 import { useEffect, useState } from "react"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { formatUnits, type Address } from "viem"
 import {
   addressShareDecision,
@@ -29,7 +30,8 @@ import { useCopy } from "../../ui/hooks"
 import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../deposit/l1Wallet"
-import { depositTokensFor } from "../deposit/loadDepositFacts"
+import { useDepositTokens, type DepositTokenOption } from "../deposit/loadDepositFacts"
+import testIcon from "../../assets/deposit/ethereum.webp"
 import {
   OneTimeAddressPoints,
   oneTimeAddressPoints,
@@ -103,7 +105,18 @@ export function ExternalWalletPayModal({
   const [unresolved, setUnresolved] = useState(() => paymentHeld(config.network, payee))
   const [infoOpen, setInfoOpen] = useState(false)
 
-  const token = depositTokensFor(config.network)[0]
+  const depositTokens = useDepositTokens()
+  const listed = depositTokens?.options.find(
+    (t) => !t.swapped && t.address.toLowerCase() === result.token.toLowerCase(),
+  )
+  const token: DepositTokenOption = listed ?? {
+    address: result.token,
+    symbol: packet.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
+    decimals: result.decimals,
+    icon: testIcon,
+    settlesIn: result.token,
+    swapped: false,
+  }
   // The token's own decimals; the resolve refuses a link that declares others.
   const decimals = result.decimals
   const amountDisplay = requestAmountDisplay(packet)
@@ -123,8 +136,7 @@ export function ExternalWalletPayModal({
         }
       : { kind: "open-request", decimals, feeAtomic: result.feeAtomic, txAmountCap }
   const valuation = depositTokenValuation({
-    chainId: config.l1ChainId,
-    portalToken: result.token,
+    accepted: depositTokens?.options.map((t) => t.address) ?? [],
     token: result.token,
   })
   const fixed = packet.amountAtomic > 0n

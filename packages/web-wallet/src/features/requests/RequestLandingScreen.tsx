@@ -47,6 +47,7 @@ import {
   type AccountlessResolveResult,
 } from "./accountlessRequest"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
+import { loadDepositTokens } from "../deposit/loadDepositFacts"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
 import { fireRequestOpened } from "./requestOpened"
 
@@ -324,13 +325,13 @@ function AccountlessRequest({
           // once. A link's checks come first: an expired link must not reach the CCIP resolver.
           const payee = standing ? resolveTagForCommit(packet.requesterTag) : undefined
           const resolve = () =>
-            tupleRead.then((tuple) =>
+            Promise.all([tupleRead, loadDepositTokens(config)]).then(([tuple, accepted]) =>
               resolveAccountlessRequest(packet, {
                 tuple,
                 publicClient,
                 resolveRequester: payee ? () => payee : resolveTagForCommit,
                 chainId: config.l1ChainId,
-                network: config.network,
+                acceptedTokens: accepted.options.map((t) => t.address),
               }),
             )
           const early = standing ? resolve() : undefined
