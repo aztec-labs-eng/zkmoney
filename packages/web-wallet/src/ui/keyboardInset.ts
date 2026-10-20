@@ -58,11 +58,17 @@ export function useKeyboardInset(root: RefObject<HTMLElement | null>, active = t
       element.style.setProperty(VISIBLE_HEIGHT_PROPERTY, `${measured.visible}px`)
     }
     apply()
+    // The box can end above the keyboard only after the viewport's resize, so its own resize counts too.
+    const box = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(apply)
+    box?.observe(element, { box: "border-box" })
+    window.addEventListener("resize", apply)
     viewport.addEventListener("resize", apply)
     viewport.addEventListener("scroll", apply)
     element.addEventListener("focusin", apply)
     element.addEventListener("focusout", apply)
     return () => {
+      box?.disconnect()
+      window.removeEventListener("resize", apply)
       viewport.removeEventListener("resize", apply)
       viewport.removeEventListener("scroll", apply)
       element.removeEventListener("focusin", apply)

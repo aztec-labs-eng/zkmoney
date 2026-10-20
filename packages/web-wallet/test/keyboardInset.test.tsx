@@ -41,7 +41,7 @@ beforeEach(() => {
   Object.defineProperty(window, "innerHeight", { value: 800, configurable: true })
   sheetBottom = 800
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    () => ({ bottom: sheetBottom }) as DOMRect,
+    () => ({ bottom: sheetBottom } as DOMRect),
   )
   host = document.createElement("div")
   document.body.append(host)
@@ -86,6 +86,29 @@ describe("useKeyboardInset", () => {
     act(() => viewport.dispatchEvent(new Event("resize")))
     expect(inset()).toBe("0px")
     expect(visible()).toBe("500px")
+  })
+
+  it("measures again when the sheet's box ends above the keyboard after the viewport resized", () => {
+    const observers: Array<() => void> = []
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          observers.push(callback)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    act(() => root.render(<Sheet />))
+    act(() => sheet().querySelector("input")!.focus())
+    viewport.height = 500
+    act(() => viewport.dispatchEvent(new Event("resize")))
+    expect(inset()).toBe("300px")
+    sheetBottom = 500
+    act(() => observers.forEach((fire) => fire()))
+    expect(inset()).toBe("0px")
+    vi.unstubAllGlobals()
   })
 
   it("sets nothing while no field that raises a keyboard has focus", () => {
